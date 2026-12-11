@@ -13,6 +13,9 @@ export const CATALOG_ADAPTER_IDS = [
   'workable',
   'workday',
   'gem',
+  // #395: read by the catalog only. Personio is built but not registered.
+  'teamtailor',
+  'pinpoint',
   // #391: sites read through their sitemaps.
   'sitemap',
 ] as const;

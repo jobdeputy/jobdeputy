@@ -9,8 +9,10 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
  */
 
 /**
- * Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only).
- * `sitemap` (#391): a site's job pages, by its sitemap.
+ * Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only; #395:
+ * Teamtailor, Pinpoint and Personio, the same; #396: Oracle Recruiting Cloud, the same; #397: Zoho
+ * Recruit and Keka, built but not registered; #392: Recruitee, the same). `sitemap` (#391): a
+ * site's job pages, by its sitemap.
  */
 export const ATS = [
   'greenhouse',
@@ -20,6 +22,13 @@ export const ATS = [
   'workable',
   'gem',
   'rippling',
+  'teamtailor',
+  'pinpoint',
+  'personio',
+  'oracle',
+  'zohorecruit',
+  'keka',
+  'recruitee',
   'sitemap',
 ] as const;
 export type Ats = (typeof ATS)[number];
@@ -188,7 +197,7 @@ export function isoDate(value: unknown, now: Date): string | undefined {
 const WORKPLACE: [RegExp, Workplace][] = [
   [/hybrid/i, 'hybrid'],
   [/remote|telecommute|work from home/i, 'remote'],
-  [/on-?site|in[- ]office|office/i, 'onsite'],
+  [/on[-_]?site|in[- ]office|office/i, 'onsite'],
 ];
 
 export function workplaceFrom(value: unknown): Workplace | undefined {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IT_SKILLS, readItFacts } from '../src/classify/packs/it-facts.js';
-import { MAX_FACET_SKILLS, readFacets } from '../src/facets.js';
+import { afterFieldChange, MAX_FACET_SKILLS, readFacets } from '../src/facets.js';
 
 // The words themselves are the IT pack's (#377, its own tests): here only what the visit keeps.
 describe('readFacets (#381)', () => {
@@ -24,5 +24,36 @@ describe('readFacets (#381)', () => {
     expect(readFacets('unclassified', 'Python and AWS')).toBeUndefined();
     expect(readFacets('toString', 'Python')).toBeUndefined();
     expect(readFacets('it', 'Friendly team, good coffee.')).toBeUndefined();
+  });
+});
+
+describe('a field that changes (#381, after #380)', () => {
+  it('keeps the facts while the field stays', () => {
+    expect(afterFieldChange({ field: 'it', detail: { state: 'fetched' } }, 'it')).toEqual({
+      dropFacets: false,
+    });
+  });
+
+  it('drops the old field’s facts, and reads a fetched text again for a field with facts', () => {
+    // Out of IT: no facts of IT's stay, and none to read again.
+    expect(
+      afterFieldChange(
+        { field: 'it', detail: { state: 'fetched' }, facets: { skills: ['go'] } },
+        'unclassified',
+      ),
+    ).toEqual({ dropFacets: true });
+    // Into IT with a text: read again, for IT's facts.
+    expect(afterFieldChange({ field: 'unclassified', detail: { state: 'fetched' } }, 'it')).toEqual(
+      {
+        dropFacets: true,
+        detail: { state: 'wanted' },
+      },
+    );
+    // Into IT with no text: the description step decides as before.
+    expect(
+      afterFieldChange({ field: 'unclassified', detail: { state: 'not_needed' } }, 'it'),
+    ).toEqual({
+      dropFacets: true,
+    });
   });
 });

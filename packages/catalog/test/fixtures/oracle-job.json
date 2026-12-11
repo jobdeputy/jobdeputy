@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "Id": "300101",
+      "Title": "Principal Software Engineer, Platform",
+      "Category": "Engineering",
+      "RequisitionType": "Professional",
+      "RequisitionId": 300000000000901,
+      "ExternalPostedStartDate": "2026-12-09T03:16:06+00:00",
+      "JobSchedule": "Full time",
+      "ExternalContactName": "Jane Example",
+      "ExternalContactEmail": "jane.example@example.com",
+      "HiringManager": "John Example",
+      "ContractType": null,
+      "ExternalPostedEndDate": null,
+      "ExternalDescriptionStr": "<p>Build the platform that runs Acme's services.</p>",
+      "CorporateDescriptionStr": "<p>Acme makes things.</p>",
+      "OrganizationDescriptionStr": "",
+      "ShortDescriptionStr": "Build the platform that runs Acme's services.",
+      "ContentLocale": "en",
+      "PrimaryLocation": "Austin, TX, United States",
+      "PrimaryLocationCountry": "US",
+      "ExternalQualificationsStr": "<ul><li>Ten years of distributed systems</li></ul>",
+      "InternalQualificationsStr": "<p>Internal only: referral bonus applies</p>",
+      "InternalResponsibilitiesStr": "<p>Internal only: reports to the platform team lead</p>",
+      "ExternalResponsibilitiesStr": "<ul><li>Run the build system</li></ul>",
+      "JobFunctionCode": "SWE",
+      "WorkplaceTypeCode": "ORA_HYBRID",
+      "WorkplaceType": "Hybrid",
+      "NumberOfOpenings": null,
+      "JobFunction": "Software Engineering",
+      "secondaryLocations": [{ "Name": "Bengaluru, Karnataka, India", "CountryCode": "IN" }],
+      "workLocation": [
+        { "AddressLine1": "1 Example Street", "TownOrCity": "Austin", "PostalCode": "78701" }
+      ],
+      "media": [],
+      "skills": []
+    }
+  ],
+  "count": 1,
+  "hasMore": false,
+  "limit": 499,
+  "offset": 0,
+  "links": []
+}

@@ -1,3 +1,4 @@
+import type { CatalogJob } from '@jobdeputy/shared';
 import { readItFacts } from './classify/packs/it-facts.js';
 
 /**
@@ -28,6 +29,28 @@ const FIELD_FACTS: Readonly<Record<string, (text: string) => Record<string, unkn
       return Object.keys(facts).length > 0 ? facts : undefined;
     },
   };
+
+/** Whether a field reads facts from a description at all. */
+export function hasFacets(field: string): boolean {
+  return Object.hasOwn(FIELD_FACTS, field);
+}
+
+/**
+ * A job whose field changed (#380): its facts are of the field it had, so it keeps none, and one
+ * whose text was fetched, now in a field that reads facts, wants its text again for them.
+ */
+export function afterFieldChange(
+  stored: Pick<CatalogJob, 'field' | 'detail' | 'facets'>,
+  field: string,
+): { dropFacets: boolean; detail?: CatalogJob['detail'] } {
+  if (stored.field === field) return { dropFacets: false };
+  return {
+    dropFacets: true,
+    ...(stored.detail.state === 'fetched' && hasFacets(field)
+      ? { detail: { state: 'wanted' as const } }
+      : {}),
+  };
+}
 
 /** The field's facts from a job's (scrubbed, plain) description; `undefined` when there are none. */
 export function readFacets(field: string, text: string): Record<string, unknown> | undefined {

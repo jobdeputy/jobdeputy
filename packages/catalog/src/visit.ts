@@ -1,4 +1,5 @@
 import type { CatalogJob } from '@jobdeputy/shared';
+import { afterFieldChange } from './facets.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { type BoardTier, boardTier, FAILING_AFTER, nextVisitAt, nextWave } from './plan.js';
 
@@ -120,7 +121,7 @@ export function takeDecision(
 // A listed job as stored
 // ---------------------------------------------------------------------------------------------
 
-/** What the classifier says of a job (#376 to #380); until it is wired, `UNCLASSIFIED`. */
+/** What the classifier says of a job's title (#376 to #380). */
 export type Classification = Pick<
   CatalogJob,
   'field' | 'family' | 'occ' | 'level' | 'grade' | 'facets' | 'classifierVersion'
@@ -131,6 +132,71 @@ export const UNCLASSIFIED: Classification = Object.freeze({
   occ: Object.freeze({ method: 'none', confidence: 0 }),
   classifierVersion: 0,
 });
+
+/**
+ * #380: everything the classifier reads of one job: its title's classification, and its places,
+ * workplace, job type and pay (the feed's own values first). Built by the visit worker's reader
+ * (`createJobReaders` in `@jobdeputy/catalog/classify`), which `visit.ts` does not import, so the
+ * title table stays out of everything else that uses this package.
+ */
+export interface JobReading extends Classification {
+  locations: CatalogJob['locations'];
+  /** Sorted, each once; empty when none is known. */
+  countries: string[];
+  remoteCountries: string[];
+  workplace?: NonNullable<CatalogJob['workplace']>;
+  employmentType?: string;
+  salary?: NonNullable<CatalogJob['salary']>;
+  /** The feed's own values, only when the reading changed one of them. */
+  asListed?: NonNullable<CatalogJob['asListed']>;
+}
+
+/** The feed's own values of a listed job, as `asListed` keeps them. */
+export type ListedValues = Pick<
+  ExtractedJob,
+  'locations' | 'workplace' | 'employmentType' | 'salary'
+>;
+
+/** How the visit reads a listed job: the employer is the board's name (`dupKey`'s). */
+export type JobReader = (job: ExtractedJob, employer: string) => JobReading;
+
+/** The countries named by a list of places: sorted, each once. */
+export function countriesIn(places: readonly { country?: string | undefined }[]): string[] {
+  return [...new Set(places.flatMap((place) => (place.country ? [place.country] : [])))].sort();
+}
+
+/**
+ * A reading with no classifier: the feed's own values and `UNCLASSIFIED`. What a visit wrote
+ * before #380, and what `diffListed` reads with when it is given no reader.
+ */
+export function feedReading(job: ListedValues): JobReading {
+  return {
+    ...UNCLASSIFIED,
+    locations: job.locations,
+    countries: countriesIn(job.locations),
+    remoteCountries: [],
+    ...(job.workplace ? { workplace: job.workplace } : {}),
+    ...(job.employmentType ? { employmentType: job.employmentType } : {}),
+    ...(job.salary ? { salary: job.salary } : {}),
+  };
+}
+
+/**
+ * #380: the feed's own values of a stored job: `asListed` where the reading changed them, else
+ * the job's own (a job written before #380, or one the packs left as the feed gave it).
+ */
+export function listedValues(job: CatalogJob): ListedValues & { text?: true } {
+  const from = job.asListed ?? job;
+  return {
+    locations: from.locations,
+    ...(from.workplace ? { workplace: from.workplace } : {}),
+    ...(from.employmentType
+      ? { employmentType: from.employmentType as NonNullable<ExtractedJob['employmentType']> }
+      : {}),
+    ...(from.salary ? { salary: from.salary as NonNullable<ExtractedJob['salary']> } : {}),
+    ...(job.asListed?.text ? { text: true as const } : {}),
+  };
+}
 
 export interface JobSource {
   boardKey: string;
@@ -143,8 +209,16 @@ export interface JobSource {
 }
 
 export interface DiffOptions {
-  /** #380 wires the classifier here. */
-  classify?: (job: ExtractedJob) => Classification;
+  /**
+   * #380: reads each listed job before it is compared (the classifier and the country packs).
+   * Without one, the feed's own values and `UNCLASSIFIED` (`feedReading`).
+   */
+  classify?: JobReader;
+  /**
+   * #380: reads a stored job again from the feed's own values it keeps, as a `reclassify` visit
+   * does (`JobReaders.reread`): for a job listed unchanged without its text whose reading differs.
+   */
+  reread?: (stored: CatalogJob, employer: string) => JobReading;
   /** Whether a job of this field in these countries gets its description (a launched field). */
   wantsDescription?: (field: string, countries: readonly string[]) => boolean;
 }
@@ -174,6 +248,13 @@ const firstNamed = (...names: (string | undefined)[]) =>
   names.find((name) => name !== undefined && cleaned(name) !== '') ?? '';
 
 /**
+ * The employer a job's `dupKey` and its reading name: the board's name, else the listing's
+ * company, else the board's key; never nothing. A `reclassify` visit names it the same way.
+ */
+export const jobEmployer = (source: Pick<JobSource, 'boardKey' | 'employer'>, company?: string) =>
+  firstNamed(source.employer, company, source.boardKey);
+
+/**
  * A job's one city for its `dupKey`: of all its places, the first in the alphabet, so the order
  * a feed happens to list them in changes nothing.
  */
@@ -191,11 +272,6 @@ function keyCity(job: ExtractedJob): string | undefined {
 const inOrder = (places: ExtractedJob['locations']) =>
   [...places].sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
 
-/** The countries a job is in, from its places: sorted, each once. */
-function countriesOf(job: ExtractedJob): string[] {
-  return [...new Set(job.locations.flatMap((l) => (l.country ? [l.country] : [])))].sort();
-}
-
 /** Everything of a stored job that the listing decides (not its lifecycle). */
 type Posting = Omit<
   CatalogJob,
@@ -210,12 +286,46 @@ type Posting = Omit<
   | 'detail'
 >;
 
-function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting {
-  const countries = countriesOf(job);
-  // The board's name, else the listing's company, else the board's key: never nothing.
-  const employer = firstNamed(source.employer, job.companyName, source.boardKey);
-  const classification = (options.classify ?? (() => UNCLASSIFIED))(job);
+/**
+ * A reading as stored attributes: the places, workplace, job type and pay it read, and its
+ * classification. An empty list of countries is no attribute at all (DynamoDB has no empty set).
+ */
+export function readingAttributes(reading: JobReading) {
+  const { locations, countries, remoteCountries, workplace, employmentType, salary, asListed } =
+    reading;
   return {
+    ...(workplace ? { workplace } : {}),
+    ...(employmentType ? { employmentType } : {}),
+    ...(salary ? { salary } : {}),
+    locations,
+    ...(asListed ? { asListed } : {}),
+    ...(countries.length > 0 ? { countries } : {}),
+    ...(remoteCountries.length > 0 ? { remoteCountries } : {}),
+    field: reading.field,
+    ...(reading.family !== undefined ? { family: reading.family } : {}),
+    occ: reading.occ,
+    ...(reading.level !== undefined ? { level: reading.level } : {}),
+    ...(reading.grade !== undefined ? { grade: reading.grade } : {}),
+    ...(reading.facets !== undefined ? { facets: reading.facets } : {}),
+    classifierVersion: reading.classifierVersion,
+  };
+}
+
+function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting | undefined {
+  // The board's name, else the listing's company, else the board's key: never nothing.
+  const employer = jobEmployer(source, job.companyName);
+  // #380: read before it is compared. What the reading changes (places, workplace, pay) is
+  // stored; what decides whether the job changed (`contentHash`, `dupKey`, the feed's
+  // countries) is still built from the feed's own values, so a better reading alone is never a
+  // change of the job or of the board (see `differs`; it may be a classifier-only rewrite).
+  // `undefined`: the readers threw on it (`diffListed` writes nothing of it).
+  let reading: JobReading;
+  try {
+    reading = (options.classify ?? feedReading)(job, employer);
+  } catch {
+    return undefined;
+  }
+  const value: Posting = {
     boardKey: source.boardKey,
     jobId: job.jobId,
     title: job.title,
@@ -223,9 +333,6 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
     ...(job.companyName ? { companyName: job.companyName } : {}),
     ...(job.externalId ? { externalId: job.externalId } : {}),
-    ...(job.workplace ? { workplace: job.workplace } : {}),
-    ...(job.employmentType ? { employmentType: job.employmentType } : {}),
-    ...(job.salary ? { salary: job.salary } : {}),
     ...(job.postedAt ? { postedAt: job.postedAt } : {}),
     ...(job.revisedAt ? { revisedAt: job.revisedAt } : {}),
     // Hashed with the places in one order, so a feed that lists them in another order at the
@@ -233,9 +340,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     // with more places than are kept, 20, is cut in feed order before it reaches here: on a
     // feed that reorders them, such a job can still read as changed. A known limit.)
     contentHash: contentHash({ ...job, locations: inOrder(job.locations) }),
-    locations: job.locations,
-    ...(countries.length > 0 ? { countries } : {}),
-    ...classification,
+    ...readingAttributes(reading),
     dupKey: dupKey(employer, job.title, keyCity(job)),
     // The hash only, never the text: it shows a changed description and a repost. The text
     // itself goes to S3 (#381, the worker).
@@ -243,6 +348,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
   };
+  return value;
 }
 
 /** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
@@ -257,8 +363,16 @@ export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
  * change of the listing, since a feed may move it for edits nobody sees. Elsewhere an edit to
  * the text alone, with the same title, places and links, is not seen (a known limit, in
  * catalog.md).
+ *
+ * #380: only what the feed gave counts, never what the classifier read of it. The countries
+ * compared are the feed's own (`listedValues`, as before #380), not the stored `countries`, which
+ * the packs may have added to. So a classifier that reads a job better, or a job written before
+ * #380, is not a changed job, and does not make its board look changed (the board's
+ * `lastChangeAt` and tier). Such a job takes the new reading at its next real change, from a
+ * `reclassify` visit, or, on a list that carries its text, from this visit as a classifier-only
+ * rewrite (`ListDiff.reclassified`); none of those touches the board's tier.
  */
-function differs(stored: CatalogJob, listed: Posting): boolean {
+function differs(stored: CatalogJob, listed: Posting, job: ExtractedJob): boolean {
   return (
     stored.contentHash !== listed.contentHash ||
     stored.jobUrl !== listed.jobUrl ||
@@ -268,7 +382,7 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     // A credit the source requires, added or corrected since.
     stored.source.adapter !== listed.source.adapter ||
     stored.source.credit !== listed.source.credit ||
-    (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
+    countriesIn(listedValues(stored).locations).join() !== countriesIn(job.locations).join() ||
     (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
   );
 }
@@ -445,6 +559,27 @@ export interface ListDiff {
   unchanged: number;
   /** The IDs this list named, for the close rule. */
   seen: string[];
+  /**
+   * #380: jobs listed unchanged, from a list that carries their text, whose stored reading
+   * differs from this one: rewritten with this reading (`reclassifiedJob`'s write). Counted in
+   * `unchanged` too: they are no change of the job or of the board. A reclassify visit cannot
+   * correct what was read from a list's text (it has no text); this is where that is corrected,
+   * whatever version the stored job carries (a job's version is only the one that last changed
+   * it, and a reclassify visit may have rewritten it without the text).
+   */
+  reclassified: CatalogJob[];
+  /**
+   * #380: jobs the readers threw on (on the listing, or reading a stored one again). None is
+   * written, new, changed, reopened or unchanged: each is in `seen`, so never closed, and left as
+   * stored, its `contentHash` too, so the first visit that can read it writes the change. Counted
+   * in nothing else.
+   */
+  unread: number;
+  /**
+   * #380: of `unread`, the jobs the catalog does not hold open (new, closed or expired): an
+   * adapter that reads a page only when it changed (the sitemap's) would not name them again.
+   */
+  unreadNotOpen: number;
 }
 
 /**
@@ -465,7 +600,14 @@ export function diffListed(
   skip: ReadonlySet<string> = new Set(),
 ): ListDiff {
   const at = now.toISOString();
-  const diff: ListDiff = { writes: [], unchanged: 0, seen: [] };
+  const diff: ListDiff = {
+    writes: [],
+    unchanged: 0,
+    seen: [],
+    reclassified: [],
+    unread: 0,
+    unreadNotOpen: 0,
+  };
   const done = new Set<string>();
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
@@ -473,8 +615,15 @@ export function diffListed(
     diff.seen.push(job.jobId);
     if (skip.has(job.jobId)) continue;
     const next = posting(job, source, options);
-    const wanted = options.wantsDescription?.(next.field, next.countries ?? []) ?? false;
     const old = stored.get(job.jobId);
+    if (next === undefined) {
+      diff.unread++;
+      if (old === undefined || isExpired(old, now) || old.closedAt !== undefined) {
+        diff.unreadNotOpen++;
+      }
+      continue;
+    }
+    const wanted = options.wantsDescription?.(next.field, next.countries ?? []) ?? false;
 
     if (old === undefined || isExpired(old, now)) {
       diff.writes.push({
@@ -493,7 +642,7 @@ export function diffListed(
     }
 
     const reopened = old.closedAt !== undefined;
-    const changed = differs(old, next);
+    const changed = differs(old, next, job);
     // Written only for a text that was or is to be fetched: a revision of a job nobody wants
     // the text of changes nothing stored.
     const revisedOnly =
@@ -503,6 +652,25 @@ export function diffListed(
       old.detail.goneAt === undefined &&
       (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted');
     if (!reopened && !changed && !revisedOnly) {
+      if (options.classify !== undefined) {
+        // No version gate: `withReading` is `undefined` when the reading gives what is stored.
+        let again: CatalogJob | 'unread' | undefined = withReading(
+          old,
+          next,
+          now,
+          options.wantsDescription,
+        );
+        if (again !== undefined && job.description === undefined) {
+          // Listed without its text: read again as a `reclassify` visit would, so what came
+          // from text it had once (`asListed.text`) is kept, never read away.
+          again = rereadJob(old, options, jobEmployer(source, job.companyName), now);
+        }
+        if (again === 'unread') {
+          diff.unread++;
+          continue;
+        }
+        if (again !== undefined) diff.reclassified.push(again);
+      }
       diff.unchanged++;
       continue;
     }
@@ -520,12 +688,16 @@ export function diffListed(
     // asked for is wanted only for a launched field.
     const had = old.detail.state === 'fetched';
     const waiting = old.detail.state === 'wanted';
+    // #381: a job whose field changed keeps no facts of the old one, and a fetched text is read
+    // again for a field that reads facts.
+    const moved = afterFieldChange(old, next.field);
     const detail: CatalogJob['detail'] =
-      (had && !newText) || (waiting && revisedOnly)
+      moved.detail ??
+      ((had && !newText) || (waiting && revisedOnly)
         ? old.detail
         : wanted || had || waiting
           ? { state: 'wanted' }
-          : { state: 'not_needed' };
+          : { state: 'not_needed' });
     diff.writes.push({
       kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
@@ -542,12 +714,17 @@ export function diffListed(
           : {}),
         // What the description step read from the text stays while the text does.
         // So do they through a revision alone, until the text read again replaces them.
-        ...(next.facets === undefined && old.facets !== undefined && (!newText || revisedOnly)
+        ...(next.facets === undefined &&
+        old.facets !== undefined &&
+        (!newText || revisedOnly) &&
+        !moved.dropFacets
           ? { facets: old.facets }
           : {}),
-        ...(next.remoteCountries === undefined &&
-        old.remoteCountries !== undefined &&
-        (!newText || revisedOnly)
+        // Where a remote job is open (#372, #380): kept from the stored job only while the
+        // text is the same, the job is still remote and the feed's places are as they were (the
+        // stored ones may come from the fetched description, #381); otherwise this reading's,
+        // none included.
+        ...((!newText || revisedOnly) && keepsRemote(old, next, job.locations)
           ? { remoteCountries: old.remoteCountries }
           : {}),
         firstSeenAt: old.firstSeenAt,
@@ -560,6 +737,169 @@ export function diffListed(
     });
   }
   return diff;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Classifying again (#380)
+// ---------------------------------------------------------------------------------------------
+
+/** A list visit's `reclassify`-style rewrite of one stored job, none, or `unread` (it threw). */
+function rereadJob(
+  stored: CatalogJob,
+  options: DiffOptions,
+  employer: string,
+  now: Date,
+): CatalogJob | 'unread' | undefined {
+  if (options.reread === undefined) return undefined;
+  try {
+    return reclassifiedJob(stored, options.reread(stored, employer), now, options.wantsDescription);
+  } catch {
+    return 'unread';
+  }
+}
+
+/** The attributes a reading decides. Not `facets` (the description step's, #381). */
+const READ = [
+  'locations',
+  'asListed',
+  'countries',
+  'remoteCountries',
+  'workplace',
+  'employmentType',
+  'salary',
+  'field',
+  'family',
+  'occ',
+  'level',
+  'grade',
+] as const;
+
+/**
+ * One spelling of a value whatever order its object keys, and its lists, were written in, and
+ * whether an empty value is there or not: what decides a classifier-only rewrite. A feed that
+ * lists the same places in another order (its `contentHash` sorts them) is no new reading.
+ */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value
+      .map(canonical)
+      .map((inner) => [JSON.stringify(inner), inner] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, inner]) => inner);
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .flatMap((key) => {
+          const inner = (value as Record<string, unknown>)[key];
+          const none = inner === undefined || (Array.isArray(inner) && inner.length === 0);
+          return none ? [] : [[key, canonical(inner)]];
+        }),
+    );
+  }
+  return value;
+}
+
+const readPart = (job: Partial<CatalogJob>) =>
+  JSON.stringify(canonical(Object.fromEntries(READ.map((name) => [name, job[name]]))));
+
+/**
+ * A `reclassify` visit's write for one stored job, or `undefined` when the new reading gives what
+ * is stored already: only jobs whose result changed are written (a new `classifierVersion` alone
+ * is no reason to write). The write keeps everything the reading does not decide: the posting,
+ * `contentHash`, `dupKey` (it places the job in the snapshots' shards, and a new one would make the
+ * job new to readers), the description's `descriptionHash`, `detail` and `facets` (#381: unless
+ * the field changed: then no facets, and a fetched text is read again for a field that reads
+ * them), the repost link
+ * and the dates. `rev` goes up, so the publisher takes it; `changedAt` is the write's time, as on
+ * every write of a job.
+ */
+export function reclassifiedJob(
+  stored: CatalogJob,
+  reading: JobReading,
+  now: Date,
+  wantsDescription?: DiffOptions['wantsDescription'],
+): CatalogJob | undefined {
+  return withReading(stored, readingAttributes(reading), now, wantsDescription);
+}
+
+/**
+ * #372, #380: whether a job's stored `remoteCountries` stand though the new reading found none:
+ * only while the job is still remote and the feed's own places are as they were (they may come
+ * from the fetched description, #381, which this reading did not have). A job no longer remote,
+ * or listed somewhere else, takes the new reading's, none included.
+ */
+function keepsRemote(
+  stored: CatalogJob,
+  reading: Pick<CatalogJob, 'remoteCountries' | 'workplace'>,
+  feedPlaces: ExtractedJob['locations'],
+): boolean {
+  return (
+    reading.remoteCountries === undefined &&
+    stored.remoteCountries !== undefined &&
+    reading.workplace === 'remote' &&
+    placeTexts(listedValues(stored).locations) === placeTexts(feedPlaces)
+  );
+}
+
+/** A feed's places as a set: the same places in another order are the same places. */
+function placeTexts(places: readonly { text: string }[]): string {
+  return JSON.stringify([...new Set(places.map((place) => place.text))].sort());
+}
+
+/**
+ * The stored job with the reading's attributes (those of `READ`, and `classifierVersion`).
+ * #380: a job the new reading puts in a launched field (`wantsDescription`) whose description
+ * was not needed is now wanted, as a new job would be; never the reverse, and a fetched one
+ * stays fetched.
+ */
+function withReading(
+  stored: CatalogJob,
+  reading: Partial<CatalogJob> & Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'>,
+  now: Date,
+  wantsDescription?: DiffOptions['wantsDescription'],
+): CatalogJob | undefined {
+  const next: Partial<CatalogJob> = {
+    ...Object.fromEntries(
+      READ.flatMap((name) => (reading[name] !== undefined ? [[name, reading[name]]] : [])),
+    ),
+    // As a list visit does (a reread's places are the stored job's own feed values).
+    ...(keepsRemote(stored, reading, listedValues(stored).locations)
+      ? { remoteCountries: stored.remoteCountries }
+      : {}),
+    classifierVersion: reading.classifierVersion,
+  };
+  if (readPart(stored) === readPart(next)) return undefined;
+  // What the new reading may leave out is taken off the stored job first, so nothing of the old
+  // reading is left behind.
+  const {
+    asListed: _a,
+    countries: _c,
+    remoteCountries: _r,
+    workplace: _w,
+    employmentType: _e,
+    salary: _s,
+    family: _f,
+    level: _l,
+    grade: _g,
+    facets,
+    ...kept
+  } = stored;
+  const wanted =
+    stored.detail.state === 'not_needed' &&
+    wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
+  // #381: facts are the old field's; a fetched text is read again for a field that reads them.
+  const moved = afterFieldChange(stored, next.field ?? stored.field);
+  return {
+    ...kept,
+    ...next,
+    ...(facets !== undefined && !moved.dropFacets ? { facets } : {}),
+    ...(wanted ? { detail: { state: 'wanted' as const } } : {}),
+    ...(moved.detail !== undefined ? { detail: moved.detail } : {}),
+    changedAt: now.toISOString(),
+    rev: stored.rev + 1,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -650,6 +990,8 @@ export interface VisitedBoard {
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
   open?: number;
+  /** #380: its tier now (a `new` board's first one): kept by a read that left a job unread. */
+  tier?: BoardTier;
   /**
    * The last visit that counted: a read, a failure, a refusal, or a "not now" that was counted
    * as a failed visit. The 30-day close reads it as "the visit before".
@@ -693,6 +1035,12 @@ export type VisitEnd =
       validator?: string;
       /** #387: the newest posting of the open jobs, given for a seeded board's read. */
       newestPostedAt?: string;
+      /**
+       * #380: the readers threw on `jobs` of the visit's `listed` jobs, which were not written.
+       * Any: not every open job is as listed, so `lastCompleteAt` stays where it was. More than
+       * half: a `new` board stays `new`.
+       */
+      unread?: { jobs: number; listed: number };
     }
   /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
   | ({ kind: 'failed'; code: string } & PartWritten)
@@ -745,7 +1093,11 @@ export interface BoardResult {
  *   check or that read saw).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
- *   does not move: the held-back jobs were not seen.
+ *   does not move: the held-back jobs were not seen. #380: nor after a read that left any job
+ *   unread (`unread`: the readers threw on it), so the catalog's answer for the board is never
+ *   taken as a whole read that closes a person's own copy of that job (an `ok` board keeps its
+ *   older date; a board promoted with such a job has none). A `new` board most of whose jobs
+ *   were unread stays `new`, with its tier.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
  *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host
@@ -790,22 +1142,31 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         now,
       );
       const held = end.held > 0;
+      // #380: not every open job as listed: no complete read. A `new` board most of whose jobs
+      // were unread stays `new` (and keeps its creation tier, `daily` unless the import set one).
+      const unread = end.unread !== undefined && end.unread.jobs > 0 ? end.unread : undefined;
+      const partial = held || unread !== undefined;
+      const keepNew =
+        unread !== undefined && board.status === 'new' && unread.jobs * 2 > unread.listed;
+      const next = held ? wave : nextVisitAt(keepNew ? (board.tier ?? tier) : tier, now, country);
       return {
-        status: 'ok',
-        tier,
+        ...(keepNew ? {} : { status: 'ok' as const, tier }),
         failures: 0,
         lastError: null,
         failingSince: null,
         failingFrom: null,
         notNows: null,
-        nextVisitAt: (held ? wave : nextVisitAt(tier, now, country)).toISOString(),
+        nextVisitAt: next.toISOString(),
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
-        ...(held ? {} : { lastCompleteAt: at }),
+        ...(partial ? {} : { lastCompleteAt: at }),
         ...(changed ? { lastChangeAt: at } : {}),
         // A close held back: not a complete read, so the seed stays for the next one.
         ...(seed !== undefined
-          ? { ...(lastChangeAt ? { lastChangeAt } : {}), ...(held ? {} : { seededChangeAt: null }) }
+          ? {
+              ...(lastChangeAt ? { lastChangeAt } : {}),
+              ...(partial ? {} : { seededChangeAt: null }),
+            }
           : {}),
         // Unchanged: the saved validator stays. A pending close forgets it.
         ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),

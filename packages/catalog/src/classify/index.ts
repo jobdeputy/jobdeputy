@@ -4,6 +4,7 @@
  */
 export * from './classify.js';
 export * from './clean.js';
+export * from './job.js';
 export * from './pack.js';
 export * from './packs/index.js';
 export type { CloseTitle, TitleEntry, TitleTable, TitleTableData } from './table.js';

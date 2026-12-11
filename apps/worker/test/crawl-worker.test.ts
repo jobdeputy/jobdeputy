@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { contentHash, type ExtractedJob } from '@jobdeputy/catalog';
+import { boardResult, contentHash, type ExtractedJob } from '@jobdeputy/catalog';
 import type {
   CatalogBoard,
   CatalogJob,
@@ -1133,6 +1133,53 @@ describe('crawl worker: the catalog (#374)', () => {
     );
   });
 
+  // #395: the same for Teamtailor and Pinpoint, whose every page on the company's host names
+  // the board, the site's root included.
+  describe.each([
+    ['teamtailor', 'https://acme.teamtailor.com/', 'teamtailor:acme'],
+    ['pinpoint', 'https://acme.pinpointhq.com/', 'pinpoint:acme'],
+  ] as const)('a %s board, which only the catalog reads (#395)', (id, site, key) => {
+    const boardRow = (status: CatalogBoard['status']) => row({ boardKey: key, status });
+    function siteHops(ctx: ReturnType<typeof withCatalog>) {
+      const requested: string[] = [];
+      ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+        await beforeHop?.(new URL(url), { pageRequested: false });
+        requested.push(url);
+        if (url === URL_) {
+          await beforeHop?.(new URL(site), { pageRequested: true });
+          requested.push(site);
+        }
+        return page({ url: url === URL_ ? site : url });
+      });
+      return requested;
+    }
+
+    it('reads a held board as a page with its adapter and answers on, never from the catalog', async () => {
+      const ctx = withCatalog(site, boardRow('ok'), {
+        switches: { ...ON, adapters: { [id]: { enabled: true } } },
+      });
+      const requested = siteHops(ctx);
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(requested).toContain(site);
+      expect(ctx.catalog.jobs).not.toHaveBeenCalled();
+      expect(ctx.catalog.addBoard).not.toHaveBeenCalled();
+      expect(ctx.catalog.board).toHaveBeenCalledWith(key);
+    });
+
+    it.each(['opted_out', 'paused'] as const)(
+      'never requests a %s board: by a link or a redirect hop, whatever the switches',
+      async (status) => {
+        for (const url of [site, URL_]) {
+          const ctx = withCatalog(url, boardRow(status), { switches: CATALOG_OFF });
+          const requested = siteHops(ctx);
+          expect(await processRecord(record(), ctx.deps)).toBe('failed');
+          expect(ctx.state.error?.code).toBe('not_read');
+          expect(requested).not.toContain(site);
+        }
+      },
+    );
+  });
+
   it('asks the catalog once per board, however many requests the board takes', async () => {
     const ctx = withCatalog(URL_, undefined);
     const requested = hops(ctx);
@@ -1483,6 +1530,46 @@ describe('crawl worker: the catalog (#374)', () => {
     one.deps.listedJobIds.mockResolvedValue(['gone-1']);
     await processRecord(record(), one.deps);
     expect(one.deps.closeJobs).not.toHaveBeenCalled();
+  });
+
+  it('#380: never closes a job the catalog left unread: a board promoted with one has no whole read', async () => {
+    // A person's crawl of a new board saved job X; the board's first visit could not read X
+    // (one of three), so the catalog does not hold it.
+    const ended = boardResult(
+      { status: 'new', failures: 0, tier: 'daily' },
+      {
+        kind: 'read',
+        unchanged: false,
+        changed: true,
+        open: 2,
+        held: 0,
+        unread: { jobs: 1, listed: 3 },
+      },
+      new Date('2026-09-29T10:00:00Z'),
+    );
+    expect(ended.status).toBe('ok');
+    const { lastCompleteAt: _, ...board } = row({ status: 'ok' });
+    const after = withCatalog(
+      BOARD_URL,
+      { ...board, ...(ended.lastCompleteAt ? { lastCompleteAt: ended.lastCompleteAt } : {}) },
+      { answer: { boardKey: 'greenhouse:acme' } },
+    );
+    after.deps.listedJobIds.mockResolvedValue(['job-x']);
+    await processRecord(record(), after.deps);
+    expect(after.deps.closeJobs).not.toHaveBeenCalled();
+    expect(after.state.source?.listedJobIds).toContain('job-x');
+    // Read with nothing unread: whole, and X is closed.
+    const whole = boardResult(
+      { status: 'new', failures: 0, tier: 'daily' },
+      { kind: 'read', unchanged: false, changed: true, open: 2, held: 0 },
+      new Date('2026-09-29T10:00:00Z'),
+    );
+    const read = withCatalog(BOARD_URL, row({ lastCompleteAt: whole.lastCompleteAt as string }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    read.deps.listedJobIds.mockResolvedValue(['job-x']);
+    await processRecord(record(), read.deps);
+    expect(read.deps.closeJobs).toHaveBeenCalled();
   });
 
   it('reads the posting when the one job closed since the API answered, on a board that is read', async () => {

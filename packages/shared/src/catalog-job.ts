@@ -16,10 +16,49 @@ export type JobLevel =
   | 'director'
   | 'executive';
 
+/** A job's place: as the feed gave it, or (#380) as the country packs read it. */
+export interface CatalogPlace {
+  text: string;
+  city?: string;
+  region?: string;
+  country?: string;
+}
+
+/**
+ * A job's pay, as written, never converted. #380: `basis: 'ctc'` when the pay was read from
+ * India's "CTC" or "LPA" (the cost to the company, not the take-home pay).
+ */
+export interface CatalogSalary {
+  min?: number;
+  max?: number;
+  currency: string;
+  period: string;
+  basis?: 'ctc';
+}
+
+/**
+ * #380: what the feed itself gave of the values the packs read, kept only on a job where the
+ * packs changed one of them, so a reclassify run can read the job again exactly as its visit
+ * did, without a request to the site. Absent: the job's own `locations`, `workplace`,
+ * `employmentType` and `salary` are the feed's. Never published.
+ */
+export interface CatalogAsListed {
+  locations: CatalogPlace[];
+  workplace?: 'onsite' | 'hybrid' | 'remote';
+  employmentType?: string;
+  salary?: CatalogSalary;
+  /**
+   * The list's own description changed what was read (the workplace, the places a remote job is
+   * open to, or the pay). A reclassify run has no text, so it keeps those values as stored.
+   */
+  text?: true;
+}
+
 export interface CatalogJob {
   boardKey: string;
   jobId: string;
-  // The posting, as a person's job has it (section 8), without the description.
+  // The posting, as a person's job has it (section 8), without the description. #380: the
+  // workplace, job type, pay and places are what the classifier read, the feed's own first.
   title: string;
   jobUrl: string;
   applyUrl?: string;
@@ -27,12 +66,14 @@ export interface CatalogJob {
   externalId?: string;
   workplace?: 'onsite' | 'hybrid' | 'remote';
   employmentType?: string;
-  salary?: { min?: number; max?: number; currency: string; period: string };
+  salary?: CatalogSalary;
   postedAt?: string;
   /** #381: the posting's own revision, from a feed that gives one (Greenhouse's `updated_at`). */
   revisedAt?: string;
   contentHash: string;
-  locations: { text: string; city?: string; region?: string; country?: string }[];
+  locations: CatalogPlace[];
+  /** #380: the feed's own values, where the packs changed them (see the type). */
+  asListed?: CatalogAsListed;
   /** Where the job is (ISO 3166-1 alpha-2). None known: the job is not published. */
   countries?: string[];
   /** Where a remote job is open. */

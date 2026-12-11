@@ -10,6 +10,7 @@ import {
   CATALOG_COST_PRICES,
   catalogQueries,
   createLogger,
+  UNCLASSIFIED_REPORT_TITLES,
 } from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
 
@@ -49,6 +50,34 @@ export interface ReportInput {
   usage: Row | undefined;
   /** Adapters whose changed-format guard switched them off (`ADAPTER#<id>` tripped). */
   tripped: string[];
+  /** #380: the most common unclassified titles (`title`, `unclassifiedJobs`), most first. */
+  titles?: Row[];
+  /** #380: visits skipped as `classifier_failed`, and their boards (one row, or none). */
+  classifierFailed?: Row | undefined;
+  /** #380: the boards with a listed job the readers threw on. */
+  unreadBoards?: Row | undefined;
+}
+
+/** #380: the longest title the report shows. */
+export const REPORT_TITLE_CHARS = 100;
+
+/**
+ * #380: the report's list of the most common unclassified titles: at most
+ * `UNCLASSIFIED_REPORT_TITLES`, each on one line and cut to `REPORT_TITLE_CHARS` characters
+ * (the log lines are cut already; a line is never trusted to be).
+ */
+export function titleLines(rows: readonly Row[]): string[] {
+  return rows
+    .map((row) => ({
+      title: Array.from((row.title ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim())
+        .slice(0, REPORT_TITLE_CHARS)
+        .join(''),
+      jobs: num(row, 'unclassifiedJobs'),
+    }))
+    .filter((row) => row.title !== '' && row.jobs > 0)
+    .sort((a, b) => b.jobs - a.jobs)
+    .slice(0, UNCLASSIFIED_REPORT_TITLES)
+    .map((row) => `  ${row.jobs}  ${row.title}`);
 }
 
 const num = (row: Row | undefined, key: string) => {
@@ -89,18 +118,40 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const changedJobs = num(input.jobs, 'changedJobs');
   const closedJobs = num(input.jobs, 'closedJobs');
   const unclassified = num(input.jobs, 'unclassifiedJobs');
+  const reclassified = num(input.jobs, 'reclassifiedJobs');
   const gbSeconds = num(input.usage, 'gbSeconds');
   const runs = num(input.usage, 'runs');
   const lambda =
     gbSeconds * CATALOG_COST_PRICES.lambdaGbSecond + runs * CATALOG_COST_PRICES.lambdaRun;
   // A job written or closed, and a visit's write of its board's result: one unit each at least
   // (an item over 1 KB takes more, and a visit writes its lane and adapter items too).
-  const writes = (newJobs + changedJobs + closedJobs + total) * CATALOG_COST_PRICES.writeUnit;
+  // #380: and a job rewritten for a new classifier only.
+  const writes =
+    (newJobs + changedJobs + closedJobs + reclassified + total) * CATALOG_COST_PRICES.writeUnit;
 
-  const attention = input.tripped.map(
-    (adapter) =>
-      `- The ${adapter} adapter is switched off by its changed-format guard. See docs/runbooks/catalog.md (An adapter that switched itself off).`,
-  );
+  // #380: the readers' faults. Jobs they threw on are not written; a visit they made skip
+  // closes nothing, and its board reads on after three in a row (`stalled`), counted with them.
+  // Any board with such a job asks for a look: a small one all unread never skips.
+  const unread = num(input.jobs, 'unreadJobs');
+  const readerSkips = num(input.classifierFailed, 'classifierSkips');
+  const readerBoards = num(input.classifierFailed, 'classifierBoards');
+  const unreadBoards = num(input.unreadBoards, 'unreadBoards');
+  const attention = [
+    ...input.tripped.map(
+      (adapter) =>
+        `- The ${adapter} adapter is switched off by its changed-format guard. See docs/runbooks/catalog.md (An adapter that switched itself off).`,
+    ),
+    ...(readerSkips > 0
+      ? [
+          `- The classifier threw on most of the list of ${readerBoards} board(s): those visits were skipped, or read on with the jobs unread once a board stalled. See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+        ]
+      : []),
+    ...(unreadBoards > 0
+      ? [
+          `- ${unreadBoards} board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated). See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+        ]
+      : []),
+  ];
   const lines = [
     `The shared job catalog on ${input.stackName}, the 24 hours to ${input.end.toISOString()}.`,
     '',
@@ -109,7 +160,24 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     ...(adapterLines.length > 0 ? adapterLines : ['  none']),
     '',
     `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
+    ...(reclassified > 0
+      ? [`Classified again (no change of the job): ${reclassified} rewritten.`]
+      : []),
     `Unclassified: ${unclassified} of ${newJobs} new jobs (${percent(unclassified, newJobs)}).`,
+    ...(() => {
+      const titles = titleLines(input.titles ?? []);
+      return titles.length > 0
+        ? [
+            `The most common unclassified titles (at most ${UNCLASSIFIED_REPORT_TITLES}), with their new jobs:`,
+            ...titles,
+          ]
+        : [];
+    })(),
+    ...(unread > 0 || readerSkips > 0
+      ? [
+          `Readers: ${unread} listed job(s) unread, counted once a visit run (not written); ${readerSkips} visit(s) on ${readerBoards} board(s) where the classifier threw on most of the list (skipped, or read on once a board stalled).`,
+        ]
+      : []),
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
     `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
     '',
@@ -117,9 +185,12 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     `Dashboard: CloudWatch, ${input.dashboardName}. What to do: docs/runbooks/catalog.md.`,
   ];
   const subject =
-    attention.length > 0
-      ? `[${input.stackName}] Catalog daily report: ${attention.length} adapter(s) switched off`
-      : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
+    input.tripped.length > 0
+      ? `[${input.stackName}] Catalog daily report: ${input.tripped.length} adapter(s) switched off`
+      : attention.length > 0
+        ? // A stalled board is on both lines: counted once (it has unread jobs too).
+          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
+        : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }
 
@@ -139,15 +210,19 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
-  const [visits, jobs, guard, usage, tripped] = await Promise.all([
-    deps.query(visit, catalogQueries.visits(), start, end),
-    deps.query(visit, catalogQueries.jobs(), start, end),
-    deps.query(visit, catalogQueries.guard(), start, end),
-    deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
-    Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : []))).then(
-      (ids) => ids.flat(),
-    ),
-  ]);
+  const [visits, jobs, guard, usage, titles, classifierFailed, unreadBoards, tripped] =
+    await Promise.all([
+      deps.query(visit, catalogQueries.visits(), start, end),
+      deps.query(visit, catalogQueries.jobs(), start, end),
+      deps.query(visit, catalogQueries.guard(), start, end),
+      deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
+      deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
+      deps.query(visit, catalogQueries.classifierFailed(), start, end),
+      deps.query(visit, catalogQueries.unreadBoards(), start, end),
+      Promise.all(
+        CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
+      ).then((ids) => ids.flat()),
+    ]);
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
@@ -157,6 +232,9 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     guard: guard[0],
     usage: usage[0],
     tripped,
+    titles,
+    classifierFailed: classifierFailed[0],
+    unreadBoards: unreadBoards[0],
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

@@ -24,6 +24,10 @@ export const LIVE_BOARDS: Record<string, string> = {
   workday: 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
   // #392: read every night, though the adapter stays off for the catalog until switched on.
   gem: 'https://jobs.gem.com/retool',
+  // #395: the platforms' own career sites, read every night though both adapters stay off for
+  // the catalog until switched on.
+  teamtailor: 'https://career.teamtailor.com/jobs',
+  pinpoint: 'https://workwithus.pinpointhq.com/',
 };
 
 describe('one real board per adapter (nightly, #373)', () => {

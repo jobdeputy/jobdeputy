@@ -12,7 +12,7 @@
  */
 import type { Workplace } from '../../job.js';
 import { type CountryPack, placeKey } from './country.js';
-import { MAX_PLACE, type PackPlace, type PlaceReader } from './places.js';
+import { MAX_PLACE, type PackPlace, type PlacePart, type PlaceReader } from './places.js';
 
 export interface PackWorkplace {
   workplace?: Workplace;
@@ -126,14 +126,9 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
     return seen.has('remote') ? 'remote' : seen.has('onsite') ? 'onsite' : undefined;
   };
 
-  /**
-   * A place field: "Remote - US", "London (Hybrid)", "WFH - Bengaluru", "Home-based, UK".
-   * Gives the places it names besides the workplace, and ties a remote job to them.
-   */
-  const readField = (
-    text: string,
-  ): PackWorkplace & { places: PackPlace[]; each: { text: string; place: PackPlace }[] } => {
-    let rest = text.slice(0, MAX_PLACE);
+  /** A field's text with its workplace phrases each made a comma, and what they said. */
+  const strip = (text: string): { rest: string; seen: Set<Workplace> } => {
+    let rest = text;
     const seen = new Set<Workplace>();
     for (const pattern of DAYS) {
       const m = pattern.exec(rest);
@@ -154,22 +149,88 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
         });
       }
     }
-    rest = rest.replace(/\b(?:no|not|non)[\s-]{0,3},/gi, ',');
+    return { rest: rest.replace(/\b(?:no|not|non)[\s-]{0,3},/gi, ','), seen };
+  };
+
+  // A workplace phrase at the start of a part, after any marks: "Remote - ", "(Hybrid) ",
+  // "3 days in office - ".
+  const leading: (readonly [Workplace | undefined, RegExp])[] = [
+    ...DAYS.map((pattern) => [undefined, new RegExp(`^[^a-z0-9]*${pattern.source}`, 'i')] as const),
+    ...patterns.flatMap(([workplace, list]) =>
+      list.map(
+        (pattern) =>
+          [
+            workplace,
+            new RegExp(`^[^a-z0-9]*(?:(?:no|not|non)[\\s-]{0,3})?(?:${pattern.source})`, 'i'),
+          ] as const,
+      ),
+    ),
+  ];
+  /** A part without the workplace words it starts with: "Remote - US" is "US". */
+  const withoutLeadingWorkplace = (part: string): string => {
+    let out = part;
+    for (let round = 0; round < 3; round += 1) {
+      let cut = 0;
+      for (const [workplace, pattern] of leading) {
+        const m = pattern.exec(out);
+        if (!m) continue;
+        // "Remote sites": a thing, not the job, and so part of the place's words.
+        const next = /^[\s-]{1,3}([a-z]+)/i.exec(out.slice(m[0].length))?.[1];
+        if (workplace && next !== undefined && OBJECTS[workplace].has(next.toLowerCase())) {
+          continue;
+        }
+        cut = m[0].length;
+        break;
+      }
+      if (cut === 0) break;
+      out = out.slice(cut);
+    }
+    return out;
+  };
+
+  /**
+   * A place field: "Remote - US", "London (Hybrid)", "WFH - Bengaluru", "Home-based, UK".
+   * Gives the places it names besides the workplace, and ties a remote job to them.
+   */
+  const readField = (
+    text: string,
+  ): PackWorkplace & {
+    places: PackPlace[];
+    each: { text: string; place: PackPlace }[];
+    /**
+     * Every part the field has: `each`, the ones no pack knows ("Berlin, Germany"), and the
+     * ones that are only an address ("EC1A 1BB"), which are no place to keep.
+     */
+    parts: PlacePart[];
+  } => {
+    // The workplace from the field's first MAX_PLACE characters, as ever.
+    const head = strip(text.slice(0, MAX_PLACE));
+    const seen = head.seen;
     const workplace = decide(seen);
     // What is left names the places: "US only", "within the UK", "California".
-    if (seen.size > 0) rest = rest.replace(FILLER, ' ');
-    let each = places.readEach(rest);
+    const rest = seen.size > 0 ? head.rest.replace(FILLER, ' ') : head.rest;
+    // The places from the whole field, part by part: each read with the workplace and filler
+    // words taken out, and kept as the field wrote it ("The Hague", not "Hague"), less any
+    // workplace words it starts with ("Remote - US" is "US").
+    let parts = places.readParts(text, (part) => {
+      const own = strip(part);
+      const read = seen.size > 0 || own.seen.size > 0 ? own.rest.replace(FILLER, ' ') : own.rest;
+      return { read, text: withoutLeadingWorkplace(part) };
+    });
+    let each = parts.filter((one): one is { text: string; place: PackPlace } => !!one.place);
     // "Remote - must reside in CA, NY or TX": each state, when every code names only one.
     if (CODE_LIST.test(rest)) {
       const codes = rest.match(/\b[A-Z]{2}\b/g) ?? [];
       const states = codes.map((code) => places.regionByCode(code));
       if (states.every((state) => state !== undefined)) {
         each = codes.map((code, i) => ({ text: code, place: states[i] as PackPlace }));
+        parts = each;
       }
     }
     const named = each.map((one) => one.place);
     return {
       each,
+      parts,
       places: named,
       ...(workplace !== undefined ? { workplace } : {}),
       ...(workplace === 'remote' && named.length > 0 ? { openTo: named } : {}),

@@ -49,6 +49,34 @@ const POSTCODE_ONLY = /^\s*(?:\d{5}(?:-\d{4})?|\d{6}|[A-Z]{1,2}\d[A-Z\d]?(?:\s?\
 /** "Greater Boston", "Seattle Metro Area": the place is the city. */
 const AROUND = [/^greater /, / (?:metropolitan|metro) area$/, / metro$/, / area$/];
 
+/** How much of a text that names several places is read, and how many of its parts. */
+const MAX_PARTS_TEXT = MAX_PLACE * 5;
+const MAX_PLACES_IN_TEXT = 20;
+/** What stands between two places: "New York; London", "Leeds | York", "Pune or Remote". */
+const PART_MARK = /[;|/\n]| or /;
+const PART_MARK_AT_START = /^(?:[;|/\n]| or )/;
+/** A street address ("12 Example Street"): no place of its own. */
+const NO_PLACE_OF_ITS_OWN = /^\d+[a-z]?\s/i;
+
+/** One part of a text that names several places. */
+export interface PlacePart {
+  text: string;
+  place?: PackPlace;
+  /** Only a postcode or a street address: it counts as a part, and is kept as no place. */
+  address?: true;
+}
+
+/**
+ * A part's words without the marks around them: ", - London, UK" is "London, UK". A full
+ * stop stays after a lone letter ("Washington, D.C.").
+ */
+function tidyPart(text: string): string {
+  return text
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/[^\p{L}\p{N}.]+$/u, '')
+    .replace(/(?<!(?:^|[^\p{L}])\p{L})\.+$/u, '');
+}
+
 export interface PlaceReader {
   /** One place: `undefined` when the text is no place the packs know for sure. */
   read(text: string): PackPlace | undefined;
@@ -56,6 +84,11 @@ export interface PlaceReader {
   readAll(text: string): PackPlace[];
   /** The same, each with the words it was read from. */
   readEach(text: string): { text: string; place: PackPlace }[];
+  /**
+   * Every part of such a text, with its place when the packs know it ("Berlin" has none).
+   * `prepare` gives, for a part as written, the words to read it from and the words to keep.
+   */
+  readParts(text: string, prepare?: (part: string) => { read: string; text: string }): PlacePart[];
   /** A region by a code that names only it ("TX"), for a list of codes ("CA, NY or TX"). */
   regionByCode(code: string): PackPlace | undefined;
   /** For the classifier core's `isPlace`: whether a part of a title is only a place name. */
@@ -241,18 +274,37 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     return merge(found);
   };
 
-  const readEach = (text: string): { text: string; place: PackPlace }[] => {
-    const out: { text: string; place: PackPlace }[] = [];
+  const readParts = (
+    text: string,
+    prepare: (part: string) => { read: string; text: string } = (part) => ({
+      read: part,
+      text: part,
+    }),
+  ): PlacePart[] => {
+    const out: PlacePart[] = [];
     // " or " in lower case only: "Portland, OR" is Oregon.
-    for (const one of text
-      .slice(0, MAX_PLACE * 5)
-      .split(/[;|/\n]| or /)
-      .slice(0, 20)) {
-      const place = read(one);
-      if (place) out.push({ text: one.trim(), place });
+    const pieces = text.slice(0, MAX_PARTS_TEXT).split(PART_MARK);
+    // The part the bound runs through is cut short ("Ber"): it is left out.
+    if (text.length > MAX_PARTS_TEXT && !PART_MARK_AT_START.test(text.slice(MAX_PARTS_TEXT))) {
+      pieces.pop();
+    }
+    for (const one of pieces.slice(0, MAX_PLACES_IN_TEXT)) {
+      const { read: readable, text: kept } = prepare(one);
+      const words = tidyPart(kept);
+      if (words === '' || words.length > MAX_PLACE) continue;
+      // "EC1A 1BB", "12 Example Street": a part of a place, not a place of its own.
+      const said = tidyPart(readable);
+      if (POSTCODE_ONLY.test(said) || NO_PLACE_OF_ITS_OWN.test(said)) {
+        out.push({ text: words, address: true });
+        continue;
+      }
+      const place = read(readable);
+      out.push(place ? { text: words, place } : { text: words });
     }
     return out;
   };
+  const readEach = (text: string): { text: string; place: PackPlace }[] =>
+    readParts(text).filter((one): one is { text: string; place: PackPlace } => !!one.place);
   const readAll = (text: string): PackPlace[] => readEach(text).map((one) => one.place);
 
   /** A US state, or an Indian state, by a code that names only it ("TX"; not "TN"). */
@@ -272,7 +324,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     });
   };
 
-  return { read, readAll, readEach, regionByCode, isPlace };
+  return { read, readAll, readEach, readParts, regionByCode, isPlace };
 }
 
 /** Whether a reading of the name agrees with a reading of the qualifier after it. */

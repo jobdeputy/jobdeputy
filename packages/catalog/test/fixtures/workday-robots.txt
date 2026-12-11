@@ -1,0 +1,13 @@
+Sitemap: https://acme.wd12.myworkdayjobs.com/External_Career_Site/siteMap.xml
+Sitemap: https://acme.wd12.myworkdayjobs.com/Acme_NewGradRoles/siteMap.xml
+Sitemap: https://acme.wd12.myworkdayjobs.com/Acme_Internships/siteMap.xml
+Sitemap: https://acme.wd12.myworkdayjobs.com/Acme_Research/siteMap.xml
+Sitemap: https://acme.wd12.myworkdayjobs.com/Subsidiary/siteMap.xml
+
+User-agent: *
+Allow: /External_Career_Site/
+Allow: /Acme_NewGradRoles/
+Allow: /Acme_Internships/
+Allow: /Acme_Research/
+Allow: /Subsidiary/
+Disallow: /refreshFacet/

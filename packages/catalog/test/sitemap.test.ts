@@ -7,10 +7,13 @@ import {
   BlockedByRobotsError,
   type BoardRef,
   FeedFormatError,
+  ForeignHostError,
   hashId,
   jobPageId,
   NEVER_READ,
+  NeverReadError,
   NotReviewedError,
+  OffHostSitemapError,
   parseSitemap,
   robotsSitemaps,
   SITEMAP_ADAPTER_LIMITS,
@@ -22,6 +25,7 @@ import {
   sitemapDate,
   sitemapRef,
 } from '../src/index.js';
+import { expectSameDiffs } from './diff-parity.js';
 
 /**
  * #391: the sitemap adapter's contract, on hand-written fixtures in the shapes of iCIMS, JazzHR
@@ -847,6 +851,21 @@ describe('the caps (#391)', () => {
     expect(urls(disallowed)).toEqual([`https://${PHENOM_HOST}/robots.txt`]);
   });
 
+  it('fails the row, loudly and not against the adapter, when every page is on another host (review round 1)', async () => {
+    // The sitemap is served on the board's host but lists another host's pages (a `www.` row
+    // for a bare host, a vanity domain): a row to fix, never a board that refuses us.
+    const elsewhere = `<urlset><url><loc>https://jobs.acme.example/jobs/1001/sre/job</loc></url><url><loc>https://jobs.acme.example/jobs/1002/analyst/job</loc></url></urlset>`;
+    const fetch = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: elsewhere }));
+    const error = await adapter.listJobs(icims, {}, ctx(fetch)).catch((e: unknown) => e);
+    // The visit maps a ForeignHostError that is not NeverReadError to `failed` (`invalid_url`),
+    // logs it as an error naming the board, and counts nothing against the adapter.
+    expect(error).toBeInstanceOf(OffHostSitemapError);
+    expect(error).toBeInstanceOf(ForeignHostError);
+    expect(error).not.toBeInstanceOf(NeverReadError);
+    expect((error as Error).message).toContain('jobs.acme.example');
+    expect((error as Error).message).toContain(ICIMS_HOST);
+  });
+
   it('fails on a sitemap that moved to another host, or that is not there, closing nothing', async () => {
     const moved = serve(
       phenomSite({
@@ -899,6 +918,10 @@ describe('a board row (#391)', () => {
     expect(sitemapRef({ ...phenom, host: '10.0.0.1' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, host: 'localhost' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, platform: 'workday' })).toBeUndefined();
+    // Review round 1: a name every object has is no platform.
+    for (const platform of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(sitemapRef({ ...phenom, platform })).toBeUndefined();
+    }
     expect(sitemapRef({ ...phenom, sitemap: 'https://other.example/sitemap.xml' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, sitemap: '//other.example/sitemap.xml' })).toBeUndefined();
     // An employer's own site says where its job pages are.
@@ -1048,5 +1071,19 @@ describe('parseSitemap (#391)', () => {
       'https://a.example/1.xml',
       'https://a.example/2.xml',
     ]);
+  });
+});
+
+describe('reading the jobs with the classifier changes no visit’s decision (#380)', () => {
+  it.each(CASES)('$name, with pages kept from an earlier read and without', async (c) => {
+    const whole = await read(c.ref, {}, ctx(serve(c.site())));
+    expectSameDiffs(whole.jobs);
+    // Pages kept (`kept`): the jobs read are fewer, and the decisions on them still the same.
+    const held = await read(
+      c.ref,
+      {},
+      ctx(serve(c.site()), { heldOpen: holding(c.jobs), since: NOW }),
+    );
+    if (held.jobs.length > 0) expectSameDiffs(held.jobs);
   });
 });

@@ -34,10 +34,16 @@ describe("a pasted link's visit request (#374)", () => {
     const input = send.mock.calls[0]?.[0].input;
     expect(input.Key).toEqual({ boardKey: 'greenhouse:acme' });
     expect(input.UpdateExpression).toBe('SET visit = :visit');
+    // Not again within `freshMs` of its last visit (a read that kept it new), so pastes of a
+    // popular board do not each read it.
     expect(input.ConditionExpression).toBe(
-      'visit.#seq = :seq AND visit.#state = :idle AND #status = :new',
+      'visit.#seq = :seq AND visit.#state = :idle AND #status = :new AND (attribute_not_exists(lastVisitAt) OR lastVisitAt <= :fresh)',
     );
-    expect(input.ExpressionAttributeValues).toMatchObject({ ':seq': 2, ':new': 'new' });
+    expect(input.ExpressionAttributeValues).toMatchObject({
+      ':seq': 2,
+      ':new': 'new',
+      ':fresh': '2026-12-08T08:00:00.000Z',
+    });
   });
 
   it('refreshes an ok board only when its last visit is 12 hours old', async () => {

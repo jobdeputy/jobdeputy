@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:atom='http://www.w3.org/2005/Atom' version='2.0'>
+<channel>
+<title>Acme - Careers</title><language>en-US</language><link>https://acme.zohorecruit.in/jobs/Careers/rss</link><pubDate>Mon, 07 Dec 2026 10:00:13 IST</pubDate><ttl>5</ttl><description>Post jobs to job search engines, job boards and the web in just a click</description><copyright>![CDATA[Acme]]</copyright>
+<item>
+<title><![CDATA[Backend Engineer]]></title>
+<link>https://acme.zohorecruit.in/jobs/Careers/500100000000100001/Backend-Engineer?source=RSS</link><description><![CDATA[Category: Technology <br><br>Location: Bengaluru Karnataka India <br><br><br><span id="spandesc"><p>Build the services our customers rely on.</p><ul><li>Design and ship APIs.</li><li>Own what you build.</li></ul></span><br /><br><br><br><a href='https://acme.zohorecruit.in/jobs/Careers/500100000000100001/Backend-Engineer?source=RSS'>Details</a> ]]></description><guid isPermaLink='false'>500100000000100001</guid><pubDate>Thu, 03 Dec 2026 12:00:00 IST</pubDate><author>jane.example@acme.example (Jane Example)</author>
+</item>
+<item>
+<title><![CDATA[Content&#x2f;Technical Writer]]></title>
+<link>https://acme.zohorecruit.in/jobs/Careers/500100000000100002/Content-Technical-Writer?source=RSS</link><description><![CDATA[Category: Marketing <br><br>Location: Remote - India <br><br><br><span id="spandesc"><p>Write guides and release notes.</p><p>Salary: 8-12 LPA</p></span><br /><br><br><br><a href='https://acme.zohorecruit.in/jobs/Careers/500100000000100002/Content-Technical-Writer?source=RSS'>Details</a> ]]></description><guid isPermaLink='false'>500100000000100002</guid><pubDate>Tue, 24 Nov 2026 12:00:00 IST</pubDate>
+</item>
+<item>
+<title><![CDATA[QA Engineer]]></title>
+<link>https://careers.acme.example/jobs/Careers/500100000000100003/QA-Engineer?source=RSS</link><description><![CDATA[Category: Technology <br><br>Location: Pune Maharashtra India <br><br><br><span id="spandesc"><p>Test what we ship.</p></span>]]></description><guid isPermaLink='false'>500100000000100003</guid><pubDate>Fri, 20 Nov 2026 12:00:00 IST</pubDate>
+</item>
+</channel>
+</rss>
