@@ -139,7 +139,13 @@ describe('comparing the list with the stored jobs (#372)', () => {
   it('does not write a job listed again and unchanged', () => {
     const job = listed('1');
     const diff = diffListed([job], byId(storedFrom(job)), SOURCE, NOW);
-    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'], reclassified: [] });
+    expect(diff).toEqual({
+      writes: [],
+      unchanged: 1,
+      seen: ['job-1'],
+      reclassified: [],
+      behind: 0,
+    });
   });
 
   it('does not call the same places in another order a change', () => {
@@ -159,7 +165,13 @@ describe('comparing the list with the stored jobs (#372)', () => {
         wantsDescription: () => true,
       },
     );
-    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'], reclassified: [] });
+    expect(diff).toEqual({
+      writes: [],
+      unchanged: 1,
+      seen: ['job-1'],
+      reclassified: [],
+      behind: 0,
+    });
     // Another place is a change.
     const moved = diffListed([listed('1', { locations: [berlin] })], byId(before), SOURCE, NOW);
     expect(moved.writes[0]?.kind).toBe('changed');
@@ -449,33 +461,75 @@ describe('comparing the list with the stored jobs (#372)', () => {
           detail: { state: 'fetched' },
           descriptionHash: fetched.descriptionHash,
           facets: { visa: 'yes' },
-          remoteCountries: ['IN'],
         },
       });
+      // #380: the job is not remote, so remote countries stored for it do not stand.
+      expect(again.writes[0]?.job.remoteCountries).toBeUndefined();
     }
-    // #380, with the real readers: a list's text that says nothing of where a remote job is
-    // open keeps what was stored (it may be the fetched text's); a reading that finds some
-    // replaces it.
+  });
+
+  describe('where a remote job is open, with the real readers (#380)', () => {
     const options = { wantsDescription: () => true, classify: READERS.read };
-    const quiet = diffListed(
-      [listed('1', { jobUrl: `${fetched.jobUrl}-moved`, description: 'The text.' })],
-      byId(fetched),
-      SOURCE,
-      NOW,
-      options,
-    ).writes[0]?.job;
-    expect(quiet).toMatchObject({
-      descriptionHash: fetched.descriptionHash,
-      remoteCountries: ['IN'],
+    const remote = (over: Partial<ExtractedJob> = {}) =>
+      listed('1', {
+        title: 'Software Engineer',
+        locations: [{ text: 'Remote' }],
+        workplace: 'remote',
+        description: 'The text.',
+        ...over,
+      });
+    /** Stored with remote countries the fetched description gave (#381). */
+    const storedRemote = (countries: string[]) => {
+      const [first] = diffListed([remote()], new Map(), SOURCE, NOW, options).writes;
+      return {
+        ...(first?.job as CatalogJob),
+        detail: { state: 'fetched' as const },
+        remoteCountries: countries,
+        countries,
+      };
+    };
+
+    it('keeps them while the job is still remote and its list says nothing of where', () => {
+      const old = storedRemote(['IN']);
+      const job = diffListed(
+        [remote({ jobUrl: `${old.jobUrl}-moved` })],
+        byId(old),
+        SOURCE,
+        NOW,
+        options,
+      ).writes[0]?.job;
+      expect(job?.remoteCountries).toEqual(['IN']);
     });
-    const said = diffListed(
-      [listed('1', { title: 'Software Engineer (Remote)', description: 'The text.' })],
-      byId(fetched),
-      SOURCE,
-      NOW,
-      options,
-    ).writes[0]?.job;
-    expect(said?.remoteCountries).toEqual(['GB']);
+
+    it('clears them when the job is no longer remote', () => {
+      // Remote in the United States, then onsite in London.
+      const [first] = diffListed(
+        [remote({ locations: [{ text: 'United States' }] })],
+        new Map(),
+        SOURCE,
+        NOW,
+        options,
+      ).writes;
+      const old = first?.job as CatalogJob;
+      expect(old).toMatchObject({ countries: ['US'], remoteCountries: ['US'] });
+      const { workplace: _w, ...onsite } = remote({ locations: [{ text: 'London, UK' }] });
+      const job = diffListed([{ ...onsite, workplace: 'onsite' }], byId(old), SOURCE, NOW, options)
+        .writes[0]?.job;
+      expect(job).toMatchObject({ countries: ['GB'], workplace: 'onsite' });
+      expect(job?.remoteCountries).toBeUndefined();
+    });
+
+    it('replaces them when the new reading finds where', () => {
+      const old = storedRemote(['IN']);
+      const job = diffListed(
+        [remote({ locations: [{ text: 'Remote - UK' }] })],
+        byId(old),
+        SOURCE,
+        NOW,
+        options,
+      ).writes[0]?.job;
+      expect(job?.remoteCountries).toEqual(['GB']);
+    });
   });
 
   it('uses the classifier it is given', () => {

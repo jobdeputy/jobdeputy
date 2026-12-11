@@ -20,7 +20,7 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { JOB_LIMITS } from '../job.js';
 import { type JobReading, type ListedValues, listedValues } from '../visit.js';
-import { type ClassifierOptions, createClassifier } from './classify.js';
+import { CLASSIFIER_VERSION, type ClassifierOptions, createClassifier } from './classify.js';
 import { isCountryPlace, type JobPlaces, readJobPay, readJobPlaces } from './packs/countries.js';
 import { FIELD_PACKS } from './packs/index.js';
 
@@ -32,6 +32,11 @@ export interface ReadableJob extends ListedValues {
 }
 
 export interface JobReaders {
+  /**
+   * `CLASSIFIER_VERSION`, for a caller that must not load the title table by importing this
+   * entry's values (the visit worker's code is imported by scripts that never classify).
+   */
+  version: number;
   /** A listed job, in a visit. */
   read: (job: ReadableJob, employer: string) => JobReading;
   /**
@@ -146,5 +151,5 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
     };
   };
 
-  return { read, reread };
+  return { version: CLASSIFIER_VERSION, read, reread };
 }

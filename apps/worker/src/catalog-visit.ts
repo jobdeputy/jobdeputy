@@ -375,16 +375,21 @@ export async function runVisit(
    * not with the visit's time, which marks the visit's own changes for a redelivery.
    */
   let rewrites = 0;
+  /** Rewrites past the bound were left for the next visit: its read must not be "unchanged". */
+  let leftOver = false;
   const saveReclassified = async (jobs: readonly CatalogJob[]) => {
     const all = await load();
     const some = jobs.slice(0, Math.max(0, RECLASSIFIED_PER_RUN - rewrites));
+    if (some.length < jobs.length) leftOver = true;
     rewrites += some.length;
     const when = deps.now().toISOString();
     for (let i = 0; i < some.length; i += WRITES_AT_ONCE) {
       await Promise.all(
         some.slice(i, i + WRITES_AT_ONCE).map(async (rewritten) => {
           const job = { ...rewritten, changedAt: when };
-          if ((await deps.jobs.saveJob(job)) === 'stale') return;
+          // `stale`: as in `save`, this same write sent twice by the SDK after the first landed:
+          // the job is stored as written here.
+          await deps.jobs.saveJob(job);
           all.set(job.jobId, job);
           report.reclassified += 1;
         }),
@@ -755,8 +760,17 @@ export async function runVisit(
       wantsDescription: (field: string, countries: readonly string[]) =>
         isLaunched(switches, field, countries),
     };
-    // Only a read from the list's start may answer "unchanged".
-    let validator = cursor === undefined ? (board.etag ?? board.listHash) : undefined;
+    // Only a read from the list's start may answer "unchanged". #380: and, on a list that carries
+    // the jobs' text, not while the board's jobs were not all read with this classifier version:
+    // only a full read rewrites what was read from the text (a reclassify visit has no text).
+    const textBehind =
+      adapter.supports.descriptionInList && board.classifierVersion !== deps.readers.version;
+    let validator =
+      cursor === undefined && !textBehind ? (board.etag ?? board.listHash) : undefined;
+    // #380: jobs listed whose stored reading differs from this one and is not rewritten here
+    // (their list has no text; or a page kept, #391, not read again): left for a reclassify
+    // visit, so the board's `classifierVersion` is not written.
+    let behind = 0;
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
@@ -837,6 +851,7 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of listedIds) named.add(id);
+      behind += diff.behind + kept.length;
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -899,7 +914,14 @@ export async function runVisit(
         changed,
         open: openJobs(all).length,
         held: plan.hold.length,
-        ...(listed !== undefined ? { validator: listed } : {}),
+        // #380: not with classifier rewrites left over: the next visit must read the list again
+        // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
+        ...(listed !== undefined && !leftOver ? { validator: listed } : {}),
+        // #380: a whole read in one run, sure, with nothing left to rewrite: every open job it
+        // listed has this version's reading, so the board needs no reclassify visit.
+        ...(whole && !unsure && !leftOver && behind === 0
+          ? { classifierVersion: deps.readers.version }
+          : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
       },

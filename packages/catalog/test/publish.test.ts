@@ -136,7 +136,7 @@ describe('where a job is published', () => {
     // What a visit keeps for itself (the feed's own values, #380's `asListed`) is not for
     // readers: a new attribute reaches a line only when `lineOf` names it.
     const { store, shard } = memory();
-    const kept = { ...job('1'), asListed: { text: 'as the feed gave it' } } as CatalogJob;
+    const kept = { ...job('1'), asListed: { locations: [{ text: 'as the feed gave it' }] } };
     await publish(store, [{ new: kept }]);
     const line = shard()?.lines[0] as unknown as Record<string, unknown>;
     expect(line.asListed).toBeUndefined();

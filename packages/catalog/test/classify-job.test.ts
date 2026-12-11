@@ -219,6 +219,77 @@ describe('reclassifiedJob (#380)', () => {
     });
   });
 
+  it('lets a list visit with the text correct what a reclassify visit read without it', () => {
+    // A Lever job stored before the packs (version 0, the feed's values only).
+    const lever = listed({
+      title: 'Software Engineer',
+      locations: [{ text: 'Bengaluru, India' }],
+      description: 'Hybrid role. CTC: 12-18 LPA',
+    });
+    const [first] = diffListed([lever], new Map(), SOURCE, NOW).writes;
+    const v0 = first?.job as CatalogJob;
+    expect(v0.classifierVersion).toBe(0);
+    // The reclassify visit has no text: it/software at the deployed version, no pay, no workplace.
+    const reclassified = reclassifiedJob(v0, readers.reread(v0, 'Acme'), NOW) as CatalogJob;
+    expect(reclassified).toMatchObject({ field: 'it', family: 'software', classifierVersion: 1 });
+    expect(reclassified.salary).toBeUndefined();
+    // The next list visit has the text: it rewrites the job though the versions are the same.
+    const diff = diffListed([lever], new Map([[reclassified.jobId, reclassified]]), SOURCE, NOW, {
+      classify: readers.read,
+    });
+    expect(diff.writes).toEqual([]);
+    expect(diff.reclassified[0]).toMatchObject({
+      workplace: 'hybrid',
+      salary: { basis: 'ctc' },
+      rev: reclassified.rev + 1,
+    });
+  });
+
+  it('asks for the description of a job a new reading moves into a launched field', () => {
+    const plain = {
+      ...job(),
+      field: 'unclassified',
+      detail: { state: 'not_needed' },
+    } as CatalogJob;
+    const { family: _f, level: _l, grade: _g, ...unread } = plain;
+    const wants = (field: string) => field === 'it';
+    const moved = reclassifiedJob(unread as CatalogJob, readers.reread(plain, 'Acme'), NOW, wants);
+    expect(moved?.detail).toEqual({ state: 'wanted' });
+    // Never the reverse, and a fetched description stays fetched.
+    const fetched = { ...(unread as CatalogJob), detail: { state: 'fetched' as const } };
+    expect(reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'fetched',
+    });
+    const wanted = { ...(unread as CatalogJob), detail: { state: 'wanted' as const } };
+    expect(
+      reclassifiedJob(wanted, readers.reread(plain, 'Acme'), NOW, () => false)?.detail,
+    ).toEqual({ state: 'wanted' });
+  });
+
+  it('compares a few thousand unchanged jobs of a list with text quickly', {
+    timeout: 60_000,
+  }, () => {
+    const jobs = Array.from({ length: 3000 }, (_, i) =>
+      listed({
+        jobId: `job-${i}`,
+        externalId: String(i),
+        jobUrl: `https://boards.greenhouse.io/acme/jobs/${i}`,
+        description: 'Hybrid role. CTC: 12-18 LPA',
+      }),
+    );
+    const options = { classify: readers.read };
+    const stored = new Map(
+      diffListed(jobs, new Map(), SOURCE, NOW, options).writes.map((w) => [w.job.jobId, w.job]),
+    );
+    const started = performance.now();
+    const diff = diffListed(jobs, stored, SOURCE, NOW, options);
+    const ms = performance.now() - started;
+    expect(diff).toMatchObject({ unchanged: 3000, reclassified: [], behind: 0 });
+    // Reading each job (the classifier, which every visit runs anyway) and the compare: measured
+    // at about the numbers in the PR; a wide bound, not a benchmark.
+    expect(ms).toBeLessThan(30_000);
+  });
+
   it('removes what the new reading no longer gives', () => {
     const old = {
       ...job(),
@@ -230,9 +301,8 @@ describe('reclassifiedJob (#380)', () => {
     const next = reclassifiedJob(old, readers.reread(without as CatalogJob, 'Acme'), NOW);
     expect(next).not.toHaveProperty('grade');
     expect(next).not.toHaveProperty('workplace');
-    // Except where a remote job is open: a reading that finds none keeps the stored ones (they
-    // may come from the fetched description, #381), as a list visit does.
-    expect(next?.remoteCountries).toEqual(['IN']);
+    // The job is no longer remote: its remote countries go too.
+    expect(next).not.toHaveProperty('remoteCountries');
     expect(next?.facets).toEqual({ skills: ['go'] });
   });
 });

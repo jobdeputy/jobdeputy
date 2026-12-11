@@ -2,12 +2,12 @@ import {
   adapterById,
   type BoardRef,
   isExpired,
+  isLaunched,
   jobEmployer,
   overBudget,
   reclassifiedJob,
   visitBlockedBy,
 } from '@jobdeputy/catalog';
-import { CLASSIFIER_VERSION } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, OwnVisit } from '@jobdeputy/db';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import type { VisitDeps, VisitReport } from './catalog-visit.js';
@@ -55,6 +55,24 @@ export type ReclassifyHeld =
   | 'settings_unreadable'
   | 'failed_last_try';
 
+/**
+ * Put before the cursor (`visit.cursor`) when a run of this visit left a job it could not read
+ * again: the next run goes on from the cursor, and only the board's version is withheld at the
+ * end. Job IDs never start with it.
+ */
+export const UNREADABLE_MARK = '!';
+
+/**
+ * #380: a job whose stored values may have come from its list's text, which a reclassify visit
+ * does not have: one the packs read partly from the text (`asListed.text`), or one stored before
+ * the packs (version 0) by an adapter whose list carries text. While a board holds one, only a
+ * list visit (which has the text, and reads the whole list while the board's version is not the
+ * deployed one) may write the board's `classifierVersion`.
+ */
+export function textBound(job: CatalogJob, listHasText: boolean): boolean {
+  return listHasText && (job.asListed?.text === true || job.classifierVersion === 0);
+}
+
 export async function reclassifyVisit(run: {
   deps: VisitDeps;
   board: CatalogBoard;
@@ -74,7 +92,7 @@ export async function reclassifyVisit(run: {
     const ended = await deps.visits.endVisit(
       boardKey,
       own,
-      done ? { classifierVersion: CLASSIFIER_VERSION } : {},
+      done ? { classifierVersion: deps.readers.version } : {},
     );
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
@@ -96,6 +114,9 @@ export async function reclassifyVisit(run: {
     return held('settings_unreadable');
   }
   const [switches, costMode] = settings;
+  const wants = (field: string, countries: readonly string[]) =>
+    isLaunched(switches, field, countries);
+  const listHasText = adapter.supports.descriptionInList;
   // As a list visit is gated (no request is made, so an adapter tripped by the site's answers
   // does not matter here).
   const block = visitBlockedBy(switches, costMode, adapter, board.lane, false);
@@ -126,9 +147,15 @@ export async function reclassifyVisit(run: {
   async function readAgain({ load }: typeof run): Promise<VisitReport> {
     const now = new Date(started);
     const all = await load();
-    const after = board.visit.cursor;
-    const open = [...all.values()]
-      .filter((job) => job.closedAt === undefined && !isExpired(job, now))
+    const cursor = board.visit.cursor;
+    // An earlier run of this visit left a job unread: carried to the end (only the version).
+    const carried = cursor?.startsWith(UNREADABLE_MARK) === true;
+    const after = carried ? cursor?.slice(UNREADABLE_MARK.length) : cursor;
+    const everyOpen = [...all.values()].filter(
+      (job) => job.closedAt === undefined && !isExpired(job, now),
+    );
+    const bound = everyOpen.some((job) => textBound(job, listHasText));
+    const open = everyOpen
       .filter((job) => after === undefined || job.jobId > after)
       .sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
     const employer = (job: CatalogJob) =>
@@ -139,7 +166,7 @@ export async function reclassifyVisit(run: {
     let unreadable = 0;
     const reread = (job: CatalogJob): CatalogJob[] => {
       try {
-        const next = reclassifiedJob(job, deps.readers.reread(job, employer(job)), now);
+        const next = reclassifiedJob(job, deps.readers.reread(job, employer(job)), now, wants);
         return next === undefined ? [] : [next];
       } catch {
         // Left as it is; the board's version is then not written, so it is read again later.
@@ -164,8 +191,11 @@ export async function reclassifyVisit(run: {
       const writes = chunk.flatMap(reread);
       await Promise.all(
         writes.map(async (job) => {
-          // `stale`: a newer write is stored already (this one, sent twice by the SDK after the
-          // first landed, or a list visit's): not counted.
+          // `stale`: a newer write is stored already, which can only be this one sent twice by
+          // the SDK after the first landed. Not counted here (decided in review): `reclassified`
+          // is the measure of a classifier change and only counts writes this run saw land. A
+          // list visit treats it as written instead, because the rest of its run (closes,
+          // reposts) goes on from the job as stored.
           if ((await deps.jobs.saveJob(job)) === 'stale') return;
           all.set(job.jobId, job);
           report.reclassified += 1;
@@ -174,15 +204,18 @@ export async function reclassifyVisit(run: {
       const last = chunk[chunk.length - 1] as CatalogJob;
       if (i + WRITES_AT_ONCE < open.length && overBudget(started, deps.now().getTime())) {
         logUnreadable();
-        // A run that left a job unread ends here, so no later run writes the board's version as
-        // if every job were read: the board stays due.
-        if (unreadable > 0) return end('unreadable', false);
-        const next = await deps.visits.continueVisit(boardKey, own, last.jobId);
+        // Goes on from the cursor; a job left unread is carried, so only the board's version
+        // is withheld at the end, and the rest of the board is still read again.
+        const mark = carried || unreadable > 0 ? UNREADABLE_MARK : '';
+        const next = await deps.visits.continueVisit(boardKey, own, `${mark}${last.jobId}`);
         return { ...report, outcome: next ? 'continued' : 'lost', why: 'reclassify' };
       }
     }
     logUnreadable();
-    return unreadable > 0 ? end('unreadable', false) : end('reclassify', true);
+    if (carried || unreadable > 0) return end('unreadable', false);
+    // A board whose list carries text, with a job whose values may come from it: its list
+    // visit (a full read while the board's version is behind) finishes the job.
+    return bound ? end('reclassify_text', false) : end('reclassify', true);
   }
 }
 
