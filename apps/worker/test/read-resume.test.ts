@@ -53,10 +53,11 @@ function upload(over: Partial<Document> = {}): Document {
   };
 }
 
-function setup(doc: Document | undefined = upload(), over: Partial<TailoringWorkerDeps> = {}) {
+/** `null`: no document (a default parameter would turn `undefined` into the upload). */
+function setup(doc: Document | null = upload(), over: Partial<TailoringWorkerDeps> = {}) {
   const files = new Map<string, unknown>([['text-key', RESUME_TEXT]]);
   const documents = {
-    get: vi.fn(async () => doc),
+    get: vi.fn(async () => doc ?? undefined),
     saveStructured: vi.fn(async () => true),
   };
   const deps = {
@@ -120,7 +121,7 @@ describe('readResume (#479)', () => {
   });
 
   it.each([
-    ['gone', undefined],
+    ['gone', null],
     ['not ready', upload({ status: 'processing' })],
     [
       'without text',
