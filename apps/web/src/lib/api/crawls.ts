@@ -150,11 +150,17 @@ export function nextCrawlCheck(
   return data && isCrawling(data) ? every : false;
 }
 
+/** #385: runs read to find the newest search of a link past the brought jobs' runs above it. */
+const LATEST_READ = 10;
+
 export function latestCrawlQuery(api: ApiClient) {
   return {
     queryKey: ['crawls', 'latest'],
     queryFn: async () =>
-      (await api.request<{ crawls: Crawl[] }>('GET', '/me/crawls?limit=1')).crawls[0] ?? null,
+      // #385: the newest search of a link; a brought job's run is followed in Bring a job.
+      (
+        await api.request<{ crawls: Crawl[] }>('GET', `/me/crawls?limit=${LATEST_READ}`)
+      ).crawls.find((crawl) => crawl.kind !== 'paste') ?? null,
   };
 }
 
@@ -207,7 +213,7 @@ export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
 
 /**
  * #385: one crawl, followed by its ID every `every` ms until its job is saved or it failed (a
- * brought job's crawl is not in the run history). Null: nothing to follow.
+ * brought job's run, which the newest-search query passes over). Null: nothing to follow.
  */
 export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
   const api = useApi();

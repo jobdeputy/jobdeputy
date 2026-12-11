@@ -10,6 +10,7 @@ import type {
   CrawlStats,
   FinishOutcome,
   JobPosting,
+  SaveStats,
   ShownJobs,
   SourceUpdate,
 } from '@jobdeputy/db';
@@ -126,11 +127,14 @@ function setup(fetchImpl: FetchFn = async () => page(), fitInputs: FitInputs = N
     isBeingDeleted: vi.fn(async () => false),
     newFetcher: vi.fn((): FetchFn => fetch),
     storePage: vi.fn(async () => undefined),
-    saveJobs: vi.fn(async (_u: string, jobs: JobPosting[]) => ({
-      found: jobs.length,
-      created: jobs.length,
-      updated: 0,
-    })),
+    saveJobs: vi.fn(
+      async (_u: string, jobs: JobPosting[]): Promise<SaveStats> => ({
+        found: jobs.length,
+        created: jobs.length,
+        updated: 0,
+        madeHere: jobs.length,
+      }),
+    ),
     now: () => NOW,
     sightings: vi.fn(
       async (_u: string, _ids: string[]) =>
@@ -1546,7 +1550,13 @@ describe('crawl worker: a job the person brought (#385)', () => {
   const JOB = 'a'.repeat(32);
   const LINK = 'https://www.linkedin.com/jobs/view/123/';
   const TEXT = 'Build the robots that sort parcels. Five years of TypeScript, some Rust.';
-  const SWITCHES: CatalogSwitches = { ...CATALOG_OFF, enabled: true, maxBoards: 100 };
+  const SWITCHES: CatalogSwitches = {
+    ...CATALOG_OFF,
+    enabled: true,
+    answers: true,
+    adapters: { greenhouse: { enabled: true } },
+    maxBoards: 100,
+  };
   const open = (jobId: string, over: Partial<CatalogJob> = {}) =>
     ({
       boardKey: 'greenhouse:acmerobotics',
@@ -1642,7 +1652,12 @@ describe('crawl worker: a job the person brought (#385)', () => {
   });
 
   it('matches the same job in the catalog by employer, title and place, and counts nothing', async () => {
-    const board = { boardKey: 'greenhouse:acmerobotics', status: 'ok', name: 'Acme Robotics' };
+    const board = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Robotics',
+    };
     const { deps, catalog } = brought(
       {},
       {
@@ -1664,7 +1679,12 @@ describe('crawl worker: a job the person brought (#385)', () => {
   });
 
   it('never matches a board found by name that is another employer’s', async () => {
-    const board = { boardKey: 'greenhouse:acmerobotics', status: 'ok', name: 'Acme Foods' };
+    const board = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Foods',
+    };
     const { deps, catalog } = brought({}, { board: board as CatalogBoard, jobs: [open('11')] });
     expect(await processRecord(record(), deps)).toBe('succeeded');
     expect(saved(deps)?.catalogRef).toBeUndefined();
@@ -1677,6 +1697,11 @@ describe('crawl worker: a job the person brought (#385)', () => {
     deps.saveJobs.mockResolvedValue({ found: 1, created: 0, updated: 1 });
     expect(await processRecord(record(), deps)).toBe('succeeded');
     expect(catalog.countMissing).not.toHaveBeenCalled();
+    // A retry of the crawl that made it still counts it (made here, not new now).
+    const retried = brought();
+    retried.deps.saveJobs.mockResolvedValue({ found: 1, created: 0, updated: 0, madeHere: 1 });
+    expect(await processRecord(record(), retried.deps)).toBe('succeeded');
+    expect(retried.catalog.countMissing).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a text-only job with no link, and counts no site for it', async () => {
@@ -1687,6 +1712,23 @@ describe('crawl worker: a job the person brought (#385)', () => {
     expect(job?.dedupeKey).toBe('brought:acme robotics|backend engineer|');
     expect(job?.locations).toEqual([]);
     expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
+
+  it('gives nothing out while the catalog does not answer people or the adapter is off', async () => {
+    const board = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Robotics',
+    } as CatalogBoard;
+    for (const switches of [
+      { ...SWITCHES, answers: false },
+      { ...SWITCHES, adapters: {} },
+    ]) {
+      const ctx = brought({}, { board, jobs: [open('11')], switches });
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(saved(ctx.deps)?.catalogRef).toBeUndefined();
+    }
   });
 
   it('saves the job unmatched, and counts nothing, while the catalog is off or cannot be read', async () => {

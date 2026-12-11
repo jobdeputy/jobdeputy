@@ -71,8 +71,7 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
               onRetry={() => latest.refetch()}
             />
           ) : (
-            // #385: a brought job is followed in Bring a job, not here.
-            <CrawlProgress crawl={crawl?.kind === 'paste' ? null : crawl} />
+            <CrawlProgress crawl={crawl} />
           )}
         </div>
       </Section>

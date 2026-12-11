@@ -3,6 +3,7 @@ import {
   type AppliedCursor,
   type AppliedPacket,
   AutoApplyRepository,
+  CatalogBoardRepository,
   type CatalogJob,
   CatalogJobRepository,
   CompanyApplicationsRepository,
@@ -75,6 +76,8 @@ export interface JobsDeps {
    * catalog's tables are not granted.
    */
   catalogJob?: (boardKey: string, jobId: string) => Promise<CatalogJob | undefined>;
+  /** #385: a catalog board's status (a match to an opted-out or paused board is not shown). */
+  catalogBoardStatus?: (boardKey: string) => Promise<string | undefined>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -111,6 +114,7 @@ export function defaultDeps(): JobsDeps {
     AUDIT_TABLE_NAME,
     DOCUMENTS_TABLE_NAME,
     CATALOG_JOBS_TABLE_NAME,
+    CATALOG_BOARDS_TABLE_NAME,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -144,6 +148,12 @@ export function defaultDeps(): JobsDeps {
       ? {
           catalogJob: (boardKey: string, jobId: string) =>
             new CatalogJobRepository(client, CATALOG_JOBS_TABLE_NAME).getJob(boardKey, jobId),
+        }
+      : {}),
+    ...(CATALOG_BOARDS_TABLE_NAME
+      ? {
+          catalogBoardStatus: (boardKey: string) =>
+            new CatalogBoardRepository(client, CATALOG_BOARDS_TABLE_NAME).boardStatus(boardKey),
         }
       : {}),
   };
@@ -248,14 +258,22 @@ export function jobSummary(j: JobSummaryItem) {
 /**
  * #385: the catalog job a brought job is matched to, read now: its title and employer, so the
  * person can tell a wrong match, and when the employer closed it. Nothing when the job is not
- * brought or not matched, or (logged) when the catalog cannot be read.
+ * brought or not matched; `gone` when the posting left, or its board gives nothing out;
+ * `unread` (logged) when the catalog cannot be read now.
  */
 async function catalogMatch(job: Job, deps: JobsDeps) {
   if (!isBrought(job) || !job.catalogRef || !deps.catalogJob) return {};
   try {
-    const found = await deps.catalogJob(job.catalogRef.boardKey, job.catalogRef.jobId);
-    // An employer who opted out (its jobs closed for that reason): nothing of theirs is shown.
-    if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };
+    const { boardKey, jobId } = job.catalogRef;
+    const [found, status] = await Promise.all([
+      deps.catalogJob(boardKey, jobId),
+      deps.catalogBoardStatus?.(boardKey),
+    ]);
+    // An employer who opted out, or a board paused: nothing of theirs is shown (as the worker,
+    // which gives nothing of such a board out). The person can still remove the match.
+    const withheld =
+      status === 'opted_out' || status === 'paused' || found?.closedReason === 'board_opted_out';
+    if (!found || withheld) return { catalogMatch: { gone: true } };
     return {
       catalogMatch: {
         title: found.title,
@@ -265,7 +283,8 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
     };
   } catch (error) {
     logger.warn('Catalog match not read', { error: error as Error });
-    return {};
+    // Still a match the person can see is there, and remove.
+    return { catalogMatch: { unread: true } };
   }
 }
 

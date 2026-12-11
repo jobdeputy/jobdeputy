@@ -104,7 +104,8 @@ const cleaned = (text: string) =>
  */
 export function broughtCompanyKey(companyName: string): string {
   // Cut after normalizing (a character can grow to many): well inside every key limit.
-  return `${BROUGHT_COMPANY_PREFIX}${cleaned(companyName).replaceAll(' ', '-').slice(0, BROUGHT_KEY_CHARS)}`;
+  const name = Array.from(cleaned(companyName).replaceAll(' ', '-')).slice(0, BROUGHT_KEY_CHARS);
+  return `${BROUGHT_COMPANY_PREFIX}${name.join('')}`;
 }
 
 /** The longest employer part of a brought job's `companyKey`. */

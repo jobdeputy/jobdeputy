@@ -6,7 +6,7 @@ import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { type BroughtJob, bringJob, useCrawl } from '@/lib/api/crawls.ts';
+import { type BroughtJob, bringJob, runsKey, useCrawl } from '@/lib/api/crawls.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { matchesKey } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
@@ -99,6 +99,10 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   // Saved: Matches is read again, so the job is there when it opens.
   const queries = useQueryClient();
   useEffect(() => {
+    // The run history lists it too.
+    if (status === 'succeeded' || status === 'failed') {
+      void queries.invalidateQueries({ queryKey: runsKey });
+    }
     if (status === 'succeeded') void queries.invalidateQueries({ queryKey: matchesKey });
   }, [status, queries]);
   // Not saved: what was pasted comes back, unless something new was typed meanwhile.

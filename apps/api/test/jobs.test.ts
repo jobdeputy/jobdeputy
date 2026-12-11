@@ -321,6 +321,23 @@ describe('a brought job’s catalog match (#385)', () => {
       })) as unknown as NonNullable<JobsDeps['catalogJob']>,
     };
     expect(body(await get(optedOut)).catalogMatch).toEqual({ gone: true });
+    // A board paused (or opted out before its closing visit): withheld too.
+    const paused: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+      catalogBoardStatus: vi.fn(async () => 'paused'),
+    };
+    expect(body(await get(paused)).catalogMatch).toEqual({ gone: true });
+    // Unreadable now: the match is still said to be there (and can be removed).
+    const down: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    };
+    expect(body(await get(down)).catalogMatch).toEqual({ unread: true });
     const found: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ catalogRef: REF })) }),
       catalogJob: vi.fn(async () => undefined),

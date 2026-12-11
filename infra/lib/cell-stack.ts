@@ -1346,12 +1346,24 @@ export class CellStack extends Stack {
         CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
         USERS_TABLE_NAME: usersTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
-        // #385: a brought job's catalog match, read when the job is opened.
+        // #385: a brought job's catalog match, and its board's status, read when the job is opened.
         CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
+        CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
       },
     });
     // #385: one catalog job (GetItem): a brought job's match, its title and whether it closed.
     catalogJobsTable.grant(jobsApi.fn, 'dynamodb:GetItem');
+    // #385: and its board's status alone, so a match to an opted-out or paused board is withheld.
+    jobsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem'],
+        resources: [catalogBoardsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['boardKey', 'status'] },
+          StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+        },
+      }),
+    );
     // #49: GET /me/companies reads the `COMPANY#` usage items, then the page's jobs in a batch,
     // capped at the user's jobs per company (their setting, within the admin's limits).
     // #52: Matches reads the same; Applications queries the `applied` index; the user's one

@@ -42,12 +42,18 @@ async function lookUp(
   if (!catalog) return { looked: false };
   try {
     const [switches, costMode] = await Promise.all([catalog.switches(), catalog.costMode()]);
-    // Off or cost-paused: the catalog answers nothing, and learns nothing either.
-    if (!switches.enabled || costMode === 'paused') return { looked: false };
+    // Off, not answering people, or cost-paused: the catalog gives nothing out, and learns
+    // nothing either (as `gateBoard`).
+    if (!switches.enabled || !switches.answers || costMode === 'paused') return { looked: false };
+    const adapterOn = (id: string) =>
+      (switches.adapters as Record<string, { enabled?: boolean } | undefined>)[id]?.enabled ===
+      true;
     for (const board of broughtBoards(paste.link, paste.companyName)) {
       const row = await catalog.board(board.boardKey);
       // Nothing of an opted-out or paused board is given out.
       if (!row || row.status === 'opted_out' || row.status === 'paused') continue;
+      // Nor of a board whose adapter is off.
+      if (!adapterOn(row.adapter)) continue;
       // A board found by a slug alone is the employer's only when its own name says so.
       if (board.byName && row.name !== undefined && !isEmployersBoard(paste.companyName, row, []))
         continue;

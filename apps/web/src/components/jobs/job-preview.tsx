@@ -263,11 +263,13 @@ function CatalogMatch({ job }: { job: Job }) {
   return (
     <div className="grid justify-items-start gap-1.5 rounded-[14px] border border-line bg-surface p-3">
       <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
-        {'gone' in match
-          ? text.matchedGone
-          : match.companyName
-            ? fill(text.matched, { title: match.title, company: match.companyName })
-            : fill(text.matchedNoCompany, { title: match.title })}
+        {'unread' in match
+          ? text.matchedUnread
+          : 'gone' in match
+            ? text.matchedGone
+            : match.companyName
+              ? fill(text.matched, { title: match.title, company: match.companyName })
+              : fill(text.matchedNoCompany, { title: match.title })}
       </p>
       {closed && (
         <p className="m-0 text-sm font-[650] text-danger-ink">

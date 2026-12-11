@@ -163,7 +163,9 @@ describe('crawl pipeline (T06b)', () => {
       'dynamodb:GetItem',
       'dynamodb:GetItem',
       'dynamodb:GetItem',
-      // #385: one catalog job, a brought job's match (pinned in catalog.test.ts).
+      // #385: one catalog job, a brought job's match, and its board's status (pinned in
+      // catalog.test.ts).
+      'dynamodb:GetItem',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:PutItem',
@@ -182,6 +184,7 @@ describe('crawl pipeline (T06b)', () => {
     expect(actionsOn(jobs, 'AuditTable')).toEqual(['dynamodb:PutItem']);
     expect(actionsOn(jobs, 'UsersTable')).toEqual(['dynamodb:GetItem']);
     expect(actionsOn(jobs, 'CatalogJobsTable')).toEqual(['dynamodb:GetItem']);
+    expect(actionsOn(jobs, 'CatalogBoardsTable')).toEqual(['dynamodb:GetItem']);
     // #125: the stage change marks the tailored versions it records, and changing what a job
     // was sent with reads a version's few facts first; never its text, never a delete.
     expect(actionsOn(jobs, 'DocumentsTable')).toEqual(['dynamodb:GetItem', 'dynamodb:UpdateItem']);

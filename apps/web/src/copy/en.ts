@@ -1845,6 +1845,8 @@ export const en = {
       matchedNoCompany: 'Matched to “{title}”, a posting your deputy reads.',
       matchedClosed: 'The employer closed that posting on {date}.',
       matchedGone: 'The posting it was matched to is gone from its board.',
+      /** The matched posting couldn't be read just now: the match is there, and can be removed. */
+      matchedUnread: 'Matched to a posting your deputy reads. It can’t be shown right now.',
       removeMatch: 'Not the same job? Remove the match',
       removingMatch: 'Removing the match…',
       removeMatchFailed: 'The match wasn’t removed. Try again.',

@@ -169,7 +169,12 @@ describe('JobRepository.save', () => {
       posting({ jobId: '4', description: 'x', descriptionHash: 'd1' }),
       posting({ jobId: '5', description: 'x', descriptionHash: 'd1' }),
     ];
-    expect(await repo(c).save(USER, jobs, CONTEXT)).toEqual({ found: 5, created: 1, updated: 2 });
+    expect(await repo(c).save(USER, jobs, CONTEXT)).toEqual({
+      found: 5,
+      created: 1,
+      updated: 2,
+      madeHere: 1,
+    });
   });
 
   it(`writes at most ${SAVE_CONCURRENCY} at a time, and every job once`, async () => {
@@ -1933,7 +1938,9 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     );
     const updates = send.mock.calls.map((call) => (call[0] as UpdateCommand).input);
     expect(Object.values(updates[0]?.ExpressionAttributeNames ?? {})).not.toContain('catalogRef');
-    expect(Object.values(updates[0]?.ExpressionAttributeNames ?? {})).not.toContain('jobUrl');
+    // No link given now: none is kept from before (removed, never set).
+    expect(updates[0]?.UpdateExpression).toContain('#jobUrl');
+    expect(updates[0]?.UpdateExpression).not.toMatch(/#jobUrl = /);
     const match = updates.find((u) => u.UpdateExpression?.includes('#ref'));
     expect(match).toMatchObject({
       UpdateExpression: 'SET #ref = :ref, #apply = :apply',
@@ -1954,11 +1961,24 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     const { c, send } = client(() => ({ Attributes: {} }));
     await repo(c).save(USER, [brought()], CONTEXT);
     const first = firstSent<UpdateCommand>(send).input;
-    expect(first.UpdateExpression).toContain('REMOVE #closedAt, #catalogRef, #applyUrl');
+    expect(first.UpdateExpression).toContain('REMOVE #closedAt, #jobUrl, #catalogRef, #applyUrl');
     expect(
       send.mock.calls.some((call) =>
         String((call[0] as UpdateCommand).input.UpdateExpression).startsWith('SET #ref'),
       ),
     ).toBe(false);
+  });
+});
+
+describe('JobRepository.save: jobs this crawl made (#385)', () => {
+  it('counts a job a retry of the crawl that made it saves again as made here, not new', async () => {
+    const { c } = client(() => ({ Attributes: { type: 'job', firstCrawlId: CONTEXT.crawlId } }));
+    const stats = await repo(c).save(USER, [posting()], CONTEXT);
+    expect(stats).toMatchObject({ created: 0, updated: 0, madeHere: 1 });
+    const fresh = client(() => ({}));
+    expect(await repo(fresh.c).save(USER, [posting()], CONTEXT)).toMatchObject({
+      created: 1,
+      madeHere: 1,
+    });
   });
 });

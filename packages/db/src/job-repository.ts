@@ -298,6 +298,11 @@ export interface SaveStats {
   created: number;
   /** Stored before, and what the user reads changed. */
   updated: number;
+  /**
+   * #385: jobs this crawl made, a retry of it too (`created` counts only the attempt that wrote
+   * them first). Absent when none.
+   */
+  madeHere?: number;
 }
 
 /** #52: the result of a stage change; `conflict` carries the job as it is now. */
@@ -373,6 +378,9 @@ export class JobRepository {
       while (next < jobs.length) {
         const job = jobs[next++] as JobPosting;
         const outcome = await this.saveOne(userId, job, context, now);
+        if (outcome === 'created' || outcome === 'made') {
+          stats.madeHere = (stats.madeHere ?? 0) + 1;
+        }
         if (outcome === 'created') stats.created += 1;
         else if (outcome === 'updated') stats.updated += 1;
       }
@@ -386,7 +394,7 @@ export class JobRepository {
     job: JobPosting,
     context: SaveContext,
     now: string,
-  ): Promise<'created' | 'updated' | 'unchanged'> {
+  ): Promise<'created' | 'made' | 'updated' | 'unchanged'> {
     // Every attribute name goes through a placeholder: several are reserved words
     // (`status`, `type`, `name`, …), and a mocked client cannot tell.
     const names: Record<string, string> = {};
@@ -431,6 +439,11 @@ export class JobRepository {
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
     // #385: brought again with no match now: the old match, and the apply page it gave, go.
+    // #385: brought again without a link: the earlier link goes (the person's own, as given now).
+    if (brought && job.jobUrl === undefined) {
+      names['#jobUrl'] = 'jobUrl';
+      remove.push('#jobUrl');
+    }
     if (brought && job.catalogRef === undefined && job.matchUnchecked === undefined) {
       names['#catalogRef'] = 'catalogRef';
       names['#applyUrl'] = 'applyUrl';
@@ -506,6 +519,8 @@ export class JobRepository {
         });
     }
     if (old?.type === undefined) return 'created';
+    // A retry of the crawl that made it: made here, not new now.
+    if (old.firstCrawlId === context.crawlId) return 'made';
     const changed =
       old.contentHash !== job.contentHash ||
       (job.descriptionHash !== undefined && old.descriptionHash !== job.descriptionHash);

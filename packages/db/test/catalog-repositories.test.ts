@@ -241,6 +241,23 @@ const JOB: CatalogJob = {
   schemaVersion: 1,
 };
 
+describe('CatalogBoardRepository.boardStatus (#385)', () => {
+  it('reads a board’s key and status only', async () => {
+    const { send, client: c } = client(() => ({
+      Item: { boardKey: 'greenhouse:acme', status: 'paused' },
+    }));
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await expect(repo.boardStatus('greenhouse:acme')).resolves.toBe('paused');
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'boards',
+      Key: { boardKey: 'greenhouse:acme' },
+      ProjectionExpression: '#k, #s',
+      ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status' },
+    });
+    await expect(repo.boardStatus('MISSING#x')).resolves.toBeUndefined();
+  });
+});
+
 describe('CatalogBoardRepository.countMissing (#385)', () => {
   it('adds one to the site’s count and writes nothing else', async () => {
     const { send, client: c } = client();

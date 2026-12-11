@@ -380,6 +380,23 @@ export class CatalogBoardRepository {
   }
 
   /**
+   * #385: a board's status alone (a brought job's match, shown only while its board gives out
+   * its jobs: never `opted_out` or `paused`). `undefined` when the table has no such board.
+   */
+  async boardStatus(boardKey: string): Promise<string | undefined> {
+    if (!isBoardKey(boardKey)) return undefined;
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey },
+        ProjectionExpression: '#k, #s',
+        ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status' },
+      }),
+    );
+    return typeof Item?.status === 'string' ? Item.status : undefined;
+  }
+
+  /**
    * #371: one board as the planner's scan sees it (the same projection, read the same way), so
    * the dev test route plans exactly what the scheduled planner would.
    */

@@ -88,7 +88,10 @@ export interface Job extends JobSummary {
    * #385: a brought job matched to a catalog posting: that posting as it is now (its title and
    * employer, and when it closed), or `gone` once it left the catalog.
    */
-  catalogMatch?: { title: string; companyName?: string; closedAt?: string } | { gone: true };
+  catalogMatch?:
+    | { title: string; companyName?: string; closedAt?: string }
+    | { gone: true }
+    | { unread: true };
 }
 
 /** #385: removes a brought job's wrong match; resolves with the job as it is now. */
