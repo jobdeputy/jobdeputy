@@ -21,7 +21,12 @@ import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
 import { useDocuments } from '@/lib/api/documents.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
-import { useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
+import {
+  type ResumeSuggestions,
+  type SuggestedJob,
+  type SuggestedSchool,
+  useResumeSuggestions,
+} from '@/lib/api/resume-suggestions.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { cn } from '@/lib/utils.ts';
@@ -91,6 +96,8 @@ export type GetStartedAnswers = {
   headline?: string | undefined;
   yearsExperience?: number | undefined;
   skills?: string[] | undefined;
+  experience?: SuggestedJob[] | undefined;
+  education?: SuggestedSchool[] | undefined;
   alerts?: boolean | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
@@ -551,7 +558,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
             </>
           )}
           {step === 'profile' && (
-            <ProfileStep
+            <LastStep
               titleRef={title}
               profile={profile}
               answers={answers}
@@ -818,8 +825,137 @@ function Chip({
   );
 }
 
+/**
+ * #473: the last screen, chosen once when it opens: the profile check when the résumé has been
+ * read, else (still reading, nothing read, or no résumé) the screen that starts the search with
+ * the level and job titles chosen, and asks only for the name.
+ */
+function LastStep(props: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  answers: GetStartedAnswers;
+  country: Country;
+  saving: boolean;
+  onDone: (snapshot: GetStartedAnswers) => void;
+}) {
+  const read = useResumeSuggestions();
+  // Decided on the first answer, so the screen never swaps under the person.
+  const [chosen, setChosen] = useState<ResumeSuggestions | 'pending' | undefined>(undefined);
+  useEffect(() => {
+    if (chosen !== undefined) return;
+    if (read.data) setChosen(read.data.status === 'ready' ? read.data : 'pending');
+    else if (read.isError) setChosen('pending');
+  }, [chosen, read.data, read.isError]);
+  if (chosen === undefined) {
+    return (
+      <p role="status" className="m-0 text-sm font-semibold text-muted-foreground">
+        {copy.getStarted.profileCheck.reading}
+      </p>
+    );
+  }
+  return chosen === 'pending' ? (
+    <PendingStep {...props} />
+  ) : (
+    <ProfileStep {...props} found={chosen} />
+  );
+}
+
+/**
+ * #473: the last screen while the résumé isn't read yet (or can't be): the search starts now with
+ * the level and job titles chosen; the profile fills in later and can be edited in Profile. It
+ * asks what to call them: a profile needs the name.
+ */
+function PendingStep({
+  titleRef,
+  profile,
+  answers,
+  saving,
+  onDone,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  answers: GetStartedAnswers;
+  saving: boolean;
+  onDone: (snapshot: GetStartedAnswers) => void;
+}) {
+  const text = copy.getStarted.pending;
+  const errors = copy.setUp.errors;
+  const own = (key: 'firstName' | 'lastName') =>
+    answers[key] ?? (typeof profile[key] === 'string' ? String(profile[key]) : '');
+  const [names, setNames] = useState({ firstName: own('firstName'), lastName: own('lastName') });
+  const [problems, setProblems] = useState<{
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+  }>({});
+  const problem = (key: 'firstName' | 'lastName') => {
+    const name = names[key].trim();
+    if (!name) return key === 'firstName' ? errors.firstNameMissing : errors.lastNameMissing;
+    if (profileInput.shape[key].safeParse(name).success) return undefined;
+    return key === 'firstName' ? errors.firstNameInvalid : errors.lastNameInvalid;
+  };
+  const level = answers.levels[0];
+  const titles = answers.roles ?? [];
+  return (
+    <>
+      <Heading titleRef={titleRef} title={text.title} line={text.line} />
+      <div className="grid gap-2 rounded-2xl border border-line-soft bg-white/70 p-4">
+        <p className="m-0 text-sm font-semibold text-ink">{text.searching}</p>
+        <p className="m-0 text-sm text-muted-foreground">
+          {[level ? copy.getStarted.level.options[level] : text.anyLevel, ...titles].join(' · ') ||
+            text.anyLevel}
+        </p>
+      </div>
+      <form
+        noValidate
+        aria-labelledby="get-started-title"
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const wrong = { firstName: problem('firstName'), lastName: problem('lastName') };
+          setProblems(wrong);
+          if (wrong.firstName || wrong.lastName) {
+            event.currentTarget
+              .querySelector<HTMLInputElement>(
+                wrong.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
+              )
+              ?.focus();
+            return;
+          }
+          onDone({
+            ...answers,
+            firstName: names.firstName.trim(),
+            lastName: names.lastName.trim(),
+          });
+        }}
+      >
+        <Group label={text.callYou}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(['firstName', 'lastName'] as const).map((key) => (
+              <Field
+                key={key}
+                name={key}
+                label={copy.getStarted.name[key]}
+                autoComplete={key === 'firstName' ? 'given-name' : 'family-name'}
+                value={names[key]}
+                error={problems[key] ?? null}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setNames((now) => ({ ...now, [key]: value }));
+                  setProblems((now) => ({ ...now, [key]: undefined }));
+                }}
+              />
+            ))}
+          </div>
+        </Group>
+        <p className="m-0 text-sm text-muted-foreground">{text.note}</p>
+        <Footer submit nextLabel={text.submit} pending={saving} />
+      </form>
+    </>
+  );
+}
+
 /** Where a section of the profile check is being changed. */
-type Editing = 'you' | 'work' | 'skills' | undefined;
+type Editing = 'you' | 'work' | 'skills' | 'jobs' | 'schools' | undefined;
 
 /**
  * #473: the set-up's last screen, "Here's your profile": what the résumé gave, as it will go into
@@ -834,6 +970,7 @@ function ProfileStep({
   country,
   saving,
   onDone,
+  found,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
@@ -841,13 +978,19 @@ function ProfileStep({
   country: Country;
   saving: boolean;
   onDone: (snapshot: GetStartedAnswers) => void;
+  /** What the résumé gave. */
+  found: ResumeSuggestions;
 }) {
   const text = copy.getStarted.profileCheck;
   const errors = copy.setUp.errors;
-  const read = useResumeSuggestions();
-  const found = read.data?.status === 'ready' ? read.data : undefined;
-  const reading = read.data?.status === 'reading' || read.isPending;
-  const from = found?.profile ?? {};
+  const reading = false;
+  const [jobs, setJobs] = useState<SuggestedJob[]>(
+    () => answers.experience ?? found.experience ?? [],
+  );
+  const [schools, setSchools] = useState<SuggestedSchool[]>(
+    () => answers.education ?? found.education ?? [],
+  );
+  const from = found.profile ?? {};
   const own = (key: 'firstName' | 'lastName') =>
     typeof profile[key] === 'string' ? String(profile[key]) : '';
   const [draft, setDraft] = useState({
@@ -919,6 +1062,8 @@ function ProfileStep({
       ...(Number.isFinite(years) ? { yearsExperience: years } : {}),
       ...(skills.length > 0 ? { skills } : {}),
       ...(answers.city === undefined && from.city ? { city: from.city } : {}),
+      experience: jobs.filter((job) => job.title.trim() || job.company.trim()),
+      education: schools.filter((school) => school.school.trim()),
     });
   };
   const place = [answers.city ?? from.city, copy.getStarted.name.countries[country]]
@@ -1046,33 +1191,192 @@ function ProfileStep({
           ),
         )}
         {section(
-          text.history,
-          undefined,
-          <>
-            {(found?.experience ?? []).length > 0 ? (
-              <ul className="m-0 grid list-none gap-2 p-0">
-                {(found?.experience ?? []).map((job) => (
-                  <li key={`${job.company}-${job.start}`} className="text-sm text-ink sm:text-base">
-                    <span className="font-semibold">{job.title}</span>, {job.company}
-                    <span className="text-muted-foreground">
-                      {' '}
-                      · {job.start ?? ''} – {job.end ?? text.now}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
-            )}
-            {(found?.education ?? []).map((school) => (
-              <p key={school.school} className="m-0 text-sm text-ink sm:text-base">
-                <span className="font-semibold">{school.degree ?? school.school}</span>
-                {school.degree ? `, ${school.school}` : ''}
-                {school.end ? <span className="text-muted-foreground"> · {school.end}</span> : null}
-              </p>
-            ))}
-            <p className="m-0 text-xs text-muted-foreground">{text.historyNote}</p>
-          </>,
+          text.experience,
+          'jobs',
+          open('jobs') ? (
+            <div className="grid gap-4">
+              {jobs.map((job, at) => (
+                <fieldset
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                  key={at}
+                  className="grid gap-3 rounded-xl border border-line-soft p-3 sm:grid-cols-2"
+                >
+                  <legend className="sr-only">{fill(text.jobN, { n: String(at + 1) })}</legend>
+                  <Field
+                    name={`job-title-${at}`}
+                    label={text.jobTitle}
+                    value={job.title}
+                    onChange={(event) =>
+                      setJobs((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, title: event.target.value } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <Field
+                    name={`job-company-${at}`}
+                    label={text.company}
+                    value={job.company}
+                    onChange={(event) =>
+                      setJobs((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, company: event.target.value } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <Field
+                    name={`job-start-${at}`}
+                    label={text.from}
+                    type="month"
+                    value={job.start ?? ''}
+                    onChange={(event) =>
+                      setJobs((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, start: event.target.value || undefined } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <Field
+                    name={`job-end-${at}`}
+                    label={text.to}
+                    hint={text.toHint}
+                    type="month"
+                    value={job.end ?? ''}
+                    onChange={(event) =>
+                      setJobs((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, end: event.target.value || undefined } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <div className="sm:col-span-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setJobs((now) => now.filter((_, i) => i !== at))}
+                    >
+                      {text.remove}
+                    </Button>
+                  </div>
+                </fieldset>
+              ))}
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setJobs((now) => [...now, { title: '', company: '' }])}
+                >
+                  {text.addJob}
+                </Button>
+              </div>
+            </div>
+          ) : jobs.length > 0 ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {jobs.map((job, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                <li key={at} className="text-sm text-ink sm:text-base">
+                  <span className="font-semibold">{job.title}</span>, {job.company}
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · {job.start ?? ''} – {job.end ?? text.now}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
+          ),
+        )}
+        {section(
+          text.education,
+          'schools',
+          open('schools') ? (
+            <div className="grid gap-4">
+              {schools.map((school, at) => (
+                <fieldset
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                  key={at}
+                  className="grid gap-3 rounded-xl border border-line-soft p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem]"
+                >
+                  <legend className="sr-only">{fill(text.schoolN, { n: String(at + 1) })}</legend>
+                  <Field
+                    name={`school-degree-${at}`}
+                    label={text.degree}
+                    value={school.degree ?? ''}
+                    onChange={(event) =>
+                      setSchools((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, degree: event.target.value || undefined } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <Field
+                    name={`school-name-${at}`}
+                    label={text.school}
+                    value={school.school}
+                    onChange={(event) =>
+                      setSchools((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, school: event.target.value } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <Field
+                    name={`school-end-${at}`}
+                    label={text.year}
+                    inputMode="numeric"
+                    value={school.end ?? ''}
+                    onChange={(event) =>
+                      setSchools((now) =>
+                        now.map((kept, i) =>
+                          i === at ? { ...kept, end: event.target.value || undefined } : kept,
+                        ),
+                      )
+                    }
+                  />
+                  <div className="sm:col-span-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setSchools((now) => now.filter((_, i) => i !== at))}
+                    >
+                      {text.remove}
+                    </Button>
+                  </div>
+                </fieldset>
+              ))}
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSchools((now) => [...now, { school: '' }])}
+                >
+                  {text.addSchool}
+                </Button>
+              </div>
+            </div>
+          ) : schools.length > 0 ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {schools.map((school, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                <li key={at} className="text-sm text-ink sm:text-base">
+                  <span className="font-semibold">{school.degree || school.school}</span>
+                  {school.degree ? `, ${school.school}` : ''}
+                  {school.end ? (
+                    <span className="text-muted-foreground"> · {school.end}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
+          ),
         )}
         <Footer submit nextLabel={text.submit} pending={saving} />
       </form>

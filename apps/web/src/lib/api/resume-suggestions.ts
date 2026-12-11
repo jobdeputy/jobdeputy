@@ -6,17 +6,17 @@ export interface SuggestedJob {
   company: string;
   title: string;
   /** yyyy-mm */
-  start?: string;
+  start?: string | undefined;
   /** yyyy-mm; absent while current. */
-  end?: string;
+  end?: string | undefined;
 }
 
 /** #473: a school in the résumé's education, as read from it. */
 export interface SuggestedSchool {
   school: string;
-  degree?: string;
+  degree?: string | undefined;
   /** yyyy */
-  end?: string;
+  end?: string | undefined;
 }
 
 /**
