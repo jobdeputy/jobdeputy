@@ -464,6 +464,34 @@ describe('changing a family’s shard count in the store', () => {
     expect(allLines(m)).toHaveLength(2);
   });
 
+  it('starts again when a new file changed between its read and its write', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }, { new: job('2') }]);
+    // Another writer leaves something under a new name just before this one writes it.
+    let first = true;
+    const crossed: SnapshotStore = {
+      get: m.store.get,
+      put: async (key, text, version) => {
+        if (first && key === shardKey(US, '2-0')) {
+          first = false;
+          m.set(key, shardText({ seq: 40, lines: [], gone: [] }));
+        }
+        return m.store.put(key, text, version);
+      },
+    };
+    const report = await reshardFamily(crossed, US, LATER, to(2));
+    expect(report).toMatchObject({ from: 1, to: 2, retries: 1 });
+    // The manifest names what this change wrote, not what the other left.
+    const family = m.manifest()?.families.software as ManifestFamily;
+    expect(family).toMatchObject({ seq: 41, shards: 2, jobs: 2 });
+    for (const name of ['2-0', '2-1']) expect(m.shard(name)?.seq).toBe(family.files[name]?.seq);
+    expect(
+      allLines(m)
+        .map((line) => line.jobId)
+        .sort(),
+    ).toEqual([id('1'), id('2')]);
+  });
+
   it('starts again when the manifest changed under it, and gives up after its tries', async () => {
     const m = memory();
     await publish(m.store, [{ new: job('1') }]);

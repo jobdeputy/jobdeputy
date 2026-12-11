@@ -119,6 +119,8 @@ Not an alarm: an email through the alarm topic about a run of `<stack>-CatalogRe
 
 Running it by hand is always safe, also while another run or the publisher is at work: it changes only what differs from the table, by the publisher's own rules, removes a file only while it is still the damaged object it read, and a second run right after a first changes nothing.
 
+A run also changes a family's shard count when its size asks for it, and removes old shard files the manifest no longer names (those of the count before, two days after the change). Neither is emailed: the run's `Catalog repair` log line has them as `resharded` (for example `us/it/software: 1 to 2`) and `orphans` (how many files were removed). If a family's count changes week after week, open an issue: the rule is made not to.
+
 ## The catalog daily report
 
 Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 07:15 UTC (shared stacks, #383), subject `[<stack>] Catalog daily report: …`. It covers the 24 hours before it: visit runs per adapter and outcome (a long board's runs and a failed delivery count one each), jobs new, changed and closed, the new jobs left `unclassified`, the mass-close guard's hits, and an estimated cost. A day without any visit and without an adapter switched off sends nothing, so while the catalog is off there is no email. The same totals, per day, are on the CloudWatch dashboard `<stack>-catalog`. Snapshot age, rebuild differences and the snapshot targets come with the publisher ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)).

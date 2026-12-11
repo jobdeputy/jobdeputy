@@ -29,6 +29,8 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   rebuilt: [],
   rebuiltJobs: 0,
   unbuilt: [],
+  resharded: [],
+  orphans: 0,
   archived: 0,
   archiveLate: 0,
   archiveLeft: 0,
@@ -77,7 +79,8 @@ function deps(jobs: CatalogJob[], over: Partial<RepairStore> = {}): RepairDeps {
       },
       removeIf: async (key, version) =>
         objects.get(key)?.version === version && objects.delete(key),
-      list: async (prefix) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      list: async (prefix) =>
+        [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
       ...over,
     },
     jobs: {
