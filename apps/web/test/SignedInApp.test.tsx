@@ -90,6 +90,44 @@ describe('the signed-in app', () => {
     });
   });
 
+  it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
+    for (const edit of [true, false]) {
+      const api = createFakeApi({ delay: 0 });
+      const { calls } = withReadResume(api);
+      await toReview(api);
+      if (edit) {
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Staff engineer' }));
+        fireEvent.change(screen.getByLabelText('Job title'), {
+          target: { value: 'Principal engineer' },
+        });
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and start searching' }));
+      await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+      const puts = calls.filter(([method]) => method === 'PUT');
+      if (edit) {
+        expect(puts).toHaveLength(1);
+        expect(puts[0]?.[2]).toMatchObject({
+          savedAt: 'saved-1',
+          resume: {
+            experience: [
+              {
+                id: 'e1',
+                employer: 'Acme Cloud',
+                title: 'Principal engineer',
+                start: 'Mar 2021',
+                bullets: ['Led the platform team.'],
+              },
+            ],
+          },
+        });
+      } else {
+        expect(puts).toEqual([]);
+      }
+      cleanup();
+      sessionStorage.clear();
+    }
+  });
+
   it('opens the next screen while the save is still under way (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
     await toRoles(api);
@@ -516,6 +554,73 @@ async function toLast(api: ReturnType<typeof createFakeApi>) {
   await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
   await screen.findByRole('heading', { level: 1, name: /still reviewing your résumé/ });
+}
+
+const STRUCTURED_PATH = `/me/documents/${'01RESUME'}/structured`;
+
+/** The résumé as read: suggestions ready, and its structured copy behind them (#479). */
+function withReadResume(api: ReturnType<typeof createFakeApi>) {
+  const request = api.request.bind(api);
+  const calls: [string, string, unknown][] = [];
+  vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+    if (path === '/me/profile/suggestions') {
+      return {
+        status: 'ready',
+        documentId: '01RESUME',
+        savedAt: 'saved-1',
+        profile: { firstName: 'Alex', lastName: 'Morgan', skills: ['TypeScript'] },
+        experience: [
+          {
+            company: 'Acme Cloud',
+            title: 'Staff engineer',
+            start: '2021-03',
+            description: 'Led the platform team.',
+          },
+        ],
+        education: [],
+      } as never;
+    }
+    if (path === STRUCTURED_PATH) {
+      calls.push([method, path, body]);
+      if (method === 'GET') {
+        return {
+          resume: {
+            contact: { name: 'Alex Morgan', links: [] },
+            skills: [],
+            experience: [
+              {
+                id: 'e1',
+                employer: 'Acme Cloud',
+                title: 'Staff engineer',
+                start: 'Mar 2021',
+                end: 'Present',
+                bullets: ['Led the platform team.'],
+              },
+            ],
+            education: [],
+            certifications: [],
+            projects: [],
+          },
+          edited: false,
+          savedAt: 'saved-1',
+        } as never;
+      }
+      return { savedAt: 'saved-2' } as never;
+    }
+    return request(method, path, body);
+  });
+  return { calls };
+}
+
+/** The last screen with the résumé read: Review your profile. */
+async function toReview(api: ReturnType<typeof createFakeApi>) {
+  await toRoles(api);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  await screen.findByRole('heading', { level: 1, name: 'Review your profile' });
 }
 
 function fill(first: string, last: string) {
