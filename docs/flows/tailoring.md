@@ -49,7 +49,7 @@ sequenceDiagram
   Note over API: GET /me/profile/suggestions
   API->>DB: newest uploaded résumé (the default first)
   API->>S3: its structured copy
-  API-->>API: reading | ready (profile, experience, education) | none
+  API-->>API: reading | ready (profile, experience, education, documentId, savedAt) | none
 ```
 
 - One model call at most per message; a failure is logged, not thrown, so the queue never calls again. The set-up then asks for what it needs, and tailoring structures the file later as before.

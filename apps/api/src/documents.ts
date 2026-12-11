@@ -324,7 +324,15 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         }
         if (doc.status !== 'ready') return json(200, { status: 'reading' });
         const resume = await structuredOf(doc, deps);
-        if (resume) return json(200, suggestionsFrom(resume, now()));
+        if (resume && doc.structured) {
+          return json(200, {
+            ...suggestionsFrom(resume, now()),
+            // #479: where the set-up saves experience and education edits back (the copy's own
+            // edit route), and the copy as read, so a save made since is never overwritten.
+            documentId: doc.documentId,
+            savedAt: doc.structured.createdAt,
+          });
+        }
         // Ready but not read yet: the worker reads it within a minute or two; past that (or
         // with no text to read) there is nothing to suggest.
         const waiting =
