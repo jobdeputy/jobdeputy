@@ -37,6 +37,8 @@ describe('the planner pass over catalog-boards (#371)', () => {
           // Keys no board may have: reported, never planned.
           { boardKey: 'Greenhouse:Upper' },
           { boardKey: 'MISSING#other', count: 3 },
+          // #388: the Workday sites step's memory of a host: never a board, never unreadable.
+          { boardKey: 'SITES#acme.wd5.myworkdayjobs.com', checkedAt: '2026-12-01T00:00:00.000Z' },
         ],
       },
     ];

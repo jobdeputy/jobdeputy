@@ -156,9 +156,14 @@ export class ImportRefused extends Error {
   override name = 'ImportRefused';
 }
 
+/** A prod stack: `prod` is one of its name's dash-separated parts (`jobdeputy-prod-iad`, `jobdeputy-prod`). */
+export function isProdStack(stack: string): boolean {
+  return stack.toLowerCase().split('-').includes('prod');
+}
+
 /** Adding boards to prod is never a slip of the stack's name: it needs `--write-prod` too. */
 export function refuseProdWrite(stack: string, write: boolean, writeProd: boolean): void {
-  if (stack.includes('-prod-') && write && !writeProd) {
+  if (isProdStack(stack) && write && !writeProd) {
     throw new ImportRefused(
       `${stack} is a prod stack: adding its boards needs --write-prod as well as --write.`,
     );

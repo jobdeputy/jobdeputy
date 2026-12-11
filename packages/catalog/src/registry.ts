@@ -17,6 +17,7 @@ export const ADAPTERS: readonly SourceAdapter[] = [
   gem,
   // #395: off until switched on; read by the catalog only. (`personio.ts` is built but not
   // registered: its terms have not been reviewed.)
+  // (#397: `zohorecruit.ts` and `keka.ts` are built but not registered, for the same reason.)
   teamtailor,
   pinpoint,
   // #391: sites read through their sitemaps.
