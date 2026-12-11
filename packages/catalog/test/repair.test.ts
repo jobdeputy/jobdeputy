@@ -1377,8 +1377,8 @@ describe('the shard count and the files no manifest names (#382)', () => {
       resharded: ['us/it/software: 1 to 2'],
       orphans: 0,
       real: 1,
-      // The repair's own write, and the two new files.
-      written: 3,
+      // The repair's own write, the old file's mark, and the two new files.
+      written: 4,
       failed: [],
     });
     expect(m.manifest()?.families.software).toMatchObject({
@@ -1515,6 +1515,11 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(m.locks).toHaveLength(1);
     expect(keys(m)).toEqual(before);
     expect(m.manifest()?.families.software?.shards).toBe(1);
+    // The file of the count before the change was marked: not taken up, but built anew
+    // from the table, and the family's own now.
+    expect(lineIds(m.shard('1-0')).sort()).toEqual([id('1'), id('2'), id('3')]);
+    expect(m.shard('1-0')?.old).toBeUndefined();
+    expect(report.mended.missing).toBe(3);
     for (const key of ['us/it/software/2-0.jsonl.gz', 'us/it/software/2-1.jsonl.gz']) {
       expect(m.objects.get(`catalog/snapshots/v1/${key}`)).toBe(old.get(key));
     }
@@ -1587,12 +1592,13 @@ describe('the shard count and the files no manifest names (#382)', () => {
       // The time is nearly up once the change is at work: asked before its second attempt.
       outOfTime: changing,
     });
-    // One attempt, not eight; its two files are counted, and the run goes on to its end.
+    // One attempt, not eight; its files (the old one's mark and the two new ones) are
+    // counted, and the run goes on to its end.
     expect(refused).toBe(1);
     expect(report).toMatchObject({
       reshardLeft: ['us/it/software'],
       resharded: [],
-      written: 2,
+      written: 3,
       retries: 0,
       failed: [],
     });
@@ -1648,8 +1654,9 @@ describe('the shard count and the files no manifest names (#382)', () => {
       orphans: 1,
     });
     // What the change that gave up wrote and how often it started again are counted:
-    // eight attempts of two files for `data`, and the two files of `software`.
-    expect(report).toMatchObject({ retries: 7, written: 18 });
+    // for `data` the old file's mark and eight attempts of two files, for `software` the
+    // mark and its two files.
+    expect(report).toMatchObject({ retries: 7, written: 20 });
     expect(m.manifest()?.families.data?.shards).toBe(1);
     expect(m.manifest()?.families.software?.shards).toBe(2);
     expect(m.removed).toEqual([leftover]);
@@ -1664,7 +1671,13 @@ describe('the shard count and the files no manifest names (#382)', () => {
     const text = `${JSON.stringify({ until: new Date(NOW.getTime() + 60_000).toISOString() })}\n`;
     m.objects.set(lock, { text, version: 'theirs' });
     const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
-    expect(report).toMatchObject({ resharded: [], reshardLeft: [], failed: [], written: 0 });
+    // Said as left: the log does not read as if the count were right.
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: ['us/it/software'],
+      failed: [],
+      written: 0,
+    });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.objects.get(lock)).toEqual({ text, version: 'theirs' });
   });

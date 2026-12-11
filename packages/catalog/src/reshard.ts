@@ -11,7 +11,9 @@
  * - a publisher that held the manifest before loses its own commit, and applies its batch
  *   again, to the new files;
  * - a reader that holds the manifest before reads the files of the count before, which are
- *   left as they are (the repair removes them days later).
+ *   left (the repair removes them days later). The only file of a one-shard family is
+ *   marked `old` before the change: a publisher that finds no manifest takes a family for
+ *   one of one shard, and must not take up a file as old as the change for it.
  *
  * One change of a family at a time: a second one, of another run of the repair, could write
  * over the new files after the first had made them the family's own, and with them over what
@@ -47,9 +49,6 @@ import {
   shardText,
 } from './publish.js';
 
-/** How full a shard is, of `SHARD_JOBS`, when a family's shard count is set anew. */
-export const SHARD_FILL = 2 / 3;
-
 /**
  * How many shards a family of so many lines (jobs and their duplicates: what a file's size
  * goes by) should have, given how many it has. The count changes only when its shards hold
@@ -60,8 +59,8 @@ export const SHARD_FILL = 2 / 3;
 export function shardsFor(lines: number, shards: number): number {
   const average = lines / Math.max(1, shards);
   if (average <= SHARD_JOBS && (shards <= 1 || average >= SHARD_JOBS / 4)) return shards;
-  // In whole numbers (`SHARD_FILL` is two thirds): 100,000 lines are three shards, not the
-  // four a division by 33,333.33 rounds up to.
+  // Two thirds full, in whole numbers: 100,000 lines are three shards, not the four a
+  // division by 33,333.33 rounds up to.
   return Math.max(1, Math.ceil((lines * 3) / (SHARD_JOBS * 2)));
 }
 
@@ -195,11 +194,12 @@ async function takeLock(store: ReshardStore, key: string, now: Date): Promise<st
  * the lines its files hold), if that is another than it has. See the head of this file for
  * how, and why it is safe beside publishers, readers and another run of the repair.
  *
- * Nothing is done, and `undefined` returned, when the count is right, when another change of
- * the family is at work, or when a file of the family is missing or cannot be read: the
- * repair mends that first, and the count waits. A change that keeps losing its writes to
- * publishers, or that lost one with the run's time nearly up (`outOfTime`), throws
- * `ReshardContendedError`; the family is as it was.
+ * Nothing is done, and `undefined` returned, when the count is right, or when a file of the
+ * family is missing or cannot be read: the repair mends that first, and the count waits.
+ * `'busy'` when another change of the family holds its lock. A change that keeps losing its
+ * writes to publishers, or that lost one with the run's time nearly up (`outOfTime`), throws
+ * `ReshardContendedError`; the family has the count it had (the only file of a one-shard
+ * family may be left marked `old`, which says nothing while the manifest names it).
  */
 export async function reshardFamily(
   store: ReshardStore,
@@ -207,10 +207,10 @@ export async function reshardFamily(
   now: Date,
   wanted: (lines: number, shards: number) => number = shardsFor,
   outOfTime?: () => boolean,
-): Promise<ReshardReport | undefined> {
+): Promise<ReshardReport | 'busy' | undefined> {
   const lock = reshardLockKey(placement);
   const held = await takeLock(store, lock, now);
-  if (held === undefined) return undefined;
+  if (held === undefined) return 'busy';
   try {
     return await changeCount(store, placement, now, wanted, outOfTime);
   } finally {
@@ -244,6 +244,7 @@ async function changeCount(
     if (family === undefined) return undefined;
 
     const files = new Map<string, ShardFile | undefined>();
+    const versions = new Map<string, string>();
     let lines = 0;
     for (const name of shardNames(family.shards)) {
       try {
@@ -251,6 +252,7 @@ async function changeCount(
         if (read === undefined && Object.hasOwn(family.files, name)) return undefined;
         const file = read === undefined ? undefined : readShard(read.text);
         files.set(name, file);
+        if (read !== undefined) versions.set(name, read.version);
         lines += file?.lines.length ?? 0;
       } catch (error) {
         if (isDamaged(error)) return undefined;
@@ -259,6 +261,20 @@ async function changeCount(
     }
     const to = wanted(lines, family.shards);
     if (!Number.isSafeInteger(to) || to < 1 || to === family.shards) return undefined;
+
+    // The only file of a one-shard family is the one a publisher that finds no manifest
+    // takes up as the family's. From here on it may be a file of a count the family has
+    // left, so it says so first (`ShardFile.old`), as the object that was read: a publisher
+    // that wrote it meanwhile makes the change start again.
+    const only = family.shards === 1 ? files.get(shardName(1, 0)) : undefined;
+    if (only !== undefined && only.old !== true) {
+      const name = shardName(1, 0);
+      const marked = shardText({ ...only, old: true });
+      if (!(await store.put(shardKey(placement, name), marked, versions.get(name)))) {
+        continue;
+      }
+      report.files += 1;
+    }
 
     // What is under the new names already (an earlier change that stopped, or an earlier
     // time with this count): written over, each as the object that was read. No manifest
