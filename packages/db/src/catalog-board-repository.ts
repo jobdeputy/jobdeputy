@@ -516,8 +516,8 @@ export class CatalogBoardRepository {
 
   /**
    * #380: queues a `reclassify` visit (a new `visitId`, the next `seq`), as the planner queues
-   * one: only if the visit is still the idle one the script saw, and the board is `new`, `ok`,
-   * `failing` or `blocked` (never one a person stopped). The visit makes no request to the site.
+   * one: only if the visit is still the idle one the script saw, and the board is `new`, `ok` or
+   * `failing` (never one a person stopped, nor a `blocked` one: its jobs are not read either). The visit makes no request to the site.
    * `undefined` when anything changed: the script says so and leaves the board for its next run.
    */
   async requestReclassify(
@@ -539,7 +539,7 @@ export class CatalogBoardRepository {
           Key: { boardKey },
           UpdateExpression: 'SET visit = :visit',
           ConditionExpression:
-            'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2, :s3)',
+            'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
           ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state', '#status': 'status' },
           ExpressionAttributeValues: {
             ':visit': visit,
@@ -548,7 +548,6 @@ export class CatalogBoardRepository {
             ':s0': 'new',
             ':s1': 'ok',
             ':s2': 'failing',
-            ':s3': 'blocked',
           },
         }),
       );

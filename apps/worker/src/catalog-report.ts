@@ -114,13 +114,16 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const changedJobs = num(input.jobs, 'changedJobs');
   const closedJobs = num(input.jobs, 'closedJobs');
   const unclassified = num(input.jobs, 'unclassifiedJobs');
+  const reclassified = num(input.jobs, 'reclassifiedJobs');
   const gbSeconds = num(input.usage, 'gbSeconds');
   const runs = num(input.usage, 'runs');
   const lambda =
     gbSeconds * CATALOG_COST_PRICES.lambdaGbSecond + runs * CATALOG_COST_PRICES.lambdaRun;
   // A job written or closed, and a visit's write of its board's result: one unit each at least
   // (an item over 1 KB takes more, and a visit writes its lane and adapter items too).
-  const writes = (newJobs + changedJobs + closedJobs + total) * CATALOG_COST_PRICES.writeUnit;
+  // #380: and a job rewritten for a new classifier only.
+  const writes =
+    (newJobs + changedJobs + closedJobs + reclassified + total) * CATALOG_COST_PRICES.writeUnit;
 
   const attention = input.tripped.map(
     (adapter) =>
@@ -134,6 +137,9 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     ...(adapterLines.length > 0 ? adapterLines : ['  none']),
     '',
     `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
+    ...(reclassified > 0
+      ? [`Classified again (no change of the job): ${reclassified} rewritten.`]
+      : []),
     `Unclassified: ${unclassified} of ${newJobs} new jobs (${percent(unclassified, newJobs)}).`,
     ...(() => {
       const titles = titleLines(input.titles ?? []);

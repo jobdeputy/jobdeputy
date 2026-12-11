@@ -528,6 +528,14 @@ export interface ListDiff {
   unchanged: number;
   /** The IDs this list named, for the close rule. */
   seen: string[];
+  /**
+   * #380: jobs listed unchanged, from a list that carries their text, whose stored reading was
+   * made by another classifier version and differs from this one: rewritten with this reading
+   * (`reclassifiedJob`'s write). Counted in `unchanged` too: they are no change of the job or of
+   * the board. A reclassify visit cannot correct what was read from a list's text (it has no
+   * text); this is where that is corrected.
+   */
+  reclassified: CatalogJob[];
 }
 
 /**
@@ -548,7 +556,7 @@ export function diffListed(
   skip: ReadonlySet<string> = new Set(),
 ): ListDiff {
   const at = now.toISOString();
-  const diff: ListDiff = { writes: [], unchanged: 0, seen: [] };
+  const diff: ListDiff = { writes: [], unchanged: 0, seen: [], reclassified: [] };
   const done = new Set<string>();
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
@@ -579,6 +587,14 @@ export function diffListed(
     const changed = differs(old, next, job);
     if (!reopened && !changed) {
       diff.unchanged++;
+      if (
+        options.classify !== undefined &&
+        job.description !== undefined &&
+        old.classifierVersion !== next.classifierVersion
+      ) {
+        const again = withReading(old, next, now);
+        if (again !== undefined) diff.reclassified.push(again);
+      }
       continue;
     }
     // Whether the text may have changed: a list that carries it says. One that does not cannot,
@@ -614,13 +630,10 @@ export function diffListed(
         ...(next.facets === undefined && old.facets !== undefined && !newText
           ? { facets: old.facets }
           : {}),
-        // #380: a list that carries the text was read with it, so its reading of where a
-        // remote job is open is the whole answer; only on a list without text may an earlier
-        // reading of the text stand.
-        ...(next.remoteCountries === undefined &&
-        old.remoteCountries !== undefined &&
-        !newText &&
-        next.descriptionHash === undefined
+        // Where a remote job is open: a new reading that finds some replaces the stored ones;
+        // one that finds none (no text in the list, or text that does not say) keeps them, as
+        // they may come from the fetched description (#381) or an earlier reading.
+        ...(next.remoteCountries === undefined && old.remoteCountries !== undefined && !newText
           ? { remoteCountries: old.remoteCountries }
           : {}),
         firstSeenAt: old.firstSeenAt,
@@ -688,7 +701,26 @@ export function reclassifiedJob(
   reading: JobReading,
   now: Date,
 ): CatalogJob | undefined {
-  const next = readingAttributes(reading);
+  return withReading(stored, readingAttributes(reading), now);
+}
+
+/** The stored job with the reading's attributes (those of `READ`, and `classifierVersion`). */
+function withReading(
+  stored: CatalogJob,
+  reading: Partial<CatalogJob> & Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'>,
+  now: Date,
+): CatalogJob | undefined {
+  const next: Partial<CatalogJob> = {
+    ...Object.fromEntries(
+      READ.flatMap((name) => (reading[name] !== undefined ? [[name, reading[name]]] : [])),
+    ),
+    // As a list visit does: a reading that finds no remote countries keeps the stored ones
+    // (they may come from the fetched description, #381); one that finds some replaces them.
+    ...(reading.remoteCountries === undefined && stored.remoteCountries !== undefined
+      ? { remoteCountries: stored.remoteCountries }
+      : {}),
+    classifierVersion: reading.classifierVersion,
+  };
   if (readPart(stored) === readPart(next)) return undefined;
   // What the new reading may leave out is taken off the stored job first, so nothing of the old
   // reading is left behind.
@@ -705,10 +737,9 @@ export function reclassifiedJob(
     facets,
     ...kept
   } = stored;
-  const { facets: _ignored, ...read } = next as typeof next & { facets?: unknown };
   return {
     ...kept,
-    ...read,
+    ...next,
     ...(facets !== undefined ? { facets } : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,

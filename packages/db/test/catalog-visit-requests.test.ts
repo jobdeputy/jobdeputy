@@ -115,7 +115,7 @@ describe('the reclassify script’s reads and writes (#380)', () => {
       Key: { boardKey: 'greenhouse:acme' },
       UpdateExpression: 'SET visit = :visit',
       ConditionExpression:
-        'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2, :s3)',
+        'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
     });
     expect(input.ExpressionAttributeValues).toMatchObject({
       ':seq': 3,
@@ -123,7 +123,6 @@ describe('the reclassify script’s reads and writes (#380)', () => {
       ':s0': 'new',
       ':s1': 'ok',
       ':s2': 'failing',
-      ':s3': 'blocked',
     });
     const busy = client(() => {
       throw conditionFailed();

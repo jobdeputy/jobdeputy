@@ -42,7 +42,13 @@ describe('catalogReport (#383)', () => {
           { adapter: 'greenhouse', outcome: 'failed', visits: '3' },
           { adapter: 'greenhouse', outcome: 'blocked', visits: '1' },
         ],
-        jobs: { newJobs: '20', changedJobs: '5', closedJobs: '4', unclassifiedJobs: '5' },
+        jobs: {
+          newJobs: '20',
+          changedJobs: '5',
+          closedJobs: '4',
+          unclassifiedJobs: '5',
+          reclassifiedJobs: '30000',
+        },
         guard: { guardHits: '1', heldJobs: '12' },
         usage: { gbSeconds: '3000', runs: '150' },
       }),
@@ -56,10 +62,13 @@ describe('catalogReport (#383)', () => {
     // Adapters and outcomes in a fixed order.
     expect(text).toContain('  greenhouse: 1 blocked, 3 failed, 100 read\n  workday: 40 read');
     expect(text).toContain('Jobs: 20 new, 5 changed, 4 closed.');
+    expect(text).toContain('Classified again (no change of the job): 30000 rewritten.');
     expect(text).toContain('Unclassified: 5 of 20 new jobs (25%).');
     expect(text).toContain('Mass-close guard: 1 visit(s) held back 12 job(s).');
-    // 3000 GB-s and 150 runs on ARM, and 29 job writes and 144 board writes.
-    expect(text).toContain('Estimated cost: $0.0401 (Lambda $0.0400');
+    // 3000 GB-s and 150 runs on ARM, and 30029 job writes (30000 of them classified again) and
+    // 144 board writes.
+    expect(text).toContain('Estimated cost: $0.0589 (Lambda $0.0400');
+    expect(text).toContain('job and board writes $0.0189');
     expect(text).toContain('#382');
     expect(text).not.toContain('Needs a look');
   });
@@ -115,7 +124,11 @@ describe('the unclassified titles (#380)', () => {
     const query = catalogQueries.unclassifiedTitles();
     expect(query).toContain(`filter message = "${CATALOG_UNCLASSIFIED_LOGGED}"`);
     expect(query).toContain('boardKey not like "greenhouse:jd-test-"');
-    expect(query).toContain('stats sum(jobs) as unclassifiedJobs by title');
+    expect(query).toContain(
+      'stats sum(jobs) as unclassifiedJobs, count_distinct(boardKey) as boards by title',
+    );
+    // One board's many copies of a title, or a title naming one person, is not ranked.
+    expect(query).toContain('\n| filter boards >= 3\n| sort unclassifiedJobs desc');
     expect(query).toMatch(/sort unclassifiedJobs desc\n\| limit 20$/);
   });
 });

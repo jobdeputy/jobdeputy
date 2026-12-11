@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ADAPTER_TRIPPED,
   newVisitReport,
+  RECLASSIFIED_PER_RUN,
   reportTitle,
   runVisit,
   SettingsUnreadableError,
@@ -1346,6 +1347,160 @@ describe('a reclassify visit (#380)', () => {
     const w = world({ jobs: [closed], board: { visit: reclassify } });
     await expect(w.run()).resolves.toMatchObject({ reclassified: 0, closed: 0 });
     expect(w.calls.saved).toEqual([]);
+  });
+
+  it('writes nothing where a list visit could not read, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1']));
+    const unreviewed = { ats: 'greenhouse', unreviewed: true } as unknown as CatalogBoard['ref'];
+    const cases: [string, World, ((w: ReturnType<typeof world>) => void)?][] = [
+      [
+        'adapter_off',
+        { switches: { ...ON, adapters: { greenhouse: { enabled: false } } } as CatalogSwitches },
+      ],
+      ['not_reviewed', { board: { ref: unreviewed } }],
+      ['never_read', { board: { lane: 'linkedin.com' } }],
+      ['blocked', { board: { status: 'blocked' } }],
+      ['no_adapter', { board: { adapter: 'nobody' } }],
+      [
+        'cost_low',
+        {},
+        (w) => {
+          w.deps.costMode = async () => 'low-cost';
+        },
+      ],
+    ];
+    for (const [why, given, change] of cases) {
+      const w = world({ jobs, ...given, board: { visit: reclassify, ...given.board } });
+      change?.(w);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why, reclassified: 0 });
+      expect(w.calls.saved).toEqual([]);
+      expect(w.calls.ended).toEqual([{}]);
+      expect(w.calls.requests).toEqual([]);
+    }
+  });
+
+  it('leaves a job it cannot read again, logs it once, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1', '2', '3']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    w.deps.readers = {
+      ...READERS,
+      reread: (job, employer) => {
+        if (job.jobId !== '1' && job.jobId !== 'job-1') throw new Error('a pack fault');
+        return READERS.reread(job, employer);
+      },
+    };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'unreadable',
+      reclassified: 1,
+    });
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(['job-1']);
+    expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
+    expect(w.calls.ended).toEqual([{}]);
+  });
+
+  it('ends the visit on its last delivery when a run fails, so the board’s list visits go on', async () => {
+    const jobs = unread(await stored(['1']));
+    const fails = () => {
+      const w = world({ jobs, board: { visit: reclassify } });
+      w.deps.jobs.saveJob = async () => {
+        throw new Error('DynamoDB is not answering');
+      };
+      return w;
+    };
+    const early = fails();
+    await expect(early.run()).rejects.toThrow('DynamoDB is not answering');
+    expect(early.calls.ended).toEqual([]);
+    const last = fails();
+    await expect(runVisit(last.deps, last.message(), { lastTry: true })).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'failed_last_try',
+    });
+    expect(last.calls.ended).toEqual([{}]);
+  });
+
+  it('does not count a write that found a newer job stored', async () => {
+    const jobs = unread(await stored(['1', '2']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => (job.jobId === 'job-1' ? 'stale' : save(job));
+    await expect(w.run()).resolves.toMatchObject({ reclassified: 1 });
+  });
+
+  it('reads no place file when it goes on from its cursor', async () => {
+    const jobs = unread(await stored(['1']));
+    const w = world({ jobs, board: { visit: { ...reclassify, cursor: 'job-0' } } });
+    let reads = 0;
+    w.deps.files.readPlace = async () => {
+      reads += 1;
+      return undefined;
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 1 });
+    expect(reads).toBe(0);
+  });
+});
+
+describe('a list visit corrects what an older classifier read from the list’s text (#380)', () => {
+  /** A list that carries each job's text, and the board's jobs as a classifier that knew less stored them. */
+  const textList = (ids: string[]) => ({
+    ...page([]),
+    jobs: ids.map((id) =>
+      listed(id, {
+        title: 'Senior Software Engineer',
+        locations: [{ text: 'Pune, India' }],
+        description: 'Hybrid role. CTC: 12-18 LPA',
+      }),
+    ),
+  });
+  const older = (jobs: CatalogJob[]): CatalogJob[] =>
+    jobs.map((job) => {
+      const { family: _f, level: _l, grade: _g, ...rest } = job;
+      return {
+        ...rest,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+      };
+    });
+  const storedFrom = async (ids: string[]) => {
+    const first = world({ answers: { [LIST]: textList(ids) } });
+    first.tick(-3 * DAY);
+    await first.run();
+    return [...first.jobs.values()];
+  };
+
+  it('rewrites them as a reclassify visit would, with no change to the board or its tier', async () => {
+    const ids = ['1', '2'];
+    const current = await storedFrom(ids);
+    const board = { counts: { open: 2, detailsWanted: 0 }, lastChangeAt: iso(NOW - 3 * DAY) };
+    const same = world({ jobs: current, board, answers: { [LIST]: textList(ids) } });
+    const fixed = world({ jobs: older(current), board, answers: { [LIST]: textList(ids) } });
+    const quiet = await same.run();
+    const report = await fixed.run();
+    expect(quiet).toMatchObject({ outcome: 'read', written: 0, reclassified: 0 });
+    expect(report).toMatchObject({ outcome: 'read', written: 0, reclassified: 2 });
+    // The board's end is the one an unchanged read makes: no change, no tier move.
+    expect(fixed.calls.ended).toEqual(same.calls.ended);
+    expect(fixed.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+    for (const id of ids) {
+      expect(fixed.jobs.get(`job-${id}`)).toMatchObject({
+        field: 'it',
+        classifierVersion: 1,
+        rev: (current.find((job) => job.jobId === `job-${id}`)?.rev ?? 0) + 1,
+      });
+    }
+  });
+
+  it('rewrites at most its bound a run', async () => {
+    const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
+      String(i).padStart(3, '0'),
+    );
+    const current = older(await storedFrom(ids));
+    const w = world({ jobs: current, answers: { [LIST]: textList(ids) } });
+    await expect(w.run()).resolves.toMatchObject({
+      reclassified: RECLASSIFIED_PER_RUN,
+      written: 0,
+    });
   });
 });
 

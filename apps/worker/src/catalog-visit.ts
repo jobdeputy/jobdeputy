@@ -70,6 +70,13 @@ import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetche
 /** The log line an alarm's metric filter matches: an adapter switched itself off. */
 export const ADAPTER_TRIPPED = CATALOG_ADAPTER_TRIPPED;
 
+/**
+ * #380: a list visit's classifier-only rewrites a run at most (jobs listed unchanged, read from
+ * their list's text by another classifier version): a bound on what a classifier change adds to
+ * one visit. The rest are rewritten by the board's next visits.
+ */
+export const RECLASSIFIED_PER_RUN = 100;
+
 /** Jobs written at a time. A board's first visit writes every job it lists. */
 const WRITES_AT_ONCE = 10;
 
@@ -308,8 +315,9 @@ export async function runVisit(
   // The visit's one time: every run of a long visit compares and writes with it, so two jobs
   // first seen in one visit carry one first-seen date. A saved place holds it; before one is
   // saved it is when the visit was taken, which a redelivery reads back.
+  // (#380: a reclassify visit keeps its place in `visit.cursor` alone, with no file.)
   const placed =
-    board.visit.cursor !== undefined
+    board.visit.cursor !== undefined && board.visit.reason !== 'reclassify'
       ? await deps.files.readPlace(boardKey, own.visitId)
       : undefined;
   const at = visitTime(placed?.at, board.visit.startedAt, started);
@@ -356,6 +364,29 @@ export async function runVisit(
               noteUnclassified(report, job.title);
             }
           }
+        }),
+      );
+    }
+  };
+  /**
+   * #380: a list visit's classifier-only rewrites (`diff.reclassified`): no change of the board
+   * (`changed` stays, the tier and `lastChangeAt` with it) and not `written`; at most
+   * `RECLASSIFIED_PER_RUN` a run, the rest left for the board's next visit. Dated when written,
+   * not with the visit's time, which marks the visit's own changes for a redelivery.
+   */
+  let rewrites = 0;
+  const saveReclassified = async (jobs: readonly CatalogJob[]) => {
+    const all = await load();
+    const some = jobs.slice(0, Math.max(0, RECLASSIFIED_PER_RUN - rewrites));
+    rewrites += some.length;
+    const when = deps.now().toISOString();
+    for (let i = 0; i < some.length; i += WRITES_AT_ONCE) {
+      await Promise.all(
+        some.slice(i, i + WRITES_AT_ONCE).map(async (rewritten) => {
+          const job = { ...rewritten, changedAt: when };
+          if ((await deps.jobs.saveJob(job)) === 'stale') return;
+          all.set(job.jobId, job);
+          report.reclassified += 1;
         }),
       );
     }
@@ -813,6 +844,7 @@ export async function runVisit(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
         ),
       );
+      await saveReclassified(diff.reclassified);
       for (const id of listedIds) seen.add(id);
       if (page.complete) {
         listed = page.validator;

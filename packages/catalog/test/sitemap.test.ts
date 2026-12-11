@@ -22,6 +22,7 @@ import {
   sitemapDate,
   sitemapRef,
 } from '../src/index.js';
+import { expectSameDiffs } from './diff-parity.js';
 
 /**
  * #391: the sitemap adapter's contract, on hand-written fixtures in the shapes of iCIMS, JazzHR
@@ -1048,5 +1049,19 @@ describe('parseSitemap (#391)', () => {
       'https://a.example/1.xml',
       'https://a.example/2.xml',
     ]);
+  });
+});
+
+describe('reading the jobs with the classifier changes no visit’s decision (#380)', () => {
+  it.each(CASES)('$name, with pages kept from an earlier read and without', async (c) => {
+    const whole = await read(c.ref, {}, ctx(serve(c.site())));
+    expectSameDiffs(whole.jobs);
+    // Pages kept (`kept`): the jobs read are fewer, and the decisions on them still the same.
+    const held = await read(
+      c.ref,
+      {},
+      ctx(serve(c.site()), { heldOpen: holding(c.jobs), since: NOW }),
+    );
+    if (held.jobs.length > 0) expectSameDiffs(held.jobs);
   });
 });

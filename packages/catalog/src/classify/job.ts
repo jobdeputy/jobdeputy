@@ -18,6 +18,7 @@
  * version does not.
  */
 import type { CatalogJob } from '@jobdeputy/shared';
+import { JOB_LIMITS } from '../job.js';
 import { type JobReading, type ListedValues, listedValues } from '../visit.js';
 import { type ClassifierOptions, createClassifier } from './classify.js';
 import { isCountryPlace, type JobPlaces, readJobPay, readJobPlaces } from './packs/countries.js';
@@ -48,6 +49,9 @@ const spelled = (value: unknown): string =>
       ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
       : inner,
   );
+
+/** Stored locations at most: the same cap `finalizeJob` puts on a feed's places. */
+export const MAX_LOCATIONS = JOB_LIMITS.maxLocations;
 
 const samePlaces = (a: JobPlaces, b: JobPlaces) =>
   spelled([a.locations, a.countries, a.remoteCountries, a.workplace ?? null]) ===
@@ -95,7 +99,10 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
       ...(named.level !== undefined ? { level: named.level } : {}),
       ...(named.grade !== undefined ? { grade: named.grade } : {}),
       classifierVersion: named.classifierVersion,
-      locations: places.locations,
+      // The packs split a feed's place ("New York, NY; London, UK") into one entry each: at most
+      // as many stored as a feed may give, so 20 feed places of 8 cities each are not 160. The
+      // countries are still every place's (they decide where the job is published).
+      locations: places.locations.slice(0, MAX_LOCATIONS),
       countries: places.countries,
       remoteCountries: places.remoteCountries,
       ...(workplace !== undefined ? { workplace } : {}),
@@ -107,7 +114,7 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
     const text = textPay !== undefined || !samePlaces(plain, places);
     const changed =
       text ||
-      spelled(places.locations) !== spelled(job.locations) ||
+      spelled(reading.locations) !== spelled(job.locations) ||
       workplace !== job.workplace ||
       employmentType !== job.employmentType;
     if (changed) {

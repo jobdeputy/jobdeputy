@@ -23,6 +23,7 @@ import {
 } from '../src/index.js';
 // #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
+import { expectSameDiffs } from './diff-parity.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
@@ -548,5 +549,13 @@ describe("Workday's catalog key (0034)", () => {
     expect(workday.boardKey(own)).toBe(boardKey(own));
     // The per-person key on the shared host is today's, without the tenant (#400).
     expect(boardKey(shared)).toBe('workday:wd3.myworkdaysite.com/external');
+  });
+});
+
+describe('reading the jobs with the classifier changes no visit’s decision (#380)', () => {
+  it.each(CASES)('$adapter.id', async (c) => {
+    const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expectSameDiffs(result.jobs);
   });
 });

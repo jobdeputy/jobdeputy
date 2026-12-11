@@ -21,6 +21,8 @@ export const CATALOG_UNCLASSIFIED_LOGGED = 'Catalog unclassified title';
 
 /** The daily report's list of unclassified titles: this many, the most common first. */
 export const UNCLASSIFIED_REPORT_TITLES = 20;
+/** #380: a title reaches the report only when this many boards listed it that day. */
+export const UNCLASSIFIED_REPORT_MIN_BOARDS = 3;
 
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
@@ -46,8 +48,9 @@ export const catalogQueries = {
   jobs: (byDay = false) =>
     [
       VISIT_LINES,
-      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob',
-      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs${per(byDay)}`,
+      // #380: `reclassified`, the jobs rewritten for a new classifier only (not a change).
+      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob, coalesce(reclassified, 0) as reclassifiedJob',
+      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs, sum(reclassifiedJob) as reclassifiedJobs${per(byDay)}`,
     ].join('\n| '),
   /**
    * #380: the most common titles left `unclassified`, from the visit worker's title lines (no
@@ -56,7 +59,10 @@ export const catalogQueries = {
   unclassifiedTitles: () =>
     [
       `filter message = "${CATALOG_UNCLASSIFIED_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}" and ispresent(title)`,
-      'stats sum(jobs) as unclassifiedJobs by title',
+      // Only a title seen on several boards: not one board's many copies of a title, nor a
+      // title that names one person.
+      'stats sum(jobs) as unclassifiedJobs, count_distinct(boardKey) as boards by title',
+      `filter boards >= ${UNCLASSIFIED_REPORT_MIN_BOARDS}`,
       'sort unclassifiedJobs desc',
       `limit ${UNCLASSIFIED_REPORT_TITLES}`,
     ].join('\n| '),

@@ -3,10 +3,13 @@
  * `reclassify` visit does, from what was stored.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { CatalogJob } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { CLASSIFIER_VERSION } from '../src/classify/classify.js';
-import { createJobReaders, type ReadableJob } from '../src/classify/job.js';
+import { createJobReaders, MAX_LOCATIONS, type ReadableJob } from '../src/classify/job.js';
+import { COUNTRY_PACKS } from '../src/classify/packs/countries.js';
+import { FIELD_PACKS } from '../src/classify/packs/index.js';
 import type { ExtractedJob } from '../src/job.js';
 import { diffListed, reclassifiedJob } from '../src/visit.js';
 import { GB_PLACES, IN_PLACES, PAY_CASES, US_PLACES } from './classify-country-cases.js';
@@ -74,6 +77,16 @@ describe('reading a listed job (#380)', () => {
     );
     expect(reading.locations.map((place) => place.country)).toEqual(['US', 'GB']);
     expect(reading.countries).toEqual(['GB', 'US']);
+  });
+
+  it('stores at most as many places as a feed may give, once the packs split them', () => {
+    const many = Array.from({ length: MAX_LOCATIONS }, (_, i) => ({
+      text: `New York, NY; London, UK; Bangalore, India; Office ${i}`,
+    }));
+    const reading = readers.read({ title: 'Software Engineer', locations: many }, 'Acme');
+    expect(reading.locations).toHaveLength(MAX_LOCATIONS);
+    // Where the job is still counts every place.
+    expect(reading.countries).toEqual(['GB', 'IN', 'US']);
   });
 
   it('keeps India’s CTC as the pay’s basis, read from the list’s own text', () => {
@@ -216,8 +229,10 @@ describe('reclassifiedJob (#380)', () => {
     const { grade: _g, remoteCountries: _r, workplace: _w, ...without } = old;
     const next = reclassifiedJob(old, readers.reread(without as CatalogJob, 'Acme'), NOW);
     expect(next).not.toHaveProperty('grade');
-    expect(next).not.toHaveProperty('remoteCountries');
     expect(next).not.toHaveProperty('workplace');
+    // Except where a remote job is open: a reading that finds none keeps the stored ones (they
+    // may come from the fetched description, #381), as a list visit does.
+    expect(next?.remoteCountries).toEqual(['IN']);
     expect(next?.facets).toEqual({ skills: ['go'] });
   });
 });
@@ -230,23 +245,52 @@ describe('reclassifiedJob (#380)', () => {
  * and put the new version and fingerprint here, in the same PR.
  */
 const FINGERPRINTS: Readonly<Record<number, string>> = {
-  1: '653967de12090e74',
+  1: 'd62113ef2995baec',
 };
 
+/**
+ * One spelling of a value, whatever order its keys were written in: a harmless reorder is no
+ * change. Patterns by their source, functions by their code, maps and sets by their entries.
+ */
+function canonical(value: unknown): unknown {
+  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
+  if (typeof value === 'function') return `fn:${value.toString()}`;
+  if (value instanceof Map) return ['Map', [...value.entries()].map(canonical)];
+  if (value instanceof Set) return ['Set', [...value].map(canonical)];
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
 describe('the classifier version (#380)', () => {
-  it('goes up with any change to what a title, a place or a pay gets', () => {
+  // The table is parsed on the first read (a few seconds on a slow runner).
+  it('goes up with any change to what a title, a place or a pay gets', { timeout: 60_000 }, () => {
     const hash = createHash('sha256');
-    const add = (job: ReadableJob) => {
-      const { classifierVersion: _, ...reading } = readers.read(job, 'Acme');
-      hash.update(JSON.stringify(reading));
+    const add = (value: unknown) => {
+      hash.update(JSON.stringify(canonical(value)));
       hash.update('\n');
     };
-    for (const row of loadLabelledSet()) add({ title: row.title, locations: [] });
+    // What the packs and the title table hold, so a change outside the cases below counts too.
+    // Hashed here only; never stored or sent.
+    add(FIELD_PACKS);
+    add(COUNTRY_PACKS);
+    hash.update(readFileSync(new URL('../src/classify/titles.generated.json', import.meta.url)));
+    const read = (job: ReadableJob) => {
+      const { classifierVersion: _, ...reading } = readers.read(job, 'Acme');
+      add(reading);
+    };
+    for (const row of loadLabelledSet()) read({ title: row.title, locations: [] });
     for (const place of [...US_PLACES, ...GB_PLACES, ...IN_PLACES]) {
-      add({ title: 'Software Engineer', locations: [{ text: place.text }] });
+      read({ title: 'Software Engineer', locations: [{ text: place.text }] });
     }
     for (const pay of PAY_CASES) {
-      add({
+      read({
         title: 'Software Engineer',
         locations: pay.countries.map((country) => ({ text: country, country })),
         description: pay.text,

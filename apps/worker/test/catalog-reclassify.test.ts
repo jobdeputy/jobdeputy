@@ -25,7 +25,7 @@ describe('which boards the reclassify script queues (#380)', () => {
     expect({ busy, done }).toEqual({ busy: 0, done: 1 });
   });
 
-  it('leaves boards with no open job, stopped boards, and boards busy with a visit', () => {
+  it('leaves boards with no open job, stopped or blocked boards, and boards busy with a visit', () => {
     const { due, busy } = boardsToReclassify(
       [
         board('greenhouse:empty', { open: 0 }),
@@ -38,7 +38,7 @@ describe('which boards the reclassify script queues (#380)', () => {
       ],
       1,
     );
-    expect(due.map((b) => b.boardKey)).toEqual(['greenhouse:blocked', 'greenhouse:failing']);
+    expect(due.map((b) => b.boardKey)).toEqual(['greenhouse:failing']);
     expect(busy).toBe(1);
   });
 

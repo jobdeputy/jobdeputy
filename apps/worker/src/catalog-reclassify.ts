@@ -1,7 +1,15 @@
-import { isExpired, jobEmployer, overBudget, reclassifiedJob } from '@jobdeputy/catalog';
+import {
+  adapterById,
+  type BoardRef,
+  isExpired,
+  jobEmployer,
+  overBudget,
+  reclassifiedJob,
+  visitBlockedBy,
+} from '@jobdeputy/catalog';
 import { CLASSIFIER_VERSION } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, OwnVisit } from '@jobdeputy/db';
-import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import type { VisitDeps, VisitReport } from './catalog-visit.js';
 
 /**
@@ -13,23 +21,39 @@ import type { VisitDeps, VisitReport } from './catalog-visit.js';
  *
  * It never touches what a list visit decides: not `lastVisitAt`, `lastCompleteAt`,
  * `lastChangeAt`, the tier, the validator, `failures`, a pending close or any job's close.
- * Its end writes only the visit back to `idle` and, once it has gone through every open job,
- * the board's `classifierVersion`, by which the maintainer's script knows the board is done.
+ * Its end writes only the visit back to `idle` and, once it has read every open job without a
+ * fault, the board's `classifierVersion`, by which the maintainer's script knows the board is
+ * done.
  *
  * Bounded like a long list visit: after about 100 seconds it queues itself again (the same
  * `visitId`, the next `seq`) with its place in `visit.cursor`, the last job ID it went through
  * (jobs are taken in ID order). Safe to deliver again: a job already rewritten reads the same
- * and is not written twice.
+ * and is not written twice. A job the readers throw on is left as it is (logged once a run,
+ * with a count); a run that throws otherwise comes back, and on its last delivery ends the
+ * visit, so the board's list visits are not held up behind a dead letter.
  *
- * The catalog's switch and the cost mode hold as for every visit (no pack is applied to the
- * catalog while it is off). The adapter's switch and review do not: no request is made.
+ * It writes only where a list visit could: not while the catalog is off or the cost mode is
+ * `low-cost` or `paused`, not for a board whose adapter is off, unknown or not reviewed for it,
+ * whose host is never read, or that is `blocked` (the script does not queue those) or one of the
+ * dev test route's. So a classifier change never widens what is published.
  */
 
 /** Jobs written at a time, as a list visit writes them. */
 const WRITES_AT_ONCE = 10;
 
 /** Why a reclassify visit ended without reading any job (no request either way). */
-export type ReclassifyHeld = 'catalog_off' | 'cost_paused' | 'settings_unreadable';
+export type ReclassifyHeld =
+  | 'catalog_off'
+  | 'cost_paused'
+  | 'cost_low'
+  | 'adapter_off'
+  | 'never_read'
+  | 'no_adapter'
+  | 'not_reviewed'
+  | 'blocked'
+  | 'test_board'
+  | 'settings_unreadable'
+  | 'failed_last_try';
 
 export async function reclassifyVisit(run: {
   deps: VisitDeps;
@@ -54,56 +78,112 @@ export async function reclassifyVisit(run: {
     );
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
+  const held = (why: ReclassifyHeld) => end(why, false);
 
-  let settings: [CatalogSwitches, CostMode] | undefined;
+  if (board.status === 'blocked') return held('blocked');
+  if (boardKey.startsWith(TEST_BOARD_PREFIX)) return held('test_board');
+  const adapter = adapterById(board.adapter);
+  if (adapter === undefined) return held('no_adapter');
+  const readSettings = () => Promise.all([deps.switches(), deps.costMode()]);
+  let settings: Awaited<ReturnType<typeof readSettings>>;
   try {
-    settings = await Promise.all([deps.switches(), deps.costMode()]);
+    settings = await readSettings();
   } catch (error) {
     if (!(run.isUnreadable(error) && run.lastTry)) throw error;
     deps.log('error', 'A reclassify visit ended without its settings: they could not be read', {
       boardKey,
     });
-    return end('settings_unreadable' satisfies ReclassifyHeld, false);
+    return held('settings_unreadable');
   }
   const [switches, costMode] = settings;
-  if (!switches.enabled) return end('catalog_off' satisfies ReclassifyHeld, false);
-  if (costMode === 'paused') return end('cost_paused' satisfies ReclassifyHeld, false);
-
-  const now = new Date(started);
-  const all = await run.load();
-  const after = board.visit.cursor;
-  const open = [...all.values()]
-    .filter((job) => job.closedAt === undefined && !isExpired(job, now))
-    .filter((job) => after === undefined || job.jobId > after)
-    .sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
-  const employer = (job: CatalogJob) =>
-    jobEmployer(
-      { boardKey, ...(board.name !== undefined ? { employer: board.name } : {}) },
-      job.companyName,
-    );
-
-  for (let i = 0; i < open.length; i += WRITES_AT_ONCE) {
-    const chunk = open.slice(i, i + WRITES_AT_ONCE);
-    const writes = chunk.flatMap((job) => {
-      const next = reclassifiedJob(job, deps.readers.reread(job, employer(job)), now);
-      return next === undefined ? [] : [next];
-    });
-    await Promise.all(
-      writes.map(async (job) => {
-        // `stale`: this same write, sent twice by the SDK after the first landed (only a
-        // visit writes a board's jobs, one visit at a time).
-        await deps.jobs.saveJob(job);
-        all.set(job.jobId, job);
-        report.reclassified += 1;
-      }),
-    );
-    const last = chunk[chunk.length - 1] as CatalogJob;
-    if (i + WRITES_AT_ONCE < open.length && overBudget(started, deps.now().getTime())) {
-      const next = await deps.visits.continueVisit(boardKey, own, last.jobId);
-      return { ...report, outcome: next ? 'continued' : 'lost', why: 'reclassify' };
-    }
+  // As a list visit is gated (no request is made, so an adapter tripped by the site's answers
+  // does not matter here).
+  const block = visitBlockedBy(switches, costMode, adapter, board.lane, false);
+  if (block === 'catalog_off' || block === 'cost_paused') return held(block);
+  if (block === 'adapter_off' || block === 'never_read') return held(block);
+  if (costMode === 'low-cost') return held('cost_low');
+  let reviewed = false;
+  try {
+    reviewed = adapter.reviewed?.(board.ref as unknown as BoardRef) ?? true;
+  } catch {
+    // A row its adapter cannot read: not reviewed.
   }
-  return end('reclassify', true);
+  if (!reviewed) return held('not_reviewed');
+
+  try {
+    return await readAgain(run);
+  } catch (error) {
+    if (!run.lastTry) throw error;
+    // The message's last delivery: the visit ends, so the board's list visits go on; the board
+    // stays due, and the script queues it again.
+    deps.log('error', 'A reclassify visit failed on its last delivery; it ends', {
+      boardKey,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return held('failed_last_try');
+  }
+
+  async function readAgain({ load }: typeof run): Promise<VisitReport> {
+    const now = new Date(started);
+    const all = await load();
+    const after = board.visit.cursor;
+    const open = [...all.values()]
+      .filter((job) => job.closedAt === undefined && !isExpired(job, now))
+      .filter((job) => after === undefined || job.jobId > after)
+      .sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+    const employer = (job: CatalogJob) =>
+      jobEmployer(
+        { boardKey, ...(board.name !== undefined ? { employer: board.name } : {}) },
+        job.companyName,
+      );
+    let unreadable = 0;
+    const reread = (job: CatalogJob): CatalogJob[] => {
+      try {
+        const next = reclassifiedJob(job, deps.readers.reread(job, employer(job)), now);
+        return next === undefined ? [] : [next];
+      } catch {
+        // Left as it is; the board's version is then not written, so it is read again later.
+        unreadable += 1;
+        return [];
+      }
+    };
+    const logUnreadable = () => {
+      if (unreadable === 0) return;
+      deps.log(
+        'error',
+        'A reclassify visit could not read some jobs again; they are left as they are',
+        {
+          boardKey,
+          jobs: unreadable,
+        },
+      );
+    };
+
+    for (let i = 0; i < open.length; i += WRITES_AT_ONCE) {
+      const chunk = open.slice(i, i + WRITES_AT_ONCE);
+      const writes = chunk.flatMap(reread);
+      await Promise.all(
+        writes.map(async (job) => {
+          // `stale`: a newer write is stored already (this one, sent twice by the SDK after the
+          // first landed, or a list visit's): not counted.
+          if ((await deps.jobs.saveJob(job)) === 'stale') return;
+          all.set(job.jobId, job);
+          report.reclassified += 1;
+        }),
+      );
+      const last = chunk[chunk.length - 1] as CatalogJob;
+      if (i + WRITES_AT_ONCE < open.length && overBudget(started, deps.now().getTime())) {
+        logUnreadable();
+        // A run that left a job unread ends here, so no later run writes the board's version as
+        // if every job were read: the board stays due.
+        if (unreadable > 0) return end('unreadable', false);
+        const next = await deps.visits.continueVisit(boardKey, own, last.jobId);
+        return { ...report, outcome: next ? 'continued' : 'lost', why: 'reclassify' };
+      }
+    }
+    logUnreadable();
+    return unreadable > 0 ? end('unreadable', false) : end('reclassify', true);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -120,7 +200,7 @@ export interface ReclassifyCandidate {
 }
 
 /** The statuses a reclassify visit may be queued on (the repository's condition says the same). */
-const READABLE = new Set(['new', 'ok', 'failing', 'blocked']);
+const READABLE = new Set(['new', 'ok', 'failing']);
 
 /**
  * #380: the boards whose open jobs were last read with another classifier version than this

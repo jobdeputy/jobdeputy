@@ -9,7 +9,7 @@ import { boardsToReclassify } from './catalog-reclassify.js';
  * stored jobs again"):
  *
  *   AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-reclassify \
- *     --stack jobdeputy-dev-iad [--limit 500] [--write [--write-prod]]
+ *     --stack jobdeputy-dev-iad [--limit 200] [--write [--write-prod]]
  *
  * It only queues boards: one scan of `catalog-boards` (never of `catalog-jobs`), then, with
  * `--write`, a conditional write of a `reclassify` visit on each board due (the planner's path:
@@ -23,6 +23,7 @@ import { boardsToReclassify } from './catalog-reclassify.js';
 const USAGE =
   'Usage: catalog-reclassify --stack <stack> [--limit <boards>] [--write [--write-prod]]';
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
+const DEFAULT_LIMIT = 200;
 
 async function main() {
   const { values } = parseArgs({
@@ -39,8 +40,9 @@ async function main() {
   if (stack.includes('-prod-') && values.write && !values['write-prod']) {
     throw new Error(`${stack} is a prod stack: queueing its boards needs --write-prod as well.`);
   }
-  const limit = values.limit === undefined ? undefined : Number(values.limit);
-  if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= 100_000)) {
+  // At most 200 boards a run unless told otherwise: each queues a visit in its host's lane.
+  const limit = values.limit === undefined ? DEFAULT_LIMIT : Number(values.limit);
+  if (!(Number.isInteger(limit) && limit >= 1 && limit <= 100_000)) {
     throw new Error('--limit: 1 to 100000');
   }
   process.env.AWS_REGION ??= 'us-east-1';

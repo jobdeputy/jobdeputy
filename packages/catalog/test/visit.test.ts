@@ -1,5 +1,6 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
+import { createJobReaders } from '../src/classify/job.js';
 import { contentHash, descriptionHash, type ExtractedJob } from '../src/job.js';
 import {
   adapterTrips,
@@ -52,6 +53,7 @@ const storedFrom = (job: ExtractedJob, over: Partial<CatalogJob> = {}): CatalogJ
   if (!write) throw new Error('no write');
   return { ...write.job, ...over };
 };
+const READERS = createJobReaders();
 const byId = (...jobs: CatalogJob[]) => new Map(jobs.map((j) => [j.jobId, j]));
 
 describe('the visit message (#372)', () => {
@@ -137,7 +139,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
   it('does not write a job listed again and unchanged', () => {
     const job = listed('1');
     const diff = diffListed([job], byId(storedFrom(job)), SOURCE, NOW);
-    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'] });
+    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'], reclassified: [] });
   });
 
   it('does not call the same places in another order a change', () => {
@@ -157,7 +159,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
         wantsDescription: () => true,
       },
     );
-    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'] });
+    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'], reclassified: [] });
     // Another place is a change.
     const moved = diffListed([listed('1', { locations: [berlin] })], byId(before), SOURCE, NOW);
     expect(moved.writes[0]?.kind).toBe('changed');
@@ -451,22 +453,29 @@ describe('comparing the list with the stored jobs (#372)', () => {
         },
       });
     }
-    // #380: a list that carries the same text was read with it, so where a remote job is open
-    // is that reading's whole answer: an earlier one does not stand.
-    const withText = diffListed(
-      [
-        listed('1', {
-          jobUrl: 'https://boards.greenhouse.io/acme/jobs/1-moved',
-          description: 'The text.',
-        }),
-      ],
+    // #380, with the real readers: a list's text that says nothing of where a remote job is
+    // open keeps what was stored (it may be the fetched text's); a reading that finds some
+    // replaces it.
+    const options = { wantsDescription: () => true, classify: READERS.read };
+    const quiet = diffListed(
+      [listed('1', { jobUrl: `${fetched.jobUrl}-moved`, description: 'The text.' })],
       byId(fetched),
       SOURCE,
       NOW,
-      { wantsDescription: () => true },
+      options,
     ).writes[0]?.job;
-    expect(withText).toMatchObject({ descriptionHash: fetched.descriptionHash });
-    expect(withText?.remoteCountries).toBeUndefined();
+    expect(quiet).toMatchObject({
+      descriptionHash: fetched.descriptionHash,
+      remoteCountries: ['IN'],
+    });
+    const said = diffListed(
+      [listed('1', { title: 'Software Engineer (Remote)', description: 'The text.' })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job;
+    expect(said?.remoteCountries).toEqual(['GB']);
   });
 
   it('uses the classifier it is given', () => {
