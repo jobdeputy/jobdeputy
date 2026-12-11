@@ -102,6 +102,9 @@ export const PACKET_INSTRUCTIONS =
   'Once the person says they submitted it, call record_application with this jobId and packetId: it records the application with this résumé and cover letter, and keeps the packet with it.';
 
 /** The parts of a packet beyond the job, and the scope each needs (its own read tool's). */
+/** #385: how a brought job reached the person (its matched apply page is the deputy's guess). */
+const BROUGHT: ReadonlySet<string> = new Set(['pasted', 'agent']);
+
 const PART_SCOPES = {
   documents: 'documents:read',
   answers: 'profile:read',
@@ -277,7 +280,11 @@ export async function applicationPacket(
       locations: job.locations,
       // #385: absent on a job the person brought without a link.
       ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),
-      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
+      // #385: an automatic packet for a brought job goes only to the person's own link (the one
+      // the checks saw), never to the deputy's matched apply page.
+      ...(job.applyUrl && !(checked && job.origin !== undefined && BROUGHT.has(job.origin))
+        ? { applyUrl: job.applyUrl }
+        : {}),
     },
     ...(resumeView ? { resume: resumeView } : {}),
     ...(letterView ? { coverLetter: letterView } : {}),
@@ -381,7 +388,7 @@ async function autoChecks(
       locations: job.locations,
       // #385: a brought job's matched apply page is the deputy's match, not the person's choice:
       // auto apply goes only to the link they gave (a matched one needs them to apply).
-      ...(job.applyUrl && job.origin !== 'pasted' && job.origin !== 'agent'
+      ...(job.applyUrl && !(job.origin !== undefined && BROUGHT.has(job.origin))
         ? { applyUrl: job.applyUrl }
         : {}),
       ...(job.jobUrl ? { jobUrl: job.jobUrl } : {}),

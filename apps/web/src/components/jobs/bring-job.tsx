@@ -3,6 +3,7 @@ import { isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
+import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -48,6 +49,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
   const status = crawl.data?.status;
   const queries = useQueryClient();
+  // Drawn again when the run's time is up, so a stalled one is given up on though nothing moved.
+  useRenderAtDeadline(crawl.data ?? null);
   // A run that stopped moving (queued or reading past its time) is given up on, as Search does.
   const stalled =
     crawl.data !== undefined && isReading(crawl.data) && !isCrawling(crawl.data, Date.now());

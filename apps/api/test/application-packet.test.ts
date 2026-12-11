@@ -534,6 +534,22 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
     const res = await ask(d);
     expect(JSON.parse(res.body).reasons).toContain('site_not_supported');
     expect(issue).not.toHaveBeenCalled();
+    // With the person's own link on a site auto apply sends to, the packet carries that link
+    // alone: never the matched page the checks did not see.
+    const own = autoDeps({
+      jobs: {
+        get: vi.fn(async () => ({
+          ...ready,
+          origin: 'pasted' as const,
+          applyUrl: 'https://elsewhere.example/apply',
+          jobUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+        })),
+      },
+    });
+    const sent = await ask(own.d);
+    expect(JSON.parse(sent.body).reasons ?? []).toEqual([]);
+    expect(sent.statusCode).toBe(200);
+    expect(JSON.parse(sent.body).job.applyUrl).toBeUndefined();
   });
 
   it('only while on, with all three scopes, for an eligible assistant', async () => {
