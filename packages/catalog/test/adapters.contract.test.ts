@@ -630,4 +630,31 @@ describe('reading the jobs with the classifier changes no visit’s decision (#3
     if ('unchanged' in result) throw new Error('A first read is never unchanged');
     expectSameDiffs(result.jobs);
   });
+
+  // The visit stores a text list's validator as `r<readers' version>|<validator>` and trusts only
+  // that shape (`trustedValidator` in the worker): a feed's own must never look like one.
+  const withText = CASES.filter((c) => c.adapter.supports.descriptionInList);
+  it.each(withText)(
+    '$adapter.id: its list carries text, and its validator is a list hash',
+    async (c) => {
+      expect(c.adapter.family).toBe('feed');
+      const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+      if ('unchanged' in result) throw new Error('A first read is never unchanged');
+      if (result.validator !== undefined) {
+        expect(result.validator).toMatch(/^list:[0-9a-f]{32}$/);
+        expect(result.validator).not.toMatch(/^r\d+\|/);
+      }
+    },
+  );
+
+  it('covers Teamtailor and Pinpoint, which validate a list that carries text', async () => {
+    expect(withText.map((c) => c.adapter.id)).toEqual(
+      expect.arrayContaining(['teamtailor', 'pinpoint', 'personio', 'ashby', 'gem']),
+    );
+    for (const id of ['teamtailor', 'pinpoint']) {
+      const c = CASES.find((one) => one.adapter.id === id) as (typeof CASES)[number];
+      const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+      expect('validator' in result && result.validator).toMatch(/^list:[0-9a-f]{32}$/);
+    }
+  });
 });

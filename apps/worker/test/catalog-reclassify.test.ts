@@ -1,9 +1,13 @@
 import {
   type AdapterFetch,
+  ashby,
+  gem,
   hashId,
+  pinpoint,
   SITEMAP_PLATFORMS,
   type SitemapBoard,
   sitemapAdapter,
+  teamtailor,
 } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
 import { boardsToReclassify, type ReclassifyCandidate } from '../src/catalog-reclassify.js';
@@ -121,6 +125,16 @@ describe('a text list’s validator, tied to the readers’ version (#380)', () 
     expect(carriesText(feed(true))).toBe(true);
     expect(carriesText(feed(false))).toBe(false);
     expect(carriesText({ ...feed(true), family: 'sitemap' })).toBe(false);
+  });
+
+  it('applies to Ashby, Gem, Teamtailor and Pinpoint, whose list hashes never look prefixed', () => {
+    for (const adapter of [ashby, gem, teamtailor, pinpoint]) {
+      expect(carriesText(adapter)).toBe(true);
+    }
+    // Their validator is a list hash (`list:<32 hex>`, the adapters' contract test).
+    const hash = `list:${'0'.repeat(32)}`;
+    expect(trustedValidator(hash, 1)).toBeUndefined();
+    expect(trustedValidator(textValidator(hash, 1), 1)).toBe(hash);
   });
 });
 
