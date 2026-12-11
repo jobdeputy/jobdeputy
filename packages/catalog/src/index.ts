@@ -29,3 +29,4 @@ export * from './teamtailor.js';
 export * from './text.js';
 export * from './visit.js';
 export * from './visit-gate.js';
+export * from './workday-sites.js';
