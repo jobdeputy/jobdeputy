@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Acme</title>
+    <description>Current job openings</description>
+    <link>https://acme.teamtailor.com/jobs</link>
+    <item>
+      <title>Senior Backend Engineer</title>
+      <description>&lt;h4&gt;&lt;strong&gt;About the role&lt;/strong&gt;&lt;/h4&gt;&lt;p&gt;Build the services behind our product. Python &amp;amp; Go.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;APIs&lt;/li&gt;&lt;li&gt;Data pipelines&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Mon, 07 Dec 2026 11:31:06 +0100</pubDate>
+      <link>https://acme.teamtailor.com/jobs/8848061-senior-backend-engineer</link>
+      <remoteStatus>hybrid</remoteStatus>
+      <guid>e72e8d71-0cba-46ac-867d-c0d674bc0001</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Stockholm office</tt:name>
+          <tt:address>Examplegatan 1</tt:address>
+          <tt:zip>111 11</tt:zip>
+          <tt:city>Stockholm</tt:city>
+          <tt:country>Sweden</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>London office</tt:name>
+          <tt:address>1 Example Street</tt:address>
+          <tt:zip>EC1A 1AA</tt:zip>
+          <tt:city>London</tt:city>
+          <tt:country>United Kingdom</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Engineering</tt:department>
+      <tt:role>Backend Engineer</tt:role>
+      <tt:division/>
+      <tt:recruiter>Jane Example, jane.example@acme.example</tt:recruiter>
+    </item>
+    <item>
+      <title>Product Designer</title>
+      <description>&lt;p&gt;Design the product with us.&lt;/p&gt;</description>
+      <pubDate>Fri, 04 Dec 2026 09:00:00 +0100</pubDate>
+      <link>https://acme.teamtailor.com/jobs/8840002-product-designer</link>
+      <remoteStatus>fully</remoteStatus>
+      <guid>e72e8d71-0cba-46ac-867d-c0d674bc0002</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Remote, Europe</tt:name>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Design</tt:department>
+      <tt:role/>
+      <tt:division/>
+    </item>
+    <item>
+      <title>Office Coordinator</title>
+      <description>&lt;p&gt;Keep the office running.&lt;/p&gt;</description>
+      <pubDate>Tue, 01 Dec 2026 08:15:00 +0100</pubDate>
+      <link>https://acme.teamtailor.com/jobs/8830003-office-coordinator</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>e72e8d71-0cba-46ac-867d-c0d674bc0003</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Stockholm office</tt:name>
+          <tt:city>Stockholm</tt:city>
+          <tt:country>Sweden</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Operations</tt:department>
+      <tt:role/>
+      <tt:division/>
+    </item>
+  </channel>
+</rss>

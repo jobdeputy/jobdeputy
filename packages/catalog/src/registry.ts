@@ -1,7 +1,9 @@
 import type { BoardRef, SourceAdapter } from './adapter.js';
 import { ashby, greenhouse, lever, workable, workday } from './adapters.js';
 import { gem } from './gem.js';
+import { pinpoint } from './pinpoint.js';
 import { sitemap } from './sitemap-adapter.js';
+import { teamtailor } from './teamtailor.js';
 
 /** Every source adapter. A new platform is added here, with its contract tests. */
 export const ADAPTERS: readonly SourceAdapter[] = [
@@ -13,6 +15,10 @@ export const ADAPTERS: readonly SourceAdapter[] = [
   // #392: off until switched on, as every adapter; read by the catalog only. (`rippling.ts` is
   // built but not registered: its terms have not been reviewed.)
   gem,
+  // #395: off until switched on; read by the catalog only. (`personio.ts` is built but not
+  // registered: its terms have not been reviewed.)
+  teamtailor,
+  pinpoint,
   // #391: sites read through their sitemaps.
   sitemap,
 ];

@@ -22,7 +22,7 @@ case "$what" in
     id="${1:?adapter id, for example greenhouse}"
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-    adapters="greenhouse lever ashby workable workday gem sitemap"
+    adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint sitemap"
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
@@ -38,8 +38,14 @@ case "$what" in
     # every stack (prod included) runs a build that knows it.
     # Every id in `adapters` above that is not one of the first five (greenhouse lever ashby
     # workable workday) belongs here: a new adapter adds its id to both lists (a test checks it).
-    new_adapters="gem sitemap"
+    new_adapters="gem teamtailor pinpoint sitemap"
     for a in $new_adapters; do [[ "$id" == "$a" ]] && newer=true; done
+    # The pull request that added it: a build from before it does not know the id.
+    case "$id" in
+      teamtailor | pinpoint) since='#395' ;;
+      sitemap) since='#391' ;;
+      *) since='#392' ;;
+    esac
     ;;
   *) echo "Unknown switch $what: catalog, answers or adapter"; exit 1 ;;
 esac
@@ -55,9 +61,9 @@ done
 if [[ "${newer:-false}" == true ]]; then
   echo "Warning: $id is newer than the first five adapters. A build that does not know it reads" >&2
   echo "this setting as all off: the whole catalog stops on every stack still on an older build," >&2
-  echo "and after any rollback or prod auto-rollback past #392, until the key is removed." >&2
+  echo "and after any rollback or prod auto-rollback past $since, until the key is removed." >&2
   [[ "$every_stack" == true ]] || {
-    echo "Not written. Once every stack (prod included) runs #392 or later, add --every-stack-has-it." >&2
+    echo "Not written. Once every stack (prod included) runs $since or later, add --every-stack-has-it." >&2
     exit 1
   }
 fi

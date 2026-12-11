@@ -1133,6 +1133,53 @@ describe('crawl worker: the catalog (#374)', () => {
     );
   });
 
+  // #395: the same for Teamtailor and Pinpoint, whose every page on the company's host names
+  // the board, the site's root included.
+  describe.each([
+    ['teamtailor', 'https://acme.teamtailor.com/', 'teamtailor:acme'],
+    ['pinpoint', 'https://acme.pinpointhq.com/', 'pinpoint:acme'],
+  ] as const)('a %s board, which only the catalog reads (#395)', (id, site, key) => {
+    const boardRow = (status: CatalogBoard['status']) => row({ boardKey: key, status });
+    function siteHops(ctx: ReturnType<typeof withCatalog>) {
+      const requested: string[] = [];
+      ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+        await beforeHop?.(new URL(url), { pageRequested: false });
+        requested.push(url);
+        if (url === URL_) {
+          await beforeHop?.(new URL(site), { pageRequested: true });
+          requested.push(site);
+        }
+        return page({ url: url === URL_ ? site : url });
+      });
+      return requested;
+    }
+
+    it('reads a held board as a page with its adapter and answers on, never from the catalog', async () => {
+      const ctx = withCatalog(site, boardRow('ok'), {
+        switches: { ...ON, adapters: { [id]: { enabled: true } } },
+      });
+      const requested = siteHops(ctx);
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(requested).toContain(site);
+      expect(ctx.catalog.jobs).not.toHaveBeenCalled();
+      expect(ctx.catalog.addBoard).not.toHaveBeenCalled();
+      expect(ctx.catalog.board).toHaveBeenCalledWith(key);
+    });
+
+    it.each(['opted_out', 'paused'] as const)(
+      'never requests a %s board: by a link or a redirect hop, whatever the switches',
+      async (status) => {
+        for (const url of [site, URL_]) {
+          const ctx = withCatalog(url, boardRow(status), { switches: CATALOG_OFF });
+          const requested = siteHops(ctx);
+          expect(await processRecord(record(), ctx.deps)).toBe('failed');
+          expect(ctx.state.error?.code).toBe('not_read');
+          expect(requested).not.toContain(site);
+        }
+      },
+    );
+  });
+
   it('asks the catalog once per board, however many requests the board takes', async () => {
     const ctx = withCatalog(URL_, undefined);
     const requested = hops(ctx);
