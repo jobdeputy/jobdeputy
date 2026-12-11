@@ -452,7 +452,8 @@ async function matches(userId: string, deps: JobsDeps) {
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
+      // #385: a brought job is never seen again by a crawl: it stays until closed or acted on.
+      if (job.status === 'new' && (isBrought(job) || Date.parse(job.lastSeenAt) >= since)) {
         const until = cooling(job);
         const letter = job.materials?.coverLetterDocumentId;
         const view = {

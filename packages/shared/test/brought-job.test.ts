@@ -57,20 +57,17 @@ describe('a brought job’s keys', () => {
     expect(broughtCompanyKey('Acme  Robotics, Inc.')).toBe('name:acme-robotics-inc');
   });
 
-  it('keys it by its link, else by employer, title and place, never as a crawl keys a job', () => {
-    expect(
-      broughtDedupeKey({
-        title: 'Engineer',
-        companyName: 'Acme',
-        link: 'https://example.org/j/1',
-      }),
-    ).toBe('brought:url:https://example.org/j/1|acme|engineer');
+  it('keys it by employer, title and place, never by its link or as a crawl keys a job', () => {
     expect(
       broughtDedupeKey({ title: 'Backend  Engineer', companyName: 'ACME', location: 'Pune, IN' }),
-    ).toBe('brought:text:acme|backend engineer|pune in');
+    ).toBe('brought:acme|backend engineer|pune in');
     expect(broughtDedupeKey({ title: 'Engineer', companyName: 'Acme' })).toBe(
-      'brought:text:acme|engineer|',
+      'brought:acme|engineer|',
     );
     expect(broughtSourceUrl('ab'.repeat(16))).toBe(`paste:${'ab'.repeat(16)}`);
+  });
+
+  it('keeps a company key short whatever the name grows to', () => {
+    expect(broughtCompanyKey('\uFDFA'.repeat(200)).length).toBeLessThanOrEqual(205);
   });
 });

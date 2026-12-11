@@ -112,7 +112,7 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
     const { d, repo } = deps();
     const res = await route(event(JOB), d);
     expect(res.statusCode).toBe(202);
-    const jobId = await jobIdOf(broughtDedupeKey({ ...JOB, link: LINK }));
+    const jobId = await jobIdOf(broughtDedupeKey(JOB));
     const input = vi.mocked(repo.request).mock.calls[0]?.[0];
     expect(input).toMatchObject({
       userId: 'user-a',

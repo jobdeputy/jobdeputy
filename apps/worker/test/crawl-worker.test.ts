@@ -1613,7 +1613,7 @@ describe('crawl worker: a job the person brought (#385)', () => {
     const job = saved(deps);
     expect(job).toMatchObject({
       jobId: JOB,
-      dedupeKey: `brought:url:${LINK}|acme robotics|backend engineer`,
+      dedupeKey: 'brought:acme robotics|backend engineer|pune',
       title: 'Backend Engineer',
       jobUrl: LINK,
       companyKey: 'name:acme-robotics',
@@ -1677,7 +1677,7 @@ describe('crawl worker: a job the person brought (#385)', () => {
     expect(await processRecord(record(), deps)).toBe('succeeded');
     const job = saved(deps);
     expect(job?.jobUrl).toBeUndefined();
-    expect(job?.dedupeKey).toBe('brought:text:acme robotics|backend engineer|');
+    expect(job?.dedupeKey).toBe('brought:acme robotics|backend engineer|');
     expect(job?.locations).toEqual([]);
     expect(catalog.countMissing).not.toHaveBeenCalled();
   });

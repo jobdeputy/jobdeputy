@@ -93,12 +93,8 @@ export async function broughtReading(
     companyKey: broughtCompanyKey(paste.companyName),
     companyName,
     locations,
-    contentHash: contentHash({
-      title,
-      companyName,
-      locations,
-      ...(applyUrl !== undefined ? { applyUrl } : {}),
-    } as ExtractedJob),
+    // The person's own content only: a match (and its apply page) never changes it.
+    contentHash: contentHash({ title, companyName, locations } as ExtractedJob),
     ...(applyUrl !== undefined ? { applyUrl } : {}),
     description: description.text,
     // Always written: a shorter text brought again is no longer cut.

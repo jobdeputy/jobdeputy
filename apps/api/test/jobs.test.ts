@@ -782,6 +782,13 @@ describe('GET /me/matches (#52)', () => {
     expect(d.applications.list).toHaveBeenCalledWith('user-a');
   });
 
+  it('keeps a brought job however long ago it was brought (#385)', async () => {
+    const r = await call(
+      stored({ d: { lastSeenAt: '2026-01-01T00:00:00.000Z', origin: 'pasted' } }),
+    );
+    expect(r.titles).toContain('D');
+  });
+
   it('keeps a job last seen exactly 30 days ago', async () => {
     const r = await call(stored({ d: { lastSeenAt: '2026-09-10T12:00:00.000Z' } }));
     expect(r.titles).toContain('D');

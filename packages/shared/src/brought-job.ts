@@ -103,8 +103,12 @@ const cleaned = (text: string) =>
  * board's crawled jobs, so neither ever pushes the other out of its shown list.
  */
 export function broughtCompanyKey(companyName: string): string {
-  return `${BROUGHT_COMPANY_PREFIX}${cleaned(companyName).replaceAll(' ', '-')}`;
+  // Cut after normalizing (a character can grow to many): well inside every key limit.
+  return `${BROUGHT_COMPANY_PREFIX}${cleaned(companyName).replaceAll(' ', '-').slice(0, BROUGHT_KEY_CHARS)}`;
 }
+
+/** The longest employer part of a brought job's `companyKey`. */
+const BROUGHT_KEY_CHARS = 200;
 
 /** The start of a brought job's `companyKey`: only brought jobs have it (a crawl never does). */
 export const BROUGHT_COMPANY_PREFIX = 'name:';
@@ -122,21 +126,17 @@ export function companyLimitFor(companyKey: string, limit: number): number {
 }
 
 /**
- * `jobs.dedupeKey` of a brought job: its link with its employer and title (one careers page can
- * be the link of several jobs), else its employer, title and place. Never equal to a crawl's key
- * (`ats:`, `url:`, `text:`), so a brought job never changes a crawled one, and the same job
- * brought again is the same item.
+ * `jobs.dedupeKey` of a brought job: its employer, title and place, cleaned (a link is kept as a
+ * field, never in the key: the same job brought with and without it is one job, and one careers
+ * page can be the link of several). Never equal to a crawl's key (`ats:`, `url:`, `text:`), so a
+ * brought job never changes a crawled one, and the same job brought again is the same item.
  */
 export function broughtDedupeKey(job: {
   title: string;
   companyName: string;
   location?: string | undefined;
-  link?: string | undefined;
 }): string {
-  if (job.link !== undefined) {
-    return `brought:url:${job.link}|${cleaned(job.companyName)}|${cleaned(job.title)}`;
-  }
-  return `brought:text:${cleaned(job.companyName)}|${cleaned(job.title)}|${cleaned(job.location ?? '')}`;
+  return `brought:${cleaned(job.companyName)}|${cleaned(job.title)}|${cleaned(job.location ?? '')}`;
 }
 
 /** The `sources` key a brought job's crawl claims (its own: no other crawl lists it). */
