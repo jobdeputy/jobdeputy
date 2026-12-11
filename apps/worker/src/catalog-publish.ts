@@ -71,7 +71,11 @@ export class PublishBatchError extends Error {
   }
 
   get retryable(): boolean {
-    return this.causes.some((cause) => !(cause instanceof SnapshotDamagedError));
+    // By name too: the store's own error for bytes that are not gzip has the same name.
+    const damaged = (cause: unknown) =>
+      cause instanceof SnapshotDamagedError ||
+      (cause instanceof Error && cause.name === 'SnapshotDamagedError');
+    return this.causes.some((cause) => !damaged(cause));
   }
 }
 

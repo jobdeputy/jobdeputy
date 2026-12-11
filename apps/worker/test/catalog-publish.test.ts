@@ -310,6 +310,27 @@ describe('the publisher’s handler (#382)', () => {
     delete (bad.dynamodb as { NewImage: Record<string, unknown> }).NewImage.dupKey;
     expect(() => changeOf(bad)).toThrow('is not whole');
     expect(() => changeOf({ dynamodb: {} } as DynamoDBRecord)).toThrow('no sequence number');
+    // Anything the rules read: a field, and countries that are a list of strings.
+    const noField = record(undefined, job('1'));
+    delete (noField.dynamodb as { NewImage: Record<string, unknown> }).NewImage.field;
+    expect(() => changeOf(noField)).toThrow('is not whole');
+    const oddCountries = record(undefined, job('1'));
+    (oddCountries.dynamodb as { NewImage: Record<string, unknown> }).NewImage.countries = {
+      N: '1',
+    };
+    expect(() => changeOf(oddCountries)).toThrow('is not whole');
+    // A delete of something that never was a job.
+    const gone = record(job('1'), undefined);
+    delete (gone.dynamodb as { OldImage: Record<string, unknown> }).OldImage.detail;
+    expect(() => changeOf(gone)).toThrow('holds no whole job');
+  });
+
+  it('still reads the new state of a job whose old image is not whole', () => {
+    const changed = record(job('1'), job('1', { rev: 2 }));
+    delete (changed.dynamodb as { OldImage: Record<string, unknown> }).OldImage.dupKey;
+    const read = changeOf(changed);
+    expect(read.old).toBeUndefined();
+    expect(read.new).toMatchObject({ rev: 2 });
   });
 
   it('publishes a batch and logs one line with what it did', async () => {
@@ -367,6 +388,11 @@ describe('the publisher’s handler (#382)', () => {
     expect(error).toBeInstanceOf(PublishBatchError);
     expect(error.retryable).toBe(false);
     expect(wait).not.toHaveBeenCalled();
+    // The store's own error for bytes that are not gzip counts the same, by its name.
+    const notGzip = Object.assign(new Error('Not a snapshot file: x is not gzip'), {
+      name: 'SnapshotDamagedError',
+    });
+    expect(new PublishBatchError(error.report, [notGzip]).retryable).toBe(false);
     // With another fault beside it, the wait is worth it.
     m.fail.add('/gb/');
     const both = { Records: [record(undefined, job('2', { countries: ['US', 'GB'] }), '7005')] };

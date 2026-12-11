@@ -16,6 +16,15 @@ const named = (error: unknown, ...names: string[]) =>
 const status = (error: unknown): number | undefined =>
   (error as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata?.httpStatusCode;
 
+/**
+ * The name of the error for a stored file that cannot be read as one (the same name as the
+ * rules' `SnapshotDamagedError` in `@jobdeputy/catalog`, which this package does not import):
+ * no retry mends such a file.
+ */
+export const SNAPSHOT_DAMAGED = 'SnapshotDamagedError';
+
+class NotGzipError extends Error {}
+
 /** What a read gives: the object's text and the version a later write is conditional on. */
 export interface StoredSnapshot {
   text: string;
@@ -39,19 +48,47 @@ export class CatalogSnapshotStore {
     private readonly bucket: string,
   ) {}
 
-  /** The object, or `undefined` when there is none. */
+  /**
+   * The object, or `undefined` when there is none. Compressed bytes that do not open are read
+   * once more (a download cut short), then thrown as a damaged file.
+   */
   async get(key: string): Promise<StoredSnapshot | undefined> {
     try {
-      const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
-      const bytes = Buffer.from((await res.Body?.transformToByteArray()) ?? []);
-      if (res.ETag === undefined) throw new Error(`S3 gave no ETag for ${key}`);
-      const text = key.endsWith('.gz') ? (await unzip(bytes)).toString('utf8') : bytes.toString();
-      return { text, version: res.ETag };
+      return await this.read(key);
     } catch (error) {
       if (named(error, 'NoSuchKey')) return undefined;
-      if (named(error, 'AccessDenied') && (await this.gone(key))) return undefined;
+      if (named(error, 'AccessDenied')) {
+        if (await this.gone(key)) return undefined;
+        // It is there now: written between the read and the listing. Once more; a refusal
+        // that is real is thrown by this read.
+        return await this.read(key);
+      }
+      if (error instanceof NotGzipError) {
+        try {
+          return await this.read(key);
+        } catch (again) {
+          if (!(again instanceof NotGzipError)) throw again;
+          const damaged = new Error(`Not a snapshot file: ${key} is not gzip`);
+          damaged.name = SNAPSHOT_DAMAGED;
+          throw damaged;
+        }
+      }
       throw error;
     }
+  }
+
+  private async read(key: string): Promise<StoredSnapshot> {
+    const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    const bytes = Buffer.from((await res.Body?.transformToByteArray()) ?? []);
+    if (res.ETag === undefined) throw new Error(`S3 gave no ETag for ${key}`);
+    if (!key.endsWith('.gz')) return { text: bytes.toString(), version: res.ETag };
+    let text: string;
+    try {
+      text = (await unzip(bytes)).toString('utf8');
+    } catch {
+      throw new NotGzipError();
+    }
+    return { text, version: res.ETag };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   DeleteObjectCommand,
   type GetObjectCommand,
@@ -6,7 +6,7 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
-import { CatalogSnapshotStore, catalogJobFromImage } from '../src/index.js';
+import { CatalogSnapshotStore, catalogJobFromImage, SNAPSHOT_DAMAGED } from '../src/index.js';
 
 type Cmd = PutObjectCommand | GetObjectCommand | DeleteObjectCommand;
 
@@ -135,6 +135,37 @@ describe('the snapshots’ store in S3 (#382)', () => {
     // A conditional write of an object that has gone is refused, not thrown.
     expect(await denied([]).put(MANIFEST, 'x', '"e1"')).toBe(false);
     await expect(denied([]).put(MANIFEST, 'x', undefined)).rejects.toThrow('AccessDenied');
+  });
+
+  it('reads once more when the object appeared between the read and the listing', async () => {
+    let reads = 0;
+    const send = vi.fn(async (cmd: unknown) => {
+      if (cmd instanceof ListObjectsV2Command) return { Contents: [{ Key: MANIFEST }] };
+      reads += 1;
+      if (reads === 1) throw failure('AccessDenied', 403);
+      return { ETag: '"e1"', Body: { transformToByteArray: async () => Buffer.from('now') } };
+    });
+    const store = new CatalogSnapshotStore({ send } as never, 'B');
+    expect(await store.get(MANIFEST)).toEqual({ text: 'now', version: '"e1"' });
+  });
+
+  it('reads bytes that are not gzip once more, then says the file is damaged', async () => {
+    const good = gzipSync('ok\n');
+    const serve = (bodies: Uint8Array[]) => {
+      const send = vi.fn(async () => ({
+        ETag: '"e1"',
+        Body: { transformToByteArray: async () => bodies.shift() },
+      }));
+      return { send, store: new CatalogSnapshotStore({ send } as never, 'B') };
+    };
+    // A download cut short, then whole.
+    const once = serve([good.subarray(0, 5), good]);
+    expect(await once.store.get(FILE)).toEqual({ text: 'ok\n', version: '"e1"' });
+    const twice = serve([Buffer.from('plain'), Buffer.from('plain')]);
+    const error = await twice.store.get(FILE).catch((e) => e);
+    expect(error.name).toBe(SNAPSHOT_DAMAGED);
+    expect(error.message).toContain('Not a snapshot file');
+    expect(twice.send).toHaveBeenCalledTimes(2);
   });
 
   it('writes the archive whatever is there, and removes an object', async () => {

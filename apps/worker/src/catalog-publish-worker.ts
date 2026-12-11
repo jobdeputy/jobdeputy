@@ -24,23 +24,46 @@ const logger = createLogger('catalog-publish');
  */
 export const FAILED_BATCH_WAIT_MS = 15_000;
 
-/** A stream record as a change. An image that is no whole job is thrown. */
+const strings = (value: unknown) =>
+  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === 'string'));
+
+/** What the rules read of a job, checked: an item written by hand may lack any of it. */
+function isWhole(job: CatalogJob): boolean {
+  const j = job as Partial<Record<keyof CatalogJob, unknown>>;
+  return (
+    typeof j.boardKey === 'string' &&
+    typeof j.jobId === 'string' &&
+    typeof j.rev === 'number' &&
+    typeof j.dupKey === 'string' &&
+    typeof j.field === 'string' &&
+    (j.family === undefined || typeof j.family === 'string') &&
+    typeof j.detail === 'object' &&
+    j.detail !== null &&
+    strings(j.countries) &&
+    strings(j.remoteCountries) &&
+    Array.isArray(j.locations)
+  );
+}
+
+/**
+ * A stream record as a change. A record whose new image is no whole job is thrown (the
+ * caller leaves it out). An old image that is not whole is taken as absent: the job's new
+ * state is still published, and a line the old state left elsewhere is the repair's to find.
+ */
 export function changeOf(record: DynamoDBRecord): StreamChange {
   const { OldImage, NewImage, SequenceNumber, ApproximateCreationDateTime } = record.dynamodb ?? {};
   if (!SequenceNumber) throw new Error('A stream record has no sequence number');
-  const job = (image: Record<string, unknown> | undefined): CatalogJob | undefined => {
-    if (image === undefined) return undefined;
-    const read = catalogJobFromImage(image);
-    if (typeof read.boardKey !== 'string' || typeof read.jobId !== 'string') {
-      throw new Error(`The stream record ${SequenceNumber} holds no job`);
-    }
-    if (typeof read.rev !== 'number' || typeof read.dupKey !== 'string' || !read.detail) {
-      throw new Error(`The job ${read.jobId} of record ${SequenceNumber} is not whole`);
-    }
-    return read;
-  };
-  const old = job(OldImage);
+  const job = (image: Record<string, unknown> | undefined): CatalogJob | undefined =>
+    image === undefined ? undefined : catalogJobFromImage(image);
+  const before = job(OldImage);
   const next = job(NewImage);
+  if (next !== undefined && !isWhole(next)) {
+    throw new Error(`The job of record ${SequenceNumber} is not whole`);
+  }
+  if (next === undefined && (before === undefined || !isWhole(before))) {
+    throw new Error(`The stream record ${SequenceNumber} holds no whole job`);
+  }
+  const old = before !== undefined && isWhole(before) ? before : undefined;
   return {
     ...(old ? { old } : {}),
     ...(next ? { new: next } : {}),
