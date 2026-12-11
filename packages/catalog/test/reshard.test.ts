@@ -12,7 +12,6 @@ import {
   readLines,
   readManifest,
   readShard,
-  reshardFamily,
   SHARD_JOBS,
   type ShardFile,
   type SnapshotStore,
@@ -21,10 +20,16 @@ import {
   shardName,
   shardNames,
   shardOf,
-  shardsFor,
   shardText,
-  splitFamily,
 } from '../src/publish.js';
+import {
+  RESHARD_LOCK_MS,
+  type ReshardStore,
+  reshardFamily,
+  reshardLockKey,
+  shardsFor,
+  splitFamily,
+} from '../src/reshard.js';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 const LATER = new Date('2026-12-13T14:20:00.000Z');
@@ -62,7 +67,7 @@ const id = (n: string) => job(n).jobId;
 function memory() {
   const objects = new Map<string, Stored>();
   let writes = 0;
-  const store: SnapshotStore = {
+  const store: ReshardStore = {
     get: async (key) => objects.get(key),
     put: async (key, text, version) => {
       if (objects.get(key)?.version !== version) return false;
@@ -70,6 +75,7 @@ function memory() {
       objects.set(key, { text, version: `v${writes}` });
       return true;
     },
+    removeIf: async (key, version) => objects.get(key)?.version === version && objects.delete(key),
   };
   const manifest = (): Manifest | undefined => {
     const stored = objects.get(manifestKey('us', 'it'));
@@ -329,6 +335,35 @@ describe('a family’s files under another shard count', () => {
     expect(aged.write.flatMap(({ file }) => file.gone)).toEqual([]);
   });
 
+  it('carries the mark that keeps more out, of two of a job', () => {
+    const family: ManifestFamily = {
+      seq: 3,
+      shards: 2,
+      files: { '2-0': { seq: 3, jobs: 0 }, '2-1': { seq: 3, jobs: 0 } },
+      jobs: 0,
+      updatedAt: '',
+    };
+    const at = NOW.toISOString();
+    const went = { gone: id('1'), rev: 2, at, moved: true as const };
+    const left = { gone: id('1'), rev: 2, at };
+    const carried = (marks: Record<string, ShardFile['gone']>) =>
+      splitFamily(
+        family,
+        new Map(Object.entries(marks).map(([name, gone]) => [name, { seq: 3, lines: [], gone }])),
+        3,
+        [],
+        SOON,
+      ).write.map(({ file }) => file.gone);
+    // It went to the other shard and left the family from there at the same `rev`.
+    expect(carried({ '2-0': [went], '2-1': [left] })).toEqual([[left], [left], [left]]);
+    expect(carried({ '2-0': [left], '2-1': [went] })).toEqual([[left], [left], [left]]);
+    // Only the move: carried as one, so the record that moved the job can still come.
+    expect(carried({ '2-0': [went], '2-1': [] })).toEqual([[went], [went], [went]]);
+    // The higher `rev`, whichever kind.
+    const newer = { ...went, rev: 3 };
+    expect(carried({ '2-0': [left], '2-1': [newer] })).toEqual([[newer], [newer], [newer]]);
+  });
+
   it('keeps the newer line of a job that two of the files hold', () => {
     const far = ['b', 'c', 'd', 'e'].find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
     const family: ManifestFamily = {
@@ -425,15 +460,94 @@ describe('changing a family’s shard count in the store', () => {
     expect(new Map(m.objects)).toEqual(before);
   });
 
-  it('counts by the jobs the manifest has', async () => {
+  it('counts by the lines the files hold, duplicates too', async () => {
     const m = memory();
-    await publish(m.store, [{ new: job('1') }, { new: job('2') }]);
+    const twin = (board: string) =>
+      job('1', {
+        boardKey: `greenhouse:${board}`,
+        jobId: `ats:greenhouse:${board}:1`,
+        dupKey: 'acme|engineer|austin',
+        descriptionHash: 'h',
+      });
+    await publish(m.store, [{ new: twin('acme') }, { new: twin('acme-eu') }, { new: job('2') }]);
+    expect(m.manifest()?.families.software?.jobs).toBe(2);
     const asked: [number, number][] = [];
-    await reshardFamily(m.store, US, NOW, (jobs, shards) => {
-      asked.push([jobs, shards]);
+    await reshardFamily(m.store, US, NOW, (lines, shards) => {
+      asked.push([lines, shards]);
       return shards;
     });
-    expect(asked).toEqual([[2, 1]]);
+    expect(asked).toEqual([[3, 1]]);
+  });
+
+  it('holds the family’s lock while it works, and removes it', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const lock = reshardLockKey(US);
+    expect(lock).toBe('catalog/snapshots/v1/us/it/software/reshard.lock');
+    let seen: string | undefined;
+    const watching: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        if (key === manifestKey('us', 'it')) seen = m.objects.get(lock)?.text;
+        return m.store.put(key, text, version);
+      },
+    };
+    await reshardFamily(watching, US, NOW, to(2));
+    expect(JSON.parse(seen as string)).toEqual({
+      until: new Date(NOW.getTime() + RESHARD_LOCK_MS).toISOString(),
+    });
+    expect(m.objects.has(lock)).toBe(false);
+    // Also when the change gives up, or the count is right.
+    const never: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) =>
+        key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
+    };
+    await expect(reshardFamily(never, US, NOW, to(3))).rejects.toThrow(PublishContendedError);
+    expect(m.objects.has(lock)).toBe(false);
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(m.objects.has(lock)).toBe(false);
+  });
+
+  it('does nothing while another change of the family holds the lock', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const lock = reshardLockKey(US);
+    const until = new Date(NOW.getTime() + 60_000).toISOString();
+    m.set(lock, `${JSON.stringify({ until })}\n`);
+    const before = new Map(m.objects);
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(new Map(m.objects)).toEqual(before);
+    // Another family's lock is not this one's.
+    expect(await reshardFamily(m.store, { ...US, family: 'data' }, NOW, to(2))).toBeUndefined();
+    // Once it has run out (its run is dead), it is taken over; so is one that says nothing.
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(await reshardFamily(m.store, US, later, to(2))).toMatchObject({ from: 1, to: 2 });
+    expect(m.objects.has(lock)).toBe(false);
+    m.set(lock, 'left by something else\n');
+    expect(await reshardFamily(m.store, US, later, to(1))).toMatchObject({ from: 2, to: 1 });
+    expect(m.objects.has(lock)).toBe(false);
+  });
+
+  it('gives way when another change takes the lock first', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const lock = reshardLockKey(US);
+    let first = true;
+    const beaten: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        if (first && key === lock) {
+          first = false;
+          m.set(lock, `${JSON.stringify({ until: '2026-12-10T12:20:00.000Z' })}\n`);
+        }
+        return m.store.put(key, text, version);
+      },
+    };
+    expect(await reshardFamily(beaten, US, NOW, to(2))).toBeUndefined();
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    // The other's lock is not removed.
+    expect(m.objects.has(lock)).toBe(true);
   });
 
   it('waits when a file of the family is missing or cannot be read', async () => {
@@ -469,8 +583,8 @@ describe('changing a family’s shard count in the store', () => {
     await publish(m.store, [{ new: job('1') }, { new: job('2') }]);
     // Another writer leaves something under a new name just before this one writes it.
     let first = true;
-    const crossed: SnapshotStore = {
-      get: m.store.get,
+    const crossed: ReshardStore = {
+      ...m.store,
       put: async (key, text, version) => {
         if (first && key === shardKey(US, '2-0')) {
           first = false;
@@ -497,8 +611,8 @@ describe('changing a family’s shard count in the store', () => {
     await publish(m.store, [{ new: job('1') }]);
     // A publisher commits a job between the read of the manifest and its write.
     let first = true;
-    const crossed: SnapshotStore = {
-      get: m.store.get,
+    const crossed: ReshardStore = {
+      ...m.store,
       put: async (key, text, version) => {
         if (first && key === manifestKey('us', 'it')) {
           first = false;
@@ -516,8 +630,8 @@ describe('changing a family’s shard count in the store', () => {
     ).toEqual([id('1'), id('2')]);
     expect(m.manifest()?.families.software?.jobs).toBe(2);
 
-    const never: SnapshotStore = {
-      get: m.store.get,
+    const never: ReshardStore = {
+      ...m.store,
       put: async (key, text, version) =>
         key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
     };
@@ -526,154 +640,308 @@ describe('changing a family’s shard count in the store', () => {
   });
 
   /**
-   * A publisher and a change of the shard count on one family, in every order of their
-   * steps, with a reader between any two. Whatever the order: every job ends in the files
-   * of the new count, once, committed; a job a reader had not seen is new to it at its next
-   * read; and a job it had seen is not new to it again.
+   * A publisher and one or two changes of the shard count on one family, each store call
+   * of theirs in a given order, with readers between any two. Whatever the order: every
+   * job ends in the files of the new count, once, at its last `rev`, committed; and every
+   * reader is told of every job, and of none twice (but for a job whose key changes, which
+   * is new again by the rules).
+   *
+   * The readers: one may start at any time (marker 0), reads the manifest, and reads the
+   * files of that manifest then or at any later step; what was new to it it has been told,
+   * and its marker is that manifest's number. Every such reader is followed, through every
+   * manifest and every later state of the files, each distinct one once.
+   *
+   * `order`: who takes each next step; what is left of the actors when it ends runs as it
+   * comes. `move`: the publisher also changes a job's key, so that it changes shard.
    */
-  it.each([
+  async function race(
+    from: number,
+    count: number,
+    order: readonly string[],
+    options: { move?: boolean; second?: boolean } = {},
+  ): Promise<{ retried: number }> {
+    const label = `${from} to ${count}${options.move ? ', a move' : ''}: ${order.join('')}`;
+    const far = ['b', 'c', 'd', 'e', 'f', 'g'].find(
+      (k) =>
+        shardOf(k, 2) !== shardOf(job('0').dupKey, 2) &&
+        shardOf(k, 3) !== shardOf(job('0').dupKey, 3),
+    ) as string;
+    const m = memory();
+    if (from > 1) {
+      const family = { seq: 0, shards: from, files: {}, jobs: 0, updatedAt: '' };
+      const seed = {
+        v: 1,
+        country: 'us',
+        field: 'it',
+        updatedAt: '',
+        families: { software: family },
+      };
+      await m.store.put(manifestKey('us', 'it'), JSON.stringify(seed), undefined);
+    }
+    await publish(m.store, [{ new: job('0') }, { new: job('1') }]);
+    let retried = 0;
+
+    // Readers: each read of a manifest, with the files it names as they are at any later
+    // step (a reader reads the manifest first and the files some steps later).
+    interface Reader {
+      marker: number;
+      told: Set<string>;
+    }
+    interface Held {
+      reader: Reader;
+      marker: number;
+      shards: number;
+      committed: Map<string, number>;
+    }
+    const keyOf = (reader: Reader) => `${reader.marker}|${[...reader.told].sort().join()}`;
+    const readers = new Map<string, Reader>([['0|', { marker: 0, told: new Set() }]]);
+    const held = new Map<string, Held>();
+    const again = (jobId: string) => options.move === true && jobId === id('0');
+    /** What a reader that holds a manifest is after reading its files as they are now. */
+    const after = (read: Held, file: (name: string) => ShardFile | undefined): Reader => {
+      const told = new Set(read.reader.told);
+      for (const name of shardNames(read.shards)) {
+        const stored = file(name);
+        if (stored === undefined) continue;
+        const committed = read.committed.get(name) ?? 0;
+        for (const line of readLines(stored, committed, read.reader.marker).fresh) {
+          if (read.reader.told.has(line.jobId) && !again(line.jobId)) {
+            throw new Error(`${label}: a reader was told of ${line.jobId} twice`);
+          }
+          told.add(line.jobId);
+        }
+      }
+      return { marker: read.marker, told };
+    };
+    const files = () => {
+      const cache = new Map<string, ShardFile | undefined>();
+      return (name: string) => {
+        if (!cache.has(name)) cache.set(name, m.shard(name));
+        return cache.get(name);
+      };
+    };
+    const holding = (family: ManifestFamily) => {
+      const committed = new Map(
+        shardNames(family.shards).map((name) => [name, family.files[name]?.seq ?? 0]),
+      );
+      const text = JSON.stringify([family.seq, family.shards, [...committed]]);
+      return { text, marker: family.seq, shards: family.shards, committed };
+    };
+    // The store is looked at only after a write. What a reader found wrong is kept and
+    // thrown at the end: thrown between two steps it would stop the order, and the test
+    // would hang instead of failing.
+    let dirty = true;
+    let wrong: unknown;
+    const read = () => {
+      if (!dirty) return;
+      dirty = false;
+      try {
+        look();
+      } catch (error) {
+        wrong ??= error;
+      }
+    };
+    const look = () => {
+      const family = m.manifest()?.families.software;
+      if (family === undefined) return;
+      const file = files();
+      const now = holding(family);
+      // Until no reader is new: one may read twice with nothing written in between.
+      for (let before = -1; before !== readers.size; ) {
+        before = readers.size;
+        for (const [key, reader] of readers) {
+          const both = `${key}#${now.text}`;
+          if (!held.has(both)) held.set(both, { reader, ...now });
+        }
+        for (const one of [...held.values()]) {
+          const next = after(one, file);
+          if (!readers.has(keyOf(next))) readers.set(keyOf(next), next);
+        }
+      }
+    };
+    /** At the end: every reader there ever was reads once more, and has been told of all. */
+    const everyReaderWasTold = (jobIds: string[]) => {
+      const family = m.manifest()?.families.software as ManifestFamily;
+      const file = files();
+      for (const reader of readers.values()) {
+        const { told } = after({ reader, ...holding(family) }, file);
+        expect([...told].sort(), `${label}: a reader at ${keyOf(reader)}`).toEqual(jobIds);
+      }
+    };
+
+    let at = 0;
+    const actors = options.second ? ['a', 'b', 'c'] : ['a', 'b'];
+    const waiting = new Map<string, (() => void)[]>(actors.map((who) => [who, []]));
+    const done = new Set<string>();
+    const next = () => {
+      for (;;) {
+        while (at < order.length && done.has(order[at] as string)) at += 1;
+        const who = at < order.length ? (order[at] as string) : undefined;
+        const queue = who ? waiting.get(who) : [...waiting.values()].find((q) => q.length > 0);
+        const go = queue?.shift();
+        if (go === undefined) return;
+        if (who) at += 1;
+        read();
+        go();
+      }
+    };
+    const turn = (who: string) =>
+      new Promise<void>((resolve) => {
+        waiting.get(who)?.push(resolve);
+      });
+    const gated = (who: string): ReshardStore => {
+      const step = async <T>(call: () => Promise<T>): Promise<T> => {
+        const waited = turn(who);
+        queueMicrotask(next);
+        await waited;
+        dirty = true;
+        return call();
+      };
+      return {
+        get: (key) => step(() => m.store.get(key)),
+        put: (key, text, version) => step(() => m.store.put(key, text, version)),
+        removeIf: (key, version) => step(() => m.store.removeIf(key, version)),
+      };
+    };
+    const last = job('0', {
+      rev: 2,
+      title: 'Engineer zero',
+      ...(options.move ? { dupKey: far } : {}),
+    });
+    const publisher = async () => {
+      // A new job, and a change of one that is there (its line keeps its number, unless it
+      // moves to another shard).
+      retried += await publish(gated('a'), [{ new: job('2') }, { old: job('0'), new: last }]);
+      done.add('a');
+      queueMicrotask(next);
+    };
+    const changes: (Awaited<ReturnType<typeof reshardFamily>> | undefined)[] = [];
+    const change = async (who: string) => {
+      const report = await reshardFamily(gated(who), US, NOW, () => count);
+      changes.push(report);
+      retried += report?.retries ?? 0;
+      done.add(who);
+      queueMicrotask(next);
+    };
+    await Promise.all([publisher(), change('b'), ...(options.second ? [change('c')] : [])]);
+    dirty = true;
+    read();
+    if (wrong !== undefined) throw wrong;
+    everyReaderWasTold([id('0'), id('1'), id('2')]);
+
+    // One change did it; a second one gave way, or found the count right.
+    expect(
+      changes.filter((report) => report !== undefined),
+      label,
+    ).toHaveLength(1);
+    expect(
+      changes.find((report) => report !== undefined),
+      label,
+    ).toMatchObject({
+      from,
+      to: count,
+    });
+    const family = m.manifest()?.families.software as ManifestFamily;
+    expect(family.shards, label).toBe(count);
+    const lines = allLines(m);
+    expect(lines.map((line) => [line.jobId, line.rev]).sort(), label).toEqual([
+      [id('0'), 2],
+      [id('1'), 1],
+      [id('2'), 1],
+    ]);
+    for (const name of shardNames(count)) {
+      expect(family.files[name]?.seq, label).toBe(m.shard(name)?.seq);
+      for (const line of m.shard(name)?.lines ?? []) {
+        expect(name, label).toBe(shardName(count, shardOf(line.dupKey, count)));
+      }
+    }
+    expect(Object.keys(family.files).sort()).toEqual(shardNames(count));
+    expect(lines.every((line) => line.seq <= family.seq)).toBe(true);
+    expect(family.jobs, label).toBe(3);
+    expect(m.objects.has(reshardLockKey(US))).toBe(false);
+    return { retried };
+  }
+
+  /** Orders of any length, the same at every run. */
+  function* randomOrders(seed: number, howMany: number, length: number, actors: string[]) {
+    let state = seed;
+    const random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+    };
+    for (let n = 0; n < howMany; n += 1) {
+      // Runs of one actor of differing lengths, so both tight and loose crossings come up.
+      const run = 1 + Math.floor(random() * 4);
+      const order: string[] = [];
+      while (order.length < length) {
+        const who = actors[Math.floor(random() * actors.length)] as string;
+        const steps = 1 + Math.floor(random() * run);
+        for (let i = 0; i < steps; i += 1) order.push(who);
+      }
+      yield order;
+    }
+  }
+
+  const COUNTS: [number, number][] = [
     [1, 2],
     [2, 1],
     [2, 3],
-  ])(
-    'holds against a publisher, from %i to %i shards, in every order of their steps',
+  ];
+
+  it.each(COUNTS)(
+    'holds against a publisher, from %i to %i shards, in every order of their first steps',
     async (from, count) => {
       const STEPS = 10;
-      let orders = 0;
       let contended = 0;
       for (let bits = 0; bits < 2 ** STEPS; bits += 1) {
         const order = Array.from({ length: STEPS }, (_, i) => ((bits >> i) & 1 ? 'b' : 'a'));
-        const m = memory();
-        if (from > 1) {
-          const family = { seq: 0, shards: from, files: {}, jobs: 0, updatedAt: '' };
-          const seed = {
-            v: 1,
-            country: 'us',
-            field: 'it',
-            updatedAt: '',
-            families: { software: family },
-          };
-          await m.store.put(manifestKey('us', 'it'), JSON.stringify(seed), undefined);
-        }
-        await publish(m.store, [{ new: job('0') }, { new: job('1') }]);
-        let retried = 0;
-
-        // Readers: each read of a manifest, with the files it names as they are at any
-        // later step (a reader reads the manifest first and the files some steps later).
-        const manifests: { marker: number; shards: number; committed: Map<string, number> }[] = [];
-        const reads: { marker: number; seen: Set<string> }[] = [];
-        const read = () => {
-          const family = m.manifest()?.families.software;
-          if (family === undefined) return;
-          const names = shardNames(family.shards);
-          const rows = names.flatMap((name) => {
-            const committed = family.files[name]?.seq ?? 0;
-            return (m.shard(name)?.lines ?? []).map((line) => ({ line, name, committed }));
-          });
-          for (const earlier of reads) {
-            for (const { line, name, committed } of rows) {
-              if (line.seq > committed) continue;
-              const { fresh } = readLines(m.shard(name) as ShardFile, committed, earlier.marker);
-              const isNew = fresh.some((other) => other.jobId === line.jobId);
-              expect(isNew, `order ${order.join('')}: ${line.jobId}`).toBe(
-                !earlier.seen.has(line.jobId),
-              );
-            }
-          }
-          manifests.push({
-            marker: family.seq,
-            shards: family.shards,
-            committed: new Map(names.map((name) => [name, family.files[name]?.seq ?? 0])),
-          });
-          for (const earlier of manifests) {
-            const seen = new Set<string>();
-            for (const name of shardNames(earlier.shards)) {
-              for (const line of m.shard(name)?.lines ?? []) {
-                if (line.seq <= (earlier.committed.get(name) ?? 0)) seen.add(line.jobId);
-              }
-            }
-            reads.push({ marker: earlier.marker, seen });
-          }
-        };
-
-        let at = 0;
-        const waiting = new Map<string, (() => void)[]>([
-          ['a', []],
-          ['b', []],
-        ]);
-        const done = new Set<string>();
-        const next = () => {
-          for (;;) {
-            while (at < order.length && done.has(order[at] as string)) at += 1;
-            const who = at < order.length ? (order[at] as string) : undefined;
-            const queue = who ? waiting.get(who) : [...waiting.values()].find((q) => q.length > 0);
-            const go = queue?.shift();
-            if (go === undefined) return;
-            if (who) at += 1;
-            read();
-            go();
-          }
-        };
-        const turn = (who: string) =>
-          new Promise<void>((resolve) => {
-            waiting.get(who)?.push(resolve);
-          });
-        const gated = (who: string): SnapshotStore => ({
-          get: async (key) => {
-            const waited = turn(who);
-            queueMicrotask(next);
-            await waited;
-            return m.store.get(key);
-          },
-          put: async (key, text, version) => {
-            const waited = turn(who);
-            queueMicrotask(next);
-            await waited;
-            return m.store.put(key, text, version);
-          },
-        });
-        const publisher = async () => {
-          // A new job, and a change of one that is there (its line keeps its number).
-          retried += await publish(gated('a'), [
-            { new: job('2') },
-            { old: job('0'), new: job('0', { rev: 2, title: 'Engineer zero' }) },
-          ]);
-          done.add('a');
-          queueMicrotask(next);
-        };
-        const change = async () => {
-          const report = await reshardFamily(gated('b'), US, NOW, () => count);
-          expect(report, `order ${order.join('')}`).toMatchObject({ from, to: count });
-          retried += report?.retries ?? 0;
-          done.add('b');
-          queueMicrotask(next);
-        };
-        await Promise.all([publisher(), change()]);
-        read();
-
-        const family = m.manifest()?.families.software as ManifestFamily;
-        expect(family.shards, `order ${order.join('')}`).toBe(count);
-        const lines = allLines(m);
-        expect(lines.map((line) => [line.jobId, line.rev]).sort()).toEqual([
-          [id('0'), 2],
-          [id('1'), 1],
-          [id('2'), 1],
-        ]);
-        for (const name of shardNames(count)) {
-          expect(family.files[name]?.seq, `order ${order.join('')}`).toBe(m.shard(name)?.seq);
-          for (const line of m.shard(name)?.lines ?? []) {
-            expect(name).toBe(shardName(count, shardOf(line.dupKey, count)));
-          }
-        }
-        expect(Object.keys(family.files).sort()).toEqual(shardNames(count));
-        expect(lines.every((line) => line.seq <= family.seq)).toBe(true);
-        expect(family.jobs).toBe(3);
-        orders += 1;
-        if (retried > 0) contended += 1;
+        if ((await race(from, count, order)).retried > 0) contended += 1;
       }
-      expect(orders).toBe(2 ** STEPS);
       // The orders do cross: in many of them one of the two lost a write and started again.
-      expect(contended).toBeGreaterThan(orders / 8);
+      expect(contended).toBeGreaterThan(2 ** STEPS / 8);
+    },
+    120_000,
+  );
+
+  it.each(COUNTS)(
+    'holds from %i to %i shards in long orders, to the last step of both',
+    async (from, count) => {
+      let contended = 0;
+      for (const order of randomOrders(382 + from * 10 + count, 1_500, 60, ['a', 'b'])) {
+        if ((await race(from, count, order)).retried > 0) contended += 1;
+      }
+      expect(contended).toBeGreaterThan(150);
+    },
+    120_000,
+  );
+
+  it.each(COUNTS)(
+    'holds from %i to %i shards while a job moves to another shard',
+    async (from, count) => {
+      // The order the first review found: the publisher has taken the job out of the one
+      // file, the change reads and commits, the publisher goes on to the other file.
+      await race(from, count, [...'aaaa', ...'b'.repeat(40)], { move: true });
+      for (let bits = 0; bits < 2 ** 10; bits += 1) {
+        const order = Array.from({ length: 10 }, (_, i) => ((bits >> i) & 1 ? 'b' : 'a'));
+        await race(from, count, order, { move: true });
+      }
+      for (const order of randomOrders(7 + from * 10 + count, 1_000, 60, ['a', 'b'])) {
+        await race(from, count, order, { move: true });
+      }
+    },
+    120_000,
+  );
+
+  it.each(COUNTS)(
+    'holds from %i to %i shards with two changes at once and a publisher',
+    async (from, count) => {
+      for (const move of [false, true]) {
+        for (const order of randomOrders(99 + from * 10 + count, 1_500, 80, ['a', 'b', 'c'])) {
+          await race(from, count, order, { move, second: true });
+        }
+      }
     },
     120_000,
   );

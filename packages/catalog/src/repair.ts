@@ -36,10 +36,13 @@
  * since is applied by the plain rules.
  *
  * After a country and field's families are compared, a family whose size asks for another
- * shard count gets it (`reshardFamily`: the new files first, then the manifest), and shard
- * files the manifest does not name are removed once they are old: files of the count before
- * (kept `ORPHAN_KEPT_MS` after the change, for readers that hold the manifest before), files
- * an attempt wrote and never committed, and files of a family no manifest names.
+ * shard count gets it (`reshardFamily` in `reshard.ts`: under the family's lock, the new
+ * files first, then the manifest; a count the publisher's writes kept from changing waits
+ * for the next run, and is no failure), and shard files the manifest does not name are
+ * removed once they are old: files of the count before (kept `ORPHAN_KEPT_MS` after the
+ * change, for readers that hold the manifest before), files an attempt wrote and never
+ * committed, and files of a family no manifest names. None where the manifest was not there
+ * when the run read it: its files may be all that is left of one removed by mistake.
  *
  * One run reads the table from end to end, one page after another: at the size decision
  * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
@@ -57,28 +60,29 @@ import {
 import {
   type FamilyChange,
   GONE_KEPT_MS,
+  type GoneMark,
   isDamaged,
   isWholeJob,
+  keptOut,
   type Manifest,
   type ManifestFamily,
   manifestKey,
   type Placement,
+  PublishContendedError,
   type PublishOptions,
   placements,
   publishGroups,
   readManifest,
   readShard,
-  reshardFamily,
   type ShardFile,
   SNAPSHOT_PREFIX,
-  type SnapshotStore,
   type Stored,
   shardKey,
   shardName,
   shardNames,
   shardOf,
-  shardsFor,
 } from './publish.js';
+import { type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
 
 /** A change of the table the publisher has had this long is one it should have brought. */
 export const REPAIR_GRACE_MS = 3_600_000;
@@ -215,7 +219,7 @@ export function familyCandidates(
   const shards = family?.shards ?? 1;
   const lines = new Map<string, Candidate['lines']>();
   const boards = new Map<string, string>();
-  const marks = new Map<string, Map<string, number>>();
+  const marks = new Map<string, Map<string, GoneMark>>();
   const uncommitted: string[] = [];
   for (const [name, file] of files) {
     if (file === undefined) continue;
@@ -232,7 +236,7 @@ export function familyCandidates(
       new Map(
         file.gone
           .filter((mark) => now.getTime() - Date.parse(mark.at) < GONE_KEPT_MS)
-          .map((mark) => [mark.gone, mark.rev]),
+          .map((mark) => [mark.gone, mark]),
       ),
     );
   }
@@ -246,7 +250,7 @@ export function familyCandidates(
     // the stream brought during the pass, but it may be a line of the item's earlier life.)
     if (here !== undefined && here.rev === job.rev) continue;
     // In no file, and it left this one at that `rev` or later: it has changed since the pass.
-    if (of.length === 0 && (marks.get(target)?.get(jobId) ?? 0) >= job.rev) continue;
+    if (of.length === 0 && keptOut(marks.get(target)?.get(jobId), job.rev)) continue;
     candidates.push({ jobId, boardKey: job.boardKey, lines: of });
   }
   for (const [jobId, of] of lines) {
@@ -354,7 +358,7 @@ export function repairChanges(
 // ---------------------------------------------------------------------------------------------
 
 /** The snapshots' storage, with what only the repair does. */
-export interface RepairStore extends SnapshotStore {
+export interface RepairStore extends ReshardStore {
   /**
    * Removes the object if it is still at `version`, and says whether it did. A read that
    * throws for a damaged object carries that object's `version` on the error.
@@ -434,6 +438,8 @@ export interface RepairReport {
   unbuilt: string[];
   /** Families whose shard count this run changed, as `us/it/software: 1 to 2`. */
   resharded: string[];
+  /** Families whose count should change and could not this run: the publisher kept writing. */
+  reshardLeft: string[];
   /** Old shard files the manifest does not name, removed. */
   orphans: number;
   /**
@@ -485,6 +491,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     rebuiltJobs: 0,
     unbuilt: [],
     resharded: [],
+    reshardLeft: [],
     orphans: 0,
     archived: 0,
     archiveLate: 0,
@@ -546,7 +553,6 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
 
   // Every country and field that has jobs or a manifest: one whose jobs all closed while the
   // publisher was not looking has only the manifest.
-  // Also one that has only shard files: they are looked at as files no manifest names.
   const ids = new Set(view.groups.keys());
   const shardFiles = new Map<string, { object: ListedObject; family: string; name: string }[]>();
   for (const object of await deps.store.list(SNAPSHOT_PREFIX)) {
@@ -555,7 +561,6 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     if (parts.length === 3 && parts[2] === 'manifest.json') ids.add(id);
     const shard = parts.length === 4 ? SHARD_FILE.exec(parts[3] as string) : null;
     if (shard === null) continue;
-    ids.add(id);
     const listed = shardFiles.get(id) ?? [];
     listed.push({ object, family: parts[2] as string, name: shard[1] as string });
     shardFiles.set(id, listed);
@@ -578,6 +583,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const manifest: Manifest | undefined = stored ? readManifest(stored.text) : undefined;
       const seen = view.groups.get(id) ?? new Map<string, Map<string, SeenJob>>();
       const families = new Set([...Object.keys(manifest?.families ?? {}), ...seen.keys()]);
+      const hidden = new Map<string, number>();
       for (const family of [...families].sort()) {
         if (deps.outOfTime?.()) {
           stop('time');
@@ -616,6 +622,16 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           }
         }
 
+        // The duplicates in the family's files, for the shard count further down: a file's
+        // size goes by its lines, and the manifest counts only the jobs.
+        hidden.set(
+          family,
+          [...files.values()].reduce(
+            (sum, file) =>
+              sum + (file?.lines.filter((line) => line.dupOf !== undefined).length ?? 0),
+            0,
+          ),
+        );
         const jobs = seen.get(family) ?? new Map<string, SeenJob>();
         const compared = familyCandidates(entry, files, jobs, deps.now());
         // A file that is built again gets every job of it: such a family is not cut short.
@@ -788,35 +804,49 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         if (report.partial !== undefined) break run;
       }
 
-      // The families are as the table has them now. A family whose size asks for another
-      // shard count gets it, from the manifest as it is by now.
+      // The families are as the table has them now. A family whose size (its jobs by the
+      // manifest as it is now, and the duplicates its files held when they were compared)
+      // asks for another shard count gets it; the change itself counts the lines again.
       const after = await deps.store.get(manifestKey(country, field));
       const latest = after ? readManifest(after.text) : undefined;
       const resharded = new Set<string>();
       const wanted = deps.shardsFor ?? shardsFor;
       for (const family of Object.keys(latest?.families ?? {}).sort()) {
         const entry = own(latest?.families, family);
-        if (entry === undefined || wanted(entry.jobs, entry.shards) === entry.shards) continue;
+        if (entry === undefined) continue;
+        const size = entry.jobs + (hidden.get(family) ?? 0);
+        if (wanted(size, entry.shards) === entry.shards) continue;
         if (deps.outOfTime?.()) {
           stop('time');
           break run;
         }
-        const done = await reshardFamily(
-          deps.store,
-          { country, field, family },
-          deps.now(),
-          wanted,
-        );
-        if (done === undefined) continue;
-        resharded.add(family);
-        report.written += done.files;
-        report.retries += done.retries;
-        report.resharded.push(`${id}/${family}: ${done.from} to ${done.to}`);
+        try {
+          const done = await reshardFamily(
+            deps.store,
+            { country, field, family },
+            deps.now(),
+            wanted,
+          );
+          if (done === undefined) continue;
+          resharded.add(family);
+          report.written += done.files;
+          report.retries += done.retries;
+          report.resharded.push(`${id}/${family}: ${done.from} to ${done.to}`);
+        } catch (error) {
+          // The publisher was writing throughout: the family is as it was, its files are
+          // repaired, and the next run tries the count again. No failure of the repair.
+          if (!(error instanceof PublishContendedError)) throw error;
+          report.reshardLeft.push(`${id}/${family}`);
+        }
       }
       // Shard files the manifest does not name, once they are old: nobody reads them by
-      // then, and no writer that held an older manifest is still at work.
+      // then, and no writer that held an older manifest is still at work. Not where there
+      // was no manifest when the country and field was read: its files may be all that is
+      // left of one that was removed, and a person has to look.
       const old = (at: number) => deps.now().getTime() - at >= ORPHAN_KEPT_MS;
-      for (const { object, family, name } of shardFiles.get(id) ?? []) {
+      for (const { object, family, name } of stored === undefined
+        ? []
+        : (shardFiles.get(id) ?? [])) {
         if (object.version === undefined || object.modifiedAt === undefined) continue;
         if (!old(object.modifiedAt.getTime()) || resharded.has(family)) continue;
         const entry = own(latest?.families, family);

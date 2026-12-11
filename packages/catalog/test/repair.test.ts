@@ -17,6 +17,7 @@ import {
   type Stored,
   shardKey,
   shardName,
+  shardNames,
   shardOf,
   shardsTouched,
   shardText,
@@ -31,6 +32,7 @@ import {
   type SeenJob,
   TableView,
 } from '../src/repair.js';
+import { reshardFamily, reshardLockKey } from '../src/reshard.js';
 
 /** The days a run archives ahead: each asks whether the run's time is nearly up. */
 const ARCHIVE_DAYS = ARCHIVE_AHEAD_DAYS + 1;
@@ -76,6 +78,8 @@ function memory() {
   let clock = NOW;
   let writes = 0;
   const removed: string[] = [];
+  /** The locks of changes of the shard count that were given back. */
+  const locks: string[] = [];
   /** Run once, before the next conditional write: another writer gets in first. */
   let before: (() => Promise<void>) | undefined;
   let plain = 0;
@@ -84,9 +88,9 @@ function memory() {
   const store: RepairStore = {
     get: async (key) => objects.get(key),
     put: async (key, text, version) => {
-      // The archive's files are not the snapshots': `writes` and the interruptions are
-      // about those.
-      if (key.startsWith('catalog/archive/')) {
+      // The archive's files are not the snapshots', nor is the lock of a change of the shard
+      // count: `writes` and the interruptions are about the snapshots.
+      if (key.startsWith('catalog/archive/') || key.endsWith('/reshard.lock')) {
         if (objects.get(key)?.version !== version) return false;
         plain += 1;
         objects.set(key, { text, version: `w${plain}` });
@@ -106,7 +110,8 @@ function memory() {
       beforeRemove = undefined;
       await first?.();
       if (objects.get(key)?.version !== version) return false;
-      removed.push(key);
+      if (key.endsWith('/reshard.lock')) locks.push(key);
+      else removed.push(key);
       return objects.delete(key);
     },
     list: async (prefix) =>
@@ -122,6 +127,7 @@ function memory() {
     store,
     objects,
     removed,
+    locks,
     /** Later writes are of this time. */
     at: (time: Date) => {
       clock = time;
@@ -1460,20 +1466,21 @@ describe('the shard count and the files no manifest names (#382)', () => {
     await streamed(m.store, [{ new: job('1') }]);
     const file = m.objects.get(shardKey(US, '1-0'))?.text as string;
     // An attempt at another count that never committed; a family the manifest does not
-    // name; a country and field with no manifest; and an object that is no shard file.
+    // name; and objects that are no shard files.
     m.set(shardKey(US, '2-0'), file);
     m.set(shardKey({ ...US, family: 'data' }, '1-0'), file);
-    m.set(shardKey({ country: 'gb', field: 'it', family: 'software' }, '1-0'), file);
     m.set('catalog/snapshots/v1/us/it/software/notes.txt', 'kept');
     m.set('catalog/snapshots/v1/us/it/software/1-0.jsonl.gz.bak', 'kept');
+    // A file of a country and field that has no manifest: not this step's to judge.
+    const gb = shardKey({ country: 'gb', field: 'it', family: 'software' }, '1-0');
+    m.set(gb, file);
     // The same, written today: an attempt that may still be at work.
     m.at(NOW);
     m.set(shardKey(US, '3-0'), file);
     m.set(shardKey({ ...US, family: 'sales' }, '1-0'), file);
     const report = await run(m, table(job('1')));
-    expect(report).toMatchObject({ orphans: 3, failed: [], real: 0, written: 0 });
+    expect(report).toMatchObject({ orphans: 2, failed: [], real: 0, written: 0, manifests: 1 });
     expect(m.removed.sort()).toEqual([
-      shardKey({ country: 'gb', field: 'it', family: 'software' }, '1-0'),
       shardKey({ ...US, family: 'data' }, '1-0'),
       shardKey(US, '2-0'),
     ]);
@@ -1483,6 +1490,131 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(m.objects.has('catalog/snapshots/v1/us/it/software/1-0.jsonl.gz.bak')).toBe(true);
     expect(m.objects.has(shardKey(US, '3-0'))).toBe(true);
     expect(m.objects.has(shardKey({ ...US, family: 'sales' }, '1-0'))).toBe(true);
+    // Not counted as a country and field that was compared, either (`manifests: 1` above).
+    expect(m.objects.has(gb)).toBe(true);
+  });
+
+  it('removes nothing where the manifest was not there', async () => {
+    const m = memory();
+    m.at(new Date(NOW.getTime() - 3 * DAY));
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
+    expect(m.manifest()?.families.software?.shards).toBe(2);
+    // Removed by hand: the files of both counts are all that is left of it.
+    m.objects.delete(manifestKey('us', 'it'));
+    const before = keys(m);
+    expect(before).toHaveLength(3);
+    m.at(NOW);
+    const report = await run(m, table(job('1'), job('2'), job('3')));
+    // The family is built as one of one shard (and said, as differences), and no file goes.
+    expect(report).toMatchObject({ orphans: 0, failed: [] });
+    expect(m.removed).toEqual([]);
+    expect(keys(m)).toEqual(before);
+  });
+
+  it('counts the duplicates too: a file’s size goes by its lines', async () => {
+    const m = memory();
+    const twin = (board: string) =>
+      job('1', {
+        boardKey: `greenhouse:${board}`,
+        jobId: `ats:greenhouse:${board}:1`,
+        dupKey: 'acme|engineer|austin',
+        descriptionHash: 'h',
+      });
+    const all = [twin('acme'), twin('acme-eu'), job('2')];
+    await streamed(
+      m.store,
+      all.map((j) => ({ new: j })),
+    );
+    expect(m.manifest()?.families.software?.jobs).toBe(2);
+    const report = await run(m, table(...all), { shardsFor: small });
+    expect(report).toMatchObject({ resharded: ['us/it/software: 1 to 2'], real: 0 });
+    expect(m.manifest()?.families.software).toMatchObject({ shards: 2, jobs: 2 });
+  });
+
+  it('says a count it could not change for the publisher’s writes, and goes on', async () => {
+    const m = memory();
+    m.at(new Date(NOW.getTime() - 3 * DAY));
+    const data = (n: string) => job(n, { family: 'data', jobId: `ats:greenhouse:acme:d${n}` });
+    const all = [job('1'), job('2'), job('3'), data('1'), data('2'), data('3')];
+    await streamed(
+      m.store,
+      all.map((j) => ({ new: j })),
+    );
+    const leftover = shardKey({ ...US, family: 'sales' }, '1-0');
+    m.set(leftover, 'left behind\n');
+    m.at(NOW);
+    // While the change of `data` is at work, another writer always has the manifest first.
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      const busy = m.objects.has(reshardLockKey({ ...US, family: 'data' }));
+      if (busy && key === manifestKey('us', 'it')) return false;
+      return put(key, text, version);
+    };
+    const report = await run(m, table(...all), { shardsFor: small });
+    expect(report).toMatchObject({
+      reshardLeft: ['us/it/data'],
+      resharded: ['us/it/software: 1 to 2'],
+      failed: [],
+      orphans: 1,
+    });
+    expect(report.retries).toBe(0);
+    expect(m.manifest()?.families.data?.shards).toBe(1);
+    expect(m.manifest()?.families.software?.shards).toBe(2);
+    expect(m.removed).toEqual([leftover]);
+    // Both locks were given back.
+    expect(m.locks.sort()).toEqual([reshardLockKey({ ...US, family: 'data' }), reshardLockKey(US)]);
+  });
+
+  it('leaves a count alone while another run is changing it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    const lock = reshardLockKey(US);
+    const text = `${JSON.stringify({ until: new Date(NOW.getTime() + 60_000).toISOString() })}\n`;
+    m.objects.set(lock, { text, version: 'theirs' });
+    const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
+    expect(report).toMatchObject({ resharded: [], reshardLeft: [], failed: [], written: 0 });
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    expect(m.objects.get(lock)).toEqual({ text, version: 'theirs' });
+  });
+
+  it('puts back a job that a change of its key left in no file', async () => {
+    const m = memory();
+    const far = ['b', 'c', 'd', 'e', 'f', 'g'].find(
+      (k) => shardOf(k, 2) !== shardOf(job('1').dupKey, 2),
+    ) as string;
+    const family = { seq: 0, shards: 2, files: {}, jobs: 0, updatedAt: '' };
+    m.set(
+      manifestKey('us', 'it'),
+      JSON.stringify({
+        v: 1,
+        country: 'us',
+        field: 'it',
+        updatedAt: '',
+        families: { software: family },
+      }),
+    );
+    await streamed(m.store, [{ new: job('1') }]);
+    // The publisher took the job out of the one shard and stopped before the other.
+    const moved = job('1', { rev: 2, dupKey: far, changedAt: RECENT });
+    const from = shardName(2, shardOf(job('1').dupKey, 2));
+    const group = groupChanges([{ old: job('1'), new: moved }])[0];
+    if (group === undefined) throw new Error('no group');
+    const half = applyToFamily(
+      m.manifest()?.families.software,
+      new Map(shardNames(2).map((name) => [name, m.shard(name)])),
+      group.changes,
+      NOW,
+    );
+    const left = half.write.find(({ name }) => name === from)?.file as ShardFile;
+    expect(left.gone).toEqual([{ gone: id('1'), rev: 2, at: NOW.toISOString(), moved: true }]);
+    // The count changed since: the mark is in every shard, the one the job belongs in too.
+    m.set(shardKey(US, from), shardText(left));
+    await reshardFamily(m.store, US, NOW, () => 3);
+    expect(lines(m, '3-0', '3-1', '3-2')).toEqual([]);
+    const report = await run(m, table(moved));
+    expect(report).toMatchObject({ mended: { missing: 1 }, failed: [] });
+    expect(lines(m, '3-0', '3-1', '3-2')).toEqual([id('1')]);
   });
 
   it('commits a first file its writer left, instead of removing it', async () => {
