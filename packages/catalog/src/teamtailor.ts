@@ -3,7 +3,15 @@ import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
 import { finalizeJobs, isoDate, type RawJob, type Workplace } from './job.js';
-import { blocks, element, refuseDtd, startOf, withoutComments } from './xml.js';
+import {
+  blocks,
+  element,
+  refuseDtd,
+  startOf,
+  wholeBlocks,
+  withoutCdata,
+  withoutComments,
+} from './xml.js';
 
 /**
  * #395: Teamtailor career sites (`<company>.teamtailor.com`), read from the RSS feed Teamtailor
@@ -18,7 +26,19 @@ import { blocks, element, refuseDtd, startOf, withoutComments } from './xml.js';
 type TeamtailorBoard = Extract<CatalogOnlyBoard, { ats: 'teamtailor' }>;
 
 /** Teamtailor's own subdomains, which are no company's career site. */
-const RESERVED = ['www', 'app', 'api', 'support', 'partner', 'partners', 'docs', 'status', 'help'];
+const RESERVED = [
+  'www',
+  'app',
+  'api',
+  'support',
+  'partner',
+  'partners',
+  'docs',
+  'status',
+  'help',
+  'cdn',
+  'assets',
+];
 
 /** A company's subdomain: one DNS label, lowercase. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -30,6 +50,12 @@ export const TEAMTAILOR_HOST = new RegExp(
 
 /** Jobs a page: Teamtailor's documented default. */
 export const TEAMTAILOR_PAGE = 100;
+
+/**
+ * #395 review: the most a visit reads of one board, 50 pages. A board that lists more is read to
+ * here, its read ends `unsure` (nothing it misses closes) and `overCap` says it was cut.
+ */
+export const TEAMTAILOR_MAX_JOBS = 5_000;
 
 /** A job's ID in its link: `/jobs/8848061-web-content-lead`. */
 const JOB_ID = /^(\d{1,12})(?:-|$)/;
@@ -74,45 +100,58 @@ function workplaceOf(status: string | undefined): Workplace | undefined {
       return 'remote';
     case 'hybrid':
       return 'hybrid';
-    case 'none':
-      return 'onsite';
     default:
-      // `temporary` (remote for now) says nothing lasting.
+      // `none` is most likely the default of a job whose employer never set it, so it says
+      // nothing (no adapter infers on site from a missing value); `temporary` (remote for now)
+      // says nothing lasting.
       return undefined;
   }
 }
 
-/** Each `<tt:location>`: its city and country; the place's own name when it has no city. */
+/**
+ * Each `<tt:location>`: its city and country only. The street, the postcode and the place's
+ * name are not kept: the name is free text an employer may fill with an address. With neither
+ * city nor country, no place.
+ */
 function placesOf(item: string) {
-  return blocks(item, 'tt:location').map((place) => {
+  return blocks(item, 'tt:location').flatMap((place) => {
     const city = element(place, 'tt:city');
     const country = element(place, 'tt:country');
-    // The street and postcode are not kept: a city says where the job is.
-    return city || country ? { city, country } : { text: element(place, 'tt:name') };
+    return city || country ? [{ city, country }] : [];
   });
 }
 
-function teamtailorItem(item: string, now: Date): RawJob {
-  const link = element(item, 'link');
-  let id: string | undefined;
+/** The job's link, only when it is on the career site's own host over HTTPS. */
+function ownLink(ref: TeamtailorBoard, link: string | undefined): URL | undefined {
+  if (link === undefined) return undefined;
   try {
-    const found = link ? teamtailorBoardFromUrl(new URL(link)) : undefined;
-    id = found?.job;
+    const url = new URL(link);
+    return url.protocol === 'https:' && url.hostname === `${ref.slug}.teamtailor.com`
+      ? url
+      : undefined;
   } catch {
-    id = undefined;
+    return undefined;
   }
-  const workplace = workplaceOf(element(item, 'remoteStatus'));
+}
+
+function teamtailorItem(ref: TeamtailorBoard, item: string, now: Date): RawJob {
+  // Every field but the description is read with the CDATA sections emptied: a description
+  // written as CDATA may hold a `<link>` or a `<tt:location>` of its own.
+  const fields = withoutCdata(item);
+  const link = ownLink(ref, element(fields, 'link'));
+  const workplace = workplaceOf(element(fields, 'remoteStatus'));
   return {
     ats: 'teamtailor',
     // The ID in the job's link, which a link to the job names too; else the item's own.
-    externalId: id ?? element(item, 'guid'),
-    title: element(item, 'title'),
-    locations: placesOf(item),
+    externalId: (link ? teamtailorBoardFromUrl(link)?.job : undefined) ?? element(fields, 'guid'),
+    title: element(fields, 'title'),
+    locations: placesOf(fields),
     ...(workplace ? { workplace } : {}),
-    // The description is HTML, escaped once for the XML (the scan has undone that).
+    // The description is HTML, escaped once for the XML (the scan has undone that), or CDATA.
     descriptionHtml: element(item, 'description'),
-    jobUrl: link,
-    postedAt: isoDate(element(item, 'pubDate'), now),
+    // A link on another host is no link of this board: the job is skipped.
+    jobUrl: link?.href,
+    postedAt: isoDate(element(fields, 'pubDate'), now),
   };
 }
 
@@ -135,9 +174,9 @@ export function parseTeamtailor(
   ) {
     throw new FeedFormatError('Not a Teamtailor feed');
   }
-  const items = blocks(text.slice(channel), 'item');
+  const items = wholeBlocks(text.slice(channel), 'item', 'A Teamtailor feed');
   if (items.length > MAX_ITEMS) throw new FeedFormatError('A Teamtailor page of too many jobs');
-  const raws = items.map((item) => teamtailorItem(item, now));
+  const raws = items.map((item) => teamtailorItem(ref, item, now));
   const context = {
     method: 'ats_feed' as const,
     companyKey,
@@ -150,8 +189,16 @@ export function parseTeamtailor(
     );
   }
   const page = finalizeJobs(raws, context);
-  // A full page may have more after it; a page that ignored `per_page` and sent more is all.
-  return items.length === TEAMTAILOR_PAGE ? { ...page, nextOffset: offset + items.length } : page;
+  // A page shorter than asked for is the end. A full one may have more after it, and so may a
+  // page that sent more than asked for (`per_page` ignored): read on from where it ended. A feed
+  // that repeats itself is the visit's "the list does not move on".
+  if (items.length < TEAMTAILOR_PAGE) return page;
+  const next = offset + items.length;
+  if (next >= TEAMTAILOR_MAX_JOBS) {
+    // The cap: at least one more page is not read. The read is unsure, so nothing closes.
+    return { ...page, unsure: true, overCap: 1 };
+  }
+  return { ...page, nextOffset: next };
 }
 
 export const teamtailor = feedAdapter<'teamtailor'>({

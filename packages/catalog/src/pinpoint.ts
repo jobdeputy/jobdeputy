@@ -30,6 +30,15 @@ const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/;
 
 /** At most this many postings in one answer: more is not a career site's list. */
 const MAX_POSTINGS = 10_000;
+/**
+ * #395 review: one answer's text, checked before it is parsed: tighter than the visit's 25 MB
+ * (the same 10 MiB the package keeps for one sitemap file). About 800 postings with their
+ * descriptions; a career site's list larger than that fails as a changed format.
+ */
+const MAX_CHARS = 10 * 1024 * 1024;
+
+/** The pay periods kept; any other (`two_weeks`, `quarter`, …) has no period of ours. */
+const PERIODS = new Set(['hour', 'day', 'week', 'month', 'year']);
 
 const slugOf = (host: string): string | undefined => {
   if (!PINPOINT_HOST.test(host)) return undefined;
@@ -64,8 +73,8 @@ export function pinpointRequest(ref: PinpointBoard): { url: string } {
 /** Pay only when the employer shows it. `two_weeks` has no period of ours: no pay then. */
 function payOf(posting: Json) {
   if (posting.compensation_visible !== true) return undefined;
-  const period = filled(posting.compensation_frequency);
-  if (period === 'two_weeks') return undefined;
+  const period = filled(posting.compensation_frequency)?.toLowerCase();
+  if (period === undefined || !PERIODS.has(period)) return undefined;
   return salaryFrom(
     posting.compensation_minimum,
     posting.compensation_maximum,
@@ -107,7 +116,7 @@ function descriptionOf(posting: Json): string | undefined {
   return html || undefined;
 }
 
-function pinpointPosting(posting: Json): RawJob {
+function pinpointPosting(ref: PinpointBoard, posting: Json): RawJob {
   const workplace = workplaceFrom(posting.workplace_type);
   const employmentType = employmentTypeFrom(posting.employment_type);
   const salary = payOf(posting);
@@ -116,26 +125,36 @@ function pinpointPosting(posting: Json): RawJob {
   return {
     ats: 'pinpoint',
     // The UUID in the posting's link, which a link to the posting names too; else its own ID.
-    externalId: uuidOf(posting) ?? posting.id,
+    externalId: uuidOf(ref, posting) ?? posting.id,
     title: posting.title,
     locations: placeOf(posting),
     ...(workplace ? { workplace } : {}),
     ...(employmentType ? { employmentType } : {}),
     ...(salary ? { salary } : {}),
     descriptionHtml: descriptionOf(posting),
-    jobUrl: posting.url,
+    // A link on another host is no link of this board: the posting is skipped.
+    jobUrl: ownLink(ref, posting)?.href,
   };
 }
 
-/** The posting's UUID in its own link, to keep the one a link names. */
-function uuidOf(posting: Json): string | undefined {
-  const url = filled(posting.url);
-  if (url === undefined) return undefined;
+/** The posting's link, only when it is on the career site's own host over HTTPS. */
+function ownLink(ref: PinpointBoard, posting: Json): URL | undefined {
+  const link = filled(posting.url);
+  if (link === undefined) return undefined;
   try {
-    return postingOf(new URL(url));
+    const url = new URL(link);
+    return url.protocol === 'https:' && url.hostname === `${ref.slug}.pinpointhq.com`
+      ? url
+      : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The posting's UUID in its own link (on the board's host only), to keep the one a link names. */
+function uuidOf(ref: PinpointBoard, posting: Json): string | undefined {
+  const url = ownLink(ref, posting);
+  return url ? postingOf(url) : undefined;
 }
 
 /** The list: `{ "data": [ … ] }`. */
@@ -146,6 +165,7 @@ export function parsePinpoint(
   _now: Date,
   companyKey: string,
 ): FeedPage {
+  if (body.length > MAX_CHARS) throw new FeedFormatError('A Pinpoint answer over 10 MiB');
   const data = parseJson(body);
   if (!isObject(data) || !Array.isArray(data.data)) throw new FeedFormatError('No postings list');
   const postings = list(data.data).filter(isObject);
@@ -155,8 +175,12 @@ export function parsePinpoint(
     companyKey,
     baseUrl: `https://${ref.slug}.pinpointhq.com/`,
   };
-  const kept = ref.job === undefined ? postings : postings.filter((p) => uuidOf(p) === ref.job);
-  return finalizeJobs(kept.map(pinpointPosting), context);
+  const kept =
+    ref.job === undefined ? postings : postings.filter((p) => uuidOf(ref, p) === ref.job);
+  return finalizeJobs(
+    kept.map((posting) => pinpointPosting(ref, posting)),
+    context,
+  );
 }
 
 export const pinpoint = feedAdapter<'pinpoint'>({

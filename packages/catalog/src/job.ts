@@ -185,7 +185,7 @@ export function isoDate(value: unknown, now: Date): string | undefined {
 const WORKPLACE: [RegExp, Workplace][] = [
   [/hybrid/i, 'hybrid'],
   [/remote|telecommute|work from home/i, 'remote'],
-  [/on-?site|in[- ]office|office/i, 'onsite'],
+  [/on[-_]?site|in[- ]office|office/i, 'onsite'],
 ];
 
 export function workplaceFrom(value: unknown): Workplace | undefined {

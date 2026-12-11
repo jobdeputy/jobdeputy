@@ -7,6 +7,7 @@ import {
   boardFromUrl,
   boardRefusal,
   catalogJobId,
+  closePlan,
   FeedFormatError,
   linkTarget,
   parseTeamtailor,
@@ -32,6 +33,9 @@ const read = (body: string, job?: string, offset = 0) =>
     NOW,
     'teamtailor:acme',
   );
+const ITEM = /<item>[\s\S]*?<\/item>/.exec(page)?.[0] ?? '';
+const items = (n: number, from = 7000) =>
+  Array.from({ length: n }, (_, i) => ITEM.replace('/jobs/8848061-', `/jobs/${from + i}-`));
 const rss = (items: string) =>
   `<?xml version="1.0"?><rss version="2.0" xmlns:tt="https://teamtailor.com/locations"><channel><title>Acme</title>${items}</channel></rss>`;
 
@@ -66,6 +70,8 @@ describe("Teamtailor's links", () => {
     'https://app.teamtailor.com/companies/x',
     'https://api.teamtailor.com/v1/jobs',
     'https://support.teamtailor.com/en/articles/1',
+    'https://cdn.teamtailor.com/x.js',
+    'https://assets.teamtailor.com/x.css',
     'https://teamtailor.com/jobs',
     // Two labels deep, another domain, and a career site on the company's own domain.
     'https://a.b.teamtailor.com/jobs',
@@ -198,9 +204,10 @@ describe("Teamtailor's feed", () => {
     expect(hybrid?.description).toContain('About the role');
     expect(hybrid?.description).toContain('Python & Go.');
     expect(hybrid?.description).not.toContain('<');
-    // A place with no city is its name; `fully` is remote, `none` on site.
-    expect(remote).toMatchObject({ workplace: 'remote', locations: [{ text: 'Remote, Europe' }] });
-    expect(onsite).toMatchObject({ workplace: 'onsite' });
+    // A place with neither city nor country is none (its name is free text); `fully` is
+    // remote. `none` is not stated (most likely the default nobody set), so no workplace.
+    expect(remote).toMatchObject({ workplace: 'remote', locations: [] });
+    expect(onsite?.workplace).toBeUndefined();
     // The feed has no pay, no employment type and no company name.
     for (const job of jobs) {
       expect(job.salary).toBeUndefined();
@@ -241,14 +248,111 @@ describe("Teamtailor's feed", () => {
     expect('unchanged' in again).toBe(false);
   });
 
-  it('pages: a full page has a next offset, a short or overfull one is the end', () => {
-    const item = /<item>[\s\S]*?<\/item>/.exec(page)?.[0] ?? '';
-    const items = (n: number) =>
-      Array.from({ length: n }, (_, i) => item.replace('/jobs/8848061-', `/jobs/${7000 + i}-`));
+  it('pages: a full page has a next offset, a short one is the end', () => {
     expect(read(rss(items(100).join('')), undefined, 200).nextOffset).toBe(300);
     expect(read(rss(items(99).join('')), undefined, 200).nextOffset).toBeUndefined();
-    // A page that ignored `per_page` and sent more is the whole list: no offset that repeats.
-    expect(read(rss(items(150).join(''))).nextOffset).toBeUndefined();
+    // #395 review: a page that sent more than it was asked for may still have more after it:
+    // read on from where it ended (a feed that repeats is the visit's "does not move on").
+    expect(read(rss(items(150).join(''))).nextOffset).toBe(150);
+  });
+
+  it('stops at 50 pages (5,000 jobs): the rest is over the cap, and the read is unsure', async () => {
+    const full = rss(items(100).join(''));
+    const last = read(full, undefined, 4_900);
+    expect(last.nextOffset).toBeUndefined();
+    expect(last.unsure).toBe(true);
+    expect(last.overCap).toBeGreaterThan(0);
+    // One page before the cap reads on as usual.
+    expect(read(full, undefined, 4_800).nextOffset).toBe(4_900);
+    // Through the adapter: the end of what it reads, never "unchanged", nothing it may close.
+    const fetch: AdapterFetch = async (url) => ({ url, text: full });
+    const result = await teamtailor.listJobs(
+      { ats: 'teamtailor', slug: 'acme' },
+      { cursor: '4900' },
+      { fetch, now: NOW },
+    );
+    if ('unchanged' in result) throw new Error('Never unchanged');
+    expect(result).toMatchObject({ complete: true, unsure: true });
+    expect(result.next).toBeUndefined();
+    expect(result.overCap).toBeGreaterThan(0);
+    expect(result.validator).toBeUndefined();
+  });
+
+  it('read over several pages, as a visit reads it, holds back what it misses and closes nothing', async () => {
+    const one = rss(items(100).join(''));
+    const two = rss(items(3, 500).join(''));
+    const fetch: AdapterFetch = async (url) => ({
+      url,
+      text: url.includes('offset=100') ? two : one,
+    });
+    const ref = { ats: 'teamtailor', slug: 'acme' } as const;
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let requests = 0;
+    for (;;) {
+      const page = await teamtailor.listJobs(ref, cursor ? { cursor } : {}, { fetch, now: NOW });
+      requests += 1;
+      if ('unchanged' in page) throw new Error('Never unchanged');
+      for (const job of page.jobs) seen.add(job.jobId);
+      if (page.complete) break;
+      cursor = page.next;
+    }
+    expect(requests).toBe(2);
+    // A job the catalog holds that neither page named: the visit's rule for a read over more
+    // than one request (catalog-visit.ts sets it unsure) holds it back; nothing closes.
+    const open = [...seen].slice(0, 10).concat(['job-missing']);
+    expect(closePlan(open, seen, undefined, requests > 1)).toEqual({
+      close: [],
+      hold: ['job-missing'],
+    });
+  });
+
+  it('skips an item whose link is not on the career site’s own host', () => {
+    const result = read(
+      rss(
+        [
+          '<item><title>Elsewhere</title><link>https://evil.example/jobs/1-a</link></item>',
+          '<item><title>Other site</title><link>https://other.teamtailor.com/jobs/2-a</link></item>',
+          '<item><title>Plain</title><link>http://acme.teamtailor.com/jobs/3-a</link></item>',
+          '<item><title>Ours</title><link>https://acme.teamtailor.com/jobs/4-a</link></item>',
+        ].join(''),
+      ),
+    );
+    expect(result.skipped).toBe(3);
+    expect(result.jobs.map((j) => j.externalId)).toEqual(['4']);
+  });
+
+  it('reads no field but the description from a CDATA section: it cannot take over the link or the place', () => {
+    const result = read(
+      rss(
+        '<item><title>Engineer</title><description><![CDATA[<p>Hi</p><link>https://evil.example/jobs/9-x</link><tt:location><tt:city>Nowhere</tt:city></tt:location><pubDate>Mon, 01 Jan 2024 00:00:00 +0000</pubDate>]]></description><link>https://acme.teamtailor.com/jobs/4-a</link><pubDate>Mon, 07 Dec 2026 11:31:06 +0100</pubDate><tt:locations><tt:location><tt:city>London</tt:city></tt:location></tt:locations></item>',
+      ),
+    );
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0]).toMatchObject({
+      externalId: '4',
+      jobUrl: 'https://acme.teamtailor.com/jobs/4-a',
+      locations: [{ text: 'London', city: 'London' }],
+      postedAt: '2026-12-07T10:31:06.000Z',
+    });
+    expect(result.jobs[0]?.description).toContain('Hi');
+  });
+
+  it('refuses a page with an item that never closes', () => {
+    expect(() =>
+      read(
+        '<rss><channel><item><title>A</title><link>https://acme.teamtailor.com/jobs/1-a</link></channel></rss>',
+      ),
+    ).toThrow(FeedFormatError);
+  });
+
+  it('keeps no place from a location’s free-text name: only its city and country', () => {
+    const result = read(
+      rss(
+        '<item><title>A</title><link>https://acme.teamtailor.com/jobs/1-a</link><tt:locations><tt:location><tt:name>12 Example Road, Flat 3</tt:name></tt:location><tt:location><tt:name>HQ</tt:name><tt:country>Sweden</tt:country></tt:location></tt:locations></item>',
+      ),
+    );
+    expect(result.jobs[0]?.locations).toEqual([{ text: 'Sweden' }]);
   });
 
   it('skips an item without a title or a link, and keys an item without an ID in its link by its own', () => {

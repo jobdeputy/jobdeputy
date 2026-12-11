@@ -136,6 +136,27 @@ describe("Personio's feed", () => {
     expect(jobs[0]).toEqual(read(feed).jobs[1]);
   });
 
+  it('refuses a feed with a position that never closes', () => {
+    expect(() =>
+      read(xml('<position><id>1</id><name>A</name><position><id>2</id><name>B</name></position>')),
+    ).toThrow(FeedFormatError);
+  });
+
+  it('reads no field but the description from a CDATA section', () => {
+    const [job] = read(
+      xml(
+        '<position><id>7</id><name>Engineer</name><office>Berlin</office><jobDescriptionCombined><![CDATA[<p>Hi</p><createdAt>2024-01-01T00:00:00+00:00</createdAt><office>Nowhere</office><subcompany>Evil Ltd</subcompany>]]></jobDescriptionCombined><createdAt>2026-12-03T10:48:56+00:00</createdAt></position>',
+      ),
+    ).jobs;
+    expect(job).toMatchObject({
+      title: 'Engineer',
+      locations: [{ text: 'Berlin' }],
+      postedAt: '2026-12-03T10:48:56.000Z',
+    });
+    expect(job?.companyName).toBeUndefined();
+    expect(job?.description).toContain('Hi');
+  });
+
   it('maps a contract to its type', () => {
     const one = (employmentType: string, schedule = 'full-time') =>
       read(

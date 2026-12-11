@@ -79,6 +79,31 @@ export function blocks(text: string, name: string): string[] {
   return found;
 }
 
+/**
+ * #395: the `<name>` blocks of a list whose every entry must be whole: an entry that never
+ * closes, or that holds the start of another (the next one began before this one ended), refuses
+ * the file (`what` names it), as any other malformed answer does.
+ */
+export function wholeBlocks(text: string, name: string, what: string): string[] {
+  const found = blocks(text, name);
+  for (const block of found) {
+    if (!block.endsWith(`</${name}>`) || startOf(block, name, 1) !== -1) {
+      throw new FeedFormatError(`${what} with a <${name}> that never closes`);
+    }
+  }
+  return found;
+}
+
+/**
+ * #395: `text` with every CDATA section emptied (`<![CDATA[]]>`), for reading the fields that are
+ * not a description: a description's CDATA may hold anything, a `<link>` or a `<createdAt>`
+ * included, and the first element of a name must be the entry's own. Call it on text whose
+ * CDATA sections are known to close (`withoutComments` refused any other).
+ */
+export function withoutCdata(text: string): string {
+  return text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '<![CDATA[]]>');
+}
+
 /** `text` without its `<name>…</name>` blocks: a parent's fields, apart from its children's. */
 export function withoutBlocks(text: string, name: string): string {
   let out = text;

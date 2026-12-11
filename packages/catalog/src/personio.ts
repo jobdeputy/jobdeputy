@@ -9,7 +9,16 @@ import {
   isoDate,
   type RawJob,
 } from './job.js';
-import { blocks, element, refuseDtd, startOf, withoutBlocks, withoutComments } from './xml.js';
+import {
+  blocks,
+  element,
+  refuseDtd,
+  startOf,
+  wholeBlocks,
+  withoutBlocks,
+  withoutCdata,
+  withoutComments,
+} from './xml.js';
 
 /**
  * #395: Personio career pages (`<company>.jobs.personio.de`), read from the XML feed Personio
@@ -97,11 +106,14 @@ function descriptionOf(position: string): string | undefined {
 
 function personioPosition(ref: PersonioBoard, position: string, now: Date): RawJob {
   // The position's own fields, apart from its sections' `<name>`s and its other offices.
-  const own = withoutBlocks(withoutBlocks(position, 'jobDescriptions'), 'additionalOffices');
+  // Read with the CDATA sections emptied: a description's CDATA may hold a `<createdAt>` or an
+  // `<office>` of its own.
+  const fields = withoutCdata(position);
+  const own = withoutBlocks(withoutBlocks(fields, 'jobDescriptions'), 'additionalOffices');
   const id = element(own, 'id');
   const offices = [
     element(own, 'office'),
-    ...blocks(position, 'additionalOffices').flatMap((more) =>
+    ...blocks(fields, 'additionalOffices').flatMap((more) =>
       blocks(more, 'office').map((office) => element(office, 'office')),
     ),
   ].filter((office): office is string => Boolean(office));
@@ -143,7 +155,7 @@ export function parsePersonio(
   if (root === -1 || (!empty && text.indexOf('</workzag-jobs', root) === -1)) {
     throw new FeedFormatError('Not a Personio feed');
   }
-  const positions = empty ? [] : blocks(text.slice(root), 'position');
+  const positions = empty ? [] : wholeBlocks(text.slice(root), 'position', 'A Personio feed');
   if (positions.length > MAX_POSITIONS) throw new FeedFormatError('Too many positions');
   const raws = positions.map((position) => personioPosition(ref, position, now));
   const context = {

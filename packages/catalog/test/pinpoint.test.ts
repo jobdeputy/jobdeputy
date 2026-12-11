@@ -225,6 +225,57 @@ describe("Pinpoint's postings", () => {
     expect(jobs.map((j) => j.salary)).toEqual([undefined, undefined]);
   });
 
+  it('keeps pay only for a period it knows: hour, day, week, month or year', () => {
+    const { data } = JSON.parse(postings);
+    const per = (frequency: unknown) =>
+      read(JSON.stringify({ data: [{ ...data[0], compensation_frequency: frequency }] })).jobs[0]
+        ?.salary?.period;
+    for (const period of ['hour', 'day', 'week', 'month', 'year'] as const) {
+      expect(per(period)).toBe(period);
+    }
+    // Before #395's review, an unknown period read as a year.
+    for (const unknown of ['quarter', 'two_weeks', 'per_shift', '', null, undefined]) {
+      expect(per(unknown)).toBeUndefined();
+    }
+  });
+
+  it('reads `onsite` and `on_site` as on site', () => {
+    const { data } = JSON.parse(postings);
+    for (const spelling of ['onsite', 'on_site', 'on-site']) {
+      const [job] = read(JSON.stringify({ data: [{ ...data[1], workplace_type: spelling }] })).jobs;
+      expect(job?.workplace).toBe('onsite');
+    }
+  });
+
+  it('skips a posting whose link is not on the career site’s own host, and takes no ID from it', () => {
+    const { data } = JSON.parse(postings);
+    const page = read(
+      JSON.stringify({
+        data: [
+          { ...data[0], url: `https://evil.example/en/postings/${POSTING}` },
+          { ...data[1], url: data[1].url.replace('acme.', 'other.') },
+          { ...data[2], url: data[2].url.replace('https:', 'http:') },
+        ],
+      }),
+    );
+    expect(page.skipped).toBe(3);
+    expect(page.jobs).toEqual([]);
+    // A link to one posting finds nothing through a link on another host.
+    expect(
+      read(
+        JSON.stringify({
+          data: [{ ...data[0], url: `https://evil.example/en/postings/${POSTING}` }],
+        }),
+        POSTING,
+      ).jobs,
+    ).toEqual([]);
+  });
+
+  it('refuses an answer over 10 MiB before parsing it', () => {
+    const big = `{"data":[],"pad":"${'x'.repeat(10 * 1024 * 1024)}"}`;
+    expect(() => read(big)).toThrow(FeedFormatError);
+  });
+
   it('reads one posting a link names, and the same job as the list gives it', () => {
     const { jobs } = read(postings, '6fc547ee-7139-41eb-92c8-add28d890002');
     expect(jobs).toHaveLength(1);

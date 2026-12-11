@@ -30,6 +30,10 @@ export interface FeedPage {
   nextOffset?: number;
   /** The board's total, when the feed says. */
   total?: number;
+  /** #395: the read may have missed a job the list names (`ListResult.unsure`). */
+  unsure?: boolean;
+  /** #395: pages past what the adapter reads of a board (`ListResult.overCap`). */
+  overCap?: number;
 }
 
 type Json = Record<string, unknown>;
