@@ -621,6 +621,8 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       // job so every list shows it without (best effort; no sweep).
       const { final, ...match } = await catalogMatch(job, deps);
       const gone = match.catalogMatch !== undefined && 'gone' in match.catalogMatch;
+      // Not checkable now (catalog off or unreadable): its apply page is hidden too, kept.
+      const unread = match.catalogMatch !== undefined && 'unread' in match.catalogMatch;
       if (gone && final && job.applyUrl !== undefined && job.catalogRef) {
         await deps.repo
           .dropMatchedApply(caller.userId, job.jobId, job.catalogRef)
@@ -628,7 +630,7 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
             logger.warn('Gone match apply page not removed', { error: error as Error });
           });
       }
-      return json(200, { ...jobView(gone ? withoutApply(job) : job), ...match });
+      return json(200, { ...jobView(gone || unread ? withoutApply(job) : job), ...match });
     }
     case 'DELETE /me/jobs/{jobId}/catalog-ref': {
       // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).

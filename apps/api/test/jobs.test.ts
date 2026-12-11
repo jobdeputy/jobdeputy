@@ -444,6 +444,15 @@ describe('a brought job’s catalog match (#385)', () => {
     const missing = { ...live, catalogBoardStatus: vi.fn(async () => undefined) };
     expect(body(await get(missing)).applyUrl).toBeUndefined();
     expect(missing.repo.dropMatchedApply).not.toHaveBeenCalled();
+    // Not checkable now (answers off): hidden too, never removed.
+    const off = {
+      ...live,
+      catalogSwitches: vi.fn(async () => ({ ...SWITCHES, answers: false })),
+    };
+    const offBody = body(await get(off));
+    expect(offBody.catalogMatch).toEqual({ unread: true });
+    expect(offBody.applyUrl).toBeUndefined();
+    expect(off.repo.dropMatchedApply).not.toHaveBeenCalled();
   });
 
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {

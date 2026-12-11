@@ -1393,7 +1393,8 @@ export class JobRepository {
         new UpdateCommand({
           TableName: this.table,
           Key: { userId, jobId },
-          UpdateExpression: 'SET updatedAt = :now REMOVE #apply',
+          // A read's side effect: `updatedAt` stays (nothing the person did).
+          UpdateExpression: 'REMOVE #apply',
           ConditionExpression:
             'attribute_exists(#apply) AND #ref.#board = :board AND #ref.#job = :job',
           ExpressionAttributeNames: {
@@ -1403,7 +1404,6 @@ export class JobRepository {
             '#job': 'jobId',
           },
           ExpressionAttributeValues: {
-            ':now': this.now().toISOString(),
             ':board': ref.boardKey,
             ':job': ref.jobId,
           },
