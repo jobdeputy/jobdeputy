@@ -76,8 +76,17 @@ export function StepResume({
   return (
     <>
       {intro && <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />}
+      {/* #496: while the résumés are first read, an unseen empty upload area holds the place, so
+          nothing moves when they arrive (a new account has none: the same area, then shown). A
+          placeholder of another height made the set-up jump just after sign-up. */}
+      {documents.isPending && !documents.isPaused ? (
+        <div className="invisible" aria-hidden inert>
+          <ResumeForm saved={[]} onState={ignoreState} checkEvery={checkEvery} />
+        </div>
+      ) : null}
       <QueryRegion
         query={documents}
+        className={cn(documents.isPending && !documents.isPaused && 'hidden')}
         skeleton={{ kind: 'block', rows: 2 }}
         label={text.loading}
         error={
@@ -152,6 +161,9 @@ type Held =
   | { kind: 'none' }
   | { kind: 'uploading'; name: string; progress: number }
   | { kind: 'document'; document: Document };
+
+/** The unseen placeholder's form: its state is never shown. */
+const ignoreState = () => {};
 
 function ResumeForm({
   saved,
