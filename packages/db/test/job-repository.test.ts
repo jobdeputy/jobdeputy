@@ -1993,3 +1993,18 @@ describe('JobRepository.save: jobs this crawl made (#385)', () => {
     });
   });
 });
+
+describe('JobRepository.dropMatchedApply (#385)', () => {
+  it('removes the apply page only while the job still has that match', async () => {
+    const { c, send } = client(() => ({}));
+    const ref = { boardKey: 'greenhouse:acme', jobId: '11' };
+    expect(await repo(c).dropMatchedApply(USER, 'J1', ref)).toBe(true);
+    const input = (send.mock.calls[0] as unknown as [UpdateCommand])[0].input;
+    expect(input.UpdateExpression).toBe('SET updatedAt = :now REMOVE #apply');
+    expect(input.ConditionExpression).toContain('#ref.#board = :board AND #ref.#job = :job');
+    expect(input.ExpressionAttributeValues).toMatchObject({
+      ':board': 'greenhouse:acme',
+      ':job': '11',
+    });
+  });
+});

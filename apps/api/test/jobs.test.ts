@@ -101,6 +101,7 @@ function deps(
         items: [],
       }),
     ),
+    dropMatchedApply: vi.fn(async () => true),
     removeCatalogRef: vi.fn(
       async (): Promise<Awaited<ReturnType<JobsDeps['repo']['removeCatalogRef']>>> => ({
         kind: 'ok',
@@ -421,6 +422,8 @@ describe('a brought job’s catalog match (#385)', () => {
     const res = body(await get(expired));
     expect(res.catalogMatch).toEqual({ gone: true });
     expect(res.applyUrl).toBeUndefined();
+    // And removed from the job, so the lists show it without too.
+    expect(expired.repo.dropMatchedApply).toHaveBeenCalledWith('user-a', expect.any(String), REF);
     // A live match keeps it.
     const live = matched(
       vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
@@ -428,6 +431,15 @@ describe('a brought job’s catalog match (#385)', () => {
       >,
     );
     expect(body(await get(live)).applyUrl).toBe('https://boards.greenhouse.io/acme/jobs/11');
+    // A board paused for now: hidden, never removed.
+    const paused = {
+      ...live,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'paused', adapter: 'greenhouse' })),
+    };
+    const held = body(await get(paused));
+    expect(held.catalogMatch).toEqual({ gone: true });
+    expect(held.applyUrl).toBeUndefined();
+    expect(paused.repo.dropMatchedApply).not.toHaveBeenCalled();
   });
 
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {

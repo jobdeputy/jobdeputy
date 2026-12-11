@@ -105,9 +105,9 @@ const cleaned = (text: string) =>
 export function broughtCompanyKey(companyName: string): string {
   // Cut after normalizing (a character can grow to many): well inside every key limit.
   // Cut by UTF-16 length, as every schema counts it, never inside a surrogate pair.
-  // Never a `#`: the key sits inside `COMPANY#…` and `APPLIED#…` sort keys.
+  // Never a `#`: the key sits inside `COMPANY#…` and `APPLIED#…` sort keys ("C#" is "csharp").
   let name = cleaned(companyName)
-    .replaceAll('#', '')
+    .replaceAll('#', 'sharp')
     .trim()
     .replace(/\s+/g, '-')
     .slice(0, BROUGHT_KEY_CHARS);

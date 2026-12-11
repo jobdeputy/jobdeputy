@@ -57,6 +57,7 @@ describe('a brought job’s keys', () => {
     expect(broughtCompanyKey('Acme  Robotics, Inc.')).toBe('name:acme-robotics-inc');
     // Never a `#` (the key sits inside `COMPANY#…` sort keys).
     expect(broughtCompanyKey('Acme #1 Robotics')).not.toContain('#');
+    expect(broughtCompanyKey('C# Labs')).not.toBe(broughtCompanyKey('C Labs'));
   });
 
   it('keys it by employer, title and place, never by its link or as a crawl keys a job', () => {

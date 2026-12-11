@@ -108,7 +108,7 @@ async function look(
       }
       // A board (its link's or its name's) is the employer's only when its name, or its jobs'
       // employer, is the one the person typed.
-      if (board.jobId === undefined && !isEmployersBoard(paste.companyName, row, jobs)) continue;
+      if (board.jobId === undefined && !employers(paste.companyName, row, jobs)) continue;
       const match = matchBrought(
         { title: paste.title, location: paste.location, jobId: board.jobId },
         jobs,
@@ -118,7 +118,7 @@ async function look(
         match &&
         board.jobId !== undefined &&
         cleanedName(match.title) !== cleanedName(paste.title) &&
-        !isEmployersBoard(paste.companyName, row, [match])
+        !employers(paste.companyName, row, [match])
       ) {
         continue;
       }
@@ -126,6 +126,8 @@ async function look(
     }
     return { looked: !unchecked };
   } catch (error) {
+    // Stopped past its budget: already said.
+    if (signal.aborted) return { looked: false };
     // The person's job is saved either way: a match is a help, never a condition.
     logger.warn('The catalog could not be read; the brought job is saved unmatched', {
       error: error as Error,
@@ -181,4 +183,16 @@ function plainLine(value: string, max: number): string | undefined {
   const text = value.replace(/\s+/g, ' ').trim();
   if (text.length === 0) return undefined;
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/**
+ * #385: the board is the employer's by its own name, or by its jobs' employer (a board named
+ * "Acme Careers" whose postings name "Acme").
+ */
+function employers(
+  companyName: string,
+  row: { name?: string | undefined },
+  jobs: Pick<CatalogJob, 'companyName'>[],
+): boolean {
+  return isEmployersBoard(companyName, row, jobs) || isEmployersBoard(companyName, {}, jobs);
 }
