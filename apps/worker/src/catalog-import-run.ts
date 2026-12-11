@@ -6,10 +6,14 @@ import {
   type BoardCandidate,
   type ListDrop,
   readBoardList,
+  WORKDAY_SITES_LIMITS,
+  workday,
+  workdaySeedHosts,
 } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
   CatalogRobotsCache,
+  CatalogSitesMemory,
   CatalogVisitStore,
   documentClient,
   ssmCatalogSwitchesOrThrow,
@@ -27,6 +31,12 @@ import {
   runImport,
   takeLock,
 } from './catalog-import.js';
+import {
+  findWorkdaySites,
+  refuseProdSites,
+  refuseUnreadableWorkday,
+  sitesRunMs,
+} from './catalog-sites.js';
 import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-worker.js';
 
 /**
@@ -36,6 +46,10 @@ import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-wor
  *   pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
  *     --list greenhouse.csv --list lever.csv --results checks.jsonl [--sample 5] [--limit 500] [--write]
  *
+ * #388: with `--workday-sites`, the boards checked are not the lists' but the other public sites
+ * of the Workday companies the lists and the catalog hold, as their own robots.txt names them
+ * (`catalog-sites.ts`); the lists are then optional.
+ *
  * A dry run unless `--write` (a prod stack also needs `--write-prod`); a dry run adds no board
  * but its checks write the stack's `LANE#` and `ROBOTS#` items. One run at a time (a lock file
  * next to the results), and not while the catalog is on unless `--while-visits-run`. AWS
@@ -44,7 +58,8 @@ import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-wor
 
 const USAGE = `Usage: catalog-import --stack <stack> --list <file.csv> [--list ...] --results <file.jsonl>
   [--platform <id> ...] [--sample <n per platform>] [--limit <boards>] [--hosts <1-5>]
-  [--recheck-days <days>] [--write [--write-prod]] [--while-visits-run]`;
+  [--recheck-days <days>] [--write [--write-prod]] [--while-visits-run]
+  [--workday-sites [--sites-hosts <hosts>]]  (with --workday-sites, --list is optional)`;
 
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
 
@@ -69,18 +84,27 @@ async function main() {
       write: { type: 'boolean', default: false },
       'write-prod': { type: 'boolean', default: false },
       'while-visits-run': { type: 'boolean', default: false },
+      'workday-sites': { type: 'boolean', default: false },
+      'sites-hosts': { type: 'string' },
     },
     strict: true,
   });
-  const { stack, list: lists, results: resultsPath } = values;
-  if (!stack || !STACK.test(stack) || !lists?.length || !resultsPath) {
+  const { stack, list: given, results: resultsPath } = values;
+  const sites = values['workday-sites'];
+  const lists = given ?? [];
+  if (!stack || !STACK.test(stack) || (!sites && lists.length === 0) || !resultsPath) {
     throw new ImportRefused(USAGE);
   }
+  if (!sites && values['sites-hosts'] !== undefined) throw new ImportRefused(USAGE);
   refuseProdWrite(stack, values.write, values['write-prod']);
+  refuseProdSites(stack, sites, values['write-prod']);
   const sample = count(values.sample, 'sample', 10_000);
   const limit = count(values.limit, 'limit', 100_000);
   const hostsAtOnce = count(values.hosts, 'hosts', 5) ?? HOSTS_AT_ONCE;
   const recheckDays = count(values['recheck-days'], 'recheck-days', 90);
+  const sitesHosts =
+    count(values['sites-hosts'], 'sites-hosts', WORKDAY_SITES_LIMITS.maxHostsPerRun) ??
+    WORKDAY_SITES_LIMITS.hostsPerRun;
   process.env.AWS_REGION ??= 'us-east-1';
 
   // The list: addresses only.
@@ -114,7 +138,13 @@ async function main() {
     void lock.release().finally(() => process.exit(130));
   });
   try {
-    await run(values, stack, candidates, resultsPath, { sample, limit, hostsAtOnce, recheckDays });
+    await run(values, stack, candidates, resultsPath, {
+      sample,
+      limit,
+      hostsAtOnce,
+      recheckDays,
+      sitesHosts: sites ? sitesHosts : undefined,
+    });
   } finally {
     await lock.release();
   }
@@ -136,9 +166,11 @@ async function run(
     limit: number | undefined;
     hostsAtOnce: number;
     recheckDays: number | undefined;
+    /** #388: look for the Workday companies' other sites, reading at most this many hosts. */
+    sitesHosts: number | undefined;
   },
 ) {
-  const { sample, limit, hostsAtOnce, recheckDays } = counts;
+  const { sample, limit, hostsAtOnce, recheckDays, sitesHosts } = counts;
   const client = documentClient();
   const table = `${stack}-catalog-boards`;
   const parameter = `/jobdeputy/${stack}/catalog-switches`;
@@ -155,6 +187,57 @@ async function run(
   const visits = new CatalogVisitStore(client, table);
   const boards = new CatalogBoardRepository(client, table);
   const robots = new CatalogRobotsCache(client, table);
+  // Read at most once a minute, as a visit does.
+  const costMode = keptFor(ssmCostMode(`/jobdeputy/${stack}/crawl-limits`), COST_MODE_CACHE_MS);
+  const adapterOn = (adapter: string) =>
+    (CATALOG_ADAPTER_IDS as readonly string[]).includes(adapter) &&
+    switches.adapters[adapter as CatalogAdapterId]?.enabled === true;
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  let toCheck = candidates;
+  if (sitesHosts !== undefined) {
+    // #388: the lists' and the catalog's Workday companies. A host where the catalog holds a
+    // board that is not `new` or `ok` (an opt-out among them) is left out before any request.
+    const scan = await boards.scanBoards();
+    // An opt-out typed by hand in mixed case would not be seen: refuse rather than miss it.
+    refuseUnreadableWorkday(scan.unreadable);
+    const seeds = workdaySeedHosts(candidates, scan.boards);
+    const heldKeys = new Set(scan.boards.map((board) => board.boardKey));
+    const gapMs = adapterGapMs(switches, workday);
+    const minutes = Math.ceil(sitesRunMs(Math.min(seeds.hosts.length, sitesHosts), gapMs) / 60_000);
+    console.log(
+      `Workday companies: ${seeds.hosts.length} hosts; left out: ${JSON.stringify(seeds.skipped)}. ` +
+        `This run reads at most ${sitesHosts} of them, one request at least every ` +
+        `${Math.max(gapMs, WORKDAY_SITES_LIMITS.minGapMs) / 1000} s: at least ${minutes} minutes ` +
+        '(a host that does not answer takes up to its timeout; hosts read within the week are ' +
+        'skipped), then the checks of the sites found.',
+    );
+    const found = await findWorkdaySites(
+      {
+        lanes: visits,
+        robots,
+        memory: new CatalogSitesMemory(client, table),
+        fetcher: catalogFetcher,
+        adapterOn: adapterOn('workday'),
+        tripped: () => visits.adapterTripped('workday'),
+        costMode,
+        gapMs,
+        now: () => new Date(),
+        sleep,
+        log: (line) => console.log(line),
+      },
+      seeds.hosts,
+      {
+        maxHosts: sitesHosts,
+        maxSites: WORKDAY_SITES_LIMITS.sitesPerRun,
+        // Only a --write run remembers the hosts it read (a dry run adds nothing).
+        write: values.write,
+        isHeld: (key) => heldKeys.has(key),
+      },
+    );
+    console.log(JSON.stringify({ workdaySites: found.report }, null, 2));
+    toCheck = found.sites;
+  }
   const report = await runImport(
     {
       check: (candidate) =>
@@ -165,7 +248,7 @@ async function run(
             fetcher: catalogFetcher,
             gapMs: (adapter) => adapterGapMs(switches, adapter),
             now: () => new Date(),
-            sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            sleep,
           },
           candidate,
         ),
@@ -181,16 +264,13 @@ async function run(
       },
       boards,
       maxBoards: switches.maxBoards,
-      // Read at most once a minute, as a visit does.
-      costMode: keptFor(ssmCostMode(`/jobdeputy/${stack}/crawl-limits`), COST_MODE_CACHE_MS),
+      costMode,
       tripped: (adapter) => visits.adapterTripped(adapter),
-      adapterOn: (adapter) =>
-        (CATALOG_ADAPTER_IDS as readonly string[]).includes(adapter) &&
-        switches.adapters[adapter as CatalogAdapterId]?.enabled === true,
+      adapterOn,
       now: () => new Date(),
       log: (line) => console.log(line),
     },
-    candidates,
+    toCheck,
     {
       write: values.write,
       hostsAtOnce,
@@ -207,6 +287,8 @@ async function run(
         (report.full > 0 ? `, ${report.full} of them past maxBoards (${switches.maxBoards})` : '') +
         '. Run again with --write to add them.',
     );
+  } else if (sitesHosts !== undefined) {
+    console.log(`Workday sites: ${report.added} boards added.`);
   }
 }
 

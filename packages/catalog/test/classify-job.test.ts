@@ -1,0 +1,448 @@
+/**
+ * #380: one job read as the visit stores it (`createJobReaders`), and read again as a
+ * `reclassify` visit does, from what was stored.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { CatalogJob } from '@jobdeputy/shared';
+import { describe, expect, it } from 'vitest';
+import { CLASSIFIER_VERSION } from '../src/classify/classify.js';
+import { createJobReaders, MAX_LOCATIONS, type ReadableJob } from '../src/classify/job.js';
+import { COUNTRY_PACKS } from '../src/classify/packs/countries.js';
+import { FIELD_PACKS } from '../src/classify/packs/index.js';
+import type { ExtractedJob } from '../src/job.js';
+import { diffListed, reclassifiedJob } from '../src/visit.js';
+import { GB_PLACES, IN_PLACES, PAY_CASES, US_PLACES } from './classify-country-cases.js';
+import { loadLabelledSet } from './labelled-set.js';
+
+const readers = createJobReaders();
+const NOW = new Date('2026-12-10T07:00:00Z');
+const SOURCE = { boardKey: 'greenhouse:acme', adapter: 'greenhouse', employer: 'Acme' };
+
+const listed = (over: Partial<ExtractedJob> = {}): ExtractedJob => ({
+  dedupeKey: 'ats:greenhouse:acme:1',
+  jobId: 'job-1',
+  companyKey: 'greenhouse:acme',
+  ats: 'greenhouse',
+  externalId: '1',
+  title: 'Senior Software Engineer',
+  locations: [{ text: 'Bangalore, India' }],
+  jobUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+  method: 'ats_feed',
+  ...over,
+});
+
+/** The job as a visit with the reader stores it. */
+const stored = (job: ExtractedJob): CatalogJob => {
+  const [write] = diffListed([job], new Map(), SOURCE, NOW, { classify: readers.read }).writes;
+  if (!write) throw new Error('no write');
+  return write.job;
+};
+
+describe('reading a listed job (#380)', () => {
+  it('reads the title, the places and the pay, the feed’s own values first', () => {
+    const reading = readers.read(listed(), 'Acme');
+    expect(reading).toMatchObject({
+      field: 'it',
+      family: 'software',
+      level: 'senior',
+      classifierVersion: CLASSIFIER_VERSION,
+      locations: [
+        { text: 'Bangalore, India', city: 'Bengaluru', region: 'Karnataka', country: 'IN' },
+      ],
+      countries: ['IN'],
+      remoteCountries: [],
+      asListed: { locations: [{ text: 'Bangalore, India' }] },
+    });
+    // No pack object, and nothing of a pack beyond the values read with it.
+    expect(Object.keys(reading).sort()).toEqual(
+      [
+        'asListed',
+        'classifierVersion',
+        'countries',
+        'family',
+        'field',
+        'level',
+        'locations',
+        'occ',
+        'remoteCountries',
+      ].sort(),
+    );
+  });
+
+  it('gives one location a place when the feed wrote several in one', () => {
+    const reading = readers.read(
+      listed({ locations: [{ text: 'New York, NY; London, UK' }] }),
+      'Acme',
+    );
+    expect(reading.locations.map((place) => place.country)).toEqual(['US', 'GB']);
+    expect(reading.countries).toEqual(['GB', 'US']);
+  });
+
+  const PAIRS = [
+    'London, UK; Manchester, UK',
+    'Edinburgh, UK; Bristol, UK',
+    'Leeds, UK; Glasgow, UK',
+    'New York, NY; Austin, TX',
+    'Seattle, WA; Boston, MA',
+    'Chicago, IL; Denver, CO',
+    'San Francisco, CA; Atlanta, GA',
+    'Dallas, TX; Miami, FL',
+    'Bangalore, India; Pune, India',
+    'Hyderabad, India; Chennai, India',
+    'Mumbai, India; Delhi, India',
+    'Noida, India; Kolkata, India',
+  ];
+
+  it('stores at most as many places as a feed may give, once the packs split them', () => {
+    // 12 feed places that the packs split into 24 cities.
+    const many = PAIRS.map((text) => ({ text }));
+    const reading = readers.read({ title: 'Software Engineer', locations: many }, 'Acme');
+    expect(reading.locations).toHaveLength(MAX_LOCATIONS);
+    expect(new Set(reading.locations.map((place) => place.text)).size).toBe(MAX_LOCATIONS);
+    // Past the cap, the first by their text, whatever the feed's order.
+    const reversed = readers.read(
+      { title: 'Software Engineer', locations: [...many].reverse() },
+      'Acme',
+    );
+    expect(reversed.locations).toEqual(reading.locations);
+    // Where the job is still counts every place.
+    expect(reading.countries).toEqual(['GB', 'IN', 'US']);
+  });
+
+  it('past the cap, keeps the places a pack placed ahead of text alone', () => {
+    // 22 places no pack knows, all before "Washington, D.C." by their text.
+    const unknown = Array.from({ length: 22 }, (_, i) => `Aachen ${String(i).padStart(2, '0')}`);
+    const locations = [
+      { text: unknown.slice(0, 11).join('; ') },
+      { text: unknown.slice(11).join('; ') },
+      { text: 'Washington, D.C.; Zwickau' },
+    ];
+    const reading = readers.read({ title: 'Software Engineer', locations }, 'Acme');
+    expect(reading.locations).toHaveLength(MAX_LOCATIONS);
+    expect(reading.locations[0]).toMatchObject({ text: 'Washington, D.C.', country: 'US' });
+    expect(reading.locations.slice(1).map((place) => place.text)).toEqual(
+      unknown.slice(0, MAX_LOCATIONS - 1),
+    );
+    const reversed = readers.read(
+      { title: 'Software Engineer', locations: [...locations].reverse() },
+      'Acme',
+    );
+    expect(reversed.locations).toEqual(reading.locations);
+  });
+
+  it('stores a place the feed lists twice once', () => {
+    const twice = readers.read(
+      { title: 'Software Engineer', locations: [{ text: 'London, UK' }, { text: 'London, UK' }] },
+      'Acme',
+    );
+    expect(twice.locations).toHaveLength(1);
+  });
+
+  it('keeps India’s CTC as the pay’s basis, read from the list’s own text', () => {
+    const reading = readers.read(listed({ description: 'CTC: 12-18 LPA' }), 'Acme');
+    expect(reading.salary).toEqual({
+      min: 1_200_000,
+      max: 1_800_000,
+      currency: 'INR',
+      period: 'year',
+      basis: 'ctc',
+    });
+    expect(reading.asListed?.text).toBe(true);
+  });
+
+  it('lets the feed’s workplace, country and pay win over the place text and the description', () => {
+    const reading = readers.read(
+      listed({
+        locations: [{ text: 'Bangalore', country: 'GB' }],
+        workplace: 'onsite',
+        salary: { min: 50_000, currency: 'GBP', period: 'year' },
+        description: 'Fully remote. CTC 25 LPA.',
+      }),
+      'Acme',
+    );
+    expect(reading).toMatchObject({
+      workplace: 'onsite',
+      salary: { min: 50_000, currency: 'GBP', period: 'year' },
+      countries: ['GB'],
+    });
+  });
+
+  it('keeps no copy of the feed’s values when the packs changed nothing', () => {
+    const reading = readers.read(
+      listed({
+        title: 'Account Executive',
+        locations: [{ text: 'London', city: 'London', region: 'England', country: 'GB' }],
+      }),
+      'Acme',
+    );
+    expect(reading).not.toHaveProperty('asListed');
+  });
+});
+
+describe('reading a stored job again (#380)', () => {
+  const cases: [string, Partial<ExtractedJob>][] = [
+    ['places read from text', {}],
+    ['several places in one', { locations: [{ text: 'New York, NY; London, UK' }] }],
+    [
+      'a remote title',
+      { title: 'Software Engineer (Remote)', locations: [{ text: 'United States' }] },
+    ],
+    [
+      'the feed’s own values',
+      { locations: [{ text: 'Pune', city: 'Pune', country: 'IN' }], workplace: 'hybrid' },
+    ],
+    ['pay from the list’s text', { description: 'Hybrid role. CTC: 12-18 LPA' }],
+    ['unclassified', { title: 'Barista', locations: [] }],
+  ];
+
+  it.each(cases)('finds nothing changed in a job it stored itself: %s', (_, over) => {
+    const job = stored(listed(over));
+    expect(reclassifiedJob(job, readers.reread(job, 'Acme'), NOW)).toBeUndefined();
+  });
+
+  it('reads a job stored before #380 from the feed’s values it kept', () => {
+    const [write] = diffListed([listed()], new Map(), SOURCE, NOW).writes;
+    const old = write?.job as CatalogJob;
+    expect(old).toMatchObject({ field: 'unclassified', locations: [{ text: 'Bangalore, India' }] });
+    expect(old).not.toHaveProperty('countries');
+    const again = reclassifiedJob(old, readers.reread(old, 'Acme'), NOW);
+    expect(again).toMatchObject({
+      field: 'it',
+      family: 'software',
+      countries: ['IN'],
+      asListed: { locations: [{ text: 'Bangalore, India' }] },
+      rev: old.rev + 1,
+      dupKey: old.dupKey,
+    });
+  });
+
+  it('keeps what the list’s text added: it has no text to read again', () => {
+    const job = stored(listed({ description: 'Hybrid role. CTC: 12-18 LPA' }));
+    // Its title is read again by a classifier that knows more; its places and pay stay.
+    const { family: _f, level: _l, ...rest } = job;
+    const older: CatalogJob = { ...rest, field: 'unclassified' };
+    const reading = readers.reread(older, 'Acme');
+    expect(reading).toMatchObject({
+      field: 'it',
+      workplace: 'hybrid',
+      salary: job.salary,
+      locations: job.locations,
+      asListed: job.asListed,
+    });
+  });
+});
+
+describe('reclassifiedJob (#380)', () => {
+  const job = (): CatalogJob => ({
+    ...stored(listed()),
+    rev: 4,
+    detail: { state: 'fetched' },
+    descriptionHash: 'd'.repeat(32),
+    facets: { skills: ['go'] },
+    repostOf: 'job-0',
+    repostSeenAt: '2026-12-09T07:00:00.000Z',
+  });
+
+  it('writes nothing for the same result, a new version alone included', () => {
+    const same = job();
+    expect(reclassifiedJob(same, readers.reread(same, 'Acme'), NOW)).toBeUndefined();
+    expect(
+      reclassifiedJob(same, { ...readers.reread(same, 'Acme'), classifierVersion: 99 }, NOW),
+    ).toBeUndefined();
+  });
+
+  it('raises rev, keeps dupKey, the description, its facts and the repost link', () => {
+    const old = job();
+    const next = reclassifiedJob(
+      old,
+      { ...readers.reread(old, 'Acme'), family: 'data', level: 'lead', classifierVersion: 2 },
+      NOW,
+    );
+    expect(next).toEqual({
+      ...old,
+      family: 'data',
+      level: 'lead',
+      classifierVersion: 2,
+      rev: 5,
+      changedAt: NOW.toISOString(),
+    });
+  });
+
+  it('lets a list visit with the text correct what a reclassify visit read without it', () => {
+    // A Lever job stored before the packs (version 0, the feed's values only).
+    const lever = listed({
+      title: 'Software Engineer',
+      locations: [{ text: 'Bengaluru, India' }],
+      description: 'Hybrid role. CTC: 12-18 LPA',
+    });
+    const [first] = diffListed([lever], new Map(), SOURCE, NOW).writes;
+    const v0 = first?.job as CatalogJob;
+    expect(v0.classifierVersion).toBe(0);
+    // The reclassify visit has no text: it/software at the deployed version, no pay, no workplace.
+    const reclassified = reclassifiedJob(v0, readers.reread(v0, 'Acme'), NOW) as CatalogJob;
+    expect(reclassified).toMatchObject({
+      field: 'it',
+      family: 'software',
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    expect(reclassified.salary).toBeUndefined();
+    // The next list visit has the text: it rewrites the job though the versions are the same.
+    const diff = diffListed([lever], new Map([[reclassified.jobId, reclassified]]), SOURCE, NOW, {
+      classify: readers.read,
+    });
+    expect(diff.writes).toEqual([]);
+    expect(diff.reclassified[0]).toMatchObject({
+      workplace: 'hybrid',
+      salary: { basis: 'ctc' },
+      rev: reclassified.rev + 1,
+    });
+  });
+
+  it('asks for the description of a job a new reading moves into a launched field', () => {
+    const plain = {
+      ...job(),
+      field: 'unclassified',
+      detail: { state: 'not_needed' },
+    } as CatalogJob;
+    const { family: _f, level: _l, grade: _g, ...unread } = plain;
+    const wants = (field: string) => field === 'it';
+    const moved = reclassifiedJob(unread as CatalogJob, readers.reread(plain, 'Acme'), NOW, wants);
+    expect(moved?.detail).toEqual({ state: 'wanted' });
+    // Never the reverse, and a fetched description stays fetched.
+    const fetched = { ...(unread as CatalogJob), detail: { state: 'fetched' as const } };
+    expect(reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'fetched',
+    });
+    const wanted = { ...(unread as CatalogJob), detail: { state: 'wanted' as const } };
+    expect(
+      reclassifiedJob(wanted, readers.reread(plain, 'Acme'), NOW, () => false)?.detail,
+    ).toEqual({ state: 'wanted' });
+  });
+
+  it('compares a few thousand unchanged jobs of a list with text quickly', {
+    timeout: 60_000,
+  }, () => {
+    const jobs = Array.from({ length: 3000 }, (_, i) =>
+      listed({
+        jobId: `job-${i}`,
+        externalId: String(i),
+        jobUrl: `https://boards.greenhouse.io/acme/jobs/${i}`,
+        description: 'Hybrid role. CTC: 12-18 LPA',
+      }),
+    );
+    const options = { classify: readers.read };
+    const stored = new Map(
+      diffListed(jobs, new Map(), SOURCE, NOW, options).writes.map((w) => [w.job.jobId, w.job]),
+    );
+    const started = performance.now();
+    const diff = diffListed(jobs, stored, SOURCE, NOW, options);
+    const ms = performance.now() - started;
+    expect(diff).toMatchObject({ unchanged: 3000, reclassified: [], unread: 0 });
+    // Reading each job (the classifier, which every visit runs anyway) and the compare: measured
+    // at about the numbers in the PR; a wide bound, not a benchmark.
+    expect(ms).toBeLessThan(30_000);
+  });
+
+  it('removes what the new reading no longer gives', () => {
+    const old = {
+      ...job(),
+      grade: 'L5',
+      remoteCountries: ['IN'],
+      workplace: 'remote',
+    } as CatalogJob;
+    const { grade: _g, remoteCountries: _r, workplace: _w, ...without } = old;
+    const next = reclassifiedJob(old, readers.reread(without as CatalogJob, 'Acme'), NOW);
+    expect(next).not.toHaveProperty('grade');
+    expect(next).not.toHaveProperty('workplace');
+    // The job is no longer remote: its remote countries go too.
+    expect(next).not.toHaveProperty('remoteCountries');
+    expect(next?.facets).toEqual({ skills: ['go'] });
+  });
+});
+
+/**
+ * `CLASSIFIER_VERSION` is stored with every job, and the reclassify script queues the boards
+ * whose jobs were read with another. So it must go up whenever what a job gets changes. This
+ * fingerprint of the answers on the labelled set and the country cases catches a change that
+ * forgot to: when it fails, raise `CLASSIFIER_VERSION` (packages/catalog/src/classify/classify.ts)
+ * and put the new version and fingerprint here, in the same PR.
+ */
+const FINGERPRINTS: Readonly<Record<number, string>> = {
+  1: 'd62113ef2995baec',
+  // #482: every part of a field that names several places; known places first past the cap.
+  2: 'd32f7e0e2e227100',
+};
+
+/**
+ * One spelling of a value, whatever order its keys were written in: a harmless reorder is no
+ * change. Patterns by their source, functions by their code, maps and sets by their entries.
+ */
+function canonical(value: unknown): unknown {
+  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
+  if (typeof value === 'function') return `fn:${value.toString()}`;
+  if (value instanceof Map) return ['Map', [...value.entries()].map(canonical)];
+  if (value instanceof Set) return ['Set', [...value].map(canonical)];
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+describe('the classifier version (#380)', () => {
+  // The table is parsed on the first read (a few seconds on a slow runner).
+  it('goes up with any change to what a title, a place or a pay gets', { timeout: 60_000 }, () => {
+    const hash = createHash('sha256');
+    const add = (value: unknown) => {
+      hash.update(JSON.stringify(canonical(value)));
+      hash.update('\n');
+    };
+    // What the packs and the title table hold, so a change outside the cases below counts too.
+    // Hashed here only; never stored or sent.
+    add(FIELD_PACKS);
+    add(COUNTRY_PACKS);
+    hash.update(readFileSync(new URL('../src/classify/titles.generated.json', import.meta.url)));
+    const read = (job: ReadableJob) => {
+      const { classifierVersion: _, ...reading } = readers.read(job, 'Acme');
+      add(reading);
+    };
+    for (const row of loadLabelledSet()) read({ title: row.title, locations: [] });
+    for (const place of [...US_PLACES, ...GB_PLACES, ...IN_PLACES]) {
+      read({ title: 'Software Engineer', locations: [{ text: place.text }] });
+    }
+    // Fields that name several places (#482): each part, the ones no pack knows, and the cap.
+    for (const text of [
+      'New York, NY; London, UK; Berlin, Germany',
+      'Remote - US/Canada',
+      'Remote - The Hague / London, UK',
+      'Hybrid - Bengaluru, IN / Pune',
+      'London, UK; EC1A 1BB; 12 Example Street',
+    ]) {
+      read({ title: 'Software Engineer', locations: [{ text }] });
+    }
+    read({
+      title: 'Software Engineer',
+      locations: [
+        { text: Array.from({ length: 15 }, (_, i) => `Aachen ${i}`).join('; ') },
+        { text: Array.from({ length: 15 }, (_, i) => `Bremen ${i}`).join('; ') },
+        { text: 'Washington, D.C.; Austin, TX; Zwickau' },
+      ],
+    });
+    for (const pay of PAY_CASES) {
+      read({
+        title: 'Software Engineer',
+        locations: pay.countries.map((country) => ({ text: country, country })),
+        description: pay.text,
+      });
+    }
+    expect({ version: CLASSIFIER_VERSION, fingerprint: hash.digest('hex').slice(0, 16) }).toEqual({
+      version: CLASSIFIER_VERSION,
+      fingerprint: FINGERPRINTS[CLASSIFIER_VERSION],
+    });
+  });
+});

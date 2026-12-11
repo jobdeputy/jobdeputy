@@ -83,6 +83,8 @@ import { AiKeys } from './constructs/ai-keys.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
 import { Auth, googleSignInParameters } from './constructs/auth.js';
 import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
+import { CatalogPublisher } from './constructs/catalog-publisher.js';
+import { CatalogRepair } from './constructs/catalog-repair.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
@@ -975,6 +977,39 @@ export class CellStack extends Stack {
       alarmTopic: sharedAlarms,
     });
     new CfnOutput(this, 'CatalogVisitQueueUrl', { value: catalogVisits.queue.queueUrl });
+
+    // #382 (docs/flows/catalog.md, "Publishing"): the jobs' stream kept as files for readers.
+    const catalogPublisher = new CatalogPublisher(this, 'CatalogPublisher', {
+      namePrefix: id,
+      jobs: catalogJobsTable,
+      bucket: documents.bucket,
+      health: queueHealth,
+      testBoards: catalogVisits.visitCheck,
+      removalPolicy,
+    });
+    new CfnOutput(this, 'CatalogPublishFailuresUrl', {
+      value: catalogPublisher.failureQueue.queueUrl,
+    });
+    // #382: the weekly repair of those files against the table. Scheduled on the shared
+    // stacks; on a personal or PR stack only the dev test route starts it.
+    const catalogRepair = new CatalogRepair(this, 'CatalogRepair', {
+      namePrefix: id,
+      jobs: catalogJobsTable,
+      bucket: documents.bucket,
+      shared:
+        sharedAlarms && queueHealth
+          ? { health: queueHealth, alarmTopic: sharedAlarms, switches: catalogSwitches }
+          : undefined,
+      testBoards: catalogVisits.visitCheck,
+      removalPolicy,
+    });
+    if (catalogVisits.visitCheck && catalogVisits.testRoute) {
+      catalogRepair.fn.fn.grantInvoke(catalogVisits.testRoute.fn);
+      catalogVisits.testRoute.fn.addEnvironment(
+        'CATALOG_REPAIR_FUNCTION_NAME',
+        catalogRepair.fn.fn.functionName,
+      );
+    }
 
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,

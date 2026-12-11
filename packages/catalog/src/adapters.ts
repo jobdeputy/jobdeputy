@@ -1,7 +1,9 @@
 import {
   type AdapterContext,
+  type AdapterResponse,
   type BoardRef,
   hostChecked,
+  jobsValidator,
   type ListedJob,
   type ListFrom,
   type ListResult,
@@ -51,6 +53,12 @@ export interface FeedConfig<A extends Ats> {
    * description included), so a validator can tell an unchanged board.
    */
   validates: boolean;
+  /**
+   * #397 review: the validator hashes the jobs the answer gave, not the answer itself, for a
+   * feed whose answer moves with no job changing (Zoho Recruit's channel time, Keka's days since
+   * posting). Absent: the whole answer, as for every adapter before #397.
+   */
+  validatesJobs?: true;
   host(ref: RefOf<A>): string;
   catalogKey?(ref: RefOf<A>): string;
   /** The posting a listed job is read from, when the board has an endpoint for one. */
@@ -63,6 +71,12 @@ export interface FeedConfig<A extends Ats> {
     boardFromUrl(url: URL): RefOf<A> | undefined;
     request(ref: RefOf<A>, offset: number): FeedRequest;
     parse(ref: RefOf<A>, body: string, offset: number, now: Date, companyKey: string): FeedPage;
+    /**
+     * #397 review: a look at the answer before it is parsed (its final address, after any
+     * redirect), to throw a board-level error for an answer that says the board is gone. Absent:
+     * every answer is parsed.
+     */
+    refuse?(ref: RefOf<A>, response: AdapterResponse): void;
   };
 }
 
@@ -104,6 +118,7 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
         sent.url,
         sent.json !== undefined ? { json: sent.json } : undefined,
       );
+      config.own?.refuse?.(board, response);
       const page = parse(
         board,
         response.text,
@@ -124,10 +139,17 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
         ...(next !== undefined ? { next } : {}),
         complete,
         ...(page.total !== undefined ? { total: page.total } : {}),
+        ...(page.unsure ? { unsure: true } : {}),
+        ...(page.overCap ? { overCap: page.overCap } : {}),
       };
       // Only a whole list read in one call has a validator (not one posting, not a paged feed).
-      if (!config.validates || !complete) return result;
-      const validator = listValidator(response.text);
+      // #395: a feed with pages (Teamtailor) validates only a board that fits its first page: the
+      // last page of a longer one is not the whole list.
+      // A read cut at a cap is not the whole list either.
+      if (!config.validates || !complete || offset !== 0 || page.overCap) return result;
+      const validator = config.validatesJobs
+        ? jobsValidator(page.jobs, page.skipped)
+        : listValidator(response.text);
       return from.validator === validator ? { unchanged: true } : { ...result, validator };
     },
   };
@@ -145,6 +167,7 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
       const target = { ...board, job: id } as RefOf<A>;
       const fetch = hostChecked(adapter, ctx.fetch);
       const response = await fetch(request(target).url);
+      config.own?.refuse?.(target, response);
       return parse(target, response.text, 0, ctx.now, ctx.companyKey ?? adapter.boardKey(board))
         .jobs[0];
     };

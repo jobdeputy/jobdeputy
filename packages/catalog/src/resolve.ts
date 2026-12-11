@@ -4,6 +4,7 @@ import { type BoardRef, isCatalogOnly, type SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
 import { isNeverRead } from './never-read.js';
 import { adapterFor, adapterForUrl } from './registry.js';
+import { DNS_NAME } from './sitemap-adapter.js';
 import { visitBlockedBy } from './visit-gate.js';
 
 /**
@@ -55,6 +56,19 @@ export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
   if (isNeverRead(url.hostname)) return 'never_read';
   const found = adapterForUrl(url);
   return found === undefined ? undefined : boardTarget(found.ref);
+}
+
+/**
+ * #462: the key of the sitemap board on a link's host (`sitemap:<host>`, as the sitemap adapter
+ * keys its boards), for a link no adapter names. A sitemap board covers its whole host: an
+ * `opted_out` or `paused` row refuses every person's read of a page there (`catalogOnlyRefusal`),
+ * whatever the switches say. Undefined for a host no sitemap board can have, so no row is read.
+ */
+export function sitemapHostKey(url: URL): string | undefined {
+  // `Acme.com.` and `acme.com` are one host: the URL parser lowercases, the dot is dropped here.
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  // A host a sitemap board may have: the sitemap adapter's own check (`sitemapRef`).
+  return DNS_NAME.test(host) ? `sitemap:${host}` : undefined;
 }
 
 /**
@@ -242,9 +256,13 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
       if (!may) return { kind: 'crawl' };
       return { kind: 'crawl', ...(canQueue ? { visit: 'revive' as const } : {}) };
     }
-    case 'new':
-      // Not read yet: the person's crawl reads it, and its first visit is queued.
-      return { kind: 'crawl', ...(canQueue ? { visit: 'first' as const } : {}) };
+    case 'new': {
+      // Not read yet: the person's crawl reads it, and its first visit is queued. #380: a board
+      // a read kept `new` (most of its jobs unread) only after `PASTE_FRESH_MS`, as a refresh.
+      const last = board.lastVisitAt ? Date.parse(board.lastVisitAt) : Number.NaN;
+      const stale = Number.isNaN(last) || now.getTime() - last >= PASTE_FRESH_MS;
+      return { kind: 'crawl', ...(canQueue && stale ? { visit: 'first' as const } : {}) };
+    }
     case 'ok': {
       // A posting the catalog does not have yet: the person's crawl reads that one posting.
       if (unknownPosting) return { kind: 'crawl' };
