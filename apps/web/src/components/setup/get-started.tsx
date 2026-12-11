@@ -674,7 +674,8 @@ function Heading({
       >
         {title}
       </h1>
-      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:780px)]:text-base">
+      {/* #473: hidden on a short laptop window (under 700 px), so the screen fits it. */}
+      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:780px)]:text-base [@media(min-width:1024px)_and_(max-height:700px)]:hidden">
         {line}
       </p>
     </div>
