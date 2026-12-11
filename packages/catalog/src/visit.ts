@@ -992,8 +992,9 @@ export type VisitEnd =
       /** #387: the newest posting of the open jobs, given for a seeded board's read. */
       newestPostedAt?: string;
       /**
-       * #380: the readers threw on a listed job, which was not written: not every open job is
-       * as listed, so `lastCompleteAt` stays, and a `new` board stays `new`.
+       * #380: the readers threw on many listed jobs (the visit decides how many), which were
+       * not written: not every open job is as listed, so `lastCompleteAt` stays, and a `new`
+       * board stays `new`.
        */
       unread?: boolean;
     }
@@ -1048,9 +1049,9 @@ export interface BoardResult {
  *   check or that read saw).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
- *   does not move: the held-back jobs were not seen. #380: nor after a read that left a job
- *   unread (the readers threw on it), and a `new` board then stays `new`, with its tier, so the
- *   catalog never answers for it with jobs it could not write.
+ *   does not move: the held-back jobs were not seen. #380: nor after a read that left many jobs
+ *   unread (`unread`: the readers threw on them), and a `new` board then stays `new`, with its
+ *   tier, so the catalog never answers for it with jobs it could not write.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
  *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host

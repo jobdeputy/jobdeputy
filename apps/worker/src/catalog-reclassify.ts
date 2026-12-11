@@ -95,8 +95,9 @@ export async function reclassifyVisit(run: {
   const textList = known !== undefined && carriesText(known);
   // A saved validator of these readers stays when the visit rewrote nothing: the jobs read as
   // that read wrote them. Known only of this run and a delivery of it again (a job it rewrote
-  // carries a `changedAt` from after the visit was queued); an earlier run's rewrites are not
-  // known, so a visit that goes on from a cursor forgets it.
+  // carries a `changedAt` from after the visit was queued, less `CLOCK_SKEW_MS`: the queue time
+  // is the maintainer's clock, so a skew forgets rather than keeps); an earlier run's rewrites
+  // are not known, so a visit that goes on from a cursor forgets it.
   const current =
     trustedValidator(board.etag ?? board.listHash, deps.readers.version) !== undefined;
   const queuedAt = Date.parse(board.visit.queuedAt ?? '');
@@ -104,7 +105,9 @@ export async function reclassifyVisit(run: {
     board.visit.cursor !== undefined ||
     report.reclassified > 0 ||
     Number.isNaN(queuedAt) ||
-    [...(await run.load()).values()].some((job) => Date.parse(job.changedAt) >= queuedAt);
+    [...(await run.load()).values()].some(
+      (job) => Date.parse(job.changedAt) >= queuedAt - CLOCK_SKEW_MS,
+    );
   const end = async (why: string): Promise<VisitReport> => {
     const forget = textList && readJobs && !(current && !(await rewrote()));
     const ended = await deps.visits.endVisit(boardKey, own, forget ? { validator: null } : {});
@@ -242,6 +245,9 @@ export interface ReclassifyCandidate {
   reclassifyQueuedFor?: number;
   reclassifyQueuedAt?: string;
 }
+
+/** #380: how far the maintainer's clock (a visit's `queuedAt`) may be from the worker's. */
+const CLOCK_SKEW_MS = 5 * 60_000;
 
 /** The statuses a reclassify visit may be queued on (the repository's condition says the same). */
 const READABLE = new Set(['new', 'ok', 'failing']);

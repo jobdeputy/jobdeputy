@@ -1023,8 +1023,12 @@ export async function runVisit(
                 ? { validator: listed }
                 : {}
           : {}),
-        // #380: a job left unread: not every open job is as listed (`boardResult`).
-        ...(visitUnread > 0 ? { unread: true } : {}),
+        // #380: many jobs left unread (`UNREADABLE_AT_LEAST`, or more than half of the list):
+        // not every open job is as listed (`boardResult`), and a `new` board stays `new`. Fewer
+        // are those postings' own: the board is promoted as ever, and the daily report names it.
+        ...(visitUnread > 0 && (visitUnread >= UNREADABLE_AT_LEAST || visitUnread * 2 > visitJobs)
+          ? { unread: true }
+          : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
       },

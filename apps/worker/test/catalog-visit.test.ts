@@ -1524,6 +1524,16 @@ describe('a reclassify visit (#380)', () => {
     });
     await expect(rewrote.run()).resolves.toMatchObject({ reclassified: 1 });
     expect(rewrote.calls.ended).toEqual([{ validator: null }]);
+    // A job changed just before the queue time (the two clocks may differ): taken as rewritten.
+    const skewed = world({
+      jobs: [
+        { ...(classified[0] as CatalogJob), changedAt: iso(NOW - 60_000 - 120_000) },
+        ...classified.slice(1),
+      ],
+      board: { visit: queued, listHash: saved },
+    });
+    await expect(skewed.run()).resolves.toMatchObject({ reclassified: 0 });
+    expect(skewed.calls.ended).toEqual([{ validator: null }]);
     // A message delivered again after its end failed: its first delivery rewrote the job.
     const again = world({
       jobs: [...unread(classified.slice(0, 1)), ...classified.slice(1)],
@@ -2124,6 +2134,32 @@ describe('a list visit corrects what an older classifier read from the list’s 
     const w = world({ answers: { [LIST]: textList(ids) } });
     await w.run();
     expect(w.calls.ended[0]).toHaveProperty('lastCompleteAt');
+  });
+
+  it('promotes a new board whose unread jobs are few, and keeps one new from five unread', async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0'));
+    for (const [broken, kept] of [
+      [1, false],
+      [4, false],
+      [5, true],
+    ] as const) {
+      const w = world({
+        board: { status: 'new', tier: 'hot' },
+        answers: { [LIST]: textList(ids) },
+      });
+      w.cache.set(HOST, '');
+      throwOn(w, (job) => Number(job.externalId) < broken);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: broken });
+      const end = w.calls.ended[0] as VisitEndWrite;
+      if (kept) {
+        expect(end).not.toHaveProperty('status');
+        expect(end).not.toHaveProperty('lastCompleteAt');
+      } else {
+        // One bad posting does not hold a whole board back (the report names it).
+        expect(end).toMatchObject({ status: 'ok' });
+        expect(end).toHaveProperty('lastCompleteAt');
+      }
+    }
   });
 
   it('keeps a sitemap board’s previous mark when rewrites are left over', async () => {

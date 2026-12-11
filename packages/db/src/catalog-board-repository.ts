@@ -667,7 +667,8 @@ export class CatalogBoardRepository {
   /**
    * #374: the visit a pasted link asks for (docs/flows/catalog.md, "Jobs people bring
    * themselves"). It holds only if the board is still as the resolver saw it: `idle` with the same
-   * `seq`, and `new` (its first visit), `ok` and not visited for `freshMs` (a refresh), or
+   * `seq`, and `new` (its first visit; #380: not visited for `freshMs` either), `ok` and not
+   * visited for `freshMs` (a refresh), or
    * `removed` and not revived for `reviveMs` (set back to `new`, with `revivedAt`, in the same
    * write). Reason `user`. Nothing about who pasted the link is written. `undefined` when
    * anything changed: the paste still gets its answer, without a visit.
@@ -698,8 +699,14 @@ export class CatalogBoardRepository {
     const conditions = ['visit.#seq = :seq', 'visit.#state = :idle'];
     let update = 'SET visit = :visit';
     if (kind === 'first') {
-      conditions.push('#status = :new');
+      // #380: a board kept `new` by a read with many jobs unread is not read again for every
+      // paste: as a refresh, at most once in `freshMs`.
+      conditions.push(
+        '#status = :new',
+        '(attribute_not_exists(lastVisitAt) OR lastVisitAt <= :fresh)',
+      );
       values[':new'] = 'new';
+      values[':fresh'] = new Date(at.getTime() - windows.freshMs).toISOString();
     } else if (kind === 'refresh') {
       conditions.push(
         '#status = :ok',
