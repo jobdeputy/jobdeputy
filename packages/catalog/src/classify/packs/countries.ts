@@ -66,6 +66,8 @@ export function readJobPlaces(
   const countries = new Set<string>();
   const remote = new Set<string>();
   const said = new Set<Workplace>();
+  // Each place's text: a place met before, in this field or another, is kept once.
+  const stored = new Set<string>();
   for (const location of locations.slice(0, MAX_LOCATIONS)) {
     const text =
       location.text ??
@@ -73,10 +75,15 @@ export function readJobPlaces(
     const field = workplaces.readField(text);
     if (field.workplace) said.add(field.workplace);
     const fed = location.country?.toUpperCase();
-    // "New York, NY; London, UK; Bangalore, India": one place each, when the feed gave none.
-    if (fed === undefined && location.city === undefined && field.each.length > 1) {
-      for (const { text: one, place } of field.each) {
-        out.push({ text: one, ...place });
+    // "New York, NY; London, UK; Berlin, Germany": one place each, when the feed gave none.
+    // A part no pack knows ("Berlin, Germany") is kept as its text alone, with no country
+    // (as "Remote" is); a part that is only a postcode or a street address is not kept.
+    if (fed === undefined && location.city === undefined && field.parts.length > 1) {
+      for (const { text: one, place, address } of field.parts) {
+        if (address || stored.has(one)) continue;
+        stored.add(one);
+        out.push(place ? { text: one, ...place } : { text: one });
+        if (!place) continue;
         countries.add(place.country);
         if (field.workplace === 'remote' || (!field.workplace && job.workplace === 'remote')) {
           remote.add(place.country);
@@ -89,12 +96,15 @@ export function readJobPlaces(
     const fits = read !== undefined && read.country === country;
     const city = location.city ?? (fits ? read.city : undefined);
     const region = location.region ?? (fits ? read.region : undefined);
-    out.push({
-      text,
-      ...(city !== undefined ? { city } : {}),
-      ...(region !== undefined ? { region } : {}),
-      ...(country !== undefined ? { country } : {}),
-    });
+    if (!stored.has(text)) {
+      stored.add(text);
+      out.push({
+        text,
+        ...(city !== undefined ? { city } : {}),
+        ...(region !== undefined ? { region } : {}),
+        ...(country !== undefined ? { country } : {}),
+      });
+    }
     const here = fed !== undefined ? [fed] : field.places.map((place) => place.country);
     for (const one of here) countries.add(one);
     const isRemote =

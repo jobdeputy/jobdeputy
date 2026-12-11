@@ -1132,7 +1132,7 @@ describe('classifying a listed job before the diff (#380)', () => {
       family: 'software',
       level: 'senior',
       occ: { onet: '15-1252.00', method: 'rule' },
-      classifierVersion: 1,
+      classifierVersion: READERS.version,
       locations: [
         { text: 'Bangalore, India', city: 'Bengaluru', region: 'Karnataka', country: 'IN' },
       ],
@@ -1308,7 +1308,7 @@ describe('a reclassify visit (#380)', () => {
       family: 'software',
       level: 'senior',
       countries: ['IN'],
-      classifierVersion: 1,
+      classifierVersion: READERS.version,
       rev: old.rev + 1,
       // What the reading does not decide stays: the shard's key, the description and its facts.
       dupKey: old.dupKey,
@@ -1630,7 +1630,7 @@ describe('a list visit corrects what an older classifier read from the list’s 
     for (const id of ids) {
       expect(fixed.jobs.get(`job-${id}`)).toMatchObject({
         field: 'it',
-        classifierVersion: 1,
+        classifierVersion: READERS.version,
         rev: (current.find((job) => job.jobId === `job-${id}`)?.rev ?? 0) + 1,
       });
     }
@@ -1681,7 +1681,9 @@ describe('a list visit corrects what an older classifier read from the list’s 
     nextVisit(w);
     await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
     expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
-    expect([...w.jobs.values()].every((job) => job.classifierVersion === 1)).toBe(true);
+    expect([...w.jobs.values()].every((job) => job.classifierVersion === READERS.version)).toBe(
+      true,
+    );
     // And then the list is "unchanged" again.
     nextVisit(w);
     await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
