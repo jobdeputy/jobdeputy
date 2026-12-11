@@ -156,7 +156,7 @@ Read on 11 December 2026 (UTC) with 7 GET requests, our user agent (`JobDeputyBo
 
 ### SAP SuccessFactors and Oracle Recruiting Cloud: the terms notes (#396)
 
-The decision is the maintainer's. Read on 2026-12-10 with 13 requests (listed in the #396 PR).
+The decision is the maintainer's. Read on 11 December 2026 (UTC) with 13 GET requests, our user agent, robots.txt before any list (each listed in the #396 PR).
 
 | | SAP SuccessFactors (Career Site Builder) | Oracle Recruiting Cloud |
 |---|---|---|
