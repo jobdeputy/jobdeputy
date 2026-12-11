@@ -300,10 +300,9 @@ describe('the registry', () => {
   it('has every adapter once, and each case here', () => {
     const ids = ADAPTERS.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
+    // #391: the sitemap adapter reads pages, not a feed: its contract is in sitemap.test.ts.
     expect(
-      CASES.filter((c) => !c.unregistered)
-        .map((c) => c.adapter.id)
-        .sort(),
+      [...CASES.filter((c) => !c.unregistered).map((c) => c.adapter.id), 'sitemap'].sort(),
     ).toEqual([...ids].sort());
     // A built adapter that is not registered is reached by nothing that runs.
     for (const c of CASES.filter((c) => c.unregistered)) {

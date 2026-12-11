@@ -1,5 +1,10 @@
-import { type Board, boardFromHtml, boardFromUrl, type ExtractedJob } from '@jobdeputy/catalog';
-import { jobsFromSchemaOrg } from './schema-org.js';
+import {
+  type Board,
+  boardFromHtml,
+  boardFromUrl,
+  type ExtractedJob,
+  jobsFromSchemaOrg,
+} from '@jobdeputy/catalog';
 
 /**
  * What to do with a submitted link (T07a, decision 0008: code first, LLM last).

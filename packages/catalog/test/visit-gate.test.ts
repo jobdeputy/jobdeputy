@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
   CATALOG_ADAPTER_IDS,
@@ -312,6 +313,20 @@ describe('the switch script (#370)', () => {
         .filter((id) => !first.includes(id))
         .sort(),
     );
+  });
+
+  it('refuses to write the sitemap switch, on or off, before any call (#391)', () => {
+    const script = new URL('../../../scripts/catalog-switch.sh', import.meta.url).pathname;
+    for (const state of ['on', 'off']) {
+      const result = spawnSync('bash', [script, 'jobdeputy-dev-iad', 'adapter', 'sitemap', state], {
+        encoding: 'utf8',
+        // No aws at all: the refusal comes first.
+        env: { ...process.env, PATH: '/usr/bin:/bin' },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('Refusing sitemap');
+      expect(result.stdout).toContain('a rollback past it');
+    }
   });
 
   it("checks exactly the switches' top-level fields (#374)", () => {

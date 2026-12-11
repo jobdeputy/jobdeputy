@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Hand-written (#391) from schema.org's JobPosting documentation, in the shape of a Phenom job page: a @graph, and a second (related) posting on the page. No real person. -->
+<html lang="en"><head><title>Machine Learning Engineer</title>
+<script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {"@type": "WebPage", "name": "Machine Learning Engineer"},
+    {
+      "@type": "JobPosting",
+      "title": "Machine Learning Engineer",
+      "description": "&lt;p&gt;Build Acme's models.&lt;/p&gt;",
+      "datePosted": "2026-12-01T00:00:00.000Z",
+      "validThrough": "2027-01-31T00:00:00.000Z",
+      "employmentType": "FULL_TIME",
+      "hiringOrganization": {"@type": "Organization", "name": "Acme"},
+      "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "London", "addressCountry": "GB"}},
+      "url": "https://careers.acme.example/gb/en/job/R-20431/Machine-Learning-Engineer"
+    },
+    {
+      "@type": "JobPosting",
+      "title": "Senior Machine Learning Engineer",
+      "description": "A related role.",
+      "url": "https://careers.acme.example/gb/en/job/R-20777/Senior-Machine-Learning-Engineer"
+    }
+  ]
+}</script></head><body></body></html>

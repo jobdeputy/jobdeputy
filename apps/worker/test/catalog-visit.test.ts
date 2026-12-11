@@ -51,14 +51,19 @@ vi.mock('@jobdeputy/catalog', async (original) => {
     boardFromUrl: () => undefined,
     boardKey: () => 'greenhouse:acme',
     host: () => 'boards.example.test',
+    // #391: a board whose own review is missing (a sitemap adapter's).
+    reviewed: (ref: { unreviewed?: boolean }) => ref.unreviewed !== true,
     listJobs: async (
       ref: { ats?: string; url?: string },
       from: { cursor?: string; validator?: string },
       ctx: { fetch: (url: string) => Promise<{ text: string }> },
     ) => {
+      // #391: the context a visit gives, for the tests of `kept`.
+      (globalThis as { visitContext?: unknown }).visitContext = ctx;
       const url = ref.url ?? `https://boards.example.test/list?page=${from.cursor ?? '1'}`;
       const page = JSON.parse((await ctx.fetch(url)).text) as Record<string, unknown>;
       if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
+      if (page.robotsBlocked) throw new real.BlockedByRobotsError('robots.txt disallows it all');
       if (page.validator !== undefined && page.validator === from.validator) {
         return { unchanged: true };
       }
@@ -560,6 +565,180 @@ describe('reading a board’s list (#372)', () => {
       repostSeenAt: iso(NOW),
       rev: 2,
     });
+  });
+});
+
+describe('jobs a list names without reading them (#391)', () => {
+  it('counts a kept job the catalog holds open as listed, and ignores any other', async () => {
+    const jobs = await visitedOnce(['1', '2', '3']);
+    const w = world({ jobs, answers: { [LIST]: page(['1'], { kept: ['job-2', 'job-9'] }) } });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 1 });
+    expect(w.jobs.get('job-2')?.closedAt).toBeUndefined();
+    expect(w.jobs.get('job-3')?.closedReason).toBe('not_listed');
+    expect(w.jobs.has('job-9')).toBe(false);
+  });
+
+  it('tells the adapter which jobs it holds open, and when the board was last read whole', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const closed = jobs.map((job) =>
+      job.jobId === 'job-2' ? { ...job, closedAt: iso(NOW - DAY), ttl: NOW / 1000 + DAY } : job,
+    );
+    const lastCompleteAt = iso(NOW - 2 * DAY);
+    const w = world({ jobs: closed, board: { lastCompleteAt }, answers: { [LIST]: page(['1']) } });
+    await w.run();
+    const ctx = (globalThis as { visitContext?: Record<string, unknown> }).visitContext as {
+      heldOpen: (ids: string[]) => Promise<ReadonlySet<string>>;
+      since?: Date;
+    };
+    expect([...(await ctx.heldOpen(['job-1', 'job-2', 'job-7']))]).toEqual(['job-1']);
+    expect(ctx.since?.toISOString()).toBe(lastCompleteAt);
+  });
+
+  it('never lets kept jobs outweigh unreadable listings: none read, five unreadable fail', async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => String(i + 1));
+    const jobs = await visitedOnce(ids);
+    const kept = ids.map((id) => `job-${id}`);
+    const w = world({ jobs, answers: { [LIST]: page([], { kept, skipped: 5 }) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'unreadable_feed',
+      closed: 0,
+    });
+    // Fewer than five, with kept jobs: the list named something, and the read goes on, unsure.
+    const few = world({
+      jobs: await visitedOnce(ids),
+      answers: { [LIST]: page([], { kept: kept.slice(1), skipped: 1 }) },
+    });
+    await expect(few.run()).resolves.toMatchObject({ outcome: 'read', closed: 0, held: 1 });
+  });
+
+  it('counts the pages an adapter read as listings read, and as moving on', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({
+      jobs,
+      answers: {
+        // Ten pages read, every one gone, and one unreadable: not "mostly unreadable", and a
+        // page that names nothing has still moved on.
+        [LIST]: page([], { pagesRead: 10, skipped: 1, complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page(['1'], { pagesRead: 10 }),
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', held: 1 });
+    expect(w.jobs.get('job-2')?.closedAt).toBeUndefined();
+  });
+
+  it('holds back what an unsure read misses, though every listing was read', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({ jobs, answers: { [LIST]: page(['1'], { unsure: true }) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', closed: 0, held: 1 });
+  });
+
+  it('ends blocked when the adapter finds robots.txt disallows the whole board', async () => {
+    const w = world({ answers: { [LIST]: { robotsBlocked: true } } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'blocked',
+      why: 'blocked_by_robots',
+    });
+  });
+
+  const unreviewed = { ats: 'greenhouse', unreviewed: true } as unknown as CatalogBoard['ref'];
+
+  it('skips a board nobody reviewed that holds no job, and asks again only in a week', async () => {
+    const w = world({ board: { ref: unreviewed }, answers: { [LIST]: page([]) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'not_reviewed',
+      requests: 0,
+    });
+    // Not at every wave for ever.
+    expect(w.calls.ended[0]).toMatchObject({ nextVisitAt: iso(NOW + 7 * DAY) });
+    expect(w.calls.ended[0]).not.toHaveProperty('status');
+    expect(w.calls.counted).toEqual([]);
+  });
+
+  it('blocks a board nobody reviewed that holds open jobs, as a never-read host', async () => {
+    const jobs = await visitedOnce(['1']);
+    const w = world({
+      jobs,
+      board: { ref: unreviewed, counts: { open: 1, detailsWanted: 0 } },
+      answers: { [LIST]: page([]) },
+    });
+    // Skipped, its jobs would stay open for ever: blocked, tried weekly, closed after 30 days.
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'blocked',
+      why: 'not_reviewed',
+      requests: 0,
+    });
+    expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'not_reviewed' });
+    expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
+  });
+
+  it('makes no request for a details or reclassify visit of a board nobody reviewed', async () => {
+    // These end before the review check; a step that adds requests to them must move it first.
+    for (const reason of ['details', 'reclassify'] as const) {
+      const w = world({
+        board: { ref: unreviewed, visit: { state: 'queued', seq: 1, visitId: VISIT, reason } },
+        answers: { [LIST]: page(['1']) },
+      });
+      await expect(w.run()).resolves.toMatchObject({ requests: 0 });
+      expect(w.calls.requests).toEqual([]);
+    }
+  });
+
+  it('stops pages read in place: pagesRead with the cursor it was given is no moving on', async () => {
+    const same = page([], { pagesRead: 10, complete: false, next: '2' });
+    const w = world({ answers: { [LIST]: same, [`https://${HOST}/list?page=2`]: same } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
+  });
+
+  it('reads a board over its adapter’s cap as sure, visit after visit, and says so', async () => {
+    let jobs = await visitedOnce(['1', '2', '3', '4', '5']);
+    let at = NOW;
+    for (const gone of ['1', '2', '3']) {
+      const left = ['1', '2', '3', '4', '5'].filter((id) => id > gone);
+      const w = world({
+        jobs,
+        answers: {
+          // 4 and 5 are past the cap: named as they stand, never read.
+          [LIST]: page(
+            left.filter((id) => id < '4'),
+            {
+              kept: ['job-4', 'job-5'],
+              overCap: 2,
+              validator: `v-${gone}`,
+            },
+          ),
+        },
+      });
+      w.tick(at - NOW);
+      const report = await w.run();
+      expect(report).toMatchObject({ outcome: 'read', closed: 1, held: 0 });
+      expect(w.jobs.get(`job-${gone}`)?.closedReason).toBe('not_listed');
+      for (const id of ['job-4', 'job-5']) expect(w.jobs.get(id)?.closedAt).toBeUndefined();
+      // Sure: the validator is kept and the last complete read moves on.
+      expect(w.calls.ended[0]).toMatchObject({ validator: `v-${gone}` });
+      expect(Date.parse(w.calls.ended[0]?.lastCompleteAt ?? '')).toBeGreaterThanOrEqual(at);
+      expect(w.calls.logs).toContainEqual([
+        'warn',
+        'A catalog board lists more pages than its adapter keeps',
+      ]);
+      jobs = [...w.jobs.values()];
+      at += DAY;
+    }
+  });
+
+  it('takes a page of nothing but kept jobs as one that moves on', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page([], { kept: ['job-1', 'job-2'], complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page([], { kept: ['job-1'] }),
+      },
+    });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
   });
 });
 

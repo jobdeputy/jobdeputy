@@ -13,6 +13,8 @@ export const CATALOG_ADAPTER_IDS = [
   'workable',
   'workday',
   'gem',
+  // #391: sites read through their sitemaps.
+  'sitemap',
 ] as const;
 export type CatalogAdapterId = (typeof CATALOG_ADAPTER_IDS)[number];
 

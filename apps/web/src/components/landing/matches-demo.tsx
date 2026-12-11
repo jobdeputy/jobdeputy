@@ -137,14 +137,16 @@ export function MatchesDemo() {
 
         <GmailScreen className={cn(place(2), motion(2))} />
 
-        {/* The shortlist rises over the email screen, smaller, as a card on top of it. */}
+        {/* The shortlist rises over the email screen, smaller, as a card on top of it. Under
+            reduced motion it is simply there, like the screens: mid-rise, its heading was half
+            see-through and axe's contrast check caught it (#466). */}
         <div
           className={cn(
             'absolute inset-x-[2%] -top-[4%] z-10 overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_30px_80px_rgba(55,48,36,0.22)] sm:inset-x-[10%]',
             step === SHORTLISTED ? 'translate-y-0 opacity-100' : 'translate-y-[60%] opacity-0',
             step === 0
               ? 'transition-none'
-              : 'transition-[translate,opacity] duration-700 ease-(--ease-spring)',
+              : 'transition-[translate,opacity] duration-700 ease-(--ease-spring) motion-reduce:transition-none',
           )}
         >
           <div className="flex items-center justify-between gap-3 bg-green-soft px-6 py-4">

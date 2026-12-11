@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written (#391), in the shape of a Phenom career site's sitemap: one posting under two locales. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://careers.acme.example/us/en/job/R-20431/Machine-Learning-Engineer</loc>
+    <lastmod>2026-12-05T08:00:00.000Z</lastmod>
+    <xhtml:link rel="alternate" hreflang="en-gb" href="https://careers.acme.example/gb/en/job/R-20431/Machine-Learning-Engineer"/>
+  </url>
+  <url>
+    <loc>https://careers.acme.example/gb/en/job/R-20431/Machine-Learning-Engineer</loc>
+    <lastmod>2026-12-05T08:00:00.000Z</lastmod>
+  </url>
+  <url>
+    <loc>https://careers.acme.example/us/en/search-results</loc>
+    <lastmod>2026-12-05T08:00:00.000Z</lastmod>
+  </url>
+  <url>
+    <loc>https://careers.acme.example/us/en/job/R-20500/Nurse-Practitioner</loc>
+    <lastmod>2026-12-06T08:00:00.000Z</lastmod>
+  </url>
+</urlset>

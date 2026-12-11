@@ -101,6 +101,8 @@ describe('the opt-out script (#384)', () => {
       ['jobdeputy-dev-iad', 'acme'],
       ['jobdeputy-dev-iad', 'green-house:acme'],
       ['jobdeputy-dev-iad', 'smartrecruiters:acme'],
+      // #391: not a whole opt-out yet (#462).
+      ['jobdeputy-dev-iad', 'sitemap:careers-acme.icims.com'],
       ['jobdeputy-dev-iad', 'greenhouse:jd-test-1234'],
       ['jobdeputy-dev-iad', `greenhouse:${'a'.repeat(500)}`],
     ]) {

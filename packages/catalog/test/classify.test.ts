@@ -379,6 +379,75 @@ describe('classifying a job in code (#376)', () => {
     expect(of('Software Developer at Acme', { employer: 'Acme' }).occ.method).toBe('exact');
   });
 
+  it('gives a pack no title that has one of its never-words in the part that is read', () => {
+    const picky = createClassifier({
+      packs: [{ ...IT, never: ['web', 'staff', 'zookeeper', 'Recruiters'] }],
+      table,
+    });
+    // A code of the tables that is the pack's: the title keeps the code, not the field.
+    expect(of('Web Developer')).toMatchObject({ field: 'it', family: 'software' });
+    expect(picky({ title: 'Web Developer' })).toEqual({
+      field: 'unclassified',
+      occ: { onet: '15-1254.00', isco: '2513', method: 'exact', confidence: 0.9 },
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    // The word in another part says where the job is, not what it is.
+    expect(picky({ title: 'Software Developer - Web' })).toMatchObject({
+      field: 'it',
+      occ: { onet: '15-1252.00' },
+    });
+    // The pack's own name for a title, and a rule.
+    expect(of('Member of Technical Staff').field).toBe('it');
+    expect(picky({ title: 'Member of Technical Staff' }).field).toBe('unclassified');
+    expect(picky({ title: 'Web DevOps' }).field).toBe('unclassified');
+    // A hint, when the part that names the role has the word; and the word is read as a
+    // title's words are.
+    expect(of('Zookeeper', { hints: ['Engineering'] }).occ.method).toBe('hint');
+    expect(picky({ title: 'Zookeeper', hints: ['Engineering'] }).field).toBe('unclassified');
+    expect(picky({ title: 'Backend Recruiter', hints: ['Engineering'] }).field).toBe(
+      'unclassified',
+    );
+    expect(picky({ title: 'Gardener - Web', hints: ['Engineering'] })).toMatchObject({
+      field: 'it',
+      occ: { method: 'hint' },
+    });
+    // A word cleaning takes out of every title would refuse nothing.
+    expect(() => createClassifier({ packs: [{ ...IT, never: ['senior'] }], table })).toThrow(
+      'is in no cleaned title',
+    );
+    expect(() => createClassifier({ packs: [{ ...IT, never: ['two words'] }], table })).toThrow(
+      'is not one word',
+    );
+  });
+
+  it('lets the likeliest ISCO code say the field only where no O*NET code can', () => {
+    const lists = {
+      onet: lines('41-3091.00 | r | Web Seller'),
+      ukSoc: lines('2134 | p | Web seller', '2134 | p | Page builder'),
+      esco: '',
+    };
+    const small = loadTitleTable(buildTitleTable(lists, 'test'));
+    const one = createClassifier({ packs: [IT], table: small });
+    // The O*NET code is another field's: the pack's ISCO code beside it does not make it IT.
+    expect(one({ title: 'Web Seller' })).toMatchObject({
+      field: 'unclassified',
+      occ: { onet: '41-3091.00', isco: '2134' },
+    });
+    // With the source's hint it is, as a code that is not the likeliest is.
+    expect(one({ title: 'Web Seller', hints: ['Engineering'] })).toMatchObject({
+      field: 'it',
+      occ: { isco: '2134', method: 'exact' },
+    });
+    // No O*NET code at all: the ISCO code is all there is.
+    expect(one({ title: 'Page Builder' })).toMatchObject({ field: 'it', occ: { isco: '2134' } });
+    // A pack that names no O*NET codes is read by its ISCO codes.
+    const uk = createClassifier({
+      packs: [{ ...IT, occupations: { isco: { '2134': 'software' } } }],
+      table: small,
+    });
+    expect(uk({ title: 'Web Seller' }).field).toBe('it');
+  });
+
   it('refuses a pack with a mistake when it is made, not per job', () => {
     const wrong = (pack: Partial<FieldPack>) => () =>
       createClassifier({ packs: [{ ...IT, ...pack }], table });

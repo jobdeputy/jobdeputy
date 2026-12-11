@@ -22,10 +22,15 @@ case "$what" in
     id="${1:?adapter id, for example greenhouse}"
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-    adapters="greenhouse lever ashby workable workday gem"
+    adapters="greenhouse lever ashby workable workday gem sitemap"
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
+    # #391: not written by this script until its switch-on blockers are closed (the runbook).
+    if [[ "$id" == sitemap ]]; then
+      echo "Refusing sitemap: not before every stack runs #391 (a build from before it reads a setting that names sitemap, even off, as all off; a rollback past it does too), and not before its switch-on blockers close (docs/runbooks/catalog.md, 'The sitemap adapter')."
+      exit 1
+    fi
     path=".adapters[\"$id\"].enabled"
     # #392: adapters newer than the first five. The setting is strict: a build that does not know
     # one reads a setting naming it (even `{"enabled": false}`) as all off, and a rollback or a
@@ -33,7 +38,7 @@ case "$what" in
     # every stack (prod included) runs a build that knows it.
     # Every id in `adapters` above that is not one of the first five (greenhouse lever ashby
     # workable workday) belongs here: a new adapter adds its id to both lists (a test checks it).
-    new_adapters="gem"
+    new_adapters="gem sitemap"
     for a in $new_adapters; do [[ "$id" == "$a" ]] && newer=true; done
     ;;
   *) echo "Unknown switch $what: catalog, answers or adapter"; exit 1 ;;
