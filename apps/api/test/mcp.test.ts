@@ -849,6 +849,13 @@ describe('bring_job (#386)', () => {
     expect(d.bringJob).not.toHaveBeenCalled();
   });
 
+  it('refuses a token the routes wouldn’t take, before handing anything over', async () => {
+    const nameless = deps({ verify: async () => ({ sub: 'user-1', client_id: 'mcp-client' }) });
+    const { body } = await rpc(nameless.d, 'tools/call', { name: 'bring_job', arguments: JOB });
+    expect(body.result.isError).toBe(true);
+    expect(nameless.d.bringJob).not.toHaveBeenCalled();
+  });
+
   it('tells assistants to look in JobDeputy first, and takes no model (#240)', async () => {
     const { body } = await rpc(deps().d, 'tools/list');
     const tool = (
@@ -2490,6 +2497,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.tailoring,
         d.setStage,
         d.startCrawl,
+        d.bringJob,
         d.addSkill,
         d.saveRatings,
         d.saveAnswers,
@@ -2592,6 +2600,21 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       arguments: { url: 'https://boards.greenhouse.io/acme' },
     });
     expect(d.startCrawl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'req-1',
+      expect.objectContaining({ grantId: 'G1' }),
+    );
+    // #386: a hand-over is written under the grant too.
+    await rpc(d, 'tools/call', {
+      name: 'bring_job',
+      arguments: {
+        title: 'Backend Engineer',
+        companyName: 'Acme Robotics',
+        description: 'Build the robots that sort parcels. Five years of TypeScript.',
+      },
+    });
+    expect(d.bringJob).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       'req-1',

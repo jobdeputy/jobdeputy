@@ -115,22 +115,22 @@ export async function bringJob(
   const [config, settings, chosen] = await Promise.all([
     deps.limits(),
     deps.settings.get(userId),
-    // An assistant's hand-over never reads the person's AI choice (it uses none).
-    origin === 'agent' ? Promise.resolve<AiSource>('none') : deps.aiDefault(userId),
+    // #386 (#240): an assistant's hand-over (anything over MCP) uses no AI, ever: keyword
+    // matching only, nothing charged to the person or the platform; their AI choice isn't read.
+    client === 'mcp' || origin === 'agent'
+      ? Promise.resolve<AiSource>('none')
+      : deps.aiDefault(userId),
   ]);
-  // #386 (#240): an assistant's hand-over uses no AI, ever: keyword matching only, nothing
-  // charged to the person or the platform.
-  const preferred: AiSource = origin === 'agent' ? 'none' : chosen;
   // #275: a paused platform starts no search, and a brought job is one.
   const paused = costPausedProblem(config, requestId);
   if (paused) return paused;
   // As a search that defaulted to the platform model: none in low-cost mode with no free runs.
   let aiSource: AiSource =
-    preferred === 'platform' &&
+    chosen === 'platform' &&
     config.costMode !== 'normal' &&
     (config.platformRunsPerWeek === 0 || config.platformRunsPerMonth === 0)
       ? 'none'
-      : preferred;
+      : chosen;
   const dailyLimit = effectiveDailyLimit(config, settings?.dailyLimit);
   let healed = false;
   // Bounded: one fall back to keyword matching, one clean-up of stale slots, one replacement.
