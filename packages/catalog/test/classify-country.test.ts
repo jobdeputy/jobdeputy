@@ -175,11 +175,57 @@ describe('places', () => {
     expect(job).toMatchObject({ countries: ['GB'], remoteCountries: ['GB'], workplace: 'remote' });
   });
 
-  it('keeps no part cut short where a long field is cut', () => {
-    const job = readJobPlaces([{ text: `${'London, UK; '.repeat(16)}Berlin, Germany` }]);
+  it('stores each part as the field wrote it, not as the workplace reader left it', () => {
+    const texts = (text: string) => readJobPlaces([{ text }]).locations.map((one) => one.text);
+    expect(texts('Remote - The Hague / London, UK')).toEqual(['The Hague', 'London, UK']);
+    expect(texts('Hybrid - Bengaluru, IN / Pune')).toEqual(['Bengaluru, IN', 'Pune']);
+    expect(texts('Hybrid - 3 days in office - London; Leeds')).toEqual(['London', 'Leeds']);
+    expect(texts('Remote sites / London')).toEqual(['Remote sites', 'London']);
+    expect(readJobPlaces([{ text: 'Hybrid - Bengaluru, IN / Pune' }]).countries).toEqual(['IN']);
+  });
+
+  it('keeps every whole place of a field longer than 200 characters', () => {
+    const chicago = 'Chicago, IL; '.repeat(14);
+    const lisbon = readJobPlaces([{ text: `${chicago}Lisbon, Portugal; Dublin` }]);
+    expect(lisbon.locations.map((one) => one.text)).toEqual([
+      'Chicago, IL',
+      'Lisbon, Portugal',
+      'Dublin',
+    ]);
+    const remote = readJobPlaces([{ text: `Remote - US; ${chicago}Tallinn, Estonia` }]);
+    expect(remote.locations.map((one) => one.text)).toEqual([
+      'US',
+      'Chicago, IL',
+      'Tallinn, Estonia',
+    ]);
+    expect(remote).toMatchObject({
+      countries: ['US'],
+      remoteCountries: ['US'],
+      workplace: 'remote',
+    });
+  });
+
+  it('drops only the part that runs past the 1,000 characters read', () => {
+    const parts = Array.from({ length: 11 }, (_, i) => `Place ${i} ${'x'.repeat(85)}`);
+    const got = readJobPlaces([{ text: parts.join('; ') }]).locations.map((one) => one.text);
+    expect(got).toEqual(parts.slice(0, 10));
+  });
+
+  it('keeps no part that is only a postcode or a street address', () => {
+    const job = readJobPlaces([{ text: 'London, UK; EC1A 1BB; 12 Example Street; 94105' }]);
     expect(job.locations).toEqual([
       { text: 'London, UK', city: 'London', region: 'England', country: 'GB' },
     ]);
+  });
+
+  it('stores a place met before in any of the job’s places once', () => {
+    const job = readJobPlaces([
+      { text: 'London, UK' },
+      { text: 'London, UK; Berlin, Germany' },
+      { text: 'Berlin, Germany' },
+    ]);
+    expect(job.locations.map((one) => one.text)).toEqual(['London, UK', 'Berlin, Germany']);
+    expect(job.countries).toEqual(['GB']);
   });
 
   it('reads nothing from a text too long to be a place', () => {
