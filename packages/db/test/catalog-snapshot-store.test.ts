@@ -30,6 +30,11 @@ function bucket() {
       return {};
     }
     if (cmd instanceof DeleteObjectCommand) {
+      const now = stored.get(key);
+      if (cmd.input.IfMatch !== undefined) {
+        if (!now) throw failure('NoSuchKey', 404);
+        if (now.etag !== cmd.input.IfMatch) throw failure('PreconditionFailed', 412);
+      }
       stored.delete(key);
       return {};
     }
@@ -164,6 +169,8 @@ describe('the snapshots’ store in S3 (#382)', () => {
     const twice = serve([Buffer.from('plain'), Buffer.from('plain')]);
     const error = await twice.store.get(FILE).catch((e) => e);
     expect(error.name).toBe(SNAPSHOT_DAMAGED);
+    // With the version of what was read: the repair removes that object and no other.
+    expect(error.version).toBe('"e1"');
     expect(error.message).toContain('Not a snapshot file');
     expect(twice.send).toHaveBeenCalledTimes(2);
   });
@@ -199,6 +206,74 @@ describe('the snapshots’ store in S3 (#382)', () => {
     await store.remove(key);
     await store.remove(key);
     expect(stored.size).toBe(0);
+  });
+
+  it('removes an object only while it is the one that was read', async () => {
+    const { store, stored, send } = bucket();
+    await store.put(FILE, 'a\n', undefined);
+    const first = (await store.get(FILE))?.version as string;
+    await store.put(FILE, 'b\n', first);
+    // Another object by now: left.
+    expect(await store.removeIf(FILE, first)).toBe(false);
+    expect(stored.has(FILE)).toBe(true);
+    const second = (await store.get(FILE))?.version as string;
+    expect(await store.removeIf(FILE, second)).toBe(true);
+    expect(send.mock.calls.at(-1)?.[0].input).toEqual({ Bucket: 'B', Key: FILE, IfMatch: second });
+    expect(stored.has(FILE)).toBe(false);
+    // Not there any more: no failure, and nothing removed.
+    expect(await store.removeIf(FILE, second)).toBe(false);
+    // A role that may list only under a prefix is refused for an object that is not there.
+    const refused = vi.fn(async (cmd: Cmd) => {
+      if (cmd instanceof DeleteObjectCommand) throw failure('AccessDenied', 403);
+      return { Contents: [] };
+    });
+    expect(
+      await new CatalogSnapshotStore({ send: refused } as never, 'B').removeIf(FILE, 'x'),
+    ).toBe(false);
+    // Any other failure is thrown.
+    const down = vi.fn(async () => {
+      throw failure('InternalError', 500);
+    });
+    await expect(
+      new CatalogSnapshotStore({ send: down } as never, 'B').removeIf(FILE, 'x'),
+    ).rejects.toThrow('InternalError');
+  });
+});
+
+describe('listing the snapshots (#382, the weekly repair)', () => {
+  it('gives every key under the prefix, page after page', async () => {
+    const send = vi.fn(async (cmd: ListObjectsV2Command) =>
+      cmd.input.ContinuationToken === undefined
+        ? {
+            Contents: [{ Key: 'catalog/snapshots/v1/us/it/manifest.json' }, {}],
+            IsTruncated: true,
+            NextContinuationToken: 'next',
+          }
+        : { Contents: [{ Key: 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz' }] },
+    );
+    const store = new CatalogSnapshotStore({ send } as never, 'B');
+    await expect(store.list('catalog/snapshots/v1/')).resolves.toEqual([
+      'catalog/snapshots/v1/us/it/manifest.json',
+      'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz',
+    ]);
+    expect(send.mock.calls.map(([cmd]) => cmd.input)).toEqual([
+      { Bucket: 'B', Prefix: 'catalog/snapshots/v1/' },
+      { Bucket: 'B', Prefix: 'catalog/snapshots/v1/', ContinuationToken: 'next' },
+    ]);
+  });
+
+  it('gives nothing where there is nothing, and throws a refusal', async () => {
+    const empty = new CatalogSnapshotStore({ send: vi.fn(async () => ({})) } as never, 'B');
+    await expect(empty.list('catalog/snapshots/v1/')).resolves.toEqual([]);
+    const refused = new CatalogSnapshotStore(
+      {
+        send: vi.fn(async () => {
+          throw failure('AccessDenied', 403);
+        }),
+      } as never,
+      'B',
+    );
+    await expect(refused.list('catalog/')).rejects.toThrow('AccessDenied');
   });
 });
 

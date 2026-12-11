@@ -1,4 +1,10 @@
-import { groupChanges, manifestKey, publishGroups, shardKey } from '@jobdeputy/catalog';
+import {
+  groupChanges,
+  manifestKey,
+  publishGroups,
+  repairSnapshots,
+  shardKey,
+} from '@jobdeputy/catalog';
 import type { CatalogJob } from '@jobdeputy/db';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
@@ -22,6 +28,37 @@ function stack() {
       objects.set(key, { text, version: `v${writes}` });
       return true;
     },
+    write: async (key: string, text: string) => {
+      writes += 1;
+      objects.set(key, { text, version: `v${writes}` });
+    },
+    remove: async (key: string) => {
+      objects.delete(key);
+    },
+    removeIf: async (key: string, version: string) =>
+      objects.get(key)?.version === version && objects.delete(key),
+    list: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+  };
+  /** The table as it is: each job's last write. */
+  const current = () => [...new Map(table.map((job) => [job.jobId, job])).values()];
+  /** What the repair function of a test stack does. */
+  const reports: { rebuilt: string[]; failed: string[]; rebuiltJobs: number }[] = [];
+  const repair = async () => {
+    reports.push(
+      await repairSnapshots({
+        store,
+        jobs: {
+          scan: async function* () {
+            yield current();
+          },
+          getJobs: async (keys) =>
+            current().filter((job) => keys.some((k) => k.jobId === job.jobId)),
+        },
+        now: () => NOW,
+        testBoards: true,
+        from: 'zz/unclassified',
+      }),
+    );
   };
   const saveJob = vi.fn(async (job: CatalogJob) => {
     table.push(job);
@@ -41,7 +78,13 @@ function stack() {
     done = table.length;
     if (groups.length > 0) await publishGroups(store, 'zz', 'unclassified', groups, NOW);
   };
-  return { deps: { jobs: { saveJob }, store, now: () => NOW }, table, objects, publish };
+  return {
+    deps: { jobs: { saveJob }, store, repair, now: () => NOW },
+    table,
+    objects,
+    publish,
+    reports,
+  };
 }
 
 describe('the publish check of POST /test/catalog-plan (#382)', () => {
@@ -106,6 +149,44 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
     ]);
     await s.publish();
     expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toMatchObject({ published: [] });
+  });
+
+  it('writes text that is no file over the check’s files, which the repair builds again', async () => {
+    const s = stack();
+    const { boardKey } = (await publishCheck({ step: 'put' }, s.deps)) as { boardKey: string };
+    await s.publish();
+    const key = shardKey(PUBLISH_CHECK_PLACE, '1-0');
+    expect(await publishCheck({ step: 'damage', boardKey }, s.deps)).toEqual({
+      boardKey,
+      damaged: [key],
+    });
+    // Until the repair has run, a read says so and names no job.
+    expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toEqual({
+      boardKey,
+      seq: 1,
+      published: [],
+      damaged: true,
+    });
+    expect(await publishCheck({ step: 'repair' }, s.deps)).toEqual({ started: true });
+    expect(s.reports).toMatchObject([{ rebuilt: [key], failed: [], rebuiltJobs: 2 }]);
+    expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toEqual({
+      boardKey,
+      seq: 2,
+      published: [
+        { externalId: '1', rev: 1 },
+        { externalId: '2', rev: 1 },
+      ],
+    });
+  });
+
+  it('damages nothing before the publisher wrote a file', async () => {
+    const s = stack();
+    const { boardKey } = (await publishCheck({ step: 'put' }, s.deps)) as { boardKey: string };
+    expect(await publishCheck({ step: 'damage', boardKey }, s.deps)).toEqual({
+      boardKey,
+      damaged: [],
+    });
+    expect(s.objects.size).toBe(0);
   });
 
   it('does not count a line whose write was not committed', async () => {

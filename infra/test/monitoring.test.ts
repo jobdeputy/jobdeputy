@@ -85,6 +85,8 @@ describe('monitoring (T13)', () => {
       'account-deletions',
       // #382: the batches the publisher gave up (watched as both queue and dead letters).
       'catalog-publish',
+      // #382: a weekly repair run that failed (watched as both queue and dead letters).
+      'catalog-repair',
       // #383: the catalog daily report's failures (watched as both queue and dead letters).
       'catalog-report-failures',
       'catalog-visits',
@@ -131,8 +133,8 @@ describe('monitoring (T13)', () => {
     // Seven queues and their dead-letter queues: counts only.
     const sqs = statements.filter((s) => [s.Action].flat().includes('sqs:GetQueueAttributes'));
     // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
-    // #383: and the catalog report's failure queue. #382: and the publisher's.
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(19);
+    // #383: and the catalog report's failure queue. #382: the publisher's, and the repair's.
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(20);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {

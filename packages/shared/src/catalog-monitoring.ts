@@ -16,6 +16,9 @@ export const CATALOG_VISIT_LOGGED = 'Catalog visit';
 /** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
 export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 
+/** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
+export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
+
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 
