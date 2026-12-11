@@ -8,6 +8,7 @@ import {
   type PasteVisit,
   REVIVE_EVERY_MS,
   resolveLink,
+  sitemapHostKey,
 } from '@jobdeputy/catalog';
 import {
   type CatalogBoard,
@@ -119,24 +120,45 @@ export async function catalogFirst(
 ): Promise<CatalogPlan | HttpResponse> {
   if (deps === undefined) return {};
   const target = linkTarget(url);
-  if (target === undefined || target === 'never_read') return {};
-  // #392: a board only the catalog reads (Gem): today's crawl, as before its adapter existed,
-  // unless its employer opted out or the maintainer paused it. Only the board's row is read.
-  if (isCatalogOnly(target.ref)) {
+  if (target === 'never_read') return {};
+  // #462: a link no adapter names may be on a sitemap board's host (`sitemap:<host>`); #392: a
+  // board only the catalog reads (Gem). Either way today's crawl, unless the employer opted out
+  // or the maintainer paused the board. Only the board's row is read, whatever the switches say.
+  const rowOnly =
+    target === undefined
+      ? sitemapHostKey(url)
+      : isCatalogOnly(target.ref)
+        ? target.boardKey
+        : undefined;
+  if (target === undefined && rowOnly === undefined) return {};
+  if (rowOnly !== undefined) {
     let row: CatalogBoard | undefined;
     try {
-      row = await deps.board(target.boardKey);
+      row = await deps.board(rowOnly);
     } catch (error) {
+      // #462 review: a host's sitemap row fails open here: the crawl worker asks the same row
+      // before any request to the host, and fails closed there (retried, never a guess).
+      if (target === undefined) {
+        logger.warn('Could not read the sitemap board of a link; the crawl worker checks it', {
+          boardKey: rowOnly,
+          error: error as Error,
+        });
+        return {};
+      }
       logger.error('Could not read the catalog for a link', { error: error as Error });
       return unavailable(requestId);
     }
     const why = catalogOnlyRefusal(row);
-    logger.info('Link resolved against the catalog', {
-      boardKey: target.boardKey,
-      answer: why !== undefined ? { kind: 'not_read', why } : { kind: 'crawl' },
-    });
+    // A link on no board's host is not logged: most pasted links are such.
+    if (target !== undefined || why !== undefined) {
+      logger.info('Link resolved against the catalog', {
+        boardKey: rowOnly,
+        answer: why !== undefined ? { kind: 'not_read', why } : { kind: 'crawl' },
+      });
+    }
     return why !== undefined ? notRead(requestId) : {};
   }
+  if (target === undefined) return {};
   let board: CatalogBoard | undefined;
   let switches: CatalogSwitches;
   let jobKnown = false;

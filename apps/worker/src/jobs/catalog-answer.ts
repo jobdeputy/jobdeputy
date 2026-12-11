@@ -155,14 +155,32 @@ export async function gateCatalogOnlyBoard(
   board: CatalogOnlyBoard,
   deps: Pick<CrawlCatalogDeps, 'board'>,
 ): Promise<void> {
+  await gateByRow(boardTarget(board).boardKey, deps);
+}
+
+/**
+ * #462: the same before a crawl requests a page on a host no adapter names, by the sitemap board
+ * of its host (`sitemapHostKey`): refused only for that board's opt-out or pause.
+ */
+export async function gateByRow(
+  boardKey: string,
+  deps: Pick<CrawlCatalogDeps, 'board'>,
+): Promise<void> {
   let row: CatalogBoard | undefined;
   try {
-    row = await deps.board(boardTarget(board).boardKey);
+    row = await deps.board(boardKey);
   } catch (error) {
     throw new CatalogUnreadableError(error);
   }
   const why = catalogOnlyRefusal(row);
   if (why !== undefined) throw refusedBoard(why);
+}
+
+/** #462: `gateByRow` once per board key for one crawl attempt, as `gateOncePerBoard`. */
+export function gateOncePerKey(
+  gate: (boardKey: string) => Promise<void>,
+): (boardKey: string) => Promise<void> {
+  return oncePer((key) => key, gate);
 }
 
 /**
@@ -173,12 +191,16 @@ export async function gateCatalogOnlyBoard(
 export function gateOncePerBoard<B extends BoardRef, T>(
   gate: (board: B) => Promise<T>,
 ): (board: B) => Promise<T> {
+  return oncePer((board) => boardTarget(board).boardKey, gate);
+}
+
+function oncePer<A, T>(keyOf: (a: A) => string, gate: (a: A) => Promise<T>) {
   const asked = new Map<string, Promise<T>>();
-  return (board) => {
-    const key = boardTarget(board).boardKey;
+  return (a: A): Promise<T> => {
+    const key = keyOf(a);
     let answer = asked.get(key);
     if (answer === undefined) {
-      answer = gate(board);
+      answer = gate(a);
       asked.set(key, answer);
       answer.catch(() => asked.delete(key));
     }
