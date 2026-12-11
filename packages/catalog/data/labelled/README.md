@@ -10,7 +10,7 @@ The labelled set the IT pack is measured on, and gated by in CI (#379; decision 
 
 ## Who labelled the titles
 
-**The labels were made by an AI model, Claude Opus 5.5 (as the commits' co-author line says), not by a person.** The model followed the written guide `LABELLING.md`, read each title alone, and labelled every row in one pass before the classifier was run on the rows. Two labels were corrected after the first measurement, as plain mistakes under the guide; the pull request (#472) lists them.
+**The labels were made by an AI model, Claude Opus 5.5 (as the commits' co-author line says), not by a person.** The model followed the written guide `LABELLING.md`, read each title alone, and labelled every row in one pass before the classifier was run on the rows. Two labels were corrected after the first measurement, as plain mistakes under the guide; the pull request (#472) lists them. Four more were changed on 2026-12-11 to follow the maintainer's ruling on product managers of a financial product (`not` to `unsure`); `LABELLING.md` lists them.
 
 - **How far they were checked:** in review, a second pass by the same kind of model agreed on 199 of 200 sampled rows. That is not independent validation: the same kind of model may make the same mistakes. **No person has checked the labels yet.** Until one has (below), the gate measures the pack against a model's reading of the guide.
 - **What git shows about blindness, and what it cannot:** the guide was committed first (dd4a4d01), then the labels (48093588), and only after that the measuring code and the gate. Git shows that order. It cannot show that the classifier was never run on these titles before the labels were committed: a run outside the repository leaves no trace in it.
