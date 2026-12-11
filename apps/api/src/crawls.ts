@@ -327,7 +327,7 @@ export const ACTIVE_RETRY_AFTER_SECONDS = 30;
  * as long as its company crawls: it is stale when it has not moved on (`updatedAt`: a company
  * queued, an attempt started, or one ended) for `STALE_LIST_MS`. Until then it is a crawl.
  */
-const isActive = (c: Crawl | undefined, now: number) =>
+export const isActive = (c: Crawl | undefined, now: number) =>
   c !== undefined &&
   ACTIVE_CRAWL_STATUSES.includes(c.status) &&
   (crawlsCompanies({ kind: c.kind, childIds: c.childIds })

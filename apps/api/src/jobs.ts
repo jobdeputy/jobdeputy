@@ -254,7 +254,8 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
   if (!isBrought(job) || !job.catalogRef || !deps.catalogJob) return {};
   try {
     const found = await deps.catalogJob(job.catalogRef.boardKey, job.catalogRef.jobId);
-    if (!found) return { catalogMatch: { gone: true } };
+    // An employer who opted out (its jobs closed for that reason): nothing of theirs is shown.
+    if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };
     return {
       catalogMatch: {
         title: found.title,

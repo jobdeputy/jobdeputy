@@ -311,6 +311,16 @@ describe('a brought job’s catalog match (#385)', () => {
       catalogJob: vi.fn(async () => undefined),
     };
     expect(body(await get(gone)).catalogMatch).toEqual({ gone: true });
+    // An employer who opted out: nothing of theirs is shown.
+    const optedOut: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => ({
+        title: 'Backend Engineer',
+        closedAt: '2026-12-09T00:00:00Z',
+        closedReason: 'board_opted_out',
+      })) as unknown as NonNullable<JobsDeps['catalogJob']>,
+    };
+    expect(body(await get(optedOut)).catalogMatch).toEqual({ gone: true });
     const found: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ catalogRef: REF })) }),
       catalogJob: vi.fn(async () => undefined),

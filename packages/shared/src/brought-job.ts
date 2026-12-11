@@ -115,10 +115,10 @@ export const BROUGHT_COMPANY_PREFIX = 'name:';
 
 /**
  * How many of a brought employer's jobs are shown (#385: the person chose each one, so the
- * jobs-per-company limit never hides one; 100 keeps the shown list's item small, and the day's
- * searches bound how fast it fills).
+ * jobs-per-company limit does not apply). 1,000 keeps the shown list's item under 100 KB; past
+ * it, as for any company, the lowest ranked leaves (the day's searches bound how fast it fills).
  */
-export const BROUGHT_PER_COMPANY = 100;
+export const BROUGHT_PER_COMPANY = 1000;
 
 /** The jobs-per-company limit for `companyKey`: `limit`, or `BROUGHT_PER_COMPANY` for a brought employer. */
 export function companyLimitFor(companyKey: string, limit: number): number {

@@ -45,6 +45,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const first = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
+  const status = crawl.data?.status;
+  const saving = sent !== null && status !== 'succeeded' && status !== 'failed' && !crawl.isError;
 
   function change(name: FieldName, value: string) {
     setDraft((was) => ({ ...was, [name]: value }));
@@ -54,7 +56,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    // One job at a time: the one being saved is followed to its end (and put back if it fails).
+    if (pending || saving) return;
     setNotice(null);
     const problems = check(draft);
     setErrors(problems);
@@ -92,7 +95,6 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     }
   }
 
-  const status = crawl.data?.status;
   // Saved: Matches is read again, so the job is there when it opens.
   const queries = useQueryClient();
   useEffect(() => {
@@ -171,7 +173,11 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
           onChange={(event) => change('description', event.target.value)}
         />
         <div>
-          <Button type="submit" pending={pending} pendingLabel={text.sending}>
+          <Button
+            type="submit"
+            pending={pending || saving}
+            pendingLabel={saving ? text.saving : text.sending}
+          >
             {text.submit}
           </Button>
         </div>
