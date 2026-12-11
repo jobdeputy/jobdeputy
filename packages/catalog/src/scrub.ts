@@ -278,9 +278,7 @@ function namesContact(line: string): boolean {
       continue;
     }
     const rest = after.slice(found?.[0].length ?? 0);
-    if (words.length > 1) return true;
-    // One word: a plural ("reach out to Prospects.") is whom a role deals with.
-    if (/^\s*(?:[.!?]|$)/.test(rest) && !/[^s]s$/.test(words[0] ?? '')) return true;
+    if (words.length > 1 || /^\s*(?:[.!?]|$)/.test(rest)) return true;
   }
   return false;
 }

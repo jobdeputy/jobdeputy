@@ -101,6 +101,7 @@ describe('scrubPersonalData (#381)', () => {
       'Recruiter: Jane Doe',
       'For questions, contact Priya Sharma, Talent Partner.',
       'Please reach out to Alex.',
+      'For questions, reach out to James.',
       'Contact Jane Doe for details.',
       'For accommodations, contact Human Resources.',
       'Contact Us through the careers page.',

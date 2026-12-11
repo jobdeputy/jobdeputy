@@ -1181,11 +1181,15 @@ export async function runVisit(
     // reads no list: step 6 alone, once the row is known to fit its adapter. (Where the list
     // carries them, it is read in full below, never "unchanged": that is how they are given,
     // and that read is the board's list visit, with its result.)
-    if (!inList) {
-      try {
-        checkRow();
-      } catch (error) {
-        if (!(error instanceof BadRowError)) throw error;
+    // A row that does not fit: no job is written. (Where the list carries the texts, the read
+    // below fails the board, as any list visit of it would.)
+    let fits = true;
+    try {
+      checkRow();
+    } catch (error) {
+      if (!(error instanceof BadRowError)) throw error;
+      if (inList) fits = false;
+      else {
         deps.log('error', 'A catalog board’s row does not fit its adapter', {
           boardKey,
           detail: error.message,
@@ -1193,7 +1197,7 @@ export async function runVisit(
         return endDetails('skipped', 'invalid_board');
       }
     }
-    const all = await load();
+    const all = fits ? await load() : new Map<string, CatalogJob>();
     const launched = (field: string, countries: readonly string[]) =>
       isLaunched(switches, field, countries);
     // Not a change of the board's jobs that a reader sees: the list's result does not say so.
