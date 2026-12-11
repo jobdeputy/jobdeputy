@@ -739,10 +739,11 @@ export async function runVisit(
    * posting without one): not asked for again until its listing changes, and a request for it
    * is settled.
    */
-  const noText = (job: CatalogJob, rev?: number): CatalogJob => {
+  const noText = (job: CatalogJob, rev?: number, gone = false): CatalogJob => {
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
-    if (job.detail.state === 'fetched') {
+    // Not when the posting is gone: its file may be the one missing, so the job says so.
+    if (job.detail.state === 'fetched' && !gone) {
       const { triedAt: _t, tries: _n, ...detail } = job.detail;
       return { ...job, detail, rev: rev ?? job.rev + 1 };
     }
@@ -775,10 +776,18 @@ export async function runVisit(
   const withListedTexts = async (
     listedJobs: readonly ExtractedJob[],
     writes: readonly JobWrite[],
+    kept: readonly string[],
   ): Promise<CatalogJob[]> => {
     const out = new Map(writes.map((write) => [write.job.jobId, write.job]));
     if (!inList) return [...out.values()];
     const all = await load();
+    // #391: a job the list names without reading it again comes with no text, and no later
+    // read gives one until its page changes: as a listing without one, it is settled.
+    for (const id of kept) {
+      const job = out.get(id) ?? all.get(id);
+      if (job !== undefined && wantsText(job, requested))
+        out.set(id, noText(job, out.get(id)?.rev));
+    }
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
@@ -868,7 +877,7 @@ export async function runVisit(
       } catch (error) {
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
-          await save([noText(job)], 'written');
+          await save([noText(job, undefined, true)], 'written');
           progressed += 1;
           hostFaults = 0;
           continue;
@@ -1097,7 +1106,7 @@ export async function runVisit(
       // are no change of the list.
       const listChanged = changed;
       await save(
-        await withListedTexts(page.jobs, diff.writes),
+        await withListedTexts(page.jobs, diff.writes, kept),
         'written',
         new Set(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),

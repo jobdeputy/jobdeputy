@@ -42,7 +42,7 @@ const PHONE_LABEL_BEFORE =
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
  */
 const UNMARKED_PHONE =
-  /^(?:[06-9]\d{9}|0\d{10}|\d{3}([-. ])\d{3}\1\d{4}|[06-9]\d{4} \d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
+  /^(?:[02-9]\d{9}|0\d{10}|\d{3}([-. ])\d{3}\1\d{4}|1([-. ])\d{3}\2\d{3}\2\d{4}|[06-9]\d{4} \d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
 /** After a number that is not a phone's: a currency or an amount's unit. */
 const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
 /** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
@@ -213,9 +213,10 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
-  // "1 000 000 000", "192.168.100.200") are not. A run of digits or groups with no separator
-  // a phone uses is one only as an Indian mobile or with a trunk 0 ("9876543210",
-  // "0207 946 0958"): a figure ("ARR of 1500000000", "1000 500 2000 users") is not.
+  // "1 000 000 000", "192.168.100.200") are not. A run of ten digits is one unless it starts
+  // with 1 (no area code or mobile does: "ARR of 1500000000"); eleven, and groups split by
+  // spaces, only with a trunk 0 or as an Indian mobile ("0207 946 0958"): "1000 500 2000
+  // users" is not.
   return marked || UNMARKED_PHONE.test(match);
 }
 

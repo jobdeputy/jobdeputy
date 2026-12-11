@@ -35,6 +35,8 @@ describe('scrubPersonalData (#381)', () => {
       '9876543210',
       '0207 946 0958',
       '07700 900123',
+      '2125550100',
+      '1-415-555-0100',
     ]) {
       // A phone's own label is no ID's ("number", "No.").
       for (const label of ['Phone number:', 'Mobile No.', 'Contact number -']) {

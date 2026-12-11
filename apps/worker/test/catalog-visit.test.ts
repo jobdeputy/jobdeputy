@@ -1171,6 +1171,22 @@ describe('descriptions (#381)', () => {
     expect(w.texts.get('job-1')).toBe(STORED);
   });
 
+  it('settles a request for a job the list names without reading it (#391)', async () => {
+    const w = world({
+      board: { detailsRequested: ['job-2'] },
+      jobs: [
+        waitingJob('1', { detail: { state: 'not_needed' }, field: 'unclassified' }),
+        waitingJob('2', { detail: { state: 'not_needed' }, field: 'unclassified' }),
+      ],
+      answers: {
+        [LIST]: { ...page(['1'], { kept: ['job-2'] }), jobs: [listed('1', { description: TEXT })] },
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { gone: 1 } });
+    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+    expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-2'] });
+  });
+
   it('settles a request when its run continues, so a later run need not know of it', async () => {
     const w = world({
       board: { detailsRequested: ['job-1', 'job-3'] },
@@ -1396,6 +1412,26 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('marks a requested, fetched job gone when its posting is gone (its file may be missing)', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            counts: { open: 1, detailsWanted: 0 },
+            listHash: 'list:same',
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1', { detail: { state: 'fetched' } })],
+          answers: { [LIST]: { unchanged: true } },
+        });
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { gone: 1 } });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('settles a posting without a text, and lives through a fault in one posting', async () => {
       adapterMode.inList = false;
       try {
@@ -1506,7 +1542,8 @@ describe('descriptions (#381)', () => {
             detailsRequested: ['job-1'],
           },
           jobs: [waitingJob('1', { detail: { state: 'fetched' } })],
-          answers: {},
+          // The posting is there and gives no text (a gone one is below).
+          answers: { [posting('1')]: {} },
         });
         await w.run();
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
