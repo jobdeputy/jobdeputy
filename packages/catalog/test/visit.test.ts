@@ -480,6 +480,19 @@ describe('comparing the list with the stored jobs (#372)', () => {
     });
   });
 
+  it('asks again for the text of a posting found gone once its revision moves (#381)', () => {
+    const gone = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'not_needed', goneAt: ago(2 * DAY) },
+    });
+    const edited = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(gone), SOURCE, NOW, {
+      wantsDescription: () => true,
+    });
+    expect(edited.writes[0]).toMatchObject({
+      kind: 'revised',
+      job: { detail: { state: 'wanted' } },
+    });
+  });
+
   it('rewrites a job when the board gets a name, so its duplicate key matches later postings', () => {
     const { employer: _, ...unnamed } = SOURCE;
     const before = diffListed([listed('1')], new Map(), unnamed, NOW).writes[0]?.job as CatalogJob;

@@ -1452,7 +1452,7 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('keeps the revision the list gave, and fills one only where none is stored', async () => {
+    it('keeps the revision the list gave, and never takes a posting’s', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
@@ -1469,7 +1469,7 @@ describe('descriptions (#381)', () => {
         await w.run();
         // The list's is what later reads compare with: a posting's would read as an edit.
         expect(w.jobs.get('job-1')?.revisedAt).toBe('2026-12-01T00:00:00Z');
-        expect(w.jobs.get('job-2')?.revisedAt).toBe('2026-12-02T00:00:00Z');
+        expect(w.jobs.get('job-2')).not.toHaveProperty('revisedAt');
       } finally {
         adapterMode.inList = true;
       }
@@ -2191,10 +2191,9 @@ describe('a reclassify visit (#380)', () => {
       contentHash: old.contentHash,
       firstSeenAt: old.firstSeenAt,
       descriptionHash: 'd'.repeat(32),
-      // #381: the field changed, so the old field's facts go, and the fetched text is read
-      // again for IT's.
-      detail: { state: 'wanted' },
+      detail: { state: 'fetched' },
     });
+    // #381: the field changed, so the old field's facts go.
     expect(w.jobs.get('job-1')).not.toHaveProperty('facets');
     // Only the visit's end: no tier, dates, failures or close. The test board's list carries the
     // jobs' text, so its validator is forgotten (the next list visit reads it whole).

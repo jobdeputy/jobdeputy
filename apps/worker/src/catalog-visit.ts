@@ -1088,13 +1088,9 @@ export async function runVisit(
       }
       const storedBefore = report.texts.stored;
       const text = await storeText(job, read.description);
-      // The revision the text was read at, for a job stored before revisions were read, so a
-      // later edit to it alone is seen. One the list gave stays: the list's is what later
-      // reads compare with, and a posting's that differs would read as an edit every time.
-      const described =
-        text !== undefined && read.revisedAt !== undefined && job.revisedAt === undefined
-          ? { ...text, revisedAt: read.revisedAt }
-          : text;
+      // The revision is the list's alone (`revisedAt`, written with the listing): a posting's
+      // own may differ, and would read as an edit at every visit.
+      const described = text;
       if (described === undefined) {
         // Our own storage: counts nothing toward giving up (above), and the rest would be
         // read for nothing while it fails.
@@ -1181,7 +1177,10 @@ export async function runVisit(
     // no text anyway (`kept`).
     const textList = carriesText(adapter);
     const saved = board.etag ?? board.listHash;
-    const readsAgain = inList && waiting && adapter.id !== 'sitemap';
+    // Only for a `details` visit or a person's request: a wanted job the list cannot settle
+    // (one the readers throw on, one held open) must not keep every visit from "unchanged".
+    const readsAgain =
+      inList && (reason === 'details' || requested.size > 0) && adapter.id !== 'sitemap';
     let validator =
       cursor !== undefined || readsAgain
         ? undefined

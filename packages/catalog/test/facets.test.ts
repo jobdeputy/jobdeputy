@@ -28,32 +28,9 @@ describe('readFacets (#381)', () => {
 });
 
 describe('a field that changes (#381, after #380)', () => {
-  it('keeps the facts while the field stays', () => {
-    expect(afterFieldChange({ field: 'it', detail: { state: 'fetched' } }, 'it')).toEqual({
-      dropFacets: false,
-    });
-  });
-
-  it('drops the old field’s facts, and reads a fetched text again for a field with facts', () => {
-    // Out of IT: no facts of IT's stay, and none to read again.
-    expect(
-      afterFieldChange(
-        { field: 'it', detail: { state: 'fetched' }, facets: { skills: ['go'] } },
-        'unclassified',
-      ),
-    ).toEqual({ dropFacets: true });
-    // Into IT with a text: read again, for IT's facts.
-    expect(afterFieldChange({ field: 'unclassified', detail: { state: 'fetched' } }, 'it')).toEqual(
-      {
-        dropFacets: true,
-        detail: { state: 'wanted' },
-      },
-    );
-    // Into IT with no text: the description step decides as before.
-    expect(
-      afterFieldChange({ field: 'unclassified', detail: { state: 'not_needed' } }, 'it'),
-    ).toEqual({
-      dropFacets: true,
-    });
+  it('keeps the facts while the field stays, and none of the old field’s once it changes', () => {
+    expect(afterFieldChange({ field: 'it' }, 'it')).toEqual({ dropFacets: false });
+    expect(afterFieldChange({ field: 'it' }, 'unclassified')).toEqual({ dropFacets: true });
+    expect(afterFieldChange({ field: 'unclassified' }, 'it')).toEqual({ dropFacets: true });
   });
 });

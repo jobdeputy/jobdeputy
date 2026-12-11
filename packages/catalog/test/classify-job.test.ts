@@ -309,15 +309,15 @@ describe('reclassifiedJob (#380)', () => {
     const wants = (field: string) => field === 'it';
     const moved = reclassifiedJob(unread as CatalogJob, readers.reread(plain, 'Acme'), NOW, wants);
     expect(moved?.detail).toEqual({ state: 'wanted' });
-    // Never the reverse. #381: a fetched description moved into a field that reads facts is
-    // read again for them, and the old field's facts go.
+    // Never the reverse, and a fetched description stays fetched. #381: the old field's facts
+    // go.
     const fetched = {
       ...(unread as CatalogJob),
       detail: { state: 'fetched' as const },
       facets: { skills: ['go'] },
     };
     const refetched = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants);
-    expect(refetched?.detail).toEqual({ state: 'wanted' });
+    expect(refetched?.detail).toEqual({ state: 'fetched' });
     expect(refetched).not.toHaveProperty('facets');
     const wanted = { ...(unread as CatalogJob), detail: { state: 'wanted' as const } };
     expect(

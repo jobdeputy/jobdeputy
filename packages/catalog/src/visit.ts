@@ -653,7 +653,7 @@ export function diffListed(
       !reopened &&
       !changed &&
       revised(old, next) &&
-      old.detail.goneAt === undefined &&
+      // A posting edited after it was found gone is asked for again (its `goneAt` goes).
       (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted');
     if (!reopened && !changed && !revisedOnly) {
       if (options.classify !== undefined) {
@@ -693,16 +693,14 @@ export function diffListed(
     // asked for is wanted only for a launched field.
     const had = old.detail.state === 'fetched';
     const waiting = old.detail.state === 'wanted';
-    // #381: a job whose field changed keeps no facts of the old one, and a fetched text is read
-    // again for a field that reads facts.
+    // #381: a job whose field changed keeps no facts of the old one.
     const moved = afterFieldChange(old, next.field);
     const detail: CatalogJob['detail'] =
-      moved.detail ??
-      ((had && !newText) || (waiting && revisedOnly)
+      (had && !newText) || (waiting && revisedOnly)
         ? old.detail
         : wanted || had || waiting
           ? { state: 'wanted' }
-          : { state: 'not_needed' });
+          : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
@@ -814,9 +812,8 @@ const readPart = (job: Partial<CatalogJob>) =>
  * is stored already: only jobs whose result changed are written (a new `classifierVersion` alone
  * is no reason to write). The write keeps everything the reading does not decide: the posting,
  * `contentHash`, `dupKey` (it places the job in the snapshots' shards, and a new one would make the
- * job new to readers), the description's `descriptionHash`, `detail` and `facets` (#381: unless
- * the field changed: then no facets, and a fetched text is read again for a field that reads
- * them), the repost link
+ * job new to readers), the description's `descriptionHash`, `detail` and `facets` (#381: no
+ * facets once the field changed: they were the old field's), the repost link
  * and the dates. `rev` goes up, so the publisher takes it; `changedAt` is the write's time, as on
  * every write of a job.
  */
@@ -894,14 +891,13 @@ function withReading(
   const wanted =
     stored.detail.state === 'not_needed' &&
     wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
-  // #381: facts are the old field's; a fetched text is read again for a field that reads them.
+  // #381: a changed field's facts are the old field's: none are kept.
   const moved = afterFieldChange(stored, next.field ?? stored.field);
   return {
     ...kept,
     ...next,
     ...(facets !== undefined && !moved.dropFacets ? { facets } : {}),
     ...(wanted ? { detail: { state: 'wanted' as const } } : {}),
-    ...(moved.detail !== undefined ? { detail: moved.detail } : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,
   };

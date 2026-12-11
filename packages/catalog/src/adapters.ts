@@ -174,7 +174,7 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
       } catch (error) {
         // #381: a body this posting's reader cannot use is that posting's fault, named as such,
         // so the visit tells it from a bug of its own.
-        if (error instanceof SyntaxError || error instanceof TypeError) {
+        if (error instanceof SyntaxError) {
           throw new FeedFormatError(`The posting could not be read: ${error.message}`);
         }
         throw error;
