@@ -86,7 +86,7 @@ export function repairEmail(
   }
   if (report.failed.length > 0) {
     lines.push(
-      'These countries and fields could not be repaired. What the run had put right in them before it failed stays; the rest is as it was:',
+      'These could not be repaired (a country and field, or `archive`: the summaries of closed jobs, written ahead of their expiry). What the run had put right in them before it failed stays; the rest is as it was:',
       ...listed(report.failed),
       '',
     );

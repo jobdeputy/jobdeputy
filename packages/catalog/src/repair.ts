@@ -43,6 +43,14 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import {
+  archiveExpiring,
+  EXPIRING_THROUGH_KEY,
+  expiringDays,
+  expiryDay,
+  type JobKey,
+  readThrough,
+} from './expiring.js';
+import {
   type FamilyChange,
   GONE_KEPT_MS,
   isWholeJob,
@@ -96,6 +104,8 @@ export const SCANNED_ATTRIBUTES = [
   'family',
   'countries',
   'remoteCountries',
+  // For the archive ahead of expiry (`expiring.ts`).
+  'ttl',
 ] as const;
 
 export type ScannedJob = Pick<CatalogJob, (typeof SCANNED_ATTRIBUTES)[number]>;
@@ -137,10 +147,15 @@ export class TableView {
   published = 0;
   /** Items that are no job the rules can read. */
   unreadable = 0;
+  /** Closed jobs by the day they expire, of the days asked for (`expiring.ts`). */
+  readonly expiring = new Map<string, JobKey[]>();
   // One string per board, not one per job.
   private readonly boards = new Map<string, string>();
 
-  constructor(private readonly options: PublishOptions = {}) {}
+  constructor(
+    private readonly options: PublishOptions = {},
+    private readonly expiringDays: ReadonlySet<string> = new Set(),
+  ) {}
 
   add(item: unknown): void {
     this.scanned += 1;
@@ -149,6 +164,12 @@ export class TableView {
       return;
     }
     if (item.closedAt === undefined) this.open += 1;
+    const day = expiryDay(item);
+    if (day !== undefined && this.expiringDays.has(day)) {
+      const keys = this.expiring.get(day) ?? [];
+      keys.push({ boardKey: item.boardKey, jobId: item.jobId });
+      this.expiring.set(day, keys);
+    }
     const places = placements(item, this.options);
     if (places.length === 0) return;
     this.published += 1;
@@ -333,6 +354,8 @@ export interface RepairStore extends SnapshotStore {
    * throws for a damaged object carries that object's `version` on the error.
    */
   removeIf(key: string, version: string): Promise<boolean>;
+  /** Writes an object whatever is there (the archive ahead of expiry, and its marker). */
+  write(key: string, text: string): Promise<void>;
   /** Every key under the prefix. */
   list(prefix: string): Promise<string[]>;
 }
@@ -389,13 +412,19 @@ export interface RepairReport {
   rebuiltJobs: number;
   /** Files removed whose new file could not be written: the next run writes them. */
   unbuilt: string[];
+  /**
+   * Closed jobs archived ahead of their expiry (`expiring.ts`), and the last day done, if
+   * this run did any.
+   */
+  archived: number;
+  archivedThrough?: string;
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
   /** Why the run stopped before every family was compared, and at which country and field. */
   partial?: 'time' | 'reads';
   stoppedAt?: string;
-  /** Countries and fields that could not be repaired, each with its reason. */
+  /** Countries and fields that could not be repaired (and `archive`), each with its reason. */
   failed: string[];
 }
 
@@ -428,16 +457,47 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     rebuilt: [],
     rebuiltJobs: 0,
     unbuilt: [],
+    archived: 0,
     written: 0,
     retries: 0,
     failed: [],
   };
   const maxReads = deps.maxReads ?? REPAIR_READS;
 
-  const view = new TableView(options);
+  const failure = (what: string, error: unknown) =>
+    report.failed.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+
+  // The days whose closed jobs this run archives ahead of their expiry: the pass collects
+  // them. An archive that fails does not stop the repair of the files.
+  let days: string[] = [];
+  try {
+    const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
+    days = expiringDays(readThrough(marker?.text), deps.now());
+  } catch (error) {
+    failure('archive', error);
+  }
+
+  const view = new TableView(options, new Set(days));
   for await (const page of deps.jobs.scan()) {
     for (const item of page) view.add(item);
     if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');
+  }
+  if (days.length > 0) {
+    try {
+      const done = await archiveExpiring(
+        {
+          store: deps.store,
+          getJobs: (keys) => deps.jobs.getJobs(keys),
+          ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
+        },
+        days,
+        view.expiring,
+      );
+      report.archived = done.archived;
+      if (done.through !== undefined) report.archivedThrough = done.through;
+    } catch (error) {
+      failure('archive', error);
+    }
   }
   report.scanned = view.scanned;
   report.open = view.open;
@@ -679,7 +739,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         if (report.partial !== undefined) break run;
       }
     } catch (error) {
-      report.failed.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+      failure(id, error);
     }
   }
   return report;
