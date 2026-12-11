@@ -8,7 +8,9 @@ describe('scrubPersonalData (#381)', () => {
     expect(scrubPersonalData('Send questions to jane.doe+jobs@example.com today.')).toBe(
       'Send questions to today.',
     );
-    expect(scrubPersonalData('Write to jane [at] example [dot] com.')).toBe('Write to.');
+    // Only its label is left: the line goes.
+    expect(scrubPersonalData('Write to jane [at] example [dot] com.')).toBe('');
+    expect(scrubPersonalData('Contact us at jobs@example.com')).toBe('');
     expect(scrubPersonalData('Write to jane(at)example.co.uk please')).toBe('Write to please');
   });
 
@@ -97,6 +99,9 @@ describe('scrubPersonalData (#381)', () => {
       'Contact Salesforce.',
       'Maintain accurate Contact Records.',
       'Build and segment Contact Lists.',
+      'Experience with Contact Tracing.',
+      'Questions to Ask',
+      'You will reach out to Partners.',
       'Reach out to Engineering Leadership.',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);

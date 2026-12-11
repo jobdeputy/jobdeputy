@@ -54,6 +54,8 @@ const CONTACT =
 /** Right after such words: a capitalised name of one to four words, maybe after a colon. */
 const NAME_AFTER =
   /^ ?(: ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
+/** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
+const ASKING_BEFORE = /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly))[\s\p{P}]*$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
 const ASKS = /^(?:contact|reach out to|questions to|send)/i;
 /** Capitalised words that name a team, a title or a page, never a person. */
@@ -298,14 +300,25 @@ function namesContact(line: string): boolean {
       continue;
     }
     const rest = after.slice(found?.[0].length ?? 0);
-    if (words.length > 1 || /^\s*(?:[.!?]|$)/.test(rest)) return true;
+    if (words.length > 1) return true;
+    // One word ends the sentence, and the words before ask the reader to write ("Please reach
+    // out to Alex.", "For questions, contact Priya."): "Experience with Contact Tracing.", "You
+    // will reach out to Prospects." and the heading "Questions to Ask" name nobody.
+    const before = line.slice(0, keyword.index ?? 0);
+    if (
+      /^\s*(?:[.!?]|$)/.test(rest) &&
+      !/^questions/i.test(keyword[0]) &&
+      ASKING_BEFORE.test(before)
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
 /** What is left of a line once its data went: nothing but a label ("Email:", "Call or"). */
 const LABEL_ONLY =
-  /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|at|or|and|on|us|me)[\s\p{P}]*)*$/iu;
+  /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|contact|reach|write|text|at|or|and|on|us|me|to)[\s\p{P}]*)*$/iu;
 
 /** The description with recruiters' personal data removed. */
 export function scrubPersonalData(text: string): string {
