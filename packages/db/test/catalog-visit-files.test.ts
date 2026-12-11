@@ -5,7 +5,14 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
-import { CatalogVisitFiles, pendingCloseKey, visitPlaceKey } from '../src/index.js';
+import {
+  CATALOG_CARRIED_MAX_CHARS,
+  CATALOG_PAGES_MAX_CHARS,
+  CatalogVisitFiles,
+  pagesKey,
+  pendingCloseKey,
+  visitPlaceKey,
+} from '../src/index.js';
 
 const BOARD = 'workday:acme.wd5.myworkdayjobs.com/careers';
 const VISIT = '3f2b8c1e-0d4a-4b7e-9a51-6c2d8e9f0a1b';
@@ -123,6 +130,42 @@ describe('a visit’s files in S3 (#372)', () => {
         ...kept,
       });
     }
+  });
+
+  it('#463: keeps what the adapter carried to the visit’s next run, only text within its limit', async () => {
+    for (const [carried, kept] of [
+      ['{"v":1}', { carried: '{"v":1}' }],
+      [7, {}],
+      ['x'.repeat(CATALOG_CARRIED_MAX_CHARS + 1), {}],
+    ] as const) {
+      const body = JSON.stringify({ at: AT, seen: ['a'], changed: false, carried });
+      const { files } = bucket(new Map([[visitPlaceKey(BOARD, VISIT), body]]));
+      await expect(files.readPlace(BOARD, VISIT)).resolves.toEqual({
+        at: AT,
+        seen: ['a'],
+        changed: false,
+        ...kept,
+      });
+    }
+  });
+
+  it('#463: keeps a board’s page memory under the board, as the adapter wrote it', async () => {
+    const { files, send, stored } = bucket();
+    const text = '{"v":1,"pages":{}}';
+    await files.savePages(BOARD, text);
+    expect([...stored.keys()]).toEqual([`catalog/pages/${BOARD}.json`]);
+    expect(pagesKey(BOARD)).toBe(`catalog/pages/${BOARD}.json`);
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({ ContentType: 'application/json' });
+    await expect(files.readPages(BOARD)).resolves.toBe(text);
+    // Gone, or larger than any the adapter writes: none.
+    const { files: none } = bucket();
+    await expect(none.readPages(BOARD)).resolves.toBeUndefined();
+    const big = bucket(new Map([[pagesKey(BOARD), 'x'.repeat(CATALOG_PAGES_MAX_CHARS + 1)]]));
+    await expect(big.files.readPages(BOARD)).resolves.toBeUndefined();
+    await expect(files.savePages(BOARD, 'x'.repeat(CATALOG_PAGES_MAX_CHARS + 1))).rejects.toThrow(
+      RangeError,
+    );
+    expect(() => pagesKey('bad key')).toThrow(RangeError);
   });
 
   it('drops anything else a file holds', async () => {

@@ -436,6 +436,18 @@ describe('createFetcher: limits', () => {
     expect((await fetcher.fetch(`${SITE}/edge`)).body.byteLength).toBe(1_000);
   });
 
+  it('keeps a request’s own smaller limit, never a larger one (#463)', async () => {
+    const { fetcher, site } = setup({ maxBytes: 1_000 });
+    site.intercept({ path: '/sitemap' }).reply(200, 'x'.repeat(600), { headers: HTML });
+    const small = await failureOf(fetcher.fetch(`${SITE}/sitemap`, { maxBytes: 500 }));
+    expect(small).toMatchObject({ code: 'too_large', retriable: false });
+    site.intercept({ path: '/sitemap' }).reply(200, 'x'.repeat(1_500), { headers: HTML });
+    const larger = await failureOf(fetcher.fetch(`${SITE}/sitemap`, { maxBytes: 5_000 }));
+    expect(larger.code).toBe('too_large');
+    site.intercept({ path: '/sitemap' }).reply(200, 'x'.repeat(400), { headers: HTML });
+    expect((await fetcher.fetch(`${SITE}/sitemap`, { maxBytes: 500 })).body.byteLength).toBe(400);
+  });
+
   it('counts decompressed bytes, so a gzip bomb is stopped', async () => {
     const { fetcher, site } = setup({ maxBytes: 1024 * 1024 });
     const bomb = gzipSync(Buffer.alloc(20 * 1024 * 1024));

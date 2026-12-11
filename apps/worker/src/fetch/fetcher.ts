@@ -92,6 +92,11 @@ export interface FetchedPage {
 export interface FetchOptions {
   /** A small JSON body makes it a `POST` (job-board data feeds such as Workday's). */
   json?: unknown;
+  /**
+   * #463: a smaller limit on the body than `limits.maxBytes` (a sitemap's own). Never a larger
+   * one: the smaller of the two holds.
+   */
+  maxBytes?: number;
 }
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -550,7 +555,8 @@ export function createFetcher(options: FetcherOptions = {}) {
         { answeredBy: url.hostname },
       );
     }
-    const body = await readBody(response, limits.maxBytes, false).catch((error: unknown) => {
+    const maxBytes = Math.min(limits.maxBytes, fetchOptions.maxBytes ?? limits.maxBytes);
+    const body = await readBody(response, maxBytes, false).catch((error: unknown) => {
       const failure = classifyNetworkError(error, deadline.signal);
       // Too large is the host's answer; anything else is a body that did not arrive.
       throw Object.assign(

@@ -1,5 +1,6 @@
 import {
   ADAPTER_TRIP,
+  type AdapterContext,
   type AdapterFetch,
   adapterById,
   adapterGapMs,
@@ -16,6 +17,7 @@ import {
   FeedFormatError,
   ForeignHostError,
   forgetSitemapMark,
+  forgetSitemapReads,
   hostChecked,
   hostTimedOut,
   isLaunched,
@@ -36,6 +38,7 @@ import {
 } from '@jobdeputy/catalog';
 import type { JobReaders } from '@jobdeputy/catalog/classify';
 import {
+  CATALOG_CARRIED_MAX_CHARS,
   type CatalogBoard,
   type CatalogBoardRepository,
   type CatalogJob,
@@ -117,7 +120,14 @@ export interface VisitDeps {
   jobs: Pick<CatalogJobRepository, 'saveJob' | 'boardJobs'>;
   files: Pick<
     CatalogVisitFiles,
-    'savePlace' | 'readPlace' | 'deletePlace' | 'savePending' | 'readPending' | 'deletePending'
+    | 'savePlace'
+    | 'readPlace'
+    | 'deletePlace'
+    | 'savePending'
+    | 'readPending'
+    | 'deletePending'
+    | 'readPages'
+    | 'savePages'
   >;
   /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
@@ -363,6 +373,8 @@ export async function runVisit(
   // does not hold open was left unread in any run of the visit.
   let runJobs = 0;
   let lostUnread = placed?.lostUnread === true;
+  // #463: what the adapter carries to the visit's next run, asked when this run stops early.
+  let carried: string | undefined;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -775,11 +787,25 @@ export async function runVisit(
       return ids.filter((id) => isOpen(all.get(id)));
     };
     const lastComplete = Date.parse(board.lastCompleteAt ?? '');
-    const ctx = {
+    const ctx: AdapterContext = {
       fetch: hostChecked(adapter, fetchPage),
       now: at,
       heldOpen: async (ids: readonly string[]) => new Set(await keptOpen(ids)),
       ...(Number.isNaN(lastComplete) ? {} : { since: new Date(lastComplete) }),
+      // #463: the board's page memory, read only when the adapter asks (the sitemap adapter, in
+      // a visit's first run). One that cannot be read is none: its pages are judged as before.
+      pages: async () => {
+        try {
+          return await deps.files.readPages(boardKey);
+        } catch (error) {
+          deps.log('warn', 'Could not read a catalog board’s page memory', {
+            boardKey,
+            error: error as Error,
+          });
+          return undefined;
+        }
+      },
+      ...(placed?.carried !== undefined ? { carried: placed.carried } : {}),
     };
     const source = {
       boardKey,
@@ -816,6 +842,8 @@ export async function runVisit(
     };
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
+    // #463: and the adapter's page memory, saved for its next read.
+    let listedPages: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
     // list (in this run or an earlier one of the visit), or a listing that could not be read.
     let unsure = cursor !== undefined;
@@ -911,6 +939,7 @@ export async function runVisit(
       for (const id of listedIds) seen.add(id);
       if (page.complete) {
         listed = page.validator;
+        listedPages = page.pages;
         break;
       }
       // More to read, but nowhere to read it from: the jobs it never reached are not gone.
@@ -919,6 +948,8 @@ export async function runVisit(
       unsure = true;
       if (overBudget(started, deps.now().getTime())) {
         logUnread();
+        const kept = adapter.carry?.(ctx);
+        carried = kept !== undefined && kept.length <= CATALOG_CARRIED_MAX_CHARS ? kept : undefined;
         return undefined;
       }
     }
@@ -982,6 +1013,26 @@ export async function runVisit(
       pending = null;
     }
     const newest = board.seededChangeAt !== undefined ? newestPosting(openJobs(all)) : undefined;
+    // #463: a sitemap board's page memory. When its mark is forgotten below (a job it could not
+    // store was on a page read, or rewrites are left over), every page this visit read is
+    // saved as to be read again (`forgetSitemapReads`, review round 1), so that job is read at
+    // the next visit, not a round later. One that cannot be saved is logged: the next read
+    // judges its pages by the memory before, reading more, never closing more.
+    const forget = lostUnread || leftOver;
+    const pages =
+      listedPages !== undefined && forget
+        ? forgetSitemapReads(listedPages, at.getTime())
+        : listedPages;
+    if (pages !== undefined && adapter.family === 'sitemap') {
+      try {
+        await deps.files.savePages(boardKey, pages);
+      } catch (error) {
+        deps.log('warn', 'Could not save a catalog board’s page memory', {
+          boardKey,
+          error: error as Error,
+        });
+      }
+    }
     return {
       end: {
         kind: 'read',
@@ -1059,6 +1110,7 @@ export async function runVisit(
       unread: (placed?.unread ?? 0) + report.unread,
       listed: (placed?.listed ?? 0) + runJobs,
       ...(lostUnread ? { lostUnread: true as const } : {}),
+      ...(carried !== undefined ? { carried } : {}),
     });
     const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
