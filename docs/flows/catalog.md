@@ -134,18 +134,6 @@ interface AdapterContext {
 
 Each platform's terms and robots.txt are reviewed before its adapter is switched on.
 
-### SAP SuccessFactors and Oracle Recruiting Cloud: the terms notes (#396)
-
-The decision is the maintainer's. Read on 2026-12-10 with 13 requests (listed in the #396 PR).
-
-| | SAP SuccessFactors (Career Site Builder) | Oracle Recruiting Cloud |
-|---|---|---|
-| The public endpoint | Each career site's `/sitemap.xml`, which SAP's own documentation says Career Site Builder writes for search engines (seen only in search excerpts of SAP's knowledge base and learning pages), and each job page (`/job/<title>/<number>/`), whose `JobPosting` is microdata. Career sites run on employers' own domains | The resources the career site itself calls, with no key: `recruitingCEJobRequisitions` (the list, `finder=findReqs;siteNumber=…,limit=…,offset=…`) and `recruitingCEJobRequisitionDetails` (one job), both in Oracle's HCM REST API reference. The reference does not say they may be read without signing in, and marks the list's `requisitionList` (and its other children) "only for Oracle internal use" |
-| Terms on automated access and reuse | **Not read:** `www.sap.com`'s terms of use answered 403. Each career site is the employer's, with its own terms | **Not read:** `www.oracle.com`'s terms of use answered 403. Search excerpts show robot and scraper bans in Oracle's Support Portal terms and DataFox terms, not in the website terms; none of them names a customer's career site |
-| robots.txt | An employer's site (`*`): disallows only apply, talent-community, e-mail and similar paths, names no sitemap. SAP's own career site allows everything but searches, and lists a sitemap index; its job pages answered our request with a bot challenge (403), so it is not a Career Site Builder board we can read | Oracle's own career pod answered 404 (no rules) |
-| What is built | **Reused the sitemap adapter**: the platform `successfactors`, reviewed board by board and needing SAP's review too (`platformToo`), which is not recorded, so no board is read even with the adapter on | **Built, not registered** (`oracle.ts`: `reviewedOn: ''`; not exported, in no registry, switch, script or nightly check) |
-| Recommendation | Read SAP's terms in a browser. If nothing forbids it, record SAP's review in `SITEMAP_PLATFORMS`, then review each employer's site before its row is added | Decide whether "only for Oracle internal use" rules the resource out. If not, and Oracle's terms allow it, register it in a small PR (as for Rippling); otherwise ask Oracle, as with the #394 requests, or drop it |
-
 **We never read** a site whose terms or robots.txt forbid it. A "never read" list of hosts is refused before any request is made:
 
 | Source | Why not | What we do instead |
@@ -165,6 +153,18 @@ Read on 11 December 2026 (UTC) with 7 GET requests, our user agent (`JobDeputyBo
 - **The list the site's own search page uses:** the search form posts to `/en/search` (the home page's own settings say so). Its results are commonly read from a JSON form of that page, `/en/search.json`, with `offset` and `result_limit`. That is from outside reports, not checked: no request was made to it. Neither is documented by Amazon for others to use.
 - **Terms:** amazon.jobs publishes no conditions of use of its own. Its footer has "Legal disclosures and notices", which redirects to Amazon A to Z (`atoz.amazon`), whose footer links its [Conditions of Use](https://atoz.amazon/en-us/conditions-of-use) (last updated 22 June 2026). They name `atoz.amazon`, not amazon.jobs, but A to Z has a Jobs section of its own, and amazon.jobs sends its own legal link there. Their *License and access* section says: "This license does not include any right of resale or commercial use of the Amazon A to Z Services or its content; any collection or use of any job postings, descriptions, or benefits-related information; any derivative use …; or any use of data mining, robots, or similar data gathering and extraction tools." And: "No part of the Amazon A to Z Services or its contents may be reproduced, duplicated, copied, sold, resold, visited, or otherwise exploited for any commercial purpose without the express written consent of Amazon." The candidate privacy notice (`/en/privacy_page`) covers applicants' data only and says nothing on automated access.
 - **Recommendation:** do not build the adapter. robots.txt allows the pages, but the terms that amazon.jobs points to forbid exactly what the catalog does: collecting job postings and descriptions with a robot, to store and show them. That clause is aimed at job postings, not a general one like those the Workday and Breezy notes weighed. If the source is wanted, ask Amazon for written permission, as the #394 requests do, and build from a documented answer only. Whether to add the host to the never-read list is also the maintainer's call; until then, a person's pasted amazon.jobs link is crawled as any other page, as today.
+
+### SAP SuccessFactors and Oracle Recruiting Cloud: the terms notes (#396)
+
+The decision is the maintainer's. Read on 2026-12-10 with 13 requests (listed in the #396 PR).
+
+| | SAP SuccessFactors (Career Site Builder) | Oracle Recruiting Cloud |
+|---|---|---|
+| The public endpoint | Each career site's `/sitemap.xml`, which SAP's own documentation says Career Site Builder writes for search engines (seen only in search excerpts of SAP's knowledge base and learning pages), and each job page (`/job/<title>/<number>/`), whose `JobPosting` is microdata. Career sites run on employers' own domains | The resources the career site itself calls, with no key: `recruitingCEJobRequisitions` (the list, `finder=findReqs;siteNumber=…,limit=…,offset=…`) and `recruitingCEJobRequisitionDetails` (one job), both in Oracle's HCM REST API reference. The reference does not say they may be read without signing in, and marks the list's `requisitionList` (and its other children) "only for Oracle internal use" |
+| Terms on automated access and reuse | **Not read:** `www.sap.com`'s terms of use answered 403. Each career site is the employer's, with its own terms | **Not read:** `www.oracle.com`'s terms of use answered 403. Search excerpts show robot and scraper bans in Oracle's Support Portal terms and DataFox terms, not in the website terms; none of them names a customer's career site |
+| robots.txt | An employer's site (`*`): disallows only apply, talent-community, e-mail and similar paths, names no sitemap. SAP's own career site allows everything but searches, and lists a sitemap index; its job pages answered our request with a bot challenge (403), so it is not a Career Site Builder board we can read | Oracle's own career pod answered 404 (no rules) |
+| What is built | **Reused the sitemap adapter**: the platform `successfactors`, reviewed board by board and needing SAP's review too (`platformToo`), which is not recorded, so no board is read even with the adapter on | **Built, not registered** (`oracle.ts`: `reviewedOn: ''`; not exported, in no registry, switch, script or nightly check) |
+| Recommendation | Read SAP's terms in a browser. If nothing forbids it, record SAP's review in `SITEMAP_PLATFORMS`, then review each employer's site before its row is added | Decide whether "only for Oracle internal use" rules the resource out. If not, and Oracle's terms allow it, register it in a small PR (as for Rippling); otherwise ask Oracle, as with the #394 requests, or drop it |
 
 ## Visits
 
