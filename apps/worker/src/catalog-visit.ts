@@ -1,5 +1,6 @@
 import {
   ADAPTER_TRIP,
+  type AdapterContext,
   type AdapterFetch,
   adapterById,
   adapterGapMs,
@@ -19,12 +20,12 @@ import {
   FeedFormatError,
   ForeignHostError,
   forgetSitemapMark,
+  forgetSitemapReads,
   goneTextJob,
   hostChecked,
   hostTimedOut,
   isLaunched,
   type JobWrite,
-  laneWaitMs,
   launchedTexts,
   linkReposts,
   NeverReadError,
@@ -50,6 +51,7 @@ import {
 } from '@jobdeputy/catalog';
 import type { JobReaders } from '@jobdeputy/catalog/classify';
 import {
+  CATALOG_CARRIED_MAX_CHARS,
   type CatalogBoard,
   type CatalogBoardRepository,
   type CatalogDescriptions,
@@ -71,6 +73,7 @@ import {
   type CostMode,
   TEST_BOARD_PREFIX,
 } from '@jobdeputy/shared';
+import { LaneRefusedError, takeLaneSlot } from './catalog-lane.js';
 import { reclassifyVisit } from './catalog-reclassify.js';
 import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetcher.js';
 
@@ -120,7 +123,7 @@ export interface VisitDeps {
     | 'continueVisit'
     | 'endVisit'
     | 'lane'
-    | 'noteRequest'
+    | 'claimRequest'
     | 'noteTimeout'
     | 'clearTimeout'
     | 'backOff'
@@ -131,7 +134,14 @@ export interface VisitDeps {
   jobs: Pick<CatalogJobRepository, 'saveJob' | 'boardJobs'>;
   files: Pick<
     CatalogVisitFiles,
-    'savePlace' | 'readPlace' | 'deletePlace' | 'savePending' | 'readPending' | 'deletePending'
+    | 'savePlace'
+    | 'readPlace'
+    | 'deletePlace'
+    | 'savePending'
+    | 'readPending'
+    | 'deletePending'
+    | 'readPages'
+    | 'savePages'
   >;
   /** #381: the jobs' descriptions in S3, written after the personal data is removed. */
   descriptions: Pick<CatalogDescriptions, 'save'>;
@@ -250,6 +260,12 @@ export interface VisitReport {
    * `CATALOG_READERS_STALL_AFTER` skips in a row, read on all the same. Absent otherwise.
    */
   stalled?: true;
+  /**
+   * #452: the visit was skipped mid-way because the host's lane refused it a slot
+   * (`lane_waiting` after another runner's 429, `lane_busy`). Absent otherwise. The daily
+   * report counts these apart, so a board that is only ever skipped so is seen.
+   */
+  skippedBusy?: 1;
   /**
    * #380: of `unclassified`, how many had each title (`reportTitle`), for the daily report's most
    * common unclassified titles; at most `UNCLASSIFIED_TITLES.perRun` titles a run. Not part of
@@ -397,6 +413,8 @@ export async function runVisit(
   // does not hold open was left unread in any run of the visit.
   let runJobs = 0;
   let lostUnread = placed?.lostUnread === true;
+  // #463: what the adapter carries to the visit's next run, asked when this run stops early.
+  let carried: string | undefined;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -724,14 +742,6 @@ export async function runVisit(
   // it would stop the lane until the item is gone.
   const ours = until <= laneNow.getTime() + BACKOFF.maxMs;
   if (ours && until > laneNow.getTime()) return skip('lane_waiting');
-  let freeAt =
-    laneNow.getTime() +
-    laneWaitMs(
-      lane?.lastRequestAt !== undefined ? { lastRequestAt: lane.lastRequestAt } : undefined,
-      gapMs,
-      laneNow,
-    );
-
   // A timeout marked on the lane, with no answer from the host since. The first answer of
   // this visit removes the mark: the timeout was one board's.
   let timedOut = hostTimedOut(lane, laneNow);
@@ -747,11 +757,6 @@ export async function runVisit(
   let robotsBy: string | undefined;
   const backOff = (retryAfter: string | null) =>
     deps.visits.backOff(host, backoffUntil(deps.now(), retryAfter));
-  /** Waits until the lane is free: the adapter's gap since the last request. */
-  const waitForGap = async () => {
-    const wait = freeAt - deps.now().getTime();
-    if (wait > 0) await deps.sleep(wait);
-  };
   const allows = async (url: URL) => {
     const verdict = await robotsVerdict(url, rules, fetchRobots);
     if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
@@ -764,25 +769,20 @@ export async function runVisit(
     }
   };
   const fetcher = deps.fetcher({
-    // The adapter's gap before every request, the first of the visit included, and the call
-    // recorded so the next visit in the lane keeps the gap too.
+    // The lane's next slot before every request, the first of the visit included: claimed on
+    // the lane, so the gap holds from the request before, whoever sent it (the visit before,
+    // or an import's check running at the same time, #452). The fetcher's time limit for a
+    // page does not run while this waits. A lane that starts to wait, or that other runners
+    // keep claiming, ends the visit as a skip (below).
     beforeRequest: async () => {
-      await waitForGap();
-      const sent = deps.now();
-      freeAt = sent.getTime() + gapMs;
+      await takeLaneSlot({ lanes: deps.visits, now: deps.now, sleep: deps.sleep }, host, gapMs);
       report.requests += 1;
-      await deps.visits.noteRequest(host, sent);
     },
     allows,
   });
-  /**
-   * A page or feed. The robots.txt rule and the wait for the gap come first, outside the
-   * fetcher's own time limit for a page (a minute), which a long gap would otherwise use up;
-   * the fetcher then asks both again for every hop and finds nothing to wait for on the first.
-   */
+  /** A page or feed: the robots.txt rule first (the fetcher asks it again for every hop). */
   const fetchPage: AdapterFetch = async (url, options) => {
     await allows(new URL(url));
-    await waitForGap();
     const page = await fetcher.fetch(url, options);
     if (new URL(page.url).hostname === host) await hostAnswered();
     return page;
@@ -806,7 +806,6 @@ export async function runVisit(
     const known = answered.get(robotsUrl);
     if (known) return known;
     try {
-      await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
       robotsBy = answer.host;
@@ -1194,11 +1193,25 @@ export async function runVisit(
       return ids.filter((id) => isOpen(all.get(id)));
     };
     const lastComplete = Date.parse(board.lastCompleteAt ?? '');
-    const ctx = {
+    const ctx: AdapterContext = {
       fetch: hostChecked(adapter, fetchPage),
       now: at,
       heldOpen: async (ids: readonly string[]) => new Set(await keptOpen(ids)),
       ...(Number.isNaN(lastComplete) ? {} : { since: new Date(lastComplete) }),
+      // #463: the board's page memory, read only when the adapter asks (the sitemap adapter, in
+      // a visit's first run). One that cannot be read is none: its pages are judged as before.
+      pages: async () => {
+        try {
+          return await deps.files.readPages(boardKey);
+        } catch (error) {
+          deps.log('warn', 'Could not read a catalog board’s page memory', {
+            boardKey,
+            error: error as Error,
+          });
+          return undefined;
+        }
+      },
+      ...(placed?.carried !== undefined ? { carried: placed.carried } : {}),
     };
     const source = {
       boardKey,
@@ -1242,6 +1255,8 @@ export async function runVisit(
     };
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
+    // #463: and the adapter's page memory, saved for its next read.
+    let listedPages: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
     // list (in this run or an earlier one of the visit), or a listing that could not be read.
     let unsure = cursor !== undefined;
@@ -1345,6 +1360,7 @@ export async function runVisit(
       for (const id of listedIds) seen.add(id);
       if (page.complete) {
         listed = page.validator;
+        listedPages = page.pages;
         break;
       }
       // More to read, but nowhere to read it from: the jobs it never reached are not gone.
@@ -1353,6 +1369,8 @@ export async function runVisit(
       unsure = true;
       if (overBudget(started, deps.now().getTime())) {
         logUnread();
+        const kept = adapter.carry?.(ctx);
+        carried = kept !== undefined && kept.length <= CATALOG_CARRIED_MAX_CHARS ? kept : undefined;
         return undefined;
       }
     }
@@ -1417,6 +1435,26 @@ export async function runVisit(
       pending = null;
     }
     const newest = board.seededChangeAt !== undefined ? newestPosting(openJobs(all)) : undefined;
+    // #463: a sitemap board's page memory. When its mark is forgotten below (a job it could not
+    // store was on a page read, or rewrites are left over), every page this visit read is
+    // saved as to be read again (`forgetSitemapReads`, review round 1), so that job is read at
+    // the next visit, not a round later. One that cannot be saved is logged: the next read
+    // judges its pages by the memory before, reading more, never closing more.
+    const forget = lostUnread || leftOver;
+    const pages =
+      listedPages !== undefined && forget
+        ? forgetSitemapReads(listedPages, at.getTime())
+        : listedPages;
+    if (pages !== undefined && adapter.family === 'sitemap') {
+      try {
+        await deps.files.savePages(boardKey, pages);
+      } catch (error) {
+        deps.log('warn', 'Could not save a catalog board’s page memory', {
+          boardKey,
+          error: error as Error,
+        });
+      }
+    }
     return {
       end: {
         kind: 'read',
@@ -1499,6 +1537,15 @@ export async function runVisit(
       deps.log('error', CATALOG_READERS_FAILED_LOGGED, { boardKey, detail: error.message });
       return skip('classifier_failed');
     }
+    // #452: the lane refused a slot mid-visit: another runner's 429 made it wait
+    // (`lane_waiting`), or other runners kept claiming its slots (`lane_busy`). Neither says
+    // anything of this board: a skip, counted nothing (no `notNows`, no failure, no count for
+    // the adapter), the board due at the next wave, and never a whole read, so nothing is
+    // closed. Marked `skippedBusy` on the visit's line, for the daily report: a board that is
+    // only ever skipped so does not go unseen.
+    if (error instanceof LaneRefusedError) {
+      return { ...(await skip(error.code)), skippedBusy: 1 };
+    }
     const stopped = await stoppedBy(error);
     if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });
     return finish(
@@ -1520,6 +1567,7 @@ export async function runVisit(
       unread: (placed?.unread ?? 0) + report.unread,
       listed: (placed?.listed ?? 0) + runJobs,
       ...(lostUnread ? { lostUnread: true as const } : {}),
+      ...(carried !== undefined ? { carried } : {}),
     });
     // A request this run settled is out of the set now: the next run does not know of it.
     // (Only those: a job closed now may be listed on a later page of the visit, and reopened.)

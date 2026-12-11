@@ -1,7 +1,9 @@
 import { type BoardCandidate, candidateOf } from '@jobdeputy/catalog';
-import { describe, expect, it } from 'vitest';
+import { CatalogVisitStore } from '@jobdeputy/db';
+import { describe, expect, it, vi } from 'vitest';
 import { type CheckDeps, checkBoard } from '../src/catalog-check.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
+import { laneTable } from './lane-table.js';
 
 // The real Greenhouse adapter and the real rules; only the network is the test's own. Made-up
 // boards and postings.
@@ -49,11 +51,15 @@ function world(given: World = {}) {
     cleared: 0,
   };
   const cache = new Map(Object.entries(given.cached ?? {}));
+  let lane = given.lane;
   const deps: CheckDeps = {
     lanes: {
-      lane: async () => given.lane,
-      noteRequest: async (_host, at) => {
+      lane: async () => lane,
+      // A claim holds over the lane as read: this test's runner is alone on it.
+      claimRequest: async (_host, _seen, at) => {
         calls.noted.push(at.toISOString());
+        lane = { ...lane, lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
@@ -269,11 +275,90 @@ describe('checking a board before it joins (#387)', () => {
     expect(w.calls.requests).toEqual([]);
   });
 
+  it('is "not now" when other runners keep the lane, or it starts to wait, mid-check (#452)', async () => {
+    const busy = world({ answers: { [LIST]: FEED }, cached: { [HOST]: '' } });
+    busy.deps.lanes.claimRequest = async () => false;
+    expect(await busy.check()).toEqual({
+      check: { verdict: 'not_now', code: 'lane_busy' },
+      requests: 0,
+      stopLane: true,
+    });
+    expect(busy.calls.requests).toEqual([]);
+
+    // Another runner's 429 after this check read the lane: nothing more is sent.
+    const waiting = world({ answers: { [LIST]: FEED } });
+    let reads = 0;
+    waiting.deps.lanes.lane = async () =>
+      reads++ === 0 ? undefined : { waitUntil: iso(NOW + 60_000) };
+    expect(await waiting.check()).toEqual({
+      check: { verdict: 'not_now', code: 'lane_waiting' },
+      requests: 0,
+      stopLane: true,
+    });
+    expect(waiting.calls.requests).toEqual([]);
+  });
+
   it('throws a fault of the stack’s table, so the run stops', async () => {
     const w = world({ answers: { [LIST]: FEED }, cached: { [HOST]: '' } });
-    w.deps.lanes.noteRequest = async () => {
+    w.deps.lanes.claimRequest = async () => {
       throw new Error('DynamoDB is down');
     };
     await expect(w.check()).rejects.toThrow('DynamoDB is down');
+  });
+});
+
+describe('two checks on one host at once (#452)', () => {
+  it('keeps the adapter’s gap between them, through the stack’s lane', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      // The real store over a table in memory; each call to it takes a few ms.
+      let n = 0;
+      const table = laneTable(() => (n++ * 7) % 23);
+      const BETA = candidateOf('https://job-boards.greenhouse.io/beta') as BoardCandidate;
+      const lists: Record<string, unknown> = {
+        [LIST]: FEED,
+        [`https://${HOST}/v1/boards/beta/jobs`]: FEED,
+      };
+      const sent: number[] = [];
+      /** A runner of its own: its own store, fetcher and robots.txt cache; one table. */
+      const deps = (cache = new Map<string, string>()): CheckDeps => ({
+        lanes: new CatalogVisitStore(table.client, 'boards', () => new Date()),
+        robots: {
+          get: async (host) => cache.get(host),
+          put: async (host, rules) => {
+            cache.set(host, rules);
+          },
+        },
+        fetcher: (hooks) => ({
+          fetch: async (url) => {
+            await hooks.allows(new URL(url));
+            await hooks.beforeRequest(new URL(url));
+            sent.push(Date.now());
+            return { url, text: JSON.stringify(lists[url]) };
+          },
+          fetchRobots: async (url) => {
+            await hooks.beforeRequest(new URL(url));
+            sent.push(Date.now());
+            return { status: 404, text: '', truncated: false, retryAfter: null, host: HOST };
+          },
+        }),
+        gapMs: (adapter) => adapter.policy.minGapMs,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+      });
+      const both = Promise.all([checkBoard(deps(), ACME), checkBoard(deps(), BETA)]);
+      await vi.runAllTimersAsync();
+      const [a, b] = await both;
+      expect(a.check.verdict).toBe('pass');
+      expect(b.check.verdict).toBe('pass');
+      // Each read robots.txt and its list: four requests, each a second at least from the last.
+      expect(sent).toHaveLength(4);
+      const times = [...sent].sort((x, y) => x - y);
+      for (let i = 1; i < times.length; i++) {
+        expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBeGreaterThanOrEqual(1000);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

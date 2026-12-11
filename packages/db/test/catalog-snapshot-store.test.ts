@@ -249,12 +249,25 @@ describe('listing the snapshots (#382, the weekly repair)', () => {
             IsTruncated: true,
             NextContinuationToken: 'next',
           }
-        : { Contents: [{ Key: 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz' }] },
+        : {
+            Contents: [
+              {
+                Key: 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz',
+                ETag: '"e1"',
+                LastModified: new Date('2026-12-10T12:00:00.000Z'),
+              },
+            ],
+          },
     );
     const store = new CatalogSnapshotStore({ send } as never, 'B');
+    // Each with the version a conditional removal takes, and the time of its last write.
     await expect(store.list('catalog/snapshots/v1/')).resolves.toEqual([
-      'catalog/snapshots/v1/us/it/manifest.json',
-      'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz',
+      { key: 'catalog/snapshots/v1/us/it/manifest.json' },
+      {
+        key: 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz',
+        version: '"e1"',
+        modifiedAt: new Date('2026-12-10T12:00:00.000Z'),
+      },
     ]);
     expect(send.mock.calls.map(([cmd]) => cmd.input)).toEqual([
       { Bucket: 'B', Prefix: 'catalog/snapshots/v1/' },

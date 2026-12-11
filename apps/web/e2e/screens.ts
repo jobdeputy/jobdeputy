@@ -1,6 +1,6 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
-import { expect, type Page } from '@playwright/test';
-import { moveToStep } from './checks.ts';
+import type { Page } from '@playwright/test';
+import { confirmProfile, FIRST_STEP, moveToStep, passResumeStep, skipToReview } from './checks.ts';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -56,11 +56,11 @@ export const SCREENS: Screen[] = [
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
   // #384: the crawler's page, which its user agent links to.
   { name: 'bot', path: '/bot', ready: '#bot-title' },
-  // #408: Get started free goes to sign-up (the test build's: back at once, as a new account in
-  // the US), then the set-up: the search status, the place with its city list open, the right to
-  // work there, and the terms. Sign in goes straight to sign-in.
+  // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
+  // account in the US), then the set-up: the search status, the right to work there, when they
+  // can start, and the profile check. Sign in goes straight to sign-in.
   { name: 'get-started', path: '/', open: 'Get started free', still: true, steps: toStatus },
-  { name: 'get-started-place', path: '/', open: 'Get started free', still: true, steps: toPlace },
+  { name: 'get-started-start', path: '/', open: 'Get started free', still: true, steps: toStart },
   { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
   { name: 'get-started-final', path: '/', open: 'Get started free', still: true, steps: toFinal },
   {
@@ -78,7 +78,7 @@ export const SCREENS: Screen[] = [
     still: true,
     ready: '[role="alert"]:not(:empty)',
   },
-  // The set-up's first screen, the name (#408), where a new account lands.
+  // The set-up's first screen, the résumé (#473), where a new account lands.
   { name: 'set-up', path: '/', open: 'Get started free', still: true },
   // The job titles with a typed title and a picked one chosen.
   { name: 'set-up-roles', path: '/', open: 'Get started free', still: true, steps: toStepRoles },
@@ -592,7 +592,7 @@ export async function showScreen(page: Page, screen: Screen) {
       .click();
     // #408: Get started free opens the set-up (sign-up is the test build's: back at once).
     await (screen.open === 'Get started free'
-      ? page.getByRole('heading', { level: 1, name: 'First, what should I call you?' })
+      ? page.getByRole('heading', { level: 1, name: FIRST_STEP })
       : page.getByRole('dialog')
     ).waitFor();
   }
@@ -630,11 +630,9 @@ async function toHandoff(page: Page) {
   await page.getByRole('status').filter({ hasText: 'Taking you to sign in…' }).waitFor();
 }
 
-/** #408: the set-up's name given, then its second screen, the search status. */
+/** #473: the set-up's résumé given, then its second screen, the search status. */
 async function toStatus(page: Page) {
-  await page.getByLabel('First name').fill('Alex');
-  await page.getByLabel('Last name').fill('Morgan');
-  await moveToStep(page, 'Continue', 'Where are you in your search?');
+  await passResumeStep(page);
 }
 
 /** Skips the set-up screen open now, then waits for the next one, `next`. */
@@ -645,7 +643,7 @@ async function skipTo(page: Page, next: string | RegExp) {
 
 async function toStepRoles(page: Page) {
   await toStatus(page);
-  await skipTo(page, 'Which job titles should I look for?');
+  await skipTo(page, /kind of roles/);
   await page.getByRole('combobox', { name: 'Job title' }).fill('Staff engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByText('Engineering manager', { exact: true }).click();
@@ -654,34 +652,28 @@ async function toStepRoles(page: Page) {
     .waitFor({ state: 'attached' });
 }
 
-/** The place, in the account's country (the US), with a city from its list showing. */
-async function toPlace(page: Page) {
-  await toStepRoles(page);
-  await moveToStep(page, 'Continue', 'What level are you aiming for?');
-  await skipTo(page, 'How do you want to work?');
-  await skipTo(page, 'Where in the US, and for what pay?');
-  await page.getByRole('combobox', { name: 'City (optional)' }).fill('sea');
-  await page.getByRole('option', { name: /Seattle/ }).waitFor();
-}
-
 async function toRight(page: Page) {
-  await toPlace(page);
-  await page.keyboard.press('Enter');
+  await toStepRoles(page);
   await moveToStep(page, 'Continue', 'Can you work in the US?');
   await page.getByRole('button', { name: 'Green card holder' }).click();
 }
 
-async function toStepResume(page: Page) {
+/** #473: when they can start, with an answer chosen. */
+async function toStart(page: Page) {
   await toRight(page);
-  await moveToStep(page, 'Continue', 'Add your résumé');
+  await moveToStep(page, 'Continue', 'When can you start?');
+  await page.getByRole('button', { name: 'Immediately' }).click();
+}
+
+/** #473: the résumé screen, the set-up's first, its drop zone showing. */
+async function toStepResume(page: Page) {
   await page.getByRole('button', { name: 'Choose a file' }).waitFor();
 }
 
-/** The terms: the last screen, with the résumé skipped. */
+/** #473: the last screen, the profile check, every question skipped. */
 async function toFinal(page: Page) {
-  await toStepResume(page);
-  await page.getByRole('button', { name: 'Skip for now' }).click();
-  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  await toStatus(page);
+  await skipToReview(page);
 }
 
 /** The set-up's résumé screen with this PDF chosen, once its line shows `stage`. */
@@ -775,15 +767,8 @@ async function toAiModel(page: Page) {
 }
 
 async function toResumes(page: Page) {
-  await uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready');
-  await moveToStep(page, 'Continue', /ready to start/);
-  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
-  // reach it in Firefox; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Start my search' }).click();
-  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
+  // #473: the set-up's résumé is the one the Résumés page lists.
+  await toJobs(page);
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Résumés' })
@@ -838,13 +823,7 @@ async function toProfileEdit(page: Page) {
 /** Set up and signed in: the app opens on Matches (#52), empty. */
 async function toJobs(page: Page) {
   await toFinal(page);
-  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
-  // reach it in Firefox; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Start my search' }).click();
-  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
+  await confirmProfile(page);
   await page.getByRole('link', { name: 'Go to Search' }).waitFor();
 }
 

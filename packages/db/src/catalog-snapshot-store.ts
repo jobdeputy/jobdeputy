@@ -157,9 +157,12 @@ export class CatalogSnapshotStore {
     );
   }
 
-  /** #382 (the weekly repair): every key under the prefix, a thousand a request. */
-  async list(prefix: string): Promise<string[]> {
-    const keys: string[] = [];
+  /**
+   * #382 (the weekly repair): every object under the prefix, a thousand a request, each with
+   * the version `removeIf` takes (its ETag, as `get` gives it) and the time of its last write.
+   */
+  async list(prefix: string): Promise<{ key: string; version?: string; modifiedAt?: Date }[]> {
+    const keys: { key: string; version?: string; modifiedAt?: Date }[] = [];
     let token: string | undefined;
     do {
       const page = await this.s3.send(
@@ -169,7 +172,14 @@ export class CatalogSnapshotStore {
           ...(token ? { ContinuationToken: token } : {}),
         }),
       );
-      for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
+      for (const object of page.Contents ?? []) {
+        if (!object.Key) continue;
+        keys.push({
+          key: object.Key,
+          ...(object.ETag ? { version: object.ETag } : {}),
+          ...(object.LastModified ? { modifiedAt: object.LastModified } : {}),
+        });
+      }
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token !== undefined);
     return keys;

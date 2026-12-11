@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { moveToStep, passNameStep } from './checks.ts';
+import { confirmProfile, passResumeStep, skipToReview } from './checks.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -26,22 +26,9 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
     .first()
     .click();
   // Report a problem waits for the app: through the set-up first, every optional screen skipped.
-  await page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }).waitFor();
-  await passNameStep(page);
-  await moveToStep(page, 'Skip', 'Which job titles should I look for?');
-  await page.getByText('Engineering manager', { exact: true }).click();
-  await moveToStep(page, 'Continue', /level/);
-  for (const next of [/How do you want/, /Where in/, /Can you work/, 'Add your résumé']) {
-    await moveToStep(page, 'Skip', next);
-  }
-  await moveToStep(page, 'Skip for now', /ready to start/);
-  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
-  // reach it in Firefox; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Start my search' }).click();
-  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
+  await passResumeStep(page);
+  await skipToReview(page);
+  await confirmProfile(page);
   await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
   const width = await bodyWidth(page);
   await beforeOpen?.();
@@ -50,7 +37,7 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   return width;
 }
 
-// #408: each test walks the nine set-up screens before the drawer opens, past the default 30 s on
+// #408: each test walks the six set-up screens before the drawer opens, past the default 30 s on
 // a loaded WebKit runner (iPhone); a hang still fails.
 test.describe.configure({ timeout: 90_000 });
 

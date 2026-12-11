@@ -15,7 +15,8 @@ import {
   feedReading,
   hostTimedOut,
   isExpired,
-  laneWaitMs,
+  LANE_AHEAD_GAPS,
+  laneSlot,
   linkReposts,
   NOT_NOW_CODE,
   NOT_NOW_PATIENCE,
@@ -2060,28 +2061,37 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(adapterTrips({ visits: 0, formatFailures: 0, failedBoards: 0 })).toBe(false);
   });
 
-  it('waits out the gap since the lane’s last request, and its back-off', () => {
-    expect(laneWaitMs(undefined, 1000, NOW)).toBe(0);
-    expect(laneWaitMs({}, 1000, NOW)).toBe(0);
-    expect(laneWaitMs({ lastRequestAt: ago(400) }, 1000, NOW)).toBe(600);
-    expect(laneWaitMs({ lastRequestAt: ago(5000) }, 1000, NOW)).toBe(0);
-    const waitUntil = new Date(NOW.getTime() + 90_000).toISOString();
-    expect(laneWaitMs({ lastRequestAt: ago(400), waitUntil }, 1000, NOW)).toBe(90_000);
-    expect(laneWaitMs({ waitUntil: ago(1) }, 1000, NOW)).toBe(0);
-    // A gap that is not a number is the default gap, never none; and the back-off still holds.
-    expect(laneWaitMs({ lastRequestAt: ago(100), waitUntil }, Number.NaN, NOW)).toBe(90_000);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(DEFAULT_GAP_MS - 100);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(900);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(DEFAULT_GAP_MS - 100);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, 0, NOW)).toBe(DEFAULT_GAP_MS - 100);
+  it('gives the lane’s next slot: a gap after the last one taken, never during a back-off', () => {
+    const at = (ms: number) => NOW.getTime() + ms;
+    expect(laneSlot(undefined, 1000, NOW)).toBe(at(0));
+    expect(laneSlot({}, 1000, NOW)).toBe(at(0));
+    expect(laneSlot({ lastRequestAt: ago(400) }, 1000, NOW)).toBe(at(600));
+    expect(laneSlot({ lastRequestAt: ago(5000) }, 1000, NOW)).toBe(at(0));
+    // #452: a slot another runner took ahead of now is waited out too: the next is a gap later.
+    const ahead = new Date(at(1500)).toISOString();
+    expect(laneSlot({ lastRequestAt: ahead }, 1000, NOW)).toBe(at(2500));
+    // A back-off: no slot at all, so the runner stops for the lane (as before its first request).
+    const waitUntil = new Date(at(90_000)).toISOString();
+    expect(laneSlot({ lastRequestAt: ago(400), waitUntil }, 1000, NOW)).toBe('waiting');
+    expect(laneSlot({ waitUntil: ago(1) }, 1000, NOW)).toBe(at(0));
+    // A back-off longer than any we write (a bad write) is not obeyed at all.
+    expect(laneSlot({ waitUntil: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(at(0));
+    // A gap that is not a number above zero is the default gap, never none.
+    expect(laneSlot({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(at(DEFAULT_GAP_MS - 100));
+    expect(laneSlot({ lastRequestAt: ago(100) }, -5, NOW)).toBe(at(DEFAULT_GAP_MS - 100));
+    expect(laneSlot({ lastRequestAt: ago(100) }, 0, NOW)).toBe(at(DEFAULT_GAP_MS - 100));
+    expect(laneSlot({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(at(900));
     // No gap is longer than the longest back-off.
-    expect(laneWaitMs({ lastRequestAt: NOW.toISOString() }, 1e12, NOW)).toBe(BACKOFF.maxMs);
-    // A back-off longer than any we write is obeyed for a day at most.
-    expect(laneWaitMs({ waitUntil: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(BACKOFF.maxMs);
-    // A last request in the future holds the lane for one gap, not for years.
-    expect(laneWaitMs({ lastRequestAt: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(1000);
+    expect(laneSlot({ lastRequestAt: NOW.toISOString() }, 1e12, NOW)).toBe(at(BACKOFF.maxMs));
+    // A slot further ahead than any runners could have queued (a bad write, a clock far ahead)
+    // holds nothing up: the lane is never stopped for longer than a few gaps.
+    const far = new Date(at(LANE_AHEAD_GAPS * 1000 + 1)).toISOString();
+    expect(laneSlot({ lastRequestAt: far }, 1000, NOW)).toBe(at(0));
+    const edge = new Date(at(LANE_AHEAD_GAPS * 1000)).toISOString();
+    expect(laneSlot({ lastRequestAt: edge }, 1000, NOW)).toBe(at((LANE_AHEAD_GAPS + 1) * 1000));
+    expect(laneSlot({ lastRequestAt: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(at(0));
     // A time that cannot be read holds nothing up.
-    expect(laneWaitMs({ lastRequestAt: 'soon', waitUntil: 'later' }, 1000, NOW)).toBe(0);
+    expect(laneSlot({ lastRequestAt: 'soon', waitUntil: 'later' }, 1000, NOW)).toBe(at(0));
   });
 
   it('backs off as the site asks, between a minute and a day', () => {

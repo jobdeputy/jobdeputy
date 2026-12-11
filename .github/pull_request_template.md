@@ -13,7 +13,7 @@
 
 ## How it was tested
 
-<!-- Describe what you ran and what you checked. Include commands. -->
+<!-- Describe what you ran and what you checked. Include commands. A fix names the test that fails without it and passes with it (CLAUDE.md, docs/testing.md). -->
 
 | Check | How | Result |
 |---|---|---|

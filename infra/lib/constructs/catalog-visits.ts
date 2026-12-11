@@ -283,14 +283,17 @@ export class CatalogVisits extends Construct {
       'dynamodb:UpdateItem',
     );
     props.jobs.grant(this.worker.fn, 'dynamodb:PutItem', 'dynamodb:Query');
-    const visitFiles = ['catalog/visits/', 'catalog/pending/'].map((prefix) => `${prefix}*`);
+    // #463: and a sitemap board's page memory (`catalog/pages/`).
+    const visitFiles = ['catalog/visits/', 'catalog/pending/', 'catalog/pages/'].map(
+      (prefix) => `${prefix}*`,
+    );
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
         resources: visitFiles.map((key) => props.bucket.arnForObjects(key)),
       }),
     );
-    // To list those two prefixes only, so that a file that is gone reads as "no such key", not
+    // To list those prefixes only, so that a file that is gone reads as "no such key", not
     // "access denied" (`CatalogVisitFiles`).
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({

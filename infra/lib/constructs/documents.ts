@@ -72,8 +72,12 @@ export class Documents extends Construct {
           expiration: Duration.days(CRAWL_PAGE_RETENTION_DAYS),
         },
         // #369 (0034): a long catalog visit's place is a working copy, gone after 2 days. The
-        // rest of `catalog/` (descriptions, snapshots, archive, pending closes) has no expiry.
+        // rest of `catalog/` (descriptions, snapshots, archive, pending closes) has no expiry,
+        // but the page memory below.
         { id: 'ExpireCatalogVisits', prefix: 'catalog/visits/', expiration: Duration.days(2) },
+        // #463: a sitemap board's page memory, written again by every complete read: one no read
+        // has written for 60 days is a board no longer read (removed, opted out).
+        { id: 'ExpireCatalogPages', prefix: 'catalog/pages/', expiration: Duration.days(60) },
         // #372, never prod: a pending-close file the dev test route left behind (it removes its
         // own; this is for a run that died first). Real ones stay until their close is settled.
         ...(isProd

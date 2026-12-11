@@ -37,7 +37,10 @@ function stack() {
     },
     removeIf: async (key: string, version: string) =>
       objects.get(key)?.version === version && objects.delete(key),
-    list: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+    list: async (prefix: string) =>
+      [...objects]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, { version }]) => ({ key, version, modifiedAt: NOW })),
   };
   /** The table as it is: each job's last write. */
   const current = () => [...new Map(table.map((job) => [job.jobId, job])).values()];

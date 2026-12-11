@@ -1,10 +1,13 @@
 import {
+  type AdapterContext,
   adapterById,
   DETAILS_PER_VISIT,
   descriptionHash,
   type ExtractedJob,
   feedReading,
   fixtureAdapter,
+  forgetSitemapReads,
+  type ListFrom,
   type ListResult,
   TEXT_TRIES,
   VISIT_BUDGET_MS,
@@ -19,6 +22,7 @@ import {
   type CatalogSwitches,
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { LANE_CLAIM_TRIES } from '../src/catalog-lane.js';
 import {
   ADAPTER_TRIPPED,
   newVisitReport,
@@ -125,6 +129,8 @@ const HOST = 'boards.example.test';
 const VISIT = '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
 const LIST = `https://${HOST}/list?page=1`;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** #463: a sitemap adapter's own validator: a hash, the mark, the round's turn and its time. */
+const OWN_SITEMAP = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
 
 const listed = (id: string, over: Partial<ExtractedJob> = {}): ExtractedJob => ({
   dedupeKey: `ats:greenhouse:acme:${id}`,
@@ -192,7 +198,11 @@ function world(given: World = {}) {
     ...given.board,
   } as CatalogBoard;
   const jobs = new Map((given.jobs ?? []).map((job) => [job.jobId, job]));
-  const files = { place: undefined as unknown, pending: undefined as unknown };
+  const files = {
+    place: undefined as unknown,
+    pending: undefined as unknown,
+    pages: undefined as string | undefined,
+  };
   /** #381: the descriptions stored, by job. */
   const texts = new Map<string, string>();
   const cache = new Map<string, string>();
@@ -256,8 +266,12 @@ function world(given: World = {}) {
       clearTimeout: async () => {
         calls.timeouts.push('cleared');
       },
-      noteRequest: async (_host, at) => {
+      // A claim holds over the lane as read: this test's visit is alone on it (#452).
+      claimRequest: async (_host, _seen, at) => {
         calls.noted.push(at.toISOString());
+        const held = board as unknown as { laneItem?: Record<string, unknown> };
+        held.laneItem = { ...held.laneItem, lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
@@ -305,6 +319,10 @@ function world(given: World = {}) {
       deletePending: async () => {
         files.pending = undefined;
         calls.deleted.push('pending');
+      },
+      readPages: async () => files.pages,
+      savePages: async (_key, text) => {
+        files.pages = text;
       },
     },
     descriptions: {
@@ -1633,7 +1651,7 @@ describe('descriptions (#381)', () => {
         });
         // A fault of our own (the lane's record) is no posting's: the message comes back.
         const broken = make();
-        broken.deps.visits.noteRequest = async () => {
+        broken.deps.visits.claimRequest = async () => {
           throw new Error('ProvisionedThroughputExceeded');
         };
         await expect(broken.run()).rejects.toThrow('ProvisionedThroughputExceeded');
@@ -3326,6 +3344,118 @@ describe('a list visit corrects what an older classifier read from the list’s 
     });
   });
 
+  it('#463: gives a sitemap adapter the board’s page memory, and saves the one its complete read gives', async () => {
+    const asked: (string | undefined)[] = [];
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked.push(await ctx.pages?.());
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.files.pages = 'memory-1';
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toEqual(['memory-1']);
+        expect(w.files.pages).toBe('memory-2');
+      },
+    );
+  });
+
+  it('#463: saves the page memory with this visit’s pages to be read again when the sitemap board’s mark is forgotten', async () => {
+    // Two pages: one read at this visit (its time), one remembered from an earlier one.
+    const ID_A = 'a'.repeat(32);
+    const ID_B = 'b'.repeat(32);
+    const memory = (at: number) =>
+      JSON.stringify({
+        v: 2,
+        pages: {
+          [ID_A]: [1764000000000, at, null, 0, null],
+          [ID_B]: [1764000000000, NOW - 3 * DAY, null, 0, null],
+        },
+      });
+    for (const [broken, saved] of [
+      // Review round 1: a job the readers threw on: every page this visit read is asked for
+      // again at the next visit, so the job is read again then (not a whole round later).
+      [true, forgetSitemapReads(memory(NOW), NOW)],
+      [false, memory(NOW)],
+    ] as const) {
+      await withAdapter(
+        {
+          family: 'sitemap',
+          listJobs: async () => ({
+            ...page(['1', '2']),
+            validator: OWN_SITEMAP,
+            pages: memory(NOW),
+          }),
+        },
+        async () => {
+          const w = world();
+          w.files.pages = 'memory-1';
+          if (broken) throwOn(w, (job) => job.externalId === '1');
+          await w.run();
+          expect(w.files.pages).toBe(saved);
+        },
+      );
+    }
+    expect(forgetSitemapReads(memory(NOW), NOW)).not.toBe(memory(NOW));
+  });
+
+  it('#463: goes on, logged, when a page memory cannot be read or saved', async () => {
+    let asked: string | undefined = 'not asked';
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked = await ctx.pages?.();
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.deps.files.readPages = async () => {
+          throw new Error('S3 is busy');
+        };
+        w.deps.files.savePages = async () => {
+          throw new Error('S3 is busy');
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toBeUndefined();
+        expect(w.calls.ended[0]?.validator).toBe(OWN_SITEMAP);
+        expect(w.calls.logs.filter(([level]) => level === 'warn').length).toBeGreaterThanOrEqual(2);
+      },
+    );
+  });
+
+  it('#463: keeps what the adapter carries in the visit’s place, and gives it to the next run', async () => {
+    const given: (string | undefined)[] = [];
+    let w = world();
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, from: ListFrom, ctx: AdapterContext) => {
+          given.push(ctx.carried);
+          if (from.cursor === undefined) {
+            w.tick(100_000);
+            return { ...page(['1']), complete: false, next: 'c1', pagesRead: 1 };
+          }
+          return { ...page(['2']), validator: OWN_SITEMAP };
+        },
+        carry: () => 'the list',
+      },
+      async () => {
+        w = world();
+        w.cache.set(HOST, '');
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'continued' });
+        expect(w.files.place).toMatchObject({ carried: 'the list' });
+        await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read' });
+        expect(given).toEqual([undefined, 'the list']);
+      },
+    );
+  });
+
   it('keeps no validator on a list without text while a job is unread, so the first visit that can read it writes it', async () => {
     await withAdapter(NO_TEXT, async () => {
       const w = world({ answers: { [LIST]: page(['1', '2', '3'], { validator: 'etag-1' }) } });
@@ -3414,6 +3544,103 @@ describe('the lane (#372)', () => {
       // Not a visit the adapter's hour counts: the site said nothing of its format.
       expect(w.calls.counted).toEqual([]);
     }
+  });
+});
+
+describe('a lane shared with other runners (#452)', () => {
+  /** What a lane skip leaves on the board: nothing counted against it, and it stays due. */
+  const countsNothing = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended[0];
+    expect(end).toBeDefined();
+    expect(end).not.toHaveProperty('notNows');
+    expect(end).not.toHaveProperty('failures');
+    expect(end).not.toHaveProperty('status');
+    expect(end).not.toHaveProperty('lastCompleteAt');
+    // No count for the adapter's hour, so no trip.
+    expect(w.calls.counted).toEqual([]);
+  };
+
+  it('skips, counting nothing, when another runner’s 429 makes the lane wait mid-visit', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    const reads = { n: 0 };
+    const lane = w.deps.visits.lane;
+    w.deps.visits.lane = async (host) =>
+      reads.n++ === 0 ? lane(host) : { waitUntil: iso(NOW + 60_000) };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_waiting',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+    // The other runner wrote the back-off: this visit writes none of its own.
+    expect(w.calls.backOff).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('skips, counting nothing, when other runners keep claiming the lane’s slots first', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    let claims = 0;
+    w.deps.visits.claimRequest = async () => {
+      claims += 1;
+      return false;
+    };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(claims).toBe(LANE_CLAIM_TRIES);
+    expect(w.calls.requests).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('never takes a list stopped mid-way for a whole read: nothing closed, the board due', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: page(['3']),
+      },
+    });
+    w.cache.set(HOST, '');
+    // The first page's slot is claimed; the second's never is.
+    let claims = 0;
+    const claim = w.deps.visits.claimRequest;
+    w.deps.visits.claimRequest = async (host, seen, at) =>
+      claims++ === 0 ? claim(host, seen, at) : false;
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 1,
+      closed: 0,
+    });
+    expect(w.calls.requests).toEqual([LIST]);
+    // Job 8 was not on page 1, but the list was not read to its end: it stays open, and no
+    // close is held back for it either.
+    expect(w.jobs.get('job-8')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toBeUndefined();
+    expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
+    countsNothing(w);
+    // Due at the next wave, as any skip; the place goes, as for any visit that ends.
+    expect(w.calls.ended[0]?.nextVisitAt).toBeDefined();
+    expect(w.calls.deleted).toContain('place');
+    expect(w.board.visit.state).toBe('idle');
+  });
+
+  it('skips a lane that already waits before the first request, as before, unmarked', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.lane({ waitUntil: iso(NOW + 60_000) });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'skipped', why: 'lane_waiting' });
+    // A lane the host itself is backing off: the usual skip, not one of the runners' collisions.
+    expect(report).not.toHaveProperty('skippedBusy');
   });
 });
 

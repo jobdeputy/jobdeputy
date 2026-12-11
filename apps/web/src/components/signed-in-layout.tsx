@@ -43,14 +43,22 @@ export function SignedInLayout({
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
   return (
-    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background">
+    <div
+      className={cn(
+        'grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        // #473: the set-up on the sign-in pages' background: their soft shapes on paper
+        // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
+        !report &&
+          'bg-[radial-gradient(circle_at_87%_12%,color-mix(in_oklab,var(--color-orange-soft)_55%,transparent),transparent_34%),radial-gradient(circle_at_80%_100%,color-mix(in_oklab,var(--color-green-soft)_55%,transparent),transparent_32%),radial-gradient(circle_at_10%_92%,color-mix(in_oklab,var(--color-blue-soft)_55%,transparent),transparent_36%)] bg-fixed',
+      )}
+    >
       <header
         className={cn(
           'flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-header-surface px-[17px] py-1.5',
           // #408: in the set-up, the home page's floating, frosted header (the brand and Sign out).
           report
             ? 'border-b border-line-soft sm:px-[clamp(21px,4vw,55px)]'
-            : 'mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6',
+            : 'sticky top-3 z-20 mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6',
         )}
       >
         <span className="inline-flex min-h-11 min-w-0 items-center gap-2 py-0.5 pe-2.5">

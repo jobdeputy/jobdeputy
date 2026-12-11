@@ -21,6 +21,7 @@ export * from './plan.js';
 export * from './publish.js';
 export * from './registry.js';
 export * from './repair.js';
+export * from './reshard.js';
 export * from './resolve.js';
 // #392: `rippling.ts` is built but not registered, and not exported until the PR that registers
 // it (after the maintainer's review of its terms); only its own tests import it, by path. #395:

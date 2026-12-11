@@ -11,7 +11,6 @@ import {
   hostChecked,
   hostTimedOut,
   judgeRead,
-  laneWaitMs,
   NeverReadError,
   type RobotsAnswer,
   type RobotsCache,
@@ -20,6 +19,7 @@ import {
   type SourceAdapter,
 } from '@jobdeputy/catalog';
 import type { CatalogVisitStore } from '@jobdeputy/db';
+import { LaneRefusedError, takeLaneSlot } from './catalog-lane.js';
 import type { VisitFetcher, VisitFetchHooks } from './catalog-visit.js';
 import { FetchError, RefusedHostError } from './fetch/fetcher.js';
 
@@ -28,14 +28,16 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
  * before the board joins the catalog. It goes through what a visit goes through
  * (`catalog-visit.ts`): the same safe fetcher (the honest user agent, the never-read list on
  * every hop), robots.txt with the stack's `ROBOTS#` cache, and the stack's lane for the host
- * (`LANE#<host>`): the adapter's gap from the last request to that host, whoever made it, and a
- * 429's back-off. It reads the first page of the board's list, once, and writes no job.
+ * (`LANE#<host>`): a slot claimed there before each request, so the adapter's gap holds from
+ * the last request to that host whoever made it, a visit or another check running at the same
+ * time (#452), and a 429's back-off. It reads the first page of the board's list, once, and
+ * writes no job.
  */
 
 export interface CheckDeps {
   lanes: Pick<
     CatalogVisitStore,
-    'lane' | 'noteRequest' | 'backOff' | 'noteTimeout' | 'clearTimeout'
+    'lane' | 'claimRequest' | 'backOff' | 'noteTimeout' | 'clearTimeout'
   >;
   /** The stack's robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
@@ -94,20 +96,9 @@ export async function checkBoard(
   if (until > start.getTime() && until <= start.getTime() + BACKOFF.maxMs) {
     return { check: { verdict: 'not_now', code: 'lane_waiting' }, requests, stopLane: true };
   }
-  let freeAt =
-    start.getTime() +
-    laneWaitMs(
-      lane?.lastRequestAt !== undefined ? { lastRequestAt: lane.lastRequestAt } : undefined,
-      gapMs,
-      start,
-    );
   // A timeout marked on the lane, with no answer since: a second one is the host's (as a visit).
   const timedOut = hostTimedOut(lane, start);
   const marked = lane?.timedOutAt !== undefined;
-  const waitForGap = async () => {
-    const wait = freeAt - deps.now().getTime();
-    if (wait > 0) await deps.sleep(wait);
-  };
   let robotsRetryAfter: string | null = null;
   /** The host the last robots.txt answer, or failure to answer, came from (as a visit). */
   let robotsBy: string | undefined;
@@ -124,18 +115,15 @@ export async function checkBoard(
     }
   };
   const fetcher = deps.fetcher({
+    // The lane's next slot before every request, a redirect's hops and robots.txt too.
     beforeRequest: async () => {
-      await waitForGap();
-      const sent = deps.now();
-      freeAt = sent.getTime() + gapMs;
+      await takeLaneSlot(deps, host, gapMs);
       requests += 1;
-      await deps.lanes.noteRequest(host, sent);
     },
     allows,
   });
   const fetchRobots = async (robotsUrl: string): Promise<RobotsAnswer> => {
     try {
-      await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
       robotsBy = answer.host;
@@ -155,7 +143,6 @@ export async function checkBoard(
   };
   const fetchPage: AdapterFetch = async (url, options) => {
     await allows(new URL(url));
-    await waitForGap();
     return fetcher.fetch(url, options);
   };
 
@@ -184,6 +171,8 @@ export async function checkBoard(
     error: unknown,
   ): Promise<{ verdict: 'failed' | 'blocked' | 'not_now'; code: string }> {
     if (error instanceof Stop) return { verdict: error.verdict, code: error.code };
+    // The lane is backing off (another runner's 429 too), or other runners kept claiming first.
+    if (error instanceof LaneRefusedError) return { verdict: 'not_now', code: error.code };
     if (error instanceof NeverReadError || error instanceof RefusedHostError) {
       return { verdict: 'blocked', code: 'never_read' };
     }

@@ -1410,24 +1410,40 @@ export function hostTimedOut(lane: LaneState | undefined, now: Date): boolean {
 }
 
 /**
- * How long to wait before the next request to the lane's host: until its back-off has passed,
- * and until the adapter's gap since the last request has. The gap holds from one visit to the
- * next, so many short visits still make one request a gap, not one after another.
+ * #452: how many gaps ahead of now a lane's last slot may be and still be obeyed. Each runner
+ * on a host (a visit, an import's check, the Workday sites step) holds one slot at a time, so
+ * a few gaps is all they can queue; a slot further ahead is a bad write or a clock far ahead,
+ * and would otherwise stop the lane.
  */
-export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date): number {
+export const LANE_AHEAD_GAPS = 8;
+
+/**
+ * #452: the time of the next request to the lane's host (epoch ms), or `waiting` while it is
+ * backing off. `lastRequestAt` is the last slot any runner claimed on the lane, sent or still
+ * ahead: the next is a gap after it, and never before now. The caller claims it on the lane
+ * (`claimRequest`, only over the lane it read), then waits for it, so the gap holds between
+ * runners that share the host as it holds from one visit to the next.
+ */
+export function laneSlot(
+  lane: LaneState | undefined,
+  gapMs: number,
+  now: Date,
+): number | 'waiting' {
   const time = (iso: string | undefined) => {
     const t = iso === undefined ? Number.NaN : Date.parse(iso);
     return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
   };
+  const at = now.getTime();
+  // A back-off longer than any we write (a bad write) is not obeyed: obeyed, it would stop the
+  // lane until the item is gone.
+  const until = time(lane?.waitUntil);
+  if (until > at && until <= at + BACKOFF.maxMs) return 'waiting';
   // A gap that is not a number above zero must not become no gap at all; and none is longer
-  // than the longest back-off. The back-off must still hold.
+  // than the longest back-off.
   const gap = Number.isFinite(gapMs) && gapMs > 0 ? Math.min(gapMs, BACKOFF.maxMs) : DEFAULT_GAP_MS;
-  // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
-  const last = Math.min(time(lane?.lastRequestAt), now.getTime());
-  // Nor is a back-off longer than any we write (a bad write) obeyed past that.
-  const until = Math.min(time(lane?.waitUntil), now.getTime() + BACKOFF.maxMs);
-  const free = Math.max(until, last + gap);
-  return Math.max(0, free - now.getTime());
+  const last = time(lane?.lastRequestAt);
+  if (last > at + LANE_AHEAD_GAPS * gap) return at;
+  return Math.max(at, last + gap);
 }
 
 export const BACKOFF = Object.freeze({
