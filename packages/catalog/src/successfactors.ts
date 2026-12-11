@@ -1,3 +1,4 @@
+import { readPlace } from './classify/packs/countries.js';
 import { employmentTypeFrom, isoDate, type RawJob, type RawLocation } from './job.js';
 import { decodeEntities } from './text.js';
 
@@ -211,18 +212,29 @@ function propValue(element: Found | undefined): string | undefined {
  */
 const CITY_COUNTRY = /^([^\d,]{1,100}?)(?:,\s*([^\d,]{1,100}?))?,\s*([A-Z]{2})$/;
 /**
- * Review round 1: "City, CC" whose code is also a US state's or a Canadian province's ("San Jose,
- * CA" is not Canada; "Bengaluru, IN" is India) says no country this reader can trust. Such a
- * place is kept as its text only, and the country packs read it in classification
- * (`readJobPlaces`, which knows US states and Indian cities). "City, Region, CC" keeps its parts.
+ * Review rounds 1 and 2: "City, CC" whose code is also a US state's or a Canadian province's
+ * ("San Jose, CA" is not Canada; "Bengaluru, IN" is India). When the country packs know the place
+ * (`readPlace`: US cities with their states, Indian cities), it is kept as its text only and they
+ * read it in classification. Otherwise a code that is a country (ISO 3166-1) is that country
+ * ("Berlin, DE", "Panama City, PA"), and one that is not is its state's or province's ("Toronto,
+ * ON" is Canada). A place the packs do not know whose code is both ("Wilmington, DE") is read as
+ * the country: the packs' coverage decides how often that is wrong.
  */
-const STATE_OR_PROVINCE = new Set(
+const US_STATES =
+  'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM ' +
+  'NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC';
+const CA_PROVINCES = 'AB BC MB NB NL NS NT NU ON PE QC SK YT';
+/** Codes in those lists that are also a country's or territory's own ISO 3166-1 code. */
+const ALSO_COUNTRY = new Set(
   (
-    'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM ' +
-    'NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR GU VI AS MP ' +
-    'AB BC MB NB NL NS NT NU ON PE QC SK YT'
+    'AL AZ AR CA CO DE GA ID IL IN KY LA ME MD MA MN MS MO MT NE NC PA SC SD TN VA ' +
+    'NL NU PE SK YT'
   ).split(' '),
 );
+const STATE_OR_PROVINCE = new Map<string, string>([
+  ...US_STATES.split(' ').map((code) => [code, 'US'] as const),
+  ...CA_PROVINCES.split(' ').map((code) => [code, 'CA'] as const),
+]);
 /** A street's name, not a city: common endings and beginnings (a cheap check, not a list). */
 const STREET =
   /(?:stra(?:ss|\u00df)e|gasse|weg|platz|allee|street|road|avenue|boulevard|lane|drive)$|^(?:rue|via|calle|avenida|avenue|rua)\s/i;
@@ -242,7 +254,18 @@ function placeOf(location: Found): RawLocation | undefined {
   const [, town, area, code] = match;
   const name = town?.trim();
   if (name === undefined || code === undefined || STREET.test(name)) return undefined;
-  if (area === undefined && STATE_OR_PROVINCE.has(code)) return { text: written };
+  const state = area === undefined ? STATE_OR_PROVINCE.get(code) : undefined;
+  if (state !== undefined) {
+    if (readPlace(written)?.country !== undefined) return { text: written };
+    if (!ALSO_COUNTRY.has(code)) {
+      return {
+        text: written,
+        ...(name.toLowerCase() !== 'remote' ? { city: name } : {}),
+        region: code,
+        country: state,
+      };
+    }
+  }
   return {
     text: written,
     // "Remote" is no city.
@@ -250,6 +273,13 @@ function placeOf(location: Found): RawLocation | undefined {
     ...(area !== undefined ? { region: area } : {}),
     country: code,
   };
+}
+
+/** An employer item's own `name`: not one of an item inside it (an `employee` Person's). */
+function employerName(inner: string): string | undefined {
+  const nested = items(inner);
+  if (nested === undefined) return undefined;
+  return propValue(props(cut(inner, nested), 'name')?.[0]);
 }
 
 /**
@@ -299,7 +329,7 @@ export function successFactorsPosting(html: string, now: Date): RawJob | 'expire
     organization === undefined
       ? undefined
       : /\sitemscope(?=[\s=/>])/i.test(organization.tag)
-        ? propValue(props(organization.inner, 'name')?.[0])
+        ? employerName(organization.inner)
         : propValue(organization);
   const employmentType = employmentTypeFrom(one('employmentType'));
   const remote = one('jobLocationType')?.toUpperCase() === 'TELECOMMUTE';

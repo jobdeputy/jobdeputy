@@ -229,9 +229,15 @@ describe("Career Site Builder's job page (microdata)", () => {
       '<div class="jobDisplay">',
       '<div itemprop="applicationContact" itemscope><div itemprop="title">Jane Example, Recruiter</div></div><div class="jobDisplay">',
     );
-    for (const html of [page, contact, first]) {
+    // Review round 2: nor is a Person inside the employer (its `employee`); its `name` is its own.
+    const employee = page.replace(
+      '<meta itemprop="hiringOrganization" content="Acme Operations SA">',
+      '<span itemprop="hiringOrganization" itemscope itemtype="http://schema.org/Organization"><span itemprop="employee" itemscope itemtype="http://schema.org/Person"><span itemprop="name">Jane Example</span></span><meta itemprop="name" content="Acme Operations SA"></span>',
+    );
+    for (const html of [page, contact, first, employee]) {
       const raw = read(html);
       expect(raw.title).toBe('Platform Engineer');
+      expect(raw.companyName).toBe('Acme Operations SA');
       const { descriptionHtml: _, ...fields } = raw;
       const stored = JSON.stringify(fields);
       for (const person of ['Jane Example', 'jane.example@example.com', '+41 21 000 00 00']) {
@@ -255,29 +261,40 @@ describe("Career Site Builder's job page (microdata)", () => {
     }
   });
 
-  it('reads a hostile page of long tags quickly (review round 1)', () => {
-    const filler = `<${'a'.repeat(30)}${' x'.repeat(980)}`;
-    const hostile = page.replace(
-      '<div class="jobDisplay">',
-      `<div class="jobDisplay">${filler.repeat(Math.floor((5 * 1024 * 1024) / filler.length) - 10)}`,
-    );
+  it('reads a hostile page of long tags in about the time of a plain page (review rounds 1, 2)', () => {
+    // No wall-clock bound (a shared runner is many times slower): ratios, the best of three runs.
+    const sized = (unit: string, mib: number) =>
+      page.replace(
+        '<div class="jobDisplay">',
+        `<div class="jobDisplay">${unit.repeat(Math.floor((mib * 1024 * 1024) / unit.length) - 10)}`,
+      );
+    const best = (html: string) =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const started = performance.now();
+          successFactorsPosting(html, NOW);
+          return performance.now() - started;
+        }),
+      );
+    // 5 MiB of long tags against 5 MiB of plain ones: about 1x now; over 100x with the old
+    // lookahead from every `<` (1.84 s against about 15 ms).
+    const hostile = sized(`<${'a'.repeat(30)}${' x'.repeat(980)}`, 5);
+    const plain = sized(`<p>${' x'.repeat(990)}</p>`, 5);
     expect(hostile.length).toBeLessThanOrEqual(5 * 1024 * 1024 + page.length);
-    // And a page of many small items of their own.
-    const many = page.replace(
-      '<div class="jobDisplay">',
-      `<div class="jobDisplay">${'<i itemscope></i>'.repeat(250_000)}`,
-    );
-    // The best of three runs, so a busy machine's pause is not counted (about 20 ms alone).
-    for (const html of [hostile, many]) {
-      const runs = [0, 1, 2].map(() => {
-        const started = performance.now();
-        successFactorsPosting(html, NOW);
-        return performance.now() - started;
-      });
-      expect(Math.min(...runs)).toBeLessThan(200);
-    }
+    const hostileTime = best(hostile);
+    expect(hostileTime).toBeLessThan(10 * Math.max(best(plain), 1));
+    // Many small items: five times the page, under ten times the time (the old check of every
+    // item found so far grew with the square).
+    const items = (count: number) =>
+      page.replace(
+        '<div class="jobDisplay">',
+        `<div class="jobDisplay">${'<i itemscope></i>'.repeat(count)}`,
+      );
+    expect(best(items(250_000))).toBeLessThan(10 * Math.max(best(items(50_000)), 1));
+    // And a generous bound, in case a ratio is ever too noisy to say anything.
+    expect(hostileTime).toBeLessThan(5_000);
     // Thousands of items are not a job page.
-    expect(successFactorsPosting(many, NOW)).toBeUndefined();
+    expect(successFactorsPosting(items(250_000), NOW)).toBeUndefined();
   });
 
   it('takes comments, scripts and styles out whatever their case', () => {
@@ -306,19 +323,33 @@ describe("Career Site Builder's job page (microdata)", () => {
     ]) {
       expect(read(at(street)).locations, street).toEqual([]);
     }
-    // Review round 1: a code that is also a US state's or a Canadian province's says no country
-    // the reader can trust ("San Jose, CA" is not Canada; "Bengaluru, IN" is India). The place is
-    // kept as text only, for the country packs to read in classification.
-    for (const ambiguous of [
-      'Bengaluru, IN',
-      'Pune, IN',
-      'San Jose, CA',
-      'Chicago, IL',
-      'Berlin, DE',
-      'Toronto, ON',
-    ]) {
-      expect(read(at(ambiguous)).locations, ambiguous).toEqual([{ text: ambiguous }]);
+    // Review rounds 1 and 2: a code that is also a US state's or a Canadian province's. When the
+    // country packs know the place ("San Jose, CA" is the US; "Bengaluru, IN" is India), it is
+    // kept as text only, for them to read in classification.
+    for (const known of ['Bengaluru, IN', 'Pune, IN', 'San Jose, CA', 'Chicago, IL']) {
+      expect(read(at(known)).locations, known).toEqual([{ text: known }]);
     }
+    // When they do not, a code that is a country stays one...
+    for (const [text, city, country] of [
+      ['Berlin, DE', 'Berlin', 'DE'],
+      ['Amsterdam, NL', 'Amsterdam', 'NL'],
+      ['Bogota, CO', 'Bogota', 'CO'],
+      ['Jakarta, ID', 'Jakarta', 'ID'],
+      ['Valletta, MT', 'Valletta', 'MT'],
+      ['Lima, PE', 'Lima', 'PE'],
+      ['Buenos Aires, AR', 'Buenos Aires', 'AR'],
+      ['Casablanca, MA', 'Casablanca', 'MA'],
+      ['Tunis, TN', 'Tunis', 'TN'],
+      ['Panama City, PA', 'Panama City', 'PA'],
+    ] as const) {
+      expect(read(at(text)).locations, text).toEqual([{ text, city, country }]);
+    }
+    // ...and one that is no country is its province's (the packs know no Canadian place).
+    expect(read(at('Toronto, ON')).locations).toEqual([
+      { text: 'Toronto, ON', city: 'Toronto', region: 'ON', country: 'CA' },
+    ]);
+    // (A US state that is no country is the packs' to read, whatever the city.)
+    expect(read(at('Smallville, TX')).locations).toEqual([{ text: 'Smallville, TX' }]);
     // An unambiguous code keeps its country.
     expect(read(at('London, GB')).locations).toEqual([
       { text: 'London, GB', city: 'London', country: 'GB' },
@@ -346,6 +377,13 @@ describe("Career Site Builder's job page (microdata)", () => {
     expect(countries('San Jose, CA')).toEqual(['US']);
     expect(countries('Chicago, IL')).toEqual(['US']);
     expect(countries('London, GB')).toEqual(['GB']);
+    // Review round 2: the packs know no German, Dutch or Canadian place; the reader's code stands.
+    expect(countries('Berlin, DE')).toEqual(['DE']);
+    expect(countries('Amsterdam, NL')).toEqual(['NL']);
+    expect(countries('Toronto, ON')).toEqual(['CA']);
+    // Panama City, Florida is "FL"; "PA" after it is Panama (there is no Panama City in
+    // Pennsylvania), and the packs know neither.
+    expect(countries('Panama City, PA')).toEqual(['PA']);
   });
 
   it('says remote only when the posting does, and gives no pay', () => {
