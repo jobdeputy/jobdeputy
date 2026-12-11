@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
 import { planVisits } from '@jobdeputy/catalog';
 import {
@@ -50,10 +51,11 @@ const body = z.union([
       .optional(),
   }),
   // #382: the publisher, end to end: `put` writes two jobs of a board of its own, `read`
-  // answers which of them the published files hold, `close` and `remove` close them.
+  // answers which of them the published files hold, `close` and `remove` close them;
+  // `damage` and `repair` have the weekly repair build the check's files again.
   z.strictObject({
     case: z.literal('publish'),
-    step: z.enum(['put', 'read', 'close', 'remove']),
+    step: z.enum(['put', 'read', 'close', 'remove', 'damage', 'repair']),
     boardKey: z
       .string()
       .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
@@ -329,6 +331,19 @@ async function fixtureVisit(
   };
 }
 
+/**
+ * #382: runs the stack's repair function and gives its report. A run that threw is thrown
+ * here too, with what it said.
+ */
+async function invokeRepair(functionName: string): Promise<Record<string, unknown>> {
+  lambdaClient ??= new LambdaClient({});
+  const res = await lambdaClient.send(new InvokeCommand({ FunctionName: functionName }));
+  const text = res.Payload ? Buffer.from(res.Payload).toString('utf8') : '';
+  if (res.FunctionError) throw new Error(`The repair failed: ${text.slice(0, 500)}`);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+let lambdaClient: LambdaClient | undefined;
 let deps: TestCatalogPlanDeps | undefined;
 let s3Client: S3Client | undefined;
 const s3 = () => {
@@ -350,6 +365,7 @@ export async function handler(
       TEST_SITE_URL,
       CATALOG_JOBS_TABLE_NAME,
       DOCUMENTS_BUCKET_NAME,
+      CATALOG_REPAIR_FUNCTION_NAME,
     } = process.env;
     if (!STAGE || !CATALOG_BOARDS_TABLE_NAME) {
       throw new Error('STAGE and CATALOG_BOARDS_TABLE_NAME must be set');
@@ -371,11 +387,15 @@ export async function handler(
             },
           }
         : {}),
-      ...(CATALOG_VISIT_CHECK && CATALOG_JOBS_TABLE_NAME && DOCUMENTS_BUCKET_NAME
+      ...(CATALOG_VISIT_CHECK &&
+      CATALOG_JOBS_TABLE_NAME &&
+      DOCUMENTS_BUCKET_NAME &&
+      CATALOG_REPAIR_FUNCTION_NAME
         ? {
             publish: {
               jobs: new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME),
               store: new CatalogSnapshotStore(s3(), DOCUMENTS_BUCKET_NAME),
+              repair: () => invokeRepair(CATALOG_REPAIR_FUNCTION_NAME),
               now: () => new Date(),
             },
           }

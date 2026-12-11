@@ -65,9 +65,15 @@ export interface PublishOptions {
   testBoards?: boolean;
 }
 
+/** What says where a job is published: all the weekly repair reads of most jobs. */
+export type PlacedJob = Pick<
+  CatalogJob,
+  'boardKey' | 'closedAt' | 'field' | 'family' | 'countries' | 'remoteCountries'
+>;
+
 /** Why a job is in no file, or `undefined` for a job that is published. */
 export function unpublished(
-  job: CatalogJob,
+  job: PlacedJob,
   options: PublishOptions = {},
 ): 'closed' | 'test' | 'no_country' | 'bad_name' | undefined {
   if (job.closedAt !== undefined) return 'closed';
@@ -80,10 +86,10 @@ export function unpublished(
   return undefined;
 }
 
-const isTestBoard = (job: CatalogJob) => job.boardKey.startsWith(TEST_BOARD_PREFIX);
+const isTestBoard = (job: PlacedJob) => job.boardKey.startsWith(TEST_BOARD_PREFIX);
 
 /** Where the job is and where it is open as a remote job: lowercase, each once, in order. */
-function countriesOf(job: CatalogJob): string[] {
+function countriesOf(job: PlacedJob): string[] {
   const all = [...(job.countries ?? []), ...(job.remoteCountries ?? [])]
     .filter((country): country is string => typeof country === 'string')
     .map((country) => country.toLowerCase())
@@ -92,7 +98,7 @@ function countriesOf(job: CatalogJob): string[] {
 }
 
 /** The file groups an open job is in: one per country. None for a job that is not published. */
-export function placements(job: CatalogJob, options: PublishOptions = {}): Placement[] {
+export function placements(job: PlacedJob, options: PublishOptions = {}): Placement[] {
   if (unpublished(job, options) !== undefined) return [];
   const countries = isTestBoard(job) ? [TEST_COUNTRY] : countriesOf(job);
   return countries.map((country) => ({
@@ -107,6 +113,10 @@ export const manifestKey = (country: string, field: string) =>
 
 /** A shard's name carries the family's shard count, so two layouts never share a file. */
 export const shardName = (shards: number, index: number) => `${shards}-${index}`;
+
+/** Every shard of a family with that many. */
+export const shardNames = (shards: number) =>
+  Array.from({ length: Math.max(1, shards) }, (_, index) => shardName(shards, index));
 
 export const shardKey = (placement: Placement, name: string) =>
   `${SNAPSHOT_PREFIX}${placement.country}/${placement.field}/${placement.family}/${name}.jsonl.gz`;
@@ -168,6 +178,40 @@ export interface SnapshotLine {
    * the files tells the two apart afterwards, so the mark is never taken back.)
    */
   unseen?: 'entered' | 'pending';
+}
+
+const strings = (value: unknown) =>
+  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === 'string'));
+
+/** A whole number past 2^53 is read as a BigInt, which no file's line can hold. */
+function holdsBigInt(value: unknown): boolean {
+  if (typeof value === 'bigint') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.values(value).some(holdsBigInt);
+}
+
+/**
+ * What the rules read of a job, checked: an item written by hand may lack any of it, and a
+ * line made from such a job could be one no reader of the file accepts.
+ */
+export function isWholeJob(job: unknown): job is CatalogJob {
+  if (typeof job !== 'object' || job === null) return false;
+  const j = job as Partial<Record<keyof CatalogJob, unknown>>;
+  return (
+    typeof j.boardKey === 'string' &&
+    typeof j.jobId === 'string' &&
+    // As a file's line must have it: a whole number.
+    Number.isSafeInteger(j.rev) &&
+    typeof j.dupKey === 'string' &&
+    typeof j.field === 'string' &&
+    (j.family === undefined || typeof j.family === 'string') &&
+    typeof j.detail === 'object' &&
+    j.detail !== null &&
+    strings(j.countries) &&
+    strings(j.remoteCountries) &&
+    Array.isArray(j.locations) &&
+    !holdsBigInt(job)
+  );
 }
 
 function lineOf(job: CatalogJob, seq: number): SnapshotLine {
@@ -383,11 +427,26 @@ export interface FamilyChange {
   job?: CatalogJob;
   /** Every `dupKey` the job had in this family in the batch: where its line may be. */
   dupKeys: string[];
+  /**
+   * Only the weekly repair, from its own read of the table: the file's line is of an earlier
+   * life of the item (the line's `rev` is above the job's, or the job is gone: its time to
+   * live deleted it, and the posting may have been listed again from `rev` 1). The line is
+   * replaced, or taken out, whatever its `rev`, and taking it out leaves no mark: a mark with
+   * the earlier life's `rev` would keep the posting out when it is listed again, and no record
+   * of that life can still come (the stream keeps a day; a closed job is kept fourteen).
+   */
+  asIs?: true;
 }
 
 export interface GroupChanges {
   placement: Placement;
   changes: FamilyChange[];
+  /**
+   * Shards to read though no change names them (the weekly repair): a file that was written
+   * and never committed is committed then, and one the manifest lists that is not there is
+   * written again. Names of another shard count are left out.
+   */
+  shards?: readonly string[];
 }
 
 /** A change of the table, as its stream gives it: the job before and after. */
@@ -558,7 +617,10 @@ export function applyToFamily(
   const state = new Map<string, Shard>();
   for (const [name, file] of files) {
     const lines = new Map<string, SnapshotLine>();
-    let changed = false;
+    // A file the manifest lists and that is not there (the weekly repair removed one that
+    // could not be read) is written again, empty if nothing is in it: a reader of the
+    // manifest finds every file it names.
+    let changed = file === undefined && family !== undefined && Object.hasOwn(family.files, name);
     for (const line of file?.lines ?? []) {
       const again = line.seq > committed(name) && line.seq <= (family?.seq ?? 0);
       if (again) changed = true;
@@ -597,9 +659,11 @@ export function applyToFamily(
       const line = shard.lines.get(change.jobId);
       const mark = shard.gone.get(change.jobId);
       if (shard === target && change.job !== undefined) {
-        // As new already, or an older record of a job that has left since.
-        if (line !== undefined && line.rev >= change.job.rev) continue;
-        if (mark !== undefined && mark.rev >= change.job.rev) continue;
+        if (change.asIs !== true) {
+          // As new already, or an older record of a job that has left since.
+          if (line !== undefined && line.rev >= change.job.rev) continue;
+          if (mark !== undefined && mark.rev >= change.job.rev) continue;
+        }
         // `dupOf` stays until the duplicates are marked again below, which sees it change.
         shard.lines.set(change.jobId, {
           ...lineOf(change.job, line?.seq ?? stamp),
@@ -608,6 +672,12 @@ export function applyToFamily(
         });
         shard.gone.delete(change.jobId);
         if (line === undefined) shard.entered.add(change.jobId);
+        shard.changed = true;
+      } else if (change.asIs === true) {
+        // The table's own word of another life: the line goes, and no mark is left.
+        if (line === undefined) continue;
+        shard.left.set(change.jobId, line);
+        shard.lines.delete(change.jobId);
         shard.changed = true;
       } else {
         if (line !== undefined && line.rev > change.rev) continue;
@@ -762,12 +832,14 @@ export async function publishGroups(
       : { v: 1, country, field, updatedAt: now.toISOString(), families: {} };
     const families = { ...manifest.families };
     let commit = false;
-    for (const { placement, changes } of groups) {
+    for (const { placement, changes, shards } of groups) {
       // Its own entry only: `constructor` is a name a family may have.
       const family = Object.hasOwn(manifest.families, placement.family)
         ? manifest.families[placement.family]
         : undefined;
-      const names = shardsTouched(family, changes);
+      const all = shardNames(family?.shards ?? 1);
+      const also = (shards ?? []).filter((name) => all.includes(name));
+      const names = [...new Set([...shardsTouched(family, changes), ...also])].sort();
       const read = await Promise.all(names.map((name) => store.get(shardKey(placement, name))));
       const files = new Map(
         names.map((name, i) => [name, read[i] ? readShard((read[i] as Stored).text) : undefined]),

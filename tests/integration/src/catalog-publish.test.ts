@@ -23,6 +23,8 @@ beforeAll(async () => {
 
 interface Answer {
   boardKey: string;
+  damaged?: string[];
+  report?: { rebuilt: string[]; failed: string[]; published: number; scanned: number };
   written?: string[];
   seq?: number | null;
   published?: { externalId: string; rev: number }[];
@@ -61,6 +63,18 @@ describe('the catalog publisher (deployed, #382)', () => {
           { externalId: '2', rev: 1 },
         ]);
         expect(first.seq).toBeGreaterThanOrEqual(1);
+        // The weekly repair, with its own role: the file is written over with text that is
+        // no file; the repair removes it and builds it again from the table, above every
+        // number a reader was given.
+        const { damaged } = await step('damage', boardKey);
+        expect(damaged?.length).toBeGreaterThanOrEqual(1);
+        const { report } = await step('repair');
+        expect(report?.failed).toEqual([]);
+        expect(report?.rebuilt).toEqual(damaged);
+        expect(report?.published).toBeGreaterThanOrEqual(2);
+        const rebuilt = await step('read', boardKey);
+        expect(rebuilt.published).toEqual(first.published);
+        expect(rebuilt.seq).toBeGreaterThan(first.seq as number);
         // A closed job leaves its file; the other stays, and the family's number does not
         // go back.
         expect((await step('close', boardKey)).written).toEqual(['written']);

@@ -1,9 +1,11 @@
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import {
+  BatchGetCommand,
   type DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   QueryCommand,
+  ScanCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
 import type { CatalogJob, JobField, JobLevel } from '@jobdeputy/shared';
@@ -52,6 +54,11 @@ export function catalogJobFromImage(image: Record<string, unknown>): CatalogJob 
     >,
   );
 }
+
+/** DynamoDB reads at most this many items in one batch. */
+const BATCH_GET_MAX = 100;
+/** How often a batch's throttled keys are asked for again (50 ms doubling: about 6 s). */
+const BATCH_GET_ATTEMPTS = 7;
 
 export class CatalogJobRepository {
   constructor(
@@ -142,6 +149,57 @@ export class CatalogJobRepository {
       for (const item of page.Items ?? []) jobs.push(fromItem(item));
       start = page.LastEvaluatedKey;
     } while (start !== undefined);
+    return jobs;
+  }
+
+  /**
+   * #382 (the weekly repair): every item of the table, a page at a time (DynamoDB pages at
+   * 1 MB), with only the named attributes. Not strongly consistent, at half the cost: the
+   * repair reads again, with `getJobs`, every job it then acts on. Nothing is checked: an
+   * item is given as it is stored.
+   */
+  async *scanJobs(attributes: readonly string[]): AsyncGenerator<Record<string, unknown>[]> {
+    // Every name through a placeholder: none can clash with a reserved word.
+    const names = Object.fromEntries(attributes.map((name, i) => [`#a${i}`, name]));
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ProjectionExpression: Object.keys(names).join(', '),
+          ExpressionAttributeNames: names,
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      yield (page.Items ?? []).map((item) => fromItem(item) as unknown as Record<string, unknown>);
+      start = page.LastEvaluatedKey;
+    } while (start !== undefined);
+  }
+
+  /**
+   * #382 (the weekly repair): the jobs with these keys as they are now, strongly consistent,
+   * a hundred a request. A job that is not there is left out; the order is not kept. Keys
+   * DynamoDB did not process (it throttled) are asked for again, and a batch that is still
+   * not read after the retries is thrown.
+   */
+  async getJobs(keys: readonly { boardKey: string; jobId: string }[]): Promise<CatalogJob[]> {
+    const jobs: CatalogJob[] = [];
+    for (let i = 0; i < keys.length; i += BATCH_GET_MAX) {
+      let left: Record<string, unknown>[] = keys
+        .slice(i, i + BATCH_GET_MAX)
+        .map(({ boardKey, jobId }) => ({ boardKey, jobId }));
+      for (let attempt = 1; left.length > 0; attempt += 1) {
+        if (attempt > BATCH_GET_ATTEMPTS) throw new Error('Catalog jobs not read after retries');
+        const res = await this.client.send(
+          new BatchGetCommand({
+            RequestItems: { [this.table]: { Keys: left, ConsistentRead: true } },
+          }),
+        );
+        for (const item of res.Responses?.[this.table] ?? []) jobs.push(fromItem(item));
+        left = res.UnprocessedKeys?.[this.table]?.Keys ?? [];
+        if (left.length > 0) await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
+      }
+    }
     return jobs;
   }
 

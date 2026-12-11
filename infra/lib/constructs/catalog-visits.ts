@@ -422,11 +422,12 @@ export class CatalogVisits extends Construct {
           }),
         );
         // #382, the `publish` case: it reads back the files of the country code no country
-        // has, where the publisher of such a stack puts the route's own jobs.
+        // has, where the publisher of such a stack puts the route's own jobs; and it writes
+        // one of them over with text that is no file, for the weekly repair to build again.
         const checkFiles = 'catalog/snapshots/v1/zz/*';
         this.testRoute.fn.addToRolePolicy(
           new PolicyStatement({
-            actions: ['s3:GetObject'],
+            actions: ['s3:GetObject', 's3:PutObject'],
             resources: [props.bucket.arnForObjects(checkFiles)],
           }),
         );

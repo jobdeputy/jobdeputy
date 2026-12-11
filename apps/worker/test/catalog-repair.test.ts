@@ -1,0 +1,214 @@
+import type { RepairDeps, RepairReport, RepairStore } from '@jobdeputy/catalog';
+import type { CatalogJob } from '@jobdeputy/db';
+import { CATALOG_REPAIR_LOGGED } from '@jobdeputy/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RepairFailedError, repairEmail, runRepair } from '../src/catalog-repair.js';
+
+const NOW = new Date('2026-12-13T14:20:00.000Z');
+
+const report = (over: Partial<RepairReport> = {}): RepairReport => ({
+  scanned: 120,
+  open: 100,
+  published: 90,
+  unreadable: 0,
+  manifests: 3,
+  families: 12,
+  files: 12,
+  reads: 0,
+  mended: { missing: 0, behind: 0, misplaced: 0, left: 0, other_life: 0 },
+  real: 0,
+  examples: [],
+  rebuilt: [],
+  committed: 0,
+  written: 0,
+  retries: 0,
+  failed: [],
+  ...over,
+});
+
+function job(id: string, over: Partial<CatalogJob> = {}): CatalogJob {
+  return {
+    boardKey: 'greenhouse:acme',
+    jobId: `ats:greenhouse:acme:${id}`,
+    title: `Engineer ${id}`,
+    jobUrl: `https://boards.greenhouse.io/acme/jobs/${id}`,
+    contentHash: 'c',
+    locations: [{ text: 'Austin, TX', city: 'Austin', country: 'US' }],
+    countries: ['US'],
+    field: 'it',
+    family: 'software',
+    occ: { method: 'exact', confidence: 0.9 },
+    classifierVersion: 1,
+    firstSeenAt: '2026-12-01T00:00:00.000Z',
+    changedAt: '2026-12-01T00:00:00.000Z',
+    rev: 1,
+    dupKey: `acme|engineer ${id}|austin`,
+    detail: { state: 'not_needed' },
+    source: { adapter: 'greenhouse' },
+    schemaVersion: 1,
+    ...over,
+  };
+}
+
+/** A table and a bucket in memory. */
+function deps(jobs: CatalogJob[], over: Partial<RepairStore> = {}): RepairDeps {
+  const objects = new Map<string, { text: string; version: string }>();
+  let writes = 0;
+  return {
+    store: {
+      get: async (key) => objects.get(key),
+      put: async (key, text, version) => {
+        if (objects.get(key)?.version !== version) return false;
+        writes += 1;
+        objects.set(key, { text, version: `v${writes}` });
+        return true;
+      },
+      remove: async (key) => {
+        objects.delete(key);
+      },
+      list: async (prefix) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      ...over,
+    },
+    jobs: {
+      scan: async function* () {
+        yield jobs;
+      },
+      getJobs: async (keys) => jobs.filter((j) => keys.some((key) => key.jobId === j.jobId)),
+    },
+    now: () => NOW,
+  };
+}
+
+/** What the run logged, as parsed lines. */
+function logLines() {
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+  return () =>
+    [...out.mock.calls, ...err.mock.calls, ...logged.mock.calls, ...info.mock.calls]
+      .map(([line]) => {
+        try {
+          return JSON.parse(String(line)) as Record<string, unknown>;
+        } catch {
+          return {};
+        }
+      })
+      .filter((line) => line.message === CATALOG_REPAIR_LOGGED);
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('the weekly repair’s email (#382)', () => {
+  it('says nothing when the files were what the table says', () => {
+    expect(repairEmail('jobdeputy-dev-iad', report())).toBeUndefined();
+    // What was put right for changes still on their way is no news either.
+    expect(
+      repairEmail(
+        'jobdeputy-dev-iad',
+        report({ mended: { ...report().mended, behind: 4 }, written: 2, committed: 1 }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('tells real differences, by kind, with the first of them', () => {
+    const email = repairEmail(
+      'jobdeputy-prod-iad',
+      report({
+        real: 3,
+        mended: { missing: 2, behind: 0, misplaced: 0, left: 5, other_life: 0 },
+        examples: ['missing ats:greenhouse:acme:1', 'left ats:greenhouse:acme:2'],
+      }),
+    );
+    expect(email?.subject).toBe(
+      '[jobdeputy-prod-iad] Catalog repair: 3 jobs were not in step with the table',
+    );
+    expect(email?.text).toContain('- 2 open jobs that were in no file');
+    expect(email?.text).toContain('- 5 lines of jobs that are closed, moved or gone');
+    expect(email?.text).not.toContain('older than the job');
+    expect(email?.text).toContain('- missing ats:greenhouse:acme:1');
+    expect(email?.text).toContain('3 countries and fields, 12 families, 12 files');
+    expect(email?.text).toContain('docs/runbooks/alarms.md');
+  });
+
+  it('tells a file that was built again, a run that stopped early, and what failed', () => {
+    const rebuilt = repairEmail(
+      's',
+      report({ rebuilt: ['catalog/snapshots/v1/us/it/software/1-0.jsonl.gz'] }),
+    );
+    expect(rebuilt?.subject).toBe('[s] Catalog repair: 1 files were built again');
+    expect(rebuilt?.text).toContain('- catalog/snapshots/v1/us/it/software/1-0.jsonl.gz');
+    expect(repairEmail('s', report({ partial: 'time' }))).toMatchObject({
+      subject: '[s] Catalog repair: the run stopped early',
+      text: expect.stringContaining('its time was up'),
+    });
+    expect(repairEmail('s', report({ partial: 'reads' }))?.text).toContain(
+      'as many jobs one by one as a run may',
+    );
+    const failed = repairEmail(
+      's',
+      report({ real: 2, failed: ['gb/it: Not a snapshot manifest'] }),
+    );
+    expect(failed?.subject).toBe('[s] Catalog repair: 1 could not be repaired');
+    expect(failed?.text).toContain('- gb/it: Not a snapshot manifest');
+  });
+
+  it('keeps the subject within what an email topic takes', () => {
+    const email = repairEmail('x'.repeat(120), report({ partial: 'time' }));
+    expect(email?.subject).toHaveLength(100);
+  });
+});
+
+describe('a run of the weekly repair (#382)', () => {
+  it('logs one line with its report and emails nothing when nothing was wrong', async () => {
+    const lines = logLines();
+    const send = vi.fn(async () => {});
+    const done = await runRepair(deps([]), 'jobdeputy-dev-iad', send);
+    expect(done).toMatchObject({ scanned: 0, real: 0, failed: [] });
+    expect(send).not.toHaveBeenCalled();
+    expect(lines()).toMatchObject([{ level: 'INFO', scanned: 0, manifests: 0 }]);
+  });
+
+  it('puts right what differs and emails the differences that are real', async () => {
+    const lines = logLines();
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    const done = await runRepair(deps([job('1'), job('2')]), 'jobdeputy-dev-iad', send);
+    expect(done).toMatchObject({ real: 2, written: 1, mended: { missing: 2 } });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0].subject).toBe(
+      '[jobdeputy-dev-iad] Catalog repair: 2 jobs were not in step with the table',
+    );
+    expect(lines()).toMatchObject([{ level: 'INFO', real: 2, published: 2 }]);
+  });
+
+  it('sends no email where there is no topic, and still repairs', async () => {
+    logLines();
+    const done = await runRepair(deps([job('1')]), 'jobdeputy-dev-pr1-iad', undefined);
+    expect(done).toMatchObject({ real: 1, written: 1 });
+  });
+
+  it('logs an error, emails and throws when a country and field could not be repaired', async () => {
+    const lines = logLines();
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    const broken = deps([job('1')], {
+      put: async () => {
+        throw new Error('S3 is not answering');
+      },
+    });
+    const run = runRepair(broken, 'jobdeputy-dev-iad', send);
+    await expect(run).rejects.toThrow(RepairFailedError);
+    await expect(run).rejects.toThrow('us/it: S3 is not answering');
+    expect(send.mock.calls[0]?.[0].subject).toContain('1 could not be repaired');
+    expect(lines()).toMatchObject([{ level: 'ERROR', failed: ['us/it: S3 is not answering'] }]);
+  });
+
+  it('throws what the pass over the table throws, with nothing logged as a report', async () => {
+    const lines = logLines();
+    const broken = deps([]);
+    broken.jobs.scan = () => {
+      throw new Error('throttled');
+    };
+    await expect(runRepair(broken, 's', undefined)).rejects.toThrow('throttled');
+    expect(lines()).toEqual([]);
+  });
+});

@@ -24,7 +24,9 @@ export const PUBLISH_CHECK_PLACE = {
 
 export interface PublishCheckDeps {
   jobs: Pick<CatalogJobRepository, 'saveJob'>;
-  store: Pick<CatalogSnapshotStore, 'get'>;
+  store: Pick<CatalogSnapshotStore, 'get' | 'write'>;
+  /** Starts the stack's own repair function and waits for its report. */
+  repair: () => Promise<Record<string, unknown>>;
   now: () => Date;
 }
 
@@ -71,12 +73,20 @@ const closed = (job: CatalogJob, now: Date): CatalogJob => ({
  * - `put` writes two jobs on a board of its own.
  * - `read` answers which of them a reader of the files sees (committed lines only).
  * - `close` closes the first; `remove` closes both. Closed jobs expire in an hour.
+ * - `damage` writes text that is no file over the check's files; `repair` runs the weekly
+ *   repair, which removes such a file and builds it again from the table. Together they prove
+ *   the repair's own permissions: the pass over the table, the reads, and the three kinds of
+ *   S3 call.
  */
 export async function publishCheck(
-  input: { step: 'put' | 'read' | 'close' | 'remove'; boardKey?: string | undefined },
+  input: {
+    step: 'put' | 'read' | 'close' | 'remove' | 'damage' | 'repair';
+    boardKey?: string | undefined;
+  },
   deps: PublishCheckDeps,
 ): Promise<Record<string, unknown>> {
   const now = deps.now();
+  if (input.step === 'repair') return { report: await deps.repair() };
   const boardKey = input.step === 'put' ? `${TEST_BOARD_PREFIX}${randomUUID()}` : input.boardKey;
   if (boardKey === undefined) throw new RangeError('This step needs the boardKey');
   const [first, second] = ['1', '2'].map((id) => checkJob(boardKey, id, now)) as [
@@ -105,6 +115,13 @@ export async function publishCheck(
   const family = stored
     ? readManifest(stored.text).families[PUBLISH_CHECK_PLACE.family]
     : undefined;
+  if (input.step === 'damage') {
+    const damaged = Object.keys(family?.files ?? {}).map((name) =>
+      shardKey(PUBLISH_CHECK_PLACE, name),
+    );
+    for (const key of damaged) await deps.store.write(key, 'damaged by the publish check\n');
+    return { boardKey, damaged };
+  }
   const published: { externalId: string; rev: number }[] = [];
   for (const [name, { seq: committed }] of Object.entries(family?.files ?? {})) {
     const file = await deps.store.get(shardKey(PUBLISH_CHECK_PLACE, name));

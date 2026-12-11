@@ -98,7 +98,8 @@ On the shared stacks (#383): the CloudWatch dashboard `<stack>-catalog` (for exa
 | Mass-close guard hits | Dashboard: "Mass-close guard"; the report. A hold counts once, on the visit that makes it |
 | Catalog cost per day | The report's estimate (Lambda GB-seconds and runs of the worker and planner, and one write unit per job written or closed and per visit); the dashboard shows the GB-seconds. The bill is the truth |
 | Adapters switched off, dead letters | Their own alarm and the queue health check; also charted, and the report lists a switched-off adapter every day until it is cleared |
-| Snapshot age, rebuild differences, the snapshot targets | Not yet: they come with the publisher ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)) |
+| Rebuild differences | The weekly repair's email, only when it found some ([alarms.md](alarms.md#the-catalogs-weekly-repair)); every run's counts are in its one log line, `Catalog repair` |
+| Snapshot age, the snapshot targets | Not yet: they come with the rest of the publisher ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)) |
 
 Logs Insights bills each query by the data it scans (half a cent per gigabyte; a day of the worker's logs is far less); the logs are kept 14 days, so the dashboard's widest useful range is two weeks. To run the report now, invoke the function with an empty event (`{}`): it emails only if there was a visit in the last 24 hours or an adapter is switched off.
 

@@ -202,6 +202,43 @@ describe('the snapshots’ store in S3 (#382)', () => {
   });
 });
 
+describe('listing the snapshots (#382, the weekly repair)', () => {
+  it('gives every key under the prefix, page after page', async () => {
+    const send = vi.fn(async (cmd: ListObjectsV2Command) =>
+      cmd.input.ContinuationToken === undefined
+        ? {
+            Contents: [{ Key: 'catalog/snapshots/v1/us/it/manifest.json' }, {}],
+            IsTruncated: true,
+            NextContinuationToken: 'next',
+          }
+        : { Contents: [{ Key: 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz' }] },
+    );
+    const store = new CatalogSnapshotStore({ send } as never, 'B');
+    await expect(store.list('catalog/snapshots/v1/')).resolves.toEqual([
+      'catalog/snapshots/v1/us/it/manifest.json',
+      'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz',
+    ]);
+    expect(send.mock.calls.map(([cmd]) => cmd.input)).toEqual([
+      { Bucket: 'B', Prefix: 'catalog/snapshots/v1/' },
+      { Bucket: 'B', Prefix: 'catalog/snapshots/v1/', ContinuationToken: 'next' },
+    ]);
+  });
+
+  it('gives nothing where there is nothing, and throws a refusal', async () => {
+    const empty = new CatalogSnapshotStore({ send: vi.fn(async () => ({})) } as never, 'B');
+    await expect(empty.list('catalog/snapshots/v1/')).resolves.toEqual([]);
+    const refused = new CatalogSnapshotStore(
+      {
+        send: vi.fn(async () => {
+          throw failure('AccessDenied', 403);
+        }),
+      } as never,
+      'B',
+    );
+    await expect(refused.list('catalog/')).rejects.toThrow('AccessDenied');
+  });
+});
+
 describe('a job from a stream image (#382)', () => {
   it('reads sets as sorted lists and numbers as numbers', () => {
     const job = catalogJobFromImage({

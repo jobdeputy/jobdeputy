@@ -1,0 +1,111 @@
+import { Duration, type RemovalPolicy } from 'aws-cdk-lib';
+import type { Table } from 'aws-cdk-lib/aws-dynamodb';
+import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
+import type { Bucket } from 'aws-cdk-lib/aws-s3';
+import type { Topic } from 'aws-cdk-lib/aws-sns';
+import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
+import { Construct } from 'constructs';
+import { AppFunction } from './node-function.js';
+import type { QueueHealth } from './queue-health.js';
+
+export interface CatalogRepairProps {
+  /** The stack ID; the failure queue's name starts with it. */
+  readonly namePrefix: string;
+  /** `catalog-jobs`. */
+  readonly jobs: Table;
+  /** The bucket whose `catalog/snapshots/` prefix holds the published files. */
+  readonly bucket: Bucket;
+  /**
+   * Shared stacks only, both or neither: the run is scheduled, its email goes to the alarm
+   * topic, and its failure queue is watched.
+   */
+  readonly shared?: { readonly health: QueueHealth; readonly alarmTopic: Topic } | undefined;
+  /** Personal and PR stacks only: as the publisher of the same stack (`CatalogPublisher`). */
+  readonly testBoards: boolean;
+  readonly removalPolicy: RemovalPolicy;
+}
+
+/**
+ * When the repair runs on a shared stack (UTC): Sundays at 14:20. The day's last wave (2 AM
+ * in the US) began at least seven hours before and the next (Monday's 2 AM in India) is six
+ * hours away, so nearly nothing is on its way to a file.
+ */
+export const CATALOG_REPAIR_AT = { weekDay: 'SUN', hour: '14', minute: '20' } as const;
+
+/**
+ * #382 (docs/flows/catalog.md, "Publishing", Repair): the weekly repair of the snapshots. A
+ * function that reads the whole `catalog-jobs` table once, compares the published files with
+ * it and puts right what differs. Nothing here costs while it does not run.
+ *
+ * On a personal or PR stack the function is there and not scheduled: the dev test route
+ * starts it, so the integration test proves its permissions.
+ */
+export class CatalogRepair extends Construct {
+  readonly fn: AppFunction;
+  /** Shared stacks: where a run that failed is recorded. */
+  readonly failureQueue: Queue | undefined;
+
+  constructor(scope: Construct, id: string, props: CatalogRepairProps) {
+    super(scope, id);
+    this.fn = new AppFunction(this, 'Fn', {
+      entry: 'apps/worker/src/catalog-repair.ts',
+      // One pass over the whole table and every file. It stops by itself two minutes before
+      // this (`REPAIR_TIME_LEFT_MS`) and says how far it came.
+      timeout: Duration.minutes(15),
+      // The pass keeps a few hundred bytes per published job, and a file is read whole.
+      memorySize: 2048,
+      removalPolicy: props.removalPolicy,
+      environment: {
+        STACK_NAME: props.namePrefix,
+        CATALOG_JOBS_TABLE_NAME: props.jobs.tableName,
+        DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
+        ...(props.shared ? { ALARM_TOPIC_ARN: props.shared.alarmTopic.topicArn } : {}),
+        ...(props.testBoards ? { CATALOG_PUBLISH_TEST_BOARDS: '1' } : {}),
+      },
+    });
+    const fn = this.fn.fn;
+    // The pass, and each job it then acts on read again. It never writes the table.
+    props.jobs.grant(fn, 'dynamodb:Scan', 'dynamodb:BatchGetItem');
+    // The snapshots only: read, written, and a file that cannot be read removed.
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+        resources: [props.bucket.arnForObjects('catalog/snapshots/*')],
+      }),
+    );
+    // Which countries and fields have files; and a file that is not there reads as "access
+    // denied" to a role that may not list (`CatalogSnapshotStore`).
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [props.bucket.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['catalog/snapshots/*'] } },
+      }),
+    );
+
+    if (!props.shared) return;
+    const name = `${props.namePrefix}-catalog-repair`;
+    this.failureQueue = new Queue(this, 'FailureQueue', {
+      queueName: `${name}-failures`,
+      // Gone before the next week's run: the queue check emails only when a queue goes from
+      // empty to not, so each week's failure is told.
+      retentionPeriod: Duration.days(6),
+      encryption: QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+    });
+    // No retry: a run that failed is a run to look at, and the next week's is the retry.
+    fn.configureAsyncInvoke({
+      retryAttempts: 0,
+      onFailure: new SqsDestination(this.failureQueue),
+    });
+    props.shared.health.watch(name, this.failureQueue, this.failureQueue);
+    props.shared.alarmTopic.grantPublish(fn);
+    new Rule(this, 'Schedule', {
+      schedule: Schedule.cron(CATALOG_REPAIR_AT),
+      targets: [new LambdaFunction(fn, { retryAttempts: 0 })],
+    });
+  }
+}

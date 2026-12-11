@@ -1,0 +1,855 @@
+import type { CatalogJob } from '@jobdeputy/shared';
+import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  applyToFamily,
+  type FamilyChange,
+  groupChanges,
+  type Manifest,
+  manifestKey,
+  publishGroups,
+  readLines,
+  readManifest,
+  readShard,
+  type ShardFile,
+  type Stored,
+  shardKey,
+  shardName,
+  shardOf,
+  shardText,
+} from '../src/publish.js';
+import {
+  type Candidate,
+  familyCandidates,
+  misplacedLine,
+  type RepairDeps,
+  type RepairStore,
+  repairChanges,
+  repairSnapshots,
+  type SeenJob,
+  TableView,
+} from '../src/repair.js';
+
+const NOW = new Date('2026-12-13T04:00:00.000Z');
+const OLD = '2026-12-01T00:00:00.000Z';
+const RECENT = '2026-12-13T03:30:00.000Z';
+
+function job(id: string, over: Partial<CatalogJob> = {}): CatalogJob {
+  return {
+    boardKey: 'greenhouse:acme',
+    jobId: `ats:greenhouse:acme:${id}`,
+    title: `Engineer ${id}`,
+    jobUrl: `https://boards.greenhouse.io/acme/jobs/${id}`,
+    contentHash: 'c',
+    locations: [{ text: 'Austin, TX', city: 'Austin', country: 'US' }],
+    countries: ['US'],
+    field: 'it',
+    family: 'software',
+    occ: { method: 'exact', confidence: 0.9 },
+    classifierVersion: 1,
+    firstSeenAt: OLD,
+    changedAt: OLD,
+    rev: 1,
+    dupKey: `acme|engineer ${id}|austin`,
+    detail: { state: 'not_needed' },
+    source: { adapter: 'greenhouse' },
+    schemaVersion: 1,
+    ...over,
+  };
+}
+
+const closed = (id: string, over: Partial<CatalogJob> = {}) =>
+  job(id, { closedAt: OLD, ttl: Date.parse(OLD) / 1000 + 14 * 86_400, rev: 2, ...over });
+
+const US = { country: 'us', field: 'it', family: 'software' };
+const id = (n: string) => job(n).jobId;
+
+/** An in-memory store with versions, as S3's conditional writes behave. */
+function memory() {
+  const objects = new Map<string, Stored>();
+  let writes = 0;
+  const removed: string[] = [];
+  /** Run once, before the next conditional write: another writer gets in first. */
+  let before: (() => Promise<void>) | undefined;
+  const store: RepairStore = {
+    get: async (key) => objects.get(key),
+    put: async (key, text, version) => {
+      const first = before;
+      before = undefined;
+      await first?.();
+      if (objects.get(key)?.version !== version) return false;
+      writes += 1;
+      objects.set(key, { text, version: `v${writes}` });
+      return true;
+    },
+    remove: async (key) => {
+      removed.push(key);
+      objects.delete(key);
+    },
+    list: async (prefix) => [...objects.keys()].filter((key) => key.startsWith(prefix)).sort(),
+  };
+  return {
+    store,
+    objects,
+    removed,
+    writes: () => writes,
+    interrupt: (run: () => Promise<void>) => {
+      before = run;
+    },
+    manifest: (country = 'us', field = 'it'): Manifest | undefined => {
+      const stored = objects.get(manifestKey(country, field));
+      return stored ? readManifest(stored.text) : undefined;
+    },
+    shard: (name = '1-0', placement = US): ShardFile | undefined => {
+      const stored = objects.get(shardKey(placement, name));
+      return stored ? readShard(stored.text) : undefined;
+    },
+    /** Puts an object there as it is, whatever was. */
+    set: (key: string, text: string) => {
+      writes += 1;
+      objects.set(key, { text, version: `v${writes}` });
+    },
+  };
+}
+
+/** The table: what the pass sees, and what a read of a job gives now. */
+function table(...jobs: CatalogJob[]) {
+  const now = new Map(jobs.map((j) => [j.jobId, j as unknown]));
+  let pass: unknown[] | undefined;
+  let reads = 0;
+  const jobsDeps: RepairDeps['jobs'] = {
+    scan: async function* () {
+      const all = pass ?? [...now.values()];
+      // Two pages, so a pass is more than one.
+      yield all.slice(0, 1);
+      yield all.slice(1);
+    },
+    getJobs: async (keys) => {
+      reads += keys.length;
+      return keys.flatMap(({ jobId }) => (now.has(jobId) ? [now.get(jobId)] : []));
+    },
+  };
+  return {
+    jobs: jobsDeps,
+    reads: () => reads,
+    /** The pass sees these; reads see the table as it is. */
+    passSaw: (...seen: unknown[]) => {
+      pass = seen;
+    },
+    put: (j: CatalogJob) => now.set(j.jobId, j),
+    putRaw: (jobId: string, item: unknown) => now.set(jobId, item),
+    remove: (jobId: string) => now.delete(jobId),
+  };
+}
+
+/** What the stream's publisher does with a change of the table. */
+async function streamed(
+  store: RepairStore,
+  records: { old?: CatalogJob; new?: CatalogJob }[],
+  at = NOW,
+) {
+  for (const group of groupChanges(records)) {
+    await publishGroups(store, group.placement.country, group.placement.field, [group], at);
+  }
+}
+
+const run = (m: ReturnType<typeof memory>, t: ReturnType<typeof table>, over = {}) =>
+  repairSnapshots({ store: m.store, jobs: t.jobs, now: () => NOW, ...over });
+
+const lineIds = (file: ShardFile | undefined) => file?.lines.map((line) => line.jobId) ?? [];
+
+describe('the pass over the table', () => {
+  it('keeps each open job under every file group it is in', () => {
+    const view = new TableView();
+    view.add(job('1'));
+    view.add(job('2', { countries: ['US'], remoteCountries: ['GB'] }));
+    view.add(closed('3'));
+    view.add(job('4', { countries: [] }));
+    const { family: _family, ...noFamily } = job('5');
+    view.add(noFamily);
+    expect([...view.groups.keys()].sort()).toEqual(['gb/it', 'us/it']);
+    expect([...(view.groups.get('us/it')?.keys() ?? [])].sort()).toEqual(['none', 'software']);
+    expect(view.groups.get('us/it')?.get('software')?.get(id('2'))).toEqual({
+      boardKey: 'greenhouse:acme',
+      rev: 1,
+      dupKey: job('2').dupKey,
+    });
+    expect(view.groups.get('gb/it')?.get('software')?.has(id('2'))).toBe(true);
+    expect(view).toMatchObject({ scanned: 5, open: 4, published: 3, unreadable: 0 });
+  });
+
+  it('counts an item that is no job and goes on', () => {
+    const view = new TableView();
+    view.add({ boardKey: 'greenhouse:acme', jobId: 'x', rev: 1.5, dupKey: 'd', field: 'it' });
+    view.add({ boardKey: 'greenhouse:acme', jobId: 'y', rev: 1, field: 'it' });
+    view.add({ ...job('1'), countries: 'US' });
+    view.add(null);
+    view.add(job('2'));
+    expect(view).toMatchObject({ scanned: 5, unreadable: 4, published: 1 });
+  });
+
+  it('leaves a test board out, and has it only under the test country where a test reads it', () => {
+    const test = job('1', { boardKey: `${TEST_BOARD_PREFIX}a`, countries: ['US', 'ZZ'] });
+    const off = new TableView();
+    off.add(test);
+    expect(off.groups.size).toBe(0);
+    const on = new TableView({ testBoards: true });
+    on.add(test);
+    expect([...on.groups.keys()]).toEqual(['zz/it']);
+  });
+});
+
+describe('a family’s files against the pass', () => {
+  const seen = (...jobs: CatalogJob[]) =>
+    new Map<string, SeenJob>(
+      jobs.map((j) => [j.jobId, { boardKey: j.boardKey, rev: j.rev, dupKey: j.dupKey }]),
+    );
+  const file = (...jobs: CatalogJob[]): ShardFile =>
+    applyToFamily(
+      undefined,
+      new Map([['1-0', undefined]]),
+      jobs.map((j) => ({ jobId: j.jobId, rev: j.rev, job: j, dupKeys: [j.dupKey] })),
+      NOW,
+    ).write[0]?.file as ShardFile;
+  const entry = (seq: number, shards = 1) => ({
+    seq,
+    shards,
+    files: { [`${shards}-0`]: { seq, jobs: 0 } },
+    jobs: 0,
+    updatedAt: '',
+  });
+
+  it('finds nothing when every job has a line as the pass saw the job', () => {
+    const files = new Map([['1-0', file(job('1'), job('2', { rev: 5 }))]]);
+    expect(familyCandidates(entry(1), files, seen(job('1'), job('2', { rev: 5 })), NOW)).toEqual({
+      candidates: [],
+      uncommitted: [],
+    });
+  });
+
+  it('names a job whose line is above the pass: a change since, or an earlier life', () => {
+    const files = new Map([['1-0', file(job('1', { rev: 5 }))]]);
+    const { candidates } = familyCandidates(entry(1), files, seen(job('1', { rev: 3 })), NOW);
+    expect(candidates.map((c) => c.lines)).toEqual([
+      [{ shard: '1-0', rev: 5, dupKey: job('1').dupKey }],
+    ]);
+  });
+
+  it('names a job without a line, one with an older line, and a line without a job', () => {
+    const files = new Map([['1-0', file(job('2'), job('3'))]]);
+    const { candidates } = familyCandidates(
+      entry(1),
+      files,
+      seen(job('1'), job('2', { rev: 4 })),
+      NOW,
+    );
+    expect(candidates).toEqual([
+      { jobId: id('1'), boardKey: 'greenhouse:acme', lines: [] },
+      {
+        jobId: id('2'),
+        boardKey: 'greenhouse:acme',
+        lines: [{ shard: '1-0', rev: 1, dupKey: job('2').dupKey }],
+      },
+      {
+        jobId: id('3'),
+        boardKey: 'greenhouse:acme',
+        lines: [{ shard: '1-0', rev: 1, dupKey: job('3').dupKey }],
+      },
+    ]);
+  });
+
+  it('takes a job with no file at all as one without a line', () => {
+    const { candidates } = familyCandidates(
+      undefined,
+      new Map([['1-0', undefined]]),
+      seen(job('1')),
+      NOW,
+    );
+    expect(candidates.map((c) => c.jobId)).toEqual([id('1')]);
+  });
+
+  it('leaves a job that left the file at that rev or later, while the mark counts', () => {
+    const gone = (rev: number, at: string): ShardFile => ({
+      seq: 3,
+      lines: [],
+      gone: [{ gone: id('1'), rev, at }],
+    });
+    const at = (file: ShardFile, rev: number) =>
+      familyCandidates(entry(3), new Map([['1-0', file]]), seen(job('1', { rev })), NOW).candidates
+        .length;
+    expect(at(gone(2, '2026-12-12T10:00:00.000Z'), 2)).toBe(0);
+    expect(at(gone(2, '2026-12-12T10:00:00.000Z'), 3)).toBe(1);
+    // Two days and more: the mark is no longer one.
+    expect(at(gone(2, '2026-12-11T03:59:00.000Z'), 2)).toBe(1);
+  });
+
+  it('names a job whose line is in a shard its key no longer names', () => {
+    const keys = ['a', 'b', 'c', 'd', 'e'];
+    const other = keys.find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
+    const [from, to] = [shardName(2, shardOf('a', 2)), shardName(2, shardOf(other, 2))];
+    const old: ShardFile = { ...file(job('1', { dupKey: 'a' })), seq: 1 };
+    const files = new Map<string, ShardFile | undefined>([
+      [from, old],
+      [to, undefined],
+    ]);
+    const { candidates } = familyCandidates(
+      { seq: 1, shards: 2, files: { [from]: { seq: 1, jobs: 1 } }, jobs: 1, updatedAt: '' },
+      files,
+      seen(job('1', { dupKey: other })),
+      NOW,
+    );
+    expect(candidates).toEqual([
+      {
+        jobId: id('1'),
+        boardKey: 'greenhouse:acme',
+        lines: [{ shard: from, rev: 1, dupKey: 'a' }],
+      },
+    ]);
+  });
+
+  it('names the files that were written and never committed', () => {
+    const files = new Map([['1-0', { ...file(job('1')), seq: 4 }]]);
+    expect(familyCandidates(entry(3), files, seen(job('1')), NOW).uncommitted).toEqual(['1-0']);
+    expect(familyCandidates(entry(4), files, seen(job('1')), NOW).uncommitted).toEqual([]);
+    // No entry in the manifest at all: the file's first write was never committed.
+    expect(familyCandidates(undefined, files, seen(job('1')), NOW).uncommitted).toEqual(['1-0']);
+  });
+
+  it('knows a line that is in the wrong shard', () => {
+    const one = file(job('1', { dupKey: 'a' }));
+    expect(misplacedLine('1-0', one, 1)).toBeUndefined();
+    const wrong = shardName(2, 1 - shardOf('a', 2));
+    expect(misplacedLine(wrong, one, 2)).toBe(id('1'));
+    expect(misplacedLine(shardName(2, shardOf('a', 2)), one, 2)).toBeUndefined();
+  });
+});
+
+describe('what a candidate becomes', () => {
+  const candidate = (n: string, ...revs: number[]): Candidate => ({
+    jobId: id(n),
+    boardKey: 'greenhouse:acme',
+    lines: revs.map((rev) => ({ shard: '1-0', rev, dupKey: job(n).dupKey })),
+  });
+  const of = (candidates: Candidate[], ...fresh: CatalogJob[]) =>
+    repairChanges(US, 1, candidates, new Map(fresh.map((j) => [j.jobId, j])), NOW);
+
+  it('adds a job that has no line, and a job whose line is older', () => {
+    const fresh = [job('1'), job('2', { rev: 3, changedAt: RECENT })];
+    expect(of([candidate('1'), candidate('2', 1)], ...fresh)).toEqual({
+      changes: [
+        { jobId: id('1'), rev: 1, job: fresh[0], dupKeys: [job('1').dupKey] },
+        { jobId: id('2'), rev: 3, job: fresh[1], dupKeys: [job('2').dupKey] },
+      ],
+      differences: [
+        { jobId: id('1'), kind: 'missing', real: true },
+        // Changed half an hour ago: the stream may still bring it.
+        { jobId: id('2'), kind: 'behind', real: false },
+      ],
+    });
+  });
+
+  it('counts a change exactly an hour old as one still on its way', () => {
+    const at = (changedAt: string) =>
+      of([candidate('1')], job('1', { changedAt })).differences[0]?.real;
+    expect(at('2026-12-13T03:00:00.000Z')).toBe(false);
+    expect(at('2026-12-13T02:59:59.000Z')).toBe(true);
+    expect(at('not a time')).toBe(true);
+  });
+
+  it('does nothing for a job the stream has brought since the files were read', () => {
+    expect(of([candidate('1', 4)], job('1', { rev: 4 }))).toEqual({ changes: [], differences: [] });
+  });
+
+  it('does nothing for a job the pass saw that is closed by now and has no line', () => {
+    expect(of([candidate('1')], closed('1'))).toEqual({ changes: [], differences: [] });
+    expect(of([candidate('1')])).toEqual({ changes: [], differences: [] });
+  });
+
+  it('takes out the line of a job that is closed or in other files now, with its rev', () => {
+    const moved = job('2', { rev: 5, family: 'data', changedAt: RECENT });
+    expect(of([candidate('1', 1), candidate('2', 4)], closed('1'), moved)).toEqual({
+      changes: [
+        { jobId: id('1'), rev: 2, dupKeys: [job('1').dupKey] },
+        { jobId: id('2'), rev: 5, dupKeys: [job('2').dupKey] },
+      ],
+      differences: [
+        { jobId: id('1'), kind: 'left', real: true },
+        { jobId: id('2'), kind: 'left', real: false },
+      ],
+    });
+  });
+
+  it('takes out the line of a job that is gone, as it is', () => {
+    expect(of([candidate('1', 6)])).toEqual({
+      changes: [{ jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: true }],
+      differences: [{ jobId: id('1'), kind: 'left', real: true }],
+    });
+  });
+
+  it('replaces a line of an earlier life of the item, as it is', () => {
+    // The posting was listed again from rev 1 after its closed item expired.
+    const again = job('1', { rev: 1, changedAt: RECENT });
+    expect(of([candidate('1', 6)], again)).toEqual({
+      changes: [{ jobId: id('1'), rev: 1, job: again, dupKeys: [again.dupKey], asIs: true }],
+      differences: [{ jobId: id('1'), kind: 'other_life', real: true }],
+    });
+    // And one that is closed in its new life: the line goes, with no mark.
+    const shut = closed('1', { rev: 2 });
+    expect(of([candidate('1', 6)], shut).changes).toEqual([
+      { jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: true },
+    ]);
+  });
+
+  it('moves a line to the shard the job’s key names now', () => {
+    const other = ['b', 'c', 'd', 'e'].find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
+    const from = shardName(2, shardOf('a', 2));
+    const fresh = job('1', { dupKey: other });
+    const moved = repairChanges(
+      US,
+      2,
+      [
+        {
+          jobId: id('1'),
+          boardKey: 'greenhouse:acme',
+          lines: [{ shard: from, rev: 1, dupKey: 'a' }],
+        },
+      ],
+      new Map([[fresh.jobId, fresh]]),
+      NOW,
+    );
+    expect(moved.changes).toEqual([{ jobId: id('1'), rev: 1, job: fresh, dupKeys: [other, 'a'] }]);
+    expect(moved.differences).toEqual([{ jobId: id('1'), kind: 'missing', real: true }]);
+  });
+
+  it('leaves a test board’s job out unless the stack publishes them', () => {
+    const test = job('1', { boardKey: `${TEST_BOARD_PREFIX}a`, countries: ['ZZ'] });
+    const zz = { ...US, country: 'zz' };
+    const candidates = [{ jobId: test.jobId, boardKey: test.boardKey, lines: [] }];
+    const fresh = new Map([[test.jobId, test]]);
+    expect(repairChanges(zz, 1, candidates, fresh, NOW).changes).toEqual([]);
+    expect(repairChanges(zz, 1, candidates, fresh, NOW, { testBoards: true }).changes).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe('a change applied as it is', () => {
+  const first = (...jobs: CatalogJob[]) =>
+    applyToFamily(
+      undefined,
+      new Map([['1-0', undefined]]),
+      jobs.map((j) => ({ jobId: j.jobId, rev: j.rev, job: j, dupKeys: [j.dupKey] })),
+      NOW,
+    );
+  const next = (from: ReturnType<typeof first>, changes: FamilyChange[]) =>
+    applyToFamily(from.family, new Map([['1-0', from.write[0]?.file]]), changes, NOW);
+
+  it('replaces a line with a job of a lower rev, and the line keeps its number', () => {
+    const before = first(job('1', { rev: 6 }));
+    const again = job('1', { rev: 1, title: 'Listed again' });
+    const change = { jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey] };
+    // By the stream's rule it is an older record, and nothing.
+    expect(next(before, [change]).write).toEqual([]);
+    const after = next(before, [{ ...change, asIs: true }]);
+    expect(after.write[0]?.file.lines).toMatchObject([{ rev: 1, title: 'Listed again', seq: 1 }]);
+    expect(after.family.seq).toBe(2);
+  });
+
+  it('puts a job back that a mark of its earlier life kept out', () => {
+    const before = first(job('1', { rev: 6 }));
+    const left = next(before, [{ jobId: id('1'), rev: 7, dupKeys: [job('1').dupKey] }]);
+    expect(left.write[0]?.file.gone).toMatchObject([{ gone: id('1'), rev: 7 }]);
+    const again = job('1', { rev: 1 });
+    const back = applyToFamily(
+      left.family,
+      new Map([['1-0', left.write[0]?.file]]),
+      [{ jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey], asIs: true }],
+      NOW,
+    );
+    expect(back.write[0]?.file).toMatchObject({ lines: [{ rev: 1, seq: 3 }], gone: [] });
+  });
+
+  it('takes a line out whatever its rev and leaves no mark', () => {
+    const before = first(job('1', { rev: 6 }), job('2'));
+    const after = next(before, [
+      { jobId: id('1'), rev: 0, dupKeys: [job('1').dupKey], asIs: true },
+    ]);
+    expect(after.write[0]?.file).toMatchObject({ lines: [{ jobId: id('2') }], gone: [] });
+    // The posting listed again comes in by the stream's own rule.
+    const again = job('1', { rev: 1 });
+    const back = applyToFamily(
+      after.family,
+      new Map([['1-0', after.write[0]?.file]]),
+      [{ jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey] }],
+      NOW,
+    );
+    expect(lineIds(back.write[0]?.file)).toEqual([id('1'), id('2')]);
+  });
+
+  it('writes nothing for a line that is not there', () => {
+    const before = first(job('2'));
+    expect(
+      next(before, [{ jobId: id('1'), rev: 3, dupKeys: [job('1').dupKey], asIs: true }]).write,
+    ).toEqual([]);
+  });
+});
+
+describe('a run of the repair', () => {
+  it('changes nothing when the files are what the table says', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }]);
+    const writes = m.writes();
+    const report = await run(m, table(job('1'), job('2'), closed('3')));
+    expect(m.writes()).toBe(writes);
+    expect(report).toMatchObject({
+      scanned: 3,
+      open: 2,
+      published: 2,
+      manifests: 1,
+      families: 1,
+      files: 1,
+      reads: 0,
+      real: 0,
+      written: 0,
+      failed: [],
+    });
+    expect(report.partial).toBeUndefined();
+  });
+
+  it('puts in a job the stream never brought, as a job new to every reader', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const marker = m.manifest()?.families.software?.seq as number;
+    const report = await run(m, table(job('1'), job('2'), job('3', { changedAt: RECENT })));
+    expect(lineIds(m.shard())).toEqual([id('1'), id('2'), id('3')]);
+    expect(report).toMatchObject({
+      reads: 2,
+      real: 1,
+      written: 1,
+      examples: [`missing ${id('2')}`],
+    });
+    expect(report.mended).toMatchObject({ missing: 2 });
+    const family = m.manifest()?.families.software;
+    const { fresh } = readLines(
+      m.shard() as ShardFile,
+      family?.files['1-0']?.seq as number,
+      marker,
+    );
+    expect(fresh.map((line) => line.jobId)).toEqual([id('2'), id('3')]);
+    expect(family).toMatchObject({ seq: marker + 1, jobs: 3 });
+  });
+
+  it('builds a country and field that has no file yet', async () => {
+    const m = memory();
+    const report = await run(m, table(job('1'), job('2', { countries: ['GB'], family: 'data' })));
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+    expect(lineIds(m.shard('1-0', { country: 'gb', field: 'it', family: 'data' }))).toEqual([
+      id('2'),
+    ]);
+    expect(report).toMatchObject({ manifests: 2, families: 2, files: 0, real: 2, written: 2 });
+  });
+
+  it('brings a line up to the table’s job', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const report = await run(m, table(job('1', { rev: 4, title: 'Staff Engineer' })));
+    expect(m.shard()?.lines).toMatchObject([{ rev: 4, title: 'Staff Engineer', seq: 1 }]);
+    expect(report.mended).toMatchObject({ behind: 1 });
+  });
+
+  it('takes out the line of a job that closed, and of one that is gone', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    const report = await run(m, table(job('1'), closed('2')));
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+    // The closed job leaves a mark, as the stream's own record would; the gone one none.
+    expect(m.shard()?.gone).toMatchObject([{ gone: id('2'), rev: 2 }]);
+    expect(report.mended).toMatchObject({ left: 2 });
+    expect(report.real).toBe(2);
+    expect(m.manifest()?.families.software?.jobs).toBe(1);
+
+    // The posting that was gone is listed again: the stream brings it from rev 1.
+    await streamed(m.store, [{ new: job('3') }]);
+    expect(lineIds(m.shard())).toEqual([id('1'), id('3')]);
+  });
+
+  it('empties the files of a country and field whose jobs are all gone from the table', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1', { countries: ['GB'] }) }, { new: job('2') }]);
+    const gb = { ...US, country: 'gb' };
+    const report = await run(m, table(job('2')));
+    expect(lineIds(m.shard('1-0', gb))).toEqual([]);
+    expect(m.manifest('gb')?.families.software?.jobs).toBe(0);
+    expect(report).toMatchObject({ manifests: 2, real: 1 });
+  });
+
+  it('replaces a line of an earlier life with the posting as it is listed now', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1', { rev: 6 }) }]);
+    const report = await run(m, table(job('1', { rev: 1, title: 'Listed again' })));
+    expect(m.shard()?.lines).toMatchObject([{ rev: 1, title: 'Listed again', seq: 1 }]);
+    expect(report.mended).toMatchObject({ other_life: 1 });
+    expect(report.real).toBe(1);
+  });
+
+  it('acts on the table as it is now, not as the pass saw it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('4') }]);
+    const t = table(job('1'), closed('2'), job('3', { rev: 2 }), job('4'));
+    // The pass saw 2 open and 3 at rev 1, and did not see 4 (it came during the pass).
+    t.passSaw(job('1'), job('2'), job('3'));
+    const report = await run(m, t);
+    expect(lineIds(m.shard())).toEqual([id('1'), id('3'), id('4')]);
+    expect(m.shard()?.lines.find((line) => line.jobId === id('3'))?.rev).toBe(2);
+    expect(report).toMatchObject({ reads: 3, written: 1 });
+    expect(report.mended).toMatchObject({ missing: 1, left: 0 });
+  });
+
+  it('leaves a job the stream has brought since the files were read', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const t = table(job('1'), job('2'));
+    // The publisher writes job 2 just before the repair's own write: the repair starts again
+    // from the manifest and finds nothing left to do.
+    m.interrupt(() => streamed(m.store, [{ new: job('2') }]));
+    const report = await run(m, t);
+    expect(lineIds(m.shard())).toEqual([id('1'), id('2')]);
+    expect(report).toMatchObject({ retries: 1, written: 0 });
+    expect(m.shard()?.lines.map((line) => line.seq)).toEqual([1, 2]);
+  });
+
+  it('commits a file that was written and never committed', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    // A publisher wrote job 2 into the file and stopped before the manifest.
+    const half = applyToFamily(
+      m.manifest()?.families.software,
+      new Map([['1-0', m.shard()]]),
+      [{ jobId: id('2'), rev: 1, job: job('2'), dupKeys: [job('2').dupKey] }],
+      NOW,
+    );
+    m.set(shardKey(US, '1-0'), shardText(half.write[0]?.file as ShardFile));
+    expect(m.manifest()?.families.software).toMatchObject({ seq: 1, jobs: 1 });
+
+    const report = await run(m, table(job('1'), job('2')));
+    expect(report).toMatchObject({ committed: 1, reads: 0, real: 0, written: 0 });
+    expect(m.manifest()?.families.software).toMatchObject({
+      seq: 2,
+      jobs: 2,
+      files: { '1-0': { seq: 2, jobs: 2 } },
+    });
+    const { fresh } = readLines(m.shard() as ShardFile, 2, 1);
+    expect(fresh.map((line) => line.jobId)).toEqual([id('2')]);
+  });
+
+  it('writes a removed file again, empty, when no job is left for it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const report = await run(m, table(closed('1')));
+    expect(report.rebuilt).toEqual([shardKey(US, '1-0')]);
+    expect(m.shard()).toEqual({ seq: 2, lines: [], gone: [] });
+    expect(m.manifest()?.families.software).toMatchObject({
+      seq: 2,
+      jobs: 0,
+      files: { '1-0': { seq: 2, jobs: 0 } },
+    });
+  });
+
+  it('removes a file that cannot be read and builds it again above every number given', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    await streamed(m.store, [{ new: job('2') }]);
+    expect(m.manifest()?.families.software?.seq).toBe(2);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const report = await run(m, table(job('1'), job('2')));
+    expect(m.removed).toEqual([shardKey(US, '1-0')]);
+    expect(report.rebuilt).toEqual([shardKey(US, '1-0')]);
+    expect(m.shard()).toMatchObject({
+      seq: 3,
+      lines: [
+        { jobId: id('1'), seq: 3 },
+        { jobId: id('2'), seq: 3 },
+      ],
+    });
+    expect(m.manifest()?.families.software).toMatchObject({ seq: 3, jobs: 2 });
+  });
+
+  it('builds a file again when the store itself cannot open it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const get = m.store.get;
+    let broken = true;
+    m.store.get = async (key) => {
+      if (broken && key === shardKey(US, '1-0')) {
+        const error = new Error('Not a snapshot file: it is not gzip');
+        error.name = 'SnapshotDamagedError';
+        throw error;
+      }
+      return get(key);
+    };
+    const remove = m.store.remove;
+    m.store.remove = async (key) => {
+      broken = false;
+      await remove(key);
+    };
+    const report = await run(m, table(job('1')));
+    expect(report.rebuilt).toEqual([shardKey(US, '1-0')]);
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+  });
+
+  it('builds a file again that holds a line in the wrong shard', async () => {
+    const m = memory();
+    const keys = ['a', 'b', 'c', 'd', 'e'];
+    const other = keys.find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
+    const [from, to] = [shardName(2, shardOf('a', 2)), shardName(2, shardOf(other, 2))];
+    // A family of two shards whose one file holds a job of the other's.
+    const wrong: ShardFile = {
+      seq: 5,
+      lines: [
+        {
+          ...(applyToFamily(
+            undefined,
+            new Map([['1-0', undefined]]),
+            [{ jobId: id('1'), rev: 1, job: job('1', { dupKey: 'a' }), dupKeys: ['a'] }],
+            NOW,
+          ).write[0]?.file.lines[0] as ShardFile['lines'][number]),
+          seq: 5,
+        },
+      ],
+      gone: [],
+    };
+    m.set(shardKey(US, to), shardText(wrong));
+    m.set(
+      manifestKey('us', 'it'),
+      JSON.stringify({
+        v: 1,
+        country: 'us',
+        field: 'it',
+        updatedAt: OLD,
+        families: {
+          software: {
+            seq: 5,
+            shards: 2,
+            files: { [to]: { seq: 5, jobs: 1 } },
+            jobs: 1,
+            updatedAt: OLD,
+          },
+        },
+      }),
+    );
+    const report = await run(m, table(job('1', { dupKey: 'a' })));
+    expect(report.rebuilt).toEqual([shardKey(US, to)]);
+    // The file the manifest lists is there again, empty, and the job is in its own shard.
+    expect(m.shard(to)).toEqual({ seq: 6, lines: [], gone: [] });
+    expect(m.shard(from)).toMatchObject({ seq: 6, lines: [{ jobId: id('1'), seq: 6 }] });
+    expect(m.manifest()?.families.software).toMatchObject({
+      seq: 6,
+      shards: 2,
+      jobs: 1,
+      files: { [to]: { seq: 6, jobs: 0 }, [from]: { seq: 6, jobs: 1 } },
+    });
+  });
+
+  it('reports a manifest that cannot be read, leaves it, and repairs the others', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(manifestKey('gb', 'it'), '{"v":2}');
+    const report = await run(m, table(job('1'), job('2'), job('3', { countries: ['GB'] })));
+    expect(report.failed).toEqual(['gb/it: Not a snapshot manifest']);
+    expect(m.objects.get(manifestKey('gb', 'it'))?.text).toBe('{"v":2}');
+    expect(lineIds(m.shard())).toEqual([id('1'), id('2')]);
+    expect(m.removed).toEqual([]);
+  });
+
+  it('goes on with the other countries when one cannot be written', async () => {
+    const m = memory();
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      if (key.includes('/gb/')) throw new Error('S3 is not answering');
+      return put(key, text, version);
+    };
+    const report = await run(m, table(job('1'), job('2', { countries: ['GB'] })));
+    expect(report.failed).toEqual(['gb/it: S3 is not answering']);
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+    // What failed is not counted as put right.
+    expect(report).toMatchObject({ real: 1, written: 1 });
+  });
+
+  it('leaves a job that is there and cannot be read as its file has it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }]);
+    const t = table(job('1', { rev: 2 }), job('2'));
+    t.putRaw(id('1'), { ...job('1', { rev: 3 }), locations: 'Austin' });
+    const report = await run(m, t);
+    expect(m.shard()?.lines.map((line) => line.rev)).toEqual([1, 1]);
+    expect(report).toMatchObject({ unreadable: 1, reads: 1, written: 0, real: 0 });
+  });
+
+  it('stops at its most reads and says so; the next run goes on', async () => {
+    const m = memory();
+    const t = table(job('1'), job('2'), job('3'), job('4', { family: 'data' }));
+    // The family `data` first (one read), then one of `software`'s three.
+    const first = await run(m, t, { maxReads: 2 });
+    expect(first).toMatchObject({ partial: 'reads', reads: 2, families: 2 });
+    expect(lineIds(m.shard())).toHaveLength(1);
+    const second = await run(m, t, { maxReads: 2 });
+    expect(second.reads).toBe(2);
+    const third = await run(m, t, { maxReads: 2 });
+    expect(third.partial).toBeUndefined();
+    expect(third.reads).toBe(0);
+    expect(lineIds(m.shard())).toEqual([id('1'), id('2'), id('3')]);
+    expect(lineIds(m.shard('1-0', { ...US, family: 'data' }))).toEqual([id('4')]);
+  });
+
+  it('stops before a family when its time is up', async () => {
+    const m = memory();
+    let asked = 0;
+    const report = await run(m, table(job('1'), job('2', { family: 'data' })), {
+      outOfTime: () => {
+        asked += 1;
+        return asked > 1;
+      },
+    });
+    expect(report).toMatchObject({ partial: 'time', families: 1, written: 1 });
+  });
+
+  it('publishes a test board only where the stack does, under the test country', async () => {
+    const test = job('1', { boardKey: `${TEST_BOARD_PREFIX}a`, countries: ['US', 'ZZ'] });
+    const off = memory();
+    expect(await run(off, table(test, job('2')))).toMatchObject({ published: 1, manifests: 1 });
+    expect(off.objects.has(manifestKey('zz', 'it'))).toBe(false);
+    const on = memory();
+    await run(on, table(test, job('2')), { testBoards: true });
+    expect(lineIds(on.shard('1-0', { ...US, country: 'zz' }))).toEqual([test.jobId]);
+    expect(lineIds(on.shard())).toEqual([id('2')]);
+  });
+
+  it('is nothing the second time', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('9') }]);
+    const t = table(job('1', { rev: 2 }), job('2'), closed('3'));
+    await run(m, t);
+    const writes = m.writes();
+    const again = await run(m, t);
+    expect(m.writes()).toBe(writes);
+    expect(again).toMatchObject({ reads: 0, real: 0, written: 0, committed: 0 });
+  });
+});
+
+describe('the publisher reading shards no change names', () => {
+  it('leaves out a name of another shard count', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const writes = m.writes();
+    const done = await publishGroups(
+      m.store,
+      'us',
+      'it',
+      [{ placement: US, changes: [], shards: ['2-0', '2-1', 'x'] }],
+      NOW,
+    );
+    expect(done).toEqual({ files: 0, retries: 0 });
+    expect(m.writes()).toBe(writes);
+  });
+});
