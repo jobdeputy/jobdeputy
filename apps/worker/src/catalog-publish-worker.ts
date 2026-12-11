@@ -1,4 +1,5 @@
 import { S3Client } from '@aws-sdk/client-s3';
+import { isWholeJob } from '@jobdeputy/catalog';
 import {
   type CatalogJob,
   CatalogJobRepository,
@@ -24,36 +25,6 @@ const logger = createLogger('catalog-publish');
  */
 export const FAILED_BATCH_WAIT_MS = 15_000;
 
-const strings = (value: unknown) =>
-  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === 'string'));
-
-/** What the rules read of a job, checked: an item written by hand may lack any of it. */
-function isWhole(job: CatalogJob): boolean {
-  const j = job as Partial<Record<keyof CatalogJob, unknown>>;
-  return (
-    typeof j.boardKey === 'string' &&
-    typeof j.jobId === 'string' &&
-    // As a file's line must have it: a whole number.
-    Number.isSafeInteger(j.rev) &&
-    typeof j.dupKey === 'string' &&
-    typeof j.field === 'string' &&
-    (j.family === undefined || typeof j.family === 'string') &&
-    typeof j.detail === 'object' &&
-    j.detail !== null &&
-    strings(j.countries) &&
-    strings(j.remoteCountries) &&
-    Array.isArray(j.locations) &&
-    !holdsBigInt(job)
-  );
-}
-
-/** A whole number past 2^53 is read as a BigInt, which no file's line can hold. */
-function holdsBigInt(value: unknown): boolean {
-  if (typeof value === 'bigint') return true;
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.values(value).some(holdsBigInt);
-}
-
 /**
  * A stream record as a change. A record whose new image is no whole job is thrown (the
  * caller leaves it out). An old image that is not whole is taken as absent: the job's new
@@ -74,13 +45,13 @@ export function changeOf(record: DynamoDBRecord): StreamChange {
     before = undefined;
   }
   const next = job(NewImage);
-  if (next !== undefined && !isWhole(next)) {
+  if (next !== undefined && !isWholeJob(next)) {
     throw new Error(`The job of record ${SequenceNumber} is not whole`);
   }
-  if (next === undefined && (before === undefined || !isWhole(before))) {
+  if (next === undefined && (before === undefined || !isWholeJob(before))) {
     throw new Error(`The stream record ${SequenceNumber} holds no whole job`);
   }
-  const old = before !== undefined && isWhole(before) ? before : undefined;
+  const old = before !== undefined && isWholeJob(before) ? before : undefined;
   return {
     ...(old ? { old } : {}),
     ...(next ? { new: next } : {}),
