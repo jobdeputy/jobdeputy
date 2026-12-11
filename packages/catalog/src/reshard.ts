@@ -11,9 +11,17 @@
  * - a publisher that held the manifest before loses its own commit, and applies its batch
  *   again, to the new files;
  * - a reader that holds the manifest before reads the files of the count before, which are
- *   left (the repair removes them days later). The only file of a one-shard family is
- *   marked `old` before the change: a publisher that finds no manifest takes a family for
- *   one of one shard, and must not take up a file as old as the change for it.
+ *   left (the repair removes them days later).
+ *
+ * A publisher that finds no manifest takes a family for one of one shard, and takes up its
+ * `1-0`. So a `1-0` that is not the family's file says so, with the mark `old` in its header
+ * (`ShardFile.old`): the only file of a one-shard family before its count changes, and the
+ * file a change to one shard writes until that change is committed. A change that ends
+ * without committing takes the first mark off again; one that commits a change to one shard
+ * takes the second off. Only a run that dies in between leaves a mark on a file that is the
+ * family's, until the next weekly run takes it off: such a file is not taken up without a
+ * manifest, and the family is built anew, which is safe and costs its readers a second
+ * telling.
  *
  * One change of a family at a time: a second one, of another run of the repair, could write
  * over the new files after the first had made them the family's own, and with them over what
@@ -33,7 +41,6 @@ import {
   manifestKey,
   type Placement,
   PUBLISH_ATTEMPTS,
-  PublishContendedError,
   readManifest,
   readShard,
   SHARD_JOBS,
@@ -153,23 +160,24 @@ export interface ReshardStore extends SnapshotStore {
   removeIf(key: string, version: string): Promise<boolean>;
 }
 
-export interface ReshardReport {
-  from: number;
-  to: number;
-  files: number;
-  retries: number;
-}
+/** Why a family's count was not changed. */
+export type ReshardLeft =
+  /** It is the count the family's size asks for. */
+  | 'right'
+  /** Another change of the family holds its lock. */
+  | 'busy'
+  /** No manifest or no such family, or a file of it is missing or cannot be read. */
+  | 'unreadable'
+  /** The change kept losing its writes to publishers. */
+  | 'contended'
+  /** It lost a write with the run's time nearly up. */
+  | 'time';
 
-/** A change that gave up: what it had written and how often it had started again. */
-export class ReshardContendedError extends PublishContendedError {
-  constructor(
-    key: string,
-    readonly files: number,
-    readonly retries: number,
-  ) {
-    super(key);
-  }
-}
+/** What a change did: the files it wrote and how often it started again, either way. */
+export type ReshardResult = { files: number; retries: number } & (
+  | { done: true; from: number; to: number }
+  | { done: false; why: ReshardLeft }
+);
 
 /** Takes the family's lock, and gives its version; `undefined` when another change holds it. */
 async function takeLock(store: ReshardStore, key: string, now: Date): Promise<string | undefined> {
@@ -194,12 +202,10 @@ async function takeLock(store: ReshardStore, key: string, now: Date): Promise<st
  * the lines its files hold), if that is another than it has. See the head of this file for
  * how, and why it is safe beside publishers, readers and another run of the repair.
  *
- * Nothing is done, and `undefined` returned, when the count is right, or when a file of the
- * family is missing or cannot be read: the repair mends that first, and the count waits.
- * `'busy'` when another change of the family holds its lock. A change that keeps losing its
- * writes to publishers, or that lost one with the run's time nearly up (`outOfTime`), throws
- * `ReshardContendedError`; the family has the count it had (the only file of a one-shard
- * family may be left marked `old`, which says nothing while the manifest names it).
+ * Whatever it did, it ends by putting the mark `old` right (`settleMark`): the only file of a
+ * family that has one shard now is the family's, and does not say otherwise. So a change
+ * that gave up leaves no mark, and a mark left by a run that died is taken off by the next
+ * call, which the repair makes for a one-shard family whose file is marked.
  */
 export async function reshardFamily(
   store: ReshardStore,
@@ -207,17 +213,68 @@ export async function reshardFamily(
   now: Date,
   wanted: (lines: number, shards: number) => number = shardsFor,
   outOfTime?: () => boolean,
-): Promise<ReshardReport | 'busy' | undefined> {
+): Promise<ReshardResult> {
   const lock = reshardLockKey(placement);
   const held = await takeLock(store, lock, now);
-  if (held === undefined) return 'busy';
+  if (held === undefined) return { done: false, why: 'busy', files: 0, retries: 0 };
+  const report = { files: 0, retries: 0 };
   try {
-    return await changeCount(store, placement, now, wanted, outOfTime);
+    const result = await changeCount(store, placement, now, wanted, outOfTime, report);
+    await settleMark(store, placement, report);
+    return { ...result, ...report };
+  } catch (error) {
+    // As far as it can be: the error that stopped the change is the one to say.
+    await settleMark(store, placement, report).catch(() => undefined);
+    throw error;
   } finally {
     // A lock that cannot be removed runs out by itself.
     await store.removeIf(lock, held).catch(() => false);
   }
 }
+
+/**
+ * Under the family's lock, so no change of its count is at work: if the manifest says the
+ * family has one shard, its file is the family's own, and a mark `old` on it is taken off (a
+ * change from one shard that did not commit, or a change to one shard that just has).
+ * Nothing where the family has another count: there `1-0` is a file of a count before, or
+ * what a change to one shard wrote and did not commit, and stays marked.
+ */
+async function settleMark(
+  store: SnapshotStore,
+  placement: Placement,
+  report: { files: number },
+): Promise<void> {
+  const name = shardName(1, 0);
+  for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
+    const stored = await store.get(manifestKey(placement.country, placement.field));
+    if (stored === undefined) return;
+    const manifest = readManifest(stored.text);
+    const family = Object.hasOwn(manifest.families, placement.family)
+      ? manifest.families[placement.family]
+      : undefined;
+    if (family?.shards !== 1) return;
+    let read: Stored | undefined;
+    let file: ShardFile;
+    try {
+      read = await store.get(shardKey(placement, name));
+      if (read === undefined) return;
+      file = readShard(read.text);
+    } catch (error) {
+      if (isDamaged(error)) return;
+      throw error;
+    }
+    if (file.old !== true) return;
+    const { old: _old, ...plain } = file;
+    // As the object that was read: a publisher that wrote it meanwhile kept the mark, and
+    // the next try takes it off its file.
+    if (await store.put(shardKey(placement, name), shardText(plain), read.version)) {
+      report.files += 1;
+      return;
+    }
+  }
+}
+
+type Changed = { done: true; from: number; to: number } | { done: false; why: ReshardLeft };
 
 async function changeCount(
   store: SnapshotStore,
@@ -225,23 +282,24 @@ async function changeCount(
   now: Date,
   wanted: (lines: number, shards: number) => number,
   outOfTime: (() => boolean) | undefined,
-): Promise<ReshardReport | undefined> {
+  report: { files: number; retries: number },
+): Promise<Changed> {
   const key = manifestKey(placement.country, placement.field);
-  const report = { files: 0, retries: 0 };
+  const left = (why: ReshardLeft): Changed => ({ done: false, why });
   attempts: for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
     if (attempt > 0) {
       // An attempt reads and writes every file of the family: not one more with the run's
       // time nearly up, or the run would end without its report.
-      if (outOfTime?.()) break;
+      if (outOfTime?.()) return left('time');
       report.retries += 1;
     }
     const stored = await store.get(key);
-    if (stored === undefined) return undefined;
+    if (stored === undefined) return left('unreadable');
     const manifest = readManifest(stored.text);
     const family = Object.hasOwn(manifest.families, placement.family)
       ? manifest.families[placement.family]
       : undefined;
-    if (family === undefined) return undefined;
+    if (family === undefined) return left('unreadable');
 
     const files = new Map<string, ShardFile | undefined>();
     const versions = new Map<string, string>();
@@ -249,23 +307,24 @@ async function changeCount(
     for (const name of shardNames(family.shards)) {
       try {
         const read = await store.get(shardKey(placement, name));
-        if (read === undefined && Object.hasOwn(family.files, name)) return undefined;
+        if (read === undefined && Object.hasOwn(family.files, name)) return left('unreadable');
         const file = read === undefined ? undefined : readShard(read.text);
         files.set(name, file);
         if (read !== undefined) versions.set(name, read.version);
         lines += file?.lines.length ?? 0;
       } catch (error) {
-        if (isDamaged(error)) return undefined;
+        if (isDamaged(error)) return left('unreadable');
         throw error;
       }
     }
     const to = wanted(lines, family.shards);
-    if (!Number.isSafeInteger(to) || to < 1 || to === family.shards) return undefined;
+    if (!Number.isSafeInteger(to) || to < 1 || to === family.shards) return left('right');
 
     // The only file of a one-shard family is the one a publisher that finds no manifest
     // takes up as the family's. From here on it may be a file of a count the family has
     // left, so it says so first (`ShardFile.old`), as the object that was read: a publisher
-    // that wrote it meanwhile makes the change start again.
+    // that wrote it meanwhile makes the change start again. (If the change does not commit,
+    // `settleMark` takes the mark off again.)
     const only = family.shards === 1 ? files.get(shardName(1, 0)) : undefined;
     if (only !== undefined && only.old !== true) {
       const name = shardName(1, 0);
@@ -306,7 +365,11 @@ async function changeCount(
     );
     for (const { name, file } of result.write) {
       const version = there[names.indexOf(name)]?.version;
-      if (!(await store.put(shardKey(placement, name), shardText(file), version))) {
+      // The file of a change to one shard is written marked: until the manifest names it,
+      // it is not the family's, and a publisher that finds no manifest must not take it up
+      // (`settleMark` takes the mark off once the change is committed).
+      const text = shardText(to === 1 ? { ...file, old: true } : file);
+      if (!(await store.put(shardKey(placement, name), text, version))) {
         continue attempts;
       }
       report.files += 1;
@@ -317,8 +380,8 @@ async function changeCount(
       families: { ...manifest.families, [placement.family]: result.family },
     };
     if (await store.put(key, `${JSON.stringify(next)}\n`, stored.version)) {
-      return { from: family.shards, to, ...report };
+      return { done: true, from: family.shards, to };
     }
   }
-  throw new ReshardContendedError(key, report.files, report.retries);
+  return left('contended');
 }

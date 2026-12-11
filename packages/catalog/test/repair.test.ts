@@ -1592,13 +1592,13 @@ describe('the shard count and the files no manifest names (#382)', () => {
       // The time is nearly up once the change is at work: asked before its second attempt.
       outOfTime: changing,
     });
-    // One attempt, not eight; its files (the old one's mark and the two new ones) are
-    // counted, and the run goes on to its end.
+    // One attempt, not eight; its files (the old one's mark, the two new ones, and the
+    // mark's removal) are counted, and the run goes on to its end.
     expect(refused).toBe(1);
     expect(report).toMatchObject({
-      reshardLeft: ['us/it/software'],
+      reshardLeft: ['us/it/software: time'],
       resharded: [],
-      written: 3,
+      written: 4,
       retries: 0,
       failed: [],
     });
@@ -1648,15 +1648,17 @@ describe('the shard count and the files no manifest names (#382)', () => {
     };
     const report = await run(m, table(...all), { shardsFor: small });
     expect(report).toMatchObject({
-      reshardLeft: ['us/it/data'],
+      reshardLeft: ['us/it/data: contended'],
       resharded: ['us/it/software: 1 to 2'],
       failed: [],
       orphans: 1,
     });
     // What the change that gave up wrote and how often it started again are counted:
-    // for `data` the old file's mark and eight attempts of two files, for `software` the
-    // mark and its two files.
-    expect(report).toMatchObject({ retries: 7, written: 20 });
+    // for `data` the old file's mark, eight attempts of two files and the mark's removal,
+    // for `software` the mark and its two files.
+    expect(report).toMatchObject({ retries: 7, written: 21 });
+    expect(m.shard('1-0', { ...US, family: 'data' })?.old).toBeUndefined();
+    expect(m.shard('1-0')?.old).toBe(true);
     expect(m.manifest()?.families.data?.shards).toBe(1);
     expect(m.manifest()?.families.software?.shards).toBe(2);
     expect(m.removed).toEqual([leftover]);
@@ -1674,12 +1676,33 @@ describe('the shard count and the files no manifest names (#382)', () => {
     // Said as left: the log does not read as if the count were right.
     expect(report).toMatchObject({
       resharded: [],
-      reshardLeft: ['us/it/software'],
+      reshardLeft: ['us/it/software: busy'],
       failed: [],
       written: 0,
     });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.objects.get(lock)).toEqual({ text, version: 'theirs' });
+  });
+
+  it('takes the mark off a one-shard family’s file that a run left there when it died', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const file = m.shard() as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    // The count is right (the tests' default keeps it), and the file is the family's.
+    const report = await run(m, table(job('1')));
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: [],
+      written: 1,
+      real: 0,
+      failed: [],
+    });
+    expect(m.shard()).toEqual(file);
+    expect(m.locks).toEqual([reshardLockKey(US)]);
+    // Nothing the second time.
+    expect(await run(m, table(job('1')))).toMatchObject({ written: 0 });
+    expect(m.locks).toHaveLength(1);
   });
 
   it('puts back a job that a change of its key left in no file', async () => {

@@ -26,6 +26,21 @@ import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 
 export const SNAPSHOT_PREFIX = 'catalog/snapshots/v1/';
+/**
+ * How long after a change of a family's shard count a line whose `dupKey` changes gets a new
+ * number in its own shard too: until the next weekly repair has compared the family, and a
+ * day more.
+ *
+ * Why: a job that moves to another shard is in neither file between the two file writes. A
+ * reader that reads then is told of it once the move is committed, because the job enters
+ * the other shard with a new number. A change of the count that commits in between carries
+ * the job at its old number, and under the new count the old key and the new one may be in
+ * one shard: the publisher's next attempt (or the stream's retry, or the next repair) would
+ * then change the line where it is, with the number that reader already holds as its marker.
+ * It would never be told. So in that time every change of a key is a new line. A reader may
+ * be told of such a job twice, which is accepted where never told is not.
+ */
+export const RENUMBER_AFTER_RESHARD_MS = 8 * 24 * 3_600_000;
 /** A family is split so that a shard holds about this many jobs (the weekly repair decides). */
 export const SHARD_JOBS = 50_000;
 /** The family of a job that has none (an unclassified one). */
@@ -671,6 +686,9 @@ export function applyToFamily(
   const headers = [...files.values()].map((file) => file?.seq ?? 0);
   const stamp = Math.max(family?.seq ?? 0, ...headers) + 1;
   const committed = (name: string) => family?.files[name]?.seq ?? 0;
+  const carried =
+    family?.shardsAt !== undefined &&
+    now.getTime() - Date.parse(family.shardsAt) < RENUMBER_AFTER_RESHARD_MS;
 
   // Each file's lines by job. A line that is not committed keeps its number while no reader
   // can hold it as a marker: once the family's number has reached it, it is stamped again.
@@ -734,14 +752,20 @@ export function applyToFamily(
           if (line !== undefined && line.rev >= change.job.rev) continue;
           if (keptOut(mark, change.job.rev)) continue;
         }
+        // A line whose `dupKey` changes keeps its number, unless the family's shard count
+        // changed lately (`RENUMBER_AFTER_RESHARD_MS`): then it leaves and enters, as it
+        // would between two shards.
+        const kept =
+          line !== undefined && (!carried || line.dupKey === change.job.dupKey) ? line : undefined;
+        if (line !== undefined && kept === undefined) shard.left.set(change.jobId, line);
         // `dupOf` stays until the duplicates are marked again below, which sees it change.
         shard.lines.set(change.jobId, {
-          ...lineOf(change.job, line?.seq ?? stamp),
-          ...(line?.dupOf !== undefined ? { dupOf: line.dupOf } : {}),
-          ...(line?.unseen ? { unseen: line.unseen } : {}),
+          ...lineOf(change.job, kept?.seq ?? stamp),
+          ...(kept?.dupOf !== undefined ? { dupOf: kept.dupOf } : {}),
+          ...(kept?.unseen ? { unseen: kept.unseen } : {}),
         });
         shard.gone.delete(change.jobId);
-        if (line === undefined) shard.entered.add(change.jobId);
+        if (kept === undefined) shard.entered.add(change.jobId);
         shard.changed = true;
       } else if (change.asIs !== undefined) {
         // The table's own word of another life: the line goes, and no mark is left.

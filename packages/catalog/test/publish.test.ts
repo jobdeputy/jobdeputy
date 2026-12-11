@@ -17,6 +17,7 @@ import {
   PublishContendedError,
   placements,
   publishGroups,
+  RENUMBER_AFTER_RESHARD_MS,
   readLines,
   readManifest,
   readShard,
@@ -686,6 +687,48 @@ describe('shards', () => {
       [1, job('2').dupKey, first],
     ]);
     expect(shard()?.gone).toEqual([]);
+  });
+
+  it('gives a key that changes a new number in its own shard in the days after a change of the count', () => {
+    const lines = written(job('1'), job('2'));
+    const DAY = 24 * 3_600_000;
+    const family = (shardsAt?: string) => ({
+      seq: lines.seq,
+      shards: 1,
+      files: { '1-0': { seq: lines.seq, jobs: 2 } },
+      jobs: 2,
+      updatedAt: '',
+      ...(shardsAt !== undefined ? { shardsAt } : {}),
+    });
+    const rekeyed = job('1', { rev: 2, dupKey: 'acme|engineer one|austin' });
+    const change = [
+      { jobId: rekeyed.jobId, rev: 2, job: rekeyed, dupKeys: [job('1').dupKey, rekeyed.dupKey] },
+    ];
+    const seqs = (shardsAt?: string) =>
+      applyToFamily(
+        family(shardsAt),
+        new Map([['1-0', lines]]),
+        change,
+        NOW,
+      ).write[0]?.file.lines.map((line) => line.seq);
+    const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+    // Never changed, or long ago: the line keeps its number.
+    expect(seqs()).toEqual([lines.seq, lines.seq]);
+    expect(seqs(ago(RENUMBER_AFTER_RESHARD_MS))).toEqual([lines.seq, lines.seq]);
+    // Lately: as a job that left and came. Told twice is accepted where never told is not.
+    expect(seqs(ago(RENUMBER_AFTER_RESHARD_MS - 1))).toEqual([lines.seq + 1, lines.seq]);
+    expect(seqs(ago(0))).toEqual([lines.seq + 1, lines.seq]);
+    // Until the next weekly repair has compared the family, and a day more.
+    expect(RENUMBER_AFTER_RESHARD_MS).toBe(8 * DAY);
+    // A change that leaves the key alone keeps the number then too.
+    const retitled = job('1', { rev: 2, title: 'Engineer one' });
+    const plain = applyToFamily(
+      family(ago(0)),
+      new Map([['1-0', lines]]),
+      [{ jobId: retitled.jobId, rev: 2, job: retitled, dupKeys: [retitled.dupKey] }],
+      NOW,
+    );
+    expect(plain.write[0]?.file.lines.map((line) => line.seq)).toEqual([lines.seq, lines.seq]);
   });
 
   it('keeps the mark of a file of a count the family is leaving, and does not take such a file up without a manifest', () => {
