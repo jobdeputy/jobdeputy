@@ -379,7 +379,11 @@ async function autoChecks(
       companyKey: job.companyKey,
       ...(job.companyName ? { companyName: job.companyName } : {}),
       locations: job.locations,
-      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
+      // #385: a brought job's matched apply page is the deputy's match, not the person's choice:
+      // auto apply goes only to the link they gave (a matched one needs them to apply).
+      ...(job.applyUrl && job.origin !== 'pasted' && job.origin !== 'agent'
+        ? { applyUrl: job.applyUrl }
+        : {}),
       ...(job.jobUrl ? { jobUrl: job.jobUrl } : {}),
       ...(job.agentRating ? { agentScore: job.agentRating.score } : {}),
       // The ATS match of the résumé the job applies with, only while it is that one's.

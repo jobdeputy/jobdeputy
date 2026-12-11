@@ -519,6 +519,23 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
     expect(JSON.parse((await ask(unapproved.d)).body).reasons).toEqual(['resume_not_approved']);
   });
 
+  it('a brought job goes only to the person’s own link, never the matched apply page (#385)', async () => {
+    const { d, issue } = autoDeps({
+      jobs: {
+        get: vi.fn(async () =>
+          job({
+            origin: 'pasted',
+            applyUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+            jobUrl: 'https://www.linkedin.com/jobs/view/1',
+          }),
+        ),
+      },
+    });
+    const res = await ask(d);
+    expect(JSON.parse(res.body).reasons).toContain('site_not_supported');
+    expect(issue).not.toHaveBeenCalled();
+  });
+
   it('only while on, with all three scopes, for an eligible assistant', async () => {
     const off = autoDeps();
     const paused = await ask(off.d, ALL, grant({ autoApply: undefined }));

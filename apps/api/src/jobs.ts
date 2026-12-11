@@ -272,7 +272,9 @@ export function jobSummary(j: JobSummaryItem) {
  * `unread` (logged) when the catalog cannot be read now.
  */
 async function catalogMatch(job: Job, deps: JobsDeps) {
-  if (!isBrought(job) || !job.catalogRef || !deps.catalogJob) return {};
+  if (!isBrought(job) || !job.catalogRef) return {};
+  // A stack without the catalog: the match is there (and can be removed), never shown.
+  if (!deps.catalogJob) return { catalogMatch: { unread: true } };
   try {
     const { boardKey, jobId } = job.catalogRef;
     // As the worker's `lookUp`: nothing is given out while the catalog is off, not answering
@@ -292,8 +294,9 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
       switches.enabled &&
       switches.answers &&
       limits.costMode !== 'paused' &&
-      (board?.adapter === undefined || adapters[board.adapter]?.enabled === true);
-    // (Without a board row the adapter is unknown: the row's absence decides, below.)
+      // Without a board row the adapter is unknown: the row's absence decides, below.
+      (board === undefined ||
+        (board.adapter !== undefined && adapters[board.adapter]?.enabled === true));
     if (!answering) return { catalogMatch: { unread: true } };
     // An employer who opted out, a board paused or removed: nothing of theirs is shown.
     // No such board any more, or one that gives nothing out: gone.
@@ -301,7 +304,8 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
       board === undefined ||
       board.status === 'opted_out' ||
       board.status === 'paused' ||
-      board.status === 'removed'
+      board.status === 'removed' ||
+      board.status === 'new'
     )
       return { catalogMatch: { gone: true } };
     const found = await deps.catalogJob(boardKey, jobId);
