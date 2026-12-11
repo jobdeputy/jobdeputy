@@ -442,9 +442,18 @@ export interface RepairReport {
   /**
    * Families whose count should change and did not this run, each with why, as
    * `us/it/software: contended` (the publisher kept writing), `busy` (another run held the
-   * family's lock), `time` (the run's time was nearly up) or `unreadable`.
+   * family's lock), `time` (the run's time was nearly up), `unreadable` (the manifest, the
+   * family's entry or one of its files was missing or damaged when the change read it) or
+   * `invalid` (the rule gave no count).
    */
   reshardLeft: string[];
+  /**
+   * One-shard families whose own file still says `old` after this run, as `us/it/software`
+   * (`ReshardResult.marked`): the mark could not be taken off, or another run held the
+   * family's lock. Such a file is not taken up if the manifest is lost; the next run tries
+   * again.
+   */
+  markedLeft: string[];
   /** Old shard files the manifest does not name, removed. */
   orphans: number;
   /**
@@ -497,6 +506,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     unbuilt: [],
     resharded: [],
     reshardLeft: [],
+    markedLeft: [],
     orphans: 0,
     archived: 0,
     archiveLate: 0,
@@ -833,7 +843,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const size = entry.jobs + (hidden.get(family) ?? 0);
         // Also a one-shard family whose file says it is of a count the family has left (a
         // change that died before it could say otherwise): the call puts the mark right.
-        if (wanted(size, entry.shards) === entry.shards && !marked.has(family)) continue;
+        const wrong = wanted(size, entry.shards) !== entry.shards;
+        if (!wrong && !marked.has(family)) continue;
         if (deps.outOfTime?.()) {
           stop('time');
           break run;
@@ -850,12 +861,14 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         if (result.done) {
           resharded.add(family);
           report.resharded.push(`${id}/${family}: ${result.from} to ${result.to}`);
-        } else if (result.why !== 'right') {
+        } else if (wrong && result.why !== 'right') {
           // The publisher was writing throughout, another run holds the family's lock, or
           // the run's time is nearly up: the family is as it was, its files are repaired,
           // and the next run tries the count again. No failure of the repair.
           report.reshardLeft.push(`${id}/${family}: ${result.why}`);
         }
+        // The family's own file still says it is none: said, and tried again next run.
+        if (result.marked) report.markedLeft.push(`${id}/${family}`);
       }
       // Shard files the manifest does not name, once they are old: nobody reads them by
       // then, and no writer that held an older manifest is still at work. Neither manifest

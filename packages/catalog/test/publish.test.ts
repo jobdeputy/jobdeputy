@@ -17,7 +17,6 @@ import {
   PublishContendedError,
   placements,
   publishGroups,
-  RENUMBER_AFTER_RESHARD_MS,
   readLines,
   readManifest,
   readShard,
@@ -689,9 +688,8 @@ describe('shards', () => {
     expect(shard()?.gone).toEqual([]);
   });
 
-  it('gives a key that changes a new number in its own shard in the days after a change of the count', () => {
+  it('gives a key that changes a new number in its own shard once the family’s count has changed', () => {
     const lines = written(job('1'), job('2'));
-    const DAY = 24 * 3_600_000;
     const family = (shardsAt?: string) => ({
       seq: lines.seq,
       shards: 1,
@@ -704,31 +702,60 @@ describe('shards', () => {
     const change = [
       { jobId: rekeyed.jobId, rev: 2, job: rekeyed, dupKeys: [job('1').dupKey, rekeyed.dupKey] },
     ];
+    const after = (shardsAt?: string) =>
+      applyToFamily(family(shardsAt), new Map([['1-0', lines]]), change, NOW);
     const seqs = (shardsAt?: string) =>
-      applyToFamily(
-        family(shardsAt),
-        new Map([['1-0', lines]]),
-        change,
-        NOW,
-      ).write[0]?.file.lines.map((line) => line.seq);
-    const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-    // Never changed, or long ago: the line keeps its number.
+      after(shardsAt).write[0]?.file.lines.map((line) => line.seq);
+    // Never changed: the line keeps its number.
     expect(seqs()).toEqual([lines.seq, lines.seq]);
-    expect(seqs(ago(RENUMBER_AFTER_RESHARD_MS))).toEqual([lines.seq, lines.seq]);
-    // Lately: as a job that left and came. Told twice is accepted where never told is not.
-    expect(seqs(ago(RENUMBER_AFTER_RESHARD_MS - 1))).toEqual([lines.seq + 1, lines.seq]);
-    expect(seqs(ago(0))).toEqual([lines.seq + 1, lines.seq]);
-    // Until the next weekly repair has compared the family, and a day more.
-    expect(RENUMBER_AFTER_RESHARD_MS).toBe(8 * DAY);
+    // Changed, however long ago (a repair that mends the job may be late): as a job that
+    // left and came. Told twice is accepted where never told is not.
+    expect(seqs(NOW.toISOString())).toEqual([lines.seq + 1, lines.seq]);
+    expect(seqs('2020-01-01T00:00:00.000Z')).toEqual([lines.seq + 1, lines.seq]);
+    // The publisher's own writes keep what says so.
+    expect(after('2020-01-01T00:00:00.000Z').family?.shardsAt).toBe('2020-01-01T00:00:00.000Z');
     // A change that leaves the key alone keeps the number then too.
     const retitled = job('1', { rev: 2, title: 'Engineer one' });
     const plain = applyToFamily(
-      family(ago(0)),
+      family(NOW.toISOString()),
       new Map([['1-0', lines]]),
       [{ jobId: retitled.jobId, rev: 2, job: retitled, dupKeys: [retitled.dupKey] }],
       NOW,
     );
     expect(plain.write[0]?.file.lines.map((line) => line.seq)).toEqual([lines.seq, lines.seq]);
+  });
+
+  it('lets a duplicate take the place of a job whose key changed in a family whose count has changed', async () => {
+    const twin = (board: string, over: Partial<CatalogJob> = {}) =>
+      job('1', {
+        boardKey: `greenhouse:${board}`,
+        jobId: `ats:greenhouse:${board}:1`,
+        dupKey: 'acme|engineer|austin',
+        descriptionHash: 'h',
+        ...over,
+      });
+    const { store, objects, shard, manifest } = memory();
+    await publish(store, [{ new: twin('acme') }]);
+    const shown = manifest()?.families.software?.seq as number;
+    await publish(store, [{ new: twin('acme-eu', { firstSeenAt: '2026-12-02T00:00:00.000Z' }) }]);
+    // (The lines are in the order of their job IDs: `acme-eu` before `acme`.)
+    expect(shard()?.lines.map((line) => line.dupOf)).toEqual([twin('acme').jobId, undefined]);
+    const before = manifest() as Manifest;
+    const software = { ...before.families.software, shardsAt: '2026-12-01T00:00:00.000Z' };
+    objects.set(manifestKey('us', 'it'), {
+      text: `${JSON.stringify({ ...before, families: { ...before.families, software } })}\n`,
+      version: 'changed',
+    });
+    await publish(store, [
+      { old: twin('acme'), new: twin('acme', { rev: 2, dupKey: 'acme|engineer ii|austin' }) },
+    ]);
+    const now = manifest()?.families.software?.seq as number;
+    // The one readers were shown under that key stays shown, with its number; the job
+    // with the new key is new.
+    expect(shard()?.lines.map((line) => [line.jobId, line.dupOf, line.seq])).toEqual([
+      [twin('acme-eu').jobId, undefined, shown],
+      [twin('acme').jobId, undefined, now],
+    ]);
   });
 
   it('keeps the mark of a file of a count the family is leaving, and does not take such a file up without a manifest', () => {

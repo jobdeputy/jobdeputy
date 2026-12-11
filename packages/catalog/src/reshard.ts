@@ -18,8 +18,9 @@
  * (`ShardFile.old`): the only file of a one-shard family before its count changes, and the
  * file a change to one shard writes until that change is committed. A change that ends
  * without committing takes the first mark off again; one that commits a change to one shard
- * takes the second off. Only a run that dies in between leaves a mark on a file that is the
- * family's, until the next weekly run takes it off: such a file is not taken up without a
+ * takes the second off. Only a run that dies in between, or one that keeps losing the write
+ * that takes the mark off (said in its result, `marked`), leaves a mark on a file that is
+ * the family's, until the next weekly run takes it off: such a file is not taken up without a
  * manifest, and the family is built anew, which is safe and costs its readers a second
  * telling.
  *
@@ -171,10 +172,17 @@ export type ReshardLeft =
   /** The change kept losing its writes to publishers. */
   | 'contended'
   /** It lost a write with the run's time nearly up. */
-  | 'time';
+  | 'time'
+  /** The rule gave a count that is none: not a whole number of at least 1. */
+  | 'invalid';
 
-/** What a change did: the files it wrote and how often it started again, either way. */
-export type ReshardResult = { files: number; retries: number } & (
+/**
+ * What a change did: the files it wrote and how often it started again, either way.
+ * `marked`: the only file of the family, which has one shard, still says `old` (the mark
+ * could not be taken off, or the family's lock was another run's): said, because such a
+ * file is not taken up if the manifest is lost. The next call tries again.
+ */
+export type ReshardResult = { files: number; retries: number; marked: boolean } & (
   | { done: true; from: number; to: number }
   | { done: false; why: ReshardLeft }
 );
@@ -216,15 +224,22 @@ export async function reshardFamily(
 ): Promise<ReshardResult> {
   const lock = reshardLockKey(placement);
   const held = await takeLock(store, lock, now);
-  if (held === undefined) return { done: false, why: 'busy', files: 0, retries: 0 };
-  const report = { files: 0, retries: 0 };
+  if (held === undefined) {
+    // Not this call's to settle. Whether a mark is there is still said.
+    const marked = await isMarked(store, placement).catch(() => false);
+    return { done: false, why: 'busy', files: 0, retries: 0, marked };
+  }
+  const report = { files: 0, retries: 0, mine: false };
   try {
     const result = await changeCount(store, placement, now, wanted, outOfTime, report);
-    await settleMark(store, placement, report);
-    return { ...result, ...report };
+    // The change is what it is by now: a mark that cannot be put right is said, not thrown.
+    const settled = await settleMark(store, placement, report).catch(() => false);
+    // After a change to another count than one, the family has no file a mark could wrong.
+    const marked = result.done && result.to !== 1 ? false : !settled;
+    return { ...result, files: report.files, retries: report.retries, marked };
   } catch (error) {
     // As far as it can be: the error that stopped the change is the one to say.
-    await settleMark(store, placement, report).catch(() => undefined);
+    await settleMark(store, placement, report).catch(() => false);
     throw error;
   } finally {
     // A lock that cannot be removed runs out by itself.
@@ -232,46 +247,64 @@ export async function reshardFamily(
   }
 }
 
+/** Whether the family has one shard by the manifest and its file says `old`. */
+async function isMarked(store: SnapshotStore, placement: Placement): Promise<boolean> {
+  const stored = await store.get(manifestKey(placement.country, placement.field));
+  if (stored === undefined) return false;
+  const manifest = readManifest(stored.text);
+  const family = Object.hasOwn(manifest.families, placement.family)
+    ? manifest.families[placement.family]
+    : undefined;
+  if (family?.shards !== 1) return false;
+  const read = await store.get(shardKey(placement, shardName(1, 0)));
+  return read !== undefined && readShard(read.text).old === true;
+}
+
 /**
- * Under the family's lock, so no change of its count is at work: if the manifest says the
- * family has one shard, its file is the family's own, and a mark `old` on it is taken off (a
- * change from one shard that did not commit, or a change to one shard that just has).
- * Nothing where the family has another count: there `1-0` is a file of a count before, or
- * what a change to one shard wrote and did not commit, and stays marked.
+ * Under the family's lock, so no change of its count is at work: takes the mark `old` off a
+ * `1-0` that is the family's own file, and says whether none is left on such a file.
+ *
+ * The file is the family's own when the manifest says the family has one shard (a change
+ * from one shard that did not commit, or a change to one shard that just has). It is also
+ * when the manifest is gone or no longer names the family, and this call marked the file and
+ * did not commit (`report.mine`): it was the family's file when it was marked, and nothing
+ * has made it another's. Otherwise `1-0` is a file of a count before, or what a change to
+ * one shard wrote and did not commit, and stays marked.
  */
 async function settleMark(
   store: SnapshotStore,
   placement: Placement,
-  report: { files: number },
-): Promise<void> {
+  report: { files: number; mine: boolean },
+): Promise<boolean> {
   const name = shardName(1, 0);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
     const stored = await store.get(manifestKey(placement.country, placement.field));
-    if (stored === undefined) return;
-    const manifest = readManifest(stored.text);
-    const family = Object.hasOwn(manifest.families, placement.family)
-      ? manifest.families[placement.family]
-      : undefined;
-    if (family?.shards !== 1) return;
+    const manifest = stored === undefined ? undefined : readManifest(stored.text);
+    const family =
+      manifest !== undefined && Object.hasOwn(manifest.families, placement.family)
+        ? manifest.families[placement.family]
+        : undefined;
+    if (family === undefined ? !report.mine : family.shards !== 1) return true;
     let read: Stored | undefined;
     let file: ShardFile;
     try {
       read = await store.get(shardKey(placement, name));
-      if (read === undefined) return;
+      if (read === undefined) return true;
       file = readShard(read.text);
     } catch (error) {
-      if (isDamaged(error)) return;
+      if (isDamaged(error)) return true;
       throw error;
     }
-    if (file.old !== true) return;
+    if (file.old !== true) return true;
     const { old: _old, ...plain } = file;
     // As the object that was read: a publisher that wrote it meanwhile kept the mark, and
     // the next try takes it off its file.
     if (await store.put(shardKey(placement, name), shardText(plain), read.version)) {
       report.files += 1;
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 type Changed = { done: true; from: number; to: number } | { done: false; why: ReshardLeft };
@@ -282,7 +315,7 @@ async function changeCount(
   now: Date,
   wanted: (lines: number, shards: number) => number,
   outOfTime: (() => boolean) | undefined,
-  report: { files: number; retries: number },
+  report: { files: number; retries: number; mine: boolean },
 ): Promise<Changed> {
   const key = manifestKey(placement.country, placement.field);
   const left = (why: ReshardLeft): Changed => ({ done: false, why });
@@ -318,7 +351,8 @@ async function changeCount(
       }
     }
     const to = wanted(lines, family.shards);
-    if (!Number.isSafeInteger(to) || to < 1 || to === family.shards) return left('right');
+    if (!Number.isSafeInteger(to) || to < 1) return left('invalid');
+    if (to === family.shards) return left('right');
 
     // The only file of a one-shard family is the one a publisher that finds no manifest
     // takes up as the family's. From here on it may be a file of a count the family has
@@ -333,6 +367,7 @@ async function changeCount(
         continue;
       }
       report.files += 1;
+      report.mine = true;
     }
 
     // What is under the new names already (an earlier change that stopped, or an earlier
@@ -380,6 +415,8 @@ async function changeCount(
       families: { ...manifest.families, [placement.family]: result.family },
     };
     if (await store.put(key, `${JSON.stringify(next)}\n`, stored.version)) {
+      // Committed: the file this call marked is one of a count the family has left.
+      report.mine = false;
       return { done: true, from: family.shards, to };
     }
   }

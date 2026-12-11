@@ -26,21 +26,6 @@ import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 
 export const SNAPSHOT_PREFIX = 'catalog/snapshots/v1/';
-/**
- * How long after a change of a family's shard count a line whose `dupKey` changes gets a new
- * number in its own shard too: until the next weekly repair has compared the family, and a
- * day more.
- *
- * Why: a job that moves to another shard is in neither file between the two file writes. A
- * reader that reads then is told of it once the move is committed, because the job enters
- * the other shard with a new number. A change of the count that commits in between carries
- * the job at its old number, and under the new count the old key and the new one may be in
- * one shard: the publisher's next attempt (or the stream's retry, or the next repair) would
- * then change the line where it is, with the number that reader already holds as its marker.
- * It would never be told. So in that time every change of a key is a new line. A reader may
- * be told of such a job twice, which is accepted where never told is not.
- */
-export const RENUMBER_AFTER_RESHARD_MS = 8 * 24 * 3_600_000;
 /** A family is split so that a shard holds about this many jobs (the weekly repair decides). */
 export const SHARD_JOBS = 50_000;
 /** The family of a job that has none (an unclassified one). */
@@ -686,9 +671,20 @@ export function applyToFamily(
   const headers = [...files.values()].map((file) => file?.seq ?? 0);
   const stamp = Math.max(family?.seq ?? 0, ...headers) + 1;
   const committed = (name: string) => family?.files[name]?.seq ?? 0;
-  const carried =
-    family?.shardsAt !== undefined &&
-    now.getTime() - Date.parse(family.shardsAt) < RENUMBER_AFTER_RESHARD_MS;
+  // Whether the family's shard count has ever changed. From then on a line whose `dupKey`
+  // changes gets a new number in its own shard too, as it does between two shards.
+  //
+  // Why: a job that moves to another shard is in neither file between the two file writes.
+  // A reader that reads then is told of it once the move is committed, because the job
+  // enters the other shard with a new number. A change of the count that commits in between
+  // carries the job at its old number, and under the new count the old key and the new one
+  // may be in one shard: the publisher's next attempt (or the stream's retry, or a repair,
+  // however late) would then change the line where it is, with the number that reader
+  // already holds as its marker. It would never be told. In a family of several shards
+  // most changes of a key are moves, and new lines, anyway; a reader may be told of the
+  // rest twice, which is accepted where never told is not. A family whose count never
+  // changed keeps the number: there a change of a key is new to nobody.
+  const carried = family?.shardsAt !== undefined;
 
   // Each file's lines by job. A line that is not committed keeps its number while no reader
   // can hold it as a marker: once the family's number has reached it, it is stamped again.
@@ -753,8 +749,8 @@ export function applyToFamily(
           if (keptOut(mark, change.job.rev)) continue;
         }
         // A line whose `dupKey` changes keeps its number, unless the family's shard count
-        // changed lately (`RENUMBER_AFTER_RESHARD_MS`): then it leaves and enters, as it
-        // would between two shards.
+        // has ever changed (`carried`): then it leaves and enters, as it would between two
+        // shards.
         const kept =
           line !== undefined && (!carried || line.dupKey === change.job.dupKey) ? line : undefined;
         if (line !== undefined && kept === undefined) shard.left.set(change.jobId, line);

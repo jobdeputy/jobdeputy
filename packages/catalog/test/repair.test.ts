@@ -1677,11 +1677,36 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(report).toMatchObject({
       resharded: [],
       reshardLeft: ['us/it/software: busy'],
+      markedLeft: [],
       failed: [],
       written: 0,
     });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.objects.get(lock)).toEqual({ text, version: 'theirs' });
+  });
+
+  it('says a one-shard family whose file stays marked, apart from the counts left', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const file = m.shard() as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    const lock = reshardLockKey(US);
+    const text = `${JSON.stringify({ until: new Date(NOW.getTime() + 60_000).toISOString() })}\n`;
+    m.objects.set(lock, { text, version: 'theirs' });
+    // The count is right: nothing is left of the counts, and the mark is said.
+    const report = await run(m, table(job('1')));
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: [],
+      markedLeft: ['us/it/software'],
+      failed: [],
+      written: 0,
+    });
+    expect(m.shard()?.old).toBe(true);
+    // Without the lock the next run takes it off, and says nothing.
+    m.objects.delete(lock);
+    expect(await run(m, table(job('1')))).toMatchObject({ markedLeft: [], written: 1 });
+    expect(m.shard()).toEqual(file);
   });
 
   it('takes the mark off a one-shard family’s file that a run left there when it died', async () => {
@@ -1694,6 +1719,7 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(report).toMatchObject({
       resharded: [],
       reshardLeft: [],
+      markedLeft: [],
       written: 1,
       real: 0,
       failed: [],
