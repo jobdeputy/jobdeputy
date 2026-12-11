@@ -172,11 +172,13 @@ export async function publishBatch(
   }
 
   // A file may be left by a job no longer `fetched` (#381): one wanted again after a revision,
-  // or whose posting was found gone after its text was stored.
+  // given up after its tries, or whose posting was found gone after its text was stored.
   const stored = deleted.filter(
     (c) =>
       c.old !== undefined &&
-      (c.old.detail.state !== 'not_needed' || c.old.detail.goneAt !== undefined),
+      (c.old.detail.state !== 'not_needed' ||
+        c.old.detail.goneAt !== undefined ||
+        c.old.detail.tries !== undefined),
   );
   for (let i = 0; i < stored.length; i += REMOVALS_AT_ONCE) {
     const results = await Promise.allSettled(

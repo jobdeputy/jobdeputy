@@ -33,7 +33,7 @@ const PHONE =
   /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
   /\b(?:phone|tel|telephone|mobile|cell|call|whatsapp|fax|contact)\b[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?$/iu;
@@ -56,7 +56,7 @@ const CONTACT =
  * dash ("Recruiter – Jane Doe"), and before punctuation or a separator ("Jane Doe | jane@…").
  */
 const NAME_AFTER =
-  /^ ?((?::| [\u2013\u2014-]) ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| [|/\u2013\u2014-](?: |$)| (?:for|about|regarding|with|at|on|if|or)\b)/u;
+  /^ ?((?::| [\u2013\u2014-]) ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| [|/\u2013\u2014-](?: |$)| (?:for|about|regarding|with|at|on|if|or)\b| (?=\p{Ll}))/u;
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
@@ -301,7 +301,11 @@ function namesContact(line: string): boolean {
     // Doe"), never inside a sentence ("Experience as a Recruiter: Greenhouse, Lever").
     const label = /^[\s\p{P}]*$/u.test(line.slice(0, keyword.index ?? 0));
     if (found?.[1] !== undefined) {
-      if (label) return true;
+      // One word after the label is a name only ending the line ("Recruiter: Sean"): "Contact:
+      // Austin, Texas" and "Recruiter: Greenhouse, Lever and Workday experience" name nobody.
+      if (label && (words.length > 1 || /^[\s.;!?()<]*$/u.test(after.slice(found[0].length)))) {
+        return true;
+      }
       continue;
     }
     // With no colon, one capitalised word is a name only at a sentence's end ("reach out to
@@ -313,6 +317,11 @@ function namesContact(line: string): boolean {
       continue;
     }
     const rest = after.slice(found?.[0].length ?? 0);
+    // Words of the sentence go on (" via LinkedIn"): only a labelled line's name runs into them
+    // ("Hiring Manager: Jane Doe will review…").
+    if (/^ \p{Ll}/u.test(rest) && !/^ (?:for|about|regarding|with|at|on|if|or)\b/u.test(rest)) {
+      continue;
+    }
     if (words.length > 1) return true;
     // One word ends the sentence, and the words before ask the reader to write ("Please reach
     // out to Alex.", "For questions, contact Priya."): "Experience with Contact Tracing.", "You

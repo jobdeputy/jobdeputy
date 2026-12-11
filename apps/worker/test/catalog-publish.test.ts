@@ -210,6 +210,11 @@ describe('a batch of the jobs’ stream (#382)', () => {
       detail: { state: 'not_needed', goneAt: '2026-11-24T00:00:00.000Z' },
       closedAt: '2026-11-25T00:00:00.000Z',
     });
+    // Or by one given up after its tries.
+    const given = job('6', {
+      detail: { state: 'not_needed', triedAt: '2026-11-24T00:00:00.000Z', tries: 3 },
+      closedAt: '2026-11-25T00:00:00.000Z',
+    });
     const d = deps(m, [job('2', { rev: 1 })]);
     const report = await publishBatch(d, [
       change(gone, undefined),
@@ -217,17 +222,19 @@ describe('a batch of the jobs’ stream (#382)', () => {
       change(never, undefined),
       change(test, undefined),
       change(found, undefined),
+      change(given, undefined),
     ]);
-    expect(report).toMatchObject({ archived: 4, descriptionsRemoved: 3 });
+    expect(report).toMatchObject({ archived: 5, descriptionsRemoved: 4 });
     expect(m.removed.sort()).toEqual(
       [
         descriptionKey(gone.boardKey, gone.jobId),
         descriptionKey(test.boardKey, test.jobId),
         descriptionKey(found.boardKey, found.jobId),
+        descriptionKey(given.boardKey, given.jobId),
       ].sort(),
     );
     // Only the jobs that may have a stored description are asked of the table.
-    expect(d.jobs.getJob).toHaveBeenCalledTimes(4);
+    expect(d.jobs.getJob).toHaveBeenCalledTimes(5);
   });
 
   it('does the rest when one country fails, then throws so the batch comes again', async () => {

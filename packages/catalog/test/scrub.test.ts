@@ -21,6 +21,17 @@ describe('scrubPersonalData (#381)', () => {
     expect(scrubPersonalData('Contact: Jane Doe / jane@x.com')).not.toMatch(/Jane/);
     expect(scrubPersonalData('Recruiter – Jane Doe (jane@x.com)')).not.toMatch(/Jane/);
     expect(scrubPersonalData('Recruiter: Jane Doe | Talent Acquisition')).not.toMatch(/Jane/);
+    // A labelled name the sentence runs on from; one word naming no one stays (#381).
+    expect(scrubPersonalData('Hiring Manager: Jane Doe will review your application.')).not.toMatch(
+      /Jane/,
+    );
+    const kept = [
+      'Recruiter: Greenhouse, Lever and Workday experience required.',
+      'Contact: Austin, Texas',
+      'Revenue grew to INR 2500000000 last year.',
+      'Reach out to Passive Candidates via LinkedIn',
+    ];
+    for (const line of kept) expect(scrubPersonalData(line)).toBe(line);
     expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');
     // A paragraph on one line loses only the sentence naming whom to contact.
     const duty = 'You will build services in TypeScript. '.repeat(10);
