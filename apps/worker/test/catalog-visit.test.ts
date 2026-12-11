@@ -2207,6 +2207,31 @@ describe('a list visit corrects what an older classifier read from the list’s 
     expect(report.held + report.closed).toBe(1);
   });
 
+  it('keeps the last complete read where it was when an earlier run of the visit left a job unread', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = ['01', '02', '03', '04', '05', '06'];
+    const w = world({
+      board: { lastCompleteAt: iso(NOW - 3 * DAY) },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 1)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(1)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => job.externalId === '01');
+    // Run 1 reads page 1 (its one job unread) and runs out of its budget.
+    const load = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return load(key);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', unread: 1 });
+    w.deps.jobs.boardJobs = load;
+    // Run 2 reads the other five: the visit, not this run, says a job was unread.
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', unread: 0 });
+    expect(w.calls.ended[0]).not.toHaveProperty('lastCompleteAt');
+  });
+
   it('weighs the unread jobs over every run of a long visit, from its place file', async () => {
     const PAGE2 = `https://${HOST}/list?page=2`;
     const ids = Array.from({ length: 13 }, (_, i) => String(i).padStart(2, '0'));

@@ -189,7 +189,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       ? `[${input.stackName}] Catalog daily report: ${input.tripped.length} adapter(s) switched off`
       : attention.length > 0
         ? // A stalled board is on both lines: counted once (it has unread jobs too).
-          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job(s) unread`
+          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
         : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }

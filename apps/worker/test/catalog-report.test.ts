@@ -60,7 +60,7 @@ describe('catalogReport (#383)', () => {
       'Needs a look:\n- 1 board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated).',
     );
     expect(report?.subject).toBe(
-      '[jobdeputy-dev-iad] Catalog daily report: the classifier needs a look: 1 board(s), 3 job(s) unread',
+      '[jobdeputy-dev-iad] Catalog daily report: the classifier needs a look: 1 board(s), 3 job read(s) unread (per visit)',
     );
     // A stalled board is on both lines: the subject counts it once.
     const both = catalogReport(
@@ -71,7 +71,9 @@ describe('catalogReport (#383)', () => {
         unreadBoards: { unreadBoards: '1' },
       }),
     );
-    expect(both?.subject).toMatch(/needs a look: 1 board\(s\), 7 job\(s\) unread$/);
+    expect(both?.subject).toMatch(
+      /needs a look: 1 board\(s\), 7 job read\(s\) unread \(per visit\)$/,
+    );
   });
 
   it('says nothing on a day with no visit and no adapter switched off', () => {
