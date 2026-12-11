@@ -76,6 +76,27 @@ describe('catalogReport (#383)', () => {
     );
   });
 
+  it('asks for a look at boards whose visits were skipped for a busy lane (#452)', () => {
+    const quiet = catalogReport(
+      input({ visits: [{ adapter: 'greenhouse', outcome: 'read', visits: '2' }] }),
+    );
+    expect(quiet?.text).not.toContain('busy');
+    const report = catalogReport(
+      input({
+        visits: [{ adapter: 'greenhouse', outcome: 'skipped', visits: '5' }],
+        skippedBusy: { skippedBusy: '5', skippedBusyBoards: '2' },
+      }),
+    );
+    const text = report?.text ?? '';
+    expect(text).toContain(
+      'Needs a look:\n- 5 visit(s) on 2 board(s) were skipped mid-way because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452).',
+    );
+    expect(text).toContain('Skipped for a busy lane (skipped_busy): 5 visit(s) on 2 board(s).');
+    expect(report?.subject).toBe(
+      '[jobdeputy-dev-iad] Catalog daily report: 2 board(s) skipped for a busy lane',
+    );
+  });
+
   it('says nothing on a day with no visit and no adapter switched off', () => {
     expect(catalogReport(input())).toBeUndefined();
     // A row of zeros is no visit either.
@@ -220,6 +241,7 @@ describe('sendCatalogReport (#383)', () => {
       [['worker-logs'], catalogQueries.unclassifiedTitles()],
       [['worker-logs'], catalogQueries.classifierFailed()],
       [['worker-logs'], catalogQueries.unreadBoards()],
+      [['worker-logs'], catalogQueries.skippedBusy()],
     ]);
     for (const [, , start, end] of queries) {
       expect(end).toEqual(END);
@@ -328,5 +350,11 @@ describe('catalogQueries (#383)', () => {
     expect(catalogQueries.unreadBoards()).toContain('unread > 0');
     expect(catalogQueries.unreadBoards()).toContain('count_distinct(boardKey) as unreadBoards');
     expect(catalogQueries.usage()).toContain('@type = "REPORT"');
+    // #452: the visits a busy lane made skip, and their boards.
+    expect(catalogQueries.skippedBusy()).toContain('skippedBusy > 0');
+    expect(catalogQueries.skippedBusy()).toMatch(
+      /stats sum\(skippedBusy\) as skippedBusy, count_distinct\(boardKey\) as skippedBusyBoards$/,
+    );
+    expect(catalogQueries.skippedBusy(true)).toMatch(/by bin\(1d\)$/);
   });
 });
