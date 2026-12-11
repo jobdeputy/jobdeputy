@@ -1,4 +1,4 @@
-import { createLogger, tailoringMessage } from '@jobdeputy/shared';
+import { createLogger, TEST_AI_PROVIDER, tailoringMessage } from '@jobdeputy/shared';
 import type { SQSRecord } from 'aws-lambda';
 import {
   type ModelCalls,
@@ -51,7 +51,11 @@ export async function readResume(
     if (base?.origin !== 'uploaded') return 'skipped';
     // Already read (this file version): the copy is there.
     if (base.structured?.eTag === base.eTag) return 'skipped';
-    const model = await deps.model(userId, 'platform');
+    // Our model, free to the person. A test account with the dev-only stub key (integration
+    // tests, where the stub is allowed) reads with the stub: no paid call from a test run. In
+    // prod the stub is never allowed, so this is always the platform model.
+    const stub = await deps.model(userId, TEST_AI_PROVIDER);
+    const model = typeof stub === 'string' ? await deps.model(userId, 'platform') : stub;
     if (typeof model === 'string') {
       logger.warn('Résumé not read: no model', { documentId, problem: model });
       return 'failed';

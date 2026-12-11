@@ -507,10 +507,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           {step === 'resume' && (
             <>
               <Heading titleRef={title} title={text.resume.title} line={text.resume.line} />
-              {/* #473: required; a dev build may skip it, to see every screen. */}
+              {/* #473: required, in every build: no Skip. */}
               <StepResume
                 intro={false}
-                required={!import.meta.env.DEV}
+                required
                 onDone={() => {
                   // #473: the terms are agreed on this first screen.
                   if (answers.agreedAt === undefined) {

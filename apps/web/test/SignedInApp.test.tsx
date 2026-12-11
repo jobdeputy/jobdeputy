@@ -10,6 +10,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import type { Profile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
+import { passResumeScreen, stillReading } from './set-up-steps.ts';
 
 afterEach(() => {
   cleanup();
@@ -35,17 +36,17 @@ describe('the signed-in app', () => {
   });
 
   it('saves every answer, asks the name last while the résumé is read, then opens the app (#473)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    stillReading(api);
     await renderApp(await signedIn(), {}, api);
     await screen.findByRole('heading', { level: 1, name: FIRST });
-    // The terms are needed to move on, even past the résumé.
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(
-      await screen.findByText('Tick the box to agree to the terms before you continue.'),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    // The résumé is required: no Skip, in any build.
+    await screen.findByRole('button', { name: 'Choose a file' });
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Add your résumé to continue.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: FIRST })).toBeTruthy();
+    await passResumeScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
     // Both emails are optional.
     fireEvent.click(screen.getByRole('checkbox', { name: /job-search tips/ }));
@@ -92,7 +93,7 @@ describe('the signed-in app', () => {
 
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
-      const api = createFakeApi({ delay: 0 });
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
       const { calls } = withReadResume(api);
       await toReview(api);
       if (edit) {
@@ -129,7 +130,7 @@ describe('the signed-in app', () => {
   });
 
   it('opens the next screen while the save is still under way (#408)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toRoles(api);
     const request = api.request.bind(api);
     // Every save hangs: Continue must not wait for it.
@@ -145,7 +146,7 @@ describe('the signed-in app', () => {
   });
 
   it('moves on at once, says when the last answers didn’t save, and saves them on Try again (#408)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toRoles(api);
     const request = api.request.bind(api);
     const failing = vi
@@ -169,7 +170,7 @@ describe('the signed-in app', () => {
   });
 
   it('saves nothing for a screen skipped (#408)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toStatus(api);
     const save = vi.spyOn(api, 'request');
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
@@ -178,7 +179,7 @@ describe('the signed-in app', () => {
   });
 
   it('takes someone with a profile straight to Job matches (#49)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(await signedIn(), {}, api);
     expect(
@@ -187,7 +188,7 @@ describe('the signed-in app', () => {
   });
 
   it('says when the profile could not be read, and tries again', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     const read = vi
       .spyOn(api, 'request')
       .mockRejectedValueOnce(new ApiError('server', { status: 500 }));
@@ -226,7 +227,7 @@ describe('the signed-in app', () => {
   });
 
   it('keeps the page when a later refresh of the profile fails', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     const { queries } = await renderApp(await signedIn(), {}, api);
     await screen.findByRole('heading', { level: 1, name: FIRST });
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('offline'));
@@ -236,7 +237,7 @@ describe('the signed-in app', () => {
   });
 
   it('keeps Sign out within reach while the profile is still loading', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
     await renderApp(await signedIn(), {}, api, { waitForPage: false });
     expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy();
@@ -250,7 +251,7 @@ describe('the signed-in app', () => {
 
   it('shows no footer and no Report a problem until the profile says which page opens (#408)', async () => {
     // So the app's full footer never flashes on the way to the set-up.
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
     await renderApp(await signedIn(), {}, api, { waitForPage: false });
     await screen.findByRole('button', { name: 'Sign out' });
@@ -259,7 +260,7 @@ describe('the signed-in app', () => {
   });
 
   it('asks the name on the last screen when the résumé isn’t read yet, and saves it trimmed (#473)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toLast(api);
     const save = vi.spyOn(api, 'request');
     fill(' Alex ', 'Morgan');
@@ -273,9 +274,11 @@ describe('the signed-in app', () => {
   });
 
   it('marks what is missing beside it, and starts at the first', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toLast(api);
+    // Already spied on (the résumé still being read): only the calls from here count.
     const save = vi.spyOn(api, 'request');
+    save.mockClear();
     fill('', 'x'.repeat(101));
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
@@ -285,7 +288,7 @@ describe('the signed-in app', () => {
   });
 
   it('sends back only what a save may carry, keeping the saved region', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', {
       version: 0,
       firstName: 'Alex',
@@ -325,18 +328,13 @@ describe('the signed-in app', () => {
   });
 
   it('moves on under React’s development check (StrictMode mounts twice)', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await renderApp(await signedIn(), { wrapper: StrictMode }, api);
-    await screen.findByRole('heading', { level: 1, name: FIRST });
-    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' }),
-    ).toBeTruthy();
+    await passResumeScreen();
   });
 
   it('keeps what was typed when only other fields changed elsewhere meanwhile', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     const saved = await api.request<Profile>('GET', '/me/profile');
     const request = api.request.bind(api);
@@ -367,7 +365,7 @@ describe('the signed-in app', () => {
   });
 
   it('says at once when a saved field this step doesn’t show is wrong too', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     // Saved before a rule changed: a headline now over the limit.
     const saved = { version: 1, firstName: 'Alex', lastName: 'Morgan', headline: 'x'.repeat(201) };
     render(
@@ -405,7 +403,7 @@ describe('the signed-in app', () => {
   });
 
   it('says something else was saved meanwhile when only other fields changed', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     const saved = await api.request<Profile>('GET', '/me/profile');
     // Another device saves skills (the names unchanged) before this save is sent.
@@ -429,7 +427,7 @@ describe('the signed-in app', () => {
   });
 
   it('does not claim a lost save went through when nothing new was saved', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     const saved = await api.request<Profile>('GET', '/me/profile');
     const request = api.request.bind(api);
@@ -456,7 +454,7 @@ describe('the signed-in app', () => {
   it('says a reason once: typing cancels one about to be said, and said words clear', () => {
     vi.useFakeTimers();
     try {
-      const api = createFakeApi({ delay: 0 });
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
       render(
         <QueryClientProvider client={new QueryClient()}>
           <ApiContext.Provider value={api}>
@@ -492,7 +490,7 @@ describe('the signed-in app', () => {
   it('shows and says the hidden-field note even when typing starts at once', () => {
     vi.useFakeTimers();
     try {
-      const api = createFakeApi({ delay: 0 });
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
       render(
         <QueryClientProvider client={new QueryClient()}>
           <ApiContext.Provider value={api}>
@@ -524,13 +522,10 @@ describe('the signed-in app', () => {
 /** #473: the set-up's first screen, the résumé. */
 const FIRST = /begin with your résumé/;
 
-/** Signs a new account in, agrees to the terms and skips the résumé: the search status. */
+/** Signs a new account in, agrees to the terms and uploads a résumé: the search status. */
 async function toStatus(api: ReturnType<typeof createFakeApi>) {
   await renderApp(await signedIn(), {}, api);
-  await screen.findByRole('heading', { level: 1, name: FIRST });
-  fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-  await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+  await passResumeScreen();
 }
 
 /** The roles screen, a title picked and the level Senior: Continue saves them. */
@@ -546,6 +541,7 @@ async function toRoles(api: ReturnType<typeof createFakeApi>) {
 
 /** The last screen with no résumé read: it asks the name. */
 async function toLast(api: ReturnType<typeof createFakeApi>) {
+  stillReading(api);
   // The roles screen needs a title (it has no Skip).
   await toRoles(api);
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));

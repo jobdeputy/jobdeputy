@@ -64,7 +64,10 @@ function setup(doc: Document | null = upload(), over: Partial<TailoringWorkerDep
     isBeingDeleted: vi.fn(async () => false),
     documents,
     profile: async () => ({ name: 'Sam Example', skills: [] }),
-    model: vi.fn(async () => stubTailoringSource('stub-model')),
+    // No stub key (as in prod): the platform model.
+    model: vi.fn(async (_userId: string, source: string) =>
+      source === 'stub' ? ('key_missing' as const) : stubTailoringSource('stub-model'),
+    ),
     files: {
       readText: vi.fn(async (key: string) => files.get(key) as string),
       readJson: vi.fn(async (key: string) => JSON.parse(files.get(key) as string)),
@@ -92,7 +95,7 @@ describe('readResume (#479)', () => {
   it('reads a just-ready upload once, with the platform model, and stores its copy', async () => {
     const { deps, documents, files } = setup();
     expect(await readResume(record(), deps)).toBe('read');
-    expect(deps.model).toHaveBeenCalledWith(USER, 'platform');
+    expect(deps.model).toHaveBeenLastCalledWith(USER, 'platform');
     // One model call.
     expect(deps.recordMetrics).toHaveBeenCalledTimes(1);
     const key = structuredKey(USER, DOC, 'etag-1');
@@ -102,6 +105,16 @@ describe('readResume (#479)', () => {
       DOC,
       expect.objectContaining({ s3Key: key, eTag: 'etag-1' }),
     );
+  });
+
+  it('reads with the test key when the account has one, never the paid model (test stacks)', async () => {
+    const { deps } = setup(upload(), {
+      model: vi.fn(async () => stubTailoringSource('stub-model')),
+    });
+    expect(await readResume(record(), deps)).toBe('read');
+    expect(deps.model).toHaveBeenCalledTimes(1);
+    expect(deps.model).toHaveBeenCalledWith(USER, 'stub');
+    expect(deps.model).not.toHaveBeenCalledWith(USER, 'platform');
   });
 
   it('calls nothing for a file already read (a second message)', async () => {
