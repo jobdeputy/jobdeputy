@@ -73,7 +73,7 @@ const CONTACT_IS =
   /\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) (?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){0,3})(?![\p{L}])/u;
 /** "Contact the hiring team: Jane Doe (Talent)": a contact label, then two or more name words. */
 const CONTACT_LABEL =
-  /^[\s\p{P}]*[^:\n]{0,40}?\b(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact)\b[^:\n]{0,30}: ?(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){1,3})(?=$|[\s,.;!?()<|/])/u;
+  /^[\s\p{P}]*(?:(?:[Pp]lease|[Ff]or questions,?|[Yy]our|[Oo]ur) )?(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact)(?: (?:the|our|your|hiring|recruiting|talent|team|person|for|this|role|position|job|us))*: ?(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){1,3})(?=$|[\s,.;!?()<|/])/u;
 /** Capitalised words that name a team, a title or a page, never a person. */
 const NOT_NAMES = new Set([
   'us',
@@ -261,9 +261,16 @@ function isPhone(match: string, before: string, after: string): boolean {
   // spaces, only with a trunk 0 or as an Indian mobile ("0207 946 0958"): "1000 500 2000
   // users" is not.
   // A run of digits alone ("Revenue grew to 2000000000", "Ticket 4155550100") is a phone only
-  // with a word near it that says so ("reach Jane at 4155550100").
-  if (/^\d+$/.test(match) && !marked)
-    return UNMARKED_PHONE.test(match) && CONTACT_NEAR.test(before);
+  // with a word near it that says so ("reach Jane at 4155550100"), at a line's or a field's
+  // start ("Jane Doe | 4155550100", "Questions? 9876543210"), or after a name ("Jane Doe").
+  if (/^\d+$/.test(match) && !marked) {
+    return (
+      UNMARKED_PHONE.test(match) &&
+      (CONTACT_NEAR.test(before) ||
+        /(?:^|[|:?!,;/(•·\u2013\u2014])\s*$/u.test(before) ||
+        /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ $/u.test(before))
+    );
+  }
   return marked || UNMARKED_PHONE.test(match);
 }
 

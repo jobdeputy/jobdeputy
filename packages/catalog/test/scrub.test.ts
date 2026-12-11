@@ -73,6 +73,14 @@ describe('scrubPersonalData (#381)', () => {
       'About Acme\nOur Hiring Process',
     );
     expect(scrubPersonalData('Contact: Jane St. Clair')).toBe('');
+    for (const line of [
+      'Hiring Manager Interview: Technical Deep Dive',
+      'Recruiter Screen: Thirty Minutes',
+    ]) {
+      expect(scrubPersonalData(line)).toBe(line);
+    }
+    expect(scrubPersonalData('Jane Doe | 4155550100')).not.toMatch(/4155550100/);
+    expect(scrubPersonalData('Questions? 9876543210')).not.toMatch(/9876543210/);
     // A run of ten digits a word marks as one to call still goes.
     expect(scrubPersonalData('Reach Jane at 4155550100 today')).not.toMatch(/4155550100/);
     expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');

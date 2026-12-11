@@ -148,6 +148,8 @@ export function launchedTexts(
     // not launched, and lost the old field's facts): fetched again, for the new field's.
     if (
       job.detail.state === 'fetched' &&
+      // Not one given up on a fetch again (it keeps its text, and its tries).
+      job.detail.tries === undefined &&
       job.facets === undefined &&
       hasFacets(job.field) &&
       launched(job.field, job.countries ?? [])

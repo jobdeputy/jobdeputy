@@ -910,8 +910,13 @@ export async function runVisit(
       if (job.detail.state === 'fetched') return noText(job, rev);
       // Wanted again with its text kept (a launch reading its facts, a revision): the text it
       // had stays served.
+      // Its tries kept, so a launch does not want it again (`launchedTexts`).
       if (job.detail.state === 'wanted' && job.descriptionHash !== undefined && !inList) {
-        return { ...job, detail: { state: 'fetched' }, rev: rev ?? job.rev + 1 };
+        return {
+          ...job,
+          detail: { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES },
+          rev: rev ?? job.rev + 1,
+        };
       }
       return {
         ...job,
@@ -1066,7 +1071,11 @@ export async function runVisit(
         // #452: the lane refused a slot (another runner's 429, or its slots all claimed): not
         // now, for the job too (nothing counted, left as it is); the step stops, and the list's
         // result is still written.
-        if (error instanceof LaneRefusedError) return done(false);
+        if (error instanceof LaneRefusedError) {
+          // A person's request left goes straight on, as when the run's time runs out (above).
+          const asked = order.slice(index).some((left) => requested.has(left.jobId));
+          return done((progressed > 0 || reason !== 'details') && asked);
+        }
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
           await save([noText(job, undefined, true)], 'written');

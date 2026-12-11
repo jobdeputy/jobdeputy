@@ -1531,7 +1531,8 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: httpError('blocked', 403) },
         });
         await w.run();
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+        // Its tries kept: a launch does not want it again.
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
       } finally {
         adapterMode.inList = true;
       }
