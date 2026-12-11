@@ -163,7 +163,7 @@ describe("Keka's list", () => {
     expect(jobs[0]).toEqual(read(list).jobs[1]);
   });
 
-  it('skips a job without a whole-number ID or a title', () => {
+  it('skips a job without a whole-number ID or a title, and counts an entry that is no job', () => {
     const page = read(
       JSON.stringify([
         { id: '7', title: 'A text ID' },
@@ -171,10 +171,12 @@ describe("Keka's list", () => {
         { id: 8 },
         { id: 9, title: 'Kept' },
         'not a job',
+        null,
       ]),
     );
     expect(page.jobs.map((j) => j.externalId)).toEqual(['9']);
-    expect(page.skipped).toBe(3);
+    // #397 review: an entry that is not an object is counted too.
+    expect(page.skipped).toBe(5);
   });
 
   it('refuses an answer over 10 MiB before parsing it, counted in bytes', () => {

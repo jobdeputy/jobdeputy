@@ -1,4 +1,4 @@
-import type { CatalogOnlyBoard } from './adapter.js';
+import { type AdapterResponse, type CatalogOnlyBoard, NeverReadError } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -11,6 +11,10 @@ import { filled, isObject, type Json, list, parseJson } from './json.js';
  * unpaged, each with its description, places and publication time (a real answer of 42 jobs,
  * read 2026-12-10). robots.txt allows `/careers/` and nothing else. The page itself needs a
  * browser; its list does not.
+ *
+ * **Before registering it, read one board of more than about 100 jobs** (a hard condition, #397
+ * review): only boards of 42 jobs or fewer have been seen, so whether this list is ever paged or
+ * cut is not known. Read as the whole list, a cut list would close every job past the cut.
  *
  * **Built, not registered:** Keka documents no such endpoint (its help article on embedding a
  * career page answered 403; a third party's description and the real answer are what this is
@@ -160,15 +164,41 @@ export function parseKeka(
   if (overBytes(body, MAX_BYTES)) throw new FeedFormatError('A Keka answer over 10 MiB');
   const data = parseJson(body);
   if (!Array.isArray(data)) throw new FeedFormatError('No jobs list');
+  if (data.length > MAX_JOBS) throw new FeedFormatError('Too many jobs');
   const jobs = data.filter(isObject);
-  if (jobs.length > MAX_JOBS) throw new FeedFormatError('Too many jobs');
+  // #397 review: an entry that is no job is counted as an unreadable listing, not dropped.
+  const notJobs = data.length - jobs.length;
   const raws = jobs.map((job) => kekaJob(ref, job, now));
   const kept = ref.job === undefined ? raws : raws.filter((raw) => raw.externalId === ref.job);
-  return finalizeJobs(kept, {
+  const page = finalizeJobs(kept, {
     method: 'ats_feed',
     companyKey,
     baseUrl: `https://${ref.slug}.keka.com/careers/`,
   });
+  return ref.job === undefined ? { ...page, skipped: page.skipped + notJobs } : page;
+}
+
+/** The page Keka sends a request for a company it does not know to (2026-12-10, by a 302). */
+const TENANT_NOT_FOUND = 'tenantnotfound.html';
+
+/**
+ * #397 review: a company that left Keka. Its list redirects to `…/TenantNotFound.html`, an HTML
+ * page that would otherwise fail as a changed format and count toward switching Keka off for
+ * every board. Judged by the final address's last segment only, never by the body. The board is
+ * refused as `NeverReadError` (`blocked`, never_read, not counted toward the adapter's trip): the
+ * worker's own `FetchError('not_found')` lives in the worker, which this package cannot import,
+ * and the visit's mapping (`catalog-visit.ts`) is not changed here.
+ */
+export function kekaRefuse(_ref: KekaBoard, response: AdapterResponse): void {
+  let last: string | undefined;
+  try {
+    last = new URL(response.url).pathname.split('/').pop();
+  } catch {
+    return;
+  }
+  if (last?.toLowerCase() === TENANT_NOT_FOUND) {
+    throw new NeverReadError(`${new URL(response.url).hostname} is no Keka career page any more`);
+  }
 }
 
 export const keka = feedAdapter<'keka'>({
@@ -181,9 +211,16 @@ export const keka = feedAdapter<'keka'>({
   reviewedOn: '',
   // Every job has its description and publication time.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },
-  // One request reads the whole list, descriptions included.
+  // One request reads the whole list, descriptions included. Hashed from the jobs, not the
+  // answer: `publishedSinceDays` moves every day with no job changing.
   validates: true,
+  validatesJobs: true,
   host: (ref) => `${ref.slug}.keka.com`,
   catalogKey: (ref) => `keka:${ref.slug}`.toLowerCase(),
-  own: { boardFromUrl: kekaBoardFromUrl, request: kekaRequest, parse: parseKeka },
+  own: {
+    boardFromUrl: kekaBoardFromUrl,
+    request: kekaRequest,
+    parse: parseKeka,
+    refuse: kekaRefuse,
+  },
 });

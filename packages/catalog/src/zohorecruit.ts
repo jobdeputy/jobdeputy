@@ -3,7 +3,7 @@ import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
 import { finalizeJobs, isoDate, type RawJob } from './job.js';
-import { element, refuseDtd, startOf, wholeBlocks, withoutCdata, withoutComments } from './xml.js';
+import { element, refuseDtd, startOf, wholeBlocks, withoutComments } from './xml.js';
 
 /**
  * #397: Zoho Recruit career sites (`<portal>.zohorecruit.<domain>`), read from the RSS feed of
@@ -13,6 +13,11 @@ import { element, refuseDtd, startOf, wholeBlocks, withoutCdata, withoutComments
  * items, read 2026-12-10), every item with its title, link, ID, publication day and description.
  * Nothing else: the category and the place are only words inside the description, so the feed
  * gives no place, workplace, pay or employment type (nothing is read out of a description).
+ *
+ * **Before registering it, read one career site of more than about 50 jobs** (a hard condition,
+ * #397 review): only a feed of 9 items has been seen, so whether the feed lists every job or
+ * stops at some number is not known. Read as the whole list, a cut feed would close every job
+ * past the cut.
  *
  * **Built, not registered:** Zoho's documentation, as far as it could be read, describes no
  * public feed of a career site's jobs (its documented job-board XML feed is issued per account,
@@ -102,8 +107,10 @@ export function zohoDay(value: string | undefined, now: Date): string | undefine
 /**
  * The job's link on the career site's own host, over HTTPS, with no query (the feed adds
  * `?source=RSS`). A career site on the company's own domain links there: a job page's path is
- * kept, on the board's own host (the off-host link is never stored). `foreign`: a link was given
- * but is none of these, so the item is skipped.
+ * kept, on the board's own host (the off-host link is never stored). #397 review: a link on
+ * another Zoho Recruit career site (another company's) is no link of this board, so it cannot
+ * take one of this board's IDs. `foreign`: a link was given but is none of these, so the item
+ * is skipped.
  */
 function ownLink(
   ref: ZohoBoard,
@@ -114,34 +121,58 @@ function ownLink(
     const url = new URL(link);
     const path = JOB_PATH.exec(url.pathname);
     if (url.protocol !== 'https:' || path === null) return { foreign: true };
+    const host = url.hostname.toLowerCase();
+    if (host !== ref.slug && ZOHO_RECRUIT_HOST.test(host)) return { foreign: true };
     return { id: path[1], url: `https://${ref.slug}${url.pathname}`, foreign: false };
   } catch {
     return { foreign: true };
   }
 }
 
+const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+
+/**
+ * The item's own `<name>` element, found on a copy of the item with every CDATA section's
+ * content blanked (the same length, so the offsets hold), then read from the item itself. A
+ * description's CDATA may hold a `<link>`, a `<guid>` or a `<pubDate>` of its own, and is never
+ * read for one; a field written as CDATA is read whole, a `<` in it included (#397 review: a
+ * title "C++ <Lead>").
+ */
+function field(item: string, blank: string, name: string): string | undefined {
+  const open = new RegExp(`<${name}(?:\\s[^<>]{0,200})?>`).exec(blank);
+  if (open === null) return undefined;
+  const close = blank.indexOf(`</${name}`, open.index + open[0].length);
+  if (close === -1) return undefined;
+  return element(item.slice(open.index, close + name.length + 3), name);
+}
+
 function zohoItem(ref: ZohoBoard, item: string, now: Date): RawJob & { foreign: boolean } {
-  // Every field but the description is read with the CDATA sections that hold a `<` emptied: the
-  // description is CDATA, and may hold a `<link>`, a `<guid>` or a `<pubDate>` of its own. A
-  // title written as CDATA (no `<`) is read as it is.
-  const fields = withoutCdata(item);
-  const { id, url, foreign } = ownLink(ref, element(fields, 'link'));
-  const guid = element(fields, 'guid');
+  const blank = item.replace(
+    CDATA,
+    (_whole, inner: string) => `<![CDATA[${' '.repeat(inner.length)}]]>`,
+  );
+  const read = (name: string) => field(item, blank, name);
+  const { id, url, foreign } = ownLink(ref, read('link'));
+  const guid = read('guid');
+  const guidId = guid !== undefined && JOB_ID.test(guid) ? guid : undefined;
+  // #397 review: a link and a guid that name two different jobs: which one is this? Neither:
+  // the item is skipped (counted), never given another item's ID.
+  const clash = id !== undefined && guidId !== undefined && id !== guidId;
   // The ID in the job's link, which a link to the job names too; else the item's own.
-  const externalId = id ?? (guid !== undefined && JOB_ID.test(guid) ? guid : undefined);
+  const externalId = id ?? guidId;
   // Never kept: an `<author>` or any other person an item might name (a job has no field for
   // one), and the category and place written into the description's text.
   return {
     foreign,
     ats: 'zohorecruit',
     externalId,
-    title: element(fields, 'title'),
+    title: read('title'),
     locations: [],
     // HTML, in CDATA.
-    descriptionHtml: element(item, 'description'),
+    descriptionHtml: read('description'),
     // The job page's path, on the board's own host: no link, no job.
-    jobUrl: url,
-    postedAt: zohoDay(element(fields, 'pubDate'), now),
+    jobUrl: clash ? undefined : url,
+    postedAt: zohoDay(read('pubDate'), now),
   };
 }
 
@@ -188,8 +219,10 @@ export const zohoRecruit = feedAdapter<'zohorecruit'>({
   reviewedOn: '',
   // Every item has its description and its publication day (the time's zone is not sure).
   supports: { descriptionInList: true, etag: false, postedAt: 'date' },
-  // One request reads the whole list, descriptions included.
+  // One request reads the whole list, descriptions included. Hashed from the jobs, not the
+  // answer: the channel's `<pubDate>` looks like the time the feed was built.
   validates: true,
+  validatesJobs: true,
   host: (ref) => ref.slug,
   catalogKey: (ref) => `zohorecruit:${ref.slug}`.toLowerCase(),
   own: {

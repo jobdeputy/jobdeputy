@@ -147,7 +147,8 @@ describe("Zoho Recruit's feed", () => {
     expect(qa?.jobUrl).toBe(
       'https://acme.zohorecruit.in/jobs/Careers/500100000000100003/QA-Engineer',
     );
-    expect(JSON.stringify(jobs)).not.toContain('careers.acme.example');
+    // #397 review: hosts compared exactly, never as a substring.
+    expect(jobs.map((j) => new URL(j.jobUrl).hostname)).toEqual([HOST, HOST, HOST]);
   });
 
   it('keeps no person the feed names', () => {
@@ -155,6 +156,39 @@ describe("Zoho Recruit's feed", () => {
     for (const dropped of ['Jane Example', 'jane.example@acme.example']) {
       expect(stored).not.toContain(dropped);
     }
+  });
+
+  it('takes no job from another Zoho Recruit career site, even one with the same ID', () => {
+    // #397 review: `rival` is another company's career site: its link is no link of this board,
+    // so it cannot replace this board's own job 111.
+    const page = read(
+      rss(`${item('111', 'Ours')}${item('111', 'Theirs', '', 'rival.zohorecruit.com')}`),
+    );
+    expect(page.jobs.map((j) => j.title)).toEqual(['Ours']);
+    expect(page.skipped).toBe(1);
+    const theirsOnly = rss(item('111', 'Theirs', '', 'rival.zohorecruit.in'));
+    expect(() => read(theirsOnly)).toThrow(NeverReadError);
+    // The company's own domain (no Zoho Recruit host) is still the board's.
+    expect(read(rss(item('112', 'Own domain', '', 'careers.acme.example'))).jobs).toHaveLength(1);
+  });
+
+  it('skips an item whose link and guid name two different jobs', () => {
+    const clash = `<item><title>Clash</title><link>https://${HOST}/jobs/Careers/111/Clash</link><guid>222</guid></item>`;
+    const page = read(rss(`${clash}${item('333', 'Fine')}`));
+    expect(page.jobs.map((j) => j.externalId)).toEqual(['333']);
+    expect(page.skipped).toBe(1);
+  });
+
+  it('reads a CDATA title that holds a `<`, and still no field from the description', () => {
+    const [job] = read(
+      rss(
+        `<item><title><![CDATA[C++ <Lead>]]></title><link>https://${HOST}/jobs/Careers/7/C-Lead</link><description><![CDATA[<p>Hi</p><title>Evil</title><link>https://${HOST}/jobs/Careers/9/X</link>]]></description><guid>7</guid></item>`,
+      ),
+    ).jobs;
+    // The job is read (before, its title was emptied and the job skipped). Every adapter's title
+    // cleanup (`oneLine`) then takes `<Lead>` for markup: the stored title is "C++".
+    expect(job).toMatchObject({ title: 'C++', externalId: '7' });
+    expect(job?.jobUrl).toBe(`https://${HOST}/jobs/Careers/7/C-Lead`);
   });
 
   it('reads one job a link names, and the same job as the list gives it', () => {
