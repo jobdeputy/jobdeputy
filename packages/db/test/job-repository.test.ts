@@ -1972,9 +1972,20 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
 
 describe('JobRepository.save: jobs this crawl made (#385)', () => {
   it('counts a job a retry of the crawl that made it saves again as made here, not new', async () => {
-    const { c } = client(() => ({ Attributes: { type: 'job', firstCrawlId: CONTEXT.crawlId } }));
-    const stats = await repo(c).save(USER, [posting()], CONTEXT);
+    const same = posting();
+    const { c } = client(() => ({
+      Attributes: { type: 'job', firstCrawlId: CONTEXT.crawlId, contentHash: same.contentHash },
+    }));
+    const stats = await repo(c).save(USER, [same], CONTEXT);
     expect(stats).toMatchObject({ created: 0, updated: 0, madeHere: 1 });
+    // A retry that reads changed content still counts it updated.
+    const changed = client(() => ({
+      Attributes: { type: 'job', firstCrawlId: CONTEXT.crawlId, contentHash: 'old' },
+    }));
+    expect(await repo(changed.c).save(USER, [same], CONTEXT)).toMatchObject({
+      updated: 1,
+      madeHere: 1,
+    });
     const fresh = client(() => ({}));
     expect(await repo(fresh.c).save(USER, [posting()], CONTEXT)).toMatchObject({
       created: 1,

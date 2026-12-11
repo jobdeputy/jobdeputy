@@ -377,10 +377,8 @@ export class JobRepository {
     const lane = async () => {
       while (next < jobs.length) {
         const job = jobs[next++] as JobPosting;
-        const outcome = await this.saveOne(userId, job, context, now);
-        if (outcome === 'created' || outcome === 'made') {
-          stats.madeHere = (stats.madeHere ?? 0) + 1;
-        }
+        const { outcome, made } = await this.saveOne(userId, job, context, now);
+        if (made) stats.madeHere = (stats.madeHere ?? 0) + 1;
         if (outcome === 'created') stats.created += 1;
         else if (outcome === 'updated') stats.updated += 1;
       }
@@ -394,7 +392,7 @@ export class JobRepository {
     job: JobPosting,
     context: SaveContext,
     now: string,
-  ): Promise<'created' | 'made' | 'updated' | 'unchanged'> {
+  ): Promise<{ outcome: 'created' | 'updated' | 'unchanged'; made: boolean }> {
     // Every attribute name goes through a placeholder: several are reserved words
     // (`status`, `type`, `name`, …), and a mocked client cannot tell.
     const names: Record<string, string> = {};
@@ -490,7 +488,7 @@ export class JobRepository {
       // Read or closed after the catalog's read: left as it is. A retry of the crawl that made
       // the item is refused too when nothing may be changed: its origin is still written.
       await this.writeOrigin(userId, job, context);
-      return 'unchanged';
+      return { outcome: 'unchanged', made: false };
     }
     // `type` is set on every save: no old value means the item did not exist.
     const old = res.Attributes;
@@ -518,13 +516,13 @@ export class JobRepository {
           if (!isConditionFailure(error)) throw error;
         });
     }
-    if (old?.type === undefined) return 'created';
-    // A retry of the crawl that made it: made here, not new now.
-    if (old.firstCrawlId === context.crawlId) return 'made';
+    if (old?.type === undefined) return { outcome: 'created', made: true };
+    // A retry of the crawl that made it: made here (#385), though not new now.
+    const made = old.firstCrawlId === context.crawlId;
     const changed =
       old.contentHash !== job.contentHash ||
       (job.descriptionHash !== undefined && old.descriptionHash !== job.descriptionHash);
-    return changed ? 'updated' : 'unchanged';
+    return { outcome: changed ? 'updated' : 'unchanged', made };
   }
 
   /**

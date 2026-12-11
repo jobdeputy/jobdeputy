@@ -69,5 +69,9 @@ describe('a brought job’s keys', () => {
 
   it('keeps a company key short whatever the name grows to', () => {
     expect(broughtCompanyKey('\uFDFA'.repeat(200)).length).toBeLessThanOrEqual(205);
+    // Cut by UTF-16 length, never inside a pair: 300 is every schema's limit.
+    const astral = broughtCompanyKey('\u{20000}'.repeat(150));
+    expect(astral.length).toBeLessThanOrEqual(205);
+    expect(astral).not.toMatch(/[\uD800-\uDBFF]$/);
   });
 });
