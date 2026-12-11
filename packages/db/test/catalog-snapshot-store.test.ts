@@ -168,6 +168,27 @@ describe('the snapshots’ store in S3 (#382)', () => {
     expect(twice.send).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the second read as it reads the first', async () => {
+    // Refused, listed, then bytes that do not open: a damaged file, by its name.
+    let reads = 0;
+    const send = vi.fn(async (cmd: unknown) => {
+      if (cmd instanceof ListObjectsV2Command) return { Contents: [{ Key: FILE }] };
+      reads += 1;
+      if (reads === 1) throw failure('AccessDenied', 403);
+      return { ETag: '"e1"', Body: { transformToByteArray: async () => Buffer.from('plain') } };
+    });
+    const error = await new CatalogSnapshotStore({ send } as never, 'B').get(FILE).catch((e) => e);
+    expect(error.name).toBe(SNAPSHOT_DAMAGED);
+    // Bytes that do not open, then no object: none.
+    const bodies: (Uint8Array | undefined)[] = [Buffer.from('plain'), undefined];
+    const gone = vi.fn(async () => {
+      const body = bodies.shift();
+      if (body === undefined) throw failure('NoSuchKey', 404);
+      return { ETag: '"e1"', Body: { transformToByteArray: async () => body } };
+    });
+    expect(await new CatalogSnapshotStore({ send: gone } as never, 'B').get(FILE)).toBeUndefined();
+  });
+
   it('writes the archive whatever is there, and removes an object', async () => {
     const { store, stored, send } = bucket();
     const key = 'catalog/archive/2026-12/09/7001.jsonl.gz';

@@ -49,31 +49,29 @@ export class CatalogSnapshotStore {
   ) {}
 
   /**
-   * The object, or `undefined` when there is none. Compressed bytes that do not open are read
-   * once more (a download cut short), then thrown as a damaged file.
+   * The object, or `undefined` when there is none. Read at most twice: again after an "access
+   * denied" for a key that a listing then holds (it was written in between), and again after
+   * compressed bytes that do not open (a download cut short). Bytes that do not open twice
+   * are a damaged file.
    */
   async get(key: string): Promise<StoredSnapshot | undefined> {
-    try {
-      return await this.read(key);
-    } catch (error) {
-      if (named(error, 'NoSuchKey')) return undefined;
-      if (named(error, 'AccessDenied')) {
-        if (await this.gone(key)) return undefined;
-        // It is there now: written between the read and the listing. Once more; a refusal
-        // that is real is thrown by this read.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
         return await this.read(key);
-      }
-      if (error instanceof NotGzipError) {
-        try {
-          return await this.read(key);
-        } catch (again) {
-          if (!(again instanceof NotGzipError)) throw again;
+      } catch (error) {
+        if (named(error, 'NoSuchKey')) return undefined;
+        if (named(error, 'AccessDenied')) {
+          if (await this.gone(key)) return undefined;
+          if (attempt === 0) continue;
+        }
+        if (error instanceof NotGzipError) {
+          if (attempt === 0) continue;
           const damaged = new Error(`Not a snapshot file: ${key} is not gzip`);
           damaged.name = SNAPSHOT_DAMAGED;
           throw damaged;
         }
+        throw error;
       }
-      throw error;
     }
   }
 
@@ -93,7 +91,8 @@ export class CatalogSnapshotStore {
 
   /**
    * The key is not in the bucket, by a listing of that key alone. `false` if the role may not
-   * list (the caller then throws the first "access denied"); any other failure is thrown.
+   * list (the caller then reads once more and throws that read's refusal); any other failure
+   * is thrown.
    */
   private async gone(key: string): Promise<boolean> {
     try {

@@ -33,7 +33,8 @@ function isWhole(job: CatalogJob): boolean {
   return (
     typeof j.boardKey === 'string' &&
     typeof j.jobId === 'string' &&
-    typeof j.rev === 'number' &&
+    // As a file's line must have it: a whole number.
+    Number.isSafeInteger(j.rev) &&
     typeof j.dupKey === 'string' &&
     typeof j.field === 'string' &&
     (j.family === undefined || typeof j.family === 'string') &&
@@ -41,8 +42,16 @@ function isWhole(job: CatalogJob): boolean {
     j.detail !== null &&
     strings(j.countries) &&
     strings(j.remoteCountries) &&
-    Array.isArray(j.locations)
+    Array.isArray(j.locations) &&
+    !holdsBigInt(job)
   );
+}
+
+/** A whole number past 2^53 is read as a BigInt, which no file's line can hold. */
+function holdsBigInt(value: unknown): boolean {
+  if (typeof value === 'bigint') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.values(value).some(holdsBigInt);
 }
 
 /**
@@ -53,9 +62,17 @@ function isWhole(job: CatalogJob): boolean {
 export function changeOf(record: DynamoDBRecord): StreamChange {
   const { OldImage, NewImage, SequenceNumber, ApproximateCreationDateTime } = record.dynamodb ?? {};
   if (!SequenceNumber) throw new Error('A stream record has no sequence number');
+  const { eventID } = record;
+  if (!eventID) throw new Error(`The stream record ${SequenceNumber} has no ID`);
   const job = (image: Record<string, unknown> | undefined): CatalogJob | undefined =>
     image === undefined ? undefined : catalogJobFromImage(image);
-  const before = job(OldImage);
+  // An old image that cannot even be read is absent, as one that is not whole.
+  let before: CatalogJob | undefined;
+  try {
+    before = job(OldImage);
+  } catch {
+    before = undefined;
+  }
   const next = job(NewImage);
   if (next !== undefined && !isWhole(next)) {
     throw new Error(`The job of record ${SequenceNumber} is not whole`);
@@ -67,7 +84,7 @@ export function changeOf(record: DynamoDBRecord): StreamChange {
   return {
     ...(old ? { old } : {}),
     ...(next ? { new: next } : {}),
-    sequence: SequenceNumber,
+    id: eventID,
     // Seconds since 1970, as the stream gives it.
     at: new Date((ApproximateCreationDateTime ?? 0) * 1000),
   };
@@ -117,6 +134,7 @@ export async function runBatch(
     } catch (error) {
       unreadable += 1;
       logger.error('A record of the jobs’ stream is no job and was left out', {
+        eventId: record.eventID,
         sequence: record.dynamodb?.SequenceNumber,
         keys: record.dynamodb?.Keys,
         error: error as Error,

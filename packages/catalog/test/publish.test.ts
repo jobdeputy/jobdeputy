@@ -118,12 +118,12 @@ describe('a damaged file', () => {
 });
 
 describe('the archive and a description’s path', () => {
-  it('names a batch’s archive file by the day and the stream’s number of its first job', () => {
-    expect(archiveKey(new Date('2026-12-31T23:59:59.000Z'), '8800000000001')).toBe(
-      'catalog/archive/2026-12/31/8800000000001.jsonl.gz',
+  it('names a batch’s archive file by the day and the stream’s ID of its first job’s record', () => {
+    expect(archiveKey(new Date('2026-12-31T23:59:59.000Z'), '4b25f7e1c0d94a2e')).toBe(
+      'catalog/archive/2026-12/31/4b25f7e1c0d94a2e.jsonl.gz',
     );
     // Never a path of someone's making.
-    expect(() => archiveKey(NOW, '../x')).toThrow('Not a stream sequence number');
+    expect(() => archiveKey(NOW, '../x')).toThrow('Not a stream record ID');
   });
 
   it('archives what a reader’s line held, and how the job ended', () => {

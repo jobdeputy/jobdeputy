@@ -16,8 +16,8 @@ import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 export interface StreamChange {
   old?: CatalogJob;
   new?: CatalogJob;
-  /** The stream's own number of the record. */
-  sequence: string;
+  /** The stream's own ID of the record, unique in the whole stream. */
+  id: string;
   /** When the change was made (the stream's time, to the second). */
   at: Date;
 }
@@ -161,7 +161,7 @@ export async function publishBatch(
       const lines = expired.map((c) =>
         JSON.stringify({ ...archiveLine(c.old as CatalogJob), deletedAt: c.at.toISOString() }),
       );
-      await deps.store.write(archiveKey(first.at, first.sequence), `${lines.join('\n')}\n`);
+      await deps.store.write(archiveKey(first.at, first.id), `${lines.join('\n')}\n`);
       report.archived = expired.length;
     } catch (error) {
       report.failed.push('archive');

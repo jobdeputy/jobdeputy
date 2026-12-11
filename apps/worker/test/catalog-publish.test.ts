@@ -51,7 +51,7 @@ const change = (old: CatalogJob | undefined, next: CatalogJob | undefined): Stre
   return {
     ...(old ? { old } : {}),
     ...(next ? { new: next } : {}),
-    sequence: String(sequence),
+    id: `e${sequence}`,
     at: AT,
   };
 };
@@ -170,8 +170,8 @@ describe('a batch of the jobs’ stream (#382)', () => {
       change(job('3', { closedAt: '2026-11-25T00:00:00.000Z' }), undefined),
     ]);
     expect(report).toMatchObject({ archived: 2, descriptionsRemoved: 0, manifests: 0 });
-    const key = archiveKey(AT, first.sequence);
-    expect(key).toBe(`catalog/archive/2026-12/09/${first.sequence}.jsonl.gz`);
+    const key = archiveKey(AT, first.id);
+    expect(key).toBe(`catalog/archive/2026-12/09/${first.id}.jsonl.gz`);
     const lines = (m.objects.get(key)?.text ?? '')
       .trim()
       .split('\n')
@@ -274,6 +274,7 @@ const image = (j: CatalogJob) => ({
 });
 const record = (old: CatalogJob | undefined, next: CatalogJob | undefined, seq = '7001') =>
   ({
+    eventID: `ab${seq}`,
     eventName: next ? (old ? 'MODIFY' : 'INSERT') : 'REMOVE',
     dynamodb: {
       SequenceNumber: seq,
@@ -300,7 +301,7 @@ describe('the publisher’s handler (#382)', () => {
 
   it('reads a stream record’s images as jobs: sets sorted, numbers as numbers', () => {
     const read = changeOf(record(undefined, job('1', { countries: ['US', 'GB'], rev: 4 })));
-    expect(read).toMatchObject({ sequence: '7001', at: AT });
+    expect(read).toMatchObject({ id: 'ab7001', at: AT });
     expect(read.old).toBeUndefined();
     expect(read.new).toMatchObject({ countries: ['GB', 'US'], rev: 4, occ: { confidence: 0.9 } });
   });
@@ -310,6 +311,9 @@ describe('the publisher’s handler (#382)', () => {
     delete (bad.dynamodb as { NewImage: Record<string, unknown> }).NewImage.dupKey;
     expect(() => changeOf(bad)).toThrow('is not whole');
     expect(() => changeOf({ dynamodb: {} } as DynamoDBRecord)).toThrow('no sequence number');
+    expect(() => changeOf({ dynamodb: { SequenceNumber: '1' } } as DynamoDBRecord)).toThrow(
+      'has no ID',
+    );
     // Anything the rules read: a field, and countries that are a list of strings.
     const noField = record(undefined, job('1'));
     delete (noField.dynamodb as { NewImage: Record<string, unknown> }).NewImage.field;
@@ -319,6 +323,15 @@ describe('the publisher’s handler (#382)', () => {
       N: '1',
     };
     expect(() => changeOf(oddCountries)).toThrow('is not whole');
+    // A `rev` no file's line can hold, and a number past what JSON can.
+    const half = record(undefined, job('1'));
+    (half.dynamodb as { NewImage: Record<string, unknown> }).NewImage.rev = { N: '1.5' };
+    expect(() => changeOf(half)).toThrow('is not whole');
+    const huge = record(undefined, job('1'));
+    (huge.dynamodb as { NewImage: Record<string, unknown> }).NewImage.salary = {
+      M: { max: { N: '12345678901234567890' }, currency: { S: 'USD' }, period: { S: 'year' } },
+    };
+    expect(() => changeOf(huge)).toThrow('is not whole');
     // A delete of something that never was a job.
     const gone = record(job('1'), undefined);
     delete (gone.dynamodb as { OldImage: Record<string, unknown> }).OldImage.detail;
@@ -331,6 +344,11 @@ describe('the publisher’s handler (#382)', () => {
     const read = changeOf(changed);
     expect(read.old).toBeUndefined();
     expect(read.new).toMatchObject({ rev: 2 });
+    // Nor one that cannot be read at all.
+    const odd = record(job('1'), job('1', { rev: 2 }));
+    (odd.dynamodb as { OldImage: Record<string, unknown> }).OldImage.rev = { N: '1.5E+30' };
+    expect(changeOf(odd)).toMatchObject({ new: { rev: 2 } });
+    expect(changeOf(odd).old).toBeUndefined();
   });
 
   it('publishes a batch and logs one line with what it did', async () => {

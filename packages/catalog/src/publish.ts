@@ -212,13 +212,14 @@ export const ARCHIVE_PREFIX = 'catalog/archive/';
 
 /**
  * Where a batch's expired jobs are archived: by the month and day the first of them was
- * deleted, under the stream's own number of that record, so a batch that is retried writes
- * the same file again.
+ * deleted, under the stream's own ID of that record (unique in the whole stream, where a
+ * sequence number is only its place in one shard), so a batch that is retried writes the
+ * same file again and no other batch does.
  */
-export function archiveKey(deletedAt: Date, sequence: string): string {
+export function archiveKey(deletedAt: Date, recordId: string): string {
   const day = deletedAt.toISOString().slice(0, 10);
-  if (!/^[0-9]+$/.test(sequence)) throw new Error(`Not a stream sequence number: ${sequence}`);
-  return `${ARCHIVE_PREFIX}${day.slice(0, 7)}/${day.slice(8)}/${sequence}.jsonl.gz`;
+  if (!/^[0-9a-zA-Z]{1,64}$/.test(recordId)) throw new Error(`Not a stream record ID: ${recordId}`);
+  return `${ARCHIVE_PREFIX}${day.slice(0, 7)}/${day.slice(8)}/${recordId}.jsonl.gz`;
 }
 
 /** An expired job's summary, for statistics: what a reader's line held, and how it ended. */
