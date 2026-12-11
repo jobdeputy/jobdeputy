@@ -343,11 +343,11 @@ function ResumeForm({
           ref={zone}
           data-dragging={drop.dragging || undefined}
           {...drop.handlers}
-          className="group grid justify-items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[21px] text-center [@media(min-width:1024px)_and_(max-height:700px)]:p-[13px] transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:p-[34px]"
+          className="group grid justify-items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[21px] text-center [@media(min-width:1024px)_and_(max-height:780px)]:p-[13px] transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:p-[34px]"
         >
           <span
             aria-hidden="true"
-            className="mb-1 grid size-[55px] place-items-center [@media(min-width:1024px)_and_(max-height:700px)]:size-10 rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink"
+            className="mb-1 grid size-[55px] place-items-center [@media(min-width:1024px)_and_(max-height:780px)]:size-10 rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink"
           >
             <UploadIcon />
           </span>
