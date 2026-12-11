@@ -719,8 +719,8 @@ export async function runVisit(
   const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
     const tried = triedTextJob(job, at, counted);
     if (tried === undefined) {
-      // Counted once, as given up.
-      report.texts.failed -= 1;
+      // Counted once, as given up (a text stored before stays, and was a failure).
+      if (job.detail.state !== 'fetched') report.texts.failed -= 1;
       return noText(job, rev);
     }
     return rev === undefined ? tried : { ...tried, rev };
