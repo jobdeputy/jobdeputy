@@ -115,7 +115,8 @@ export async function bringJob(
   const [config, settings, chosen] = await Promise.all([
     deps.limits(),
     deps.settings.get(userId),
-    deps.aiDefault(userId),
+    // An assistant's hand-over never reads the person's AI choice (it uses none).
+    origin === 'agent' ? Promise.resolve<AiSource>('none') : deps.aiDefault(userId),
   ]);
   // #386 (#240): an assistant's hand-over uses no AI, ever: keyword matching only, nothing
   // charged to the person or the platform.

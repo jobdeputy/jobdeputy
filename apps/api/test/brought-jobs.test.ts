@@ -223,6 +223,8 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
       paste: { origin: 'agent' },
       audit: { detail: { origin: 'agent', client: 'mcp', platform: 'claude', grantId: 'g1' } },
     });
+    // Its AI choice is never read.
+    expect(d.aiDefault).not.toHaveBeenCalled();
     vi.mocked(d.isBeingDeleted).mockResolvedValue(true);
     const gone = await bringJob(
       { userId: 'user-a', tier: 'free' as const },

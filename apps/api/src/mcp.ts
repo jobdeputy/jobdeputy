@@ -1868,13 +1868,19 @@ function toolsFor(
       description:
         'Saves one job the person found and wants, from its text, after the person confirms it: for a posting JobDeputy can’t read itself (LinkedIn, a recruiter’s email, a page behind a sign-in). Look in JobDeputy first: list_matches and find_jobs with the posting’s link cover most jobs; read a page yourself and hand it over here only when JobDeputy doesn’t have it. Give the title, company and the posting’s text as written (never a summary, never words of your own), and its place and link when known. JobDeputy saves it to Matches within a minute (as one search of one job, counted toward the person’s daily limit), matched to the same posting it reads when it has it, and scores it by keywords (no AI model). The same job already being saved answers with that run. get_search follows it. Nothing here applies to a job.',
       inputSchema: {
-        title: z.string().max(BROUGHT_LIMITS.titleChars).describe('The job’s title, as posted.'),
+        title: z
+          .string()
+          .min(1)
+          .max(BROUGHT_LIMITS.titleChars)
+          .describe('The job’s title, as posted.'),
         companyName: z
           .string()
+          .min(1)
           .max(BROUGHT_LIMITS.companyChars)
           .describe('The employer’s name, as posted.'),
         description: z
           .string()
+          .min(BROUGHT_LIMITS.descriptionMinChars)
           .max(BROUGHT_LIMITS.descriptionChars)
           .describe('The posting’s text, as written: never a summary.'),
         location: z
