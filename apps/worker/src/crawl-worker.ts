@@ -504,11 +504,14 @@ export async function processRecord(
         // #385: a job the person brought: their text, matched to the catalog's job when it has
         // it, and no request to any site. Never complete: it closes nothing.
         if (crawl.kind === 'paste') {
-          if (!crawl.paste) throw new Error('A brought job crawl without its text');
-          brought = await broughtReading(crawl.paste, catalog);
+          const { paste } = crawl;
+          if (paste?.description === undefined) {
+            throw new Error('A brought job crawl without its text');
+          }
+          brought = await broughtReading({ ...paste, description: paste.description }, catalog);
           return {
             jobs: [brought.posting],
-            extraction: { outcome: 'read', method: crawl.paste.origin, skipped: 0 },
+            extraction: { outcome: 'read', method: paste.origin, skipped: 0 },
             requests: 0,
             complete: false,
           };

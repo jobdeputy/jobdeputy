@@ -1615,6 +1615,20 @@ describe('crawl worker: a job the person brought (#385)', () => {
   const saved = (deps: { saveJobs: { mock: { calls: unknown[][] } } }) =>
     (deps.saveJobs.mock.calls[0]?.[1] as JobPosting[] | undefined)?.[0];
 
+  it('keeps the person’s own words as typed, never read as markup', async () => {
+    const { deps } = brought({
+      title: 'Engineer <Backend Platform>',
+      companyName: 'R&amp;D   Labs',
+      location: '<Remote>',
+    });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)).toMatchObject({
+      title: 'Engineer <Backend Platform>',
+      companyName: 'R&amp;D Labs',
+      locations: [{ text: '<Remote>' }],
+    });
+  });
+
   it('saves the pasted text as the person’s job, reads no site, and counts its site when nothing matches', async () => {
     const { state, deps, fetch, catalog } = brought();
     expect(await processRecord(record(), deps)).toBe('succeeded');

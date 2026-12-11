@@ -371,6 +371,28 @@ describe('CrawlRepository.finish', () => {
     s3Key: 'k',
   };
 
+  it('drops a brought job’s text when its run ends (#385): the job holds it then', async () => {
+    const { c, send } = client();
+    const paste = {
+      jobId: 'J1',
+      origin: 'pasted' as const,
+      title: 'Engineer',
+      companyName: 'Acme',
+      description: 'Build the robots.',
+    };
+    await repo(c).finish(
+      { ...crawl, paste },
+      { status: 'failed', error: { code: 'blocked', message: 'x' } },
+      audit('crawl.failed'),
+    );
+    const update = sent<TransactWriteCommand>(send, 0).input.TransactItems?.[0]?.Update;
+    expect(update?.UpdateExpression).toMatch(/REMOVE lastError, #paste\.#pasteText$/);
+    expect(update?.ExpressionAttributeNames).toMatchObject({
+      '#paste': 'paste',
+      '#pasteText': 'description',
+    });
+  });
+
   it('succeeds and audits in one transaction, then frees the source', async () => {
     const { c, send } = client();
     expect(

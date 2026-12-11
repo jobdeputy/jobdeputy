@@ -6,7 +6,6 @@ import {
   isEmployersBoard,
   JOB_LIMITS,
   matchBrought,
-  oneLine,
   tidy,
   truncate,
 } from '@jobdeputy/catalog';
@@ -77,13 +76,13 @@ async function lookUp(
 
 /** The job as the person brought it, matched to the catalog's when it has the same one. */
 export async function broughtReading(
-  paste: CrawlPaste,
+  paste: CrawlPaste & { description: string },
   catalog: CrawlCatalogDeps | undefined,
 ): Promise<BroughtReading> {
-  const title = oneLine(paste.title, JOB_LIMITS.titleChars) ?? paste.title;
-  const companyName = oneLine(paste.companyName, JOB_LIMITS.companyChars) ?? paste.companyName;
+  const title = plainLine(paste.title, JOB_LIMITS.titleChars) ?? paste.title;
+  const companyName = plainLine(paste.companyName, JOB_LIMITS.companyChars) ?? paste.companyName;
   const place =
-    paste.location === undefined ? undefined : oneLine(paste.location, JOB_LIMITS.locationChars);
+    paste.location === undefined ? undefined : plainLine(paste.location, JOB_LIMITS.locationChars);
   const description = truncate(tidy(paste.description), JOB_LIMITS.descriptionChars);
   const { looked, match } = await lookUp(paste, catalog);
   // The employer's apply link, from the match: the person's own link stays `jobUrl`.
@@ -112,4 +111,14 @@ export async function broughtReading(
     ...(looked ? {} : { matchUnchecked: true as const }),
   };
   return { posting, looked, ...(match ? { match } : {}) };
+}
+
+/**
+ * The person's own words on one line: plain text, never read as a page's markup (`<Remote>`
+ * and `R&amp;D` stay as typed), at most `max` characters.
+ */
+function plainLine(value: string, max: number): string | undefined {
+  const text = value.replace(/\s+/g, ' ').trim();
+  if (text.length === 0) return undefined;
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }

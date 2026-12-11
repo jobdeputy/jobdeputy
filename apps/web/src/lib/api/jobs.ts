@@ -1,4 +1,5 @@
 import { JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import { STALLED_MS } from '@jobdeputy/shared/crawl-work';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
@@ -148,10 +149,29 @@ export function useMatches(version: string | undefined) {
     queryFn: () => api.request<Matches>('GET', '/me/matches'),
     enabled: version !== undefined,
     placeholderData: keepPreviousData,
+    // #385: a brought job's run is not the newest search the version follows, so its score is
+    // waited for here, while it may still come.
+    refetchInterval: ({ state }) =>
+      awaitsScore(state.data, Date.now()) ? BROUGHT_SCORE_CHECK_EVERY_MS : false,
     refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
+}
+
+/** #385: how often Matches is read again while a brought job's score may still come. */
+export const BROUGHT_SCORE_CHECK_EVERY_MS = 10_000;
+
+/** #385: a job brought less than `STALLED_MS` ago with no score yet. */
+export function awaitsScore(matches: Matches | undefined, now: number): boolean {
+  return (
+    matches?.jobs.some(
+      (job) =>
+        (job.origin === 'pasted' || job.origin === 'agent') &&
+        job.relevance === undefined &&
+        now - Date.parse(job.firstSeenAt) < STALLED_MS,
+    ) ?? false
+  );
 }
 
 /**

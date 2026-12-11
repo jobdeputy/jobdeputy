@@ -151,7 +151,8 @@ export interface CrawlPaste {
   origin: BroughtOrigin;
   title: string;
   companyName: string;
-  description: string;
+  /** The text: removed when the run ends (the job holds it then). */
+  description?: string;
   location?: string;
   /** The person's link, as `broughtLink` keeps it. */
   link?: string;

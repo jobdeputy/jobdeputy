@@ -671,7 +671,8 @@ export class CrawlRepository {
    * the source for the next crawl. False when the crawl was already finished.
    */
   async finish(
-    crawl: Pick<Crawl, 'userId' | 'crawlId' | 'sourceId' | 'aiRun' | 'parentCrawlId'>,
+    crawl: Pick<Crawl, 'userId' | 'crawlId' | 'sourceId' | 'aiRun' | 'parentCrawlId'> &
+      Partial<Pick<Crawl, 'paste'>>,
     outcome: FinishOutcome,
     audit: Omit<AuditInput, 'userId'>,
   ): Promise<boolean> {
@@ -704,10 +705,13 @@ export class CrawlRepository {
             Update: {
               TableName: this.tables.crawls,
               Key: { userId, crawlId },
-              UpdateExpression: `SET #status = :status${written ? `, ${field} = :outcome` : ''}${extraSet}, finishedAt = :now, updatedAt = :now REMOVE lastError`,
+              // #385: a brought job's text is the job's once it ends: the run keeps its ID only,
+              // so the run history reads small items.
+              UpdateExpression: `SET #status = :status${written ? `, ${field} = :outcome` : ''}${extraSet}, finishedAt = :now, updatedAt = :now REMOVE lastError${crawl.paste ? ', #paste.#pasteText' : ''}`,
               ConditionExpression: '#status IN (:queued, :running)',
               ExpressionAttributeNames: {
                 '#status': 'status',
+                ...(crawl.paste ? { '#paste': 'paste', '#pasteText': 'description' } : {}),
                 ...(!written
                   ? {}
                   : outcome.status === 'failed'
