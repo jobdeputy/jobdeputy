@@ -108,7 +108,7 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
   };
 }
 
-/** Visits whose fetch of one text failed before it is waited for no more (`goneAt`). */
+/** Visits whose fetch of one text failed before it is waited for no more (until a launch). */
 export const TEXT_TRIES = 3;
 
 /**

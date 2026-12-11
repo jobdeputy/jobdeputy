@@ -1494,7 +1494,8 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: httpError('http_error', 400) },
         });
         await last.run();
-        expect(last.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+        // Not `goneAt`: a field's later launch asks for it again.
+        expect(last.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed' });
         expect(last.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
         expect(w.calls.counted).toEqual([]);
       } finally {
@@ -1720,6 +1721,28 @@ describe('descriptions (#381)', () => {
         expect(w.calls.ended).toEqual([
           { detailsWanted: 1, detailsDone: ['job-1'], queueDetails: true },
         ]);
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('queues a details visit for a request when the list read took the run’s time', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: { detailsRequested: ['job-1'] },
+          jobs: [waitingJob('1', { detail: { state: 'not_needed' }, field: 'unclassified' })],
+          answers: { [LIST]: page(['1']), [posting('1')]: { description: TEXT } },
+        });
+        const boardJobs = w.deps.jobs.boardJobs;
+        w.deps.jobs.boardJobs = async (...args) => {
+          const jobs = await boardJobs(...args);
+          w.tick(VISIT_BUDGET_MS);
+          return jobs;
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 0 } });
+        expect(w.calls.requests).not.toContain(posting('1'));
+        expect(w.calls.ended[0]).toMatchObject({ queueDetails: true });
       } finally {
         adapterMode.inList = true;
       }

@@ -759,9 +759,12 @@ export async function runVisit(
   const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
     const tried = triedTextJob(job, at, counted);
     if (tried === undefined) {
-      // Counted once, as given up (a text stored before stays, and was a failure).
-      if (job.detail.state !== 'fetched') report.texts.failed -= 1;
-      return noText(job, rev);
+      // Given up: waited for no more, and a request for it settled. Not `goneAt` (that is a
+      // posting's own "no text"): a field's later launch asks for it again. A text stored
+      // before stays.
+      settled.add(job.jobId);
+      if (job.detail.state === 'fetched') return noText(job, rev);
+      return { ...job, detail: { state: 'not_needed' }, rev: rev ?? job.rev + 1 };
     }
     return rev === undefined ? tried : { ...tried, rev };
   };
@@ -863,9 +866,11 @@ export async function runVisit(
     for (const [index, job] of order.entries()) {
       if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
         // Only a run that got somewhere goes straight on, for a person's request left:
-        // requests whose postings keep failing would otherwise queue visit after visit.
+        // requests whose postings keep failing would otherwise queue visit after visit. A list
+        // visit whose read took the run's time before any posting was tried counts as getting
+        // somewhere (the `details` visit reads no list).
         const asked = order.slice(index).some((left) => requested.has(left.jobId));
-        return done(progressed > 0 && asked);
+        return done((progressed > 0 || (reads === 0 && reason !== 'details')) && asked);
       }
       reads += 1;
       let read: ExtractedJob | undefined;
