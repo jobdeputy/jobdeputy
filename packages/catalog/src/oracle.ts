@@ -57,13 +57,19 @@ const MAX_BYTES = 5 * 1024 * 1024;
 /** More than this in one page is not the page we asked for. */
 const MAX_ITEMS = 500;
 
+/**
+ * Review round 1: a site number in one case, upper (as Oracle writes `CX_1`), wherever it is read:
+ * the request, the check of the answer and the key then agree whatever case a link or a row used.
+ */
+const siteCase = (site: string) => site.toUpperCase();
+
 /** The host and site a board's `slug` names; undefined for anything else. */
 function partsOf(slug: string): { host: string; site: string } | undefined {
   const at = slug.indexOf('/');
   if (at === -1) return undefined;
   const host = slug.slice(0, at);
   const site = slug.slice(at + 1);
-  return ORACLE_HOST.test(host) && SITE.test(site) ? { host, site } : undefined;
+  return ORACLE_HOST.test(host) && SITE.test(site) ? { host, site: siteCase(site) } : undefined;
 }
 
 function checked(ref: OracleBoard): { host: string; site: string } {
@@ -101,7 +107,11 @@ export function oracleBoardFromUrl(url: URL): OracleBoard | undefined {
         ? rest[1]
         : undefined;
   const job = id !== undefined && JOB_ID.test(id) ? id : undefined;
-  return { ats: 'oracle', slug: `${host}/${site}`, ...(job !== undefined ? { job } : {}) };
+  return {
+    ats: 'oracle',
+    slug: `${host}/${siteCase(site)}`,
+    ...(job !== undefined ? { job } : {}),
+  };
 }
 
 /** A page of the list, newest first (a posting added while it is read moves the rest on, so none is missed); or one job. */
@@ -246,7 +256,7 @@ export function parseOracle(
   if (items.length !== 1 || search === undefined || !Array.isArray(search.requisitionList)) {
     throw new FeedFormatError('Not an Oracle job search');
   }
-  if (search.SiteNumber !== undefined && search.SiteNumber !== site) {
+  if (search.SiteNumber !== undefined && String(search.SiteNumber).toUpperCase() !== site) {
     throw new FeedFormatError('An Oracle answer for another site');
   }
   const total =
@@ -295,7 +305,10 @@ export const oracle = feedAdapter<'oracle'>({
   // Paged, and without descriptions: no validator.
   validates: false,
   host: (ref) => checked(ref).host,
-  catalogKey: (ref) => `oracle:${ref.slug}`.toLowerCase(),
+  catalogKey: (ref) => {
+    const { host, site } = checked(ref);
+    return `oracle:${host}/${site}`.toLowerCase();
+  },
   // The requisition's number, which the list gives as its `Id`.
   posting: (_ref, job) =>
     job.externalId !== undefined && JOB_ID.test(job.externalId) ? job.externalId : undefined,

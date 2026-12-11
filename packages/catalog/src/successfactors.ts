@@ -23,6 +23,8 @@ const MAX_STEPS = 200_000;
 const MAX_PLACES = 20;
 /** The most elements of one property read (a page writes its title or description twice). */
 const MAX_PROPS = 50;
+/** The most items of their own read inside a posting (its places, a contact, its pay). */
+const MAX_ITEMS = 1_000;
 
 interface Found {
   /** Where the element's opening tag starts and where the element ends (after its closing tag). */
@@ -43,7 +45,7 @@ function withoutNoise(html: string): string | undefined {
   const lower = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
   const parts: string[] = [];
   let from = 0;
-  const open = /<!--|<script\b|<style\b/g;
+  const open = /<!--|<script\b|<style\b/gi;
   for (;;) {
     open.lastIndex = from;
     const match = open.exec(lower);
@@ -66,6 +68,8 @@ function withoutNoise(html: string): string | undefined {
  * The element whose opening tag starts at `start`, to its own closing tag (elements of the same
  * name inside it counted). Undefined when it never closes.
  */
+const TAG_PATTERNS = new Map<string, RegExp>();
+
 function elementAt(html: string, start: number): Found | undefined {
   const tagEnd = html.indexOf('>', start);
   if (tagEnd === -1) return undefined;
@@ -73,7 +77,12 @@ function elementAt(html: string, start: number): Found | undefined {
   const name = /^<([a-zA-Z][a-zA-Z0-9-]{0,30})/.exec(tag)?.[1]?.toLowerCase();
   if (name === undefined) return undefined;
   if (VOID.has(name) || tag.endsWith('/>')) return { start, end: tagEnd + 1, tag, inner: '' };
-  const pattern = new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gi');
+  let pattern = TAG_PATTERNS.get(name);
+  if (pattern === undefined) {
+    pattern = new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gi');
+    // A few names are common; a page of made-up ones does not grow the cache.
+    if (TAG_PATTERNS.size < 64) TAG_PATTERNS.set(name, pattern);
+  }
   pattern.lastIndex = tagEnd + 1;
   let depth = 1;
   for (let step = 0; step < MAX_STEPS; step += 1) {
@@ -98,15 +107,50 @@ function attr(tag: string, name: string): string | undefined {
   return value === undefined ? undefined : decodeEntities(value);
 }
 
+/** The longest opening tag read. */
+const MAX_TAG = 2000;
+/** A tag's name, as the tag starts. */
+const TAG_NAME = /^<[a-zA-Z][a-zA-Z0-9-]{0,30}(?=[\s/>])/;
+
+/**
+ * Where each opening tag that carries `attribute` starts, in order. The attribute is found first,
+ * then the `<` before it, in one forward pass (review round 1: a lookahead from every `<` cost
+ * seconds on a page of long tags).
+ */
+function tagsWith(html: string, attribute: RegExp): number[] {
+  const found: number[] = [];
+  let at = 0;
+  let lt = -1;
+  let gt = -1;
+  attribute.lastIndex = 0;
+  for (let match = attribute.exec(html); match !== null; match = attribute.exec(html)) {
+    for (; at < match.index; at += 1) {
+      const c = html.charCodeAt(at);
+      if (c === 60) lt = at;
+      else if (c === 62) gt = at;
+    }
+    if (lt === -1 || gt > lt || match.index - lt > MAX_TAG || found.at(-1) === lt) continue;
+    if (!TAG_NAME.test(html.slice(lt, lt + 33))) continue;
+    found.push(lt);
+  }
+  return found;
+}
+
 /** Where each element whose `itemprop` is exactly `name` starts, in order. */
 function propStarts(html: string, name: string): number[] {
-  const found: number[] = [];
-  const pattern = new RegExp(
-    `<[a-zA-Z][a-zA-Z0-9-]{0,30}(?=[^<>]{0,2000}\\sitemprop\\s*=\\s*["']${name}["'])[^<>]{0,2000}>`,
-    'gi',
-  );
-  for (let match = pattern.exec(html); match !== null; match = pattern.exec(html)) {
-    found.push(match.index);
+  return tagsWith(html, new RegExp(`\\sitemprop\\s*=\\s*["']${name}["']`, 'gi'));
+}
+
+/** Every element that is an item of its own (`itemscope`); undefined when one never closes. */
+function items(html: string): Found[] | undefined {
+  const found: Found[] = [];
+  for (const start of tagsWith(html, /\sitemscope(?=[\s=/>])/gi)) {
+    if (start < (found.at(-1)?.end ?? 0)) continue;
+    // A posting is a handful of items; thousands are not a job page.
+    if (found.length >= MAX_ITEMS) return undefined;
+    const element = elementAt(html, start);
+    if (element === undefined) return undefined;
+    found.push(element);
   }
   return found;
 }
@@ -116,13 +160,25 @@ function props(html: string, name: string): Found[] | undefined {
   const found: Found[] = [];
   for (const start of propStarts(html, name)) {
     // One inside another already found (the same property nested) is part of it.
-    if (found.some((outer) => start < outer.end)) continue;
+    if (start < (found.at(-1)?.end ?? 0)) continue;
     if (found.length >= MAX_PROPS) break;
     const element = elementAt(html, start);
     if (element === undefined) return undefined;
     found.push(element);
   }
   return found;
+}
+
+/** `html` with these elements as spaces: every other index stays where it was. */
+function blank(html: string, elements: Found[]): string {
+  let out = '';
+  let from = 0;
+  for (const element of [...elements].sort((a, b) => a.start - b.start)) {
+    if (element.start < from) continue;
+    out += html.slice(from, element.start) + ' '.repeat(element.end - element.start);
+    from = element.end;
+  }
+  return out + html.slice(from);
 }
 
 /** `html` without these elements. */
@@ -142,7 +198,7 @@ function propValue(element: Found | undefined): string | undefined {
   if (element === undefined) return undefined;
   const content = attr(element.tag, 'content');
   if (content !== undefined) return content.trim() || undefined;
-  const text = decodeEntities(element.inner.replace(/<[^>]{0,2000}>/g, ' '))
+  const text = decodeEntities(element.inner.replace(/<[^<>]{0,2000}>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
   return text || undefined;
@@ -154,6 +210,22 @@ function propValue(element: Found | undefined): string | undefined {
  * (one with a digit: a street number or a postcode) is a street address, never kept.
  */
 const CITY_COUNTRY = /^([^\d,]{1,100}?)(?:,\s*([^\d,]{1,100}?))?,\s*([A-Z]{2})$/;
+/**
+ * Review round 1: "City, CC" whose code is also a US state's or a Canadian province's ("San Jose,
+ * CA", "Chicago, IL") names no country we can trust: not read. A country sharing the code
+ * (India's IN, Germany's DE, Canada's CA, Israel's IL) is lost with them; "City, Region, CC"
+ * keeps it.
+ */
+const STATE_OR_PROVINCE = new Set(
+  (
+    'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM ' +
+    'NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR GU VI AS MP ' +
+    'AB BC MB NB NL NS NT NU ON PE QC SK YT'
+  ).split(' '),
+);
+/** A street's name, not a city: common endings and beginnings (a cheap check, not a list). */
+const STREET =
+  /(?:stra(?:ss|\u00df)e|gasse|weg|platz|allee|street|road|avenue|boulevard|lane|drive)$|^(?:rue|via|calle|avenida|avenue|rua)\s/i;
 
 function placeOf(location: Found): RawLocation | undefined {
   const inner = location.inner;
@@ -167,7 +239,17 @@ function placeOf(location: Found): RawLocation | undefined {
   const written = one('streetAddress');
   const match = written !== undefined && written.length <= 200 ? CITY_COUNTRY.exec(written) : null;
   if (match === null || written === undefined) return undefined;
-  return { text: written, city: match[1], region: match[2], country: match[3] };
+  const [, town, area, code] = match;
+  const name = town?.trim();
+  if (name === undefined || code === undefined || STREET.test(name)) return undefined;
+  if (area === undefined && STATE_OR_PROVINCE.has(code)) return undefined;
+  return {
+    text: written,
+    // "Remote" is no city.
+    ...(name.toLowerCase() !== 'remote' ? { city: name } : {}),
+    ...(area !== undefined ? { region: area } : {}),
+    country: code,
+  };
 }
 
 /**
@@ -180,26 +262,33 @@ function placeOf(location: Found): RawLocation | undefined {
  * part of the page (a recruiter's name or email on it is not the posting's).
  */
 export function successFactorsPosting(html: string, now: Date): RawJob | 'expired' | undefined {
-  const page = withoutNoise(html);
-  if (page === undefined) return undefined;
+  const noiseless = withoutNoise(html);
+  if (noiseless === undefined) return undefined;
+  // The descriptions first, blanked out of the page (as spaces, so every index stays where it
+  // was): a description's own markup may carry an `itemprop`, or tags that do not balance
+  // (review round 1), and neither may hide or change the posting.
+  const allDescriptions = props(noiseless, 'description');
+  if (allDescriptions === undefined) return undefined;
+  const page = blank(noiseless, allDescriptions);
   const types = [...page.matchAll(POSTING_TYPE)];
   if (types.length !== 1 || types[0] === undefined) return undefined;
   const tagStart = page.lastIndexOf('<', types[0].index);
   if (tagStart === -1) return undefined;
   const posting = elementAt(page, tagStart);
   if (posting === undefined) return undefined;
-  const scope = posting.inner;
-
-  // The description first, then everything else read without it: a description's own markup
-  // may carry an `itemprop` of its own.
-  const descriptions = props(scope, 'description');
-  if (descriptions === undefined) return undefined;
-  const outside = cut(scope, descriptions);
+  const descriptions = allDescriptions.filter(
+    (d) => d.start > posting.start && d.end <= posting.end,
+  );
+  const outside = posting.inner;
   // The places and the employer are items of their own: their properties are not the posting's.
   const jobLocations = props(outside, 'jobLocation');
   const organizations = props(outside, 'hiringOrganization');
   if (jobLocations === undefined || organizations === undefined) return undefined;
-  const own = cut(outside, [...jobLocations, ...organizations]);
+  const rest = cut(outside, [...jobLocations, ...organizations]);
+  // Review round 1: so is every other item inside it (a contact Person and its `title`).
+  const nested = items(rest);
+  if (nested === undefined) return undefined;
+  const own = cut(rest, nested);
   const one = (name: string) => propValue(props(own, name)?.[0]);
 
   const validThrough = Date.parse(one('validThrough') ?? '');

@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type AdapterContext,
   type AdapterFetch,
+  ForeignHostError,
   jobPageId,
   NeverReadError,
   NotReviewedError,
+  OffHostSitemapError,
   parseSitemap,
   SITEMAP_PLATFORMS,
   type SitemapBoard,
@@ -137,15 +139,18 @@ describe('SuccessFactors in the sitemap adapter: a visit', () => {
     expect(result.jobs[0]?.description).toContain('You will run the build platform.');
   });
 
-  it('refuses the board, not the format, when every page is on another host', async () => {
+  it('fails the row, not the format, when every page is on another host', async () => {
     const moved = fixture('successfactors-sitemap.xml').replaceAll(HOST, 'jobs.acme-new.example');
     const fetch = serve({
       [`https://${HOST}/robots.txt`]: '',
       [`https://${HOST}/sitemap.xml`]: moved,
     });
-    // A board-level refusal (`blocked`, never_read): not counted toward the adapter's trip.
+    // A row to fix (`failed`, `invalid_url`, logged), not counted toward the adapter's trip.
     const error = await reviewed.listJobs(board, {}, ctx(fetch)).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(NeverReadError);
+    expect(error).toBeInstanceOf(OffHostSitemapError);
+    expect(error).toBeInstanceOf(ForeignHostError);
+    expect(error).not.toBeInstanceOf(NeverReadError);
+    expect((error as Error).message).toContain('jobs.acme-new.example');
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       `https://${HOST}/robots.txt`,
       `https://${HOST}/sitemap.xml`,
@@ -213,12 +218,75 @@ describe("Career Site Builder's job page (microdata)", () => {
   });
 
   it('keeps no person the page names outside the description', () => {
-    const raw = read(page);
-    const { descriptionHtml: _, ...fields } = raw;
-    const stored = JSON.stringify(fields);
-    for (const person of ['Jane Example', 'jane.example@example.com', '+41 21 000 00 00']) {
-      expect(stored).not.toContain(person);
+    // Review round 1: a nested item (a contact Person) is not the posting; its `title` is its own.
+    const contact = page.replace(
+      '<meta itemprop="datePosted"',
+      '<span itemprop="applicationContact" itemscope itemtype="http://schema.org/Person"><span itemprop="title">Jane Example, Recruiter</span><meta itemprop="email" content="jane.example@example.com"></span><meta itemprop="datePosted"',
+    );
+    // Before the posting's own title, too: the first of a property would otherwise be the Person's.
+    const first = page.replace(
+      '<div class="jobDisplay">',
+      '<div itemprop="applicationContact" itemscope><div itemprop="title">Jane Example, Recruiter</div></div><div class="jobDisplay">',
+    );
+    for (const html of [page, contact, first]) {
+      const raw = read(html);
+      expect(raw.title).toBe('Platform Engineer');
+      const { descriptionHtml: _, ...fields } = raw;
+      const stored = JSON.stringify(fields);
+      for (const person of ['Jane Example', 'jane.example@example.com', '+41 21 000 00 00']) {
+        expect(stored).not.toContain(person);
+      }
     }
+  });
+
+  it('keeps the posting when its description’s own HTML is broken (review round 1)', () => {
+    const description = '<span class="jobdescription"><p><strong>Location:</strong>';
+    const stray = page.replace(description, `${description}</div>`);
+    const unclosed = page.replace(description, `${description}<div>`);
+    for (const html of [stray, unclosed]) {
+      const raw = read(html);
+      expect(raw.title).toBe('Platform Engineer');
+      expect(raw.companyName).toBe('Acme Operations SA');
+      expect(raw.locations).toEqual([
+        { text: 'Lausanne, CH', city: 'Lausanne', region: undefined, country: 'CH' },
+      ]);
+      expect(raw.descriptionHtml).toContain('You will run the build platform.');
+    }
+  });
+
+  it('reads a hostile page of long tags quickly (review round 1)', () => {
+    const filler = `<${'a'.repeat(30)}${' x'.repeat(980)}`;
+    const hostile = page.replace(
+      '<div class="jobDisplay">',
+      `<div class="jobDisplay">${filler.repeat(Math.floor((5 * 1024 * 1024) / filler.length) - 10)}`,
+    );
+    expect(hostile.length).toBeLessThanOrEqual(5 * 1024 * 1024 + page.length);
+    // And a page of many small items of their own.
+    const many = page.replace(
+      '<div class="jobDisplay">',
+      `<div class="jobDisplay">${'<i itemscope></i>'.repeat(250_000)}`,
+    );
+    // The best of three runs, so a busy machine's pause is not counted (about 20 ms alone).
+    for (const html of [hostile, many]) {
+      const runs = [0, 1, 2].map(() => {
+        const started = performance.now();
+        successFactorsPosting(html, NOW);
+        return performance.now() - started;
+      });
+      expect(Math.min(...runs)).toBeLessThan(200);
+    }
+    // Thousands of items are not a job page.
+    expect(successFactorsPosting(many, NOW)).toBeUndefined();
+  });
+
+  it('takes comments, scripts and styles out whatever their case', () => {
+    const upper = page
+      .replace(
+        '<script type="text/javascript">window.jobTitle',
+        '<SCRIPT type="text/javascript">window.jobTitle',
+      )
+      .replace("</div>';</script>", "</div>';</SCRIPT>");
+    expect(read(upper).title).toBe('Platform Engineer');
   });
 
   it('reads a place as Career Site Builder writes it, and never a street address', () => {
@@ -230,9 +298,23 @@ describe("Career Site Builder's job page (microdata)", () => {
       '1 Example Street, Lausanne, CH',
       'Avenue Example 12, 1000 Lausanne',
       'Lausanne',
+      // Review round 1: a street's name, not a city.
+      'Bahnhofstrasse, CH',
+      'Example Road, GB',
+      'Rue Example, FR',
     ]) {
-      expect(read(at(street)).locations).toEqual([]);
+      expect(read(at(street)).locations, street).toEqual([]);
     }
+    // Review round 1: a US state or a Canadian province is not a country. Two parts whose code is
+    // one are not read at all (a country that shares the code, India's IN, is lost with them).
+    for (const state of ['San Jose, CA', 'Chicago, IL', 'Wilmington, DE', 'Toronto, ON']) {
+      expect(read(at(state)).locations, state).toEqual([]);
+    }
+    expect(read(at('San Jose, CA, US')).locations).toEqual([
+      { text: 'San Jose, CA, US', city: 'San Jose', region: 'CA', country: 'US' },
+    ]);
+    // "Remote" is no city.
+    expect(read(at('Remote, GB')).locations).toEqual([{ text: 'Remote, GB', country: 'GB' }]);
     // A posting that names its locality and country is read from those.
     const parts = page.replace(
       '<meta itemprop="streetAddress" content="Lausanne, CH">',

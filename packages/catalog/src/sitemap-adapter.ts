@@ -11,7 +11,6 @@ import {
   hostChecked,
   type ListFrom,
   type ListResult,
-  NeverReadError,
   NotReviewedError,
   type SourceAdapter,
 } from './adapter.js';
@@ -193,6 +192,20 @@ class SiteHost extends RegExp {
 const PATH = /^\/(?!\/)[^\s#\\]{0,511}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * #396: the board's sitemap lists only another host's pages: its row names the wrong host (`www.`
+ * for a bare host, an iCIMS or Phenom vanity domain). A `ForeignHostError` that is not a
+ * `NeverReadError`, so the visit ends `failed` (`invalid_url`), logs an error naming the board and
+ * this message, and counts nothing toward the adapter's trip. (A `BadRowError`'s `invalid_board`
+ * would fit better; that class is the visit's own, in `apps/worker/src/catalog-visit.ts`.)
+ */
+export class OffHostSitemapError extends ForeignHostError {
+  override name = 'OffHostSitemapError';
+  constructor(host: string, other: string) {
+    super(`Every page of ${host}'s sitemap is on another host (${other}): fix the board's row`);
+  }
+}
+
 /** The board, checked: a row is data, and a bad one names no board. */
 export function sitemapRef(ref: unknown): SitemapBoard | undefined {
   if (typeof ref !== 'object' || ref === null) return undefined;
@@ -202,7 +215,7 @@ export function sitemapRef(ref: unknown): SitemapBoard | undefined {
   }
   const host = r.host;
   const platform = r.platform as SitemapPlatform;
-  if (!(platform in SITEMAP_PLATFORMS) || !DNS_NAME.test(host) || !isCatalogLane(host)) {
+  if (!Object.hasOwn(SITEMAP_PLATFORMS, platform) || !DNS_NAME.test(host) || !isCatalogLane(host)) {
     return undefined;
   }
   const own = PLATFORM_HOST[platform];
@@ -723,11 +736,15 @@ export function sitemapAdapter(
     const byId = new Map<string, Entry>();
     let disallowed = 0;
     let offHost = 0;
+    let otherHost: string | undefined;
     for (const page of pages) {
       const url = pageUrl(board, page.loc);
       if (url === undefined) {
         const host = hostOf(page.loc);
-        if (host !== undefined && host !== board.host) offHost += 1;
+        if (host !== undefined && host !== board.host) {
+          offHost += 1;
+          otherHost ??= host;
+        }
         continue;
       }
       const id = jobPageId(board, new URL(url).pathname);
@@ -751,11 +768,11 @@ export function sitemapAdapter(
     }
     if (byId.size === 0) {
       if (disallowed > 0) throw new BlockedByRobotsError('robots.txt disallows every job page');
-      // #396: every page on another host: the board moved (an employer's new domain), not the
-      // format. A board-level refusal (`blocked`, never_read) that does not count toward
-      // switching the adapter off for every site, as a changed format would (as #395's feeds).
-      if (pages.length > 0 && offHost === pages.length) {
-        throw new NeverReadError(`Every page of ${board.host}'s sitemap is on another host`);
+      // #396: every page on another host: the row names the wrong host (`www.` for a bare
+      // host, or a vanity domain), not a changed format. A row to fix, said loudly, and not
+      // counted toward switching the adapter off for every site.
+      if (pages.length > 0 && offHost === pages.length && otherHost !== undefined) {
+        throw new OffHostSitemapError(board.host, otherHost);
       }
       // A sitemap of pages of which none is a job page is not this board's list (a wrong
       // platform, or a moved site): that is not "every job is gone".

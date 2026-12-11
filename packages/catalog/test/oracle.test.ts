@@ -56,6 +56,23 @@ const full = (from: number, total?: number) =>
     total,
   );
 
+describe("Oracle's site number: one case for the key, the request and the check (review round 1)", () => {
+  it('reads a site number written in lowercase as the site it is', () => {
+    const lower = oracleBoardFromUrl(
+      new URL(`https://${HOST}/hcmUI/CandidateExperience/en/sites/cx_1/requisitions`),
+    );
+    expect(lower).toEqual({ ats: 'oracle', slug: SLUG });
+    // A row written by hand in lowercase asks for the same site, and takes the same answer.
+    const row = { ats: 'oracle' as const, slug: `${HOST}/cx_1` };
+    expect(oracleRequest(row).url).toBe(oracleRequest(ref).url);
+    expect(oracle.boardKey(row)).toBe(oracle.boardKey(ref));
+    const { jobs } = parseOracle(row, listOf([requisition(1)], 1), 0, NOW, `oracle:${SLUG}`);
+    expect(jobs.map((j) => j.jobUrl)).toEqual([
+      `https://${HOST}/hcmUI/CandidateExperience/en/sites/CX_1/job/1`,
+    ]);
+  });
+});
+
 describe("Oracle's links", () => {
   it.each([
     [`https://${HOST}/hcmUI/CandidateExperience/en/sites/CX_1/requisitions`, { slug: SLUG }],
