@@ -46,34 +46,58 @@ export function workdayDataCentre(host: string): string | undefined {
 /** A host the step read (`SITES#<host>`) is read again no sooner than this. */
 export const SITES_RECHECK_MS = 7 * 24 * 3_600_000;
 
+/** What the step remembers of a host (`SITES#<host>`): when it read it, when it last refused. */
+export interface SitesMemoryEntry {
+  checkedAt?: string;
+  refusedAt?: string;
+}
+
+/** A date that cannot be read is as old as can be. */
+function when(iso: string | undefined): number {
+  const at = iso === undefined ? Number.NaN : Date.parse(iso);
+  return Number.isNaN(at) ? 0 : at;
+}
+
 /**
- * The order a run asks the hosts in, from when the step last read each (`checkedAt`, its own
- * `SITES#` memory, never the robots.txt cache): the hosts it never read first, then the longest
- * unread; a host read within `SITES_RECHECK_MS` is `recent` and not asked. Within each group the
- * data centres take turns, so one centre's hosts never all come first.
+ * The order a run asks the hosts in, from the step's own `SITES#` memory (never the robots.txt
+ * cache). First the hosts it never read: those never tried, then those that refused it (a 429, a
+ * 5xx, a timeout), the longest ago first, so hosts that keep refusing do not stand in front of a
+ * data centre's others every run. Then the hosts it read, the longest unread first (or refused
+ * since, whichever is later). A host read within `SITES_RECHECK_MS` is `recent` and not asked.
+ * Within each group the data centres take turns, so one centre's hosts never all come first.
  */
 export function workdaySitesOrder(
   hosts: readonly string[],
-  checkedAt: ReadonlyMap<string, string>,
+  memory: ReadonlyMap<string, SitesMemoryEntry>,
   now: Date,
 ): { due: string[]; recent: string[] } {
-  const never: string[] = [];
+  const untried: string[] = [];
+  const refused: { host: string; at: number }[] = [];
   const read: { host: string; at: number }[] = [];
   const recent: string[] = [];
   for (const host of hosts) {
-    const when = checkedAt.get(host);
-    if (when === undefined) {
-      never.push(host);
+    const entry = memory.get(host);
+    if (entry?.checkedAt === undefined) {
+      if (entry?.refusedAt === undefined) untried.push(host);
+      else refused.push({ host, at: when(entry.refusedAt) });
       continue;
     }
-    // A date that cannot be read is as old as can be.
-    const at = Number.isNaN(Date.parse(when)) ? 0 : Date.parse(when);
+    const at = when(entry.checkedAt);
     if (now.getTime() - at < SITES_RECHECK_MS) recent.push(host);
-    else read.push({ host, at });
+    else
+      read.push({
+        host,
+        at: Math.max(at, entry.refusedAt === undefined ? 0 : when(entry.refusedAt)),
+      });
   }
-  read.sort((a, b) => a.at - b.at);
+  const oldestFirst = (list: { host: string; at: number }[]) =>
+    [...list].sort((a, b) => a.at - b.at).map((r) => r.host);
   return {
-    due: [...takingTurns(never), ...takingTurns(read.map((r) => r.host))],
+    due: [
+      ...takingTurns(untried),
+      ...takingTurns(oldestFirst(refused)),
+      ...takingTurns(oldestFirst(read)),
+    ],
     recent,
   };
 }

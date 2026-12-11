@@ -230,6 +230,8 @@ async function run(
       {
         maxHosts: sitesHosts,
         maxSites: WORKDAY_SITES_LIMITS.sitesPerRun,
+        // Only a --write run remembers the hosts it read (a dry run adds nothing).
+        write: values.write,
         isHeld: (key) => heldKeys.has(key),
       },
     );

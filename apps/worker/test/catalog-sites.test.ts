@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { type BoardCandidate, candidateOf, workdaySeedHosts } from '@jobdeputy/catalog';
+import {
+  type BoardCandidate,
+  candidateOf,
+  type SitesMemoryEntry,
+  workdaySeedHosts,
+} from '@jobdeputy/catalog';
 import type { CostMode } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
@@ -40,8 +45,11 @@ interface World {
   /** One answer, or one per call (the last repeats). */
   tripped?: boolean | boolean[];
   costModes?: CostMode[];
-  /** The step's memory (`SITES#<host>`: when it last read the host), shared between runs. */
-  memory?: Map<string, string>;
+  /**
+   * The step's memory (`SITES#<host>`: when it last read the host, and when the host last
+   * refused it), shared between runs.
+   */
+  memory?: Map<string, SitesMemoryEntry>;
   /** `ROBOTS#` entries already there (a visit's). */
   cached?: Record<string, string>;
   /** The run's clock. */
@@ -50,7 +58,7 @@ interface World {
 
 function world(given: World = {}) {
   let clock = given.start ?? NOW;
-  const memory = given.memory ?? new Map<string, string>();
+  const memory = given.memory ?? new Map<string, SitesMemoryEntry>();
   const calls = {
     requests: [] as string[],
     sleeps: [] as number[],
@@ -82,10 +90,18 @@ function world(given: World = {}) {
       },
     },
     memory: {
-      checkedAt: async (hosts) =>
-        new Map(hosts.flatMap((h) => (memory.has(h) ? [[h, memory.get(h) as string]] : []))),
+      read: async (hosts) =>
+        new Map(
+          hosts.flatMap((h) => {
+            const entry = memory.get(h);
+            return entry === undefined ? [] : [[h, { ...entry }] as const];
+          }),
+        ),
       note: async (host, at) => {
-        memory.set(host, at.toISOString());
+        memory.set(host, { ...memory.get(host), checkedAt: at.toISOString() });
+      },
+      noteRefused: async (host, at) => {
+        memory.set(host, { ...memory.get(host), refusedAt: at.toISOString() });
       },
     },
     // As the safe fetcher does: the caller's gap before every request.
@@ -121,8 +137,11 @@ function world(given: World = {}) {
     calls,
     cache,
     memory,
-    find: (hosts: string[], options: SitesOptions = { maxHosts: 100, maxSites: 500 }) =>
-      findWorkdaySites(deps, hosts, options),
+    // A `--write` run unless the test says otherwise.
+    find: (
+      hosts: string[],
+      options: Omit<SitesOptions, 'write'> & { write?: boolean } = { maxHosts: 100, maxSites: 500 },
+    ) => findWorkdaySites(deps, hosts, { write: true, ...options }),
   };
 }
 
@@ -274,41 +293,40 @@ describe('finding a Workday company’s other sites (#388)', () => {
   });
 });
 
+function importWorld(stored: Set<string>) {
+  const checked: string[] = [];
+  const deps: ImportDeps = {
+    check: async (candidate) => {
+      checked.push(candidate.boardKey);
+      return {
+        check: { verdict: 'pass', size: 20, newestPostedAt: iso(NOW - 86_400_000) },
+        requests: 1,
+      };
+    },
+    results: { read: async () => [], append: async () => {} },
+    boards: {
+      addBoard: async (b) => {
+        if (stored.has(b.boardKey)) return 'exists';
+        stored.add(b.boardKey);
+        return 'added';
+      },
+      getBoard: async (key) =>
+        stored.has(key)
+          ? ({ boardKey: key } as Awaited<ReturnType<ImportDeps['boards']['getBoard']>>)
+          : undefined,
+      boardCount: async () => stored.size,
+    },
+    maxBoards: 1_000,
+    costMode: async () => 'normal',
+    tripped: async () => false,
+    adapterOn: () => true,
+    now: () => new Date(NOW),
+    log: () => {},
+  };
+  return { deps, checked };
+}
 describe('a Workday company’s sites join as any board (#388)', () => {
   const board = (url: string) => candidateOf(url) as BoardCandidate;
-
-  function importWorld(stored: Set<string>) {
-    const checked: string[] = [];
-    const deps: ImportDeps = {
-      check: async (candidate) => {
-        checked.push(candidate.boardKey);
-        return {
-          check: { verdict: 'pass', size: 20, newestPostedAt: iso(NOW - 86_400_000) },
-          requests: 1,
-        };
-      },
-      results: { read: async () => [], append: async () => {} },
-      boards: {
-        addBoard: async (b) => {
-          if (stored.has(b.boardKey)) return 'exists';
-          stored.add(b.boardKey);
-          return 'added';
-        },
-        getBoard: async (key) =>
-          stored.has(key)
-            ? ({ boardKey: key } as Awaited<ReturnType<ImportDeps['boards']['getBoard']>>)
-            : undefined,
-        boardCount: async () => stored.size,
-      },
-      maxBoards: 1_000,
-      costMode: async () => 'normal',
-      tripped: async () => false,
-      adapterOn: () => true,
-      now: () => new Date(NOW),
-      log: () => {},
-    };
-    return { deps, checked };
-  }
 
   it('an opted-out board keeps its whole host unread, before any request', async () => {
     const seeds = workdaySeedHosts(
@@ -463,7 +481,7 @@ describe('review round 2 (#388)', () => {
 
   it('runs a day apart get past the first maxHosts hosts: the step remembers what it read', async () => {
     const hosts = on('wd5', 'h1', 'h2', 'h3', 'h4');
-    const memory = new Map<string, string>();
+    const memory = new Map<string, SitesMemoryEntry>();
     const first = world({ memory, robots: robotsOf(hosts, { status: 404 }) });
     await first.find(hosts, { maxHosts: 2, maxSites: 500 });
     expect(asked(first)).toEqual(hosts.slice(0, 2));
@@ -512,7 +530,14 @@ describe('review round 2 (#388)', () => {
       ...on('wd12', 'down'),
       ...on('wd103', 'lost'),
     ]);
-    expect([...w.memory.keys()].sort()).toEqual([...on('wd3', 'gone'), ...on('wd1', 'ok')].sort());
+    const read = [...w.memory].filter(([, e]) => e.checkedAt !== undefined).map(([h]) => h);
+    expect(read.sort()).toEqual([...on('wd3', 'gone'), ...on('wd1', 'ok')].sort());
+    // Round 3: a refusal is kept apart (`refusedAt`), and the host still counts as never read.
+    const refused = [...w.memory].filter(([, e]) => e.refusedAt !== undefined).map(([h]) => h);
+    expect(refused.sort()).toEqual(
+      [...on('wd5', 'slow'), ...on('wd12', 'down'), ...on('wd103', 'lost')].sort(),
+    );
+    expect(w.memory.get(on('wd5', 'slow')[0] as string)?.checkedAt).toBeUndefined();
   });
 
   it('counts timeouts and lost connections as refusals: 429, 429, timeout stops a data centre', async () => {
@@ -576,5 +601,52 @@ describe('review round 2 (#388)', () => {
     expect(isProdStack('jobdeputy-production-iad')).toBe(false);
     expect(() => refuseProdSites('jobdeputy-prod', true, false)).toThrow(ImportRefused);
     expect(() => refuseProdWrite('jobdeputy-prod', true, false)).toThrow(ImportRefused);
+  });
+});
+
+describe('review round 3 (#388)', () => {
+  const on = (dc: string, ...tenants: string[]) =>
+    tenants.map((t) => `${t}.${dc}.myworkdayjobs.com`);
+  const asked = (w: { calls: { requests: string[] } }) =>
+    w.calls.requests.map((url) => new URL(url).hostname);
+
+  it('a dry run remembers nothing, so the --write run after it still finds and adds the sites', async () => {
+    const memory = new Map<string, SitesMemoryEntry>();
+    const robots = { [A]: { status: 200, text: ROBOTS_OF_A }, [B]: { status: 429 } };
+    const dry = world({ memory, robots });
+    const looked = await dry.find([A, B], { maxHosts: 100, maxSites: 500, write: false });
+    expect(looked.sites).toHaveLength(5);
+    expect(memory.size).toBe(0);
+
+    const stored = new Set([`workday:${A}/external_career_site`]);
+    const wet = world({ memory, start: NOW + 60_000, robots });
+    const found = await wet.find([A, B], { maxHosts: 100, maxSites: 500, write: true });
+    expect(asked(wet)).toEqual([A, B]);
+    expect(found.report.recent).toBe(0);
+    const added = await runImport(importWorld(stored).deps, found.sites, {
+      write: true,
+      recheckAfterMs: 0,
+      hostsAtOnce: 3,
+    });
+    expect(added).toMatchObject({ added: 4 });
+    expect(memory.get(A)?.checkedAt).toBeDefined();
+  });
+
+  it('hosts that keep refusing go behind the ones never tried, so a centre’s later hosts are reached', async () => {
+    const memory = new Map<string, SitesMemoryEntry>();
+    const wd5 = on('wd5', 'a1', 'a2', 'a3', 'a4', 'a5');
+    const robots = {
+      ...Object.fromEntries(wd5.slice(0, 3).map((h) => [h, { status: 429 }])),
+      ...Object.fromEntries(wd5.slice(3).map((h) => [h, { status: 404 }])),
+    };
+    const first = world({ memory, robots });
+    await first.find(wd5);
+    expect(asked(first)).toEqual(wd5.slice(0, 3));
+    expect(memory.get(wd5[0] as string)).toEqual({ refusedAt: iso(NOW) });
+
+    const next = world({ memory, start: NOW + 86_400_000, robots });
+    await next.find(wd5);
+    // Never tried first (a4, a5), then the refused ones, longest ago first.
+    expect(asked(next)).toEqual([wd5[3], wd5[4], wd5[0], wd5[1], wd5[2]]);
   });
 });

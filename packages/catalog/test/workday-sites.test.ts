@@ -27,9 +27,9 @@ describe('the order a run asks the hosts in (#388, review round 2)', () => {
       h('e', 'wd3'),
     ];
     const checked = new Map([
-      [h('c', 'wd5'), ago(8)],
-      [h('d', 'wd1'), ago(20)],
-      [h('e', 'wd3'), ago(2)],
+      [h('c', 'wd5'), { checkedAt: ago(8) }],
+      [h('d', 'wd1'), { checkedAt: ago(20) }],
+      [h('e', 'wd3'), { checkedAt: ago(2) }],
     ]);
     expect(workdaySitesOrder(hosts, checked, NOW)).toEqual({
       due: [h('a1', 'wd5'), h('b1', 'wd1'), h('a2', 'wd5'), h('d', 'wd1'), h('c', 'wd5')],
@@ -40,10 +40,24 @@ describe('the order a run asks the hosts in (#388, review round 2)', () => {
   it('a date it cannot read counts as the oldest', () => {
     const hosts = [h('x', 'wd5'), h('y', 'wd5')];
     const checked = new Map([
-      [h('x', 'wd5'), ago(9)],
-      [h('y', 'wd5'), 'not a date'],
+      [h('x', 'wd5'), { checkedAt: ago(9) }],
+      [h('y', 'wd5'), { checkedAt: 'not a date' }],
     ]);
     expect(workdaySitesOrder(hosts, checked, NOW).due).toEqual([h('y', 'wd5'), h('x', 'wd5')]);
+  });
+
+  it('round 3: among hosts never read, those never tried come first, then the ones refused longest ago', () => {
+    const hosts = [h('r1', 'wd5'), h('r2', 'wd5'), h('n', 'wd5'), h('old', 'wd5')];
+    const memory = new Map([
+      [h('r1', 'wd5'), { refusedAt: ago(1) }],
+      [h('r2', 'wd5'), { refusedAt: ago(3) }],
+      // Read 10 days ago and refused since: due again, among the hosts read.
+      [h('old', 'wd5'), { checkedAt: ago(10), refusedAt: ago(1) }],
+    ]);
+    expect(workdaySitesOrder(hosts, memory, NOW)).toEqual({
+      due: [h('n', 'wd5'), h('r2', 'wd5'), h('r1', 'wd5'), h('old', 'wd5')],
+      recent: [],
+    });
   });
 });
 

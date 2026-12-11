@@ -31,10 +31,12 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
  * lines name the company's sites (`workdaySitesFromRobots`). It reads nothing else: a site found
  * is only a candidate, which the import then checks and adds as any other board (#387).
  *
- * Which hosts, in what order: the step remembers when it read each host itself (`SITES#<host>`,
- * 30 days, written only when robots.txt answered). It asks the hosts it never read first, then
- * the longest unread, the data centres taking turns, and none it read within a week, so runs a
- * day apart move through every host. The robots.txt cache (`ROBOTS#`, rules only, refreshed by
+ * Which hosts, in what order: a `--write` run remembers when it read each host itself
+ * (`SITES#<host>` `checkedAt`, 30 days, written only when robots.txt answered) and when a host
+ * last refused it (`refusedAt`); a dry run remembers nothing, so the write run after it reads the
+ * same hosts. It asks the hosts never tried first, then those that refused longest ago, then the
+ * longest unread, the data centres taking turns, and none it read within a week, so runs a day
+ * apart move through every host. The robots.txt cache (`ROBOTS#`, rules only, refreshed by
  * every visit) cannot say which sites a host lists, so it never makes a host skipped.
  *
  * Pacing: the Workday adapter's gap from the stack's last request to the host (`LANE#<host>`),
@@ -50,8 +52,8 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
 export interface SitesDeps {
   lanes: Pick<CatalogVisitStore, 'lane' | 'noteRequest' | 'backOff'>;
   robots: RobotsCache;
-  /** The step's own memory of the hosts it read (`SITES#<host>`). */
-  memory: Pick<CatalogSitesMemory, 'checkedAt' | 'note'>;
+  /** The step's own memory of the hosts it read or that refused it (`SITES#<host>`). */
+  memory: Pick<CatalogSitesMemory, 'read' | 'note' | 'noteRefused'>;
   /** The visits' fetcher (`catalogFetcher`), with this step's hooks. */
   fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
   /** The Workday adapter's switch is on. */
@@ -71,6 +73,8 @@ export interface SitesOptions {
   maxHosts: number;
   /** New sites this run brings at most. */
   maxSites: number;
+  /** A `--write` run: only then does the step remember a host (`SITES#`). */
+  write: boolean;
   /** A board the catalog holds (any status): not new, so outside both caps. */
   isHeld?: (boardKey: string) => boolean;
 }
@@ -142,7 +146,7 @@ export function refuseUnreadableWorkday(unreadable: readonly string[]): void {
 
 /**
  * Looking for sites on a prod stack needs `--write-prod`, a dry run too: a dry run still asks the
- * sites and writes the stack's `LANE#`, `ROBOTS#` and `SITES#` items.
+ * sites and writes the stack's `LANE#` and `ROBOTS#` items.
  */
 export function refuseProdSites(stack: string, sites: boolean, writeProd: boolean): void {
   if (isProdStack(stack) && sites && !writeProd) {
@@ -191,7 +195,7 @@ export async function findWorkdaySites(
   // Never read first, then the longest unread; none read within the week.
   const { due: hosts, recent } = workdaySitesOrder(
     given,
-    await deps.memory.checkedAt(given),
+    await deps.memory.read(given),
     deps.now(),
   );
   report.recent = recent.length;
@@ -240,7 +244,9 @@ export async function findWorkdaySites(
     else {
       report.read += 1;
       // robots.txt answered: the step has read this host (a 429, a 5xx or no answer has not).
-      await deps.memory.note(host, deps.now());
+      // Only a `--write` run remembers it: a dry run adds nothing, so the write run after it
+      // must still read the host.
+      if (options.write) await deps.memory.note(host, deps.now());
       if (outcome.kind === 'no_list') report.noList += 1;
       else {
         report.sitemaps += outcome.found.sitemaps;
@@ -255,6 +261,8 @@ export async function findWorkdaySites(
     // Refusals in a row, per data centre. Only a real answer that is not a refusal starts the
     // count again; a lane already waiting, or a never-read redirect, neither counts nor resets.
     if (outcome.kind === 'not_now' && outcome.refused) {
+      // Remembered apart (`refusedAt`), so the host goes behind those never tried next time.
+      if (options.write) await deps.memory.noteRefused(host, deps.now());
       const count = (refusals.get(centre) ?? 0) + 1;
       refusals.set(centre, count);
       if (count >= WORKDAY_SITES_LIMITS.refusalsPerDataCentre) {
