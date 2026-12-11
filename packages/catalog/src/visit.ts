@@ -707,9 +707,12 @@ export function diffListed(
     const detail: CatalogJob['detail'] =
       (had && !newText && !(moved.dropFacets && wanted)) || (waiting && revisedOnly)
         ? old.detail
-        : wanted || had || waiting
-          ? { state: 'wanted' }
-          : { state: 'not_needed' };
+        : had && !newText
+          ? // Read again for the new field's facts; the text it has is still served.
+            { state: 'wanted', kept: true }
+          : wanted || had || waiting
+            ? { state: 'wanted' }
+            : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
@@ -911,7 +914,14 @@ function withReading(
     ...kept,
     ...next,
     ...(facets !== undefined && !moved.dropFacets ? { facets } : {}),
-    ...(wanted ? { detail: { state: 'wanted' as const } } : {}),
+    ...(wanted
+      ? {
+          detail:
+            stored.detail.state === 'fetched'
+              ? { state: 'wanted' as const, kept: true as const }
+              : { state: 'wanted' as const },
+        }
+      : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,
   };

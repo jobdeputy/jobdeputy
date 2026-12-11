@@ -244,7 +244,8 @@ function isPhone(match: string, before: string, after: string): boolean {
   const digits = digitsIn(match);
   if (digits > 15) return false;
   // "+44", "0049" (an international prefix written with 00) or an area code in brackets.
-  const marked = match.startsWith('+') || /^00[1-9]/.test(match) || /\(\d{1,5}\)/.test(match);
+  const marked =
+    match.startsWith('+') || /^00[1-9]\d{0,3}[ .-]/.test(match) || /\(\d{1,5}\)/.test(match);
   const labelled = PHONE_LABEL_BEFORE.test(before) || PHONE_NAMED_BEFORE.test(before);
   if (digits < (labelled ? 7 : marked ? 8 : 10)) return false;
   // Joined to a word, a code or a link's path: part of something else.
@@ -267,7 +268,7 @@ function isPhone(match: string, before: string, after: string): boolean {
     return (
       UNMARKED_PHONE.test(match) &&
       (CONTACT_NEAR.test(before) ||
-        /(?:^|[|:?!,;/(•·\u2013\u2014])\s*$/u.test(before) ||
+        /(?:^|[|:?!,;/(•·\u2013\u2014-]|\b(?:or|and|e-?mail))\s*$/iu.test(before) ||
         /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ $/u.test(before))
     );
   }
@@ -411,14 +412,16 @@ export function scrubPersonalData(text: string): string {
     }
     // Its sentences that name whom to contact go ("Must have 5+ years. Contact Austin." keeps
     // the first).
-    let line = original
-      .split(SENTENCE_END)
-      .filter((sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence))
-      .join(' ');
+    const sentences = original.split(SENTENCE_END);
+    const keptSentences = sentences.filter(
+      (sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence),
+    );
+    // Untouched, a line keeps its own spacing.
+    let line = keptSentences.length === sentences.length ? original : keptSentences.join(' ');
     // The whole line names one, though no sentence of it does alone ("Contact: Jane St. Clair"):
     // it goes.
     if (
-      line === original.split(SENTENCE_END).join(' ') &&
+      keptSentences.length === sentences.length &&
       original.length <= CONTACT_LINE_CHARS &&
       namesContact(original)
     ) {

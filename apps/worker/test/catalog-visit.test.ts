@@ -1525,7 +1525,7 @@ describe('descriptions (#381)', () => {
           jobs: [
             waitingJob('1', {
               descriptionHash: 'h',
-              detail: { state: 'wanted', triedAt: iso(NOW - DAY), tries: 2 },
+              detail: { state: 'wanted', kept: true, triedAt: iso(NOW - DAY), tries: 2 },
             }),
           ],
           answers: { [posting('1')]: httpError('blocked', 403) },

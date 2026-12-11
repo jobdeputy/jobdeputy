@@ -245,7 +245,8 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     ...(job.repostOf !== undefined ? { repostOf: job.repostOf } : {}),
     dupKey: job.dupKey,
     ...(job.descriptionHash !== undefined ? { descriptionHash: job.descriptionHash } : {}),
-    hasDescription: job.detail.state === 'fetched',
+    // A text read again for a new field's facts (`kept`) is still served meanwhile.
+    hasDescription: job.detail.state === 'fetched' || job.detail.kept === true,
     source: job.source,
     seq,
   };

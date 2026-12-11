@@ -154,7 +154,7 @@ export function launchedTexts(
       hasFacets(job.field) &&
       launched(job.field, job.countries ?? [])
     ) {
-      marked.push({ ...job, detail: { state: 'wanted' }, rev: job.rev + 1 });
+      marked.push({ ...job, detail: { state: 'wanted', kept: true }, rev: job.rev + 1 });
       continue;
     }
     if (job.detail.state !== 'not_needed') continue;

@@ -317,7 +317,8 @@ describe('reclassifiedJob (#380)', () => {
       facets: { skills: ['go'] },
     };
     const refetched = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants);
-    expect(refetched?.detail).toEqual({ state: 'wanted' });
+    // Its text still served meanwhile (`kept`).
+    expect(refetched?.detail).toEqual({ state: 'wanted', kept: true });
     expect(refetched).not.toHaveProperty('facets');
     // Into a field not launched: it stays fetched, without the old facts.
     const kept = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, () => false);

@@ -879,7 +879,7 @@ export async function runVisit(
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
     // Not when the posting is gone: its file may be the one missing, so the job says so.
-    if (job.detail.state === 'fetched' && !gone) {
+    if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
       const { triedAt: _t, tries: _n, ...detail } = job.detail;
       return { ...job, detail, rev: rev ?? job.rev + 1 };
     }
@@ -910,8 +910,9 @@ export async function runVisit(
       if (job.detail.state === 'fetched') return noText(job, rev);
       // Wanted again with its text kept (a launch reading its facts, a revision): the text it
       // had stays served.
-      // Its tries kept, so a launch does not want it again (`launchedTexts`).
-      if (job.detail.state === 'wanted' && job.descriptionHash !== undefined && !inList) {
+      // Wanted again with its text kept (`kept`): that text stays served, its tries kept, so a
+      // launch does not want it again (`launchedTexts`).
+      if (job.detail.kept === true) {
         return {
           ...job,
           detail: { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES },
@@ -1074,7 +1075,7 @@ export async function runVisit(
         if (error instanceof LaneRefusedError) {
           // A person's request left goes straight on, as when the run's time runs out (above).
           const asked = order.slice(index).some((left) => requested.has(left.jobId));
-          return done((progressed > 0 || reason !== 'details') && asked);
+          return done((progressed > 0 || (reads === 1 && reason !== 'details')) && asked);
         }
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
