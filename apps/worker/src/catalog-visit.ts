@@ -15,6 +15,7 @@ import {
   diffListed,
   FeedFormatError,
   ForeignHostError,
+  forgetSitemapMark,
   hostChecked,
   hostTimedOut,
   isLaunched,
@@ -343,9 +344,14 @@ export async function runVisit(
   // their text save a validator (`textValidator`). A place an older build saved has no
   // `readers`, so it is not.
   let steady = placed === undefined || placed.readers === deps.readers.version;
-  // #380: an earlier run of this visit was not steady (it may have left a job unread that the
-  // catalog does not hold open: see `lostUnread`).
-  const earlierUnsteady = !steady;
+  // #380: the stalled read of a board whose readers still fail most of its list: its
+  // `classifierSkips` stay (`finish`), so it reads on at every visit until they are fixed.
+  let readersStalled = false;
+  // The jobs this run's pages named (kept ones too; earlier runs' are in the place), against which
+  // the jobs the readers threw on are weighed at the read's end; and whether a job the catalog
+  // does not hold open was left unread in any run of the visit.
+  let runJobs = 0;
+  let lostUnread = placed?.lostUnread === true;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -447,7 +453,7 @@ export async function runVisit(
     const skips: VisitEndWrite['classifierSkips'] =
       options.why === 'classifier_failed'
         ? (board.classifierSkips ?? 0) + 1
-        : end.kind === 'read' && board.classifierSkips !== undefined
+        : end.kind === 'read' && board.classifierSkips !== undefined && !readersStalled
           ? null
           : undefined;
     let pending = options.pending;
@@ -826,13 +832,6 @@ export async function runVisit(
     let listings = 0;
     let unreadable = 0;
     let keptCount = 0;
-    // #380: the jobs this run's pages named (kept ones too), against which the jobs the readers
-    // threw on are weighed; and whether one the catalog does not hold open was left unread.
-    let runJobs = 0;
-    let lostUnread = false;
-    // A board whose readers failed visit after visit reads on all the same (logged once a run).
-    const stalled = (board.classifierSkips ?? 0) >= CATALOG_READERS_STALL_AFTER;
-    let stallLogged = false;
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -881,30 +880,10 @@ export async function runVisit(
         });
       }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
-      // #380: readers that throw on most of the run's jobs so far (and on `UNREADABLE_AT_LEAST`
-      // or more) are at fault, not the site: the visit stops before anything of this page is
-      // written, so no close follows a half-read board. Fewer are those jobs' own: left as stored,
-      // and seen. Weighed over the run, so one bad stretch of a long list never stops it; and
-      // after `CATALOG_READERS_STALL_AFTER` such skips in a row the visit reads on, so the board
-      // never stalls (its unread jobs are seen: only the jobs truly gone close).
+      // #380: the jobs the readers threw on, never written, are weighed at the read's end.
       report.unread += diff.unread;
       runJobs += page.jobs.length + kept.length;
       if (diff.unreadNotOpen > 0) lostUnread = true;
-      if (report.unread >= UNREADABLE_AT_LEAST && report.unread * 2 > runJobs) {
-        if (!stalled) {
-          throw new ReadersFailedError(
-            `The classifier threw on ${report.unread} of ${runJobs} jobs`,
-          );
-        }
-        if (!stallLogged) {
-          stallLogged = true;
-          deps.log('error', CATALOG_READERS_STALLED_LOGGED, {
-            boardKey,
-            skips: board.classifierSkips,
-            detail: `The classifier threw on ${report.unread} of ${runJobs} jobs`,
-          });
-        }
-      }
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
       // ever.
@@ -949,6 +928,28 @@ export async function runVisit(
       }
     }
     logUnread();
+
+    // #380: readers that threw on most of the visit's jobs (and on `UNREADABLE_AT_LEAST` or more)
+    // are at fault, not the site: the visit stops before its close pass, so no close follows a
+    // half-read board (the pages before are written: their unread jobs never are). Fewer are
+    // those jobs' own: left as stored, and seen. Weighed over the whole list, earlier runs too,
+    // so one bad stretch of it never stops it; and after `CATALOG_READERS_STALL_AFTER` such skips
+    // in a row the visit reads on (its unread jobs are seen: only the jobs truly gone close), at
+    // every visit until the readers are fixed.
+    const visitUnread = (placed?.unread ?? 0) + report.unread;
+    const visitJobs = (placed?.listed ?? 0) + runJobs;
+    if (visitUnread >= UNREADABLE_AT_LEAST && visitUnread * 2 > visitJobs) {
+      const detail = `The classifier threw on ${visitUnread} of ${visitJobs} jobs`;
+      if ((board.classifierSkips ?? 0) < CATALOG_READERS_STALL_AFTER) {
+        throw new ReadersFailedError(detail);
+      }
+      readersStalled = true;
+      deps.log('error', CATALOG_READERS_STALLED_LOGGED, {
+        boardKey,
+        skips: board.classifierSkips,
+        detail,
+      });
+    }
 
     // Step 5, after a complete read only. The open jobs before this visit: not the ones it
     // first saw itself, which every run of the visit dated with its one time.
@@ -996,17 +997,17 @@ export async function runVisit(
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
         // Nor after a job the readers threw on (`steady`): an "unchanged" answer would keep it
         // unwritten. A sitemap board's validator holds its round's place, so it is kept unless
-        // that job is one the catalog does not hold open (or an earlier run may have left one):
-        // its page is read again only when its `lastmod` moves, and without the validator the
-        // next visit reads the pages before the mark again.
+        // that job is one the catalog does not hold open (in any run of the visit): its page is
+        // read again only when its `lastmod` moves, so only the mark is forgotten, and the next
+        // visit reads the pages before it again while the round goes on.
         ...(listed !== undefined && !leftOver
           ? textList
             ? steady
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
             : adapter.family === 'sitemap'
-              ? lostUnread || earlierUnsteady
-                ? {}
+              ? lostUnread
+                ? sitemapForgotten(listed)
                 : { validator: listed }
               : steady
                 ? { validator: listed }
@@ -1042,6 +1043,10 @@ export async function runVisit(
       seen: [...seen],
       changed,
       ...(steady ? { readers: deps.readers.version } : {}),
+      // #380: what the visit's end weighs the unread jobs with, and a lost one (above).
+      unread: (placed?.unread ?? 0) + report.unread,
+      listed: (placed?.listed ?? 0) + runJobs,
+      ...(lostUnread ? { lostUnread: true as const } : {}),
     });
     const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
@@ -1167,7 +1172,16 @@ export function trustedValidator(stored: string | undefined, version: number): s
   return (stored as string).slice(match[0].length);
 }
 
-/** #380: the classifier threw on most of the run's jobs: the visit is skipped, nobody blamed. */
+/**
+ * #380: a sitemap board's validator with only its mark forgotten (`forgetSitemapMark`), or none
+ * when it is not the adapter's.
+ */
+function sitemapForgotten(validator: string): { validator?: string } {
+  const kept = forgetSitemapMark(validator);
+  return kept !== undefined ? { validator: kept } : {};
+}
+
+/** #380: the classifier threw on most of the visit's jobs: it is skipped, nobody blamed. */
 class ReadersFailedError extends Error {}
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */

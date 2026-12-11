@@ -1,6 +1,7 @@
 import {
   type AdapterFetch,
   ashby,
+  forgetSitemapMark,
   gem,
   hashId,
   pinpoint,
@@ -242,12 +243,17 @@ describe('the sitemap adapter’s validator (#380)', () => {
     const day = 86_400_000;
     const first = new Date('2026-12-10T12:00:00Z');
     const page = `https://${HOST}/jobs/6000/job-new/job`;
+    // A job the catalog holds open, its page unchanged for weeks.
+    const old = `https://${HOST}/jobs/6001/job-old/job`;
+    const posting = (title: string) =>
+      `<script type="application/ld+json">{"@type":"JobPosting","title":"${title}","description":"Work."}</script>`;
     const dated: Record<string, string> = {
       [`https://${HOST}/robots.txt`]: '',
-      [`https://${HOST}/sitemap.xml`]: `<urlset><url><loc>${page}</loc><lastmod>2026-12-09</lastmod></url></urlset>`,
-      [page]:
-        '<script type="application/ld+json">{"@type":"JobPosting","title":"New job","description":"Work."}</script>',
+      [`https://${HOST}/sitemap.xml`]: `<urlset><url><loc>${page}</loc><lastmod>2026-12-09</lastmod></url><url><loc>${old}</loc><lastmod>2026-11-01</lastmod></url></urlset>`,
+      [page]: posting('New job'),
+      [old]: posting('Old job'),
     };
+    const held = new Set<string>();
     const visit = async (now: Date, validator: string | undefined) => {
       const asked: string[] = [];
       const fetch: AdapterFetch = async (url) => {
@@ -260,7 +266,7 @@ describe('the sitemap adapter’s validator (#380)', () => {
       const result = await adapter.listJobs(ref, validator !== undefined ? { validator } : {}, {
         fetch,
         now,
-        heldOpen: async () => new Set<string>(),
+        heldOpen: async (ids) => new Set(ids.filter((id) => held.has(id))),
         since: new Date(now.getTime() - day),
       });
       return { result, asked };
@@ -269,11 +275,28 @@ describe('the sitemap adapter’s validator (#380)', () => {
     expect(one.asked).toContain(page);
     if ('unchanged' in one.result) throw new Error('A first read is never unchanged');
     const saved = one.result.validator;
+    for (const job of one.result.jobs) if (job.jobUrl === old) held.add(job.jobId);
+    expect(held.size).toBe(1);
     // Kept, the validator moves its mark past the page: the next visit never asks for it.
     const kept = await visit(new Date(first.getTime() + day), saved);
     expect(kept.asked).not.toContain(page);
     // Forgotten (the visit saves none), the page before the mark is read again.
     const forgotten = await visit(new Date(first.getTime() + day), undefined);
     expect(forgotten.asked).toContain(page);
+    // So is it with only the mark forgotten, and the round's turn keeps moving from where it
+    // stood, where a validator forgotten whole starts the round again.
+    const turn = (result: Awaited<ReturnType<typeof visit>>['result']) =>
+      'unchanged' in result ? Number.NaN : Number(result.validator?.split(':')[3]);
+    const marked = forgetSitemapMark(saved);
+    expect(marked).toMatch(/^sitemap:x::\d+:\d+$/);
+    const kept2 = await visit(new Date(first.getTime() + day), marked);
+    expect(kept2.asked).toContain(page);
+    // The held page before the last complete read is not read again (not in its turn).
+    expect(kept2.asked).not.toContain(old);
+    expect(turn(kept2.result)).toBeGreaterThan(turn(forgotten.result));
+    expect(turn(kept2.result)).toBeGreaterThan(turn(one.result));
+    // One that is not the adapter's is not changed into one.
+    expect(forgetSitemapMark('list:abc')).toBeUndefined();
+    expect(forgetSitemapMark(undefined)).toBeUndefined();
   });
 });

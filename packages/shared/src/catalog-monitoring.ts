@@ -35,7 +35,7 @@ export const CATALOG_READERS_FAILED_LOGGED =
  * a row, so the board does not stall: its unread jobs stay as stored. A metric filter counts it.
  */
 export const CATALOG_READERS_STALLED_LOGGED =
-  'A catalog board’s readers failed visit after visit; the visit reads on with jobs unread';
+  "A catalog board's readers failed visit after visit; the visit reads on with jobs unread";
 /** #380: `classifier_failed` skips in a row after which a visit reads on all the same. */
 export const CATALOG_READERS_STALL_AFTER = 3;
 
