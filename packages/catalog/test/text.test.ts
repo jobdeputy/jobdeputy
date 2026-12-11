@@ -101,8 +101,10 @@ describe('field readers', () => {
 
   it('maps workplace and employment wording', () => {
     expect(
-      ['OnSite', 'on-site', 'Remote', 'TELECOMMUTE', 'Hybrid', 'unspecified', 5].map(workplaceFrom),
-    ).toEqual(['onsite', 'onsite', 'remote', 'remote', 'hybrid', undefined, undefined]);
+      ['OnSite', 'on-site', 'on_site', 'Remote', 'TELECOMMUTE', 'Hybrid', 'unspecified', 5].map(
+        workplaceFrom,
+      ),
+    ).toEqual(['onsite', 'onsite', 'onsite', 'remote', 'remote', 'hybrid', undefined, undefined]);
     expect(
       [
         'FULL_TIME',

@@ -17,10 +17,14 @@ import {
   hostChecked,
   type ListedJob,
   lever,
+  pinpoint,
   type SourceAdapter,
+  teamtailor,
   workable,
   workday,
 } from '../src/index.js';
+// #395: built, not registered, so not exported: imported by path.
+import { personio } from '../src/personio.js';
 // #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
 
@@ -89,7 +93,7 @@ interface Case {
   host: string;
   /** A link on the board's public site. */
   link: string;
-  /** #392: built but not in the registry (Rippling: its terms are not reviewed yet). */
+  /** #392: built but not in the registry (Rippling, #395 Personio: terms not reviewed yet). */
   unregistered?: true;
 }
 
@@ -101,6 +105,20 @@ const GEM_API = 'https://api.gem.com/job_board/v0/acme/job_posts/';
 const GEM_POST = 'am9icG9zdDoT1vWK_HLHh0uQeFulPEmT';
 const RIPPLING_API = 'https://api.rippling.com/platform/api/ats/v1/board/acme/jobs';
 const RIPPLING_JOB = 'b175beaa-c416-40c0-a1bb-6008d63a318a';
+const TEAMTAILOR_RSS = (offset: number) =>
+  `https://acme.teamtailor.com/jobs.rss?offset=${offset}&per_page=100`;
+/** A full Teamtailor page (100 items), so a next page follows. */
+const teamtailorFull = (() => {
+  const page = fixture('teamtailor-page.xml');
+  const item = /<item>[\s\S]*?<\/item>/.exec(page)?.[0] ?? '';
+  const items = Array.from({ length: 100 }, (_, i) =>
+    item.replace('/jobs/8848061-', `/jobs/${9000000 + i}-`),
+  );
+  return page.replace(/<item>[\s\S]*<\/item>/, items.join('\n'));
+})();
+const PINPOINT_API = 'https://acme.pinpointhq.com/postings.json';
+const PINPOINT_POSTING = '6fc547ee-7139-41eb-92c8-add28d890001';
+const PERSONIO_API = 'https://acme.jobs.personio.de/xml?language=en';
 
 const CASES: Case[] = [
   {
@@ -293,6 +311,60 @@ const CASES: Case[] = [
     key: 'rippling:acme',
     host: 'api.rippling.com',
     link: 'https://ats.rippling.com/acme/jobs',
+  },
+  {
+    // #395: an RSS feed of 100 items a page, every item with its description.
+    adapter: teamtailor,
+    ref: { ats: 'teamtailor', slug: 'acme' },
+    list: { url: TEAMTAILOR_RSS(0), body: fixture('teamtailor-page.xml') },
+    page: { body: teamtailorFull, next: '100', nextUrl: TEAMTAILOR_RSS(100) },
+    single: {
+      ref: { ats: 'teamtailor', slug: 'acme', job: '8848061' },
+      url: TEAMTAILOR_RSS(0),
+      body: fixture('teamtailor-page.xml'),
+    },
+    empty: '<?xml version="1.0"?><rss version="2.0"><channel><title>Acme</title></channel></rss>',
+    changed: '<?xml version="1.0"?><feed><entry><title>A job</title></entry></feed>',
+    validates: true,
+    key: 'teamtailor:acme',
+    host: 'acme.teamtailor.com',
+    link: 'https://acme.teamtailor.com/jobs',
+  },
+  {
+    // #395: one call, every posting with its description, workplace, type and shown pay.
+    adapter: pinpoint,
+    ref: { ats: 'pinpoint', slug: 'acme' },
+    list: { url: PINPOINT_API, body: fixture('pinpoint-postings.json') },
+    single: {
+      ref: { ats: 'pinpoint', slug: 'acme', job: PINPOINT_POSTING },
+      url: PINPOINT_API,
+      body: fixture('pinpoint-postings.json'),
+    },
+    empty: '{"data":[]}',
+    changed: '{"postings":[]}',
+    validates: true,
+    key: 'pinpoint:acme',
+    host: 'acme.pinpointhq.com',
+    link: 'https://acme.pinpointhq.com/',
+  },
+  {
+    // #395: one call, every position with its description. Built and tested here, but not
+    // registered until the maintainer has reviewed Personio's terms.
+    adapter: personio,
+    unregistered: true,
+    ref: { ats: 'personio', slug: 'acme' },
+    list: { url: PERSONIO_API, body: fixture('personio-feed.xml') },
+    single: {
+      ref: { ats: 'personio', slug: 'acme', job: '2919711' },
+      url: PERSONIO_API,
+      body: fixture('personio-feed.xml'),
+    },
+    empty: '<?xml version="1.0" encoding="UTF-8"?>\n<workzag-jobs>\n</workzag-jobs>',
+    changed: '<?xml version="1.0"?><jobs><job><title>A job</title></job></jobs>',
+    validates: true,
+    key: 'personio:acme',
+    host: 'acme.jobs.personio.de',
+    link: 'https://acme.jobs.personio.de/',
   },
 ];
 

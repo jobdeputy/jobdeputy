@@ -1,0 +1,102 @@
+{
+  "data": [
+    {
+      "id": "610925",
+      "benefits": "<div>Private health cover and 30 days of holiday.</div>",
+      "benefits_header": "What we offer",
+      "compensation": "£55,000 - £65,000 / year",
+      "compensation_minimum": 55000,
+      "compensation_maximum": 65000,
+      "compensation_currency": "GBP",
+      "compensation_frequency": "year",
+      "compensation_visible": true,
+      "deadline_at": null,
+      "description": "<div>Build the integrations our customers rely on.</div>",
+      "employment_type": "full_time",
+      "employment_type_text": "Full Time",
+      "key_responsibilities": "<ul><li>Build workflows</li><li>Debug integrations</li></ul>",
+      "key_responsibilities_header": "What you'll do",
+      "reporting_to": "Jane Example, Head of Engineering",
+      "requisition_id": "ACME-0415",
+      "skills_knowledge_expertise": "<ul><li>Hands-on integration work</li></ul>",
+      "skills_knowledge_expertise_header": "What you'll bring",
+      "title": "Senior Integrations Engineer",
+      "url": "https://acme.pinpointhq.com/en/postings/6fc547ee-7139-41eb-92c8-add28d890001",
+      "path": "/en/postings/6fc547ee-7139-41eb-92c8-add28d890001",
+      "workplace_type": "remote",
+      "workplace_type_text": "Fully remote",
+      "job": {
+        "id": "609522",
+        "requisition_id": "ACME-0415",
+        "department": { "id": "79208", "name": "Engineering" },
+        "division": null,
+        "structure_custom_group_one": null
+      },
+      "location": {
+        "id": "283",
+        "city": "London",
+        "name": "Remote",
+        "postal_code": null,
+        "province": "London",
+        "street_address": null
+      },
+      "recruiter": { "name": "Jane Example", "email": "jane.example@acme.example" }
+    },
+    {
+      "id": "610926",
+      "benefits": null,
+      "benefits_header": null,
+      "compensation": "£30 - £40 / hour",
+      "compensation_minimum": 30,
+      "compensation_maximum": 40,
+      "compensation_currency": "GBP",
+      "compensation_frequency": "hour",
+      "compensation_visible": false,
+      "deadline_at": "2027-01-15T00:00:00+00:00",
+      "description": "<div>Support our customers on site.</div>",
+      "employment_type": "part_time",
+      "employment_type_text": "Part Time",
+      "key_responsibilities": null,
+      "key_responsibilities_header": null,
+      "reporting_to": null,
+      "requisition_id": "ACME-0416",
+      "skills_knowledge_expertise": null,
+      "skills_knowledge_expertise_header": null,
+      "title": "Customer Support Specialist",
+      "url": "https://acme.pinpointhq.com/en/postings/6fc547ee-7139-41eb-92c8-add28d890002",
+      "path": "/en/postings/6fc547ee-7139-41eb-92c8-add28d890002",
+      "workplace_type": "onsite",
+      "workplace_type_text": "On-site",
+      "job": {
+        "id": "609523",
+        "requisition_id": "ACME-0416",
+        "department": { "id": "79209", "name": "Support" },
+        "division": null,
+        "structure_custom_group_one": null
+      },
+      "location": {
+        "id": "284",
+        "city": "Manchester",
+        "name": "Manchester office",
+        "postal_code": null,
+        "province": "Greater Manchester",
+        "street_address": null
+      }
+    },
+    {
+      "id": "610927",
+      "description": "<div>Lead our data work.</div>",
+      "employment_type": "contract",
+      "title": "Data Lead",
+      "url": "https://acme.pinpointhq.com/en/postings/6fc547ee-7139-41eb-92c8-add28d890003",
+      "path": "/en/postings/6fc547ee-7139-41eb-92c8-add28d890003",
+      "workplace_type": "hybrid",
+      "compensation_minimum": 500,
+      "compensation_maximum": 600,
+      "compensation_currency": "GBP",
+      "compensation_frequency": "day",
+      "compensation_visible": true,
+      "location": { "id": "285", "city": null, "name": "United Kingdom", "province": null }
+    }
+  ]
+}
