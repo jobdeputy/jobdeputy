@@ -93,6 +93,18 @@ describe('Bring a job (#385)', () => {
     await waitFor(() => expect(matchesReads()).toBe(2));
   });
 
+  it('gives up on a run that stopped moving, and puts the text back', async () => {
+    // A run made 20 minutes ago that never left the queue.
+    const stuck = Date.now() - 20 * 60_000;
+    const api = createFakeApi({ delay: 0, crawlMs: 3_600_000, now: () => stuck });
+    renderForm(Object.assign(api, { next() {} }));
+    fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT });
+    add();
+    expect(await screen.findByText(text.failed)).toBeTruthy();
+    expect(box(text.titleLabel)).toHaveProperty('value', 'Backend Engineer');
+    expect(screen.getByRole('button', { name: text.submit })).toBeTruthy();
+  });
+
   it('says why the API turned it away', async () => {
     renderForm();
     fill({ title: 'Engineer', company: 'Daily limit', text: TEXT });

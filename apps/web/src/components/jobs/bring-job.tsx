@@ -1,5 +1,5 @@
 import { BROUGHT_LIMITS, bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
-import { isCrawling } from '@jobdeputy/shared/crawl-work';
+import { isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
@@ -48,8 +48,15 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
   const status = crawl.data?.status;
   const queries = useQueryClient();
+  // A run that stopped moving (queued or reading past its time) is given up on, as Search does.
+  const stalled =
+    crawl.data !== undefined && isReading(crawl.data) && !isCrawling(crawl.data, Date.now());
   const saving =
-    sent !== null && status !== 'succeeded' && status !== 'failed' && !isFinal(crawl.error);
+    sent !== null &&
+    status !== 'succeeded' &&
+    status !== 'failed' &&
+    !stalled &&
+    !isFinal(crawl.error);
 
   function change(name: FieldName, value: string) {
     setDraft((was) => ({ ...was, [name]: value }));
@@ -115,7 +122,7 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     void queries.invalidateQueries({ queryKey: matchesKey });
   }, [scored, queries]);
   // Not saved: what was pasted comes back, unless something new was typed meanwhile.
-  const failed = sent !== null && (status === 'failed' || isFinal(crawl.error));
+  const failed = sent !== null && (status === 'failed' || stalled || isFinal(crawl.error));
   useEffect(() => {
     if (!failed || !sent) return;
     setDraft((now) => (Object.values(now).every((v) => v === '') ? sent.draft : now));
@@ -201,12 +208,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
       </form>
       {/* Always there, so how it went is read out when it comes. */}
       <div role="status" className="grid justify-items-start gap-3">
-        {sent && status !== 'succeeded' && status !== 'failed' && !isFinal(crawl.error) && (
-          <p className="m-0 text-sm text-muted-foreground">{text.saving}</p>
-        )}
-        {sent && (status === 'failed' || isFinal(crawl.error)) && (
-          <p className="m-0 text-sm font-[650] text-danger-ink">{text.failed}</p>
-        )}
+        {saving && <p className="m-0 text-sm text-muted-foreground">{text.saving}</p>}
+        {failed && <p className="m-0 text-sm font-[650] text-danger-ink">{text.failed}</p>}
         {sent && status === 'succeeded' && (
           <>
             <p className="m-0 text-sm font-[650] text-ink">

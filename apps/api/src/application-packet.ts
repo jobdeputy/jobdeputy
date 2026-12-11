@@ -275,7 +275,8 @@ export async function applicationPacket(
       title: job.title,
       company,
       locations: job.locations,
-      jobUrl: job.jobUrl,
+      // #385: absent on a job the person brought without a link.
+      ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),
       ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
     },
     ...(resumeView ? { resume: resumeView } : {}),

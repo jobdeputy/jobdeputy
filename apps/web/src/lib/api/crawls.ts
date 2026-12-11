@@ -241,7 +241,8 @@ export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
     refetchInterval: ({ state }) =>
       isFinal(state.error) ||
       state.data?.status === 'failed' ||
-      (state.data?.status === 'succeeded' && !isCrawling(state.data))
+      // Done and scored, or stalled (no longer at work while still queued or reading).
+      (state.data !== undefined && !isCrawling(state.data))
         ? false
         : every,
     refetchOnWindowFocus: false,
