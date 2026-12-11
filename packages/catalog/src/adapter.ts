@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
-import type { ExtractedJob } from './job.js';
+import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { isNeverRead } from './never-read.js';
 import type { SitemapBoard } from './sitemap-adapter.js';
 
@@ -17,11 +17,20 @@ import type { SitemapBoard } from './sitemap-adapter.js';
 /**
  * #392: platforms only the catalog reads, through their adapters (`gem.ts`; `rippling.ts`, built
  * but not registered). #395: `teamtailor.ts` and `pinpoint.ts`; `personio.ts`, built but not
- * registered. The per-person crawl reads the five platforms of boards.ts and does not recognise
- * these: a link to one is crawled as any other page, and the catalog only ever refuses it for an
- * opt-out or a pause (`resolve.ts`, `catalogOnlyRefusal`).
+ * registered. #397: `zohorecruit.ts` and `keka.ts`, both built but not registered. The
+ * per-person crawl reads the five platforms of boards.ts and does not recognise these: a link to
+ * one is crawled as any other page, and the catalog only ever refuses it for an opt-out or a
+ * pause (`resolve.ts`, `catalogOnlyRefusal`).
  */
-export const CATALOG_ONLY_ATS = ['gem', 'rippling', 'teamtailor', 'pinpoint', 'personio'] as const;
+export const CATALOG_ONLY_ATS = [
+  'gem',
+  'rippling',
+  'teamtailor',
+  'pinpoint',
+  'personio',
+  'zohorecruit',
+  'keka',
+] as const;
 
 /** A board on one of those platforms. `job` is the posting's ID, as the platform's feed gives it. */
 export type CatalogOnlyBoard = {
@@ -232,4 +241,28 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
  */
 export function listValidator(body: string): string {
   return `list:${createHash('sha256').update(body).digest('hex').slice(0, 32)}`;
+}
+
+/**
+ * #397 review: a complete list's validator from the jobs it gave, for a feed whose answer moves
+ * when no job does. Each job's ID, what a reader sees (`contentHash`), its description's hash
+ * and its link, in ID order, and how many listings could not be read: what the visit compares,
+ * so an equal one means the visit would change nothing. The same `list:` form as
+ * `listValidator`.
+ */
+export function jobsValidator(jobs: readonly ExtractedJob[], skipped: number): string {
+  const rows = jobs
+    .map((job) =>
+      [
+        job.jobId,
+        contentHash(job),
+        job.description !== undefined ? descriptionHash(job.description) : '',
+        job.jobUrl,
+      ].join(' '),
+    )
+    .sort();
+  const hash = createHash('sha256')
+    .update(`${skipped}\n${rows.join('\n')}`)
+    .digest('hex');
+  return `list:${hash.slice(0, 32)}`;
 }
