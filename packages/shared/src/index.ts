@@ -5,6 +5,7 @@ export * from './applicant.js';
 export * from './applications.js';
 export * from './auth.js';
 export * from './auto-apply.js';
+export * from './brought-job.js';
 export * from './catalog-job.js';
 export * from './catalog-monitoring.js';
 export * from './catalog-switches.js';

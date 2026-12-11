@@ -7,12 +7,13 @@ import type {
 } from '@jobdeputy/db';
 import { ShownConflictError } from '@jobdeputy/db';
 import {
+  BROUGHT_REASON,
   type CrawlLimitsConfig,
   compareRank,
   effectiveCompanyJobsLimit,
   type RankedJob,
 } from '@jobdeputy/shared';
-import { type FilterProfile, filterJob } from './code-filter.js';
+import { type FilterProfile, filterJob, type JobFilter } from './code-filter.js';
 import { applyCompanyLimit, type LimitResult } from './company-limit.js';
 
 /** What the crawl needs to decide which jobs to show (read once per crawl). */
@@ -83,6 +84,26 @@ export const COMPANY_CONCURRENCY = 10;
 /** Another crawl changed the company's list meanwhile: read it again, at most this often. */
 export const SHOWN_ATTEMPTS = 4;
 
+/** A role's highest priority: a brought job ranks first among its employer's unscored jobs. */
+const BROUGHT_PRIORITY = 100;
+
+/**
+ * The code filter's verdict. #385: a job the person (or #386 their assistant) brought is always a
+ * candidate: they chose it, so the filter never hides it (`brought`), though it keeps the roles
+ * it matched.
+ */
+function verdict(job: JobPosting, profile: FilterProfile): JobFilter {
+  const filter = filterJob(job, profile);
+  if (job.origin !== 'pasted' && job.origin !== 'agent') return filter;
+  return {
+    ...filter,
+    state: 'candidate',
+    roleIds: filter.state === 'candidate' ? filter.roleIds : [],
+    reasons: [BROUGHT_REASON],
+    priority: BROUGHT_PRIORITY,
+  };
+}
+
 /**
  * T08c: filters each job, then ranks each company's candidates against what is already
  * shown for it. Returns the jobs with their `fit`, ready to save.
@@ -93,7 +114,7 @@ export async function fitJobs(
   inputs: FitInputs,
   store: ShownStore,
 ): Promise<FitResult> {
-  const filters = new Map(jobs.map((j) => [j.jobId, filterJob(j, inputs.profile)]));
+  const filters = new Map(jobs.map((j) => [j.jobId, verdict(j, inputs.profile)]));
   const byCompany = new Map<string, JobPosting[]>();
   for (const job of jobs) {
     const list = byCompany.get(job.companyKey) ?? [];

@@ -241,6 +241,28 @@ const JOB: CatalogJob = {
   schemaVersion: 1,
 };
 
+describe('CatalogBoardRepository.countMissing (#385)', () => {
+  it('adds one to the site’s count and writes nothing else', async () => {
+    const { send, client: c } = client();
+    await new CatalogBoardRepository(c, 'boards', () => NOW).countMissing('linkedin.com');
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'boards',
+      Key: { boardKey: 'MISSING#linkedin.com' },
+      UpdateExpression: 'ADD #count :one SET updatedAt = :now',
+      ExpressionAttributeNames: { '#count': 'count' },
+      ExpressionAttributeValues: { ':one': 1, ':now': NOW.toISOString() },
+    });
+  });
+
+  it('refuses anything that is not a site name', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await expect(repo.countMissing('a#b')).rejects.toThrow();
+    await expect(repo.countMissing('')).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe('CatalogJobRepository (#369)', () => {
   it('writes a job only when it is new or its rev is higher, with countries as a string set', async () => {
     const { send, client: c } = client();

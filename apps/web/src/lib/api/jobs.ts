@@ -24,8 +24,11 @@ export interface JobSummary {
   locations: { text: string }[];
   workplace?: string;
   employmentType?: string;
-  jobUrl: string;
+  /** #385: a job the person brought has one only when they gave its link. */
+  jobUrl?: string;
   applyUrl?: string;
+  /** #385: `pasted` or `agent` for a job the person brought (absent: a search found it). */
+  origin?: 'catalog' | 'pasted' | 'agent';
   postedAt?: string;
   firstSeenAt: string;
   status?: JobStage;
@@ -81,6 +84,16 @@ export interface Job extends JobSummary {
   externalId?: string;
   description?: string;
   descriptionTruncated?: boolean;
+  /**
+   * #385: a brought job matched to a catalog posting: that posting as it is now (its title and
+   * employer, and when it closed), or `gone` once it left the catalog.
+   */
+  catalogMatch?: { title: string; companyName?: string; closedAt?: string } | { gone: true };
+}
+
+/** #385: removes a brought job's wrong match; resolves with the job as it is now. */
+export function removeCatalogMatch(api: ApiClient, jobId: string): Promise<Job> {
+  return api.request<Job>('DELETE', `/me/jobs/${encodeURIComponent(jobId)}/catalog-ref`);
 }
 
 /** The job open in the preview, read when it opens (its description is long, so lists leave it out). */

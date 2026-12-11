@@ -623,6 +623,24 @@ export class CatalogBoardRepository {
     }
   }
 
+  /**
+   * #385: one more job people brought from `site` that matched nothing in the catalog
+   * (`MISSING#<site>`, `count`). `site` is a domain on the list in `@jobdeputy/catalog`
+   * (`missingSite`) or `other`; nothing about the person is written.
+   */
+  async countMissing(site: string): Promise<void> {
+    if (!/^[a-z0-9.-]{1,253}$/.test(site)) throw new Error('Not a site to count');
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.table,
+        Key: { boardKey: `MISSING#${site}` },
+        UpdateExpression: 'ADD #count :one SET updatedAt = :now',
+        ExpressionAttributeNames: { '#count': 'count' },
+        ExpressionAttributeValues: { ':one': 1, ':now': this.now().toISOString() },
+      }),
+    );
+  }
+
   /** #374: whether an adapter tripped itself off (`ADAPTER#<id>`, written by the visit worker). */
   async adapterTripped(adapterId: string): Promise<boolean> {
     if (!/^[a-z0-9-]{1,40}$/.test(adapterId)) return false;

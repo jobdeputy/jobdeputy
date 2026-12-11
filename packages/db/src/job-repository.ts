@@ -1,6 +1,11 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { APPLIED_INDEX, JOB_SUMMARY_FIELDS, type JobStage } from '@jobdeputy/shared';
+import {
+  APPLIED_INDEX,
+  type BroughtOrigin,
+  JOB_SUMMARY_FIELDS,
+  type JobStage,
+} from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
@@ -28,7 +33,11 @@ export interface JobPosting {
   jobId: string;
   dedupeKey: string;
   title: string;
-  jobUrl: string;
+  /**
+   * The posting's page. Required for a crawled or catalog job; #385: a brought job has it only
+   * when the person gave a link (theirs, never fetched).
+   */
+  jobUrl?: string;
   companyKey: string;
   locations: JobLocation[];
   /** Over what the crawl read, except the description (see `descriptionHash`). */
@@ -49,11 +58,15 @@ export interface JobPosting {
   /** T08c: what the code filter and the company limit decided in this crawl. */
   fit?: JobFit;
   /**
-   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site.
-   * Written only by the crawl that made the item: how the job first reached the person.
+   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site;
+   * #385 `pasted` and #386 `agent`: a job the person (or their assistant) brought. Written only by
+   * the crawl that made the item: how the job first reached the person.
    */
-  origin?: 'catalog';
-  /** #374: the catalog job this one is (its key in `catalog-jobs`). */
+  origin?: 'catalog' | BroughtOrigin;
+  /**
+   * #374: the catalog job this one is (its key in `catalog-jobs`). #385: on a brought job, the
+   * match the person can remove (`removeCatalogRef`).
+   */
   catalogRef?: { boardKey: string; jobId: string };
 }
 
@@ -384,7 +397,8 @@ export class JobRepository {
     bind('type', 'job');
     bind('dedupeKey', job.dedupeKey);
     bind('title', job.title);
-    bind('jobUrl', job.jobUrl);
+    // #385: a brought job without the person's link has none.
+    if (job.jobUrl !== undefined) bind('jobUrl', job.jobUrl);
     bind('companyKey', job.companyKey);
     bind('contentHash', job.contentHash);
     bind('extraction', job.extraction);
@@ -1255,6 +1269,51 @@ export class JobRepository {
     // As it is now (its stage may have moved meanwhile).
     const now = await this.getConsistent(userId, jobId);
     return now ? { kind: 'ok', job: now } : { kind: 'not-found' };
+  }
+
+  /**
+   * #385: the person removes a wrong catalog match from a job they brought (`origin` `pasted` or
+   * `agent`): `catalogRef`, and the apply link the match brought (`applyUrl`), with its audit
+   * entry in one transaction. The pasted text stays. `no-match` when the job has none (or is not
+   * a brought job): a crawled or catalog job's `catalogRef` is the catalog's own, never removed.
+   */
+  async removeCatalogRef(
+    userId: string,
+    jobId: string,
+    audit: AuditWrite,
+  ): Promise<{ kind: 'ok'; job: Job } | { kind: 'not-found' } | { kind: 'no-match'; job: Job }> {
+    const at = this.now();
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId, jobId },
+              UpdateExpression: 'SET updatedAt = :now REMOVE #ref, #apply',
+              ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
+              ExpressionAttributeNames: {
+                '#ref': 'catalogRef',
+                '#apply': 'applyUrl',
+                '#origin': 'origin',
+              },
+              ExpressionAttributeValues: {
+                ':now': at.toISOString(),
+                ':pasted': 'pasted',
+                ':agent': 'agent',
+              },
+            },
+          },
+          auditPut(audit, userId, at),
+        ],
+      });
+    } catch (error) {
+      if (cancellationCodes(error)?.[0] !== 'ConditionalCheckFailed') throw error;
+      const job = await this.getConsistent(userId, jobId);
+      return job ? { kind: 'no-match', job } : { kind: 'not-found' };
+    }
+    const job = await this.getConsistent(userId, jobId);
+    return job ? { kind: 'ok', job } : { kind: 'not-found' };
   }
 
   private async getConsistent(userId: string, jobId: string): Promise<Job | undefined> {

@@ -1,0 +1,111 @@
+import {
+  broughtBoards,
+  contentHash,
+  descriptionHash,
+  type ExtractedJob,
+  isEmployersBoard,
+  JOB_LIMITS,
+  matchBrought,
+  oneLine,
+  tidy,
+  truncate,
+} from '@jobdeputy/catalog';
+import type { CatalogJob, JobPosting } from '@jobdeputy/db';
+import {
+  broughtCompanyKey,
+  broughtDedupeKey,
+  type CrawlPaste,
+  createLogger,
+} from '@jobdeputy/shared';
+import type { CrawlCatalogDeps } from './catalog-answer.js';
+import { EXTRACTION_VERSION } from './crawl-jobs.js';
+
+const logger = createLogger('crawl-brought');
+
+/**
+ * #385 (decision 0034 §9): what a brought job's crawl (kind `paste`) makes of the person's text,
+ * with no request to any site: the job, and, when the catalog has the same job, the match
+ * (`catalogRef`, and the employer's apply link as `applyUrl`).
+ */
+export interface BroughtReading {
+  posting: JobPosting;
+  /** The catalog was looked in (it is on and could be read): only then is a miss counted. */
+  looked: boolean;
+  match?: CatalogJob;
+}
+
+/** The catalog's job this brought job is, if any; `looked` false when it could not be asked. */
+async function lookUp(
+  paste: CrawlPaste,
+  catalog: CrawlCatalogDeps | undefined,
+): Promise<{ looked: boolean; match?: CatalogJob }> {
+  if (!catalog) return { looked: false };
+  try {
+    const [switches, costMode] = await Promise.all([catalog.switches(), catalog.costMode()]);
+    // Off or cost-paused: the catalog answers nothing, and learns nothing either.
+    if (!switches.enabled || costMode === 'paused') return { looked: false };
+    for (const board of broughtBoards(paste.link, paste.companyName)) {
+      const row = await catalog.board(board.boardKey);
+      // Nothing of an opted-out or paused board is given out.
+      if (!row || row.status === 'opted_out' || row.status === 'paused') continue;
+      // A board found by a slug alone is the employer's only when its own name says so.
+      if (board.byName && row.name !== undefined && !isEmployersBoard(paste.companyName, row, []))
+        continue;
+      const jobs = await catalog.jobs(board.boardKey);
+      if (board.byName && !isEmployersBoard(paste.companyName, row, jobs)) continue;
+      const match = matchBrought(
+        { title: paste.title, location: paste.location, jobId: board.jobId },
+        jobs,
+      );
+      if (match) return { looked: true, match };
+    }
+    return { looked: true };
+  } catch (error) {
+    // The person's job is saved either way: a match is a help, never a condition.
+    logger.warn('The catalog could not be read; the brought job is saved unmatched', {
+      error: error as Error,
+    });
+    return { looked: false };
+  }
+}
+
+/** The job as the person brought it, matched to the catalog's when it has the same one. */
+export async function broughtReading(
+  paste: CrawlPaste,
+  catalog: CrawlCatalogDeps | undefined,
+): Promise<BroughtReading> {
+  const title = oneLine(paste.title, JOB_LIMITS.titleChars) ?? paste.title;
+  const companyName = oneLine(paste.companyName, JOB_LIMITS.companyChars) ?? paste.companyName;
+  const place =
+    paste.location === undefined ? undefined : oneLine(paste.location, JOB_LIMITS.locationChars);
+  const description = truncate(tidy(paste.description), JOB_LIMITS.descriptionChars);
+  const { looked, match } = await lookUp(paste, catalog);
+  // The employer's apply link, from the match: the person's own link stays `jobUrl`.
+  const employerLink = match ? (match.applyUrl ?? match.jobUrl) : undefined;
+  const applyUrl =
+    employerLink !== undefined && employerLink !== paste.link ? employerLink : undefined;
+  const locations = place !== undefined ? [{ text: place }] : [];
+  const posting: JobPosting = {
+    jobId: paste.jobId,
+    dedupeKey: broughtDedupeKey(paste),
+    title,
+    ...(paste.link !== undefined ? { jobUrl: paste.link } : {}),
+    companyKey: broughtCompanyKey(paste.companyName),
+    companyName,
+    locations,
+    contentHash: contentHash({
+      title,
+      companyName,
+      locations,
+      ...(applyUrl !== undefined ? { applyUrl } : {}),
+    } as ExtractedJob),
+    ...(applyUrl !== undefined ? { applyUrl } : {}),
+    description: description.text,
+    ...(description.truncated ? { descriptionTruncated: true } : {}),
+    descriptionHash: descriptionHash(description.text),
+    extraction: { method: paste.origin, version: EXTRACTION_VERSION },
+    origin: paste.origin,
+    ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
+  };
+  return { posting, looked, ...(match ? { match } : {}) };
+}

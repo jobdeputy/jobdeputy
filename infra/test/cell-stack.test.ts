@@ -1027,6 +1027,8 @@ describe('HTTP API (T04)', () => {
       'DELETE /me/ai-keys/{provider}',
       'DELETE /me/documents/{documentId}',
       'DELETE /me/grants/{platform}',
+      // #385: a wrong catalog match removed from a brought job.
+      'DELETE /me/jobs/{jobId}/catalog-ref',
       'DELETE /me/roles/{roleId}',
       'GET /.well-known/oauth-protected-resource/mcp',
       'GET /admin/invites',
@@ -1071,6 +1073,8 @@ describe('HTTP API (T04)', () => {
       'POST /me/documents',
       'POST /me/drafts/{documentId}/use',
       'POST /me/grants',
+      // #385: a job the person brings (a search of one job, in the crawls function).
+      'POST /me/jobs',
       'POST /me/profile/fill-ins',
       'POST /me/profile/skills',
       'POST /me/questions/answers',

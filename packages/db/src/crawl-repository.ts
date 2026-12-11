@@ -3,7 +3,9 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   type AiSource,
+  type BroughtOrigin,
   type CrawlErrorCode,
+  type CrawlPaste,
   type CrawlStatus,
   isoWeek,
   type ListSource,
@@ -23,8 +25,11 @@ export interface Source {
   type: 'source';
   url: string;
   normalizedUrl: string;
-  /** `ats_board` once a crawl read it as a job board (T07b); otherwise `unknown`. */
-  kind: 'unknown' | 'ats_board' | 'list';
+  /**
+   * `ats_board` once a crawl read it as a job board (T07b); #385: `pasted`, a brought job's own
+   * source (`paste:<jobId>`); otherwise `unknown`.
+   */
+  kind: 'unknown' | 'ats_board' | 'list' | 'pasted';
   /** The job board, for example `greenhouse` (T07b). */
   ats?: string;
   /** From the last successful crawl (T07b). */
@@ -65,8 +70,13 @@ export interface Crawl {
   url: string;
   /** #50: `list` for a company crawl a list run started. */
   trigger: 'user' | 'list';
-  /** #50: a list run: it reads the list, then crawls its best companies as child crawls. */
-  kind?: 'list';
+  /**
+   * #50: a list run: it reads the list, then crawls its best companies as child crawls. #385:
+   * `paste`, a job the person brought (its text in `paste`): no site is read.
+   */
+  kind?: 'list' | 'paste';
+  /** #385: the brought job's text and ID (`kind: paste`). */
+  paste?: CrawlPaste;
   /** #50: where a list run reads its list. */
   listSource?: ListSource;
   /** #50: the list run that started this company crawl. */
@@ -243,7 +253,7 @@ export interface CrawlExtraction {
   /** `read`: a job board or schema.org data was read (possibly with no jobs). */
   outcome: 'read' | 'no_readable_jobs';
   /** #374: `catalog` when the jobs came from the shared catalog, with no request to the site. */
-  method?: 'ats_feed' | 'schema_org' | 'catalog';
+  method?: 'ats_feed' | 'schema_org' | 'catalog' | BroughtOrigin;
   /** The board read, for example `greenhouse:acme`. */
   board?: string;
   /** Listings without a title or a usable link. */
@@ -362,6 +372,8 @@ export class CrawlRepository {
     grantGuard?: GrantGuardItem;
     /** #374: answered from the shared catalog. */
     catalog?: CrawlCatalog;
+    /** #385: a brought job: its text, on a crawl of kind `paste` (its source is its own). */
+    paste?: CrawlPaste;
   }): Promise<Crawl> {
     // #50: no list runs allowed at all (the day's condition below cannot say so before the
     // day's first list).
@@ -379,6 +391,7 @@ export class CrawlRepository {
       url: input.normalizedUrl,
       trigger: 'user',
       ...(input.list ? { kind: 'list' as const, listSource: input.list.source } : {}),
+      ...(input.paste ? { kind: 'paste' as const, paste: input.paste } : {}),
       ...(input.aiSource ? { aiSource: input.aiSource } : {}),
       ...(input.catalog ? { catalog: input.catalog } : {}),
       ...(aiRun ? { aiRun } : {}),
@@ -402,6 +415,7 @@ export class CrawlRepository {
             crawlId: input.crawlId,
             now,
             ...(input.list ? { kind: 'list' as const } : {}),
+            ...(input.paste ? { kind: 'pasted' as const } : {}),
             ...(input.replacing !== undefined ? { replacing: input.replacing } : {}),
           }),
           {
@@ -558,8 +572,11 @@ export class CrawlRepository {
         new QueryCommand({
           TableName: this.tables.crawls,
           KeyConditionExpression: 'userId = :u',
-          FilterExpression: 'attribute_not_exists(parentCrawlId)',
-          ExpressionAttributeValues: { ':u': userId },
+          // #385: a brought job's crawl is no search: it is not listed either.
+          FilterExpression:
+            'attribute_not_exists(parentCrawlId) AND (attribute_not_exists(#kind) OR #kind <> :paste)',
+          ExpressionAttributeNames: { '#kind': 'kind' },
+          ExpressionAttributeValues: { ':u': userId, ':paste': 'paste' },
           ScanIndexForward: false,
           // A list adds at most `listCompanies` (50) company crawls above it.
           Limit: limit - items.length + MAX_LIST_CHILDREN,
@@ -808,8 +825,11 @@ export function claimSource(
     normalizedUrl: string;
     crawlId: string;
     now: string;
-    /** #50: a list's source is always a list; any other source's kind is learned when crawled. */
-    kind?: 'list';
+    /**
+     * #50: a list's source is always a list; #385: a brought job's is `pasted`; any other
+     * source's kind is learned when crawled.
+     */
+    kind?: 'list' | 'pasted';
     replacing?: string;
   },
 ) {

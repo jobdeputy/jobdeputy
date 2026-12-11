@@ -23,8 +23,13 @@ export {
 export interface Crawl {
   crawlId: string;
   url: string;
-  /** #50: `list` for a list of roles (a GitHub repository): its best companies are crawled. */
-  kind?: 'list';
+  /**
+   * #50: `list` for a list of roles (a GitHub repository): its best companies are crawled.
+   * #385: `paste` for a job the person brought (never in the run history; followed by its ID).
+   */
+  kind?: 'list' | 'paste';
+  /** #385: the brought job's ID (`kind: paste`). */
+  paste?: { jobId: string };
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   /** The AI that scores its jobs: `platform`, a provider (the person's own key), or `none`. */
   aiSource?: string;
@@ -182,6 +187,40 @@ export function startCrawl(
   return api.request<Crawl>('POST', '/me/crawls', {
     url,
     ...(withoutAi ? { aiSource: 'none' } : {}),
+  });
+}
+
+/** #385: a job the person brings, as they typed it (the API checks it, `bringJobInput`). */
+export interface BroughtJob {
+  title: string;
+  companyName: string;
+  description: string;
+  location?: string;
+  link?: string;
+}
+
+/** #385: brings a job; resolves with the crawl that saves it (`kind: paste`), queued. */
+export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
+  return api.request<Crawl>('POST', '/me/jobs', job);
+}
+
+/**
+ * #385: one crawl, followed by its ID every `every` ms until its job is saved or it failed (a
+ * brought job's crawl is not in the run history). Null: nothing to follow.
+ */
+export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['crawls', 'one', crawlId],
+    queryFn: () => api.request<Crawl>('GET', `/me/crawls/${encodeURIComponent(crawlId ?? '')}`),
+    enabled: crawlId !== null,
+    refetchInterval: ({ state }) =>
+      isFinal(state.error) || state.data?.status === 'succeeded' || state.data?.status === 'failed'
+        ? false
+        : every,
+    refetchOnWindowFocus: false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
 }
 

@@ -155,6 +155,9 @@ export const JOB_SUMMARY_FIELDS = [
   // #188: the job's tailored résumé and ready cover letter (Matches says a letter is ready).
   'materials',
   'ttl',
+  // #385: how the job reached the person, and (on a brought job) whether it matched the catalog's.
+  'origin',
+  'catalogRef',
 ] as const;
 
 /** #52: the jobs table's sparse index of applied jobs (key `userId`, `appliedAt`; keys only). */

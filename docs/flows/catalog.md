@@ -250,6 +250,34 @@ The rows below are with the `answers` switch on. While it is off (#374, until #3
 - When a brought job matches nothing, we count the site it came from, never the person, and only when the site is on a list we keep in code: the hosts our adapters read, the never-read list, and the hiring platforms we know but have no adapter for yet (iCIMS, Teamtailor and the like). Any other host is counted as "other", so a person's own or private domain is never written to a shared table. The count shows which platform to add next.
 - We build nothing that collects jobs from other sites in bulk or in the background: one job at a time, started by the person.
 
+**How a pasted job is saved (#385).** A paste is "a search of one job": it goes through the same async path as a link, so the API never writes the person's job itself, and it is scored as a search's jobs are.
+
+```mermaid
+sequenceDiagram
+  participant W as Web (Search: Bring a job)
+  participant A as crawls API (POST /me/jobs)
+  participant D as DynamoDB (crawls, sources, usage, audit)
+  participant P as Stream → Pipe → SQS
+  participant C as crawl worker
+  participant K as catalog-boards / catalog-jobs
+  participant R as relevance worker
+  W->>A: title, company, text, place?, link?
+  A->>D: one transaction: source paste:<jobId> (kind pasted), crawl kind paste (the text), the day's search and an active slot, job.brought
+  A-->>W: 202 {crawlId, paste: {jobId}}
+  D->>P: INSERT queued
+  P->>C: the crawl
+  C->>K: catalog on and not paused: the link's board, else greenhouse/lever/ashby/workable by the employer's slug (name must match); its open jobs
+  C->>D: save the job (origin pasted, catalogRef if matched; filter candidate, reason brought), finish succeeded
+  C->>K: no match and a link: ADD MISSING#<site> count
+  D->>P: MODIFY succeeded (aiSource not none)
+  P->>R: score it (never hidden for a low score)
+  W->>A: GET /me/crawls/{crawlId} until succeeded, then the job in Matches
+```
+
+- It counts as one of the day's searches and holds an active slot while it runs; it uses the person's AI, and with the platform model a free run (none left: saved and ranked by keywords only). While the platform is paused, it is refused (429).
+- The match is never a guess: the posting the link names, while it is open, else the one open job with the same title at the employer (narrowed by place). Two candidates and no place to tell them apart: no match. A board found by the employer's name is used only when its own name, or its jobs' employer, is that name.
+- The person's pane shows the matched posting (its title, employer, and when the employer closed it), read when the job opens; Remove the match (`DELETE /me/jobs/{jobId}/catalog-ref`) takes away `catalogRef` and the apply link it gave (audited `job.match_removed`).
+
 ## Countries
 
 | | US | UK | India |
@@ -303,7 +331,6 @@ The rows below are with the `answers` switch on. While it is off (#374, until #3
 | Does Workday serve our honest user agent from AWS? Workday holds about 70% of the jobs on the five platforms. **Answered in part (#375, 2026-12-10 UTC):** from AWS, the robots.txt of the three Workday tenants tried on wd1 and wd5 (nvidia, workday, intel) answered 429 to `JobDeputyBot`, with no `Retry-After`, within one 8-minute window, so no list was asked for there; the one tenant tried on wd12 (salesforce) served its list. Three tenants in one window do not establish a pattern by data centre. A visit reads that 429 as "not now", and twelve in a row count as failures, so those boards would end `failing` and close after 30 days. What to do (ask Workday, or rely on the other platforms) | [#455](https://github.com/jobdeputy/jobdeputy/issues/455) |
 | Does every lane drain between two waves? All Greenhouse, Ashby and Workable boards share one host each, and Lever's share two (its US and EU addresses), at one request a second, descriptions included; the largest Workday boards have thousands of descriptions. A rough estimate for Greenhouse at stage 3 is 2 to 3 hours a wave, but it is not measured. If a lane cannot drain, more than one request at a time to a host needs its own decision, since 0018 says never two at once | Measured in the dev run before each stage ([#389](https://github.com/jobdeputy/jobdeputy/issues/389), [#390](https://github.com/jobdeputy/jobdeputy/issues/390)) and in [#381](https://github.com/jobdeputy/jobdeputy/issues/381) |
 | One employer with several boards (the cooldown and the jobs-per-company limit) | The employer table, with build step 3 |
-| A brought job's item: which of today's required `jobs` attributes a `pasted` or `agent` job carries, how `jobId` is built for pasted text, and whether `schemaVersion` goes up (a `catalog` job carries all of them: #374) | [#385](https://github.com/jobdeputy/jobdeputy/issues/385), in its own research step |
 
 ## Rounds
 
@@ -317,6 +344,8 @@ The rows below are with the `answers` switch on. While it is off (#374, until #3
 | 12. UK and India | #395 to #399 | Each country's IT snapshot passes the same gate as the US |
 
 ## What is built
+
+- [#385](https://github.com/jobdeputy/jobdeputy/issues/385): a job brought as its text, on the web (Search's Bring a job): `POST /me/jobs`, the crawl worker's paste branch (`apps/worker/src/jobs/brought.ts`, the matching rules in `packages/catalog/src/brought.ts`), `MISSING#<site>` counts, the match shown in the job's pane and removable. Its decisions are on the issue.
 
 - [#367](https://github.com/jobdeputy/jobdeputy/issues/367): this page and decision 0034.
 - [#368](https://github.com/jobdeputy/jobdeputy/issues/368): the `@jobdeputy/catalog` package (`packages/catalog`) with the interface above, the five feed adapters, the registry, and one contract test suite they all pass on recorded answers. The per-person crawl reads boards and postings through the adapters; what it reads and saves is unchanged. Nothing writes to the catalog yet.

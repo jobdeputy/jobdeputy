@@ -86,7 +86,8 @@ export async function readDescriptions(
   };
   const context = { fetch: fetchPosting, now: options.now, companyKey: boardKey(board) };
   for (const [i, job] of jobs.entries()) {
-    if (adapter.readJob === undefined) {
+    // #385: only a brought job has no link, and it is never on a board.
+    if (adapter.readJob === undefined || job.jobUrl === undefined) {
       stats.failed += 1;
       continue;
     }

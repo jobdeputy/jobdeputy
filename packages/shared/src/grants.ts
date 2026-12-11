@@ -200,6 +200,9 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/matches': read('jobs:read'),
   'GET /me/jobs': read('jobs:read'),
   'GET /me/jobs/{jobId}': read('jobs:read'),
+  // #385: a brought job is a search of one job (#386's tool hands one over with this scope).
+  'POST /me/jobs': { scope: 'search:run' },
+  'DELETE /me/jobs/{jobId}/catalog-ref': PERSON,
   'PUT /me/jobs/{jobId}/stage': { scope: 'applications:write' },
   'PUT /me/jobs/{jobId}/sent': PERSON,
   'GET /me/applications': read('applications:read'),

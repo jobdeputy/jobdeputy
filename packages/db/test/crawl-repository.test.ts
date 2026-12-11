@@ -113,6 +113,23 @@ describe('CrawlRepository.request', () => {
     });
   });
 
+  it('queues a brought job as a crawl of kind paste, its source `pasted` (#385)', async () => {
+    const { c, send } = client();
+    const paste = {
+      jobId: 'a'.repeat(32),
+      origin: 'pasted' as const,
+      title: 'Engineer',
+      companyName: 'Acme',
+      description: 'Build the robots that sort parcels.',
+    };
+    const url = `paste:${paste.jobId}`;
+    const crawl = await repo(c).request({ ...input, url, normalizedUrl: url, paste });
+    expect(crawl).toMatchObject({ kind: 'paste', paste, url });
+    const [source, put] = sent<TransactWriteCommand>(send, 0).input.TransactItems ?? [];
+    expect(put?.Put?.Item).toMatchObject({ kind: 'paste', paste });
+    expect(JSON.stringify(source?.Update)).toContain('pasted');
+  });
+
   it('may replace a named stale crawl, and only that one', async () => {
     const { c, send } = client();
     await repo(c).request({ ...input, replacing: 'OLD' });
@@ -540,7 +557,10 @@ describe('reads', () => {
       ScanIndexForward: false,
       // #50: room for a list's company crawls, which are left out.
       Limit: 51,
-      FilterExpression: 'attribute_not_exists(parentCrawlId)',
+      // #385: a brought job's crawl is not listed either.
+      FilterExpression:
+        'attribute_not_exists(parentCrawlId) AND (attribute_not_exists(#kind) OR #kind <> :paste)',
+      ExpressionAttributeNames: { '#kind': 'kind' },
       ExclusiveStartKey: { userId: USER, crawlId: 'C3' },
     });
 

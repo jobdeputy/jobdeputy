@@ -1,13 +1,22 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
-import { postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { dayHere, postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { ApiError } from '@/lib/api/index.ts';
-import { companyName, fitOf, type Job, type JobSummary, useJob } from '@/lib/api/jobs.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
+import {
+  companyName,
+  fitOf,
+  type Job,
+  type JobSummary,
+  matchesKey,
+  removeCatalogMatch,
+  useJob,
+} from '@/lib/api/jobs.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.jobsPage.preview;
@@ -188,25 +197,94 @@ export function JobPreview({
                   )
                 }
               >
-                {(full) => <Posting job={full} />}
+                {(full) => (
+                  <>
+                    <CatalogMatch job={full} />
+                    <Posting job={full} />
+                  </>
+                )}
               </QueryRegion>
             )}
           </section>
-          <div>
-            <a
-              href={summary.jobUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
-            >
-              {text.openPosting}
-              <span className="sr-only"> {text.newTab}</span>
-            </a>
-          </div>
+          {/* #385: a brought job has its link only when the person gave one. */}
+          {summary.jobUrl ? (
+            <div>
+              <a
+                href={summary.jobUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
+              >
+                {text.openPosting}
+                <span className="sr-only"> {text.newTab}</span>
+              </a>
+            </div>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">{text.broughtNoLink}</p>
+          )}
         </section>
         {footer}
       </div>
     </section>
+  );
+}
+
+/**
+ * #385: a brought job the deputy matched to a posting it reads: which posting (so a wrong match
+ * can be told), whether the employer closed it, and a way to remove the match. Removing it reads
+ * the job again; the list follows on its next read.
+ */
+function CatalogMatch({ job }: { job: Job }) {
+  const api = useApi();
+  const queries = useQueryClient();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const match = job.catalogMatch;
+  if (!match) return null;
+  async function remove() {
+    setPending(true);
+    setFailed(false);
+    try {
+      const now = await removeCatalogMatch(api, job.jobId);
+      queries.setQueryData(['jobs', job.jobId], now);
+      void queries.invalidateQueries({ queryKey: matchesKey });
+    } catch (failure) {
+      // Already gone (another tab): read the job again; anything else can be tried again.
+      if (failure instanceof ApiError && failure.code === 'no-match') {
+        void queries.invalidateQueries({ queryKey: ['jobs', job.jobId] });
+      } else setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  const closed = 'title' in match ? dayHere(match.closedAt) : null;
+  return (
+    <div className="grid justify-items-start gap-1.5 rounded-[14px] border border-line bg-surface p-3">
+      <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
+        {'gone' in match
+          ? text.matchedGone
+          : match.companyName
+            ? fill(text.matched, { title: match.title, company: match.companyName })
+            : fill(text.matchedNoCompany, { title: match.title })}
+      </p>
+      {closed && (
+        <p className="m-0 text-sm font-[650] text-danger-ink">
+          {fill(text.matchedClosed, { date: closed })}
+        </p>
+      )}
+      <Button
+        variant="outline"
+        className="mt-1"
+        pending={pending}
+        pendingLabel={text.removingMatch}
+        onClick={() => void remove()}
+      >
+        {text.removeMatch}
+      </Button>
+      <p role="alert" className={failed ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}>
+        {failed ? text.removeMatchFailed : ''}
+      </p>
+    </div>
   );
 }
 

@@ -43,6 +43,8 @@ export interface CrawlCatalogDeps {
     },
     maxBoards: number,
   ) => Promise<'added' | 'exists' | 'full'>;
+  /** #385: one more brought job from this site (`missingSite`) that matched nothing. */
+  countMissing: (site: string) => Promise<void>;
 }
 
 /** What the crawl does with a board it is about to read. */

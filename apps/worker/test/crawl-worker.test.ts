@@ -926,6 +926,7 @@ describe('crawl worker: the catalog (#374)', () => {
         async (_board: Parameters<CrawlCatalogDeps['addBoard']>[0], _max: number) =>
           'added' as const,
       ),
+      countMissing: vi.fn(async (_site: string) => {}),
     };
     const deps = { ...ctx.deps, catalog, withDescription: vi.fn(async () => new Set<string>()) };
     const start = ctx.deps.repo.start.getMockImplementation();
@@ -1538,5 +1539,165 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(last.state.error).toEqual({ code: 'internal', message: CRAWL_ERRORS.internal });
     expect(last.deps.delayRetry).toHaveBeenCalledWith(expect.anything(), 0);
     expect(last.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('crawl worker: a job the person brought (#385)', () => {
+  const JOB = 'a'.repeat(32);
+  const LINK = 'https://www.linkedin.com/jobs/view/123/';
+  const TEXT = 'Build the robots that sort parcels. Five years of TypeScript, some Rust.';
+  const SWITCHES: CatalogSwitches = { ...CATALOG_OFF, enabled: true, maxBoards: 100 };
+  const open = (jobId: string, over: Partial<CatalogJob> = {}) =>
+    ({
+      boardKey: 'greenhouse:acmerobotics',
+      jobId,
+      title: 'Backend Engineer',
+      jobUrl: `https://job-boards.greenhouse.io/acmerobotics/jobs/${jobId}`,
+      locations: [{ text: 'Pune, India', city: 'Pune' }],
+      contentHash: 'h',
+      ...over,
+    }) as CatalogJob;
+
+  function brought(
+    paste: {
+      [K in keyof NonNullable<Crawl['paste']>]?: NonNullable<Crawl['paste']>[K] | undefined;
+    } = {},
+    catalog: { board?: CatalogBoard; jobs?: CatalogJob[]; switches?: CatalogSwitches } = {},
+  ) {
+    const ctx = setup(async () => {
+      throw new Error('A brought job reads no site');
+    });
+    const catalogDeps = {
+      switches: vi.fn(async () => catalog.switches ?? SWITCHES),
+      costMode: vi.fn(async () => 'normal' as const),
+      board: vi.fn(async (key: string) =>
+        catalog.board && key === catalog.board.boardKey ? catalog.board : undefined,
+      ),
+      jobs: vi.fn(async (_key: string) => catalog.jobs ?? []),
+      addBoard: vi.fn(async () => 'added' as const),
+      countMissing: vi.fn(async (_site: string) => {}),
+    };
+    const start = ctx.deps.repo.start.getMockImplementation();
+    ctx.deps.repo.start.mockImplementation(async (...args) => {
+      const crawl = await start?.(...args);
+      return (
+        crawl &&
+        ({
+          ...crawl,
+          url: `paste:${JOB}`,
+          kind: 'paste',
+          aiSource: 'platform',
+          paste: {
+            jobId: JOB,
+            origin: 'pasted',
+            title: 'Backend Engineer',
+            companyName: 'Acme Robotics',
+            description: TEXT,
+            location: 'Pune',
+            link: LINK,
+            ...paste,
+          },
+        } as Crawl)
+      );
+    });
+    return { ...ctx, catalog: catalogDeps, deps: { ...ctx.deps, catalog: catalogDeps } };
+  }
+  const saved = (deps: { saveJobs: { mock: { calls: unknown[][] } } }) =>
+    (deps.saveJobs.mock.calls[0]?.[1] as JobPosting[] | undefined)?.[0];
+
+  it('saves the pasted text as the person’s job, reads no site, and counts its site when nothing matches', async () => {
+    const { state, deps, fetch, catalog } = brought();
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(deps.storePage).not.toHaveBeenCalled();
+    const job = saved(deps);
+    expect(job).toMatchObject({
+      jobId: JOB,
+      dedupeKey: `brought:url:${LINK}`,
+      title: 'Backend Engineer',
+      jobUrl: LINK,
+      companyKey: 'name:acme-robotics',
+      companyName: 'Acme Robotics',
+      locations: [{ text: 'Pune' }],
+      description: TEXT,
+      extraction: { method: 'pasted', version: 1 },
+      origin: 'pasted',
+      // Always shown: the person chose it.
+      fit: { filter: { state: 'candidate', reasons: ['brought'] }, limitState: 'counted' },
+    });
+    expect(job?.catalogRef).toBeUndefined();
+    expect(job?.applyUrl).toBeUndefined();
+    expect(state).toMatchObject({
+      status: 'succeeded',
+      extraction: { outcome: 'read', method: 'pasted' },
+      source: { kind: 'pasted', lastFound: 1 },
+      audit: ['crawl.succeeded'],
+    });
+    // It is scored as a search's candidates are.
+    expect(deps.repo.finish.mock.calls[0]?.[1]).toMatchObject({ candidates: [JOB] });
+    // Looked on the slug platforms by the employer's name; LinkedIn is counted, not the person.
+    expect(catalog.board).toHaveBeenCalledWith('greenhouse:acmerobotics');
+    expect(catalog.countMissing).toHaveBeenCalledTimes(1);
+    expect(catalog.countMissing).toHaveBeenCalledWith('linkedin.com');
+  });
+
+  it('matches the same job in the catalog by employer, title and place, and counts nothing', async () => {
+    const board = { boardKey: 'greenhouse:acmerobotics', status: 'ok', name: 'Acme Robotics' };
+    const { deps, catalog } = brought(
+      {},
+      {
+        board: board as CatalogBoard,
+        jobs: [
+          open('11', { applyUrl: 'https://job-boards.greenhouse.io/acmerobotics/jobs/11/apply' }),
+          open('12', { locations: [{ text: 'Austin, TX', city: 'Austin' }] }),
+        ],
+      },
+    );
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)).toMatchObject({
+      jobUrl: LINK,
+      applyUrl: 'https://job-boards.greenhouse.io/acmerobotics/jobs/11/apply',
+      catalogRef: { boardKey: 'greenhouse:acmerobotics', jobId: '11' },
+      origin: 'pasted',
+    });
+    expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
+
+  it('never matches a board found by name that is another employer’s', async () => {
+    const board = { boardKey: 'greenhouse:acmerobotics', status: 'ok', name: 'Acme Foods' };
+    const { deps, catalog } = brought({}, { board: board as CatalogBoard, jobs: [open('11')] });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)?.catalogRef).toBeUndefined();
+    expect(catalog.jobs).not.toHaveBeenCalled();
+    expect(catalog.countMissing).toHaveBeenCalledWith('linkedin.com');
+  });
+
+  it('keeps a text-only job with no link, and counts no site for it', async () => {
+    const { deps, catalog } = brought({ link: undefined, location: undefined });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    const job = saved(deps);
+    expect(job?.jobUrl).toBeUndefined();
+    expect(job?.dedupeKey).toBe('brought:text:acme robotics|backend engineer|');
+    expect(job?.locations).toEqual([]);
+    expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
+
+  it('saves the job unmatched, and counts nothing, while the catalog is off or cannot be read', async () => {
+    const off = brought({}, { switches: CATALOG_OFF });
+    expect(await processRecord(record(), off.deps)).toBe('succeeded');
+    expect(off.catalog.board).not.toHaveBeenCalled();
+    expect(off.catalog.countMissing).not.toHaveBeenCalled();
+    const down = brought();
+    down.catalog.board.mockRejectedValue(new Error('throttled'));
+    expect(await processRecord(record(), down.deps)).toBe('succeeded');
+    expect(saved(down.deps)?.catalogRef).toBeUndefined();
+    expect(down.catalog.countMissing).not.toHaveBeenCalled();
+  });
+
+  it('keeps an assistant’s hand-over as `agent` (#386)', async () => {
+    const { deps, state } = brought({ origin: 'agent' });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)).toMatchObject({ origin: 'agent', extraction: { method: 'agent' } });
+    expect(state.extraction).toMatchObject({ method: 'agent' });
   });
 });

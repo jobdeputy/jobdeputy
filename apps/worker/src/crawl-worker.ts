@@ -8,6 +8,7 @@ import {
   type CatalogOnlyBoard,
   isCatalogOnly,
   isNeverRead,
+  missingSite,
 } from '@jobdeputy/catalog';
 import {
   AccountRepository,
@@ -46,6 +47,7 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
 import { createFetcher, FetchError, type FetchedPage, RefusedHostError } from './fetch/fetcher.js';
+import { type BroughtReading, broughtReading } from './jobs/brought.js';
 import {
   addReadBoard,
   CatalogUnreadableError,
@@ -414,7 +416,9 @@ export async function processRecord(
       });
     });
   }
-  const host = new URL(crawl.url).hostname;
+  // #385: a brought job's crawl reads no site (its `url` is its own source, `paste:<jobId>`).
+  const host = crawl.kind === 'paste' ? 'a brought job' : new URL(crawl.url).hostname;
+  let brought: BroughtReading | undefined;
   const audit = (
     name: string,
     summary: string,
@@ -497,6 +501,18 @@ export async function processRecord(
       asOf,
     } = await withDeadline(
       (async (): Promise<Reading> => {
+        // #385: a job the person brought: their text, matched to the catalog's job when it has
+        // it, and no request to any site. Never complete: it closes nothing.
+        if (crawl.kind === 'paste') {
+          if (!crawl.paste) throw new Error('A brought job crawl without its text');
+          brought = await broughtReading(crawl.paste, catalog);
+          return {
+            jobs: [brought.posting],
+            extraction: { outcome: 'read', method: crawl.paste.origin, skipped: 0 },
+            requests: 0,
+            complete: false,
+          };
+        }
         // #374: the API found the link's board or job in the catalog: no request to the site
         // (unless the one job closed since, on a board that is read: then its posting is).
         if (crawl.catalog) {
@@ -608,7 +624,7 @@ export async function processRecord(
       ...(described ? { descriptions: described.stats } : {}),
     };
     const gone = new Set(described?.gone);
-    await deps.repo.finish(
+    const ended = await deps.repo.finish(
       crawl,
       {
         status: 'succeeded',
@@ -634,7 +650,7 @@ export async function processRecord(
         // the worker found it itself: a redirect, an embed or a list run's company.
         ...(answered && !crawl.catalog ? { catalog: answered } : {}),
         source: {
-          kind: board ? 'ats_board' : 'unknown',
+          kind: crawl.kind === 'paste' ? 'pasted' : board ? 'ats_board' : 'unknown',
           ...(board ? { ats: board.ats } : {}),
           lastFound: saved.found,
           ...(listedJobIds !== undefined ? { listedJobIds } : {}),
@@ -649,6 +665,13 @@ export async function processRecord(
         jobsOverLimit: fit.overLimit,
       }),
     );
+    // #385: a brought job the catalog does not have counts its site, once (after the one end).
+    const link = crawl.paste?.link;
+    if (ended && catalog && brought?.looked && !brought.match && link !== undefined) {
+      await catalog.countMissing(missingSite(link)).catch((error: unknown) => {
+        logger.warn('Missing site not counted', { crawlId, error: error as Error });
+      });
+    }
     // #374: a board the catalog does not hold, read and found to list jobs, joins it.
     if (catalog && gate && board && read.length > 0) {
       await addReadBoard(board, gate, crawl.parentCrawlId ? 'list' : 'user', catalog);
@@ -732,6 +755,7 @@ export function crawlCatalogDeps(
       return job ? [job] : [];
     },
     addBoard: (board, maxBoards) => boards.addBoard(board, maxBoards),
+    countMissing: (site) => boards.countMissing(site),
   };
 }
 

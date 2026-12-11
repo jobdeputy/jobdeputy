@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { DeputyWorking } from '@/components/deputy/deputy-working.tsx';
-import { LinkIcon } from '@/components/icons.tsx';
+import { ClipboardIcon, LinkIcon } from '@/components/icons.tsx';
+import { BringJob } from '@/components/jobs/bring-job.tsx';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { RunHistory } from '@/components/jobs/run-history.tsx';
 import { HOME_TAB } from '@/components/jobs/tabs.ts';
@@ -72,6 +73,17 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
           ) : (
             <CrawlProgress crawl={crawl} />
           )}
+        </div>
+      </Section>
+      {/* #385: a job the deputy can't read, brought as its text. */}
+      <Section
+        id="bring-job"
+        icon={<ClipboardIcon className="size-[22px]" />}
+        title={searchText.bring.title}
+        line={searchText.bring.intro}
+      >
+        <div className="mt-6">
+          <BringJob {...(checkEvery === undefined ? {} : { checkEvery })} />
         </div>
       </Section>
       <RunHistory latest={latest.data} />

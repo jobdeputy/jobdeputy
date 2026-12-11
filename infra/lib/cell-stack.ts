@@ -1094,6 +1094,21 @@ export class CellStack extends Stack {
     // (`addBoard`: one transaction). Nothing about the person: only a board's own attributes.
     catalogBoardsTable.grant(crawlWorker.fn, 'dynamodb:GetItem');
     catalogJobsTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:Query');
+    // #385: a brought job that matched nothing counts its site (`MISSING#<site>`, `countMissing`):
+    // only those items, only their count, never anything about the person.
+    crawlWorker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [catalogBoardsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['MISSING#*'] },
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['boardKey', 'count', 'updatedAt'],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
     // The method's condition (`attribute_not_exists(boardKey)`), not IAM, keeps a board that is
     // there (an opt-out) from being replaced; IAM keeps the write to a new board's attributes.
     crawlWorker.fn.addToRolePolicy(
@@ -1331,8 +1346,12 @@ export class CellStack extends Stack {
         CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
         USERS_TABLE_NAME: usersTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
+        // #385: a brought job's catalog match, read when the job is opened.
+        CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
       },
     });
+    // #385: one catalog job (GetItem): a brought job's match, its title and whether it closed.
+    catalogJobsTable.grant(jobsApi.fn, 'dynamodb:GetItem');
     // #49: GET /me/companies reads the `COMPANY#` usage items, then the page's jobs in a batch,
     // capped at the user's jobs per company (their setting, within the admin's limits).
     // #52: Matches reads the same; Applications queries the `applied` index; the user's one
@@ -1648,6 +1667,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET, HttpMethod.PUT],
       integration: crawlsIntegration,
     });
+    // #385: a job the person brings is a search of one job (a crawl of kind `paste`).
+    httpApi.addRoutes({
+      path: '/me/jobs',
+      methods: [HttpMethod.POST],
+      integration: crawlsIntegration,
+    });
 
     const aiIntegration = behindApi('AiIntegration', aiKeys.api.fn);
     const aiRoutes: [string, HttpMethod[]][] = [
@@ -1726,6 +1751,12 @@ export class CellStack extends Stack {
     httpApi.addRoutes({
       path: '/me/jobs/{jobId}/sent',
       methods: [HttpMethod.PUT],
+      integration: jobsIntegration,
+    });
+    // #385: a wrong catalog match removed from a brought job (web only).
+    httpApi.addRoutes({
+      path: '/me/jobs/{jobId}/catalog-ref',
+      methods: [HttpMethod.DELETE],
       integration: jobsIntegration,
     });
 

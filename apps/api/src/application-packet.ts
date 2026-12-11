@@ -379,7 +379,7 @@ async function autoChecks(
       ...(job.companyName ? { companyName: job.companyName } : {}),
       locations: job.locations,
       ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
-      jobUrl: job.jobUrl,
+      ...(job.jobUrl ? { jobUrl: job.jobUrl } : {}),
       ...(job.agentRating ? { agentScore: job.agentRating.score } : {}),
       // The ATS match of the résumé the job applies with, only while it is that one's.
       ...(job.match && job.match.resumeDocumentId === resumeId

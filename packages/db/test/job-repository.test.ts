@@ -1855,3 +1855,61 @@ describe('JobRepository.listApplied (#52)', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('JobRepository.removeCatalogRef (#385)', () => {
+  const J = 'b'.repeat(32);
+  const audit = {
+    table: 'Audit',
+    entry: {
+      auditId: 'A2',
+      name: 'job.match_removed',
+      entity: { type: 'job', id: J },
+      actor: 'user' as const,
+      summary: 's',
+    },
+  };
+  const cancelled = (code: string) =>
+    Object.assign(new Error('cancelled'), {
+      name: 'TransactionCanceledException',
+      CancellationReasons: [{ Code: code }, { Code: 'None' }],
+    });
+  function store(item: Record<string, unknown> | undefined, write: () => unknown = () => ({})) {
+    return client((cmd) => {
+      if (cmd instanceof GetCommand) return { Item: item };
+      if (cmd instanceof TransactWriteCommand) return write();
+      throw new Error('unexpected command');
+    });
+  }
+
+  it('removes the match and the posting it gave, only on a brought job, with its audit entry', async () => {
+    const { c, send } = store({ userId: USER, jobId: J, origin: 'pasted' });
+    await expect(repo(c).removeCatalogRef(USER, J, audit)).resolves.toMatchObject({ kind: 'ok' });
+    const tx = firstSent<TransactWriteCommand>(send).input.TransactItems ?? [];
+    expect(tx[0]?.Update).toMatchObject({
+      Key: { userId: USER, jobId: J },
+      UpdateExpression: 'SET updatedAt = :now REMOVE #ref, #apply',
+      ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
+      ExpressionAttributeNames: { '#ref': 'catalogRef', '#apply': 'applyUrl', '#origin': 'origin' },
+    });
+    expect(tx[1]?.Put?.Item).toMatchObject({ name: 'job.match_removed', userId: USER });
+  });
+
+  it('answers no-match for a job with none, and not-found for no job', async () => {
+    const fail = () => {
+      throw cancelled('ConditionalCheckFailed');
+    };
+    const unmatched = store({ userId: USER, jobId: J, origin: 'catalog' }, fail);
+    await expect(repo(unmatched.c).removeCatalogRef(USER, J, audit)).resolves.toMatchObject({
+      kind: 'no-match',
+      job: { origin: 'catalog' },
+    });
+    const none = store(undefined, fail);
+    await expect(repo(none.c).removeCatalogRef(USER, J, audit)).resolves.toEqual({
+      kind: 'not-found',
+    });
+    const other = store(undefined, () => {
+      throw cancelled('ThrottlingError');
+    });
+    await expect(repo(other.c).removeCatalogRef(USER, J, audit)).rejects.toThrow('cancelled');
+  });
+});

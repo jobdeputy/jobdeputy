@@ -3,6 +3,8 @@ import {
   type AppliedCursor,
   type AppliedPacket,
   AutoApplyRepository,
+  type CatalogJob,
+  CatalogJobRepository,
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
@@ -58,8 +60,19 @@ const logger = createLogger('api-jobs');
 export interface JobsDeps {
   repo: Pick<
     JobRepository,
-    'list' | 'get' | 'getSummaries' | 'setStage' | 'listApplied' | 'setSentWith'
+    | 'list'
+    | 'get'
+    | 'getSummaries'
+    | 'setStage'
+    | 'listApplied'
+    | 'setSentWith'
+    | 'removeCatalogRef'
   >;
+  /**
+   * #385: one catalog job (`catalog-jobs` `GetItem`), for a brought job's match; absent where the
+   * catalog's tables are not granted.
+   */
+  catalogJob?: (boardKey: string, jobId: string) => Promise<CatalogJob | undefined>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -95,6 +108,7 @@ export function defaultDeps(): JobsDeps {
     USERS_TABLE_NAME,
     AUDIT_TABLE_NAME,
     DOCUMENTS_TABLE_NAME,
+    CATALOG_JOBS_TABLE_NAME,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -124,6 +138,12 @@ export function defaultDeps(): JobsDeps {
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
     autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
+    ...(CATALOG_JOBS_TABLE_NAME
+      ? {
+          catalogJob: (boardKey: string, jobId: string) =>
+            new CatalogJobRepository(client, CATALOG_JOBS_TABLE_NAME).getJob(boardKey, jobId),
+        }
+      : {}),
   };
 }
 
@@ -154,8 +174,13 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.workplace ? { workplace: j.workplace } : {}),
     ...(j.employmentType ? { employmentType: j.employmentType } : {}),
     ...(j.salary ? { salary: j.salary } : {}),
-    jobUrl: j.jobUrl,
+    // #385: a brought job has a link only when the person gave one.
+    ...(j.jobUrl ? { jobUrl: j.jobUrl } : {}),
     ...(j.applyUrl ? { applyUrl: j.applyUrl } : {}),
+    // #385, #386: how it reached the person (absent: a crawl), and whether a brought job is
+    // matched to the catalog's (the match's details are the job's own read, `catalogMatch`).
+    ...(j.origin ? { origin: j.origin } : {}),
+    ...(isBrought(j) && j.catalogRef ? { matched: true } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
@@ -217,6 +242,33 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.ttl !== undefined ? { expiresAt: new Date(j.ttl * 1000).toISOString() } : {}),
   };
 }
+
+/**
+ * #385: the catalog job a brought job is matched to, read now: its title and employer, so the
+ * person can tell a wrong match, and when the employer closed it. Nothing when the job is not
+ * brought or not matched, or (logged) when the catalog cannot be read.
+ */
+async function catalogMatch(job: Job, deps: JobsDeps) {
+  if (!isBrought(job) || !job.catalogRef || !deps.catalogJob) return {};
+  try {
+    const found = await deps.catalogJob(job.catalogRef.boardKey, job.catalogRef.jobId);
+    if (!found) return { catalogMatch: { gone: true } };
+    return {
+      catalogMatch: {
+        title: found.title,
+        ...(found.companyName !== undefined ? { companyName: found.companyName } : {}),
+        ...(found.closedAt !== undefined ? { closedAt: found.closedAt } : {}),
+      },
+    };
+  } catch (error) {
+    logger.warn('Catalog match not read', { error: error as Error });
+    return {};
+  }
+}
+
+/** #385, #386: a job the person (or their assistant) brought. */
+const isBrought = (j: Pick<JobSummaryItem, 'origin'>) =>
+  j.origin === 'pasted' || j.origin === 'agent';
 
 /** One job in full. Descriptions are plain text; clients must still render them as text. */
 export function jobView(j: Job) {
@@ -475,7 +527,29 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const job = await deps.repo.get(caller.userId, id.data);
       if (!job) return problem(404, 'Not found', { requestId });
-      return json(200, toView(job));
+      if (!caller.webScope) return json(200, toView(job));
+      return json(200, { ...jobView(job), ...(await catalogMatch(job, deps)) });
+    }
+    case 'DELETE /me/jobs/{jobId}/catalog-ref': {
+      // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
+      if (!caller.webScope) return problem(403, 'Forbidden', { requestId });
+      const id = jobIdSchema.safeParse(event.pathParameters?.jobId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const result = await deps.repo.removeCatalogRef(
+        caller.userId,
+        id.data,
+        deps.audit('job.match_removed', { type: 'job', id: id.data }, 'Catalog match removed'),
+      );
+      if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+      if (result.kind === 'no-match') {
+        return problem(409, 'No match', {
+          detail: 'This job is not matched to another posting.',
+          code: 'no-match',
+          requestId,
+          job: jobView(result.job),
+        });
+      }
+      return json(200, jobView(result.job));
     }
     case 'GET /me/matches': {
       if (Object.keys(event.queryStringParameters ?? {}).length > 0) {

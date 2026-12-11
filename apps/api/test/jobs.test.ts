@@ -96,6 +96,12 @@ function deps(
         items: [],
       }),
     ),
+    removeCatalogRef: vi.fn(
+      async (): Promise<Awaited<ReturnType<JobsDeps['repo']['removeCatalogRef']>>> => ({
+        kind: 'ok',
+        job: job({ origin: 'pasted' }),
+      }),
+    ),
     ...over,
   };
   const companies = { listShown: vi.fn(async () => shown) };
@@ -273,6 +279,74 @@ describe('GET /me/jobs: relevance (T08d)', () => {
       reasons: ['Same role'],
       scoredAt: '2026-11-29T03:05:19.594Z',
     });
+  });
+});
+
+describe('a brought job’s catalog match (#385)', () => {
+  const REF = { boardKey: 'greenhouse:acme', jobId: '11' };
+  const get = (d: JobsDeps) =>
+    route(event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }), d);
+  const body = (res: { body?: string }) => JSON.parse(res.body as string);
+
+  it('shows the matched posting’s title, employer and closing, read now', async () => {
+    const d: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => ({
+        title: 'Backend Engineer',
+        companyName: 'Acme',
+        closedAt: '2026-12-09T00:00:00Z',
+      })) as unknown as NonNullable<JobsDeps['catalogJob']>,
+    };
+    expect(body(await get(d)).catalogMatch).toEqual({
+      title: 'Backend Engineer',
+      companyName: 'Acme',
+      closedAt: '2026-12-09T00:00:00Z',
+    });
+    expect(d.catalogJob).toHaveBeenCalledWith('greenhouse:acme', '11');
+  });
+
+  it('says a match is gone, and reads nothing for a job a search found', async () => {
+    const gone: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'agent', catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => undefined),
+    };
+    expect(body(await get(gone)).catalogMatch).toEqual({ gone: true });
+    const found: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ catalogRef: REF })) }),
+      catalogJob: vi.fn(async () => undefined),
+    };
+    expect(body(await get(found)).catalogMatch).toBeUndefined();
+    expect(found.catalogJob).not.toHaveBeenCalled();
+  });
+
+  it('removes a wrong match, with an audit entry; 409 when there is none', async () => {
+    const d = deps();
+    const del = (dd: JobsDeps, scope = WEB_SCOPE) =>
+      route(
+        event(
+          'DELETE /me/jobs/{jobId}/catalog-ref',
+          { pathParameters: { jobId: J1 } },
+          'user-a',
+          scope,
+        ),
+        dd,
+      );
+    const res = await del(d);
+    expect(res.statusCode).toBe(200);
+    expect(d.repo.removeCatalogRef).toHaveBeenCalledWith(
+      'user-a',
+      J1,
+      expect.objectContaining({ entry: expect.objectContaining({ name: 'job.match_removed' }) }),
+    );
+    const none = deps({
+      removeCatalogRef: vi.fn(async () => ({ kind: 'no-match' as const, job: job() })),
+    });
+    const conflict = await del(none);
+    expect(conflict.statusCode).toBe(409);
+    expect(body(conflict).code).toBe('no-match');
+    const missing = deps({ removeCatalogRef: vi.fn(async () => ({ kind: 'not-found' as const })) });
+    expect((await del(missing)).statusCode).toBe(404);
+    expect((await del(deps(), EXTENSION_SCOPE)).statusCode).toBe(403);
   });
 });
 
