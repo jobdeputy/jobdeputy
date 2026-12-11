@@ -241,7 +241,7 @@ describe('the signed-in app', () => {
     fill('', 'x'.repeat(101));
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
-    expect(screen.getByText('Use at most 100 characters.')).toBeTruthy();
+    expect(screen.getByLabelText('Last name').getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(screen.getByLabelText('First name'));
     expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
   });
@@ -508,11 +508,12 @@ async function toRoles(api: ReturnType<typeof createFakeApi>) {
 
 /** The last screen with no résumé read: it asks the name. */
 async function toLast(api: ReturnType<typeof createFakeApi>) {
-  await toStatus(api);
-  for (const next of [/kind of roles/, /Can you work/, 'When can you start?']) {
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByRole('heading', { level: 1, name: next });
-  }
+  // The roles screen needs a title (it has no Skip).
+  await toRoles(api);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
   await screen.findByRole('heading', { level: 1, name: /still reviewing your résumé/ });
 }

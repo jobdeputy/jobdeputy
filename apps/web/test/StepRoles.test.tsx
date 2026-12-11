@@ -96,8 +96,10 @@ describe('Set it up, step 2: target roles', () => {
   });
 
   it('goes back to the search status, its answer still there (#473)', async () => {
+    // The set-up keeps its answers (the terms ticked too) in sessionStorage: start without them.
+    sessionStorage.clear();
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth);
+    await renderApp(auth, {}, createFakeApi({ delay: 0 }));
     await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
     fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));

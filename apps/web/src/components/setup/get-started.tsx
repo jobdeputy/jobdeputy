@@ -1057,7 +1057,8 @@ function ProfileStep({
   // No name to show: the name fields are open from the start.
   const open = (part: Editing) => editing === part || (part === 'you' && !named && !reading);
   const set = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
-    setDraft((now) => ({ ...now, [key]: event.target.value }));
+    const value = event.target.value;
+    setDraft((now) => ({ ...now, [key]: value }));
     if (key === 'firstName' || key === 'lastName') {
       setProblems((now) => ({ ...now, [key]: undefined }));
     }
@@ -1068,6 +1069,9 @@ function ProfileStep({
     .filter(Boolean);
   const years = Number.parseInt(draft.years, 10);
   const [typedSkill, setTypedSkill] = useState('');
+  const removeSkill = (skill: string) => {
+    setDraft((now) => ({ ...now, skills: skills.filter((kept) => kept !== skill).join(', ') }));
+  };
   const addSkill = () => {
     const skill = typedSkill.trim();
     setTypedSkill('');
@@ -1076,6 +1080,8 @@ function ProfileStep({
   };
   // One job open for editing at a time (its index), or none.
   const [editingJob, setEditingJob] = useState<number | undefined>(undefined);
+  const changeSchool = (at: number, change: Partial<SuggestedSchool>) =>
+    setSchools((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
   const changeJob = (at: number, change: Partial<SuggestedJob>) =>
     setJobs((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -1223,12 +1229,7 @@ function ProfileStep({
                       <button
                         type="button"
                         aria-label={fill(text.removeSkill, { skill })}
-                        onClick={() =>
-                          setDraft((now) => ({
-                            ...now,
-                            skills: skills.filter((kept) => kept !== skill).join(', '),
-                          }))
-                        }
+                        onClick={() => removeSkill(skill)}
                         className="grid size-7 place-items-center rounded-full hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <span aria-hidden="true">×</span>
@@ -1406,38 +1407,20 @@ function ProfileStep({
                     name={`school-degree-${at}`}
                     label={text.degree}
                     value={school.degree ?? ''}
-                    onChange={(event) =>
-                      setSchools((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, degree: event.target.value || undefined } : kept,
-                        ),
-                      )
-                    }
+                    onChange={(event) => changeSchool(at, { degree: event.target.value || undefined })}
                   />
                   <Field
                     name={`school-name-${at}`}
                     label={text.school}
                     value={school.school}
-                    onChange={(event) =>
-                      setSchools((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, school: event.target.value } : kept,
-                        ),
-                      )
-                    }
+                    onChange={(event) => changeSchool(at, { school: event.target.value })}
                   />
                   <Field
                     name={`school-end-${at}`}
                     label={text.year}
                     inputMode="numeric"
                     value={school.end ?? ''}
-                    onChange={(event) =>
-                      setSchools((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, end: event.target.value || undefined } : kept,
-                        ),
-                      )
-                    }
+                    onChange={(event) => changeSchool(at, { end: event.target.value || undefined })}
                   />
                   <div className="sm:col-span-3">
                     <Button

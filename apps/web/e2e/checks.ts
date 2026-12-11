@@ -63,11 +63,13 @@ export async function passResumeStep(page: Page) {
   await moveToStep(page, 'Continue', 'How actively are you looking?');
 }
 
-/** #473: from the search status, every question skipped, to the last screen, the profile check. */
+/** #473: from the search status to the last screen, the profile check: a title picked, the rest skipped. */
 export async function skipToReview(page: Page) {
-  for (const next of [/kind of roles/, /Can you work/, 'When can you start?']) {
-    await moveToStep(page, 'Skip', next);
-  }
+  await moveToStep(page, 'Skip', /kind of roles/);
+  // The roles screen needs a title (it has no Skip).
+  await page.getByText('Engineering manager', { exact: true }).click();
+  await moveToStep(page, 'Continue', /Can you work/);
+  await moveToStep(page, 'Skip', 'When can you start?');
   // Not focused at once: the screen is chosen once the résumé's details are asked for.
   await expect(async () => {
     const review = page.getByRole('heading', { level: 1, name: 'Review your profile' });
