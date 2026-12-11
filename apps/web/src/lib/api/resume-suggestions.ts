@@ -42,6 +42,8 @@ export interface ResumeSuggestions {
   };
   experience?: SuggestedJob[];
   education?: SuggestedSchool[];
+  /** #479: the résumé these came from, where experience and education edits are saved. */
+  documentId?: string;
 }
 
 export const RESUME_SUGGESTIONS_PATH = '/me/profile/suggestions';
