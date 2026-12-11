@@ -3,7 +3,7 @@ import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
 import { type EmploymentType, finalizeJobs, isoDate, type RawJob } from './job.js';
-import { filled, isObject, type Json, list, parseJson } from './json.js';
+import { filled, isObject, type Json, list, overBytes, parseJson } from './json.js';
 
 /**
  * #397: Keka Hire career pages (`<company>.keka.com/careers`), read from the JSON list the career
@@ -63,13 +63,6 @@ const MAX_JOBS = 10_000;
  * changed format (`unreadable_feed`, counted toward the adapter's trip).
  */
 const MAX_BYTES = 10 * 1024 * 1024;
-
-/** Over `max` bytes in UTF-8. A string's length is at most its byte count, so most need no count. */
-function overBytes(text: string, max: number): boolean {
-  if (text.length > max) return true;
-  if (text.length * 3 <= max) return false;
-  return new TextEncoder().encode(text).byteLength > max;
-}
 
 const slugOf = (host: string): string | undefined => {
   if (!KEKA_HOST.test(host)) return undefined;
