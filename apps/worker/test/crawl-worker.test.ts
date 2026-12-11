@@ -1687,6 +1687,8 @@ describe('crawl worker: a job the person brought (#385)', () => {
     expect(await processRecord(record(), off.deps)).toBe('succeeded');
     expect(off.catalog.board).not.toHaveBeenCalled();
     expect(off.catalog.countMissing).not.toHaveBeenCalled();
+    // Not looked: a match it already has is kept.
+    expect(saved(off.deps)?.matchUnchecked).toBe(true);
     const down = brought();
     down.catalog.board.mockRejectedValue(new Error('throttled'));
     expect(await processRecord(record(), down.deps)).toBe('succeeded');

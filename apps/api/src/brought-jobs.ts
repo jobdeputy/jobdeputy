@@ -80,7 +80,12 @@ export async function bringJob(
   const link = input.link === undefined ? undefined : broughtLink(input.link);
   if (input.link !== undefined && link === undefined) {
     return problem(400, 'Invalid request', {
-      errors: [{ path: 'link', message: 'Enter the job’s web address, starting with https://' }],
+      errors: [
+        {
+          path: 'link',
+          message: 'Enter the job’s public web address (http or https), or leave it empty',
+        },
+      ],
       requestId,
     });
   }

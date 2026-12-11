@@ -1942,6 +1942,14 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     });
   });
 
+  it('saved without looking in the catalog, a match it has is kept, and the flag never stored', async () => {
+    const { c, send } = client(() => ({ Attributes: {} }));
+    await repo(c).save(USER, [brought({ matchUnchecked: true })], CONTEXT);
+    const first = firstSent<UpdateCommand>(send).input;
+    expect(first.UpdateExpression).not.toContain('#catalogRef');
+    expect(Object.values(first.ExpressionAttributeNames ?? {})).not.toContain('matchUnchecked');
+  });
+
   it('brought again with no match now, its old match and apply page go', async () => {
     const { c, send } = client(() => ({ Attributes: {} }));
     await repo(c).save(USER, [brought()], CONTEXT);

@@ -101,11 +101,13 @@ export async function broughtReading(
     } as ExtractedJob),
     ...(applyUrl !== undefined ? { applyUrl } : {}),
     description: description.text,
-    ...(description.truncated ? { descriptionTruncated: true } : {}),
+    // Always written: a shorter text brought again is no longer cut.
+    descriptionTruncated: description.truncated,
     descriptionHash: descriptionHash(description.text),
     extraction: { method: paste.origin, version: EXTRACTION_VERSION },
     origin: paste.origin,
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
+    ...(looked ? {} : { matchUnchecked: true as const }),
   };
   return { posting, looked, ...(match ? { match } : {}) };
 }

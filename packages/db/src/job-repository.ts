@@ -68,6 +68,11 @@ export interface JobPosting {
    * match the person can remove (`removeCatalogRef`).
    */
   catalogRef?: { boardKey: string; jobId: string };
+  /**
+   * #385, never stored: a brought job saved without looking in the catalog (off, paused, or not
+   * readable): a match it already has is kept, not taken as gone.
+   */
+  matchUnchecked?: true;
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -426,7 +431,7 @@ export class JobRepository {
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
     // #385: brought again with no match now: the old match, and the apply page it gave, go.
-    if (brought && job.catalogRef === undefined) {
+    if (brought && job.catalogRef === undefined && job.matchUnchecked === undefined) {
       names['#catalogRef'] = 'catalogRef';
       names['#applyUrl'] = 'applyUrl';
       remove.push('#catalogRef', '#applyUrl');

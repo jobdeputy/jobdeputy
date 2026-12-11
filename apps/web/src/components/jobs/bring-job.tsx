@@ -35,7 +35,13 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState<{ crawlId: string; jobId: string; title: string } | null>(null);
+  // The job sent, with the form as it was: put back if saving it fails.
+  const [sent, setSent] = useState<{
+    crawlId: string;
+    jobId: string;
+    title: string;
+    draft: Record<FieldName, string>;
+  } | null>(null);
   const first = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
@@ -70,7 +76,7 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
       const started = await bringJob(api, job);
       const jobId = started.paste?.jobId;
       if (!jobId) throw new Error('No job ID');
-      setSent({ crawlId: started.crawlId, jobId, title: job.title });
+      setSent({ crawlId: started.crawlId, jobId, title: job.title, draft });
       setDraft(EMPTY);
       first.current?.focus();
     } catch (failure) {
@@ -92,6 +98,12 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   useEffect(() => {
     if (status === 'succeeded') void queries.invalidateQueries({ queryKey: matchesKey });
   }, [status, queries]);
+  // Not saved: what was pasted comes back, unless something new was typed meanwhile.
+  const failed = sent !== null && (status === 'failed' || crawl.isError);
+  useEffect(() => {
+    if (!failed || !sent) return;
+    setDraft((now) => (Object.values(now).every((v) => v === '') ? sent.draft : now));
+  }, [failed, sent]);
   return (
     <div className="grid gap-6">
       <form
