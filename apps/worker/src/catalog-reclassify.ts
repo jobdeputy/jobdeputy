@@ -10,7 +10,12 @@ import {
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, OwnVisit } from '@jobdeputy/db';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
-import { carriesText, type VisitDeps, type VisitReport } from './catalog-visit.js';
+import {
+  carriesText,
+  trustedValidator,
+  type VisitDeps,
+  type VisitReport,
+} from './catalog-visit.js';
 
 /**
  * #380 (docs/flows/catalog.md, "Classifying a job, in code"; "Who may do what"): a visit with
@@ -88,8 +93,20 @@ export async function reclassifyVisit(run: {
   let readJobs = board.visit.cursor !== undefined;
   const known = adapterById(board.adapter);
   const textList = known !== undefined && carriesText(known);
+  // A saved validator of these readers stays when the visit rewrote nothing: the jobs read as
+  // that read wrote them. Known only of this run and a delivery of it again (a job it rewrote
+  // carries a `changedAt` from after the visit was queued); an earlier run's rewrites are not
+  // known, so a visit that goes on from a cursor forgets it.
+  const current =
+    trustedValidator(board.etag ?? board.listHash, deps.readers.version) !== undefined;
+  const queuedAt = Date.parse(board.visit.queuedAt ?? '');
+  const rewrote = async () =>
+    board.visit.cursor !== undefined ||
+    report.reclassified > 0 ||
+    Number.isNaN(queuedAt) ||
+    [...(await run.load()).values()].some((job) => Date.parse(job.changedAt) >= queuedAt);
   const end = async (why: string): Promise<VisitReport> => {
-    const forget = textList && readJobs;
+    const forget = textList && readJobs && !(current && !(await rewrote()));
     const ended = await deps.visits.endVisit(boardKey, own, forget ? { validator: null } : {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
@@ -249,6 +266,12 @@ export function boardsToReclassify(
   queuedBefore: number;
   busy: number;
   left: { fresh: number; again: number };
+  /**
+   * With `again`: the oldest `reclassifyQueuedAt` of the group's boards the limit kept back
+   * (`''` for one with no time). Once it passes the time the runs with `--again` began, every
+   * board has been queued again. Absent: none kept back.
+   */
+  againOldest?: string;
 } {
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   let pending = 0;
@@ -279,7 +302,15 @@ export function boardsToReclassify(
     fresh: fresh.length - takenFresh,
     again: again.length - (due.length - takenFresh),
   };
-  return { due, pending, queuedBefore, busy, left };
+  const kept = again.slice(due.length - takenFresh);
+  return {
+    due,
+    pending,
+    queuedBefore,
+    busy,
+    left,
+    ...(kept.length > 0 ? { againOldest: kept[0]?.reclassifyQueuedAt ?? '' } : {}),
+  };
 }
 
 /**

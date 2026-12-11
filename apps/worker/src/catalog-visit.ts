@@ -213,6 +213,11 @@ export interface VisitReport {
    */
   unread: number;
   /**
+   * #380: the readers threw on most of the visit's jobs, and the board, stalled after
+   * `CATALOG_READERS_STALL_AFTER` skips in a row, read on all the same. Absent otherwise.
+   */
+  stalled?: true;
+  /**
    * #380: of `unclassified`, how many had each title (`reportTitle`), for the daily report's most
    * common unclassified titles; at most `UNCLASSIFIED_TITLES.perRun` titles a run. Not part of
    * the visit's line: the worker logs one line a title (`CATALOG_UNCLASSIFIED_LOGGED`).
@@ -453,7 +458,10 @@ export async function runVisit(
     const skips: VisitEndWrite['classifierSkips'] =
       options.why === 'classifier_failed'
         ? (board.classifierSkips ?? 0) + 1
-        : end.kind === 'read' && board.classifierSkips !== undefined && !readersStalled
+        : end.kind === 'read' &&
+            !end.unchanged &&
+            board.classifierSkips !== undefined &&
+            !readersStalled
           ? null
           : undefined;
     let pending = options.pending;
@@ -944,6 +952,7 @@ export async function runVisit(
         throw new ReadersFailedError(detail);
       }
       readersStalled = true;
+      report.stalled = true;
       deps.log('error', CATALOG_READERS_STALLED_LOGGED, {
         boardKey,
         skips: board.classifierSkips,
@@ -997,22 +1006,25 @@ export async function runVisit(
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
         // Nor after a job the readers threw on (`steady`): an "unchanged" answer would keep it
         // unwritten. A sitemap board's validator holds its round's place, so it is kept unless
-        // that job is one the catalog does not hold open (in any run of the visit): its page is
-        // read again only when its `lastmod` moves, so only the mark is forgotten, and the next
-        // visit reads the pages before it again while the round goes on.
-        ...(listed !== undefined && !leftOver
+        // that job is one the catalog does not hold open (in any run of the visit), or rewrites
+        // are left over: its page is read again only when its `lastmod` moves, so the mark goes
+        // back to the previous validator's, and the next visit reads the pages changed since it
+        // again while the round goes on.
+        ...(listed !== undefined
           ? textList
-            ? steady
+            ? steady && !leftOver
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
             : adapter.family === 'sitemap'
-              ? lostUnread
-                ? sitemapForgotten(listed)
+              ? lostUnread || leftOver
+                ? sitemapForgotten(listed, saved)
                 : { validator: listed }
-              : steady
+              : steady && !leftOver
                 ? { validator: listed }
                 : {}
           : {}),
+        // #380: a job left unread: not every open job is as listed (`boardResult`).
+        ...(visitUnread > 0 ? { unread: true } : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
       },
@@ -1043,7 +1055,10 @@ export async function runVisit(
       seen: [...seen],
       changed,
       ...(steady ? { readers: deps.readers.version } : {}),
-      // #380: what the visit's end weighs the unread jobs with, and a lost one (above).
+      // #380: what the visit's end weighs the unread jobs with, and a lost one (above). A run
+      // delivered again after this save (its continue lost) counts its pages twice: more jobs
+      // listed only ever lowers the share, so the visit skips less, never wrongly closes.
+      // Left so: the place would need each run's own counts to be exact.
       unread: (placed?.unread ?? 0) + report.unread,
       listed: (placed?.listed ?? 0) + runJobs,
       ...(lostUnread ? { lostUnread: true as const } : {}),
@@ -1173,11 +1188,11 @@ export function trustedValidator(stored: string | undefined, version: number): s
 }
 
 /**
- * #380: a sitemap board's validator with only its mark forgotten (`forgetSitemapMark`), or none
- * when it is not the adapter's.
+ * #380: a sitemap board's validator with its mark put back to the previous one's
+ * (`forgetSitemapMark`), or none when it is not the adapter's.
  */
-function sitemapForgotten(validator: string): { validator?: string } {
-  const kept = forgetSitemapMark(validator);
+function sitemapForgotten(validator: string, previous: string | undefined): { validator?: string } {
+  const kept = forgetSitemapMark(validator, previous);
   return kept !== undefined ? { validator: kept } : {};
 }
 
@@ -1203,6 +1218,7 @@ function visited(board: CatalogBoard) {
     ...(board.seededChangeAt !== undefined ? { seededChangeAt: board.seededChangeAt } : {}),
     nextVisitAt: board.nextVisitAt,
     open: board.counts.open,
+    tier: board.tier,
     ...(board.lastVisitAt !== undefined ? { lastVisitAt: board.lastVisitAt } : {}),
     pendingClose: board.pendingClose !== undefined,
     ...(board.failingSince !== undefined ? { failingSince: board.failingSince } : {}),

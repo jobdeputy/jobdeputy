@@ -54,6 +54,8 @@ export interface ReportInput {
   titles?: Row[];
   /** #380: visits skipped as `classifier_failed`, and their boards (one row, or none). */
   classifierFailed?: Row | undefined;
+  /** #380: the boards with a listed job the readers threw on. */
+  unreadBoards?: Row | undefined;
 }
 
 /** #380: the longest title the report shows. */
@@ -128,10 +130,12 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     (newJobs + changedJobs + closedJobs + reclassified + total) * CATALOG_COST_PRICES.writeUnit;
 
   // #380: the readers' faults. Jobs they threw on are not written; a visit they made skip
-  // closes nothing, and its board reads on after three in a row.
+  // closes nothing, and its board reads on after three in a row (`stalled`), counted with them.
+  // Any board with such a job asks for a look: a small one all unread never skips.
   const unread = num(input.jobs, 'unreadJobs');
   const readerSkips = num(input.classifierFailed, 'classifierSkips');
   const readerBoards = num(input.classifierFailed, 'classifierBoards');
+  const unreadBoards = num(input.unreadBoards, 'unreadBoards');
   const attention = [
     ...input.tripped.map(
       (adapter) =>
@@ -139,7 +143,12 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     ),
     ...(readerSkips > 0
       ? [
-          `- The classifier threw on most of the list of ${readerBoards} board(s): those visits were skipped. See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+          `- The classifier threw on most of the list of ${readerBoards} board(s): those visits were skipped, or read on with the jobs unread once a board stalled. See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+        ]
+      : []),
+    ...(unreadBoards > 0
+      ? [
+          `- ${unreadBoards} board(s) listed jobs the classifier could not read: they are not in the catalog. See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
         ]
       : []),
   ];
@@ -166,7 +175,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     })(),
     ...(unread > 0 || readerSkips > 0
       ? [
-          `Readers: ${unread} listed job(s) unread (not written); ${readerSkips} visit(s) on ${readerBoards} board(s) skipped (classifier_failed).`,
+          `Readers: ${unread} listed job(s) unread, counted once a visit run (not written); ${readerSkips} visit(s) on ${readerBoards} board(s) where the classifier threw on most of the list (skipped, or read on once a board stalled).`,
         ]
       : []),
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
@@ -200,17 +209,19 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
-  const [visits, jobs, guard, usage, titles, classifierFailed, tripped] = await Promise.all([
-    deps.query(visit, catalogQueries.visits(), start, end),
-    deps.query(visit, catalogQueries.jobs(), start, end),
-    deps.query(visit, catalogQueries.guard(), start, end),
-    deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
-    deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
-    deps.query(visit, catalogQueries.classifierFailed(), start, end),
-    Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : []))).then(
-      (ids) => ids.flat(),
-    ),
-  ]);
+  const [visits, jobs, guard, usage, titles, classifierFailed, unreadBoards, tripped] =
+    await Promise.all([
+      deps.query(visit, catalogQueries.visits(), start, end),
+      deps.query(visit, catalogQueries.jobs(), start, end),
+      deps.query(visit, catalogQueries.guard(), start, end),
+      deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
+      deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
+      deps.query(visit, catalogQueries.classifierFailed(), start, end),
+      deps.query(visit, catalogQueries.unreadBoards(), start, end),
+      Promise.all(
+        CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
+      ).then((ids) => ids.flat()),
+    ]);
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
@@ -222,6 +233,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     tripped,
     titles,
     classifierFailed: classifierFailed[0],
+    unreadBoards: unreadBoards[0],
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

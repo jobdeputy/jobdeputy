@@ -29,7 +29,7 @@ export const UNCLASSIFIED_REPORT_MIN_BOARDS = 3;
  * (`classifier_failed`): the visit is skipped. A metric filter counts it.
  */
 export const CATALOG_READERS_FAILED_LOGGED =
-  'The classifier threw on most of a catalog page; the visit is skipped';
+  "The classifier threw on most of a catalog visit's jobs; the visit is skipped";
 /**
  * #380: the error line of a visit that reads on after `CATALOG_READERS_STALL_AFTER` such skips in
  * a row, so the board does not stall: its unread jobs stay as stored. A metric filter counts it.
@@ -72,14 +72,24 @@ export const catalogQueries = {
       `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs, sum(reclassifiedJob) as reclassifiedJobs, sum(unreadJob) as unreadJobs${per(byDay)}`,
     ].join('\n| '),
   /**
-   * #380: list visits skipped because the readers threw on most of the list
-   * (`classifier_failed`), and the boards they were on. Its own query: the visits panel counts
-   * outcomes, where such a visit is one more `skipped`.
+   * #380: list visits where the readers threw on most of the list: skipped (`classifier_failed`),
+   * or read on all the same by a board that stalled (`stalled`, on the visit's line only then),
+   * and the boards they were on. Its own query: the visits panel counts outcomes, where such a
+   * visit is one more `skipped` or `read`.
    */
   classifierFailed: (byDay = false) =>
     [
-      `${VISIT_LINES} and why = "classifier_failed"`,
+      `${VISIT_LINES} and (why = "classifier_failed" or ispresent(stalled))`,
       `stats count(*) as classifierSkips, count_distinct(boardKey) as classifierBoards${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: the boards with a listed job the readers threw on (`unread`, counted once a visit run):
+   * a small board all unread is never skipped, so the daily report asks for a look at these too.
+   */
+  unreadBoards: (byDay = false) =>
+    [
+      `${VISIT_LINES} and unread > 0`,
+      `stats count_distinct(boardKey) as unreadBoards${per(byDay)}`,
     ].join('\n| '),
   /**
    * #380: the most common titles left `unclassified`, from the visit worker's title lines (no

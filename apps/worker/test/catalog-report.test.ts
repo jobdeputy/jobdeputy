@@ -42,10 +42,24 @@ describe('catalogReport (#383)', () => {
     );
     const text = report?.text ?? '';
     expect(text).toContain(
-      'Readers: 7 listed job(s) unread (not written); 2 visit(s) on 1 board(s) skipped (classifier_failed).',
+      'Readers: 7 listed job(s) unread, counted once a visit run (not written); 2 visit(s) on 1 board(s) where the classifier threw on most of the list (skipped, or read on once a board stalled).',
     );
     expect(text).toContain('Needs a look:\n- The classifier threw on most of the list');
     expect(report?.subject).toContain('needs a look');
+  });
+
+  it('asks for a look at every board with jobs the readers threw on, a small one too (#380)', () => {
+    const report = catalogReport(
+      input({
+        visits: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+        jobs: { newJobs: '0', unreadJobs: '3' },
+        unreadBoards: { unreadBoards: '1' },
+      }),
+    );
+    expect(report?.text).toContain(
+      'Needs a look:\n- 1 board(s) listed jobs the classifier could not read',
+    );
+    expect(report?.subject).toContain('the classifier needs a look');
   });
 
   it('says nothing on a day with no visit and no adapter switched off', () => {
@@ -191,6 +205,7 @@ describe('sendCatalogReport (#383)', () => {
       [['worker-logs', 'planner-logs'], catalogQueries.usage()],
       [['worker-logs'], catalogQueries.unclassifiedTitles()],
       [['worker-logs'], catalogQueries.classifierFailed()],
+      [['worker-logs'], catalogQueries.unreadBoards()],
     ]);
     for (const [, , start, end] of queries) {
       expect(end).toEqual(END);
@@ -292,6 +307,12 @@ describe('catalogQueries (#383)', () => {
     expect(catalogQueries.jobs()).not.toContain('bin(');
     expect(catalogQueries.jobs(true)).toMatch(/by bin\(1d\)$/);
     expect(catalogQueries.guard()).toContain('held > 0');
+    // #380: a stalled board's reads count with the skips; a board with any unread job is named.
+    expect(catalogQueries.classifierFailed()).toContain(
+      '(why = "classifier_failed" or ispresent(stalled))',
+    );
+    expect(catalogQueries.unreadBoards()).toContain('unread > 0');
+    expect(catalogQueries.unreadBoards()).toContain('count_distinct(boardKey) as unreadBoards');
     expect(catalogQueries.usage()).toContain('@type = "REPORT"');
   });
 });

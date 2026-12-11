@@ -88,7 +88,7 @@ export class CatalogMonitoring extends Construct {
       ),
       query('Visits per day, by adapter and outcome', visitLogs, catalogQueries.visits(true)),
       query(
-        'Visits skipped because the classifier threw on most of the list, and their boards, per day',
+        'Visits where the classifier threw on most of the list (skipped, or read on by a stalled board), and their boards, per day',
         visitLogs,
         catalogQueries.classifierFailed(true),
         LogQueryVisualizationType.BAR,

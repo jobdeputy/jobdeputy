@@ -64,7 +64,7 @@ async function main() {
   process.env.AWS_REGION ??= 'us-east-1';
   const table = `${stack}-catalog-boards`;
   const boards = new CatalogBoardRepository(documentClient(), table);
-  const { due, pending, queuedBefore, busy, left } = boardsToReclassify(
+  const { due, pending, queuedBefore, busy, left, againOldest } = boardsToReclassify(
     await boards.reclassifyScan(),
     version,
     { limit, again: values.again, ...(adapter !== undefined ? { adapter } : {}) },
@@ -72,6 +72,12 @@ async function main() {
   console.log(
     `${table}, classifier version ${version}${adapter ? `, adapter ${adapter}` : ''}: ${pending} readable board(s) with open jobs not yet queued for it, ${queuedBefore} already queued for it, ${busy} busy with a visit (skipped, next run). ${due.length} to queue now; left for the next run: ${left.fresh} idle, not yet queued${values.again ? `, ${left.again} to queue again` : ''}.`,
   );
+  if (values.again) {
+    // The runs with --again are done once this passes the time the first of them began.
+    console.log(
+      `Oldest queue time left in the again group: ${againOldest === undefined ? 'none (all queued)' : againOldest === '' ? 'none recorded' : againOldest}.`,
+    );
+  }
   if (!values.write) {
     for (const board of due) console.log(`  would queue ${board.boardKey} (${board.open} open)`);
     console.log('A dry run: nothing written. Add --write to queue them.');

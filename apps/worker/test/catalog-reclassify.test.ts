@@ -103,6 +103,9 @@ describe('which boards the reclassify script queues (#380)', () => {
       due: ['greenhouse:b0', 'greenhouse:b1', 'greenhouse:b2'],
       left: { fresh: 0, again: 4 },
     });
+    // The oldest time left in the group: once it passes the time the runs began, all are done.
+    expect(boardsToReclassify(boards, 2, { again: true, limit: 3 }).againOldest).toBe(at(6));
+    expect(boardsToReclassify(boards, 2, { again: true }).againOldest).toBeUndefined();
     expect(queue().due).toEqual(['greenhouse:b3', 'greenhouse:b4', 'greenhouse:b5']);
     expect(queue().due).toEqual(['greenhouse:b6', 'greenhouse:b0', 'greenhouse:b1']);
     // One with no time (queued before it was recorded) is the oldest.
@@ -298,5 +301,67 @@ describe('the sitemap adapter’s validator (#380)', () => {
     // One that is not the adapter's is not changed into one.
     expect(forgetSitemapMark('list:abc')).toBeUndefined();
     expect(forgetSitemapMark(undefined)).toBeUndefined();
+  });
+
+  it('reads again in a few requests, with the previous mark kept, a page whose new job the catalog did not store', async () => {
+    const day = 86_400_000;
+    const first = new Date('2026-12-10T12:00:00Z');
+    // Five pages the catalog does not hold open (closed jobs), unchanged for weeks (a day
+    // apart: a sitemap that dates every page alike says nothing).
+    const old = Array.from({ length: 5 }, (_, i) => `https://${HOST}/jobs/${7000 + i}/old/job`);
+    const dated = (pages: string[]) =>
+      pages.map((u, i): [string, string] => [u, `2026-11-0${i + 1}`]);
+    const fresh = `https://${HOST}/jobs/7100/new/job`;
+    const posting = (title: string) =>
+      `<script type="application/ld+json">{"@type":"JobPosting","title":"${title}","description":"Work."}</script>`;
+    const urls = (pages: Array<[string, string]>) =>
+      `<urlset>${pages.map(([u, d]) => `<url><loc>${u}</loc><lastmod>${d}</lastmod></url>`).join('')}</urlset>`;
+    const site: Record<string, string> = {
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: urls(dated(old)),
+      ...Object.fromEntries(old.map((u) => [u, posting('Old job')])),
+      [fresh]: posting('New job'),
+    };
+    const visit = async (now: Date, validator: string | undefined) => {
+      const asked: string[] = [];
+      const fetch: AdapterFetch = async (url) => {
+        asked.push(url);
+        const text = site[url];
+        if (text === undefined) throw new Error(`Unexpected request: ${url}`);
+        return { url, text };
+      };
+      const result = await adapter.listJobs(ref, validator !== undefined ? { validator } : {}, {
+        fetch,
+        now,
+        heldOpen: async () => new Set<string>(),
+        since: new Date(now.getTime() - day),
+      });
+      if ('unchanged' in result) throw new Error('Not unchanged here');
+      return { result, asked };
+    };
+    const previous = (await visit(first, undefined)).result.validator;
+    // The new page; its job is one the readers throw on, so the visit keeps the previous mark.
+    site[`https://${HOST}/sitemap.xml`] = urls([...dated(old), [fresh, '2026-12-11']]);
+    const lost = await visit(new Date(first.getTime() + day), previous);
+    expect(lost.asked).toContain(fresh);
+    const marked = forgetSitemapMark(lost.result.validator, previous);
+    expect(marked?.split(':')[2]).toBe(previous?.split(':')[2]);
+    const again = await visit(new Date(first.getTime() + 2 * day), marked);
+    // robots.txt, the sitemap, the page dated on the mark itself, and the new page: none of the
+    // four older ones.
+    expect(again.asked).toEqual([
+      `https://${HOST}/robots.txt`,
+      `https://${HOST}/sitemap.xml`,
+      old[4],
+      fresh,
+    ]);
+    // With no mark at all, every page the catalog does not hold is read.
+    const whole = await visit(
+      new Date(first.getTime() + 2 * day),
+      forgetSitemapMark(lost.result.validator),
+    );
+    expect(whole.asked.length).toBe(again.asked.length + 4);
+    // The round's place is the new validator's.
+    expect(marked?.split(':').slice(3)).toEqual(lost.result.validator?.split(':').slice(3));
   });
 });

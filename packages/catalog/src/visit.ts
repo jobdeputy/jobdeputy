@@ -946,6 +946,8 @@ export interface VisitedBoard {
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
   open?: number;
+  /** #380: its tier now (a `new` board's first one): kept by a read that left a job unread. */
+  tier?: BoardTier;
   /**
    * The last visit that counted: a read, a failure, a refusal, or a "not now" that was counted
    * as a failed visit. The 30-day close reads it as "the visit before".
@@ -989,6 +991,11 @@ export type VisitEnd =
       validator?: string;
       /** #387: the newest posting of the open jobs, given for a seeded board's read. */
       newestPostedAt?: string;
+      /**
+       * #380: the readers threw on a listed job, which was not written: not every open job is
+       * as listed, so `lastCompleteAt` stays, and a `new` board stays `new`.
+       */
+      unread?: boolean;
     }
   /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
   | ({ kind: 'failed'; code: string } & PartWritten)
@@ -1041,7 +1048,9 @@ export interface BoardResult {
  *   check or that read saw).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
- *   does not move: the held-back jobs were not seen.
+ *   does not move: the held-back jobs were not seen. #380: nor after a read that left a job
+ *   unread (the readers threw on it), and a `new` board then stays `new`, with its tier, so the
+ *   catalog never answers for it with jobs it could not write.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
  *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host
@@ -1086,22 +1095,28 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         now,
       );
       const held = end.held > 0;
+      // #380: not every open job as listed: no complete read.
+      const partial = held || end.unread === true;
+      const keepNew = end.unread === true && board.status === 'new';
+      const next = held ? wave : nextVisitAt(keepNew ? (board.tier ?? tier) : tier, now, country);
       return {
-        status: 'ok',
-        tier,
+        ...(keepNew ? {} : { status: 'ok' as const, tier }),
         failures: 0,
         lastError: null,
         failingSince: null,
         failingFrom: null,
         notNows: null,
-        nextVisitAt: (held ? wave : nextVisitAt(tier, now, country)).toISOString(),
+        nextVisitAt: next.toISOString(),
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
-        ...(held ? {} : { lastCompleteAt: at }),
+        ...(partial ? {} : { lastCompleteAt: at }),
         ...(changed ? { lastChangeAt: at } : {}),
         // A close held back: not a complete read, so the seed stays for the next one.
         ...(seed !== undefined
-          ? { ...(lastChangeAt ? { lastChangeAt } : {}), ...(held ? {} : { seededChangeAt: null }) }
+          ? {
+              ...(lastChangeAt ? { lastChangeAt } : {}),
+              ...(partial ? {} : { seededChangeAt: null }),
+            }
           : {}),
         // Unchanged: the saved validator stays. A pending close forgets it.
         ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),
