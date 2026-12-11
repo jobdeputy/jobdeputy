@@ -1207,6 +1207,8 @@ describe('HTTP API (T04)', () => {
     expect(JSON.stringify(prod.toJSON())).not.toContain('TEST_SITE_URL');
     expect(JSON.stringify(prod.toJSON())).not.toContain('test-fixtures');
     expect(JSON.stringify(prod.toJSON())).not.toContain('CATALOG_VISIT_CHECK');
+    // #382: nor does prod's publisher publish a test board.
+    expect(JSON.stringify(prod.toJSON())).not.toContain('CATALOG_PUBLISH_TEST_BOARDS');
   });
 
   it('throttles the dev stage', () => {

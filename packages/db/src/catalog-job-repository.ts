@@ -1,9 +1,11 @@
+import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import {
   type DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { unmarshall } from '@aws-sdk/util-dynamodb';
 import type { CatalogJob, JobField, JobLevel } from '@jobdeputy/shared';
 import { isConditionFailure } from './client.js';
 
@@ -36,6 +38,19 @@ function fromItem(item: Record<string, unknown>): CatalogJob {
     if (values instanceof Set) job[name] = [...values].map(String).sort();
   }
   return job as unknown as CatalogJob;
+}
+
+/**
+ * A job from an image of the table's stream (#382), read as the repository reads an item.
+ * The image is in DynamoDB's wire form (`{ S: … }`), as a stream record carries it.
+ */
+export function catalogJobFromImage(image: Record<string, unknown>): CatalogJob {
+  return fromItem(
+    unmarshall(image as Record<string, AttributeValue>, { wrapNumbers: false }) as Record<
+      string,
+      unknown
+    >,
+  );
 }
 
 export class CatalogJobRepository {
