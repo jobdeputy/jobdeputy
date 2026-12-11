@@ -143,7 +143,6 @@ Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 
 
 **Not before these close** (each blocks switching any sitemap platform on):
 
-- [#462](https://github.com/jobdeputy/jobdeputy/issues/462): an opt-out of a sitemap board does not stop a person's crawl of its host yet. Until then `scripts/catalog-opt-out.sh` refuses `sitemap:` keys (below).
 - [#463](https://github.com/jobdeputy/jobdeputy/issues/463): per-page `lastmod` and read times, pages that named no job on a site without usable dates, and the sitemap read once per visit.
 - **Not before every stack runs #391.** The switches setting is strict: a build from before #391 reads a setting that names `sitemap`, even `{"enabled": false}`, as all off, and so does any stack rolled back past it (a prod auto-rollback too). `scripts/catalog-switch.sh` refuses to write `sitemap` until then (it says so). `sitemap` is also in #392's `new_adapters` list, so once the refusal is lifted it is written only with `--every-stack-has-it` (see [After a rollback](#after-a-rollback-392)).
 
@@ -155,7 +154,7 @@ Then, for a platform:
 
 A board's row: `boardKey` `sitemap:<host>`, `lane` the host, and `ref` `{ "ats": "sitemap", "host": "<host>", "platform": "icims" | "jazzhr" | "phenom" | "site" | "successfactors" }`, with `sitemap` (the sitemap's path; needed when robots.txt lists none, or lists one on another host or a compressed one), for `site` `jobPath` (the folder every job page is under; required), and for `phenom`, `site` and `successfactors` `reviewedOn` (YYYY-MM-DD) and `termsUrl` (https). A SuccessFactors site's robots.txt usually names no sitemap: set `sitemap` to `/sitemap.xml`. iCIMS hosts are `*.icims.com`, JazzHR's `*.applytojob.com`; Phenom has no host of its own, so it is reviewed board by board.
 
-**An employer asks us to stop, for a sitemap board:** not by the script yet ([#462](https://github.com/jobdeputy/jobdeputy/issues/462)). With the adapter off, no visit reads it. If it were ever on, switch the adapter off first, then follow #462.
+**An employer asks us to stop, for a sitemap board:** `scripts/catalog-opt-out.sh` with the key `sitemap:<host>` (#462). It stops the catalog's visits and every page of that host for a person's crawl: see [An employer asks us to stop](#an-employer-asks-us-to-stop-384), "A sitemap board".
 
 What one visit asks of the site, at most (`SITEMAP_ADAPTER_LIMITS`), with a 2-second gap before every request (the switch's `minGapMs` can only lengthen it):
 
@@ -310,11 +309,9 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 
 ## An employer asks us to stop (#384)
 
-(A sitemap board, `sitemap:<host>`: not by this script yet; see [The sitemap adapter](#the-sitemap-adapter-391).)
-
 The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`packages/shared/src/crawler.ts`), links to its public page, `/bot`. The page tells a site owner to use robots.txt, and an employer whose jobs are on a hiring platform to write to the support address with their board's address. Such a request comes here.
 
-1. **Find the board's key** from the address they sent: the platform and the company's name in it, lowercase. `boards.greenhouse.io/acme` is `greenhouse:acme`; `jobs.lever.co/acme` is `lever:acme` (`jobs.eu.lever.co/acme`: `lever:eu:acme`); `jobs.ashbyhq.com/acme` is `ashby:acme`; `apply.workable.com/acme` is `workable:acme`; `acme.wd5.myworkdayjobs.com/External` is `workday:acme.wd5.myworkdayjobs.com/external` (on `wdN.myworkdaysite.com`: `workday:<host>/<tenant>/<site>`); `jobs.gem.com/acme` is `gem:acme`; `acme.teamtailor.com` (any page of it) is `teamtailor:acme`; `acme.pinpointhq.com` is `pinpoint:acme`. The rule in code is `adapter.boardKey(ref)` for `adapterForUrl(url)` in `packages/catalog/src/registry.ts` (for the first five, the same as `boardKey(boardFromUrl(url))` in `boards.ts`, except Workday's shared host, which adds the tenant).
+1. **Find the board's key** from the address they sent: the platform and the company's name in it, lowercase. `boards.greenhouse.io/acme` is `greenhouse:acme`; `jobs.lever.co/acme` is `lever:acme` (`jobs.eu.lever.co/acme`: `lever:eu:acme`); `jobs.ashbyhq.com/acme` is `ashby:acme`; `apply.workable.com/acme` is `workable:acme`; `acme.wd5.myworkdayjobs.com/External` is `workday:acme.wd5.myworkdayjobs.com/external` (on `wdN.myworkdaysite.com`: `workday:<host>/<tenant>/<site>`); `jobs.gem.com/acme` is `gem:acme`; `acme.teamtailor.com` (any page of it) is `teamtailor:acme`; `acme.pinpointhq.com` is `pinpoint:acme`. The rule in code is `adapter.boardKey(ref)` for `adapterForUrl(url)` in `packages/catalog/src/registry.ts` (for the first five, the same as `boardKey(boardFromUrl(url))` in `boards.ts`, except Workday's shared host, which adds the tenant). An address on no such platform (an iCIMS, JazzHR or Phenom career site, or the employer's own site) is a sitemap board: `sitemap:<host>`, the host alone in lowercase, with no `www.` added or taken off (`careers-acme.icims.com/jobs/1234/job` is `sitemap:careers-acme.icims.com`; `sitemapHostKey` in `packages/catalog/src/resolve.ts`).
 2. **Run the script** in prod (and in dev only if it matters there):
 
    ```sh
@@ -329,12 +326,14 @@ The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`pack
 
 **A Gem board (#392).** An opt-out or a pause of a `gem:` key holds on these paths, whatever the switches say: a pasted link (409 `not_read`, the API reads only the board's row), and every request a person's crawl makes to `jobs.gem.com` or `api.gem.com`, whether the pasted link, a redirect hop, a link the crawl follows, or a list run's company page (the crawl worker asks the board's row before each such request, once per board). The per-person crawl does not read Gem's embedded boards (`boardFromHtml` does not know them), so an embed is never requested as a board. With the catalog's Gem adapter off, nothing else reads it.
 
-**A Teamtailor or Pinpoint board (#395).** The same as Gem, with one difference: every address on the company's host (`acme.teamtailor.com`, `acme.pinpointhq.com`) names the board, so the crawl asks the board's row before it requests any page of that host, its root included (the gap of a Workday tenant's root, below, does not arise). A career site on the employer's own domain is not a board of ours: robots.txt is its only stop.
+**A Teamtailor or Pinpoint board (#395).** The same as Gem, with one difference: every address on the company's host (`acme.teamtailor.com`, `acme.pinpointhq.com`) names the board, so the crawl asks the board's row before it requests any page of that host, its root included (the gap of a Workday tenant's root, below, does not arise). A career site on the employer's own domain is a sitemap board (below).
+
+**A sitemap board (#462).** An opt-out or a pause of a `sitemap:<host>` key covers **the whole host**, whatever the path, and holds whatever the switches say: a pasted link to any page of that host (409 `not_read`), and every request a person's crawl makes there, whether the pasted link, a redirect hop (a robots.txt's too), a posting's description, or a list run's company page (the crawl worker asks the row once per host per attempt, before the first request). Only that host: `www.acme.com` and `acme.com`, or `careers.acme.com` and `jobs.acme.com`, are different keys, so record each host the employer names (`--new-board` for one the catalog does not hold; the script then prints `A sitemap board: a person's crawl now requests no page of <host>`). A key that is not a lowercase host name (a path, a trailing dot, an address) is refused, and so is a host a registered adapter names (`boards.greenhouse.io`, `acme.teamtailor.com`, a Workday tenant, …): the script names the adapter's key to use instead. If the crawl API cannot read the row, it lets the paste through (logged as a warning, `Could not read the sitemap board of a link`); the crawl worker then asks the row before any request to the host, and retries rather than read it on a guess. With the sitemap adapter off, no visit reads the board anyway; the opt-out works the same either way.
 
 What an opt-out covers: our catalog never visits the board again (the visit worker's closing visit closes its listings in the catalog; copies people already saved are not touched), a link a person pastes to that board is refused (409 `not_read`, whatever the switches say), a person's crawl never reads it, whichever way it reaches the board (the link, a list run's company, a page that redirects to or embeds it, #374 PR B), and a board the catalog did not hold is recorded (`--new-board`) so that no crawl adds it. What it does not cover:
 
 - **An address on a board's host that names no board** (a Workday tenant's root, `boards.greenhouse.io/`) is requested, with its host's robots.txt, before the hop to the board it redirects to is asked ([flows/catalog.md](../flows/catalog.md), the crawl worker's known gap). The board itself is then not read.
-- **robots.txt is the only stop for a site the employer runs** that is not a board on a platform we read: the script takes board keys only.
+- **Another host of the same employer**, until it has its own `sitemap:<host>` row (above).
 
 ## Place names (#378)
 
