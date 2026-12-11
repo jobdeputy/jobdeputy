@@ -148,35 +148,10 @@ export function useMatches(version: string | undefined) {
     queryFn: () => api.request<Matches>('GET', '/me/matches'),
     enabled: version !== undefined,
     placeholderData: keepPreviousData,
-    // #385: a brought job's run is not the newest search the version follows, so its score is
-    // waited for here, while it may still come.
-    refetchInterval: ({ state }) =>
-      awaitsScore(state.data, Date.now()) ? BROUGHT_SCORE_CHECK_EVERY_MS : false,
     refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
-}
-
-/** #385: how often Matches is read again while a brought job's score may still come. */
-export const BROUGHT_SCORE_CHECK_EVERY_MS = 10_000;
-
-/**
- * #385: brought jobs whose run is scoring them (its AI is at work), and until when (epoch ms) to
- * wait. Bring a job marks one when its run is saved and still scoring; this tab only.
- */
-const scoring = new Map<string, number>();
-
-export function markScoring(jobId: string, until: number) {
-  scoring.set(jobId, until);
-}
-
-/** #385: a job this tab saw brought, its score not in yet and still coming. */
-export function awaitsScore(matches: Matches | undefined, now: number): boolean {
-  for (const [jobId, until] of scoring) if (until <= now) scoring.delete(jobId);
-  return (
-    matches?.jobs.some((job) => scoring.has(job.jobId) && job.relevance === undefined) ?? false
-  );
 }
 
 /**

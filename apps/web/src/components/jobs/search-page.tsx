@@ -24,6 +24,7 @@ import {
   listProgress,
   startCrawl,
   useLatestCrawl,
+  useRuns,
 } from '@/lib/api/crawls.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -41,6 +42,11 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
   const crawl = latest.data ?? null;
   useRenderAtDeadline(crawl);
+  // #385: a brought job's run is followed in Bring a job; the link form shows the newest search
+  // of a link, from the runs the history below has read (no read of its own).
+  const runs = useRuns(crawl?.crawlId);
+  const search =
+    crawl?.kind === 'paste' ? (runs.data?.find((run) => run.kind !== 'paste') ?? null) : crawl;
   // #121: the large header welcomes a first search only. Compact until a fresh read says no run
   // was made (a list read elsewhere may be behind; a failed read says nothing), then decided
   // once for the visit: no jump on the first Find jobs. A return visit (the usual case) draws
@@ -71,7 +77,7 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
               onRetry={() => latest.refetch()}
             />
           ) : (
-            <CrawlProgress crawl={crawl} />
+            <CrawlProgress crawl={search} />
           )}
         </div>
       </Section>

@@ -1,4 +1,5 @@
 import {
+  ActiveCrawlError,
   type Crawl,
   type CrawlSettings,
   DailyLimitError,
@@ -186,8 +187,13 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
     const res = await route(event(JOB), d);
     expect(res.statusCode).toBe(200);
     expect(body(res).crawlId).toBe('RUNNING');
-    // The same job with other text: never saved on the earlier text without a word.
-    const edited = await route(event({ ...JOB, description: `${JOB.description} More.` }), d);
+    // The same job with other text: never saved on the earlier text without a word. At the
+    // day's limit, that limit is the answer; otherwise, wait for the run on its way.
+    const changed = { ...JOB, description: `${JOB.description} More.` };
+    const limited = await route(event(changed), d);
+    expect(limited.statusCode).toBe(429);
+    vi.mocked(d.repo.request).mockRejectedValue(new ActiveCrawlError());
+    const edited = await route(event(changed), d);
     expect(edited.statusCode).toBe(409);
     expect(body(edited).code).toBe('job-being-saved');
   });

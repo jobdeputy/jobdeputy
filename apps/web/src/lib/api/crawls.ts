@@ -150,32 +150,11 @@ export function nextCrawlCheck(
   return data && isCrawling(data) ? every : false;
 }
 
-/** #385: runs read a page at a time to find the newest search of a link past brought jobs. */
-const LATEST_READ = 20;
-/** And at most this many pages (a person brings at most a day's searches between two links). */
-const LATEST_PAGES = 10;
-
-async function newestSearch(api: ApiClient): Promise<Crawl | null> {
-  let cursor: string | undefined;
-  for (let page = 0; page < LATEST_PAGES; page += 1) {
-    const read = await api.request<{ crawls: Crawl[]; nextCursor?: string }>(
-      'GET',
-      `/me/crawls?limit=${LATEST_READ}${cursor ? `&cursor=${cursor}` : ''}`,
-    );
-    const found = read.crawls.find((crawl) => crawl.kind !== 'paste');
-    if (found) return found;
-    if (!read.nextCursor) return null;
-    cursor = read.nextCursor;
-  }
-  return null;
-}
-
 export function latestCrawlQuery(api: ApiClient) {
   return {
     queryKey: ['crawls', 'latest'],
     queryFn: async () =>
-      // #385: the newest search of a link; a brought job's run is followed in Bring a job.
-      newestSearch(api),
+      (await api.request<{ crawls: Crawl[] }>('GET', '/me/crawls?limit=1')).crawls[0] ?? null,
   };
 }
 
@@ -229,7 +208,7 @@ export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
 /**
  * #385: one crawl, followed by its ID every `every` ms until its job is saved and scored, or it
  * failed (a
- * brought job's run, which the newest-search query passes over). Null: nothing to follow.
+ * brought job's run, in Bring a job). Null: nothing to follow.
  */
 export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
   const api = useApi();

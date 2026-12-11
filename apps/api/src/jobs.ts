@@ -274,7 +274,7 @@ export function jobSummary(j: JobSummaryItem) {
 async function catalogMatch(job: Job, deps: JobsDeps) {
   if (!isBrought(job) || !job.catalogRef) return {};
   // A stack without the catalog: the match is there (and can be removed), never shown.
-  if (!deps.catalogJob) return { catalogMatch: { unread: true } };
+  if (!deps.catalogJob || !deps.catalogBoardStatus) return { catalogMatch: { unread: true } };
   try {
     const { boardKey, jobId } = job.catalogRef;
     // As the worker's `lookUp`: nothing is given out while the catalog is off, not answering
@@ -283,7 +283,7 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
     const [switches, limits, board] = await Promise.all([
       deps.catalogSwitches?.(),
       deps.limits(),
-      deps.catalogBoardStatus?.(boardKey),
+      deps.catalogBoardStatus(boardKey),
     ]);
     const adapters = (switches?.adapters ?? {}) as Record<
       string,

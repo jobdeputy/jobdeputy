@@ -33,12 +33,37 @@ export interface BroughtReading {
   match?: CatalogJob;
 }
 
-/** The catalog's job this brought job is, if any; `looked` false when it could not be asked. */
+/** How long the catalog is looked in for a brought job, at most: the job is saved either way. */
+export const LOOKUP_BUDGET_MS = 5_000;
+
+/**
+ * The catalog's job this brought job is, if any; `looked` false when it could not be asked, or
+ * not within `LOOKUP_BUDGET_MS` (a large board read whole by the employer's name).
+ */
 async function lookUp(
   paste: CrawlPaste,
   catalog: CrawlCatalogDeps | undefined,
+  budgetMs = LOOKUP_BUDGET_MS,
 ): Promise<{ looked: boolean; match?: CatalogJob }> {
   if (!catalog) return { looked: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ looked: boolean }>((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn('The catalog took too long; the brought job is saved unmatched');
+      resolve({ looked: false });
+    }, budgetMs);
+  });
+  try {
+    return await Promise.race([look(paste, catalog), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function look(
+  paste: CrawlPaste,
+  catalog: CrawlCatalogDeps,
+): Promise<{ looked: boolean; match?: CatalogJob }> {
   try {
     const [switches, costMode] = await Promise.all([catalog.switches(), catalog.costMode()]);
     // Off, not answering people, or cost-paused: the catalog gives nothing out, and learns

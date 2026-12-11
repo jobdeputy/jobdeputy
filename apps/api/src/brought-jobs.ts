@@ -179,8 +179,11 @@ export async function bringJob(
         error instanceof ActiveCrawlError
       ) {
         // The same job already on its way: its crawl, never counted twice.
+        // Other text while at a limit: the limit is the answer (`onItsWay` would say wait).
         const running = await activeCrawlOf(userId, sourceId, deps);
-        if (running) return onItsWay(running);
+        if (running && (error instanceof ActiveCrawlError || sameText(running.paste, paste))) {
+          return onItsWay(running);
+        }
       }
       // No free AI run left: the job is still brought, matched by keywords only.
       if (error instanceof PlatformAllowanceError) {
