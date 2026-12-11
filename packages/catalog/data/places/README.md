@@ -19,7 +19,7 @@ The states, nations and union territories, the older names ("Bangalore", "Bombay
 - **Publisher:** GeoNames (<https://www.geonames.org/>).
 - **Source:** <https://download.geonames.org/export/dump/> (`cities15000.zip`: places of 15,000 people or more, read 10 December 2026; `admin1CodesASCII.txt` for the names of states and nations).
 - **Licence:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/), as the dump's `readme.txt` states.
-- **Credit** (wherever places the packs resolved are shown or given out, beside the title lists' credits in `../titles/README.md`):
+- **Credit** (wherever places the packs resolved are shown or given out, beside the title lists' credits in `../titles/README.md`; the web app's `/credits` page shows it, checked against this file by a test):
 
   > Place names from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). JobDeputy has selected and changed them.
 

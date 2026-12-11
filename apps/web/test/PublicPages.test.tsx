@@ -6,9 +6,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ICON_SIZES } from '../scripts/icon-sizes.ts';
+import { CreditsPage } from '../src/components/public/credits-page.tsx';
 import { HelpPage } from '../src/components/public/help-page.tsx';
 import { PrivacyPage } from '../src/components/public/privacy-page.tsx';
-import { BOT_PATH, isPublicPage, publicPageAt } from '../src/components/public/public-paths.ts';
+import {
+  BOT_PATH,
+  CREDITS_PATH,
+  isPublicPage,
+  publicPageAt,
+} from '../src/components/public/public-paths.ts';
 import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -207,6 +213,8 @@ describe('the footer (#304)', () => {
       '/privacy',
     );
     expect(footer.getByRole('link', { name: 'Terms' }).getAttribute('href')).toBe('/terms');
+    // #376: the data credits the job-title lists require, a footer link away.
+    expect(footer.getByRole('link', { name: 'Credits' }).getAttribute('href')).toBe('/credits');
     expect(screen.getByRole('link', { name: copy.support.email }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );
@@ -261,6 +269,96 @@ describe('the crawler’s page (#384)', () => {
   it('names a contact address on the site’s own domain', () => {
     // The maintainer approves it before the page goes live (#384); never an example address.
     expect(copy.support.email).toMatch(/^[a-z0-9.+-]+@jobdeputy\.com$/);
+  });
+});
+
+/**
+ * The quoted credits of a data README (`  > …` lines), as the page must show them: the text with
+ * each Markdown link as its label, and the links in order. Markdown's `\*` is a plain `*`.
+ */
+function readmeCredits(path: string): { text: string; links: [string, string][] }[] {
+  const readme = readFileSync(join(import.meta.dirname, '../../../', path), 'utf8');
+  return readme
+    .split('\n')
+    .filter((line) => line.startsWith('  > '))
+    .map((line) => {
+      const markdown = line.slice(4).replaceAll('\\*', '*');
+      const links = [...markdown.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map(
+        ([, label, href]) => [label, href] as [string, string],
+      );
+      return { text: markdown.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'), links };
+    });
+}
+
+describe('the credits page (#376)', () => {
+  const titles = readmeCredits('packages/catalog/data/titles/README.md');
+  const places = readmeCredits('packages/catalog/data/places/README.md');
+
+  it('is /credits, with or without a trailing slash', () => {
+    expect(CREDITS_PATH).toBe('/credits');
+    expect(isPublicPage('/credits/')).toBe(true);
+    expect(publicPageAt('/credits/')).toBe('/credits');
+  });
+
+  it('shows each publisher’s credit word for word, with its links, as the READMEs give it', () => {
+    // O*NET, the UK index and ESCO, then GeoNames: the READMEs' own order.
+    expect(titles).toHaveLength(3);
+    expect(places).toHaveLength(1);
+    render(<CreditsPage />);
+    const quotes = [...document.querySelectorAll('blockquote')];
+    const expected = [...titles, ...places];
+    expect(quotes).toHaveLength(expected.length);
+    quotes.forEach((quote, index) => {
+      expect(quote.textContent).toBe(expected[index]?.text);
+      const links = [...quote.querySelectorAll('a')].map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]);
+      expect(links).toEqual(expected[index]?.links);
+    });
+  });
+
+  it('names the ONS source beside its credit, and links what we changed', () => {
+    render(<CreditsPage />);
+    const uk = within(document.getElementById('credits-uk-soc') as HTMLElement);
+    expect(
+      uk.getByText('Source: Office for National Statistics, SOC 2020 Volume 2, the coding index.'),
+    ).toBeTruthy();
+    for (const id of ['credits-onet', 'credits-uk-soc', 'credits-esco']) {
+      const section = within(document.getElementById(id) as HTMLElement);
+      expect(
+        section.getByRole('link', { name: copy.creditsPage.titlesChanged }).getAttribute('href'),
+      ).toBe(
+        'https://github.com/jobdeputy/jobdeputy/blob/main/packages/catalog/data/titles/README.md#what-we-changed',
+      );
+    }
+    const geonames = within(document.getElementById('credits-geonames') as HTMLElement);
+    expect(
+      geonames.getByRole('link', { name: copy.creditsPage.placesChanged }).getAttribute('href'),
+    ).toBe(
+      'https://github.com/jobdeputy/jobdeputy/blob/main/packages/catalog/data/places/README.md#what-we-changed',
+    );
+  });
+
+  it('links a section of each README that exists', () => {
+    for (const path of ['titles', 'places']) {
+      const readme = readFileSync(
+        join(import.meta.dirname, `../../../packages/catalog/data/${path}/README.md`),
+        'utf8',
+      );
+      expect(readme).toContain('\n## What we changed\n');
+    }
+  });
+
+  it('shows signed out at its address, and the footer links it', async () => {
+    window.history.replaceState(null, '', '/credits');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Data credits.' })).toBeTruthy();
+    expect(document.title).toBe('Credits · JobDeputy');
+    expect(screen.getAllByRole('blockquote')).toHaveLength(4);
+    // The footer marks the page you are on; from any other page it is a link.
+    const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
+    expect(footer.getByText('Credits').getAttribute('aria-current')).toBe('page');
   });
 });
 
