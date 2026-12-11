@@ -166,6 +166,7 @@ export const newVisitReport = (): VisitReport => ({
   closed: 0,
   held: 0,
   reclassified: 0,
+  unread: 0,
   unclassifiedTitles: new Map(),
 });
 
@@ -203,6 +204,11 @@ export interface VisitReport {
   /** #380: jobs a `reclassify` visit rewrote (never counted in `written`). */
   reclassified: number;
   /**
+   * #380: listed jobs the readers threw on (`ListDiff.unread`): none written, none closed. A visit
+   * with some is not steady, and saves no validator (but a sitemap board's).
+   */
+  unread: number;
+  /**
    * #380: of `unclassified`, how many had each title (`reportTitle`), for the daily report's most
    * common unclassified titles; at most `UNCLASSIFIED_TITLES.perRun` titles a run. Not part of
    * the visit's line: the worker logs one line a title (`CATALOG_UNCLASSIFIED_LOGGED`).
@@ -236,7 +242,10 @@ export class SettingsUnreadableError extends Error {
 /** #391: a board nobody reviewed, holding no job, is asked about again after this. */
 export const UNREVIEWED_WAIT_MS = 7 * 86_400_000;
 
-/** Fewer unreadable listings than this are the board's own odd postings, not the feed's format. */
+/**
+ * Fewer unreadable listings than this are the board's own odd postings, not the feed's format.
+ * #380: and fewer jobs on a page than this that the readers throw on are those jobs' own fault.
+ */
 export const UNREADABLE_AT_LEAST = 5;
 
 /**
@@ -784,14 +793,10 @@ export async function runVisit(
     let unreadableByReader = 0;
     const logUnread = () => {
       if (unreadableByReader === 0) return;
-      deps.log(
-        'error',
-        'The classifier could not read some listed jobs: stored ones keep their reading, new ones are unclassified',
-        {
-          boardKey,
-          jobs: unreadableByReader,
-        },
-      );
+      deps.log('error', 'The classifier could not read some listed jobs: none of them is written', {
+        boardKey,
+        jobs: unreadableByReader,
+      });
     };
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
@@ -854,9 +859,11 @@ export async function runVisit(
         });
       }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
-      // #380: readers that throw on most of a page are at fault, not the site: the visit fails
-      // before anything of the page is written, so no close follows a half-read board.
-      if (diff.unread > 0 && diff.unread * 2 > page.jobs.length) {
+      // #380: readers that throw on most of a page (and on `UNREADABLE_AT_LEAST` jobs or more) are
+      // at fault, not the site: the visit stops before anything of the page is written, so no
+      // close follows a half-read board. Fewer are those jobs' own: left as stored, and seen.
+      report.unread += diff.unread;
+      if (diff.unread >= UNREADABLE_AT_LEAST && diff.unread * 2 > page.jobs.length) {
         throw new ReadersFailedError(
           `The classifier threw on ${diff.unread} of ${page.jobs.length} jobs`,
         );
@@ -950,12 +957,16 @@ export async function runVisit(
         held: plan.hold.length,
         // #380: not with classifier rewrites left over: the next visit must read the list again
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
+        // Nor, but on a sitemap board (whose validator holds its round's place), after a job the
+        // readers threw on (`steady`): an "unchanged" answer would keep it unwritten.
         ...(listed !== undefined && !leftOver
           ? textList
             ? steady
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
-            : { validator: listed }
+            : steady || adapter.family === 'sitemap'
+              ? { validator: listed }
+              : {}
           : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
@@ -967,11 +978,20 @@ export async function runVisit(
   try {
     result = await readList();
   } catch (error) {
+    // #380: the classifier's fault, neither the board's nor the site's: a skip, so the board's
+    // failures, status and tier stay, no validator is saved, and the adapter is never counted.
+    if (error instanceof ReadersFailedError) {
+      deps.log('error', 'The classifier threw on most of a catalog page; the visit is skipped', {
+        boardKey,
+        detail: error.message,
+      });
+      return skip('classifier_failed');
+    }
     const stopped = await stoppedBy(error);
     if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });
     return finish(
       { kind: stopped.kind, code: stopped.code, ...(await part()) },
-      stopped.noCount ? {} : { count: { adapter: adapter.id, failed: stopped.format === true } },
+      { count: { adapter: adapter.id, failed: stopped.format === true } },
     );
   }
   if (result === undefined) {
@@ -994,10 +1014,7 @@ export async function runVisit(
   /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */
   async function stoppedBy(
     error: unknown,
-  ): Promise<
-    | { kind: 'not_now' }
-    | { kind: 'failed' | 'blocked'; code: string; format?: true; noCount?: true }
-  > {
+  ): Promise<{ kind: 'not_now' } | { kind: 'failed' | 'blocked'; code: string; format?: true }> {
     if (error instanceof Stop) {
       return error.kind === 'not_now'
         ? { kind: 'not_now' }
@@ -1012,14 +1029,6 @@ export async function runVisit(
     }
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };
-    }
-    // #380: the classifier's fault, not the feed's: never counted toward the adapter's trip.
-    if (error instanceof ReadersFailedError) {
-      deps.log('error', 'The classifier threw on most of a catalog page; the visit failed', {
-        boardKey,
-        detail: error.message,
-      });
-      return { kind: 'failed', code: 'classifier_failed', noCount: true };
     }
     // #391: robots.txt disallows every sitemap of the board, or every job page.
     if (error instanceof BlockedByRobotsError)
@@ -1082,9 +1091,10 @@ function noteUnclassified(report: VisitReport, title: string) {
 }
 
 /**
- * #380: a feed whose list carries the jobs' text (Ashby, Gem): an "unchanged" answer there would
- * leave what an older classifier read from the text as it read it, so its validator is trusted
- * only with the readers' version it was saved by. Not the sitemap adapter's: its validator
+ * #380: a feed whose list carries the jobs' text (any adapter that `supports.descriptionInList`:
+ * today Lever, Ashby, Gem, Teamtailor and Pinpoint, and the unregistered Personio): an
+ * "unchanged" answer there would leave what an older classifier read from the text as it read
+ * it, so its validator is trusted only with the readers' version it was saved by. Not the sitemap adapter's: its validator
  * carries its own mark and its place in the round of pages it reads again (without it the round
  * never moves on), so it is always sent as it is, and those re-reads correct its jobs in turn.
  */
@@ -1105,7 +1115,7 @@ export function textValidator(validator: string, version: number): string {
  * #380: the adapter's validator inside a stored one, only if it names these readers' version.
  * Anything else (one stored before #380 or by an older build, unprefixed; another version) is
  * not trusted: no validator is sent, and the list is read whole. Split at the first `|`, so the
- * adapter's own may hold one. Ashby's and Gem's are `list:<hash>`, which never starts with
+ * adapter's own may hold one. The text lists' are `list:<hash>`, which never starts with
  * `r<digits>|`, so an older build's value cannot pass for a prefixed one.
  */
 export function trustedValidator(stored: string | undefined, version: number): string | undefined {
@@ -1114,7 +1124,7 @@ export function trustedValidator(stored: string | undefined, version: number): s
   return (stored as string).slice(match[0].length);
 }
 
-/** #380: the classifier threw on most of a page: the visit fails, the adapter is not blamed. */
+/** #380: the classifier threw on most of a page: the visit is skipped, nobody blamed. */
 class ReadersFailedError extends Error {}
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */

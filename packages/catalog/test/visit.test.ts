@@ -2149,9 +2149,18 @@ describe('a job the readers throw on (#380)', () => {
     if (job.title.startsWith('Broken')) throw new Error('a reader failed');
     return READERS.read(job, employer);
   };
-  const options = { wantsDescription: () => true, classify };
+  const options = { wantsDescription: () => true, classify, reread: READERS.reread };
+  /** As the readers read it before they broke: the title without its mark. */
+  const readFixed = {
+    ...options,
+    classify: ((job, employer) =>
+      READERS.read(
+        { ...job, title: job.title.replace('Broken ', '') },
+        employer,
+      )) as typeof READERS.read,
+  };
 
-  it('is stored unclassified when new, counted, and the rest of the list is read', () => {
+  it('is not written when new, but counted and seen, and the rest of the list is read', () => {
     const diff = diffListed(
       [listed('1'), listed('2', { title: 'Broken' })],
       new Map(),
@@ -2159,51 +2168,85 @@ describe('a job the readers throw on (#380)', () => {
       NOW,
       options,
     );
-    expect(diff.writes.map((w) => w.job.jobId)).toEqual(['job-1', 'job-2']);
-    expect(diff.unread).toBe(1);
-    expect(diff.writes[1]?.job).toMatchObject({ title: 'Broken', field: 'unclassified' });
+    expect(diff.writes.map((w) => w.job.jobId)).toEqual(['job-1']);
+    expect(diff).toMatchObject({ unread: 1, unchanged: 0, seen: ['job-1', 'job-2'] });
   });
 
-  it('keeps a stored job’s reading when it changed or reopened, and writes the change', () => {
+  it('is not written when changed, reopened or unchanged, and is seen, so never closed', () => {
     const job = listed('1', {
       title: 'Broken Senior Software Engineer',
       locations: [{ text: 'Pune, India' }],
       description: 'Hybrid role. CTC: 12-18 LPA',
     });
-    // As the readers read it before they broke.
-    const [first] = diffListed([job], new Map(), SOURCE, NOW, {
-      classify: (one, employer) =>
-        READERS.read({ ...one, title: one.title.replace('Broken ', '') }, employer),
-    }).writes;
-    const stored = first?.job as CatalogJob;
-    expect(stored).toMatchObject({ field: 'it', workplace: 'hybrid', salary: { basis: 'ctc' } });
-    const reading = {
-      field: stored.field,
-      family: stored.family,
-      level: stored.level,
-      occ: stored.occ,
-      salary: stored.salary,
-      workplace: stored.workplace,
-      locations: stored.locations,
-      countries: stored.countries,
-      classifierVersion: stored.classifierVersion,
-    };
+    const stored = diffListed([job], new Map(), SOURCE, NOW, readFixed).writes[0]
+      ?.job as CatalogJob;
     const moved = { ...job, jobUrl: `${job.jobUrl}-moved` };
-    const changed = diffListed([moved], byId(stored), SOURCE, NOW, options);
-    expect(changed.unread).toBe(1);
-    expect(changed.writes[0]).toMatchObject({
-      kind: 'changed',
-      job: { jobUrl: moved.jobUrl, ...reading },
-    });
     const closed = { ...stored, closedAt: ago(DAY), closedReason: 'not_listed' as const };
-    const reopened = diffListed([job], byId(closed), SOURCE, NOW, options);
-    expect(reopened.writes[0]).toMatchObject({ kind: 'reopened', job: reading });
-    // Unchanged: nothing written.
-    expect(diffListed([job], byId(stored), SOURCE, NOW, options)).toMatchObject({
-      writes: [],
-      reclassified: [],
-      unread: 1,
+    for (const [listing, old] of [
+      [moved, stored],
+      [job, closed],
+      [job, stored],
+    ] as const) {
+      const diff = diffListed([listing], byId(old), SOURCE, NOW, options);
+      expect(diff).toMatchObject({ writes: [], reclassified: [], unread: 1, seen: ['job-1'] });
+    }
+  });
+
+  it('is written as a change by the first visit that can read it: a move and a new workplace', () => {
+    const london = listed('1', {
+      title: 'Broken Software Engineer',
+      locations: [{ text: 'London, UK' }],
+      description: 'In the office.',
     });
+    const stored = diffListed([london], new Map(), SOURCE, NOW, readFixed).writes[0]
+      ?.job as CatalogJob;
+    const manchester = {
+      ...london,
+      locations: [{ text: 'Manchester, UK' }],
+      workplace: 'remote' as const,
+      description: 'Remote, from anywhere in the UK.',
+    };
+    // Broken: nothing written, the stored job as it was (its hash too).
+    const thrown = diffListed([manchester], byId(stored), SOURCE, NOW, options);
+    expect(thrown).toMatchObject({ writes: [], unread: 1 });
+    // Fixed: the change is seen, and written whole.
+    const read = diffListed([manchester], byId(stored), SOURCE, NOW, readFixed);
+    expect(read.unread).toBe(0);
+    const written = read.writes[0]?.job as CatalogJob;
+    expect(read.writes[0]?.kind).toBe('changed');
+    expect(written.locations.map((place) => place.text)).toEqual(['Manchester, UK']);
+    expect(written).toMatchObject({ workplace: 'remote', rev: stored.rev + 1 });
+    const fresh = diffListed([manchester], new Map(), SOURCE, NOW, readFixed).writes[0]?.job;
+    expect(written.dupKey).toBe(fresh?.dupKey);
+    expect(written.dupKey).not.toBe(stored.dupKey);
+    expect(written.contentHash).not.toBe(stored.contentHash);
+  });
+
+  it('writes nothing visit after visit when the feed’s country changed, so its rev stays', () => {
+    const job = listed('1', { title: 'Broken Engineer', locations: [{ text: 'London, UK' }] });
+    let stored = diffListed([job], new Map(), SOURCE, NOW, readFixed).writes[0]?.job as CatalogJob;
+    const abroad = { ...job, locations: [{ text: 'Berlin, Germany', country: 'DE' }] };
+    for (let visit = 0; visit < 4; visit++) {
+      const diff = diffListed([abroad], byId(stored), SOURCE, NOW, options);
+      expect(diff.writes).toEqual([]);
+      stored = diff.writes[0]?.job ?? stored;
+    }
+    expect(stored.rev).toBe(1);
+  });
+
+  it('counts a job listed unchanged without its text whose reading again throws as unread', () => {
+    const job = listed('1', { title: 'Software Engineer', description: 'Hybrid role.' });
+    const stored = diffListed([job], new Map(), SOURCE, NOW, options).writes[0]?.job as CatalogJob;
+    const { description: _d, ...withoutText } = job;
+    // Stored by an older reading, so the list visit reads it again.
+    const older = { ...stored, field: 'unclassified', occ: { method: 'none', confidence: 0 } };
+    const diff = diffListed([withoutText], byId(older as CatalogJob), SOURCE, NOW, {
+      ...options,
+      reread: () => {
+        throw new Error('a reader failed');
+      },
+    });
+    expect(diff).toMatchObject({ writes: [], reclassified: [], unread: 1, seen: ['job-1'] });
   });
 });
 

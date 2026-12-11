@@ -130,6 +130,8 @@ export interface ReclassifyBoard {
   /** Open jobs (`counts.open`). */
   open: number;
   reclassifyQueuedFor?: number;
+  /** When it was last queued: the script queues again the boards queued longest ago first. */
+  reclassifyQueuedAt?: string;
 }
 
 /** The table's other item kinds (data-model section 19). */
@@ -481,8 +483,8 @@ export class CatalogBoardRepository {
   /**
    * #380: what the reclassify script reads of every board, in one scan of `catalog-boards` (the
    * small table; `catalog-jobs` is never scanned): the status, the adapter, the visit, the open
-   * jobs and the version it was last queued for. The other item kinds and the dev test route's
-   * boards are skipped.
+   * jobs and the version it was last queued for, and when. The other item kinds and the dev test
+   * route's boards are skipped.
    */
   async reclassifyScan(): Promise<ReclassifyBoard[]> {
     const boards: ReclassifyBoard[] = [];
@@ -491,7 +493,8 @@ export class CatalogBoardRepository {
       const page = await this.client.send(
         new ScanCommand({
           TableName: this.table,
-          ProjectionExpression: 'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor',
+          ProjectionExpression:
+            'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor, reclassifyQueuedAt',
           ExpressionAttributeNames: { '#status': 'status' },
           ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
         }),
@@ -509,6 +512,9 @@ export class CatalogBoardRepository {
           open: typeof counts?.open === 'number' ? counts.open : 0,
           ...(typeof item.reclassifyQueuedFor === 'number'
             ? { reclassifyQueuedFor: item.reclassifyQueuedFor }
+            : {}),
+          ...(typeof item.reclassifyQueuedAt === 'string'
+            ? { reclassifyQueuedAt: item.reclassifyQueuedAt }
             : {}),
         });
       }

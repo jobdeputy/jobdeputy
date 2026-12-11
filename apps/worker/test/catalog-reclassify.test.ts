@@ -10,7 +10,11 @@ import {
   teamtailor,
 } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
-import { boardsToReclassify, type ReclassifyCandidate } from '../src/catalog-reclassify.js';
+import {
+  boardsToReclassify,
+  type ReclassifyCandidate,
+  reclassifyVersion,
+} from '../src/catalog-reclassify.js';
 import { carriesText, textValidator, trustedValidator } from '../src/catalog-visit.js';
 
 const idle = { state: 'idle', seq: 3 };
@@ -81,6 +85,52 @@ describe('which boards the reclassify script queues (#380)', () => {
       'greenhouse:a',
       'greenhouse:b',
     ]);
+  });
+
+  it('takes the boards queued again oldest first, so a limit below their number moves on', () => {
+    const at = (minute: number) => `2026-12-10T10:${String(minute).padStart(2, '0')}:00.000Z`;
+    const boards = Array.from({ length: 7 }, (_, i) =>
+      board(`greenhouse:b${i}`, { reclassifyQueuedFor: 2, reclassifyQueuedAt: at(i) }),
+    );
+    let minute = 10;
+    const queue = () => {
+      const { due, left } = boardsToReclassify(boards, 2, { again: true, limit: 3 });
+      for (const one of due) Object.assign(one, { reclassifyQueuedAt: at(minute++) });
+      return { due: keys(due), left };
+    };
+    expect(queue()).toEqual({
+      due: ['greenhouse:b0', 'greenhouse:b1', 'greenhouse:b2'],
+      left: { fresh: 0, again: 4 },
+    });
+    expect(queue().due).toEqual(['greenhouse:b3', 'greenhouse:b4', 'greenhouse:b5']);
+    expect(queue().due).toEqual(['greenhouse:b6', 'greenhouse:b0', 'greenhouse:b1']);
+    // One with no time (queued before it was recorded) is the oldest.
+    const { reclassifyQueuedAt: _, ...untimed } = boards[4] as ReclassifyCandidate;
+    boards[4] = untimed;
+    expect(keys(boardsToReclassify(boards, 2, { again: true, limit: 1 }).due)).toEqual([
+      'greenhouse:b4',
+    ]);
+  });
+
+  it('says how many of each group are left after the limit', () => {
+    const boards = [
+      board('greenhouse:a'),
+      board('greenhouse:b'),
+      board('greenhouse:c', { reclassifyQueuedFor: 2 }),
+    ];
+    expect(boardsToReclassify(boards, 2, { limit: 1 }).left).toEqual({ fresh: 1, again: 0 });
+    expect(boardsToReclassify(boards, 2, { again: true, limit: 1 }).left).toEqual({
+      fresh: 1,
+      again: 1,
+    });
+    expect(boardsToReclassify(boards, 2, { again: true }).left).toEqual({ fresh: 0, again: 0 });
+  });
+
+  it('queues for the deployed version only: the one given must be the checkout’s', () => {
+    expect(() => reclassifyVersion(undefined, 2)).toThrow(/--version/);
+    expect(() => reclassifyVersion('1', 2)).toThrow(/checkout/);
+    expect(() => reclassifyVersion('x', 2)).toThrow(/--version/);
+    expect(reclassifyVersion('2', 2)).toBe(2);
   });
 
   it('puts the boards not yet queued before those queued again, and keeps one adapter', () => {

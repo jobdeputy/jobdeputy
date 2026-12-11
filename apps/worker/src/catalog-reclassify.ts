@@ -10,7 +10,7 @@ import {
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, OwnVisit } from '@jobdeputy/db';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
-import type { VisitDeps, VisitReport } from './catalog-visit.js';
+import { carriesText, type VisitDeps, type VisitReport } from './catalog-visit.js';
 
 /**
  * #380 (docs/flows/catalog.md, "Classifying a job, in code"; "Who may do what"): a visit with
@@ -20,11 +20,15 @@ import type { VisitDeps, VisitReport } from './catalog-visit.js';
  * `detail`, `descriptionHash` and `facets` kept).
  *
  * It never touches what a list visit decides: not `lastVisitAt`, `lastCompleteAt`,
- * `lastChangeAt`, the tier, the validator, `failures`, a pending close or any job's close.
- * Its end writes only the visit back to `idle`: nothing on the board says it ran (the script
- * keeps no "done" state; it records only that it queued the visit). A job whose values came
- * partly from its list's text (`asListed.text`) is read again only as far as it can be without
- * the text; the board's list visits, which have the text, do the rest.
+ * `lastChangeAt`, the tier, `failures`, a pending close or any job's close. Its end writes only
+ * the visit back to `idle`: nothing on the board says it ran (the script keeps no "done" state;
+ * it records only that it queued the visit). One exception: on a board whose list carries the
+ * jobs' text (`carriesText`), a visit that rewrote a job (in this run, or perhaps an earlier one
+ * of it) forgets the list's validator. Its jobs were read without the text, perhaps by other
+ * readers than the validator was saved with (a visit queued before a rollback, run after it), so
+ * the next list visit must read the list whole. A job whose values came partly from its list's
+ * text (`asListed.text`) is read again only as far as it can be without the text; the board's
+ * list visits, which have the text, do the rest.
  *
  * Bounded like a long list visit: after about 100 seconds it queues itself again (the same
  * `visitId`, the next `seq`) with its place in `visit.cursor`, the last job ID it went through
@@ -78,8 +82,8 @@ export async function reclassifyVisit(run: {
 }): Promise<VisitReport> {
   const { deps, board, own, report, started } = run;
   const { boardKey } = board;
-  const end = async (why: string): Promise<VisitReport> => {
-    const ended = await deps.visits.endVisit(boardKey, own, {});
+  const end = async (why: string, forget = false): Promise<VisitReport> => {
+    const ended = await deps.visits.endVisit(boardKey, own, forget ? { validator: null } : {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
   const held = (why: ReclassifyHeld) => end(why);
@@ -115,6 +119,7 @@ export async function reclassifyVisit(run: {
     // A row its adapter cannot read: not reviewed.
   }
   if (!reviewed) return held('not_reviewed');
+  const textList = carriesText(adapter);
 
   try {
     return await readAgain(run);
@@ -194,7 +199,9 @@ export async function reclassifyVisit(run: {
       }
     }
     logUnreadable();
-    return end(carried || unreadable > 0 ? 'unreadable' : 'reclassify');
+    // A run before this one (`cursor`) may have rewritten jobs too.
+    const forget = textList && (report.reclassified > 0 || cursor !== undefined);
+    return end(carried || unreadable > 0 ? 'unreadable' : 'reclassify', forget);
   }
 }
 
@@ -209,8 +216,9 @@ export interface ReclassifyCandidate {
   adapter: string;
   visit: { state: string; seq: number };
   open: number;
-  /** The version the script last queued a reclassify visit for. */
+  /** The version the script last queued a reclassify visit for, and when. */
   reclassifyQueuedFor?: number;
+  reclassifyQueuedAt?: string;
 }
 
 /** The statuses a reclassify visit may be queued on (the repository's condition says the same). */
@@ -219,16 +227,24 @@ const READABLE = new Set(['new', 'ok', 'failing']);
 /**
  * #380: which boards the script queues. It keeps no "done" state, only what it queued: readable
  * boards (`new`, `ok`, `failing`) with open jobs and an idle visit, not yet queued for this
- * version, in key order; with `again`, those queued for it already too (after them: after a
- * rollback, or for a visit that ended without running). `adapter` keeps one adapter's boards.
- * `pending` counts the readable boards with open jobs not yet queued for this version, busy
- * ones too: zero says every board has been queued.
+ * version, in key order; with `again`, those queued for it already too, after them and the one
+ * queued longest ago first (one with no time first of all), so a limit below their number moves
+ * on from run to run (after a rollback, or for a visit that ended without running). `adapter`
+ * keeps one adapter's boards. `pending` counts the readable boards with open jobs not yet queued
+ * for this version, busy ones too: zero says every board has been queued. `left`: of each group,
+ * the idle boards the limit kept back (the next run's).
  */
 export function boardsToReclassify(
   boards: readonly ReclassifyCandidate[],
   version: number,
   options: { limit?: number; again?: boolean; adapter?: string } = {},
-): { due: ReclassifyCandidate[]; pending: number; queuedBefore: number; busy: number } {
+): {
+  due: ReclassifyCandidate[];
+  pending: number;
+  queuedBefore: number;
+  busy: number;
+  left: { fresh: number; again: number };
+} {
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   let pending = 0;
   let queuedBefore = 0;
@@ -248,5 +264,33 @@ export function boardsToReclassify(
     if (!before) fresh.push(board);
     else if (options.again) again.push(board);
   }
-  return { due: [...fresh, ...again].slice(0, limit), pending, queuedBefore, busy };
+  again.sort((a, b) => {
+    const at = (board: ReclassifyCandidate) => board.reclassifyQueuedAt ?? '';
+    return at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0;
+  });
+  const due = [...fresh, ...again].slice(0, limit);
+  const takenFresh = Math.min(fresh.length, due.length);
+  const left = {
+    fresh: fresh.length - takenFresh,
+    again: again.length - (due.length - takenFresh),
+  };
+  return { due, pending, queuedBefore, busy, left };
+}
+
+/**
+ * #380: the version the script queues for. Nothing on the stack reports the classifier version
+ * it runs, so the maintainer names it (`--version`), and it must be this checkout's: run from the
+ * commit the stack was deployed from, the two are the deployed one.
+ */
+export function reclassifyVersion(given: string | undefined, checkout: number): number {
+  if (given === undefined || !/^\d{1,6}$/.test(given)) {
+    throw new Error('--version <n>: the classifier version deployed on the stack');
+  }
+  const version = Number(given);
+  if (version !== checkout) {
+    throw new Error(
+      `--version ${version} is not this checkout's classifier version (${checkout}): check out the commit the stack was deployed from`,
+    );
+  }
+  return version;
 }

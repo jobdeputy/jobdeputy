@@ -310,26 +310,19 @@ export function readingAttributes(reading: JobReading) {
   };
 }
 
-function posting(
-  job: ExtractedJob,
-  source: JobSource,
-  options: DiffOptions,
-): { posting: Posting; unread: boolean } {
+function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting | undefined {
   // The board's name, else the listing's company, else the board's key: never nothing.
   const employer = jobEmployer(source, job.companyName);
   // #380: read before it is compared. What the reading changes (places, workplace, pay) is
   // stored; what decides whether the job changed (`contentHash`, `dupKey`, the feed's
   // countries) is still built from the feed's own values, so a better reading alone is never a
   // change of the job or of the board (see `differs`; it may be a classifier-only rewrite).
-  // One job the readers throw on does not stop the visit: it is counted (`unread`) and read with
-  // the feed's own values here; `diffListed` keeps a stored job's own reading instead.
+  // `undefined`: the readers threw on it (`diffListed` writes nothing of it).
   let reading: JobReading;
-  let unread = false;
   try {
     reading = (options.classify ?? feedReading)(job, employer);
   } catch {
-    reading = feedReading(job);
-    unread = true;
+    return undefined;
   }
   const value: Posting = {
     boardKey: source.boardKey,
@@ -353,7 +346,7 @@ function posting(
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
   };
-  return { posting: value, unread };
+  return value;
 }
 
 /** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
@@ -558,8 +551,10 @@ export interface ListDiff {
    */
   reclassified: CatalogJob[];
   /**
-   * #380: jobs the readers threw on. A stored one keeps its stored reading; a new one is stored
-   * with the feed's own values (`feedReading`, unclassified).
+   * #380: jobs the readers threw on (on the listing, or reading a stored one again). None is
+   * written, new, changed, reopened or unchanged: each is in `seen`, so never closed, and left as
+   * stored, its `contentHash` too, so the first visit that can read it writes the change. Counted
+   * in nothing else.
    */
   unread: number;
 }
@@ -589,16 +584,12 @@ export function diffListed(
     done.add(job.jobId);
     diff.seen.push(job.jobId);
     if (skip.has(job.jobId)) continue;
-    const read = posting(job, source, options);
-    const { unread } = read;
+    const next = posting(job, source, options);
+    if (next === undefined) {
+      diff.unread++;
+      continue;
+    }
     const old = stored.get(job.jobId);
-    if (unread) diff.unread++;
-    // A stored job the readers threw on keeps what it was read as: its changes from the feed are
-    // written, never a reading lost to a reader's fault.
-    const next =
-      unread && old !== undefined && !isExpired(old, now)
-        ? withStoredReading(read.posting, old)
-        : read.posting;
     const wanted = options.wantsDescription?.(next.field, next.countries ?? []) ?? false;
 
     if (old === undefined || isExpired(old, now)) {
@@ -620,17 +611,26 @@ export function diffListed(
     const reopened = old.closedAt !== undefined;
     const changed = differs(old, next, job);
     if (!reopened && !changed) {
-      diff.unchanged++;
-      if (options.classify !== undefined && !unread) {
+      if (options.classify !== undefined) {
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
-        let again = withReading(old, next, now, options.wantsDescription);
+        let again: CatalogJob | 'unread' | undefined = withReading(
+          old,
+          next,
+          now,
+          options.wantsDescription,
+        );
         if (again !== undefined && job.description === undefined) {
           // Listed without its text: read again as a `reclassify` visit would, so what came
           // from text it had once (`asListed.text`) is kept, never read away.
           again = rereadJob(old, options, jobEmployer(source, job.companyName), now);
         }
+        if (again === 'unread') {
+          diff.unread++;
+          continue;
+        }
         if (again !== undefined) diff.reclassified.push(again);
       }
+      diff.unchanged++;
       continue;
     }
     // Whether the text may have changed: a list that carries it says. One that does not cannot,
@@ -689,29 +689,19 @@ export function diffListed(
 // Classifying again (#380)
 // ---------------------------------------------------------------------------------------------
 
-/** A list visit's `reclassify`-style rewrite of one stored job, or none (also when it throws). */
+/** A list visit's `reclassify`-style rewrite of one stored job, none, or `unread` (it threw). */
 function rereadJob(
   stored: CatalogJob,
   options: DiffOptions,
   employer: string,
   now: Date,
-): CatalogJob | undefined {
+): CatalogJob | 'unread' | undefined {
   if (options.reread === undefined) return undefined;
   try {
     return reclassifiedJob(stored, options.reread(stored, employer), now, options.wantsDescription);
   } catch {
-    return undefined;
+    return 'unread';
   }
-}
-
-/** A posting with the stored job's reading in place of its own (the readers threw on it). */
-function withStoredReading(listed: Posting, stored: CatalogJob): Posting {
-  const kept = { ...listed } as Record<string, unknown>;
-  for (const name of [...READ, 'classifierVersion'] as const) {
-    delete kept[name];
-    if (stored[name] !== undefined) kept[name] = stored[name];
-  }
-  return kept as unknown as Posting;
 }
 
 /** The attributes a reading decides. Not `facets` (the description step's, #381). */
