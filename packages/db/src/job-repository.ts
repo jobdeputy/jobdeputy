@@ -404,7 +404,10 @@ export class JobRepository {
     bind('extraction', job.extraction);
     // Required, but a list may name no places ("3 Locations"): keep ones read before.
     bind('locations', job.locations, job.locations.length === 0);
+    // #385: a brought job's match is its own write (below): one the person removed stays removed.
+    const brought = job.origin === 'pasted' || job.origin === 'agent';
     for (const field of OPTIONAL_POSTING) {
+      if (brought && (field === 'catalogRef' || field === 'applyUrl')) continue;
       if (job[field] !== undefined) bind(field, job[field]);
     }
     bind('lastCrawlId', context.crawlId);
@@ -422,6 +425,12 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
+    // #385: brought again with no match now: the old match, and the apply page it gave, go.
+    if (brought && job.catalogRef === undefined) {
+      names['#catalogRef'] = 'catalogRef';
+      names['#applyUrl'] = 'applyUrl';
+      remove.push('#catalogRef', '#applyUrl');
+    }
     const { fit } = job;
     const hides = fit !== undefined && isHidden(fit) && context.expiresAt !== undefined;
     if (fit) {
@@ -473,6 +482,7 @@ export class JobRepository {
     if (old?.firstCrawlId === undefined || old.firstCrawlId === context.crawlId) {
       await this.writeOrigin(userId, job, context);
     }
+    if (brought && job.catalogRef !== undefined) await this.writeMatch(userId, job);
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
     if (hides && old?.status !== undefined && old.status !== 'new') {
       await this.client
@@ -495,6 +505,38 @@ export class JobRepository {
       old.contentHash !== job.contentHash ||
       (job.descriptionHash !== undefined && old.descriptionHash !== job.descriptionHash);
     return changed ? 'updated' : 'unchanged';
+  }
+
+  /**
+   * #385: a brought job's match and the apply page it gives, unless the person removed a match
+   * from this job (`matchRemoved`): bringing it again never puts one back.
+   */
+  private async writeMatch(userId: string, job: JobPosting) {
+    const names: Record<string, string> = {
+      '#ref': 'catalogRef',
+      '#apply': 'applyUrl',
+      '#removed': 'matchRemoved',
+    };
+    await this.client
+      .send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression:
+            job.applyUrl !== undefined
+              ? 'SET #ref = :ref, #apply = :apply'
+              : 'SET #ref = :ref REMOVE #apply',
+          ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(#removed)',
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: {
+            ':ref': job.catalogRef,
+            ...(job.applyUrl !== undefined ? { ':apply': job.applyUrl } : {}),
+          },
+        }),
+      )
+      .catch((error) => {
+        if (!isConditionFailure(error)) throw error;
+      });
   }
 
   /** #374: the job's origin, only on the item this crawl made (its condition checks that). */
@@ -1290,15 +1332,18 @@ export class JobRepository {
             Update: {
               TableName: this.table,
               Key: { userId, jobId },
-              UpdateExpression: 'SET updatedAt = :now REMOVE #ref, #apply',
+              // #385: removed for good: bringing the job again never matches it again.
+              UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
               ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
               ExpressionAttributeNames: {
                 '#ref': 'catalogRef',
                 '#apply': 'applyUrl',
                 '#origin': 'origin',
+                '#removed': 'matchRemoved',
               },
               ExpressionAttributeValues: {
                 ':now': at.toISOString(),
+                ':true': true,
                 ':pasted': 'pasted',
                 ':agent': 'agent',
               },

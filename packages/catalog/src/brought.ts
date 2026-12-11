@@ -59,7 +59,11 @@ export function broughtBoards(link: string | undefined, companyName: string): Br
   // Accents dropped as slugs drop them; a name with any other letter guesses no slug.
   const words = cleanedName(companyName.normalize('NFKD').replace(/\p{M}/gu, '')).split(' ');
   if (words.some((w) => !/^[a-z0-9]+$/.test(w))) return [];
-  const slugs = [...new Set([words.join(''), words.join('-')])];
+  // "Acme, Inc." is usually the board `acme`: tried too, its name checked as always.
+  const plain = withoutSuffix(words);
+  const slugs = [
+    ...new Set([words.join(''), words.join('-'), plain.join(''), plain.join('-')]),
+  ].filter((slug) => slug !== '');
   return NAMED_PLATFORMS.flatMap((ats) =>
     slugs.map((slug) => ({
       boardKey: boardKey(ats === 'lever' ? { ats, slug, eu: false } : { ats, slug }),
@@ -68,28 +72,64 @@ export function broughtBoards(link: string | undefined, companyName: string): Br
   );
 }
 
-/** Whether a board chosen by name is the employer's: its own name, else its jobs' employer. */
+/** Legal suffixes a company's name may carry and its board's name may not. */
+const LEGAL_SUFFIXES = new Set([
+  'inc',
+  'incorporated',
+  'llc',
+  'ltd',
+  'limited',
+  'corp',
+  'corporation',
+  'co',
+  'gmbh',
+  'plc',
+  'pvt',
+  'private',
+  'sa',
+  'ag',
+  'bv',
+]);
+
+/** The name's words without its trailing legal suffixes ("acme robotics pvt ltd" → acme robotics). */
+function withoutSuffix(words: string[]): string[] {
+  let end = words.length;
+  while (end > 1 && LEGAL_SUFFIXES.has(words[end - 1] as string)) end -= 1;
+  return words.slice(0, end);
+}
+
+/**
+ * Whether a board chosen by name is the employer's: its own name, else its jobs' employer, the
+ * same as theirs once legal suffixes are set aside ("Acme, Inc." is "Acme").
+ */
 export function isEmployersBoard(
   companyName: string,
   board: { name?: string | undefined },
   jobs: Pick<CatalogJob, 'companyName'>[],
 ): boolean {
-  const wanted = cleanedName(companyName);
+  const plain = (text: string) => withoutSuffix(cleanedName(text).split(' ')).join(' ');
   const name = board.name ?? jobs.find((j) => j.companyName !== undefined)?.companyName;
-  return name !== undefined && cleanedName(name) === wanted;
+  return name !== undefined && plain(name) === plain(companyName);
 }
 
-/** Whether a catalog job is at the place the person typed (any of its places, either way). */
+/** `part` as whole words of `text` (both cleaned): "austin" is in "austin tx", "tx" never decides. */
+const hasWords = (text: string, part: string) => part !== '' && ` ${text} `.includes(` ${part} `);
+
+/** A place's own name: its city, else what comes before its first comma ("Austin, TX" → austin). */
+const placeName = (text: string) => cleanedName(text.split(',')[0] ?? '');
+
+/**
+ * Whether a catalog job is at the place the person typed: one of its places' names (its city,
+ * else its text up to the first comma) is whole words of what they typed, or the other way
+ * round. A region or country alone ("TX", "US") never makes two places the same.
+ */
 function atPlace(job: Pick<CatalogJob, 'locations'>, place: string): boolean {
   const wanted = cleanedName(place);
   if (wanted === '') return true;
+  const wantedName = placeName(place);
   return job.locations.some((l) => {
-    const parts = [l.text, l.city, l.region].flatMap((p) =>
-      p === undefined ? [] : [cleanedName(p)],
-    );
-    return parts.some(
-      (p) => p !== '' && (p === wanted || p.includes(wanted) || wanted.includes(p)),
-    );
+    const name = l.city !== undefined ? cleanedName(l.city) : placeName(l.text);
+    return hasWords(wanted, name) || hasWords(cleanedName(l.text), wantedName);
   });
 }
 

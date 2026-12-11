@@ -1613,7 +1613,7 @@ describe('crawl worker: a job the person brought (#385)', () => {
     const job = saved(deps);
     expect(job).toMatchObject({
       jobId: JOB,
-      dedupeKey: `brought:url:${LINK}`,
+      dedupeKey: `brought:url:${LINK}|acme robotics|backend engineer`,
       title: 'Backend Engineer',
       jobUrl: LINK,
       companyKey: 'name:acme-robotics',

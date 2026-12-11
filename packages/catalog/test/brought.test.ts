@@ -59,6 +59,11 @@ describe('broughtBoards (#385)', () => {
     expect(isEmployersBoard('Acme Robotics', { name: 'Acme Foods' }, [])).toBe(false);
     expect(isEmployersBoard('Acme', {}, [{ companyName: 'Acme' }])).toBe(true);
     expect(isEmployersBoard('Acme', {}, [])).toBe(false);
+    // Legal suffixes aside: "Stripe, Inc." is the board "Stripe".
+    expect(isEmployersBoard('Stripe, Inc.', { name: 'Stripe' }, [])).toBe(true);
+    expect(broughtBoards(undefined, 'Stripe, Inc.').map((b) => b.boardKey)).toContain(
+      'greenhouse:stripe',
+    );
   });
 });
 
@@ -83,6 +88,24 @@ describe('matchBrought', () => {
     // A closed job is never matched.
     expect(matchBrought({ title: 'Backend Engineer', location: 'Leeds' }, jobs)).toBeUndefined();
     expect(matchBrought({ title: 'Data Scientist', location: 'Pune' }, jobs)).toBeUndefined();
+  });
+
+  it('never takes a region or country for the place', () => {
+    const houston = job('7', {
+      locations: [{ text: 'Houston, TX', city: 'Houston', region: 'TX' }],
+    });
+    expect(
+      matchBrought({ title: 'Backend Engineer', location: 'Austin, TX' }, [houston]),
+    ).toBeUndefined();
+    const us = job('8', { locations: [{ text: 'Remote, US', region: 'US' }] });
+    expect(matchBrought({ title: 'Backend Engineer', location: 'Columbus' }, [us])).toBeUndefined();
+    expect(matchBrought({ title: 'Backend Engineer', location: 'Houston' }, [houston])?.jobId).toBe(
+      '7',
+    );
+    expect(
+      matchBrought({ title: 'Backend Engineer', location: 'Houston, Texas, USA' }, [houston])
+        ?.jobId,
+    ).toBe('7');
   });
 });
 

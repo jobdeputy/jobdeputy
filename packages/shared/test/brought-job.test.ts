@@ -64,7 +64,7 @@ describe('a brought job’s keys', () => {
         companyName: 'Acme',
         link: 'https://example.org/j/1',
       }),
-    ).toBe('brought:url:https://example.org/j/1');
+    ).toBe('brought:url:https://example.org/j/1|acme|engineer');
     expect(
       broughtDedupeKey({ title: 'Backend  Engineer', companyName: 'ACME', location: 'Pune, IN' }),
     ).toBe('brought:text:acme|backend engineer|pune in');

@@ -9,6 +9,7 @@ import { ShownConflictError } from '@jobdeputy/db';
 import {
   BROUGHT_REASON,
   type CrawlLimitsConfig,
+  companyLimitFor,
   compareRank,
   effectiveCompanyJobsLimit,
   type RankedJob,
@@ -186,7 +187,13 @@ export async function rankCompany(
 ): Promise<LimitResult> {
   for (let attempt = 1; ; attempt++) {
     const current = await store.get(userId, companyKey);
-    const result = applyCompanyLimit(current.shown, read, candidates, limit);
+    // #385: a brought employer's jobs are never hidden by the limit (`companyLimitFor`).
+    const result = applyCompanyLimit(
+      current.shown,
+      read,
+      candidates,
+      companyLimitFor(companyKey, limit),
+    );
     try {
       await store.put(userId, companyKey, result.shown, current.version);
       return result;

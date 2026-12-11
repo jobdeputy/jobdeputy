@@ -103,13 +103,29 @@ const cleaned = (text: string) =>
  * board's crawled jobs, so neither ever pushes the other out of its shown list.
  */
 export function broughtCompanyKey(companyName: string): string {
-  return `name:${cleaned(companyName).replaceAll(' ', '-')}`;
+  return `${BROUGHT_COMPANY_PREFIX}${cleaned(companyName).replaceAll(' ', '-')}`;
+}
+
+/** The start of a brought job's `companyKey`: only brought jobs have it (a crawl never does). */
+export const BROUGHT_COMPANY_PREFIX = 'name:';
+
+/**
+ * How many of a brought employer's jobs are shown (#385: the person chose each one, so the
+ * jobs-per-company limit never hides one; 100 keeps the shown list's item small, and the day's
+ * searches bound how fast it fills).
+ */
+export const BROUGHT_PER_COMPANY = 100;
+
+/** The jobs-per-company limit for `companyKey`: `limit`, or `BROUGHT_PER_COMPANY` for a brought employer. */
+export function companyLimitFor(companyKey: string, limit: number): number {
+  return companyKey.startsWith(BROUGHT_COMPANY_PREFIX) ? BROUGHT_PER_COMPANY : limit;
 }
 
 /**
- * `jobs.dedupeKey` of a brought job: its link, else its employer, title and place. Never equal to
- * a crawl's key (`ats:`, `url:`, `text:`), so a brought job never changes a crawled one, and the
- * same job brought again is the same item.
+ * `jobs.dedupeKey` of a brought job: its link with its employer and title (one careers page can
+ * be the link of several jobs), else its employer, title and place. Never equal to a crawl's key
+ * (`ats:`, `url:`, `text:`), so a brought job never changes a crawled one, and the same job
+ * brought again is the same item.
  */
 export function broughtDedupeKey(job: {
   title: string;
@@ -117,7 +133,9 @@ export function broughtDedupeKey(job: {
   location?: string | undefined;
   link?: string | undefined;
 }): string {
-  if (job.link !== undefined) return `brought:url:${job.link}`;
+  if (job.link !== undefined) {
+    return `brought:url:${job.link}|${cleaned(job.companyName)}|${cleaned(job.title)}`;
+  }
   return `brought:text:${cleaned(job.companyName)}|${cleaned(job.title)}|${cleaned(job.location ?? '')}`;
 }
 

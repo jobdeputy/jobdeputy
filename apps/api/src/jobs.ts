@@ -22,6 +22,7 @@ import {
   type CrawlLimitsConfig,
   callerFromEvent,
   companiesPageQuery,
+  companyLimitFor,
   compareRank,
   cooldownUntil,
   createLogger,
@@ -368,7 +369,7 @@ async function companiesPage(
         .sort((a, b) => compareRank(a.rank, b.rank))
         .map(({ job }) => jobSummary(job))
         .filter((j) => !j.hidden)
-        .slice(0, perCompany);
+        .slice(0, companyLimitFor(c.companyKey, perCompany));
       if (jobs.length === 0) continue;
       const companyName = jobs.find((j) => j.companyName)?.companyName;
       companies.push({ companyKey: c.companyKey, ...(companyName ? { companyName } : {}), jobs });
@@ -417,8 +418,11 @@ async function matches(userId: string, deps: JobsDeps) {
     const others = Object.entries(byJob).flatMap(([id, at]) => (id === job.jobId ? [] : [at]));
     return cooldownUntil(others, now, limits.applyCompanyLimit, limits.applyCooldownDays);
   };
-  const companies = shown.map((c) => rankShown(c.shown));
-  const ids = companies.flat().map((r) => r.jobId);
+  const companies = shown.map((c) => ({
+    ranked: rankShown(c.shown),
+    cap: companyLimitFor(c.companyKey, perCompany),
+  }));
+  const ids = companies.flatMap((c) => c.ranked).map((r) => r.jobId);
   const batches: string[][] = [];
   for (let i = 0; i < ids.length; i += MATCHES_READ) batches.push(ids.slice(i, i + MATCHES_READ));
   const found = new Map<string, JobSummaryItem>();
@@ -433,7 +437,7 @@ async function matches(userId: string, deps: JobsDeps) {
     rank: RankedJob;
     view: ReturnType<typeof jobSummary> & { coolingDownUntil?: string };
   }[] = [];
-  for (const ranked of companies) {
+  for (const { ranked, cap } of companies) {
     const places = ranked
       .map((rank) => ({ rank, job: found.get(rank.jobId) }))
       // A job applied to keeps its place while its posting is open, even if a later crawl hid
@@ -446,7 +450,7 @@ async function matches(userId: string, deps: JobsDeps) {
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
-      .slice(0, perCompany);
+      .slice(0, cap);
     for (const { rank, job } of places) {
       if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
         const until = cooling(job);

@@ -1887,9 +1887,14 @@ describe('JobRepository.removeCatalogRef (#385)', () => {
     const tx = firstSent<TransactWriteCommand>(send).input.TransactItems ?? [];
     expect(tx[0]?.Update).toMatchObject({
       Key: { userId: USER, jobId: J },
-      UpdateExpression: 'SET updatedAt = :now REMOVE #ref, #apply',
+      UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
       ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
-      ExpressionAttributeNames: { '#ref': 'catalogRef', '#apply': 'applyUrl', '#origin': 'origin' },
+      ExpressionAttributeNames: {
+        '#ref': 'catalogRef',
+        '#apply': 'applyUrl',
+        '#origin': 'origin',
+        '#removed': 'matchRemoved',
+      },
     });
     expect(tx[1]?.Put?.Item).toMatchObject({ name: 'job.match_removed', userId: USER });
   });
@@ -1911,5 +1916,41 @@ describe('JobRepository.removeCatalogRef (#385)', () => {
       throw cancelled('ThrottlingError');
     });
     await expect(repo(other.c).removeCatalogRef(USER, J, audit)).rejects.toThrow('cancelled');
+  });
+});
+
+describe('JobRepository.save: a brought job’s match (#385)', () => {
+  const brought = (over: Partial<JobPosting> = {}) =>
+    posting({ origin: 'pasted', jobUrl: undefined, ...over } as Partial<JobPosting>);
+
+  it('writes a match on its own, never over one the person removed', async () => {
+    const { c, send } = client(() => ({ Attributes: {} }));
+    const ref = { boardKey: 'greenhouse:acme', jobId: '11' };
+    await repo(c).save(
+      USER,
+      [brought({ catalogRef: ref, applyUrl: 'https://x.example/apply' })],
+      CONTEXT,
+    );
+    const updates = send.mock.calls.map((call) => (call[0] as UpdateCommand).input);
+    expect(Object.values(updates[0]?.ExpressionAttributeNames ?? {})).not.toContain('catalogRef');
+    expect(Object.values(updates[0]?.ExpressionAttributeNames ?? {})).not.toContain('jobUrl');
+    const match = updates.find((u) => u.UpdateExpression?.includes('#ref'));
+    expect(match).toMatchObject({
+      UpdateExpression: 'SET #ref = :ref, #apply = :apply',
+      ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(#removed)',
+      ExpressionAttributeValues: { ':ref': ref, ':apply': 'https://x.example/apply' },
+    });
+  });
+
+  it('brought again with no match now, its old match and apply page go', async () => {
+    const { c, send } = client(() => ({ Attributes: {} }));
+    await repo(c).save(USER, [brought()], CONTEXT);
+    const first = firstSent<UpdateCommand>(send).input;
+    expect(first.UpdateExpression).toContain('REMOVE #closedAt, #catalogRef, #applyUrl');
+    expect(
+      send.mock.calls.some((call) =>
+        String((call[0] as UpdateCommand).input.UpdateExpression).startsWith('SET #ref'),
+      ),
+    ).toBe(false);
   });
 });
