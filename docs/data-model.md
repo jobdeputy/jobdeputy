@@ -259,7 +259,7 @@ Key: `userId`, `auditId` (ULID, so entries are ordered by time). Written in the 
 
 `name`: every change to the user's data (T06d), written in the same transaction as the change; a failed change writes none:
 
-- by the user: `profile.saved`, `profile.skillAdded`, `applicant.saved`, `voluntary.saved` (#53: no values, only the new version), `search.saved`, `role.created`, `role.updated`, `role.deleted`, `document.upload_started`, `document.renamed`, `document.default_changed`, `document.deleted`, `crawl.requested`, `crawl_limit.changed`, `report.sent` (#164: no words, only its ID);
+- by the user: `profile.saved`, `profile.skillAdded`, `applicant.saved`, `voluntary.saved` (#53: no values, only the new version), `search.saved`, `role.created`, `role.updated`, `role.deleted`, `document.upload_started`, `document.renamed`, `document.default_changed`, `document.deleted`, `crawl.requested`, `job.brought` (#385: `detail {jobId, origin, client}`, no words of the job), `job.match_removed` (#385), `crawl_limit.changed`, `report.sent` (#164: no words, only its ID);
 - by the system: `document.ready`, `document.rejected`, `document.failed`, `crawl.succeeded`, `crawl.failed`;
 - not recorded: account deletion (it erases the history too) and internal steps (a document starting processing, a crawl attempt starting).
 

@@ -140,10 +140,9 @@ export function matchBrought(
   jobs: CatalogJob[],
 ): CatalogJob | undefined {
   const open = jobs.filter((j) => j.closedAt === undefined);
-  if (brought.jobId !== undefined) {
-    const named = open.find((j) => j.jobId === brought.jobId);
-    if (named) return named;
-  }
+  // The link names its posting: that one while it is open, never another by its title (a wrong
+  // match is worse than none).
+  if (brought.jobId !== undefined) return open.find((j) => j.jobId === brought.jobId);
   const title = cleanedName(brought.title);
   if (title === '') return undefined;
   const same = open.filter((j) => cleanedName(j.title) === title);

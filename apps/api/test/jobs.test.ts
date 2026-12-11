@@ -298,7 +298,10 @@ describe('a brought job’s catalog match (#385)', () => {
     answers: true,
     adapters: { greenhouse: { enabled: true } },
   };
-  const ON = { catalogSwitches: vi.fn(async () => SWITCHES) };
+  const ON = {
+    catalogSwitches: vi.fn(async () => SWITCHES),
+    catalogBoardStatus: vi.fn(async () => ({ status: 'ok', adapter: 'greenhouse' })),
+  };
 
   it('shows the matched posting’s title, employer and closing, read now', async () => {
     const d: JobsDeps = {
@@ -391,6 +394,9 @@ describe('a brought job’s catalog match (#385)', () => {
       catalogBoardStatus: vi.fn(async () => ({ status: 'removed', adapter: 'greenhouse' })),
     });
     expect(body(await get(removed)).catalogMatch).toEqual({ gone: true });
+    // No board row any more: gone too.
+    const noBoard = with_({ ...ON, catalogBoardStatus: vi.fn(async () => undefined) });
+    expect(body(await get(noBoard)).catalogMatch).toEqual({ gone: true });
   });
 
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {

@@ -293,9 +293,16 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
       switches.answers &&
       limits.costMode !== 'paused' &&
       (board?.adapter === undefined || adapters[board.adapter]?.enabled === true);
+    // (Without a board row the adapter is unknown: the row's absence decides, below.)
     if (!answering) return { catalogMatch: { unread: true } };
     // An employer who opted out, a board paused or removed: nothing of theirs is shown.
-    if (board?.status === 'opted_out' || board?.status === 'paused' || board?.status === 'removed')
+    // No such board any more, or one that gives nothing out: gone.
+    if (
+      board === undefined ||
+      board.status === 'opted_out' ||
+      board.status === 'paused' ||
+      board.status === 'removed'
+    )
       return { catalogMatch: { gone: true } };
     const found = await deps.catalogJob(boardKey, jobId);
     if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };

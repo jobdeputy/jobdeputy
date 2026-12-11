@@ -275,7 +275,7 @@ sequenceDiagram
 ```
 
 - It counts as one of the day's searches and holds an active slot while it runs; it uses the person's AI, and with the platform model a free run (none left: saved and ranked by keywords only). While the platform is paused, it is refused (429).
-- The match is never a guess: the posting the link names, while it is open, else the one open job with the same title at the employer (narrowed by place). Two candidates and no place to tell them apart: no match. A board found by the employer's name is used only when its own name, or its jobs' employer, is that name.
+- The match is never a guess: the posting the link names, while it is open (a closed one is no match, never another by its title); without such a link, the one open job with the same title at the employer (narrowed by place). Boards removed or not read yet are passed over too. Two candidates and no place to tell them apart: no match. A board found by the employer's name is used only when its own name, or its jobs' employer, is that name.
 - It is matched only while the catalog answers people (`answers` on, not cost-paused, the board's adapter on).
 - The person's pane shows the matched posting (its title, employer, and when the employer closed it; nothing of an opted-out or paused board), read when the job opens; Remove the match (`DELETE /me/jobs/{jobId}/catalog-ref`) takes away `catalogRef` and the apply link it gave (audited `job.match_removed`).
 

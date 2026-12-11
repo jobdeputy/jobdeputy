@@ -50,7 +50,8 @@ async function lookUp(
     for (const board of broughtBoards(paste.link, paste.companyName)) {
       const row = await catalog.board(board.boardKey);
       // Nothing of an opted-out or paused board is given out.
-      if (!row || row.status === 'opted_out' || row.status === 'paused') continue;
+      // Nor of one removed, or not read yet.
+      if (!row || ['opted_out', 'paused', 'removed', 'new'].includes(row.status)) continue;
       // Nor of a board whose adapter is off.
       if (!adapterOn(row.adapter)) continue;
       // A board found by a slug alone is the employer's only when its own name says so.

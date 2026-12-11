@@ -74,6 +74,11 @@ describe('matchBrought', () => {
     expect(
       matchBrought({ title: 'Nothing like it', jobId: '2' }, [job('2', { closedAt: 'x' })]),
     ).toBeUndefined();
+    // Named but closed: never another posting with its title.
+    const sameTitle = job('1').title;
+    expect(
+      matchBrought({ title: sameTitle, jobId: '2' }, [job('1'), job('2', { closedAt: 'x' })]),
+    ).toBeUndefined();
   });
 
   it('matches the one open job with the same title, narrowed by the place', () => {
