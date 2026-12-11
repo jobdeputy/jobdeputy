@@ -36,6 +36,7 @@ import { recruitee } from '../src/recruitee.js';
 import { rippling } from '../src/rippling.js';
 // #397: built, not registered, so not exported: imported by path.
 import { zohoRecruit } from '../src/zohorecruit.js';
+import { expectSameDiffs } from './diff-parity.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
@@ -840,5 +841,48 @@ describe("Workday's catalog key (0034)", () => {
     expect(workday.boardKey(own)).toBe(boardKey(own));
     // The per-person key on the shared host is today's, without the tenant (#400).
     expect(boardKey(shared)).toBe('workday:wd3.myworkdaysite.com/external');
+  });
+});
+
+describe('reading the jobs with the classifier changes no visit’s decision (#380)', () => {
+  it.each(CASES)('$adapter.id', async (c) => {
+    const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expectSameDiffs(result.jobs);
+  });
+
+  // The visit stores a text list's validator as `r<readers' version>|<validator>` and trusts only
+  // that shape (`trustedValidator` in the worker): a feed's own must never look like one.
+  const withText = CASES.filter((c) => c.adapter.supports.descriptionInList);
+  it.each(withText)(
+    '$adapter.id: its list carries text, and its validator is a list hash',
+    async (c) => {
+      expect(c.adapter.family).toBe('feed');
+      const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+      if ('unchanged' in result) throw new Error('A first read is never unchanged');
+      if (result.validator !== undefined) {
+        expect(result.validator).toMatch(/^list:[0-9a-f]{32}$/);
+        expect(result.validator).not.toMatch(/^r\d+\|/);
+      }
+    },
+  );
+
+  it('covers Teamtailor, Pinpoint, Zoho Recruit and Keka, which validate a list that carries text', async () => {
+    expect(withText.map((c) => c.adapter.id)).toEqual(
+      expect.arrayContaining([
+        'teamtailor',
+        'pinpoint',
+        'personio',
+        'zohorecruit',
+        'keka',
+        'ashby',
+        'gem',
+      ]),
+    );
+    for (const id of ['teamtailor', 'pinpoint', 'zohorecruit', 'keka']) {
+      const c = CASES.find((one) => one.adapter.id === id) as (typeof CASES)[number];
+      const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+      expect('validator' in result && result.validator).toMatch(/^list:[0-9a-f]{32}$/);
+    }
   });
 });

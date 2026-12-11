@@ -158,10 +158,15 @@ describe('what a pasted link does', () => {
   });
 
   it('crawls a board not read yet (new) and queues its first visit', () => {
-    expect(resolve(BOARD, { board: board({ status: 'new' }) })).toEqual({
-      kind: 'crawl',
-      visit: 'first',
-    });
+    const { lastVisitAt: _, ...never } = board({ status: 'new' });
+    expect(resolve(BOARD, { board: never })).toEqual({ kind: 'crawl', visit: 'first' });
+    // #380: a board a read kept new is visited again only after the same 12 hours as a refresh.
+    expect(
+      resolve(BOARD, { board: board({ status: 'new', lastVisitAt: ago(PASTE_FRESH_MS - 1) }) }),
+    ).toEqual({ kind: 'crawl' });
+    expect(
+      resolve(BOARD, { board: board({ status: 'new', lastVisitAt: ago(PASTE_FRESH_MS) }) }),
+    ).toEqual({ kind: 'crawl', visit: 'first' });
   });
 
   it('gives no list for a held board it never read whole, and dates only a whole read (#374)', () => {

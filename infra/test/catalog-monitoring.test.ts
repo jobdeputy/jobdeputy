@@ -50,10 +50,17 @@ describe('the catalog dashboard (#383)', () => {
       catalogQueries.jobs(true),
       catalogQueries.guard(true),
       catalogQueries.usage(true),
+      catalogQueries.classifierFailed(true),
     ]) {
       expect(body).toContain(escaped(query));
     }
-    for (const metric of ['ApproximateAgeOfOldestMessage', 'AdapterTripped', 'Errors']) {
+    for (const metric of [
+      'ApproximateAgeOfOldestMessage',
+      'AdapterTripped',
+      'Errors',
+      'ReadersFailed',
+      'ReadersStalled',
+    ]) {
       expect(body).toContain(metric);
     }
   });

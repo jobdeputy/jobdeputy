@@ -88,6 +88,12 @@ export class CatalogMonitoring extends Construct {
       ),
       query('Visits per day, by adapter and outcome', visitLogs, catalogQueries.visits(true)),
       query(
+        'Visits where the classifier threw on most of the list (skipped, or read on by a stalled board), and their boards, per day',
+        visitLogs,
+        catalogQueries.classifierFailed(true),
+        LogQueryVisualizationType.BAR,
+      ),
+      query(
         'Mass-close guard: visits that held jobs back, and the jobs held, per day',
         visitLogs,
         catalogQueries.guard(true),
@@ -115,9 +121,10 @@ export class CatalogMonitoring extends Construct {
         width: 12,
       }),
       new GraphWidget({
-        title: 'Adapters switched off, and planner and worker errors',
+        title: 'Adapters switched off, readers that failed or stalled a board, and errors',
         left: [
           ...(visits.adapterTripped ? [visits.adapterTripped] : []),
+          ...visits.readerFaults,
           visits.planner.fn.metricErrors({ period: Duration.hours(1) }),
           visits.worker.fn.metricErrors({ period: Duration.hours(1) }),
         ],

@@ -369,8 +369,11 @@ const cursorOf = (p: Place) =>
 /**
  * The validator: the list's hash, its mark, where the next round of re-reads starts, and when
  * the round last moved on (`sitemap:<hash>:<through>:<turn>:<turnAt>`). An "unchanged" visit
- * keeps it as it is, so on a quiet board the time since `turnAt` grows until a page is due. A visit that could not read every page it should have
- * gives no hash, so the next one is never "unchanged".
+ * keeps it as it is, so on a quiet board the time since `turnAt` grows until a page is due. A
+ * visit that could not read every page it should have gives no hash, so the next one is never
+ * "unchanged". One with no mark (`forgetSitemapMark` on a first visit) reads from the last
+ * complete read (`ctx.since`), every page it does not hold, as a visit with no validator, and
+ * keeps the round.
  */
 const VALIDATOR = /^sitemap:([0-9a-f]{32}|x):(\d{0,15})(?::(\d{1,7})(?::(\d{1,15}))?)?$/;
 
@@ -383,6 +386,25 @@ function parseValidator(validator: string | undefined) {
     turn: m[3] === undefined ? 0 : Number(m[3]) % TURN,
     ...(m[4] !== undefined ? { turnAt: Number(m[4]) } : {}),
   };
+}
+
+/**
+ * #380: the validator with its hash forgotten, its mark put back to the `previous` validator's
+ * (the one the visit was given: none on a first visit), and the round's place (`turn`, `turnAt`)
+ * kept. The visit's caller saves it when a job it could not store was on a page read (the
+ * readers threw on it, or a rewrite was left over): the next visit reads again the pages changed
+ * since the previous mark (that page among them; with no mark, every page it does not hold,
+ * from the last complete read), and the round of re-reads still moves on. `undefined` for one
+ * that is not this adapter's.
+ */
+export function forgetSitemapMark(
+  validator: string | undefined,
+  previous?: string,
+): string | undefined {
+  const saved = parseValidator(validator);
+  if (saved === undefined) return undefined;
+  const through = parseValidator(previous)?.through;
+  return `sitemap:x:${through ?? ''}:${saved.turn}${saved.turnAt !== undefined ? `:${saved.turnAt}` : ''}`;
 }
 
 /** The round of re-reads goes over the job IDs in millionths. */
@@ -525,10 +547,9 @@ export function sitemapAdapter(
         turn: saved?.turn ?? 0,
         width,
         ...(turnAt !== undefined ? { turnAt } : {}),
-        ...(saved !== undefined
-          ? saved.through !== undefined
-            ? { through: saved.through }
-            : {}
+        // A validator with no mark (`forgetSitemapMark`) reads from the last complete read.
+        ...(saved?.through !== undefined
+          ? { through: saved.through }
           : hasSince
             ? { through: since - SITEMAP_ADAPTER_LIMITS.sinceMarginMs }
             : {}),
