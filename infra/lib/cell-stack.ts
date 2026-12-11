@@ -1349,17 +1349,21 @@ export class CellStack extends Stack {
         // #385: a brought job's catalog match, and its board's status, read when the job is opened.
         CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
         CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
+        CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
       },
     });
     // #385: one catalog job (GetItem): a brought job's match, its title and whether it closed.
     catalogJobsTable.grant(jobsApi.fn, 'dynamodb:GetItem');
-    // #385: and its board's status alone, so a match to an opted-out or paused board is withheld.
+    // #385: and its board's status and adapter alone, so a match to a board that gives nothing
+    // out (opted out, paused, removed, its adapter off) is withheld.
     jobsApi.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['dynamodb:GetItem'],
         resources: [catalogBoardsTable.tableArn],
         conditions: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['boardKey', 'status'] },
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['boardKey', 'status', 'adapter'],
+          },
           StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
         },
       }),
@@ -1414,8 +1418,12 @@ export class CellStack extends Stack {
         },
       }),
     );
+    // #385: and the catalog's switches (a match is shown only while the catalog answers people).
     jobsApi.fn.addToRolePolicy(
-      new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [crawlLimits.parameterArn, catalogSwitches.parameterArn],
+      }),
     );
 
     const httpApi = new HttpApi(this, 'HttpApi', {

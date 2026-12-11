@@ -244,15 +244,18 @@ const JOB: CatalogJob = {
 describe('CatalogBoardRepository.boardStatus (#385)', () => {
   it('reads a board’s key and status only', async () => {
     const { send, client: c } = client(() => ({
-      Item: { boardKey: 'greenhouse:acme', status: 'paused' },
+      Item: { boardKey: 'greenhouse:acme', status: 'paused', adapter: 'greenhouse' },
     }));
     const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
-    await expect(repo.boardStatus('greenhouse:acme')).resolves.toBe('paused');
+    await expect(repo.boardStatus('greenhouse:acme')).resolves.toEqual({
+      status: 'paused',
+      adapter: 'greenhouse',
+    });
     expect(send.mock.calls[0]?.[0].input).toEqual({
       TableName: 'boards',
       Key: { boardKey: 'greenhouse:acme' },
-      ProjectionExpression: '#k, #s',
-      ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status' },
+      ProjectionExpression: '#k, #s, #a',
+      ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status', '#a': 'adapter' },
     });
     await expect(repo.boardStatus('MISSING#x')).resolves.toBeUndefined();
   });

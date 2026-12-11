@@ -200,11 +200,11 @@ describe('the catalog tables (#369)', () => {
       // #385: a brought job's match, read when the job is opened (one catalog job, nothing else).
       JobsApiFnServiceRoleDefaultPolicy: [
         { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
-        // And its board's status alone (an opted-out or paused board's match is withheld).
+        // And its board's status and adapter alone (a board giving nothing out is withheld).
         {
           actions: ['dynamodb:GetItem'],
           table: catalogTable('CatalogBoards'),
-          attributes: ['boardKey', 'status'],
+          attributes: ['adapter', 'boardKey', 'status'],
         },
       ],
     };
@@ -586,6 +586,8 @@ describe('the catalog tables (#369)', () => {
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',
       'CrawlsApiFnServiceRoleDefaultPolicy',
+      // #385: whether a brought job's match may be shown.
+      'JobsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',
     ]);
     for (const [, reader] of readers) {

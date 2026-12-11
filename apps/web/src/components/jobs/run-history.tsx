@@ -167,23 +167,41 @@ const COLUMNS: JobsColumn<Crawl>[] = [
     label: text.columns.link,
     title: true,
     cell: (run) => {
-      // #385: a brought job's run opens the job, in Matches.
-      const brought =
-        run.kind === 'paste' && run.paste ? jobPath(HOME_TAB.path, run.paste.jobId) : undefined;
+      // #385: a brought job's run opens the job, in Matches, once it was saved; before, or when
+      // it failed, it is named, with nothing to open.
+      if (run.kind === 'paste') {
+        const saved = run.status === 'succeeded' && run.paste;
+        const name = (
+          <>
+            {text.broughtName}
+            <span className="text-xs font-normal text-muted-foreground">{text.kind.brought}</span>
+          </>
+        );
+        if (!saved || !run.paste) {
+          return <span className="inline-grid min-h-11 content-center text-ink">{name}</span>;
+        }
+        const brought = jobPath(HOME_TAB.path, run.paste.jobId);
+        return (
+          <a
+            href={brought}
+            onClick={(event) => followLink(event, brought)}
+            className="inline-grid min-h-11 content-center rounded-[4px] break-all text-ink no-underline outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
+          >
+            {name}
+          </a>
+        );
+      }
       return (
         <a
-          href={brought ?? run.url}
-          {...(brought
-            ? {
-                onClick: (event: React.MouseEvent<HTMLAnchorElement>) => followLink(event, brought),
-              }
-            : { target: '_blank', rel: 'noopener noreferrer' })}
+          href={run.url}
+          target="_blank"
+          rel="noopener noreferrer"
           className="inline-grid min-h-11 content-center rounded-[4px] break-all text-ink no-underline outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
         >
-          {brought ? text.broughtName : crawlName(run)}
+          {crawlName(run)}
           <span className="text-xs font-normal text-muted-foreground">
-            {brought ? text.kind.brought : run.kind === 'list' ? text.kind.list : text.kind.page}
-            {!brought && <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>}
+            {run.kind === 'list' ? text.kind.list : text.kind.page}
+            <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
           </span>
         </a>
       );

@@ -380,20 +380,24 @@ export class CatalogBoardRepository {
   }
 
   /**
-   * #385: a board's status alone (a brought job's match, shown only while its board gives out
-   * its jobs: never `opted_out` or `paused`). `undefined` when the table has no such board.
+   * #385: a board's status and adapter alone (a brought job's match, shown only while its board
+   * gives out its jobs). `undefined` when the table has no such board.
    */
-  async boardStatus(boardKey: string): Promise<string | undefined> {
+  async boardStatus(boardKey: string): Promise<{ status: string; adapter?: string } | undefined> {
     if (!isBoardKey(boardKey)) return undefined;
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.table,
         Key: { boardKey },
-        ProjectionExpression: '#k, #s',
-        ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status' },
+        ProjectionExpression: '#k, #s, #a',
+        ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status', '#a': 'adapter' },
       }),
     );
-    return typeof Item?.status === 'string' ? Item.status : undefined;
+    if (typeof Item?.status !== 'string') return undefined;
+    return {
+      status: Item.status,
+      ...(typeof Item.adapter === 'string' ? { adapter: Item.adapter } : {}),
+    };
   }
 
   /**

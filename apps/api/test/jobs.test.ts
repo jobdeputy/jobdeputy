@@ -8,7 +8,12 @@ import type {
   StageResult,
 } from '@jobdeputy/db';
 import { ConcurrentUpdateError } from '@jobdeputy/db';
-import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
+import {
+  CATALOG_OFF,
+  type CatalogSwitches,
+  DEFAULT_CRAWL_LIMITS,
+  MATCH_SCORE_VERSION,
+} from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -287,10 +292,18 @@ describe('a brought job’s catalog match (#385)', () => {
   const get = (d: JobsDeps) =>
     route(event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }), d);
   const body = (res: { body?: string }) => JSON.parse(res.body as string);
+  const SWITCHES: CatalogSwitches = {
+    ...CATALOG_OFF,
+    enabled: true,
+    answers: true,
+    adapters: { greenhouse: { enabled: true } },
+  };
+  const ON = { catalogSwitches: vi.fn(async () => SWITCHES) };
 
   it('shows the matched posting’s title, employer and closing, read now', async () => {
     const d: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => ({
         title: 'Backend Engineer',
         companyName: 'Acme',
@@ -308,12 +321,14 @@ describe('a brought job’s catalog match (#385)', () => {
   it('says a match is gone, and reads nothing for a job a search found', async () => {
     const gone: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'agent', catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => undefined),
     };
     expect(body(await get(gone)).catalogMatch).toEqual({ gone: true });
     // An employer who opted out: nothing of theirs is shown.
     const optedOut: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => ({
         title: 'Backend Engineer',
         closedAt: '2026-12-09T00:00:00Z',
@@ -324,15 +339,17 @@ describe('a brought job’s catalog match (#385)', () => {
     // A board paused (or opted out before its closing visit): withheld too.
     const paused: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
         JobsDeps['catalogJob']
       >,
-      catalogBoardStatus: vi.fn(async () => 'paused'),
+      catalogBoardStatus: vi.fn(async () => ({ status: 'paused', adapter: 'greenhouse' })),
     };
     expect(body(await get(paused)).catalogMatch).toEqual({ gone: true });
     // Unreadable now: the match is still said to be there (and can be removed).
     const down: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => {
         throw new Error('throttled');
       }),
@@ -340,10 +357,40 @@ describe('a brought job’s catalog match (#385)', () => {
     expect(body(await get(down)).catalogMatch).toEqual({ unread: true });
     const found: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ catalogRef: REF })) }),
+      ...ON,
       catalogJob: vi.fn(async () => undefined),
     };
     expect(body(await get(found)).catalogMatch).toBeUndefined();
     expect(found.catalogJob).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing of the match while the catalog does not answer people', async () => {
+    const posting = vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+      JobsDeps['catalogJob']
+    >;
+    const with_ = (over: Partial<JobsDeps>) => ({
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: posting,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'ok', adapter: 'greenhouse' })),
+      ...over,
+    });
+    for (const switches of [
+      { ...SWITCHES, answers: false },
+      { ...SWITCHES, enabled: false },
+      { ...SWITCHES, adapters: {} },
+    ]) {
+      const off = with_({ catalogSwitches: vi.fn(async () => switches) });
+      expect(body(await get(off)).catalogMatch).toEqual({ unread: true });
+    }
+    // Switches unknown (no parameter): nothing given out either.
+    expect(body(await get(with_({}))).catalogMatch).toEqual({ unread: true });
+    expect(posting).not.toHaveBeenCalled();
+    // A board removed from the catalog: gone.
+    const removed = with_({
+      ...ON,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'removed', adapter: 'greenhouse' })),
+    });
+    expect(body(await get(removed)).catalogMatch).toEqual({ gone: true });
   });
 
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {

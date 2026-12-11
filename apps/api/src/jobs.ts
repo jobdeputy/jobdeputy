@@ -15,12 +15,14 @@ import {
   JobRepository,
   type JobSummaryItem,
   type SentResult,
+  ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
   applicationsCursor,
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
+  type CatalogSwitches,
   type CrawlLimitsConfig,
   callerFromEvent,
   companiesPageQuery,
@@ -76,8 +78,12 @@ export interface JobsDeps {
    * catalog's tables are not granted.
    */
   catalogJob?: (boardKey: string, jobId: string) => Promise<CatalogJob | undefined>;
-  /** #385: a catalog board's status (a match to an opted-out or paused board is not shown). */
-  catalogBoardStatus?: (boardKey: string) => Promise<string | undefined>;
+  /** #385: a catalog board's status and adapter (a match is shown only while it gives out). */
+  catalogBoardStatus?: (
+    boardKey: string,
+  ) => Promise<{ status: string; adapter?: string } | undefined>;
+  /** #385: the catalog's switches (a match is shown only while the catalog answers people). */
+  catalogSwitches?: () => Promise<CatalogSwitches>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -115,6 +121,7 @@ export function defaultDeps(): JobsDeps {
     DOCUMENTS_TABLE_NAME,
     CATALOG_JOBS_TABLE_NAME,
     CATALOG_BOARDS_TABLE_NAME,
+    CATALOG_SWITCHES_PARAMETER,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -155,6 +162,9 @@ export function defaultDeps(): JobsDeps {
           catalogBoardStatus: (boardKey: string) =>
             new CatalogBoardRepository(client, CATALOG_BOARDS_TABLE_NAME).boardStatus(boardKey),
         }
+      : {}),
+    ...(CATALOG_SWITCHES_PARAMETER
+      ? { catalogSwitches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER) }
       : {}),
   };
 }
@@ -265,15 +275,30 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
   if (!isBrought(job) || !job.catalogRef || !deps.catalogJob) return {};
   try {
     const { boardKey, jobId } = job.catalogRef;
-    const [found, status] = await Promise.all([
-      deps.catalogJob(boardKey, jobId),
+    // As the worker's `lookUp`: nothing is given out while the catalog is off, not answering
+    // people, cost-paused, or the board's adapter is off. The match is said to be there (and can
+    // be removed), never shown.
+    const [switches, limits, board] = await Promise.all([
+      deps.catalogSwitches?.(),
+      deps.limits(),
       deps.catalogBoardStatus?.(boardKey),
     ]);
-    // An employer who opted out, or a board paused: nothing of theirs is shown (as the worker,
-    // which gives nothing of such a board out). The person can still remove the match.
-    const withheld =
-      status === 'opted_out' || status === 'paused' || found?.closedReason === 'board_opted_out';
-    if (!found || withheld) return { catalogMatch: { gone: true } };
+    const adapters = (switches?.adapters ?? {}) as Record<
+      string,
+      { enabled?: boolean } | undefined
+    >;
+    const answering =
+      switches !== undefined &&
+      switches.enabled &&
+      switches.answers &&
+      limits.costMode !== 'paused' &&
+      (board?.adapter === undefined || adapters[board.adapter]?.enabled === true);
+    if (!answering) return { catalogMatch: { unread: true } };
+    // An employer who opted out, a board paused or removed: nothing of theirs is shown.
+    if (board?.status === 'opted_out' || board?.status === 'paused' || board?.status === 'removed')
+      return { catalogMatch: { gone: true } };
+    const found = await deps.catalogJob(boardKey, jobId);
+    if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };
     return {
       catalogMatch: {
         title: found.title,
