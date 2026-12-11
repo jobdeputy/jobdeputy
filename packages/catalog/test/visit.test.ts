@@ -145,6 +145,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadIds: [],
       unreadNotOpen: 0,
     });
   });
@@ -172,6 +173,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadIds: [],
       unreadNotOpen: 0,
     });
     // Another place is a change.

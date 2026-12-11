@@ -830,6 +830,8 @@ export async function runVisit(
   // other board's are fetched one posting at a time, after the list, in the same lane.
   const inList = adapter.supports.descriptionInList;
   const readsPostings = !inList && adapter.readJob !== undefined;
+  /** A launched field's jobs want their text only where it can be had (not, say, Rippling's). */
+  const textsReadable = inList || readsPostings;
   /** Descriptions are known to be waiting (a `details` visit is queued for them). */
   const waiting = reason === 'details' || requested.size > 0 || board.counts.detailsWanted > 0;
 
@@ -911,6 +913,7 @@ export async function runVisit(
     listedJobs: readonly ExtractedJob[],
     writes: readonly JobWrite[],
     kept: readonly string[],
+    unreadIds: ReadonlySet<string> = new Set(),
   ): Promise<CatalogJob[]> => {
     const out = new Map(writes.map((write) => [write.job.jobId, write.job]));
     if (!inList) return [...out.values()];
@@ -925,7 +928,10 @@ export async function runVisit(
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
-      if (job === undefined || !wantsText(job, requested)) continue;
+      // Not a job the readers threw on (#380): none of those is written.
+      if (job === undefined || unreadIds.has(listedJob.jobId) || !wantsText(job, requested)) {
+        continue;
+      }
       // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
       // person's request left so queues a `details` visit at once.
       // Or our storage failed this run: the rest stay wanted too, not tried one by one.
@@ -1025,11 +1031,11 @@ export async function runVisit(
           hostFaults = 0;
           continue;
         }
-        // A reader that throws on one posting's answer (a body it cannot parse) is that job's
-        // failure too: the list's result is still written. Any other fault (our own storage,
-        // say) fails the message, as anywhere else in the visit.
+        // A body that is not JSON (`SyntaxError`) is that job's failure too: the list's result
+        // is still written. Any other fault (a bug of ours, a TypeError; our own storage) fails
+        // the message, as anywhere else in the visit, so it is seen.
         const stopped = await stoppedBy(error).catch((fault: unknown) => {
-          if (fault instanceof SyntaxError || fault instanceof TypeError) {
+          if (fault instanceof SyntaxError) {
             return { kind: 'failed' as const, code: fault.name };
           }
           throw fault;
@@ -1165,7 +1171,7 @@ export async function runVisit(
       classify: deps.readers.read,
       reread: deps.readers.reread,
       wantsDescription: (field: string, countries: readonly string[]) =>
-        isLaunched(switches, field, countries),
+        textsReadable && isLaunched(switches, field, countries),
     };
     // Only a read from the list's start may answer "unchanged". #380: on a feed whose list
     // carries the jobs' text, only a validator saved by a read with these readers
@@ -1285,7 +1291,7 @@ export async function runVisit(
       unreadableByReader += diff.unread;
       if (diff.unread > 0) steady = false;
       await save(
-        await withListedTexts(page.jobs, diff.writes, kept),
+        await withListedTexts(page.jobs, diff.writes, kept, new Set(diff.unreadIds)),
         'written',
         new Set(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
@@ -1429,7 +1435,7 @@ export async function runVisit(
     }
     const all = fits ? await load() : new Map<string, CatalogJob>();
     const launched = (field: string, countries: readonly string[]) =>
-      isLaunched(switches, field, countries);
+      textsReadable && isLaunched(switches, field, countries);
     // Not a change of the board's jobs that a reader sees: the list's result does not say so.
     const listChanged = changed;
     await save(launchedTexts(all.values(), launched), 'written');

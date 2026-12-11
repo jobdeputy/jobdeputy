@@ -59,9 +59,11 @@ vi.mock('@jobdeputy/catalog', async (original) => {
         job: { externalId?: string },
         ctx: { fetch: (url: string) => Promise<{ text: string }> },
       ) => {
-        const body = JSON.parse(
-          (await ctx.fetch(`https://boards.example.test/posting/${job.externalId}`)).text,
-        ) as { description?: string; revisedAt?: string };
+        const text = (await ctx.fetch(`https://boards.example.test/posting/${job.externalId}`))
+          .text;
+        // As the feeds' readers do: a body they cannot use is a format error.
+        const body = JSON.parse(text) as { description?: string; revisedAt?: string } | null;
+        if (body === null) throw new real.FeedFormatError('The posting could not be read');
         if (body.description === undefined) return undefined;
         return {
           description: body.description,
@@ -1615,7 +1617,7 @@ describe('descriptions (#381)', () => {
               detailsRequested: ['job-1', 'job-2'],
             },
             jobs: [waitingJob('1'), waitingJob('2')],
-            // `null`: the reader reads a field of nothing (a TypeError).
+            // `null`: a body the reader cannot use (a format error).
             answers: { [posting('1')]: null, [posting('2')]: { description: TEXT } },
           });
         const w = make();
@@ -1865,6 +1867,34 @@ describe('descriptions (#381)', () => {
         // Not `goneAt`: no posting said so.
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
+      } finally {
+        adapterMode.inList = true;
+        adapterMode.noReadJob = false;
+      }
+    });
+
+    it('wants no text of a launched field where no text can be had', async () => {
+      adapterMode.inList = false;
+      adapterMode.noReadJob = true;
+      try {
+        const w = world({
+          switches: IT_ON,
+          answers: {
+            [LIST]: {
+              ...page([]),
+              jobs: [
+                listed('1', {
+                  title: 'Senior Software Engineer',
+                  locations: [{ text: 'London, UK' }],
+                }),
+              ],
+            },
+          },
+        });
+        await w.run();
+        expect(w.jobs.get('job-1')).toMatchObject({ field: 'it', detail: { state: 'not_needed' } });
+        // Written once: never wanted, then settled, in the same visit.
+        expect(w.jobs.get('job-1')?.rev).toBe(1);
       } finally {
         adapterMode.inList = true;
         adapterMode.noReadJob = false;
@@ -2753,6 +2783,24 @@ describe('a list visit corrects what an older classifier read from the list’s 
     w.deps.readers = READERS;
     await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', written: 2, unread: 0 });
     expect(w.jobs.get('job-1')).toMatchObject({ jobUrl: `https://${HOST}/v2/1` });
+  });
+
+  it('stores no text for a job the readers throw on, though a person asked for it (#381)', async () => {
+    const first = world({
+      answers: { [LIST]: { ...textList([]), jobs: [listed('1', { description: 'x' })] } },
+    });
+    first.tick(-3 * DAY);
+    await first.run();
+    const w = world({
+      jobs: [...first.jobs.values()],
+      board: { detailsRequested: ['job-1'] },
+      answers: { [LIST]: { ...textList([]), jobs: [listed('1', { description: 'Go and AWS.' })] } },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, () => true);
+    await expect(w.run()).resolves.toMatchObject({ unread: 1, texts: { stored: 0 } });
+    expect(w.jobs.get('job-1')).toEqual(first.jobs.get('job-1'));
+    expect(w.texts.size).toBe(0);
   });
 
   it('keeps a one-job board whose only job the readers throw on `ok` for 40 days, its job open', async () => {

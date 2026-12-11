@@ -19,7 +19,7 @@ import {
   WORKDAY_HOST,
   WORKDAY_SITE_HOST,
 } from './boards.js';
-import { type FeedPage, parseFeed } from './feeds.js';
+import { FeedFormatError, type FeedPage, parseFeed } from './feeds.js';
 import type { ExtractedJob } from './job.js';
 
 /**
@@ -168,8 +168,17 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
       const fetch = hostChecked(adapter, ctx.fetch);
       const response = await fetch(request(target).url);
       config.own?.refuse?.(target, response);
-      return parse(target, response.text, 0, ctx.now, ctx.companyKey ?? adapter.boardKey(board))
-        .jobs[0];
+      try {
+        return parse(target, response.text, 0, ctx.now, ctx.companyKey ?? adapter.boardKey(board))
+          .jobs[0];
+      } catch (error) {
+        // #381: a body this posting's reader cannot use is that posting's fault, named as such,
+        // so the visit tells it from a bug of its own.
+        if (error instanceof SyntaxError || error instanceof TypeError) {
+          throw new FeedFormatError(`The posting could not be read: ${error.message}`);
+        }
+        throw error;
+      }
     };
   }
   return adapter;

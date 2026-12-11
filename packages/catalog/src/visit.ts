@@ -575,6 +575,8 @@ export interface ListDiff {
    * in nothing else.
    */
   unread: number;
+  /** #381: the IDs of `unread` (the description step writes none of them either). */
+  unreadIds: string[];
   /**
    * #380: of `unread`, the jobs the catalog does not hold open (new, closed or expired): an
    * adapter that reads a page only when it changed (the sitemap's) would not name them again.
@@ -606,6 +608,7 @@ export function diffListed(
     seen: [],
     reclassified: [],
     unread: 0,
+    unreadIds: [],
     unreadNotOpen: 0,
   };
   const done = new Set<string>();
@@ -618,6 +621,7 @@ export function diffListed(
     const old = stored.get(job.jobId);
     if (next === undefined) {
       diff.unread++;
+      diff.unreadIds.push(job.jobId);
       if (old === undefined || isExpired(old, now) || old.closedAt !== undefined) {
         diff.unreadNotOpen++;
       }
@@ -667,6 +671,7 @@ export function diffListed(
         }
         if (again === 'unread') {
           diff.unread++;
+          diff.unreadIds.push(job.jobId);
           continue;
         }
         if (again !== undefined) diff.reclassified.push(again);
