@@ -42,8 +42,8 @@
  * removed once they are old: files of the count before (kept `ORPHAN_KEPT_MS` after the
  * change, for readers that hold the manifest before), files an attempt wrote and never
  * committed, and files of a family no manifest names. No count is changed and no file removed
- * where the manifest was not there when the run read it, or is not there afterwards: its
- * files may be all that is left of one removed by mistake.
+ * where the manifest was not there when the run read it, or is not there afterwards: a
+ * missing manifest says nothing of which files are a family's.
  *
  * One run reads the table from end to end, one page after another: at the size decision
  * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
@@ -59,6 +59,7 @@ import {
   readThrough,
 } from './expiring.js';
 import {
+  adoptable,
   type FamilyChange,
   GONE_KEPT_MS,
   type GoneMark,
@@ -439,7 +440,10 @@ export interface RepairReport {
   unbuilt: string[];
   /** Families whose shard count this run changed, as `us/it/software: 1 to 2`. */
   resharded: string[];
-  /** Families whose count should change and could not this run: the publisher kept writing. */
+  /**
+   * Families whose count should change and did not this run: the publisher kept writing, or
+   * another run held the family's lock.
+   */
   reshardLeft: string[];
   /** Old shard files the manifest does not name, removed. */
   orphans: number;
@@ -609,7 +613,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           let stored: Stored | undefined;
           try {
             stored = await deps.store.get(shardKey(placement, name));
-            files.set(name, stored === undefined ? undefined : readShard(stored.text));
+            const file = stored === undefined ? undefined : readShard(stored.text);
+            // A file of a count the family has left is not the family's without a manifest
+            // entry (`ShardFile.old`): taken as not there, as the publisher takes it.
+            files.set(name, adoptable(entry, file) ? file : undefined);
             if (stored !== undefined) report.files += 1;
             else if (own(entry?.files, name) !== undefined) absent.push(name);
           } catch (error) {
@@ -810,9 +817,9 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       // asks for another shard count gets it; the change itself counts the lines again.
       //
       // Neither this nor the removal below where the manifest was not there when the country
-      // and field was read, or is not there now: its files may be all that is left of one
-      // that was removed, and a person has to look. (A change of the count writes over
-      // what is under the new names; the removal takes what no manifest names.)
+      // and field was read, or is not there now: a missing manifest says nothing of which
+      // files are a family's. (A change of the count writes over what is under the new
+      // names; the removal takes what no manifest names.)
       const after = await deps.store.get(manifestKey(country, field));
       if (manifest === undefined || after === undefined) continue;
       const latest = readManifest(after.text);
@@ -836,6 +843,12 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
             deps.outOfTime,
           );
           if (done === undefined) continue;
+          if (done === 'busy') {
+            // Another run is changing it (or one died doing so, minutes ago): said, so the
+            // log does not read as if the count were right.
+            report.reshardLeft.push(`${id}/${family}`);
+            continue;
+          }
           resharded.add(family);
           report.written += done.files;
           report.retries += done.retries;

@@ -2,6 +2,7 @@ import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  adoptable,
   applyToFamily,
   archiveKey,
   archiveLine,
@@ -672,56 +673,59 @@ describe('shards', () => {
     ).toThrow('was not read');
   });
 
-  it('gives a job whose key changed a new number in its own shard too', async () => {
+  it('keeps a job’s number when its key changes within one shard', async () => {
     const { store, shard, manifest } = memory();
     await publish(store, [{ new: job('1') }, { new: job('2') }]);
     const first = manifest()?.families.software?.seq as number;
-    // Another text under the same key: the line keeps its number.
-    await publish(store, [{ old: job('1'), new: job('1', { rev: 2, title: 'Engineer one' }) }]);
-    expect(shard()?.lines.map((line) => [line.rev, line.seq])).toEqual([
-      [2, first],
-      [1, first],
-    ]);
-    // Another key: it left and came, as it would between two shards.
-    const before = manifest()?.families.software?.seq as number;
     await publish(store, [
-      { old: job('1', { rev: 2 }), new: job('1', { rev: 3, dupKey: 'acme|engineer one|austin' }) },
+      { old: job('1'), new: job('1', { rev: 2, dupKey: 'acme|engineer one|austin' }) },
     ]);
-    const after = manifest()?.families.software?.seq as number;
-    expect(after).toBeGreaterThan(before);
-    expect(shard()?.lines.map((line) => [line.rev, line.seq])).toEqual([
-      [3, after],
-      [1, first],
+    // Not new to a reader again: only a move to another shard is.
+    expect(shard()?.lines.map((line) => [line.rev, line.dupKey, line.seq])).toEqual([
+      [2, 'acme|engineer one|austin', first],
+      [1, job('2').dupKey, first],
     ]);
     expect(shard()?.gone).toEqual([]);
-    expect(manifest()?.families.software?.jobs).toBe(2);
   });
 
-  it('lets a duplicate take the place of a job whose key changed', async () => {
-    const twin = (board: string, over: Partial<CatalogJob> = {}) =>
-      job('1', {
-        boardKey: `greenhouse:${board}`,
-        jobId: `ats:greenhouse:${board}:1`,
-        dupKey: 'acme|engineer|austin',
-        descriptionHash: 'h',
-        ...over,
-      });
-    const { store, shard, manifest } = memory();
-    await publish(store, [{ new: twin('acme') }]);
-    const shown = manifest()?.families.software?.seq as number;
-    await publish(store, [{ new: twin('acme-eu', { firstSeenAt: '2026-12-02T00:00:00.000Z' }) }]);
-    // (The lines are in the order of their job IDs: `acme-eu` before `acme`.)
-    expect(shard()?.lines.map((line) => line.dupOf)).toEqual([twin('acme').jobId, undefined]);
-    await publish(store, [
-      { old: twin('acme'), new: twin('acme', { rev: 2, dupKey: 'acme|engineer ii|austin' }) },
-    ]);
-    const now = manifest()?.families.software?.seq as number;
-    // The one readers were shown under that key stays shown, with its number; the job
-    // with the new key is new.
-    expect(shard()?.lines.map((line) => [line.jobId, line.dupOf, line.seq])).toEqual([
-      [twin('acme-eu').jobId, undefined, shown],
-      [twin('acme').jobId, undefined, now],
-    ]);
+  it('keeps the mark of a file of a count the family is leaving, and does not take such a file up without a manifest', () => {
+    const lines = written(job('1'), job('2'));
+    const old: ShardFile = { ...lines, old: true };
+    expect(readShard(shardText(old))).toEqual(old);
+    expect(readShard(shardText(lines)).old).toBeUndefined();
+    expect(JSON.parse(shardText(old).split('\n')[0] as string)).toEqual({
+      v: 1,
+      seq: lines.seq,
+      jobs: 2,
+      old: true,
+    });
+    const change = [{ jobId: job('3').jobId, rev: 1, job: job('3'), dupKeys: [job('3').dupKey] }];
+    // The manifest names the family: the file is read and written as any other, and the
+    // mark stays.
+    const named = {
+      seq: lines.seq,
+      shards: 1,
+      files: { '1-0': { seq: lines.seq, jobs: 2 } },
+      jobs: 2,
+      updatedAt: '',
+    };
+    const kept = applyToFamily(named, new Map([['1-0', old]]), change, NOW).write[0]?.file;
+    expect(kept?.old).toBe(true);
+    expect(kept?.lines).toHaveLength(3);
+    expect(adoptable(named, old)).toBe(true);
+    // No manifest: its lines are not the family's. The new file starts from the batch, with
+    // a number above the old one's, and is not marked.
+    expect(adoptable(undefined, old)).toBe(false);
+    expect(adoptable(undefined, lines)).toBe(true);
+    expect(adoptable(undefined, undefined)).toBe(false);
+    const anew = applyToFamily(undefined, new Map([['1-0', old]]), change, NOW);
+    expect(anew.write[0]?.file).toMatchObject({ seq: lines.seq + 1, gone: [] });
+    expect(anew.write[0]?.file.old).toBeUndefined();
+    expect(anew.write[0]?.file.lines.map((line) => line.jobId)).toEqual([job('3').jobId]);
+    expect(anew.family).toMatchObject({ jobs: 1, seq: lines.seq + 1 });
+    // A batch that changes nothing in it commits nothing of it.
+    const none = applyToFamily(undefined, new Map([['1-0', old]]), [], NOW);
+    expect(none).toMatchObject({ write: [], commit: false });
   });
 
   it('tells a job that went to another shard from one that left the family', () => {
