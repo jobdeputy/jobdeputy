@@ -1,4 +1,4 @@
-import type { CatalogOnlyBoard } from './adapter.js';
+import { type CatalogOnlyBoard, NeverReadError } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -121,26 +121,41 @@ function placesOf(item: string) {
   });
 }
 
-/** The job's link, only when it is on the career site's own host over HTTPS. */
-function ownLink(ref: TeamtailorBoard, link: string | undefined): URL | undefined {
-  if (link === undefined) return undefined;
+/** A job page's path on any host: `[/<locale>]/jobs/<id>[-<title>]`. */
+const JOB_PATH = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/\d{1,12}(?:-[^/]*)?$/i;
+
+/**
+ * The job's link on the career site's own host over HTTPS. An employer on its own domain
+ * (`careers.acme.com`, which Teamtailor offers) gets links there: a job page's path is kept, on
+ * the board's own host (the off-host link is never stored). `foreign`: a link was given but is
+ * none of these, so the item is skipped.
+ */
+function ownLink(ref: TeamtailorBoard, link: string | undefined): { url?: URL; foreign: boolean } {
+  if (link === undefined) return { foreign: false };
   try {
     const url = new URL(link);
-    return url.protocol === 'https:' && url.hostname === `${ref.slug}.teamtailor.com`
-      ? url
-      : undefined;
+    const own = `${ref.slug}.teamtailor.com`;
+    if (url.protocol !== 'https:') return { foreign: true };
+    if (url.hostname === own) return { url, foreign: false };
+    if (!JOB_PATH.test(url.pathname)) return { foreign: true };
+    return { url: new URL(`https://${own}${url.pathname}`), foreign: false };
   } catch {
-    return undefined;
+    return { foreign: true };
   }
 }
 
-function teamtailorItem(ref: TeamtailorBoard, item: string, now: Date): RawJob {
-  // Every field but the description is read with the CDATA sections emptied: a description
-  // written as CDATA may hold a `<link>` or a `<tt:location>` of its own.
+function teamtailorItem(
+  ref: TeamtailorBoard,
+  item: string,
+  now: Date,
+): RawJob & { foreign: boolean } {
+  // Every field but the description is read with the CDATA sections that hold a `<` emptied: a
+  // description written as CDATA may hold a `<link>` or a `<tt:location>` of its own.
   const fields = withoutCdata(item);
-  const link = ownLink(ref, element(fields, 'link'));
+  const { url: link, foreign } = ownLink(ref, element(fields, 'link'));
   const workplace = workplaceOf(element(fields, 'remoteStatus'));
   return {
+    foreign,
     ats: 'teamtailor',
     // The ID in the job's link, which a link to the job names too; else the item's own.
     externalId: (link ? teamtailorBoardFromUrl(link)?.job : undefined) ?? element(fields, 'guid'),
@@ -164,7 +179,7 @@ export function parseTeamtailor(
   companyKey: string,
 ): FeedPage {
   if (body.length > MAX_CHARS) throw new FeedFormatError('A Teamtailor feed over 25 MB');
-  const text = withoutComments(body, /<\/(?:item|channel|rss)[\s>]/, 'A Teamtailor feed');
+  const text = withoutComments(body, /<\/(?:channel|rss)[\s>]/, 'A Teamtailor feed');
   refuseDtd(text, 'A Teamtailor feed');
   const channel = startOf(text, 'channel', 0);
   if (
@@ -176,7 +191,14 @@ export function parseTeamtailor(
   }
   const items = wholeBlocks(text.slice(channel), 'item', 'A Teamtailor feed');
   if (items.length > MAX_ITEMS) throw new FeedFormatError('A Teamtailor page of too many jobs');
-  const raws = items.map((item) => teamtailorItem(ref, item, now));
+  const read = items.map((item) => teamtailorItem(ref, item, now));
+  if (read.length > 0 && read.every((raw) => raw.foreign)) {
+    // Every item links somewhere that is not this board: the board, not the feed's format,
+    // is what changed. A board-level refusal (`blocked`, never_read) that does not count
+    // toward switching Teamtailor off for everyone, as a changed format would.
+    throw new NeverReadError(`Every job of ${ref.slug}.teamtailor.com links to another host`);
+  }
+  const raws = read.map(({ foreign: _, ...raw }) => raw);
   const context = {
     method: 'ats_feed' as const,
     companyKey,
@@ -195,7 +217,10 @@ export function parseTeamtailor(
   if (items.length < TEAMTAILOR_PAGE) return page;
   const next = offset + items.length;
   if (next >= TEAMTAILOR_MAX_JOBS) {
-    // The cap: at least one more page is not read. The read is unsure, so nothing closes.
+    // The cap: at least one more page is not read. The read is unsure, so a job it misses is
+    // held back, not closed at once; but the visit's close pass still runs on it (the contract
+    // has no "incomplete without a next page" that is not a failure), so a job past the cap
+    // that a second capped read misses too closes. Documented in docs/flows/catalog.md.
     return { ...page, unsure: true, overCap: 1 };
   }
   return { ...page, nextOffset: next };

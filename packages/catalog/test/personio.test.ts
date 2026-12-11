@@ -157,6 +157,24 @@ describe("Personio's feed", () => {
     expect(job?.description).toContain('Hi');
   });
 
+  it('reads a name wrapped in CDATA, decoded once', () => {
+    const [job] = read(
+      xml(
+        '<position><id>7</id><name><![CDATA[Engineer & Co]]></name><office>Berlin</office></position>',
+      ),
+    ).jobs;
+    expect(job?.title).toBe('Engineer & Co');
+  });
+
+  it('finds the positions around a CDATA description that holds `<position>`', () => {
+    const { jobs } = read(
+      xml(
+        '<position><id>7</id><name>A</name><jobDescriptions><jobDescription><name>X</name><value><![CDATA[<p>Open <position> and </position></p>]]></value></jobDescription></jobDescriptions></position><position><id>8</id><name>B</name></position>',
+      ),
+    );
+    expect(jobs.map((j) => j.title)).toEqual(['A', 'B']);
+  });
+
   it('maps a contract to its type', () => {
     const one = (employmentType: string, schedule = 'full-time') =>
       read(
@@ -191,11 +209,19 @@ describe("Personio's feed", () => {
         '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><workzag-jobs>&e;</workzag-jobs>',
       ),
     ).toThrow(FeedFormatError);
-    // The structure's closing tag inside a description would end a position early: refused.
-    expect(() =>
+    // #395 review: a position's closing tag inside a description's CDATA is text; the position
+    // is found whole around it (the root's closing tag there is still refused).
+    expect(
       read(
         xml(
           '<position><id>1</id><name>A</name><jobDescriptionCombined><![CDATA[</position>]]></jobDescriptionCombined></position>',
+        ),
+      ).jobs.map((j) => j.title),
+    ).toEqual(['A']);
+    expect(() =>
+      read(
+        xml(
+          '<position><id>1</id><name>A</name><jobDescriptionCombined><![CDATA[</workzag-jobs>]]></jobDescriptionCombined></position>',
         ),
       ),
     ).toThrow(FeedFormatError);

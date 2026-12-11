@@ -147,7 +147,7 @@ export function parsePersonio(
   companyKey: string,
 ): FeedPage {
   if (body.length > MAX_CHARS) throw new FeedFormatError('A Personio feed over 25 MB');
-  const text = withoutComments(body, /<\/(?:position|workzag-jobs)[\s>]/, 'A Personio feed');
+  const text = withoutComments(body, /<\/workzag-jobs[\s>]/, 'A Personio feed');
   refuseDtd(text, 'A Personio feed');
   const root = startOf(text, 'workzag-jobs', 0);
   // An empty list may be written `<workzag-jobs/>`.

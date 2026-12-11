@@ -1,4 +1,4 @@
-import type { CatalogOnlyBoard } from './adapter.js';
+import { type CatalogOnlyBoard, NeverReadError } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments, UUID } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -31,11 +31,19 @@ const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/;
 /** At most this many postings in one answer: more is not a career site's list. */
 const MAX_POSTINGS = 10_000;
 /**
- * #395 review: one answer's text, checked before it is parsed: tighter than the visit's 25 MB
- * (the same 10 MiB the package keeps for one sitemap file). About 800 postings with their
- * descriptions; a career site's list larger than that fails as a changed format.
+ * #395 review: one answer's size in UTF-8 bytes, checked before it is parsed: tighter than the
+ * visit's 25 MB (the same 10 MiB the package keeps for one sitemap file). About 800 postings with
+ * their descriptions; a career site's list larger than that fails as a changed format
+ * (`unreadable_feed`, counted toward the adapter's trip).
  */
-const MAX_CHARS = 10 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024;
+
+/** Over `max` bytes in UTF-8. A string's length is at most its byte count, so most need no count. */
+function overBytes(text: string, max: number): boolean {
+  if (text.length > max) return true;
+  if (text.length * 3 <= max) return false;
+  return new TextEncoder().encode(text).byteLength > max;
+}
 
 /** The pay periods kept; any other (`two_weeks`, `quarter`, …) has no period of ours. */
 const PERIODS = new Set(['hour', 'day', 'week', 'month', 'year']);
@@ -165,7 +173,7 @@ export function parsePinpoint(
   _now: Date,
   companyKey: string,
 ): FeedPage {
-  if (body.length > MAX_CHARS) throw new FeedFormatError('A Pinpoint answer over 10 MiB');
+  if (overBytes(body, MAX_BYTES)) throw new FeedFormatError('A Pinpoint answer over 10 MiB');
   const data = parseJson(body);
   if (!isObject(data) || !Array.isArray(data.data)) throw new FeedFormatError('No postings list');
   const postings = list(data.data).filter(isObject);
@@ -175,6 +183,15 @@ export function parsePinpoint(
     companyKey,
     baseUrl: `https://${ref.slug}.pinpointhq.com/`,
   };
+  if (
+    postings.length > 0 &&
+    postings.every((p) => filled(p.url) !== undefined && ownLink(ref, p) === undefined)
+  ) {
+    // Every posting links somewhere that is not this board: the board, not the feed's format,
+    // is what changed. A board-level refusal (`blocked`, never_read) that does not count toward
+    // switching Pinpoint off for everyone, as a changed format would.
+    throw new NeverReadError(`Every posting of ${ref.slug}.pinpointhq.com links to another host`);
+  }
   const kept =
     ref.job === undefined ? postings : postings.filter((p) => uuidOf(ref, p) === ref.job);
   return finalizeJobs(

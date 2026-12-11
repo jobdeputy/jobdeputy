@@ -10,6 +10,7 @@ import {
   closePlan,
   FeedFormatError,
   linkTarget,
+  NeverReadError,
   parseTeamtailor,
   resolveLink,
   teamtailor,
@@ -278,6 +279,17 @@ describe("Teamtailor's feed", () => {
     expect(result.validator).toBeUndefined();
   });
 
+  it('at the cap, a job past it closes after two visits miss it (documented, not prevented)', () => {
+    // The capped read is complete and unsure: the first visit holds the job back; the second
+    // capped read misses it again, and the held-back close settles (closePlan is unchanged).
+    const seen = new Set(['job-1']);
+    const first = closePlan(['job-1', 'job-5001'], seen, undefined, true);
+    expect(first).toEqual({ close: [], hold: ['job-5001'] });
+    expect(closePlan(['job-1', 'job-5001'], seen, new Set(first.hold), true).close).toEqual([
+      'job-5001',
+    ]);
+  });
+
   it('read over several pages, as a visit reads it, holds back what it misses and closes nothing', async () => {
     const one = rss(items(100).join(''));
     const two = rss(items(3, 500).join(''));
@@ -307,12 +319,12 @@ describe("Teamtailor's feed", () => {
     });
   });
 
-  it('skips an item whose link is not on the career site’s own host', () => {
+  it('skips an item whose link is not on the career site’s own host, unless it is a job page', () => {
     const result = read(
       rss(
         [
-          '<item><title>Elsewhere</title><link>https://evil.example/jobs/1-a</link></item>',
-          '<item><title>Other site</title><link>https://other.teamtailor.com/jobs/2-a</link></item>',
+          '<item><title>Elsewhere</title><link>https://evil.example/about</link></item>',
+          '<item><title>Other site</title><link>https://other.teamtailor.com/people/2</link></item>',
           '<item><title>Plain</title><link>http://acme.teamtailor.com/jobs/3-a</link></item>',
           '<item><title>Ours</title><link>https://acme.teamtailor.com/jobs/4-a</link></item>',
         ].join(''),
@@ -320,6 +332,76 @@ describe("Teamtailor's feed", () => {
     );
     expect(result.skipped).toBe(3);
     expect(result.jobs.map((j) => j.externalId)).toEqual(['4']);
+  });
+
+  it('keeps a job whose link is on the employer’s own domain, linked on the career site’s host', () => {
+    const result = read(
+      rss(
+        [
+          '<item><title>A</title><link>https://careers.acme.example/jobs/101-engineer?utm=x#top</link></item>',
+          '<item><title>B</title><link>https://careers.acme.example/en/jobs/102-designer</link></item>',
+          '<item><title>C</title><link>https://careers.acme.example/jobs/103</link></item>',
+        ].join(''),
+      ),
+    );
+    expect(result.skipped).toBe(0);
+    expect(result.jobs.map((j) => [j.externalId, j.jobUrl])).toEqual([
+      ['101', 'https://acme.teamtailor.com/jobs/101-engineer'],
+      ['102', 'https://acme.teamtailor.com/en/jobs/102-designer'],
+      ['103', 'https://acme.teamtailor.com/jobs/103'],
+    ]);
+    // Never the off-host link, nor its query: a link to the job names the same ID.
+    expect(result.jobs[0]?.jobId).toBe(read(rss(items(1, 101).join(''))).jobs[0]?.jobId);
+  });
+
+  it('refuses the board, not the feed, when every item links to another host', async () => {
+    const off = (n: number) =>
+      `<item><title>Job ${n}</title><link>https://careers.acme.example/about/${n}</link></item>`;
+    const body = rss([1, 2, 3, 4, 5].map(off).join(''));
+    // NeverReadError: the visit ends the board `blocked` (never_read), never counted against
+    // the adapter (a FeedFormatError would be, and five such boards switch Teamtailor off).
+    expect(() => read(body)).toThrow(NeverReadError);
+    const fetch: AdapterFetch = async (url) => ({ url, text: body });
+    await expect(
+      teamtailor.listJobs({ ats: 'teamtailor', slug: 'acme' }, {}, { fetch, now: NOW }),
+    ).rejects.toBeInstanceOf(NeverReadError);
+    // One off-host item among readable ones is only skipped; an empty page is no refusal.
+    expect(read(rss(off(1) + items(1).join(''))).skipped).toBe(1);
+    expect(read(rss('')).jobs).toEqual([]);
+  });
+
+  it('reads a title, link and guid wrapped in CDATA, decoded once', () => {
+    const result = read(
+      rss(
+        [
+          '<item><title><![CDATA[Engineer & Co]]></title><link><![CDATA[https://acme.teamtailor.com/jobs/4-a]]></link></item>',
+          '<item><title><![CDATA[Odd]]></title><link><![CDATA[https://acme.teamtailor.com/jobs/odd]]></link><guid><![CDATA[g-7]]></guid></item>',
+        ].join(''),
+      ),
+    );
+    expect(result.skipped).toBe(0);
+    expect(result.jobs.map((j) => [j.externalId, j.title, j.jobUrl])).toEqual([
+      ['4', 'Engineer & Co', 'https://acme.teamtailor.com/jobs/4-a'],
+      ['g-7', 'Odd', 'https://acme.teamtailor.com/jobs/odd'],
+    ]);
+  });
+
+  it('finds the items around a CDATA description that holds `<item>` or `</item>`', () => {
+    const result = read(
+      rss(
+        '<item><title>A</title><link>https://acme.teamtailor.com/jobs/1-a</link><description><![CDATA[<ul><item>one</item><item>two</ul>]]></description></item><item><title>B</title><link>https://acme.teamtailor.com/jobs/2-b</link></item>',
+      ),
+    );
+    expect(result.skipped).toBe(0);
+    expect(result.jobs.map((j) => j.externalId)).toEqual(['1', '2']);
+    expect(result.jobs[0]?.description).toContain('one');
+    // An opening tag alone, as the review found it.
+    const open = read(
+      rss(
+        '<item><title>A</title><link>https://acme.teamtailor.com/jobs/1-a</link><description><![CDATA[<item> list]]></description></item>',
+      ),
+    );
+    expect(open.jobs.map((j) => j.externalId)).toEqual(['1']);
   });
 
   it('reads no field but the description from a CDATA section: it cannot take over the link or the place', () => {

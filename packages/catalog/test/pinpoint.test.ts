@@ -9,6 +9,7 @@ import {
   catalogJobId,
   FeedFormatError,
   linkTarget,
+  NeverReadError,
   parsePinpoint,
   pinpoint,
   pinpointBoardFromUrl,
@@ -255,25 +256,47 @@ describe("Pinpoint's postings", () => {
           { ...data[0], url: `https://evil.example/en/postings/${POSTING}` },
           { ...data[1], url: data[1].url.replace('acme.', 'other.') },
           { ...data[2], url: data[2].url.replace('https:', 'http:') },
+          data[0],
         ],
       }),
     );
     expect(page.skipped).toBe(3);
-    expect(page.jobs).toEqual([]);
+    expect(page.jobs.map((j) => j.externalId)).toEqual([POSTING]);
     // A link to one posting finds nothing through a link on another host.
     expect(
       read(
         JSON.stringify({
-          data: [{ ...data[0], url: `https://evil.example/en/postings/${POSTING}` }],
+          data: [{ ...data[0], url: `https://evil.example/en/postings/${POSTING}` }, data[1]],
         }),
         POSTING,
       ).jobs,
     ).toEqual([]);
   });
 
-  it('refuses an answer over 10 MiB before parsing it', () => {
+  it('refuses the board, not the feed, when every posting links to another host', async () => {
+    const { data } = JSON.parse(postings);
+    const body = JSON.stringify({
+      data: data.map((p: { url: string }) => ({
+        ...p,
+        url: p.url.replace('acme.pinpointhq.com', 'careers.acme.example'),
+      })),
+    });
+    // The visit ends the board `blocked` (never_read), never counted against the adapter.
+    expect(() => read(body)).toThrow(NeverReadError);
+    const fetch: AdapterFetch = async (url) => ({ url, text: body });
+    await expect(
+      pinpoint.listJobs({ ats: 'pinpoint', slug: 'acme' }, {}, { fetch, now: NOW }),
+    ).rejects.toBeInstanceOf(NeverReadError);
+    expect(read('{"data":[]}').jobs).toEqual([]);
+  });
+
+  it('refuses an answer over 10 MiB before parsing it, counted in bytes', () => {
     const big = `{"data":[],"pad":"${'x'.repeat(10 * 1024 * 1024)}"}`;
     expect(() => read(big)).toThrow(FeedFormatError);
+    // 6 Mi characters, 12 MiB in UTF-8.
+    const wide = `{"data":[],"pad":"${'é'.repeat(6 * 1024 * 1024)}"}`;
+    expect(() => read(wide)).toThrow(FeedFormatError);
+    expect(read(`{"data":[],"pad":"${'é'.repeat(1024)}"}`).jobs).toEqual([]);
   });
 
   it('reads one posting a link names, and the same job as the list gives it', () => {

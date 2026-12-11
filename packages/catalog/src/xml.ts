@@ -79,29 +79,47 @@ export function blocks(text: string, name: string): string[] {
   return found;
 }
 
+const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+
 /**
  * #395: the `<name>` blocks of a list whose every entry must be whole: an entry that never
  * closes, or that holds the start of another (the next one began before this one ended), refuses
- * the file (`what` names it), as any other malformed answer does.
+ * the file (`what` names it), as any other malformed answer does. The boundaries are found on the
+ * text with every CDATA section's content blanked (same length, so the offsets hold): a
+ * description written as CDATA may hold `<item>` or `</item>` as text.
  */
 export function wholeBlocks(text: string, name: string, what: string): string[] {
-  const found = blocks(text, name);
-  for (const block of found) {
-    if (!block.endsWith(`</${name}>`) || startOf(block, name, 1) !== -1) {
+  const blank = text.replace(
+    CDATA,
+    (_whole, inner: string) => `<![CDATA[${' '.repeat(inner.length)}]]>`,
+  );
+  const found: string[] = [];
+  let at = startOf(blank, name, 0);
+  while (at !== -1) {
+    const close = blank.indexOf(`</${name}>`, at);
+    const next = startOf(blank, name, at + 1);
+    if (close === -1 || (next !== -1 && next < close)) {
       throw new FeedFormatError(`${what} with a <${name}> that never closes`);
     }
+    const stop = close + name.length + 3;
+    found.push(text.slice(at, stop));
+    at = startOf(blank, name, stop);
   }
   return found;
 }
 
 /**
- * #395: `text` with every CDATA section emptied (`<![CDATA[]]>`), for reading the fields that are
- * not a description: a description's CDATA may hold anything, a `<link>` or a `<createdAt>`
- * included, and the first element of a name must be the entry's own. Call it on text whose
- * CDATA sections are known to close (`withoutComments` refused any other).
+ * #395: `text` with every CDATA section that holds a `<` emptied (`<![CDATA[]]>`), for reading
+ * the fields that are not a description: a description's CDATA may hold a `<link>` or a
+ * `<createdAt>`, and the first element of a name must be the entry's own. A section without `<`
+ * cannot hide an element, so a title or a link written as CDATA (common in RSS) is kept as it
+ * is. Call it on text whose CDATA sections are known to close (`withoutComments` refused any
+ * other).
  */
 export function withoutCdata(text: string): string {
-  return text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '<![CDATA[]]>');
+  return text.replace(CDATA, (whole, inner: string) =>
+    inner.includes('<') ? '<![CDATA[]]>' : whole,
+  );
 }
 
 /** `text` without its `<name>…</name>` blocks: a parent's fields, apart from its children's. */
