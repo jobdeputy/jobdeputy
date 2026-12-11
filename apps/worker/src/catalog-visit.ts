@@ -515,10 +515,16 @@ export async function runVisit(
       : {
           detailsWanted: textsWanted(stored.values()),
           detailsDone: requestsDone(requested, stored, settled),
-          ...(more || (launchLeft && queuable(board.status)) ? { queueDetails: true } : {}),
+          // A launch's marking left jobs: on, only from a run that got somewhere (a list read,
+          // or a text stored or settled), as for a request left.
+          ...(more || (launchLeft && (inList || textsProgressed) && queuable(board.status))
+            ? { queueDetails: true }
+            : {}),
         };
   /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
   let launchLeft = false;
+  /** #381: step 6 stored or settled a text in this run. */
+  let textsProgressed = false;
 
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
@@ -879,9 +885,9 @@ export async function runVisit(
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
     // Not when the posting is gone: its file may be the one missing, so the job says so.
+    // So for one wanted again only for its facts (`kept`): it is settled as `fetched`.
     if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
-      const { triedAt: _t, tries: _n, ...detail } = job.detail;
-      return { ...job, detail, rev: rev ?? job.rev + 1 };
+      return { ...job, detail: { state: 'fetched' }, rev: rev ?? job.rev + 1 };
     }
     report.texts.gone += 1;
     const marked = goneTextJob(job, at);
@@ -908,8 +914,6 @@ export async function runVisit(
       // "no text". A text stored before stays.
       settled.add(job.jobId);
       if (job.detail.state === 'fetched') return noText(job, rev);
-      // Wanted again with its text kept (a launch reading its facts, a revision): the text it
-      // had stays served.
       // Wanted again with its text kept (`kept`): that text stays served, its tries kept, so a
       // launch does not want it again (`launchedTexts`).
       if (job.detail.kept === true) {
@@ -1033,6 +1037,7 @@ export async function runVisit(
     let progressed = 0;
     const listChanged = changed;
     const done = async (more: boolean) => {
+      textsProgressed = progressed > 0;
       // A posting's first text may make it a repost of a closed job (#372's rule). Linked
       // after the list's result, it keeps when each job last changed: a run delivered again
       // must not take it for a change of the list.

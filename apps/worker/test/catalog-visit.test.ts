@@ -1594,8 +1594,9 @@ describe('descriptions (#381)', () => {
           },
         });
         await w.run();
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        // Uncounted: marked a millisecond before the visit's time (a counted try is at it).
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW - 1) });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW - 1) });
       } finally {
         adapterMode.inList = true;
       }
@@ -1705,7 +1706,7 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
         // Our own storage failing is not the posting's: an outage must not retire jobs.
         expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
-        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW - 1) });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {
         adapterMode.inList = true;

@@ -120,13 +120,16 @@ export const TEXT_TRIES = 3;
  * saying "not now"), which only moves it behind the others.
  */
 export function triedTextJob(job: CatalogJob, now: Date, counted = true): CatalogJob | undefined {
-  // Tried already at this visit's time (a delivery again of the same visit): one try, not two.
+  // A counted try is marked at this visit's time, an uncounted one a millisecond before it (it
+  // sorts the same): a counted try already at this time (a delivery again of the same visit)
+  // is one try, not two, and an uncounted one before it never hides a counted one.
   const again = job.detail.triedAt === now.toISOString();
   const tries = (job.detail.tries ?? 0) + (counted && !again ? 1 : 0);
   if (tries >= TEXT_TRIES) return undefined;
+  const triedAt = counted || again ? now : new Date(now.getTime() - 1);
   return {
     ...job,
-    detail: { ...job.detail, triedAt: now.toISOString(), ...(tries > 0 ? { tries } : {}) },
+    detail: { ...job.detail, triedAt: triedAt.toISOString(), ...(tries > 0 ? { tries } : {}) },
     rev: job.rev + 1,
   };
 }

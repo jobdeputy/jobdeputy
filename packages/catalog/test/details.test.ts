@@ -194,6 +194,9 @@ describe('a job once its description is stored (#381)', () => {
     const once = triedTextJob(job('a'), NOW);
     expect(once?.detail.tries).toBe(1);
     expect(once === undefined ? undefined : triedTextJob(once, NOW)?.detail.tries).toBe(1);
+    // An uncounted failure first (a host fault) never hides a counted one at the same time.
+    const fault = triedTextJob(job('b'), NOW, false);
+    expect(fault === undefined ? undefined : triedTextJob(fault, NOW)?.detail.tries).toBe(1);
     const later = new Date(NOW.getTime() + 86_400_000);
     expect(once === undefined ? undefined : triedTextJob(once, later)?.detail.tries).toBe(2);
   });

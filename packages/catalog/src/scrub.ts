@@ -269,6 +269,7 @@ function isPhone(match: string, before: string, after: string): boolean {
       UNMARKED_PHONE.test(match) &&
       (CONTACT_NEAR.test(before) ||
         /(?:^|[|:?!,;/(•·\u2013\u2014-]|\b(?:or|and|e-?mail))\s*$/iu.test(before) ||
+        /\b(?:share|send|drop|dm|message|ping|cv|resume|résumé)\b/iu.test(before) ||
         /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ $/u.test(before))
     );
   }

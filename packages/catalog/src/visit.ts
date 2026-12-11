@@ -705,7 +705,10 @@ export function diffListed(
     // A fetched text read for another field is read again for a launched new one, so its
     // facts are the new field's.
     const detail: CatalogJob['detail'] =
-      (had && !newText && !(moved.dropFacets && wanted)) || (waiting && revisedOnly)
+      (had && !newText && !(moved.dropFacets && wanted)) ||
+      (waiting && revisedOnly) ||
+      // Wanted again only for its facts (`kept`): still so, its text still served.
+      (waiting && old.detail.kept === true && !newText)
         ? old.detail
         : had && !newText
           ? // Read again for the new field's facts; the text it has is still served.
