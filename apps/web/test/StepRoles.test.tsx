@@ -72,48 +72,46 @@ function alertText(): string {
 }
 
 describe('Set it up, step 2: target roles', () => {
-  it('comes in the set-up after the search status, saves the titles chosen, and moves on (#408)', async () => {
+  it('comes in the set-up after the search status, saves the titles chosen, and moves on (#473)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await renderApp(auth, {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alex' } });
-    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
-    await continueOn();
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    const title = await screen.findByRole('heading', {
-      level: 1,
-      name: 'Which job titles should I look for?',
-    });
-    expect(screen.getByText('Step 3 of 9')).toBeTruthy();
+    const title = await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    expect(screen.getByText('Step 3 of 6')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByLabelText('Job title');
     // The set-up shows three picks; the titles save behind as the next screen opens.
     fireEvent.click(chip('Engineering manager'));
     add('Staff engineer');
     await continueOn();
-    expect(await screen.findByRole('heading', { level: 1, name: /level/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /Can you work/ })).toBeTruthy();
     await waitFor(async () =>
       expect(await savedTitles(api)).toEqual(['Engineering manager', 'Staff engineer']),
     );
   });
 
-  it('goes back to the name, its answers still there', async () => {
+  it('goes back to the search status, its answer still there (#473)', async () => {
+    // The set-up keeps its answers (the terms ticked too) in sessionStorage: start without them.
+    sessionStorage.clear();
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth);
-    await screen.findByLabelText('First name');
-    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alex' } });
-    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
+    await renderApp(auth, {}, createFakeApi({ delay: 0 }));
+    await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
     await continueOn();
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByLabelText('Job title');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Alex');
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    expect(
+      screen.getByRole('button', { name: 'Actively looking' }).getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('adds a typed title as a chosen chip at the front, tidied, and says so', async () => {

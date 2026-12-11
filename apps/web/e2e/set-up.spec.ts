@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { moveToStep, passNameStep } from './checks.ts';
+import { FIRST_STEP, moveToStep, passResumeStep } from './checks.ts';
 
 /**
  * #408: the set-up after sign-up, as a person sees it. Tagged @set-up: on a PR, CI runs these
@@ -16,32 +16,24 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
     .click();
   const heading = (name: string | RegExp) =>
     page.getByRole('heading', { level: 1, name }).waitFor({ timeout: 15_000 });
-  await heading('First, what should I call you?');
-  await each('name');
-  await passNameStep(page);
+  await heading(FIRST_STEP);
+  await each('resume');
+  await passResumeStep(page);
   await each('status');
-  await moveToStep(page, 'Skip', 'Which job titles should I look for?');
+  await moveToStep(page, 'Skip', /kind of roles/);
   await page.getByText('Engineering manager', { exact: true }).click();
   await each('roles');
-  await moveToStep(page, 'Continue', /level/);
-  for (const [step, next] of [
-    ['level', /How do you want/],
-    ['work', /Where in/],
-    ['place', /Can you work/],
-    ['right', 'Add your résumé'],
-  ] as const) {
-    await each(step);
-    await moveToStep(page, 'Skip', next);
-  }
-  await each('resume');
-  await moveToStep(page, 'Skip for now', /ready to start/);
-  await each('terms');
+  await moveToStep(page, 'Continue', /Can you work/);
+  await each('right');
+  await moveToStep(page, 'Skip', 'When can you start?');
+  await each('start');
+  // #473: the last screen, the profile check, may scroll (it is not walked here).
 }
 
 test.describe('set-up @set-up', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('fits a short laptop window on every step, the card never moving (#408)', async ({
+  test('fits a short laptop window on every step but the last, the card never moving (#408)', async ({
     page,
   }, testInfo) => {
     // The side-by-side layout is the laptop's; phones and tablets stack and may scroll.
