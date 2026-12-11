@@ -172,7 +172,7 @@ const JOB_PAGE: Record<Exclude<SitemapPlatform, 'site'>, RegExp> = {
 };
 
 /** A DNS name with a dot and a letter in its last label: never an address, never one label. */
-const DNS_NAME =
+export const DNS_NAME =
   /^(?=.{4,128}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**

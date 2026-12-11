@@ -1477,14 +1477,23 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
       expect(sent(repo)?.catalog).toBeUndefined();
       expect(catalog.requestVisit).not.toHaveBeenCalled();
     }
-    // The row cannot be read: 503, never a read on a guess (it may be opted out).
+    // The row cannot be read: the paste goes on (202). The crawl worker asks the same row before
+    // any request to the host, and fails closed there (retried, never a read on a guess).
     const { d: down, repo: r2 } = withCatalog(undefined, {
       board: vi.fn(async () => {
         throw new Error('throttled');
       }),
     });
-    expect((await route(post(PAGE), down)).statusCode).toBe(503);
-    expect(r2.request).not.toHaveBeenCalled();
+    expect((await route(post(PAGE), down)).statusCode).toBe(202);
+    expect(sent(r2)?.catalog).toBeUndefined();
+    // A Gem link whose row cannot be read is still 503 (its own test above), and so is a board an
+    // adapter names.
+    const { d: gemDown } = withCatalog(undefined, {
+      board: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    });
+    expect((await route(post(JOB), gemDown)).statusCode).toBe(503);
     // A host no sitemap board can have (over 128 characters): no read at all.
     const long = `https://${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(10)}.com/jobs`;
     const { d: ip, catalog: c3 } = withCatalog(siteBoard('opted_out'));

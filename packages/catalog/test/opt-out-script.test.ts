@@ -3,8 +3,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ADAPTERS } from '../src/registry.js';
+import { ADAPTERS, adapterForUrl } from '../src/registry.js';
 import { sitemapHostKey } from '../src/resolve.js';
+import { DNS_NAME } from '../src/sitemap-adapter.js';
 
 /**
  * #384: the opt-out script (`scripts/catalog-opt-out.sh`), run against a stand-in `aws` that
@@ -194,6 +195,75 @@ describe('the opt-out script (#384)', () => {
       expect(result.stdout).toContain('Done: no open job left');
     },
   );
+
+  // #462 review: a host a registered adapter names (its links, or its API) is that adapter's: a
+  // `sitemap:` row there is never read, so the script refuses it and names the key to use.
+  const PLATFORM_LINKS: Record<string, string[]> = {
+    greenhouse: [
+      'https://boards.greenhouse.io/acme',
+      'https://job-boards.greenhouse.io/acme',
+      'https://boards-api.greenhouse.io/v1/boards/acme/jobs',
+    ],
+    lever: [
+      'https://jobs.lever.co/acme',
+      'https://jobs.eu.lever.co/acme',
+      'https://api.lever.co/v0/postings/acme',
+      'https://api.eu.lever.co/v0/postings/acme',
+    ],
+    ashby: ['https://jobs.ashbyhq.com/acme', 'https://api.ashbyhq.com/posting-api/job-board/acme'],
+    workable: ['https://apply.workable.com/acme'],
+    workday: [
+      'https://acme.wd5.myworkdayjobs.com/External',
+      'https://wd3.myworkdaysite.com/recruiting/acme/External',
+    ],
+    gem: ['https://jobs.gem.com/acme'],
+    teamtailor: ['https://acme.teamtailor.com/jobs'],
+    pinpoint: ['https://acme.pinpointhq.com/'],
+  };
+
+  it('names a link of every registered adapter but sitemap in its table', () => {
+    const ids = ADAPTERS.map((a) => a.id).filter((id) => id !== 'sitemap');
+    expect(Object.keys(PLATFORM_LINKS).sort()).toEqual(ids.sort());
+    for (const [id, links] of Object.entries(PLATFORM_LINKS)) {
+      for (const link of links) expect(adapterForUrl(new URL(link))?.adapter.id, link).toBe(id);
+    }
+  });
+
+  it("refuses a sitemap key on a host an adapter names, before any call, naming that adapter's key", () => {
+    const hosts = new Map<string, string>();
+    for (const [id, links] of Object.entries(PLATFORM_LINKS)) {
+      for (const link of links) hosts.set(new URL(link).hostname, id);
+    }
+    // Every API host an adapter calls that is one fixed name (`/^api\.gem\.com$/`).
+    for (const adapter of ADAPTERS) {
+      for (const pattern of adapter.hosts) {
+        const literal = /^\^((?:[a-z0-9-]|\\\.)+)\$$/.exec(pattern.source)?.[1];
+        if (literal !== undefined) hosts.set(literal.replaceAll('\\.', '.'), adapter.id);
+      }
+    }
+    expect(hosts.get('api.gem.com')).toBe('gem');
+    for (const [host, id] of hosts) {
+      const result = run(['jobdeputy-dev-iad', `sitemap:${host}`, '--new-board']);
+      expect(result.status, host).toBe(1);
+      expect(result.calls, host).toEqual([]);
+      expect(result.stderr, host).toContain(`${host} is ${id}'s`);
+      expect(result.stderr, host).toContain(`${id}:`);
+    }
+    // A Workday tenant: the board is a site of it, and its root is the known gap.
+    const tenant = run(['jobdeputy-dev-iad', 'sitemap:acme.wd5.myworkdayjobs.com']);
+    expect(tenant.stderr).toContain('workday:acme.wd5.myworkdayjobs.com/<site>');
+    expect(tenant.stderr).toContain('root');
+    // An employer's own host is still a sitemap board.
+    expect(run(['jobdeputy-dev-iad', 'sitemap:careers.acme.com', '--new-board']).status).toBe(0);
+  });
+
+  it("checks a sitemap host with the sitemap adapter's own pattern (DNS_NAME)", () => {
+    const script = readFileSync(SCRIPT, 'utf8');
+    const copy = /host_pattern='([^']+)'/.exec(script)?.[1];
+    // The script's copy is DNS_NAME without its length lookahead (checked apart: 4 to 128).
+    expect(copy).toBe(DNS_NAME.source.replace('(?=.{4,128}$)', '').replaceAll('(?:', '('));
+    expect(script).toContain('${#site} < 4 || ${#site} > 128');
+  });
 
   it.skipIf(!hasJq)('changes nothing the second time, for a new board or one it held', () => {
     run(['jobdeputy-dev-iad', 'greenhouse:acme', '--new-board']);

@@ -136,6 +136,15 @@ export async function catalogFirst(
     try {
       row = await deps.board(rowOnly);
     } catch (error) {
+      // #462 review: a host's sitemap row fails open here: the crawl worker asks the same row
+      // before any request to the host, and fails closed there (retried, never a guess).
+      if (target === undefined) {
+        logger.warn('Could not read the sitemap board of a link; the crawl worker checks it', {
+          boardKey: rowOnly,
+          error: error as Error,
+        });
+        return {};
+      }
       logger.error('Could not read the catalog for a link', { error: error as Error });
       return unavailable(requestId);
     }
