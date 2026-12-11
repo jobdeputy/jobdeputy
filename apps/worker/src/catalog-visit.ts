@@ -37,6 +37,7 @@ import {
   robotsVerdict,
   type SourceAdapter,
   storedText,
+  TEXT_TRIES,
   takeDecision,
   textsToFetch,
   textsWanted,
@@ -759,12 +760,16 @@ export async function runVisit(
   const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
     const tried = triedTextJob(job, at, counted);
     if (tried === undefined) {
-      // Given up: waited for no more, and a request for it settled. Not `goneAt` (that is a
-      // posting's own "no text"): a field's later launch asks for it again. A text stored
-      // before stays.
+      // Given up: waited for no more until its listing changes (not by a launch either: its
+      // `tries` say so), and a request for it settled. Not `goneAt`, which is a posting's own
+      // "no text". A text stored before stays.
       settled.add(job.jobId);
       if (job.detail.state === 'fetched') return noText(job, rev);
-      return { ...job, detail: { state: 'not_needed' }, rev: rev ?? job.rev + 1 };
+      return {
+        ...job,
+        detail: { state: 'not_needed', triedAt: atIso, tries: TEXT_TRIES },
+        rev: rev ?? job.rev + 1,
+      };
     }
     return rev === undefined ? tried : { ...tried, rev };
   };
@@ -1259,7 +1264,7 @@ export async function runVisit(
   if (
     inList &&
     !readSkipped &&
-    board.visit.cursor === undefined &&
+    // (A visit read over several runs too: `seen` holds every run's jobs, from its place.)
     stored !== undefined &&
     result.end.kind === 'read' &&
     seen.size > 0

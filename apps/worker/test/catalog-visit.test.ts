@@ -4,6 +4,7 @@ import {
   type ExtractedJob,
   fixtureAdapter,
   type ListResult,
+  TEXT_TRIES,
   VISIT_BUDGET_MS,
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
@@ -1494,8 +1495,13 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: httpError('http_error', 400) },
         });
         await last.run();
-        // Not `goneAt`: a field's later launch asks for it again.
-        expect(last.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed' });
+        // Not `goneAt` (no posting said "no text"); its tries keep a launch from asking again
+        // until its listing changes.
+        expect(last.jobs.get('job-1')?.detail).toEqual({
+          state: 'not_needed',
+          triedAt: iso(NOW),
+          tries: TEXT_TRIES,
+        });
         expect(last.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
         expect(w.calls.counted).toEqual([]);
       } finally {

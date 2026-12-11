@@ -159,6 +159,10 @@ describe('a job once its description is stored (#381)', () => {
           countries: ['US'],
         }),
         job('gone', { detail: { state: 'not_needed', goneAt: ago(1) }, countries: ['US'] }),
+        job('given-up', {
+          detail: { state: 'not_needed', triedAt: ago(1), tries: 3 },
+          countries: ['US'],
+        }),
         job('closed', {
           detail: { state: 'not_needed' },
           countries: ['US'],

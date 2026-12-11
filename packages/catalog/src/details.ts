@@ -108,7 +108,7 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
   };
 }
 
-/** Visits whose fetch of one text failed before it is waited for no more (until a launch). */
+/** Visits whose fetch of one text failed before it is waited for no more (until its listing changes). */
 export const TEXT_TRIES = 3;
 
 /**
@@ -130,7 +130,8 @@ export function triedTextJob(job: CatalogJob, now: Date, counted = true): Catalo
 /**
  * A `details` visit after a field is launched: the board's open jobs of a launched field that
  * never wanted their text are marked as wanting it (and are then fetched like any other), so
- * one that a run does not reach is still waited for. Not one whose posting was found gone.
+ * one that a run does not reach is still waited for. Not one whose posting was found gone, or
+ * given up after its tries.
  */
 export function launchedTexts(
   jobs: Iterable<CatalogJob>,
@@ -139,7 +140,9 @@ export function launchedTexts(
   const marked: CatalogJob[] = [];
   for (const job of jobs) {
     if (job.closedAt !== undefined || job.detail.state !== 'not_needed') continue;
-    if (job.detail.goneAt !== undefined || !launched(job.field, job.countries ?? [])) continue;
+    // Nor one given up after its tries: until its listing changes, as for a gone one.
+    if (job.detail.goneAt !== undefined || job.detail.tries !== undefined) continue;
+    if (!launched(job.field, job.countries ?? [])) continue;
     marked.push({
       ...job,
       detail: { state: 'wanted' },

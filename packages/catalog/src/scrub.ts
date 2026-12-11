@@ -53,7 +53,7 @@ const CONTACT =
   /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
 /** Right after such words: a capitalised name of one to four words, maybe after a colon. */
 const NAME_AFTER =
-  /^ ?(: ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
+  /^ ?(: ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
@@ -325,7 +325,14 @@ const LABEL_ONLY =
 export function scrubPersonalData(text: string): string {
   const lines = text.split('\n').flatMap((original) => {
     if (original.length <= CONTACT_LINE_CHARS && namesContact(original)) return [];
-    let line = original;
+    // A paragraph on one line: its sentences that name whom to contact go.
+    let line =
+      original.length <= CONTACT_LINE_CHARS
+        ? original
+        : original
+            .split(/(?<=[.!?])\s+/u)
+            .filter((sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence))
+            .join(' ');
     let personal = false;
     const strip = (pattern: RegExp) => {
       const next = line.replace(pattern, '');

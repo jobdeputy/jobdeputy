@@ -13,6 +13,13 @@ describe('scrubPersonalData (#381)', () => {
     expect(scrubPersonalData('Contact us at jobs@example.com')).toBe('');
     expect(scrubPersonalData('Recruiter: Jane Doe (jane@example.com)')).toBe('');
     expect(scrubPersonalData('For questions contact Jane.')).toBe('');
+    expect(scrubPersonalData('Recruiter: Sean McKenzie')).toBe('');
+    expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');
+    // A paragraph on one line loses only the sentence naming whom to contact.
+    const duty = 'You will build services in TypeScript. '.repeat(10);
+    expect(scrubPersonalData(`${duty}Please reach out to Priya Sharma with questions.`)).toBe(
+      duty.trim(),
+    );
     expect(scrubPersonalData('Write to jane(at)example.co.uk please')).toBe('Write to please');
   });
 
