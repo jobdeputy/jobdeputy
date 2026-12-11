@@ -6,6 +6,7 @@ import {
   CatalogBoardRepository,
   type CatalogJob,
   CatalogJobRepository,
+  CatalogSnapshotStore,
   CatalogVisitFiles,
   CatalogVisitStore,
   documentClient,
@@ -28,6 +29,7 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { z } from 'zod';
 import { deleteFixture, type FixtureJob, writeFixture } from './test-catalog-fixture.js';
+import { type PublishCheckDeps, publishCheck } from './test-catalog-publish.js';
 import { type StorageWalkDeps, storageWalk } from './test-catalog-storage.js';
 
 const logger = createLogger('api-test-catalog-plan');
@@ -42,6 +44,16 @@ const body = z.union([
     case: z.literal('visit'),
     step: z.enum(['start', 'change', 'check', 'remove']),
     // A test board's key as `start` makes it: a UUID after the prefix.
+    boardKey: z
+      .string()
+      .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
+      .optional(),
+  }),
+  // #382: the publisher, end to end: `put` writes two jobs of a board of its own, `read`
+  // answers which of them the published files hold, `close` and `remove` close them.
+  z.strictObject({
+    case: z.literal('publish'),
+    step: z.enum(['put', 'read', 'close', 'remove']),
     boardKey: z
       .string()
       .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
@@ -102,6 +114,8 @@ export interface TestCatalogPlanDeps {
   };
   /** #372, the `storage` case: the visit worker's writes, on the stack's tables and bucket. */
   storage?: Omit<StorageWalkDeps, 'boards'>;
+  /** #382, the `publish` case: only where the publisher publishes test boards (as `fixture`). */
+  publish?: PublishCheckDeps;
 }
 
 const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enabled: true } } });
@@ -155,6 +169,23 @@ export async function route(
     const walk = await storageWalk({ ...deps.storage, boards: deps.boards });
     logger.info('Test storage walk', { ...walk.keys, ended: walk.ended });
     return json(200, walk);
+  }
+  if (parsed.case === 'publish') {
+    if (!deps.publish) {
+      return problem(409, 'Conflict', {
+        code: 'no-publish-check',
+        detail: 'This stack does not publish test boards.',
+        requestId,
+      });
+    }
+    if (parsed.step !== 'put' && parsed.boardKey === undefined) {
+      return problem(400, 'Bad request', {
+        code: 'invalid-body',
+        detail: 'Send the boardKey that `put` answered.',
+        requestId,
+      });
+    }
+    return json(200, await publishCheck(parsed, deps.publish));
   }
   if (parsed.case === 'visit' && parsed.step !== 'start' && parsed.boardKey === undefined) {
     return problem(400, 'Bad request', {
@@ -337,6 +368,15 @@ export async function handler(
                 new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME).boardJobs(
                   boardKey,
                 ),
+            },
+          }
+        : {}),
+      ...(CATALOG_VISIT_CHECK && CATALOG_JOBS_TABLE_NAME && DOCUMENTS_BUCKET_NAME
+        ? {
+            publish: {
+              jobs: new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME),
+              store: new CatalogSnapshotStore(s3(), DOCUMENTS_BUCKET_NAME),
+              now: () => new Date(),
             },
           }
         : {}),
