@@ -6,8 +6,10 @@ import {
   archiveKey,
   archiveLine,
   descriptionKey,
+  type FamilyChange,
   type GroupChanges,
   groupChanges,
+  keptOut,
   type Manifest,
   manifestKey,
   PUBLISH_ATTEMPTS,
@@ -642,7 +644,11 @@ describe('shards', () => {
       NOW,
     );
     const files = new Map(moved.write.map(({ name, file }) => [name, file]));
-    expect(files.get(from)).toMatchObject({ lines: [], gone: [{ gone: job('1').jobId, rev: 2 }] });
+    // The mark says the job went to another shard: it keeps out an older record only.
+    expect(files.get(from)).toMatchObject({
+      lines: [],
+      gone: [{ gone: job('1').jobId, rev: 2, moved: true }],
+    });
     // A number no reader holds yet, whatever the shard's committed number was.
     expect(files.get(to)?.lines[0]).toMatchObject({ rev: 2, seq: 6 });
     expect(moved.family).toMatchObject({ seq: 6, jobs: 1 });
@@ -664,6 +670,106 @@ describe('shards', () => {
     expect(() =>
       applyToFamily(family(2), new Map(), [{ jobId: 'j', rev: 1, dupKeys: ['a'] }], NOW),
     ).toThrow('was not read');
+  });
+
+  it('gives a job whose key changed a new number in its own shard too', async () => {
+    const { store, shard, manifest } = memory();
+    await publish(store, [{ new: job('1') }, { new: job('2') }]);
+    const first = manifest()?.families.software?.seq as number;
+    // Another text under the same key: the line keeps its number.
+    await publish(store, [{ old: job('1'), new: job('1', { rev: 2, title: 'Engineer one' }) }]);
+    expect(shard()?.lines.map((line) => [line.rev, line.seq])).toEqual([
+      [2, first],
+      [1, first],
+    ]);
+    // Another key: it left and came, as it would between two shards.
+    const before = manifest()?.families.software?.seq as number;
+    await publish(store, [
+      { old: job('1', { rev: 2 }), new: job('1', { rev: 3, dupKey: 'acme|engineer one|austin' }) },
+    ]);
+    const after = manifest()?.families.software?.seq as number;
+    expect(after).toBeGreaterThan(before);
+    expect(shard()?.lines.map((line) => [line.rev, line.seq])).toEqual([
+      [3, after],
+      [1, first],
+    ]);
+    expect(shard()?.gone).toEqual([]);
+    expect(manifest()?.families.software?.jobs).toBe(2);
+  });
+
+  it('lets a duplicate take the place of a job whose key changed', async () => {
+    const twin = (board: string, over: Partial<CatalogJob> = {}) =>
+      job('1', {
+        boardKey: `greenhouse:${board}`,
+        jobId: `ats:greenhouse:${board}:1`,
+        dupKey: 'acme|engineer|austin',
+        descriptionHash: 'h',
+        ...over,
+      });
+    const { store, shard, manifest } = memory();
+    await publish(store, [{ new: twin('acme') }]);
+    const shown = manifest()?.families.software?.seq as number;
+    await publish(store, [{ new: twin('acme-eu', { firstSeenAt: '2026-12-02T00:00:00.000Z' }) }]);
+    // (The lines are in the order of their job IDs: `acme-eu` before `acme`.)
+    expect(shard()?.lines.map((line) => line.dupOf)).toEqual([twin('acme').jobId, undefined]);
+    await publish(store, [
+      { old: twin('acme'), new: twin('acme', { rev: 2, dupKey: 'acme|engineer ii|austin' }) },
+    ]);
+    const now = manifest()?.families.software?.seq as number;
+    // The one readers were shown under that key stays shown, with its number; the job
+    // with the new key is new.
+    expect(shard()?.lines.map((line) => [line.jobId, line.dupOf, line.seq])).toEqual([
+      [twin('acme-eu').jobId, undefined, shown],
+      [twin('acme').jobId, undefined, now],
+    ]);
+  });
+
+  it('tells a job that went to another shard from one that left the family', () => {
+    const other = ['b', 'c', 'd', 'e'].find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
+    const from = shardName(2, shardOf('a', 2));
+    const to = shardName(2, shardOf(other, 2));
+    const jobId = job('1').jobId;
+    const there = applyToFamily(
+      family(2),
+      new Map([[from, undefined]]),
+      [{ jobId, rev: 1, job: job('1', { dupKey: 'a' }), dupKeys: ['a'] }],
+      NOW,
+    );
+    const one = (changes: FamilyChange[], files = new Map([[from, there.write[0]?.file]])) =>
+      applyToFamily(there.family, files, changes, NOW).write.find(({ name }) => name === from)
+        ?.file as ShardFile;
+    // Closed: an older record, or that one again, is kept out.
+    const closed = one([{ jobId, rev: 2, dupKeys: ['a'] }]);
+    expect(closed.gone).toEqual([{ gone: jobId, rev: 2, at: NOW.toISOString() }]);
+    expect(keptOut(closed.gone[0], 2)).toBe(true);
+    expect(keptOut(closed.gone[0], 3)).toBe(false);
+    // Gone to the other shard: the record that moved it is not kept out, an older one is.
+    const move = { jobId, rev: 2, job: job('1', { rev: 2, dupKey: other }), dupKeys: ['a', other] };
+    const left = applyToFamily(
+      there.family,
+      new Map([
+        [from, there.write[0]?.file],
+        [to, undefined],
+      ]),
+      [move],
+      NOW,
+    ).write.find(({ name }) => name === from)?.file as ShardFile;
+    expect(left.gone).toEqual([{ gone: jobId, rev: 2, at: NOW.toISOString(), moved: true }]);
+    expect(keptOut(left.gone[0], 1)).toBe(true);
+    expect(keptOut(left.gone[0], 2)).toBe(false);
+    expect(keptOut(undefined, 1)).toBe(false);
+    // The move again over the mark of the job's closing at that `rev`: the mark stays as
+    // it is, and keeps that record out.
+    const again = applyToFamily(
+      there.family,
+      new Map<string, ShardFile | undefined>([
+        [from, closed],
+        [to, undefined],
+      ]),
+      [move],
+      NOW,
+    );
+    expect(again.write.map(({ name }) => name)).toEqual([to]);
   });
 });
 
