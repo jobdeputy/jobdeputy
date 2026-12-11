@@ -4,7 +4,6 @@ import {
   backoffUntil,
   encodeRules,
   isNeverRead,
-  laneWaitMs,
   MAX_CACHED_RULES,
   noSiteDrops,
   type RobotsCache,
@@ -20,6 +19,7 @@ import {
 import type { CatalogSitesMemory, CatalogVisitStore } from '@jobdeputy/db';
 import type { CostMode } from '@jobdeputy/shared';
 import { ImportRefused, isProdStack } from './catalog-import.js';
+import { LaneRefusedError, takeLaneSlot } from './catalog-lane.js';
 import type { VisitFetcher, VisitFetchHooks } from './catalog-visit.js';
 import { FetchError, RefusedHostError } from './fetch/fetcher.js';
 
@@ -39,18 +39,19 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
  * apart move through every host. The robots.txt cache (`ROBOTS#`, rules only, refreshed by
  * every visit) cannot say which sites a host lists, so it never makes a host skipped.
  *
- * Pacing: the Workday adapter's gap from the stack's last request to the host (`LANE#<host>`),
- * and one gap of at least 2 s between any two requests of the step, whatever the host (every
- * tenant is its own lane, but a data centre's tenants answer from one place). Three refusals in
- * a row from one data centre (a 429, a 5xx, a timeout, no connection) stop the step there; the
- * other data centres go on.
+ * Pacing: the Workday adapter's gap from the stack's last request to the host, a slot claimed
+ * on its lane (`LANE#<host>`) before each request so visits and checks running at the same
+ * time keep it too (#452), and one gap of at least 2 s between any two requests of the step,
+ * whatever the host (every tenant is its own lane, but a data centre's tenants answer from one
+ * place). Three refusals in a row from one data centre (a 429, a 5xx, a timeout, no
+ * connection) stop the step there; the other data centres go on.
  *
  * Nothing is read unless the Workday adapter is switched on (and has not switched itself off,
  * asked before each host), and never with the cost mode `paused`.
  */
 
 export interface SitesDeps {
-  lanes: Pick<CatalogVisitStore, 'lane' | 'noteRequest' | 'backOff'>;
+  lanes: Pick<CatalogVisitStore, 'lane' | 'claimRequest' | 'backOff'>;
   robots: RobotsCache;
   /** The step's own memory of the hosts it read or that refused it (`SITES#<host>`). */
   memory: Pick<CatalogSitesMemory, 'read' | 'note' | 'noteRefused'>;
@@ -307,27 +308,15 @@ async function readHost(
   if (until > start.getTime() && until <= start.getTime() + BACKOFF.maxMs) {
     return { kind: 'not_now', code: 'lane_waiting', requests };
   }
-  // The later of the lane's gap and the step's.
-  let freeAt = Math.max(
-    start.getTime() +
-      laneWaitMs(
-        lane?.lastRequestAt !== undefined ? { lastRequestAt: lane.lastRequestAt } : undefined,
-        deps.gapMs,
-        start,
-      ),
-    pace.freeAt,
-  );
   const fetcher = deps.fetcher({
-    // Before every request that goes out, a redirect's hops too: the gap, then the lane's note.
+    // Before every request that goes out, a redirect's hops too: the lane's next slot, claimed
+    // on the lane so the gap holds with visits and checks running at the same time (#452), and
+    // no sooner than the step's own pace.
     beforeRequest: async () => {
-      const wait = freeAt - deps.now().getTime();
-      if (wait > 0) await deps.sleep(wait);
-      const sent = deps.now();
+      const sent = await takeLaneSlot(deps, host, deps.gapMs, pace.freeAt);
       // The step's gap is never shorter than the lane's.
       pace.freeAt = sent.getTime() + pace.gapMs;
-      freeAt = pace.freeAt;
       requests += 1;
-      await deps.lanes.noteRequest(host, sent);
     },
     // Only robots.txt is asked for, and robots.txt is always allowed.
     allows: async () => {},
@@ -338,6 +327,9 @@ async function readHost(
     answer = await fetcher.fetchRobots(`https://${host}/robots.txt`);
   } catch (error) {
     if (error instanceof RefusedHostError) return { kind: 'never_read', requests };
+    // The lane started to wait (another runner's 429), or other runners kept claiming it: not
+    // asked now, and no refusal of the data centre's.
+    if (error instanceof LaneRefusedError) return { kind: 'not_now', code: error.code, requests };
     // A timeout, no connection, a TLS failure: not judged, nothing is cached.
     if (error instanceof FetchError) {
       // A timeout, no connection or a TLS failure is a refusal of the data centre's too: a

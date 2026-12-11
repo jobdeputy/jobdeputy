@@ -15,6 +15,7 @@ import {
   type CatalogSwitches,
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { LANE_CLAIM_TRIES } from '../src/catalog-lane.js';
 import {
   ADAPTER_TRIPPED,
   newVisitReport,
@@ -218,8 +219,12 @@ function world(given: World = {}) {
       clearTimeout: async () => {
         calls.timeouts.push('cleared');
       },
-      noteRequest: async (_host, at) => {
+      // A claim holds over the lane as read: this test's visit is alone on it (#452).
+      claimRequest: async (_host, _seen, at) => {
         calls.noted.push(at.toISOString());
+        const held = board as unknown as { laneItem?: Record<string, unknown> };
+        held.laneItem = { ...held.laneItem, lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
@@ -2427,6 +2432,34 @@ describe('the lane (#372)', () => {
       // Not a visit the adapter's hour counts: the site said nothing of its format.
       expect(w.calls.counted).toEqual([]);
     }
+  });
+});
+
+describe('a lane shared with other runners (#452)', () => {
+  it('stops as "not now" when another runner’s 429 makes the lane wait mid-visit', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    const reads = { n: 0 };
+    const lane = w.deps.visits.lane;
+    w.deps.visits.lane = async (host) =>
+      reads.n++ === 0 ? lane(host) : { waitUntil: iso(NOW + 60_000) };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now', requests: 0 });
+    expect(w.calls.requests).toEqual([]);
+    // The other runner wrote the back-off: this visit writes none of its own.
+    expect(w.calls.backOff).toEqual([]);
+  });
+
+  it('stops as "not now" when other runners keep claiming the lane’s slots first', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    let claims = 0;
+    w.deps.visits.claimRequest = async () => {
+      claims += 1;
+      return false;
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now', requests: 0 });
+    expect(claims).toBe(LANE_CLAIM_TRIES);
+    expect(w.calls.requests).toEqual([]);
   });
 });
 

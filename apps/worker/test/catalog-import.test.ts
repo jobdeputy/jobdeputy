@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { type CheckDeps, type CheckOutcome, checkBoard } from '../src/catalog-check.js';
 import {
   type CheckRecord,
-  catalogOnWarning,
   type ImportDeps,
   type ImportOptions,
   ImportRefused,
@@ -515,12 +514,6 @@ describe('what keeps a run deliberate (#387)', () => {
     // A dry run, and any other stack, need nothing more.
     expect(() => refuseProdWrite('jobdeputy-prod-iad', false, false)).not.toThrow();
     expect(() => refuseProdWrite('jobdeputy-dev-iad', true, false)).not.toThrow();
-  });
-
-  it('refuses to run beside the catalog’s visits unless told so, then says the gap is not kept', () => {
-    expect(catalogOnWarning('jobdeputy-dev-iad', false, false)).toBeUndefined();
-    expect(() => catalogOnWarning('jobdeputy-dev-iad', true, false)).toThrow(ImportRefused);
-    expect(catalogOnWarning('jobdeputy-dev-iad', true, true)).toContain('is not kept');
   });
 
   it('lets one run at a time hold the results file', async () => {

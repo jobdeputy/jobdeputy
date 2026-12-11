@@ -31,7 +31,7 @@ export interface StorageWalkDeps {
     | 'continueVisit'
     | 'endVisit'
     | 'lane'
-    | 'noteRequest'
+    | 'claimRequest'
     | 'noteTimeout'
     | 'clearTimeout'
     | 'backOff'
@@ -183,15 +183,21 @@ export async function storageWalk(deps: StorageWalkDeps) {
       board: (await boards.getBoard(missingKey)) ?? null,
     };
 
-    // The lane: the last request never moves back, and a shorter back-off never shortens.
+    // The lane: a request's slot is claimed only over the lane as it was read (#452), never
+    // while the lane waits; and a shorter back-off never shortens a longer one.
     const t0 = new Date(now.getTime() - 2000);
     const t1 = new Date(now.getTime() - 1000);
     const wait = new Date(now.getTime() + 15 * 60 * 1000);
     const laneBefore = (await visits.lane(host)) ?? null;
-    await visits.noteRequest(host, t1);
-    await visits.noteRequest(host, t0);
+    const claims = [
+      await visits.claimRequest(host, undefined, t0),
+      // Read as none, but another runner's claim is there now.
+      await visits.claimRequest(host, undefined, t1),
+      await visits.claimRequest(host, t0.toISOString(), t1),
+    ];
     await visits.backOff(host, wait);
     await visits.backOff(host, new Date(now.getTime() + 60 * 1000));
+    claims.push(await visits.claimRequest(host, t1.toISOString(), now));
     // A timeout's mark, and its removal (once more, where there is none left to remove).
     await visits.noteTimeout(host, t1);
     const marked = (await visits.lane(host))?.timedOutAt ?? null;
@@ -202,6 +208,7 @@ export async function storageWalk(deps: StorageWalkDeps) {
       timedOut: { marked, expected: t1.toISOString() },
       after: (await visits.lane(host)) ?? null,
       expected: { lastRequestAt: t1.toISOString(), waitUntil: wait.toISOString() },
+      claims: { made: claims, expected: [true, false, true, false] },
     };
 
     // The adapter's hour: five visits, four failed on the format on three boards (two kept);

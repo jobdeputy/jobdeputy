@@ -171,30 +171,6 @@ export function refuseProdWrite(stack: string, write: boolean, writeProd: boolea
 }
 
 /**
- * The catalog switched on: its visits and the import would read the same hosts, each from the
- * lane as it read it once, so the gap between a visit's request and the import's is not kept.
- * Refused, unless `--while-visits-run` says so knowingly; then the warning to print.
- */
-export function catalogOnWarning(
-  stack: string,
-  catalogOn: boolean,
-  whileVisitsRun: boolean,
-): string | undefined {
-  if (!catalogOn) return undefined;
-  if (!whileVisitsRun) {
-    throw new ImportRefused(
-      `The catalog is switched on in ${stack}: its visits and this import would read the same ` +
-        'hosts. Switch the catalog off first (docs/runbooks/catalog.md), or run with ' +
-        '--while-visits-run.',
-    );
-  }
-  return (
-    'The catalog is on: the gap between this import’s request and a visit’s to the same host ' +
-    'is not kept (each reads the lane, then paces itself).'
-  );
-}
-
-/**
  * A lock file (`<results>.lock`), made only if it is not there: two runs with one results file
  * cannot go at once. A run that was killed leaves it; the message says to delete it.
  */

@@ -128,6 +128,8 @@ describe('the visit worker’s storage (deployed, #372)', () => {
 
   it('keeps a lane’s last request and its longest back-off', () => {
     expect(walk.lane.before).toBeNull();
+    // #452: a slot is claimed only over the lane as read, and never while the lane waits.
+    expect(walk.lane.claims.made).toEqual(walk.lane.claims.expected);
     // A timeout's mark is read back, and gone again once a visit has read the host.
     expect(walk.lane.timedOut.marked).toBe(walk.lane.timedOut.expected);
     expect(walk.lane.after).toEqual(walk.lane.expected);

@@ -22,7 +22,6 @@ import {
 import { CATALOG_ADAPTER_IDS, type CatalogAdapterId } from '@jobdeputy/shared';
 import { checkBoard } from './catalog-check.js';
 import {
-  catalogOnWarning,
   HOSTS_AT_ONCE,
   ImportRefused,
   parseResults,
@@ -52,13 +51,14 @@ import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-wor
  *
  * A dry run unless `--write` (a prod stack also needs `--write-prod`); a dry run adds no board
  * but its checks write the stack's `LANE#` and `ROBOTS#` items. One run at a time (a lock file
- * next to the results), and not while the catalog is on unless `--while-visits-run`. AWS
- * credentials and Region come from the environment (`AWS_PROFILE=jobdeputy-dev-iad`).
+ * next to the results); beside the stack's visits too, as each request claims its slot on the
+ * host's lane (#452). AWS credentials and Region come from the environment
+ * (`AWS_PROFILE=jobdeputy-dev-iad`).
  */
 
 const USAGE = `Usage: catalog-import --stack <stack> --list <file.csv> [--list ...] --results <file.jsonl>
   [--platform <id> ...] [--sample <n per platform>] [--limit <boards>] [--hosts <1-5>]
-  [--recheck-days <days>] [--write [--write-prod]] [--while-visits-run]
+  [--recheck-days <days>] [--write [--write-prod]]
   [--workday-sites [--sites-hosts <hosts>]]  (with --workday-sites, --list is optional)`;
 
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
@@ -83,7 +83,6 @@ async function main() {
       'recheck-days': { type: 'string' },
       write: { type: 'boolean', default: false },
       'write-prod': { type: 'boolean', default: false },
-      'while-visits-run': { type: 'boolean', default: false },
       'workday-sites': { type: 'boolean', default: false },
       'sites-hosts': { type: 'string' },
     },
@@ -157,7 +156,7 @@ async function accountOf(parameter: string): Promise<string> {
 }
 
 async function run(
-  values: { write: boolean; 'while-visits-run': boolean },
+  values: { write: boolean },
   stack: string,
   candidates: BoardCandidate[],
   resultsPath: string,
@@ -182,8 +181,6 @@ async function run(
       (values.write ? 'adds boards, ' : 'a dry run (adds no board), ') +
       'writes the LANE# and ROBOTS# items of the hosts it reads.',
   );
-  const warning = catalogOnWarning(stack, switches.enabled, values['while-visits-run']);
-  if (warning !== undefined) console.log(warning);
   const visits = new CatalogVisitStore(client, table);
   const boards = new CatalogBoardRepository(client, table);
   const robots = new CatalogRobotsCache(client, table);

@@ -19,7 +19,6 @@ import {
   hostChecked,
   hostTimedOut,
   isLaunched,
-  laneWaitMs,
   linkReposts,
   NeverReadError,
   newestPosting,
@@ -57,6 +56,7 @@ import {
   type CostMode,
   TEST_BOARD_PREFIX,
 } from '@jobdeputy/shared';
+import { LaneRefusedError, takeLaneSlot } from './catalog-lane.js';
 import { reclassifyVisit } from './catalog-reclassify.js';
 import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetcher.js';
 
@@ -106,7 +106,7 @@ export interface VisitDeps {
     | 'continueVisit'
     | 'endVisit'
     | 'lane'
-    | 'noteRequest'
+    | 'claimRequest'
     | 'noteTimeout'
     | 'clearTimeout'
     | 'backOff'
@@ -643,14 +643,6 @@ export async function runVisit(
   // it would stop the lane until the item is gone.
   const ours = until <= laneNow.getTime() + BACKOFF.maxMs;
   if (ours && until > laneNow.getTime()) return skip('lane_waiting');
-  let freeAt =
-    laneNow.getTime() +
-    laneWaitMs(
-      lane?.lastRequestAt !== undefined ? { lastRequestAt: lane.lastRequestAt } : undefined,
-      gapMs,
-      laneNow,
-    );
-
   // A timeout marked on the lane, with no answer from the host since. The first answer of
   // this visit removes the mark: the timeout was one board's.
   let timedOut = hostTimedOut(lane, laneNow);
@@ -666,11 +658,6 @@ export async function runVisit(
   let robotsBy: string | undefined;
   const backOff = (retryAfter: string | null) =>
     deps.visits.backOff(host, backoffUntil(deps.now(), retryAfter));
-  /** Waits until the lane is free: the adapter's gap since the last request. */
-  const waitForGap = async () => {
-    const wait = freeAt - deps.now().getTime();
-    if (wait > 0) await deps.sleep(wait);
-  };
   const allows = async (url: URL) => {
     const verdict = await robotsVerdict(url, rules, fetchRobots);
     if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
@@ -683,25 +670,25 @@ export async function runVisit(
     }
   };
   const fetcher = deps.fetcher({
-    // The adapter's gap before every request, the first of the visit included, and the call
-    // recorded so the next visit in the lane keeps the gap too.
+    // The lane's next slot before every request, the first of the visit included: claimed on
+    // the lane, so the gap holds from the request before, whoever sent it (the visit before,
+    // or an import's check running at the same time, #452). The fetcher's time limit for a
+    // page does not run while this waits. A lane that starts to wait, or that other runners
+    // keep claiming, ends the visit as "not now".
     beforeRequest: async () => {
-      await waitForGap();
-      const sent = deps.now();
-      freeAt = sent.getTime() + gapMs;
+      try {
+        await takeLaneSlot({ lanes: deps.visits, now: deps.now, sleep: deps.sleep }, host, gapMs);
+      } catch (error) {
+        if (error instanceof LaneRefusedError) throw new Stop('not_now', error.code);
+        throw error;
+      }
       report.requests += 1;
-      await deps.visits.noteRequest(host, sent);
     },
     allows,
   });
-  /**
-   * A page or feed. The robots.txt rule and the wait for the gap come first, outside the
-   * fetcher's own time limit for a page (a minute), which a long gap would otherwise use up;
-   * the fetcher then asks both again for every hop and finds nothing to wait for on the first.
-   */
+  /** A page or feed: the robots.txt rule first (the fetcher asks it again for every hop). */
   const fetchPage: AdapterFetch = async (url, options) => {
     await allows(new URL(url));
-    await waitForGap();
     const page = await fetcher.fetch(url, options);
     if (new URL(page.url).hostname === host) await hostAnswered();
     return page;
@@ -725,7 +712,6 @@ export async function runVisit(
     const known = answered.get(robotsUrl);
     if (known) return known;
     try {
-      await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
       robotsBy = answer.host;
