@@ -771,6 +771,8 @@ export async function runVisit(
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
    */
+  /** A text could not be stored in this run: no other is tried. */
+  let storageDown = false;
   /** The whole read in this run skipped listings it could not read (it may miss a job). */
   let readSkipped = true;
   const withListedTexts = async (
@@ -794,7 +796,8 @@ export async function runVisit(
       if (job === undefined || !wantsText(job, requested)) continue;
       // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
       // person's request left so queues a `details` visit at once.
-      if (overBudget(started, deps.now().getTime())) {
+      // Or our storage failed this run: the rest stay wanted too, not tried one by one.
+      if (storageDown || overBudget(started, deps.now().getTime())) {
         continue;
       }
       // The list carries the texts: one it gives none is none, never fetched another way.
@@ -805,6 +808,7 @@ export async function runVisit(
       // A text our own storage could not keep counts nothing toward giving up: an outage of
       // the bucket must not retire jobs (the next visit stores it).
       const described = await storeText(job, listedJob.description, written?.rev);
+      if (described === undefined) storageDown = true;
       out.set(job.jobId, described ?? failedText(job, written?.rev, false));
     }
     return [...out.values()];
@@ -939,10 +943,11 @@ export async function runVisit(
       }
       const storedBefore = report.texts.stored;
       const text = await storeText(job, read.description);
-      // The revision the text was read at, so a later edit to it alone is seen (a job stored
-      // before revisions were read gets one here).
+      // The revision the text was read at, for a job stored before revisions were read, so a
+      // later edit to it alone is seen. One the list gave stays: the list's is what later
+      // reads compare with, and a posting's that differs would read as an edit every time.
       const described =
-        text !== undefined && read.revisedAt !== undefined
+        text !== undefined && read.revisedAt !== undefined && job.revisedAt === undefined
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
@@ -1233,11 +1238,12 @@ export async function runVisit(
     // A long board: the place, then the same visit queued again with the next `seq`.
     await deps.files.savePlace(boardKey, own.visitId, { at: atIso, seen: [...seen], changed });
     // A request this run settled is out of the set now: the next run does not know of it.
+    // (Only those: a job closed now may be listed on a later page of the visit, and reopened.)
     const next = await deps.visits.continueVisit(
       boardKey,
       own,
       cursor as string,
-      stored === undefined ? [] : requestsDone(requested, stored, settled),
+      [...settled].filter((id) => requested.has(id)),
     );
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };

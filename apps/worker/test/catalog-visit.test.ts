@@ -44,8 +44,12 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       ) => {
         const body = JSON.parse(
           (await ctx.fetch(`https://boards.example.test/posting/${job.externalId}`)).text,
-        ) as { description?: string };
-        return body.description === undefined ? undefined : { description: body.description };
+        ) as { description?: string; revisedAt?: string };
+        if (body.description === undefined) return undefined;
+        return {
+          description: body.description,
+          ...(body.revisedAt !== undefined ? { revisedAt: body.revisedAt } : {}),
+        };
       };
     },
     boardFromUrl: () => undefined,
@@ -1207,6 +1211,24 @@ describe('descriptions (#381)', () => {
     };
     await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', texts: { stored: 1 } });
     expect(w.board.detailsRequested).toEqual(['job-3']);
+    // A closed job's request stays for the visit's end: a later page may list it again.
+    const closed = world({
+      board: { detailsRequested: ['job-1', 'job-4'] },
+      jobs: [waitingJob('4', { closedAt: iso(NOW - DAY), ttl: Math.floor(NOW / 1000) })],
+      answers: {
+        [LIST]: {
+          ...page(['1', '2'], { complete: false, next: '2' }),
+          jobs: [listed('1', { description: TEXT }), listed('2')],
+        },
+      },
+    });
+    const saveClosed = closed.deps.descriptions.save;
+    closed.deps.descriptions.save = async (...args) => {
+      await saveClosed(...args);
+      closed.tick(VISIT_BUDGET_MS);
+    };
+    await expect(closed.run()).resolves.toMatchObject({ outcome: 'continued' });
+    expect(closed.board.detailsRequested).toEqual(['job-4']);
   });
 
   it('queues a details visit for a list-carried request its time did not reach', async () => {
@@ -1385,6 +1407,29 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
         expect(w.jobs.get('job-2')?.detail.state).toBe('not_needed');
         expect(w.jobs.get('job-3')?.detail.state).toBe('not_needed');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('keeps the revision the list gave, and fills one only where none is stored', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
+          jobs: [waitingJob('1', { revisedAt: '2026-12-01T00:00:00Z' }), waitingJob('2')],
+          answers: {
+            [posting('1')]: { description: TEXT, revisedAt: '2026-12-02T00:00:00Z' },
+            [posting('2')]: { description: TEXT, revisedAt: '2026-12-02T00:00:00Z' },
+          },
+        });
+        await w.run();
+        // The list's is what later reads compare with: a posting's would read as an edit.
+        expect(w.jobs.get('job-1')?.revisedAt).toBe('2026-12-01T00:00:00Z');
+        expect(w.jobs.get('job-2')?.revisedAt).toBe('2026-12-02T00:00:00Z');
       } finally {
         adapterMode.inList = true;
       }
