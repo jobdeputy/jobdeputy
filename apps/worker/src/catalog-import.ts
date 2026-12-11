@@ -156,37 +156,101 @@ export class ImportRefused extends Error {
   override name = 'ImportRefused';
 }
 
+/**
+ * #452: the most this machine's clock may be off AWS's before the import refuses to run. Each
+ * request's slot is a time on the lane that the stack's visits (on AWS's clock) also read, so a
+ * clock off by more than a lane's gap would let a check and a visit come closer than the gap.
+ */
+export const CLOCK_SKEW_LIMIT_MS = 2_000;
+/** #452: how many AWS answers the clock is checked against, after one that warms the client. */
+export const CLOCK_SAMPLES = 3;
+
+/** #452: one AWS answer: when the request went and came back (this machine's clock), and its `Date`. */
+export interface ClockSample {
+  /** Just before the request went (after credentials, DNS and TLS). */
+  sentAt: number;
+  /** When the answer came back. */
+  receivedAt: number;
+  /** The answer's `Date` header: whole seconds. */
+  serverDate: string;
+}
+
+/** #452: what one answer proves about how far this clock is ahead of AWS's (behind when negative). */
+export interface ClockBounds {
+  /** The skew is at least this. */
+  lowMs: number;
+  /** The skew is at most this. */
+  highMs: number;
+  /** The answer's round trip. */
+  rttMs: number;
+}
+
+/**
+ * #452: the skews one answer allows. AWS stamped it between `sentAt` and `receivedAt` (this
+ * clock), at a time within the `Date` header's second, so the skew lies within
+ * `[sentAt − (date + 1 s), receivedAt − date]`: the midpoint ± (half the round trip + half a
+ * second), with no guess about where in the second or the round trip it fell. Undefined when
+ * the header is not a date.
+ */
+export function clockSkewBounds(sample: ClockSample): ClockBounds | undefined {
+  const date = Date.parse(sample.serverDate);
+  const rttMs = sample.receivedAt - sample.sentAt;
+  if (!Number.isFinite(date) || !Number.isFinite(rttMs) || rttMs < 0) return undefined;
+  return { lowMs: sample.sentAt - (date + 1_000), highMs: sample.receivedAt - date, rttMs };
+}
+
+/** #452: the clock's limit for a run: 2 s, or the shortest lane gap it uses when shorter. */
+export function clockLimitMs(gapsMs: readonly number[]): number {
+  return Math.min(CLOCK_SKEW_LIMIT_MS, ...gapsMs.filter((gap) => Number.isFinite(gap) && gap > 0));
+}
+
+/**
+ * #452: checks this machine's clock against AWS's and refuses to run when it is surely more than
+ * `limitMs` off. The first answer only warms the client (credentials, connection) and is thrown
+ * away; of the next `CLOCK_SAMPLES`, the one with the shortest round trip is used, and the run is
+ * refused only when every skew it allows is past the limit, so neither the `Date` header's
+ * rounding nor a slow answer can refuse a correct clock. Returns that answer's bounds. Once, at
+ * the start: a long run can drift after it, so the machine keeps NTP on (docs/runbooks/catalog.md).
+ */
+export async function checkClock(
+  sample: () => Promise<ClockSample>,
+  limitMs: number,
+): Promise<ClockBounds> {
+  await sample();
+  let best: ClockBounds | undefined;
+  for (let i = 0; i < CLOCK_SAMPLES; i++) {
+    const bounds = clockSkewBounds(await sample());
+    if (bounds && (!best || bounds.rttMs < best.rttMs)) best = bounds;
+  }
+  if (!best) {
+    throw new ImportRefused('AWS sent no usable Date header: the clock cannot be checked.');
+  }
+  const ahead = best.lowMs > limitMs;
+  if (ahead || best.highMs < -limitMs) {
+    const seconds = (ms: number) => (Math.abs(ms) / 1000).toFixed(1);
+    const [near, far] = ahead ? [best.lowMs, best.highMs] : [best.highMs, best.lowMs];
+    throw new ImportRefused(
+      `This machine's clock is ${ahead ? 'ahead of' : 'behind'} AWS's by ${seconds(near)} to ` +
+        `${seconds(far)} s, more than the ${seconds(limitMs)} s the lanes allow: the gap between this ` +
+        "import's requests and the stack's visits to one host would not hold. Set the clock " +
+        '(turn on network time, NTP) and run again.',
+    );
+  }
+  return best;
+}
+
+/** A prod stack: `prod` is one of its name's dash-separated parts (`jobdeputy-prod-iad`, `jobdeputy-prod`). */
+export function isProdStack(stack: string): boolean {
+  return stack.toLowerCase().split('-').includes('prod');
+}
+
 /** Adding boards to prod is never a slip of the stack's name: it needs `--write-prod` too. */
 export function refuseProdWrite(stack: string, write: boolean, writeProd: boolean): void {
-  if (stack.includes('-prod-') && write && !writeProd) {
+  if (isProdStack(stack) && write && !writeProd) {
     throw new ImportRefused(
       `${stack} is a prod stack: adding its boards needs --write-prod as well as --write.`,
     );
   }
-}
-
-/**
- * The catalog switched on: its visits and the import would read the same hosts, each from the
- * lane as it read it once, so the gap between a visit's request and the import's is not kept.
- * Refused, unless `--while-visits-run` says so knowingly; then the warning to print.
- */
-export function catalogOnWarning(
-  stack: string,
-  catalogOn: boolean,
-  whileVisitsRun: boolean,
-): string | undefined {
-  if (!catalogOn) return undefined;
-  if (!whileVisitsRun) {
-    throw new ImportRefused(
-      `The catalog is switched on in ${stack}: its visits and this import would read the same ` +
-        'hosts. Switch the catalog off first (docs/runbooks/catalog.md), or run with ' +
-        '--while-visits-run.',
-    );
-  }
-  return (
-    'The catalog is on: the gap between this import’s request and a visit’s to the same host ' +
-    'is not kept (each reads the lane, then paces itself).'
-  );
 }
 
 /**

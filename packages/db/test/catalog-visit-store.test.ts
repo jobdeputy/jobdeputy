@@ -196,6 +196,23 @@ describe('ending a visit (#372)', () => {
     expect(said).not.toContain('status');
   });
 
+  it('#380: keeps a text list’s hash with its readers’ version as a list hash', async () => {
+    const versioned = client();
+    await versioned.store.endVisit(BOARD, OWN, { validator: 'r3|list:abc' });
+    expect(update(versioned.input())).toBe(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", listHash = "r3|list:abc" REMOVE etag',
+    );
+  });
+
+  it('#380: counts the board’s `classifier_failed` skips in a row, and removes the count', async () => {
+    const counted = client();
+    await counted.store.endVisit(BOARD, OWN, { classifierSkips: 2 });
+    expect(update(counted.input())).toContain('classifierSkips = 2');
+    const removed = client();
+    await removed.store.endVisit(BOARD, OWN, { classifierSkips: null });
+    expect(update(removed.input())).toContain(' REMOVE classifierSkips');
+  });
+
   it('#387: removes a seeded board’s seed when told to, and only then', async () => {
     const seeded = client();
     await seeded.store.endVisit(BOARD, OWN, {
@@ -372,19 +389,43 @@ describe('a host’s lane (#372)', () => {
     await expect(noTtl.store.lane(HOST)).resolves.toBeUndefined();
   });
 
-  it('records a request, never moving the time back', async () => {
+  it('claims the next request slot only over the lane it read, never in a back-off (#452)', async () => {
     const { store, input } = client();
-    const at = new Date('2026-12-08T04:29:58.000Z');
-    await store.noteRequest(HOST, at);
+    const seen = '2026-12-08T04:29:59.000Z';
+    const at = new Date('2026-12-08T04:30:00.000Z');
+    await expect(store.claimRequest(HOST, seen, at)).resolves.toBe(true);
     expect(input().Key).toEqual({ boardKey: `LANE#${HOST}` });
     expect(update(input())).toBe(
       `SET lastRequestAt = "${at.toISOString()}", ttl = ${seconds(NOW) + LANE_TTL_SECONDS}, schemaVersion = 1`,
     );
-    expect(condition(input())).toBe(
-      `attribute_not_exists(lastRequestAt) OR lastRequestAt < "${at.toISOString()}"`,
+    // A back-off written meanwhile fails the claim; one longer than any we write never stops
+    // the lane (as `laneSlot` reads it).
+    const day = new Date(NOW.getTime() + LANE_MAX_WAIT_MS).toISOString();
+    const free = `(attribute_not_exists(waitUntil) OR waitUntil <= "${AT}" OR waitUntil > "${day}")`;
+    expect(condition(input())).toBe(`lastRequestAt = "${seen}" AND ${free}`);
+
+    // A lane read as none: none there, or one past its time to live that DynamoDB has not
+    // deleted yet (the first claim over it gives it a new `ttl`, so a second one fails).
+    const none = client();
+    await expect(none.store.claimRequest(HOST, undefined, at)).resolves.toBe(true);
+    expect(condition(none.input())).toBe(
+      `(attribute_not_exists(lastRequestAt) OR NOT attribute_type(ttl, "N") OR ttl <= ${seconds(NOW)}) AND ${free}`,
     );
-    // A later request is already recorded: nothing changes, and it is no error.
-    await expect(client(fails).store.noteRequest(HOST, at)).resolves.toBeUndefined();
+  });
+
+  it('answers false when another runner claimed first, and throws any other fault', async () => {
+    const at = new Date('2026-12-08T04:30:00.000Z');
+    await expect(client(fails).store.claimRequest(HOST, undefined, at)).resolves.toBe(false);
+    const down = client(() => {
+      throw new Error('DynamoDB is down');
+    });
+    await expect(down.store.claimRequest(HOST, undefined, at)).rejects.toThrow('DynamoDB is down');
+    // A time that is not one is never written.
+    const bad = client();
+    await expect(bad.store.claimRequest(HOST, undefined, new Date(Number.NaN))).rejects.toThrow(
+      RangeError,
+    );
+    expect(bad.send).not.toHaveBeenCalled();
   });
 
   it('backs the lane off, never shortening a longer wait, and at most a day', async () => {
@@ -440,7 +481,7 @@ describe('a host’s lane (#372)', () => {
   it('refuses a lane that is not a host', async () => {
     const { store, send } = client();
     await expect(store.lane('Has Space')).rejects.toThrow(RangeError);
-    await expect(store.noteRequest('a#b', NOW)).rejects.toThrow(RangeError);
+    await expect(store.claimRequest('a#b', undefined, NOW)).rejects.toThrow(RangeError);
     await expect(store.backOff('', NOW)).rejects.toThrow(RangeError);
     expect(send).not.toHaveBeenCalled();
   });

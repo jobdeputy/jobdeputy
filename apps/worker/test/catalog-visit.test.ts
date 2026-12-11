@@ -1,15 +1,39 @@
-import { type ExtractedJob, fixtureAdapter, type ListResult } from '@jobdeputy/catalog';
+import {
+  type AdapterContext,
+  adapterById,
+  type ExtractedJob,
+  feedReading,
+  fixtureAdapter,
+  forgetSitemapReads,
+  type ListFrom,
+  type ListResult,
+} from '@jobdeputy/catalog';
+import { createJobReaders } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
-import { CATALOG_OFF, type CatalogSwitches } from '@jobdeputy/shared';
+import {
+  CATALOG_OFF,
+  CATALOG_READERS_STALLED_LOGGED,
+  CATALOG_UNCLASSIFIED_LOGGED,
+  CATALOG_VISIT_LOGGED,
+  type CatalogSwitches,
+} from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { LANE_CLAIM_TRIES } from '../src/catalog-lane.js';
 import {
   ADAPTER_TRIPPED,
+  newVisitReport,
+  RECLASSIFIED_PER_RUN,
+  reportTitle,
   runVisit,
   SettingsUnreadableError,
+  UNCLASSIFIED_TITLES,
   type VisitDeps,
 } from '../src/catalog-visit.js';
-import { visitRecord } from '../src/catalog-visit-worker.js';
+import { logVisit, visitRecord } from '../src/catalog-visit-worker.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
+
+/** A test's own copy of the adapter, in place of the shared one while it is set (`withAdapter`). */
+const swap = vi.hoisted(() => ({ adapter: undefined as unknown }));
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
 // JSON the test's fetcher answers, so a visit goes through the same fetch, robots.txt and gap
@@ -38,14 +62,34 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       const page = JSON.parse((await ctx.fetch(url)).text) as Record<string, unknown>;
       if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
       if (page.robotsBlocked) throw new real.BlockedByRobotsError('robots.txt disallows it all');
+      // #395: every listing links to another host (Teamtailor's and Pinpoint's refusal).
+      if (page.offHost) throw new real.NeverReadError('Every job links to another host');
       if (page.validator !== undefined && page.validator === from.validator) {
         return { unchanged: true };
       }
       return page;
     },
   };
-  return { ...real, adapterById: (id: string) => (id === 'greenhouse' ? adapter : undefined) };
+  return {
+    ...real,
+    adapterById: (id: string) => (id === 'greenhouse' ? (swap.adapter ?? adapter) : undefined),
+  };
 });
+
+/** Runs `test` with a copy of the test adapter changed by `over`. */
+async function withAdapter(over: Record<string, unknown>, test: () => Promise<void>) {
+  const shared = adapterById('greenhouse') as unknown as Record<string, unknown>;
+  swap.adapter = { ...shared, ...over };
+  try {
+    await test();
+  } finally {
+    swap.adapter = undefined;
+  }
+}
+const NO_TEXT = { supports: { descriptionInList: false, etag: false, postedAt: 'none' } };
+
+/** #380: the real classifier and country packs, made once for the file. */
+const READERS = createJobReaders();
 
 const NOW = Date.parse('2026-12-08T04:30:00.000Z');
 const DAY = 86_400_000;
@@ -54,6 +98,8 @@ const HOST = 'boards.example.test';
 const VISIT = '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
 const LIST = `https://${HOST}/list?page=1`;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** #463: a sitemap adapter's own validator: a hash, the mark, the round's turn and its time. */
+const OWN_SITEMAP = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
 
 const listed = (id: string, over: Partial<ExtractedJob> = {}): ExtractedJob => ({
   dedupeKey: `ats:greenhouse:acme:${id}`,
@@ -121,7 +167,11 @@ function world(given: World = {}) {
     ...given.board,
   } as CatalogBoard;
   const jobs = new Map((given.jobs ?? []).map((job) => [job.jobId, job]));
-  const files = { place: undefined as unknown, pending: undefined as unknown };
+  const files = {
+    place: undefined as unknown,
+    pending: undefined as unknown,
+    pages: undefined as string | undefined,
+  };
   const cache = new Map<string, string>();
   const calls = {
     requests: [] as string[],
@@ -178,8 +228,12 @@ function world(given: World = {}) {
       clearTimeout: async () => {
         calls.timeouts.push('cleared');
       },
-      noteRequest: async (_host, at) => {
+      // A claim holds over the lane as read: this test's visit is alone on it (#452).
+      claimRequest: async (_host, _seen, at) => {
         calls.noted.push(at.toISOString());
+        const held = board as unknown as { laneItem?: Record<string, unknown> };
+        held.laneItem = { ...held.laneItem, lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
@@ -228,6 +282,10 @@ function world(given: World = {}) {
         files.pending = undefined;
         calls.deleted.push('pending');
       },
+      readPages: async () => files.pages,
+      savePages: async (_key, text) => {
+        files.pages = text;
+      },
     },
     robots: {
       get: async (host) => cache.get(host),
@@ -237,6 +295,7 @@ function world(given: World = {}) {
     },
     switches: async () => given.switches ?? ON,
     costMode: async () => 'normal',
+    readers: READERS,
     fetcher: (hooks) => ({
       fetch: async (url) => {
         await hooks.allows(new URL(url));
@@ -364,7 +423,8 @@ describe('reading a board’s list (#372)', () => {
         status: 'ok',
         failures: 0,
         open: 2,
-        validator: 'list:abc',
+        // #380: a list that carries the jobs' text keeps it with the readers' version.
+        validator: `r${READERS.version}|list:abc`,
         lastChangeAt: iso(NOW + 1000),
         lastCompleteAt: iso(NOW + 1000),
       }),
@@ -411,7 +471,11 @@ describe('reading a board’s list (#372)', () => {
     const jobs = await visitedOnce(['1', '2']);
     const w = world({
       jobs,
-      board: { listHash: 'list:abc', counts: { open: 2, detailsWanted: 0 } },
+      board: {
+        // #380: saved by a read with these readers (else a list with text is read whole).
+        listHash: `r${READERS.version}|list:abc`,
+        counts: { open: 2, detailsWanted: 0 },
+      },
       answers: { [LIST]: page(['1'], { validator: 'list:abc' }) },
     });
     w.cache.set(HOST, '');
@@ -678,7 +742,7 @@ describe('jobs a list names without reading them (#391)', () => {
       expect(w.jobs.get(`job-${gone}`)?.closedReason).toBe('not_listed');
       for (const id of ['job-4', 'job-5']) expect(w.jobs.get(id)?.closedAt).toBeUndefined();
       // Sure: the validator is kept and the last complete read moves on.
-      expect(w.calls.ended[0]).toMatchObject({ validator: `v-${gone}` });
+      expect(w.calls.ended[0]).toMatchObject({ validator: `r${READERS.version}|v-${gone}` });
       expect(Date.parse(w.calls.ended[0]?.lastCompleteAt ?? '')).toBeGreaterThanOrEqual(at);
       expect(w.calls.logs).toContainEqual([
         'warn',
@@ -725,7 +789,14 @@ describe('a long board (#372)', () => {
     const report = await w.run();
     expect(report).toMatchObject({ outcome: 'continued', written: 2 });
     expect(w.calls.continued).toEqual(['2']);
-    expect(w.files.place).toEqual({ at: iso(NOW), seen: ['job-1', 'job-2'], changed: true });
+    expect(w.files.place).toEqual({
+      at: iso(NOW),
+      seen: ['job-1', 'job-2'],
+      changed: true,
+      readers: READERS.version,
+      unread: 0,
+      listed: 2,
+    });
     expect(w.board.visit).toMatchObject({ state: 'queued', seq: 2, cursor: '2' });
     // No result yet: only the run that reaches the end writes one, and may close jobs.
     expect(w.calls.ended).toEqual([]);
@@ -1042,14 +1113,1411 @@ describe('a visit that makes no request (#372)', () => {
     expect(w.calls.ended[0]).not.toHaveProperty('notNows');
   });
 
-  it('ends a description or reclassify visit as it began, until those steps exist', async () => {
-    for (const reason of ['details', 'reclassify'] as const) {
-      const w = world({
-        board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason } },
-      });
-      await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: reason, requests: 0 });
+  it('ends a description visit as it began, until that step exists', async () => {
+    const w = world({
+      board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'details', requests: 0 });
+    expect(w.calls.ended).toEqual([{}]);
+  });
+});
+
+describe('classifying a listed job before the diff (#380)', () => {
+  const india = (id: string, over: Partial<ExtractedJob> = {}) =>
+    listed(id, {
+      title: 'Senior Software Engineer',
+      locations: [{ text: 'Bangalore, India' }],
+      ...over,
+    });
+
+  it('stores the field, family, level, occupation, places and pay it read', async () => {
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            india('1', { description: 'Hybrid role. CTC: 25-35 LPA.' }),
+            listed('2', { title: 'Account Executive' }),
+          ],
+        },
+      },
+      switches: { ...ON, launched: { fields: ['it'], countries: ['IN'] } } as CatalogSwitches,
+    });
+    await expect(w.run()).resolves.toMatchObject({ written: 2, added: 2, unclassified: 1 });
+    const read = w.jobs.get('job-1');
+    expect(read).toMatchObject({
+      field: 'it',
+      family: 'software',
+      level: 'senior',
+      occ: { onet: '15-1252.00', method: 'rule' },
+      classifierVersion: READERS.version,
+      locations: [
+        { text: 'Bangalore, India', city: 'Bengaluru', region: 'Karnataka', country: 'IN' },
+      ],
+      countries: ['IN'],
+      workplace: 'hybrid',
+      salary: { min: 2_500_000, max: 3_500_000, currency: 'INR', period: 'year', basis: 'ctc' },
+      // The feed's own values, for a reclassify run; the list's text changed what was read.
+      asListed: { locations: [{ text: 'Bangalore, India' }], text: true },
+      // Read before the diff: its field and country are launched, so its description is wanted.
+      detail: { state: 'wanted' },
+    });
+    expect(read).not.toHaveProperty('remoteCountries');
+    expect(w.jobs.get('job-2')).toMatchObject({
+      field: 'unclassified',
+      detail: { state: 'not_needed' },
+    });
+    // The duplicate key is the feed's, as before #380.
+    expect(read?.dupKey).toBe('acme|senior software engineer|bangalore india');
+  });
+
+  it('lets the feed’s own workplace, country and pay win over the text', async () => {
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            listed('1', {
+              title: 'Backend Engineer',
+              locations: [{ text: 'Bangalore', country: 'GB' }],
+              workplace: 'onsite',
+              salary: { min: 50_000, currency: 'GBP', period: 'year' },
+              description: 'This is a remote role. CTC 25 LPA. Based in Bangalore, India.',
+            }),
+          ],
+        },
+      },
+    });
+    await w.run();
+    expect(w.jobs.get('job-1')).toMatchObject({
+      workplace: 'onsite',
+      salary: { min: 50_000, currency: 'GBP', period: 'year' },
+      countries: ['GB'],
+    });
+    expect(w.jobs.get('job-1')?.salary).not.toHaveProperty('basis');
+  });
+
+  it('notes the unclassified titles of new jobs for the daily report, within its caps', async () => {
+    const titles = Array.from({ length: 60 }, (_, i) => `Account Executive ${'x'.repeat(i)}`);
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            ...titles.map((title, i) => listed(String(i), { title })),
+            listed('a', { title: 'Account  Executive\u0007' }),
+          ],
+        },
+      },
+    });
+    const report = await w.run();
+    expect(report.unclassified).toBe(61);
+    expect(report.unclassifiedTitles.size).toBe(UNCLASSIFIED_TITLES.perRun);
+    // One line, no control characters: the two spellings are one title.
+    expect(report.unclassifiedTitles.get('Account Executive')).toBe(2);
+    for (const title of report.unclassifiedTitles.keys()) {
+      expect(Array.from(title).length).toBeLessThanOrEqual(UNCLASSIFIED_TITLES.chars);
+    }
+    expect(reportTitle(`  A\n${'b'.repeat(300)}`)).toBe(`A ${'b'.repeat(98)}`);
+  });
+
+  it('logs the visit’s line without the titles, then one line a title', () => {
+    const lines: [string, Record<string, unknown>][] = [];
+    logVisit(
+      {
+        ...newVisitReport(),
+        boardKey: BOARD,
+        unclassified: 3,
+        unclassifiedTitles: new Map([
+          ['Account Executive', 2],
+          ['Barista', 1],
+        ]),
+      },
+      (message, detail) => lines.push([message, detail]),
+    );
+    expect(lines[0]?.[0]).toBe(CATALOG_VISIT_LOGGED);
+    expect(lines[0]?.[1]).not.toHaveProperty('unclassifiedTitles');
+    expect(lines.slice(1)).toEqual([
+      [CATALOG_UNCLASSIFIED_LOGGED, { boardKey: BOARD, title: 'Account Executive', jobs: 2 }],
+      [CATALOG_UNCLASSIFIED_LOGGED, { boardKey: BOARD, title: 'Barista', jobs: 1 }],
+    ]);
+  });
+
+  it('does not count a better reading alone as a change: nothing written, the board unchanged', async () => {
+    // A board read before #380: its jobs stored unclassified, with the feed's values only. The
+    // feed names no country; the packs now read India from the place's text.
+    const list = { ...page([]), jobs: [india('1'), india('2')] };
+    const first = world({ answers: { [LIST]: list } });
+    first.tick(-3 * DAY);
+    await first.run();
+    const before = [...first.jobs.values()].map((job) => {
+      const { family: _f, level: _l, grade: _g, asListed, countries: _c, ...rest } = job;
+      return {
+        ...rest,
+        locations: asListed?.locations ?? job.locations,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+      } as CatalogJob;
+    });
+    expect(before[0]).not.toHaveProperty('countries');
+    const w = world({ jobs: before, answers: { [LIST]: list } });
+    w.cache.set(HOST, '');
+    const report = await w.run();
+    // Read again as a reclassify visit would (the list has no text), not written as changed.
+    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0, reclassified: 2 });
+    // No change of the board: its `lastChangeAt`, and so its tier, stay.
+    expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+  });
+});
+
+describe('a reclassify visit (#380)', () => {
+  const reclassify = { state: 'queued', seq: 1, visitId: VISIT, reason: 'reclassify' } as const;
+  /** Jobs as a classifier that knew nothing stored them, with a fetched description. */
+  const unread = (jobs: CatalogJob[]): CatalogJob[] =>
+    jobs.map((job) => {
+      const { family: _f, level: _l, grade: _g, asListed, countries: _c, ...rest } = job;
+      return {
+        ...rest,
+        locations: asListed?.locations ?? job.locations,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+        detail: { state: 'fetched' },
+        descriptionHash: 'd'.repeat(32),
+        facets: { skills: ['go'] },
+      } as CatalogJob;
+    });
+  const stored = async (ids: string[]) => {
+    const first = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: ids.map((id) =>
+            listed(id, { title: 'Senior Software Engineer', locations: [{ text: 'Pune, India' }] }),
+          ),
+        },
+      },
+    });
+    first.tick(-3 * DAY);
+    await first.run();
+    return [...first.jobs.values()];
+  };
+
+  it('writes only the jobs whose result changed, with no request and no change to the board’s schedule', async () => {
+    const classified = await stored(['1', '2', '3']);
+    // Job 1 was read by an older classifier; 2 and 3 read as they are stored.
+    const jobs = [...unread(classified.slice(0, 1)), ...classified.slice(1)];
+    const w = world({ jobs, board: { visit: reclassify, counts: { open: 3, detailsWanted: 0 } } });
+    const report = await w.run();
+    expect(report).toMatchObject({
+      outcome: 'ended',
+      why: 'reclassify',
+      requests: 0,
+      reclassified: 1,
+      written: 0,
+      added: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(['job-1']);
+    const old = jobs[0] as CatalogJob;
+    expect(w.jobs.get('job-1')).toMatchObject({
+      field: 'it',
+      family: 'software',
+      level: 'senior',
+      countries: ['IN'],
+      classifierVersion: READERS.version,
+      rev: old.rev + 1,
+      // What the reading does not decide stays: the shard's key, the description and its facts.
+      dupKey: old.dupKey,
+      contentHash: old.contentHash,
+      firstSeenAt: old.firstSeenAt,
+      detail: { state: 'fetched' },
+      descriptionHash: 'd'.repeat(32),
+      facets: { skills: ['go'] },
+    });
+    // Only the visit's end: no tier, dates, failures or close. The test board's list carries the
+    // jobs' text, so its validator is forgotten (the next list visit reads it whole).
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('is idempotent: a message delivered again after a failure writes each job once', async () => {
+    const jobs = unread(await stored(['1', '2', '3', '4', '5']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    let failOnce = true;
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => {
+      if (job.jobId === 'job-4' && failOnce) {
+        failOnce = false;
+        throw new Error('DynamoDB is not answering');
+      }
+      return save(job);
+    };
+    await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+    // The same message again: its visit is still running, and it goes on.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'reclassify' });
+    expect([...w.jobs.values()].map((job) => job.rev)).toEqual(jobs.map((job) => job.rev + 1));
+    expect(new Set(w.calls.saved.map((job) => job.jobId)).size).toBe(w.calls.saved.length);
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+    // And a second reclassify run of the same board finds nothing to write.
+    w.board.visit = { ...reclassify, seq: 5 };
+    await expect(w.run(5)).resolves.toMatchObject({ reclassified: 0 });
+  });
+
+  it('saves its place after its budget and goes on from it in the next run', async () => {
+    const ids = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
+    const jobs = unread(await stored(ids));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => {
+      w.tick(6_000);
+      return save(job);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', reclassified: 20 });
+    expect(w.calls.continued).toEqual(['job-19']);
+    expect(w.calls.ended).toEqual([]);
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'ended', reclassified: 5 });
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(ids.map((id) => `job-${id}`));
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+    expect(w.calls.requests).toEqual([]);
+  });
+
+  it('writes nothing while the catalog is off or paused, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1']));
+    const off = world({ jobs, board: { visit: reclassify }, switches: CATALOG_OFF });
+    await expect(off.run()).resolves.toMatchObject({ outcome: 'ended', why: 'catalog_off' });
+    const paused = world({ jobs, board: { visit: reclassify } });
+    paused.deps.costMode = async () => 'paused';
+    await expect(paused.run()).resolves.toMatchObject({ outcome: 'ended', why: 'cost_paused' });
+    for (const w of [off, paused]) {
+      expect(w.calls.saved).toEqual([]);
       expect(w.calls.ended).toEqual([{}]);
     }
+  });
+
+  it('leaves closed jobs alone, and closes nothing', async () => {
+    const [job] = unread(await stored(['1']));
+    const closed = {
+      ...(job as CatalogJob),
+      closedAt: iso(NOW - DAY),
+      ttl: Math.floor(NOW / 1000) + 13 * 86_400,
+    };
+    const w = world({ jobs: [closed], board: { visit: reclassify } });
+    await expect(w.run()).resolves.toMatchObject({ reclassified: 0, closed: 0 });
+    expect(w.calls.saved).toEqual([]);
+  });
+
+  it('writes nothing where a list visit could not read, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1']));
+    const unreviewed = { ats: 'greenhouse', unreviewed: true } as unknown as CatalogBoard['ref'];
+    const cases: [string, World, ((w: ReturnType<typeof world>) => void)?][] = [
+      [
+        'adapter_off',
+        { switches: { ...ON, adapters: { greenhouse: { enabled: false } } } as CatalogSwitches },
+      ],
+      ['not_reviewed', { board: { ref: unreviewed } }],
+      ['never_read', { board: { lane: 'linkedin.com' } }],
+      ['blocked', { board: { status: 'blocked' } }],
+      ['no_adapter', { board: { adapter: 'nobody' } }],
+      [
+        'cost_low',
+        {},
+        (w) => {
+          w.deps.costMode = async () => 'low-cost';
+        },
+      ],
+    ];
+    for (const [why, given, change] of cases) {
+      const w = world({ jobs, ...given, board: { visit: reclassify, ...given.board } });
+      change?.(w);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why, reclassified: 0 });
+      expect(w.calls.saved).toEqual([]);
+      expect(w.calls.ended).toEqual([{}]);
+      expect(w.calls.requests).toEqual([]);
+    }
+  });
+
+  it('leaves a job it cannot read again, logs it once, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1', '2', '3']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    w.deps.readers = {
+      ...READERS,
+      reread: (job, employer) => {
+        if (job.jobId !== '1' && job.jobId !== 'job-1') throw new Error('a pack fault');
+        return READERS.reread(job, employer);
+      },
+    };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'unreadable',
+      reclassified: 1,
+    });
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(['job-1']);
+    expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('goes on past a job it cannot read on a long board, and still ends `unreadable`', async () => {
+    const ids = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
+    const jobs = unread(await stored(ids));
+    const w = world({ jobs, board: { visit: reclassify } });
+    w.deps.readers = {
+      ...READERS,
+      reread: (job, employer) => {
+        if (job.jobId === 'job-03') throw new Error('a pack fault');
+        return READERS.reread(job, employer);
+      },
+    };
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => {
+      w.tick(6_000);
+      return save(job);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued' });
+    expect(w.calls.continued).toEqual(['!job-19']);
+    await expect(w.run(2)).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'unreadable',
+      reclassified: 5,
+    });
+    // Every job but the one it could not read, and no version for the board.
+    expect(w.calls.saved).toHaveLength(24);
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('ends the visit on its last delivery when a run fails, so the board’s list visits go on', async () => {
+    const jobs = unread(await stored(['1']));
+    const fails = () => {
+      const w = world({ jobs, board: { visit: reclassify } });
+      w.deps.jobs.saveJob = async () => {
+        throw new Error('DynamoDB is not answering');
+      };
+      return w;
+    };
+    const early = fails();
+    await expect(early.run()).rejects.toThrow('DynamoDB is not answering');
+    expect(early.calls.ended).toEqual([]);
+    const last = fails();
+    await expect(runVisit(last.deps, last.message(), { lastTry: true })).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'failed_last_try',
+    });
+    // It read a job: the text list's validator is forgotten on this end too.
+    expect(last.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('forgets a text list’s validator when a message comes again after its end failed', async () => {
+    const jobs = unread(await stored(['1', '2']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const end = w.deps.visits.endVisit;
+    let failOnce = true;
+    w.deps.visits.endVisit = async (key, own, write) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('DynamoDB is not answering');
+      }
+      return end(key, own, write);
+    };
+    await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+    // Delivered again: every job reads as stored, nothing is rewritten, and still it forgets.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 0 });
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('keeps a text list’s validator of these readers when it rewrote nothing, and forgets it when it rewrote a job', async () => {
+    const classified = await stored(['1', '2']);
+    const saved = `r${READERS.version}|list:abc`;
+    const queued = { ...reclassify, queuedAt: iso(NOW - 60_000) };
+    const same = world({ jobs: classified, board: { visit: queued, listHash: saved } });
+    await expect(same.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 0 });
+    expect(same.calls.ended).toEqual([{}]);
+    // Another version's: forgotten, as ever.
+    const other = world({ jobs: classified, board: { visit: queued, listHash: 'r0|list:abc' } });
+    await other.run();
+    expect(other.calls.ended).toEqual([{ validator: null }]);
+    // A job rewritten: forgotten.
+    const rewrote = world({
+      jobs: [...unread(classified.slice(0, 1)), ...classified.slice(1)],
+      board: { visit: queued, listHash: saved },
+    });
+    await expect(rewrote.run()).resolves.toMatchObject({ reclassified: 1 });
+    expect(rewrote.calls.ended).toEqual([{ validator: null }]);
+    // A job changed just before the queue time (the two clocks may differ): taken as rewritten.
+    const skewed = world({
+      jobs: [
+        { ...(classified[0] as CatalogJob), changedAt: iso(NOW - 60_000 - 120_000) },
+        ...classified.slice(1),
+      ],
+      board: { visit: queued, listHash: saved },
+    });
+    await expect(skewed.run()).resolves.toMatchObject({ reclassified: 0 });
+    expect(skewed.calls.ended).toEqual([{ validator: null }]);
+    // A message delivered again after its end failed: its first delivery rewrote the job.
+    const again = world({
+      jobs: [...unread(classified.slice(0, 1)), ...classified.slice(1)],
+      board: { visit: queued, listHash: saved },
+    });
+    const end = again.deps.visits.endVisit;
+    let failOnce = true;
+    again.deps.visits.endVisit = async (key, own, write) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('DynamoDB is not answering');
+      }
+      return end(key, own, write);
+    };
+    await expect(again.run()).rejects.toThrow('DynamoDB is not answering');
+    await expect(again.run()).resolves.toMatchObject({ reclassified: 0 });
+    expect(again.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('forgets a text list’s validator when a continued run is held, as an earlier run read jobs', async () => {
+    const jobs = unread(await stored(['1']));
+    const w = world({
+      jobs,
+      board: { visit: { ...reclassify, cursor: 'job-0' } },
+      switches: CATALOG_OFF,
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'catalog_off' });
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('does not count a write that found a newer job stored', async () => {
+    const jobs = unread(await stored(['1', '2']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => (job.jobId === 'job-1' ? 'stale' : save(job));
+    await expect(w.run()).resolves.toMatchObject({ reclassified: 1 });
+  });
+
+  it('reads no place file when it goes on from its cursor', async () => {
+    const jobs = unread(await stored(['1']));
+    const w = world({ jobs, board: { visit: { ...reclassify, cursor: 'job-0' } } });
+    let reads = 0;
+    w.deps.files.readPlace = async () => {
+      reads += 1;
+      return undefined;
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 1 });
+    expect(reads).toBe(0);
+  });
+});
+
+describe('a list visit corrects what an older classifier read from the list’s text (#380)', () => {
+  /** A list that carries each job's text, and the board's jobs as a classifier that knew less stored them. */
+  const textList = (ids: string[]) => ({
+    ...page([]),
+    jobs: ids.map((id) =>
+      listed(id, {
+        title: 'Senior Software Engineer',
+        locations: [{ text: 'Pune, India' }],
+        description: 'Hybrid role. CTC: 12-18 LPA',
+      }),
+    ),
+  });
+  const older = (jobs: CatalogJob[]): CatalogJob[] =>
+    jobs.map((job) => {
+      const { family: _f, level: _l, grade: _g, ...rest } = job;
+      return {
+        ...rest,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+      };
+    });
+  const storedFrom = async (ids: string[]) => {
+    const first = world({ answers: { [LIST]: textList(ids) } });
+    first.tick(-3 * DAY);
+    await first.run();
+    return [...first.jobs.values()];
+  };
+
+  it('rewrites them as a reclassify visit would, with no change to the board or its tier', async () => {
+    const ids = ['1', '2'];
+    const current = await storedFrom(ids);
+    const board = { counts: { open: 2, detailsWanted: 0 }, lastChangeAt: iso(NOW - 3 * DAY) };
+    const same = world({ jobs: current, board, answers: { [LIST]: textList(ids) } });
+    const fixed = world({ jobs: older(current), board, answers: { [LIST]: textList(ids) } });
+    const quiet = await same.run();
+    const report = await fixed.run();
+    expect(quiet).toMatchObject({ outcome: 'read', written: 0, reclassified: 0 });
+    expect(report).toMatchObject({ outcome: 'read', written: 0, reclassified: 2 });
+    // The board's end is the one an unchanged read makes: no change, no tier move.
+    expect(fixed.calls.ended).toEqual(same.calls.ended);
+    expect(fixed.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+    for (const id of ids) {
+      expect(fixed.jobs.get(`job-${id}`)).toMatchObject({
+        field: 'it',
+        classifierVersion: READERS.version,
+        rev: (current.find((job) => job.jobId === `job-${id}`)?.rev ?? 0) + 1,
+      });
+    }
+  });
+
+  it('rewrites at most its bound a run', async () => {
+    const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
+      String(i).padStart(3, '0'),
+    );
+    const current = older(await storedFrom(ids));
+    const w = world({ jobs: current, answers: { [LIST]: textList(ids) } });
+    await expect(w.run()).resolves.toMatchObject({
+      reclassified: RECLASSIFIED_PER_RUN,
+      written: 0,
+    });
+  });
+
+  /** The board's next visit, with what the last one wrote of it (the test's store does not). */
+  const nextVisit = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended.at(-1) as VisitEndWrite;
+    const board = w.board as CatalogBoard & { listHash?: string };
+    if (end.validator === null) delete board.listHash;
+    else if (end.validator !== undefined) board.listHash = end.validator;
+    board.visit = { state: 'queued', seq: board.visit.seq + 1, visitId: VISIT, reason: 'schedule' };
+    w.cache.set(HOST, '');
+  };
+
+  /** The validator a text list stores, with the readers' version (`textValidator`). */
+  const ours = (validator: string, version = READERS.version) => `r${version}|${validator}`;
+
+  it('reads a list whole while its validator was saved before #380, then keeps one with its readers’ version', async () => {
+    const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
+      String(i).padStart(3, '0'),
+    );
+    const w = world({
+      jobs: older(await storedFrom(ids)),
+      // As stored before this change: no readers' version.
+      board: { listHash: 'list:abc', counts: { open: ids.length, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    w.cache.set(HOST, '');
+    // Not trusted: the list is read whole, not answered "unchanged".
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 100 });
+    // Rewrites were left over: no validator kept.
+    expect(w.calls.ended[0]).toMatchObject({ validator: null });
+    // A complete read for all that: closes and dates as ever.
+    expect(w.calls.ended[0]).toMatchObject({ lastCompleteAt: iso(NOW), open: ids.length });
+    nextVisit(w);
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
+    expect([...w.jobs.values()].every((job) => job.classifierVersion === READERS.version)).toBe(
+      true,
+    );
+    // And then the list is "unchanged" again.
+    nextVisit(w);
+    await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
+    expect(w.calls.ended[2]).not.toHaveProperty('validator');
+    expect(w.calls.requests.at(-1)).toBe(LIST);
+  });
+
+  it('corrects what a rolled-back build wrote: its own validator is not trusted', async () => {
+    const ids = ['1', '2'];
+    const current = await storedFrom(ids);
+    const w = world({
+      // An older build read the jobs as it knew how, and stored its own validator, unprefixed.
+      jobs: older(current),
+      board: { listHash: 'list:abc', counts: { open: 2, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 1, reclassified: 2 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'it', workplace: 'hybrid' });
+    expect(w.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    // One saved by another readers' version is not trusted either.
+    const other = world({
+      jobs: older(current),
+      board: { listHash: ours('list:abc', 0), counts: { open: 2, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    other.cache.set(HOST, '');
+    await expect(other.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 2 });
+  });
+
+  it('reads whole after a reclassify visit, which forgets a text list’s validator', async () => {
+    const ids = ['1', '2'];
+    // Stored before the packs: the feed's own values, with no note of what came from the text.
+    const jobs = older(await storedFrom(ids)).map(
+      ({ asListed: _a, workplace: _w, salary: _s, ...job }) => ({
+        ...job,
+        locations: [{ text: 'Pune, India' }],
+      }),
+    );
+    const w = world({
+      jobs,
+      board: {
+        listHash: 'list:abc',
+        counts: { open: 2, detailsWanted: 0 },
+        visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'reclassify' },
+      },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    // A reclassify visit has no text: it reads the titles again, and writes nothing of the board.
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'ended',
+      why: 'reclassify',
+      reclassified: 2,
+    });
+    // A text list's: what it rewrote was read without the text.
+    expect(w.calls.ended[0]).toEqual({ validator: null });
+    expect(w.calls.requests).toEqual([]);
+    nextVisit(w);
+    // The list is byte for byte the same; it is read whole all the same, and corrects the jobs.
+    const report = await w.run(2);
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, reclassified: 2 });
+    expect(w.jobs.get('job-1')).toMatchObject({ workplace: 'hybrid', salary: { basis: 'ctc' } });
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
+    // "Unchanged" from then on.
+    nextVisit(w);
+    await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
+    expect(w.calls.ended[2]).not.toHaveProperty('validator');
+  });
+
+  it('corrects a reclassify visit of another readers’ version (queued before a rollback, run after it)', async () => {
+    const ids = ['1', '2'];
+    const w = world({
+      jobs: await storedFrom(ids),
+      // Saved by the current readers: trusted.
+      board: {
+        listHash: ours('list:abc'),
+        counts: { open: 2, detailsWanted: 0 },
+        visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'reclassify' },
+      },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    // The rolled-back build's readers, which know less.
+    w.deps.readers = {
+      ...READERS,
+      version: 0,
+      reread: (job, employer) => ({
+        ...READERS.reread(job, employer),
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+      }),
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 2 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'unclassified' });
+    expect(w.calls.ended[0]).toEqual({ validator: null });
+    // Rolled forward: the list is read whole, not answered "unchanged", and corrects the jobs.
+    nextVisit(w);
+    w.deps.readers = READERS;
+    await expect(w.run(2)).resolves.toMatchObject({
+      outcome: 'read',
+      requests: 1,
+      reclassified: 2,
+    });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'it' });
+  });
+
+  it('keeps a validator after a whole read over two pages, or with a listing it cannot read', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const paged = world({
+      jobs: older(await storedFrom(['1', '2'])),
+      board: { counts: { open: 2, detailsWanted: 0 } },
+      answers: {
+        [LIST]: { ...textList(['1']), complete: false, next: '2' },
+        [PAGE2]: { ...textList(['2']), validator: 'list:abc' },
+      },
+    });
+    paged.cache.set(HOST, '');
+    await expect(paged.run()).resolves.toMatchObject({ requests: 2, reclassified: 2 });
+    expect(paged.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    const skipped = world({
+      jobs: older(await storedFrom(['1', '2'])),
+      // One listing with no title: skipped.
+      answers: { [LIST]: { ...textList(['1', '2']), skipped: 1, validator: 'list:abc' } },
+    });
+    skipped.cache.set(HOST, '');
+    await expect(skipped.run()).resolves.toMatchObject({ reclassified: 2 });
+    expect(skipped.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    nextVisit(skipped);
+    await skipped.run(2);
+    // "Unchanged": no stored job read.
+    expect(skipped.calls.ended[1]).not.toHaveProperty('validator');
+  });
+
+  it('saves no validator for a visit whose runs read with two readers’ versions, so the next reads whole', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const w = world({
+      jobs: await storedFrom(['1', '2']),
+      board: { counts: { open: 2, detailsWanted: 0 } },
+      answers: {
+        [LIST]: { ...textList(['1']), complete: false, next: '2' },
+        [PAGE2]: { ...textList(['2']), validator: 'list:abc' },
+      },
+    });
+    w.cache.set(HOST, '');
+    // Run 1, by the build before a deploy: readers that know less, and past its budget.
+    const load = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return load(key);
+    };
+    w.deps.readers = { ...READERS, version: 0, read: (job) => feedReading(job) };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', reclassified: 1 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'unclassified' });
+    expect(w.files.place).toMatchObject({ readers: 0 });
+    // Run 2, by the new build.
+    w.deps.jobs.boardJobs = load;
+    w.deps.readers = READERS;
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', requests: 1 });
+    expect(w.calls.ended[0]).toMatchObject({ validator: null });
+    // The next visit reads the list whole, and reads job 1 again.
+    nextVisit(w);
+    await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 1 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'it' });
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
+  });
+
+  /** Readers that throw on the jobs `broken` names. */
+  const throwOn = (w: ReturnType<typeof world>, broken: (job: ExtractedJob) => boolean) => {
+    w.deps.readers = {
+      ...READERS,
+      read: (job, employer) => {
+        // A list visit reads the listing itself.
+        if (broken(job as ExtractedJob)) throw new Error('a reader failed');
+        return READERS.read(job, employer);
+      },
+    };
+  };
+
+  it('writes nothing of a job the readers throw on, counts it unread, logs once, and saves no validator', async () => {
+    const ids = ['1', '2', '3'];
+    const first = world({
+      answers: {
+        [LIST]: { ...textList([]), jobs: ids.map((id) => listed(id, { description: 'x' })) },
+      },
+    });
+    first.tick(-3 * DAY);
+    await first.run();
+    const w = world({
+      jobs: [...first.jobs.values()],
+      // Job 1's link changed; job 4 is new.
+      answers: {
+        [LIST]: {
+          ...textList([]),
+          jobs: [
+            listed('1', { description: 'x', jobUrl: `https://${HOST}/v2/1` }),
+            listed('2', { description: 'x' }),
+            listed('3', { description: 'x' }),
+            listed('4', { description: 'x' }),
+          ],
+          validator: 'list:abc',
+        },
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => job.title === 'Engineer 1' || job.title === 'Engineer 4');
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0, unread: 2 });
+    // Left as stored, its hash too: the first visit that can read it writes the change.
+    expect(w.jobs.get('job-1')).toEqual(first.jobs.get('job-1'));
+    expect(w.jobs.has('job-4')).toBe(false);
+    expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
+    expect(w.calls.ended[0]?.validator).toBeNull();
+    // The visit's line says so (#383's report).
+    const lines: Record<string, unknown>[] = [];
+    logVisit(report, (_message, detail) => lines.push(detail));
+    expect(lines[0]).toMatchObject({ unread: 2 });
+    // Fixed: the change and the new job are written.
+    nextVisit(w);
+    w.deps.readers = READERS;
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', written: 2, unread: 0 });
+    expect(w.jobs.get('job-1')).toMatchObject({ jobUrl: `https://${HOST}/v2/1` });
+  });
+
+  it('keeps a one-job board whose only job the readers throw on `ok` for 40 days, its job open', async () => {
+    const first = world({ answers: { [LIST]: textList(['1']) } });
+    first.tick(-3 * DAY);
+    await first.run();
+    const w = world({
+      jobs: [...first.jobs.values()],
+      board: { counts: { open: 1, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(['1']), validator: 'list:abc' } },
+    });
+    throwOn(w, () => true);
+    for (let day = 0; day < 40; day++) {
+      w.cache.set(HOST, '');
+      const report = await w.run();
+      expect(report).toMatchObject({ outcome: 'read', unread: 1, closed: 0 });
+      const end = w.calls.ended.at(-1) as VisitEndWrite;
+      // A read, never a failure.
+      expect(end.failures ?? 0).toBe(0);
+      expect(end.status ?? 'ok').toBe('ok');
+      // As the store applies it.
+      const { validator: _v, open, pendingClose: _p, ...rest } = end;
+      Object.assign(
+        w.board,
+        rest,
+        open !== undefined ? { counts: { open, detailsWanted: 0 } } : {},
+      );
+      w.board.visit = {
+        state: 'queued',
+        seq: w.board.visit.seq + 1,
+        visitId: VISIT,
+        reason: 'schedule',
+        queuedAt: iso(NOW),
+      };
+      w.tick(DAY);
+    }
+    expect(w.board).toMatchObject({ status: 'ok', failures: 0 });
+    expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
+    expect(w.calls.counted.every((visit) => !visit.formatFailure)).toBe(true);
+  });
+
+  it('reads a list of 101 in pages of 100 whose last job the readers throw on to its end, and closes what left', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 101 }, (_, i) => String(i).padStart(3, '0'));
+    const stored = await storedFrom([...ids, 'gone']);
+    const w = world({
+      jobs: stored,
+      board: { counts: { open: stored.length, detailsWanted: 0 } },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 100)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(100)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => job.jobId === 'job-100');
+    // A read over two pages is unsure: the job that left is held back, then closed by the next.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 1, held: 1 });
+    const pending = w.calls.ended[0]?.pendingClose;
+    if (pending) w.board.pendingClose = pending;
+    nextVisit(w);
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', unread: 1, closed: 1 });
+    expect(w.jobs.get('job-gone')).toMatchObject({ closedReason: 'not_listed' });
+    expect(w.jobs.get('job-100')?.closedAt).toBeUndefined();
+  });
+
+  it('skips the visit before its close pass when the readers throw on most of its jobs, five or more, and blames neither board nor adapter', async () => {
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    const stored = await storedFrom([...ids, '9']);
+    const w = world({
+      jobs: stored,
+      board: { counts: { open: stored.length, detailsWanted: 0 }, listHash: 'r1|list:old' },
+      // Job 9 is no longer listed: a complete read would close it.
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    w.cache.set(HOST, '');
+    // Five of seven.
+    throwOn(w, (job) => Number(job.externalId) <= 5);
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'classifier_failed',
+      written: 0,
+      closed: 0,
+      unread: 5,
+    });
+    expect(w.calls.saved).toEqual([]);
+    expect(w.jobs.get('job-9')?.closedAt).toBeUndefined();
+    // No failure of the board, no validator, and never the adapter's trip.
+    const end = w.calls.ended[0] as VisitEndWrite;
+    for (const name of ['failures', 'status', 'tier', 'validator', 'lastError']) {
+      expect(end).not.toHaveProperty(name);
+    }
+    expect(w.calls.counted).toEqual([]);
+    // Four of seven: under the floor, so read.
+    const few = world({ jobs: stored, answers: { [LIST]: textList(ids) } });
+    throwOn(few, (job) => Number(job.externalId) <= 4);
+    await expect(few.run()).resolves.toMatchObject({ outcome: 'read', unread: 4, closed: 1 });
+  });
+
+  /** The board's next visit, with what the last one wrote of its failures and skips. */
+  const visitAgain = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended.at(-1) as VisitEndWrite;
+    const board = w.board as CatalogBoard & Record<string, unknown>;
+    for (const name of ['classifierSkips', 'failures', 'status'] as const) {
+      const value = (end as Record<string, unknown>)[name];
+      if (value === null) delete board[name];
+      else if (value !== undefined) (board as Record<string, unknown>)[name] = value;
+    }
+    nextVisit(w);
+  };
+
+  it('completes a run whose readers throw on every job of a last page of five, after a page of 100', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 105 }, (_, i) => String(i).padStart(3, '0'));
+    const w = world({
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 100)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(100)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => Number(job.externalId) >= 100);
+    // Five of the run's 105: not most of it.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 100, unread: 5 });
+  });
+
+  it('skips on a later page when most of the run so far is unread, and forgets the validator', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 13 }, (_, i) => String(i).padStart(2, '0'));
+    const w = world({
+      board: { listHash: 'r1|list:old' },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 3)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(3)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => Number(job.externalId) >= 3);
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'classifier_failed',
+      written: 3,
+      unread: 10,
+    });
+    expect(w.calls.ended[0]).toMatchObject({ validator: null, classifierSkips: 1 });
+  });
+
+  it('completes after three skips in a row, closing a job that left, and logs that the board stalled', async () => {
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    const stored = await storedFrom([...ids, '9']);
+    const w = world({
+      jobs: stored,
+      board: { counts: { open: stored.length, detailsWanted: 0 } },
+      answers: { [LIST]: textList(ids) },
+    });
+    throwOn(w, () => true);
+    for (let skip = 1; skip <= 3; skip++) {
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({
+        outcome: 'skipped',
+        why: 'classifier_failed',
+      });
+      expect(w.calls.ended.at(-1)).toMatchObject({ classifierSkips: skip });
+      visitAgain(w);
+    }
+    w.cache.set(HOST, '');
+    // #380: the visit's line says the readers stalled (the daily report counts it).
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'read',
+      unread: 7,
+      closed: 1,
+      stalled: true,
+    });
+    expect(w.jobs.get('job-9')).toMatchObject({ closedReason: 'not_listed' });
+    // The unread jobs are seen: none closed.
+    expect(ids.every((id) => w.jobs.get(`job-${id}`)?.closedAt === undefined)).toBe(true);
+    // The readers still failed most of the list: the count stays, so every visit reads on.
+    expect(w.calls.ended.at(-1)).not.toHaveProperty('classifierSkips');
+    expect(w.calls.logs).toContainEqual(['error', CATALOG_READERS_STALLED_LOGGED]);
+    visitAgain(w);
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 7 });
+    expect(w.board).toMatchObject({ classifierSkips: 3 });
+    // Fixed readers: a read under the threshold removes the count.
+    visitAgain(w);
+    w.cache.set(HOST, '');
+    w.deps.readers = READERS;
+    const fixed = await w.run();
+    expect(fixed).toMatchObject({ outcome: 'read', unread: 0 });
+    expect(fixed).not.toHaveProperty('stalled');
+    expect(w.calls.ended.at(-1)).toMatchObject({ classifierSkips: null });
+  });
+
+  it('leaves the skips in a row as they are on an "unchanged" answer', async () => {
+    await withAdapter(NO_TEXT, async () => {
+      const w = world({
+        board: { classifierSkips: 2, listHash: 'etag-1' },
+        answers: { [LIST]: page(['1'], { validator: 'etag-1' }) },
+      });
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+      expect(w.calls.ended[0]).not.toHaveProperty('classifierSkips');
+    });
+  });
+
+  it('leaves the last complete read where it was after a read with a job unread, and a new board new', async () => {
+    const ids = ['1', '2', '3'];
+    for (const status of ['new', 'ok'] as const) {
+      const w = world({
+        board: { status, tier: 'hot', lastCompleteAt: iso(NOW - 3 * DAY) },
+        answers: { [LIST]: textList(ids) },
+      });
+      w.cache.set(HOST, '');
+      // Three of three: under the floor, so read.
+      throwOn(w, () => true);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 3 });
+      const end = w.calls.ended[0] as VisitEndWrite;
+      expect(end).not.toHaveProperty('lastCompleteAt');
+      expect(end).toMatchObject({ lastVisitAt: iso(NOW), open: 0 });
+      if (status === 'new') {
+        // Still new: the catalog never says "no jobs" for it, and its tier stays as it was.
+        expect(end).not.toHaveProperty('status');
+        expect(end).not.toHaveProperty('tier');
+        expect(Date.parse(end.nextVisitAt as string) - NOW).toBeLessThanOrEqual(DAY);
+      } else {
+        expect(end).toMatchObject({ status: 'ok' });
+      }
+    }
+    // Read whole: the time moves.
+    const w = world({ answers: { [LIST]: textList(ids) } });
+    await w.run();
+    expect(w.calls.ended[0]).toHaveProperty('lastCompleteAt');
+  });
+
+  it('promotes a new board unless most of its jobs are unread, and moves the last complete read only with none', async () => {
+    for (const [broken, total, keptNew] of [
+      [1, 3, false],
+      [4, 8, false],
+      [3, 3, true],
+    ] as const) {
+      const ids = Array.from({ length: total }, (_, i) => String(i));
+      const w = world({
+        board: { status: 'new', tier: 'daily' },
+        answers: { [LIST]: textList(ids) },
+      });
+      w.cache.set(HOST, '');
+      throwOn(w, (job) => Number(job.externalId) < broken);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: broken });
+      const end = w.calls.ended[0] as VisitEndWrite;
+      // Never a whole read with a job unread: a person's own copy of it is never closed by
+      // the catalog's answer.
+      expect(end).not.toHaveProperty('lastCompleteAt');
+      if (keptNew) expect(end).not.toHaveProperty('status');
+      else expect(end).toMatchObject({ status: 'ok' });
+    }
+  });
+
+  it('keeps a sitemap board’s previous mark when rewrites are left over', async () => {
+    await withAdapter({ ...NO_TEXT, family: 'sitemap' }, async () => {
+      const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
+        String(i).padStart(3, '0'),
+      );
+      const previous = `sitemap:${'1'.repeat(32)}:1764000000000:111:1764000000000`;
+      const own = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
+      const first = world({ answers: { [LIST]: page(ids) } });
+      first.tick(-3 * DAY);
+      await first.run();
+      const w = world({
+        jobs: older([...first.jobs.values()]),
+        board: { counts: { open: ids.length, detailsWanted: 0 }, listHash: previous },
+        answers: { [LIST]: page(ids, { validator: own }) },
+      });
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({
+        outcome: 'read',
+        reclassified: RECLASSIFIED_PER_RUN,
+      });
+      // The round goes on; the pages since the previous mark are read again.
+      expect(w.calls.ended[0]).toMatchObject({
+        validator: 'sitemap:x:1764000000000:12345:1765000000000',
+      });
+    });
+  }, 30_000);
+
+  it('completes a list whose first page is mostly unread when the rest of it is read', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+    const stored = await storedFrom([...ids, 'gone']);
+    const w = world({
+      jobs: stored,
+      board: { counts: { open: stored.length, detailsWanted: 0 } },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 10)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(10)),
+      },
+    });
+    w.cache.set(HOST, '');
+    // Every job of page 1: 10 of the list's 60.
+    throwOn(w, (job) => Number(job.externalId) < 10);
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', unread: 10 });
+    // The close pass ran: the job that left is held back by the guard (a read over two pages).
+    expect(report.held + report.closed).toBe(1);
+  });
+
+  it('keeps the last complete read where it was when an earlier run of the visit left a job unread', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = ['01', '02', '03', '04', '05', '06'];
+    const w = world({
+      board: { lastCompleteAt: iso(NOW - 3 * DAY) },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 1)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(1)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => job.externalId === '01');
+    // Run 1 reads page 1 (its one job unread) and runs out of its budget.
+    const load = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return load(key);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', unread: 1 });
+    w.deps.jobs.boardJobs = load;
+    // Run 2 reads the other five: the visit, not this run, says a job was unread.
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', unread: 0 });
+    expect(w.calls.ended[0]).not.toHaveProperty('lastCompleteAt');
+  });
+
+  it('weighs the unread jobs over every run of a long visit, from its place file', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 13 }, (_, i) => String(i).padStart(2, '0'));
+    const w = world({
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 10)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(10)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => Number(job.externalId) < 10);
+    // Run 1 reads page 1 and runs out of its budget.
+    const load = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return load(key);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', unread: 10 });
+    expect(w.files.place).toMatchObject({ unread: 10, listed: 10 });
+    w.deps.jobs.boardJobs = load;
+    // Run 2: three read, so 10 of the visit's 13 unread: skipped at its end.
+    await expect(w.run(2)).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'classifier_failed',
+    });
+  });
+
+  it('forgets a sitemap board’s validator for a new or reopened job the readers throw on, not for one held open', async () => {
+    await withAdapter({ family: 'sitemap' }, async () => {
+      const stored = await storedFrom(['1', '2']);
+      const closed = stored.map((job) =>
+        job.jobId === 'job-2'
+          ? { ...job, closedAt: iso(NOW - DAY), closedReason: 'not_listed' as const }
+          : job,
+      );
+      // New (job 3), reopened (job 2), and held open (job 1, changed).
+      // The adapter's own: a hash, the mark, the round's turn and when it moved.
+      const own = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
+      // Forgotten, the hash goes and the mark goes back to the board's previous one (none
+      // here); the round's place stays (`forgetSitemapMark`).
+      const forgotten = 'sitemap:x::12345:1765000000000';
+      for (const [broken, validator] of [
+        ['3', forgotten],
+        ['2', forgotten],
+        ['1', own],
+      ] as const) {
+        const w = world({
+          jobs: closed,
+          board: { counts: { open: 1, detailsWanted: 0 } },
+          answers: {
+            [LIST]: {
+              ...textList([]),
+              jobs: ['1', '2', '3'].map((id) =>
+                listed(id, { description: 'x', jobUrl: `https://${HOST}/v2/${id}` }),
+              ),
+              validator: own,
+            },
+          },
+        });
+        w.cache.set(HOST, '');
+        throwOn(w, (job) => job.externalId === broken);
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 1 });
+        expect(w.calls.ended[0]?.validator).toBe(validator);
+        // Held open: its page is read again in its round (the adapter's own tests).
+        if (validator === own) continue;
+        // Fixed: the next visit (which reads the pages before the mark again) writes it.
+        nextVisit(w);
+        w.deps.readers = READERS;
+        await w.run(2);
+        expect(w.jobs.get(`job-${broken}`)).toMatchObject({
+          jobUrl: `https://${HOST}/v2/${broken}`,
+        });
+      }
+    });
+  });
+
+  it('forgets a sitemap board’s mark when an earlier run of the visit left a new job unread', async () => {
+    await withAdapter({ family: 'sitemap' }, async () => {
+      const PAGE2 = `https://${HOST}/list?page=2`;
+      const own = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
+      const withText = (ids: string[]) =>
+        ids.map((id) => listed(id, { description: 'x', jobUrl: `https://${HOST}/v2/${id}` }));
+      const w = world({
+        answers: {
+          [LIST]: { ...textList([]), jobs: withText(['1', '2']), complete: false, next: '2' },
+          [PAGE2]: { ...textList([]), jobs: withText(['3', '4', '5']), validator: own },
+        },
+      });
+      w.cache.set(HOST, '');
+      throwOn(w, (job) => job.externalId === '1');
+      // Run 1 reads page 1 (job 1 new and unread) and runs out of its budget.
+      const load = w.deps.jobs.boardJobs;
+      w.deps.jobs.boardJobs = async (key) => {
+        w.tick(100_000);
+        return load(key);
+      };
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', unread: 1 });
+      expect(w.files.place).toMatchObject({ lostUnread: true });
+      w.deps.jobs.boardJobs = load;
+      // Run 2 reads every job of page 2: the mark is forgotten all the same.
+      await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', unread: 0 });
+      expect(w.calls.ended[0]?.validator).toBe('sitemap:x::12345:1765000000000');
+    });
+  });
+
+  it('#463: gives a sitemap adapter the board’s page memory, and saves the one its complete read gives', async () => {
+    const asked: (string | undefined)[] = [];
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked.push(await ctx.pages?.());
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.files.pages = 'memory-1';
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toEqual(['memory-1']);
+        expect(w.files.pages).toBe('memory-2');
+      },
+    );
+  });
+
+  it('#463: saves the page memory with this visit’s pages to be read again when the sitemap board’s mark is forgotten', async () => {
+    // Two pages: one read at this visit (its time), one remembered from an earlier one.
+    const ID_A = 'a'.repeat(32);
+    const ID_B = 'b'.repeat(32);
+    const memory = (at: number) =>
+      JSON.stringify({
+        v: 2,
+        pages: {
+          [ID_A]: [1764000000000, at, null, 0, null],
+          [ID_B]: [1764000000000, NOW - 3 * DAY, null, 0, null],
+        },
+      });
+    for (const [broken, saved] of [
+      // Review round 1: a job the readers threw on: every page this visit read is asked for
+      // again at the next visit, so the job is read again then (not a whole round later).
+      [true, forgetSitemapReads(memory(NOW), NOW)],
+      [false, memory(NOW)],
+    ] as const) {
+      await withAdapter(
+        {
+          family: 'sitemap',
+          listJobs: async () => ({
+            ...page(['1', '2']),
+            validator: OWN_SITEMAP,
+            pages: memory(NOW),
+          }),
+        },
+        async () => {
+          const w = world();
+          w.files.pages = 'memory-1';
+          if (broken) throwOn(w, (job) => job.externalId === '1');
+          await w.run();
+          expect(w.files.pages).toBe(saved);
+        },
+      );
+    }
+    expect(forgetSitemapReads(memory(NOW), NOW)).not.toBe(memory(NOW));
+  });
+
+  it('#463: goes on, logged, when a page memory cannot be read or saved', async () => {
+    let asked: string | undefined = 'not asked';
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked = await ctx.pages?.();
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.deps.files.readPages = async () => {
+          throw new Error('S3 is busy');
+        };
+        w.deps.files.savePages = async () => {
+          throw new Error('S3 is busy');
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toBeUndefined();
+        expect(w.calls.ended[0]?.validator).toBe(OWN_SITEMAP);
+        expect(w.calls.logs.filter(([level]) => level === 'warn').length).toBeGreaterThanOrEqual(2);
+      },
+    );
+  });
+
+  it('#463: keeps what the adapter carries in the visit’s place, and gives it to the next run', async () => {
+    const given: (string | undefined)[] = [];
+    let w = world();
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, from: ListFrom, ctx: AdapterContext) => {
+          given.push(ctx.carried);
+          if (from.cursor === undefined) {
+            w.tick(100_000);
+            return { ...page(['1']), complete: false, next: 'c1', pagesRead: 1 };
+          }
+          return { ...page(['2']), validator: OWN_SITEMAP };
+        },
+        carry: () => 'the list',
+      },
+      async () => {
+        w = world();
+        w.cache.set(HOST, '');
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'continued' });
+        expect(w.files.place).toMatchObject({ carried: 'the list' });
+        await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read' });
+        expect(given).toEqual([undefined, 'the list']);
+      },
+    );
+  });
+
+  it('keeps no validator on a list without text while a job is unread, so the first visit that can read it writes it', async () => {
+    await withAdapter(NO_TEXT, async () => {
+      const w = world({ answers: { [LIST]: page(['1', '2', '3'], { validator: 'etag-1' }) } });
+      w.cache.set(HOST, '');
+      throwOn(w, (job) => job.jobId === 'job-2');
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 2, unread: 1 });
+      expect(w.calls.ended[0]).toMatchObject({ validator: null });
+      // Not answered "unchanged": the list is read, and the job written.
+      nextVisit(w);
+      w.deps.readers = READERS;
+      await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', written: 1, unread: 0 });
+      expect(w.jobs.has('job-2')).toBe(true);
+      expect(w.calls.ended[1]).toMatchObject({ validator: 'etag-1' });
+    });
+  });
+
+  it('keeps no validator on a list without text while rewrites are left over', async () => {
+    await withAdapter(NO_TEXT, async () => {
+      const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
+        String(i).padStart(3, '0'),
+      );
+      const first = world({ answers: { [LIST]: page(ids) } });
+      first.tick(-3 * DAY);
+      await first.run();
+      const w = world({
+        jobs: older([...first.jobs.values()]),
+        board: { counts: { open: ids.length, detailsWanted: 0 } },
+        answers: { [LIST]: page(ids, { validator: 'etag-1' }) },
+      });
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({
+        outcome: 'read',
+        reclassified: RECLASSIFIED_PER_RUN,
+      });
+      expect(w.calls.ended[0]).toMatchObject({ validator: null });
+      // With none left over, the list's own validator, as it came.
+      nextVisit(w);
+      await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
+      expect(w.calls.ended[1]).toMatchObject({ validator: 'etag-1' });
+    });
+    // Over 100 jobs read by the real classifier three times: slow on a shared CI runner (the
+    // cap, `RECLASSIFIED_PER_RUN`, is the module's own and not injectable).
+  }, 30_000);
+
+  it('counts a rewrite the store says it holds already as written', async () => {
+    const ids = ['1'];
+    const w = world({ jobs: older(await storedFrom(ids)), answers: { [LIST]: textList(ids) } });
+    w.deps.jobs.saveJob = async () => 'stale';
+    await expect(w.run()).resolves.toMatchObject({ reclassified: 1 });
   });
 });
 
@@ -1089,6 +2557,103 @@ describe('the lane (#372)', () => {
       // Not a visit the adapter's hour counts: the site said nothing of its format.
       expect(w.calls.counted).toEqual([]);
     }
+  });
+});
+
+describe('a lane shared with other runners (#452)', () => {
+  /** What a lane skip leaves on the board: nothing counted against it, and it stays due. */
+  const countsNothing = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended[0];
+    expect(end).toBeDefined();
+    expect(end).not.toHaveProperty('notNows');
+    expect(end).not.toHaveProperty('failures');
+    expect(end).not.toHaveProperty('status');
+    expect(end).not.toHaveProperty('lastCompleteAt');
+    // No count for the adapter's hour, so no trip.
+    expect(w.calls.counted).toEqual([]);
+  };
+
+  it('skips, counting nothing, when another runner’s 429 makes the lane wait mid-visit', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    const reads = { n: 0 };
+    const lane = w.deps.visits.lane;
+    w.deps.visits.lane = async (host) =>
+      reads.n++ === 0 ? lane(host) : { waitUntil: iso(NOW + 60_000) };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_waiting',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+    // The other runner wrote the back-off: this visit writes none of its own.
+    expect(w.calls.backOff).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('skips, counting nothing, when other runners keep claiming the lane’s slots first', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    let claims = 0;
+    w.deps.visits.claimRequest = async () => {
+      claims += 1;
+      return false;
+    };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(claims).toBe(LANE_CLAIM_TRIES);
+    expect(w.calls.requests).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('never takes a list stopped mid-way for a whole read: nothing closed, the board due', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: page(['3']),
+      },
+    });
+    w.cache.set(HOST, '');
+    // The first page's slot is claimed; the second's never is.
+    let claims = 0;
+    const claim = w.deps.visits.claimRequest;
+    w.deps.visits.claimRequest = async (host, seen, at) =>
+      claims++ === 0 ? claim(host, seen, at) : false;
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 1,
+      closed: 0,
+    });
+    expect(w.calls.requests).toEqual([LIST]);
+    // Job 8 was not on page 1, but the list was not read to its end: it stays open, and no
+    // close is held back for it either.
+    expect(w.jobs.get('job-8')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toBeUndefined();
+    expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
+    countsNothing(w);
+    // Due at the next wave, as any skip; the place goes, as for any visit that ends.
+    expect(w.calls.ended[0]?.nextVisitAt).toBeDefined();
+    expect(w.calls.deleted).toContain('place');
+    expect(w.board.visit.state).toBe('idle');
+  });
+
+  it('skips a lane that already waits before the first request, as before, unmarked', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.lane({ waitUntil: iso(NOW + 60_000) });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'skipped', why: 'lane_waiting' });
+    // A lane the host itself is backing off: the usual skip, not one of the runners' collisions.
+    expect(report).not.toHaveProperty('skippedBusy');
   });
 });
 
@@ -1281,6 +2846,13 @@ describe('a site that refuses or fails (#372)', () => {
       expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'never_read' });
       expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
     }
+  });
+
+  it('blocks a board whose every listing links to another host, and counts nothing against its adapter (#395)', async () => {
+    const w = world({ answers: { [LIST]: { offHost: true } } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'never_read' });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    expect(w.calls.tripped).toEqual([]);
   });
 
   it('counts a failed visit with the fetcher’s code', async () => {

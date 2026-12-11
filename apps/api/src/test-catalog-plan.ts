@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
-import { planVisits } from '@jobdeputy/catalog';
+import { planVisits, TEST_COUNTRY } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
   CatalogBoardRepository,
   type CatalogJob,
   CatalogJobRepository,
+  CatalogSnapshotStore,
   CatalogVisitFiles,
   CatalogVisitStore,
   documentClient,
@@ -28,6 +30,7 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { z } from 'zod';
 import { deleteFixture, type FixtureJob, writeFixture } from './test-catalog-fixture.js';
+import { type PublishCheckDeps, publishCheck } from './test-catalog-publish.js';
 import { type StorageWalkDeps, storageWalk } from './test-catalog-storage.js';
 
 const logger = createLogger('api-test-catalog-plan');
@@ -42,6 +45,17 @@ const body = z.union([
     case: z.literal('visit'),
     step: z.enum(['start', 'change', 'check', 'remove']),
     // A test board's key as `start` makes it: a UUID after the prefix.
+    boardKey: z
+      .string()
+      .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
+      .optional(),
+  }),
+  // #382: the publisher, end to end: `put` writes two jobs of a board of its own, `read`
+  // answers which of them the published files hold, `close` and `remove` close them;
+  // `damage` and `repair` have the weekly repair build the check's files again.
+  z.strictObject({
+    case: z.literal('publish'),
+    step: z.enum(['put', 'read', 'close', 'remove', 'damage', 'repair']),
     boardKey: z
       .string()
       .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
@@ -102,6 +116,8 @@ export interface TestCatalogPlanDeps {
   };
   /** #372, the `storage` case: the visit worker's writes, on the stack's tables and bucket. */
   storage?: Omit<StorageWalkDeps, 'boards'>;
+  /** #382, the `publish` case: only where the publisher publishes test boards (as `fixture`). */
+  publish?: PublishCheckDeps;
 }
 
 const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enabled: true } } });
@@ -155,6 +171,23 @@ export async function route(
     const walk = await storageWalk({ ...deps.storage, boards: deps.boards });
     logger.info('Test storage walk', { ...walk.keys, ended: walk.ended });
     return json(200, walk);
+  }
+  if (parsed.case === 'publish') {
+    if (!deps.publish) {
+      return problem(409, 'Conflict', {
+        code: 'no-publish-check',
+        detail: 'This stack does not publish test boards.',
+        requestId,
+      });
+    }
+    if (parsed.step !== 'put' && parsed.boardKey === undefined) {
+      return problem(400, 'Bad request', {
+        code: 'invalid-body',
+        detail: 'Send the boardKey that `put` answered.',
+        requestId,
+      });
+    }
+    return json(200, await publishCheck(parsed, deps.publish));
   }
   if (parsed.case === 'visit' && parsed.step !== 'start' && parsed.boardKey === undefined) {
     return problem(400, 'Bad request', {
@@ -298,6 +331,23 @@ async function fixtureVisit(
   };
 }
 
+/**
+ * #382: starts the stack's repair function and returns at once (a run reads the whole table,
+ * which on a personal stack with real boards outlasts this route). Only the test country's
+ * files are the test's to wait for.
+ */
+async function invokeRepair(functionName: string): Promise<void> {
+  lambdaClient ??= new LambdaClient({});
+  await lambdaClient.send(
+    new InvokeCommand({
+      FunctionName: functionName,
+      InvocationType: 'Event',
+      Payload: Buffer.from(JSON.stringify({ from: `${TEST_COUNTRY}/unclassified` })),
+    }),
+  );
+}
+
+let lambdaClient: LambdaClient | undefined;
 let deps: TestCatalogPlanDeps | undefined;
 let s3Client: S3Client | undefined;
 const s3 = () => {
@@ -319,6 +369,7 @@ export async function handler(
       TEST_SITE_URL,
       CATALOG_JOBS_TABLE_NAME,
       DOCUMENTS_BUCKET_NAME,
+      CATALOG_REPAIR_FUNCTION_NAME,
     } = process.env;
     if (!STAGE || !CATALOG_BOARDS_TABLE_NAME) {
       throw new Error('STAGE and CATALOG_BOARDS_TABLE_NAME must be set');
@@ -337,6 +388,19 @@ export async function handler(
                 new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME).boardJobs(
                   boardKey,
                 ),
+            },
+          }
+        : {}),
+      ...(CATALOG_VISIT_CHECK &&
+      CATALOG_JOBS_TABLE_NAME &&
+      DOCUMENTS_BUCKET_NAME &&
+      CATALOG_REPAIR_FUNCTION_NAME
+        ? {
+            publish: {
+              jobs: new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME),
+              store: new CatalogSnapshotStore(s3(), DOCUMENTS_BUCKET_NAME),
+              repair: () => invokeRepair(CATALOG_REPAIR_FUNCTION_NAME),
+              now: () => new Date(),
             },
           }
         : {}),

@@ -652,6 +652,20 @@ export const en = {
           },
           { q: 'Which files work?', a: 'PDF or Word. You can add one later from Résumés.' },
         ],
+        /** #473: the profile check. */
+        profile: [
+          {
+            q: 'Where did these details come from?',
+            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time in Profile.',
+          },
+        ],
+        /** #473: when they can start. */
+        start: [
+          {
+            q: 'Why do you ask when I can start?',
+            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it in Profile.',
+          },
+        ],
         terms: [
           {
             q: 'What am I agreeing to?',
@@ -672,15 +686,19 @@ export const en = {
      */
     deputy: {
       name: 'Hi! I’m your deputy. What should I call you?',
-      status: 'Nice to meet you, {name}! Where are you in your search?',
-      roles: 'Which job titles should I search for, {name}?',
+      status: 'How hard should I push? Tell me how actively you’re looking.',
+      roles: 'Pick your level, then the job titles. I search for each one.',
       level: 'I’ll skip roles that are too junior or too senior.',
       work: 'Remote, office, or a bit of both? I’ll stick to it.',
       place: 'Pick a city, or skip it and I’ll look everywhere.',
-      right: 'This decides which roles I can apply to for you, {name}.',
-      resume: 'Add your résumé and I’ll tailor it for every role.',
+      right: 'This decides which roles I can apply to for you.',
+      /** #473: when they can start. */
+      start: 'Employers ask this first. I’ll answer it on every form.',
+      /** #473: the profile check. */
+      profile: 'Does everything look right? You can refine it any time.',
+      resume: 'Start with your résumé. I tailor it for every role.',
       resumeWorking: 'Reading your résumé…',
-      resumeReady: 'Got it, {name}. That’s a strong start.',
+      resumeReady: 'Got it. That’s a strong start.',
       terms: 'Last step, {name}, then I start looking.',
     },
     name: {
@@ -696,12 +714,87 @@ export const en = {
       line: 'Add up to {max}. Type one, or pick from the list.',
     },
     resume: {
-      title: 'Add your résumé',
-      line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
+      title: 'Let’s begin with your résumé',
+      line: 'Share your latest one. I’ll tailor it for every role.',
+    },
+    /** #473: the kind of roles: the level by experience, then the job titles. */
+    kind: {
+      title: 'What kind of roles are you looking for?',
+      line: 'Pick the level your experience fits, then add up to {max} job titles.',
+      level: 'Your level, by experience',
+      anyLevel: 'Any level',
+    },
+    /** #473: the last screen while the résumé is still being read (or couldn't be). */
+    pending: {
+      title: 'We’re still reviewing your résumé',
+      line: 'Your search can start now. Your profile fills in as soon as we’re done.',
+      searching: 'I’ll start searching for',
+      anyLevel: 'Any level',
+      callYou: 'What should I call you?',
+      note: 'You can review and edit everything from your résumé any time in your Profile.',
+      submit: 'Start my search',
+    },
+    /** #473: the last screen: what the résumé gave, as it goes into the profile. */
+    profileCheck: {
+      title: 'Review your profile',
+      line: 'Drafted from your résumé.',
+      note: 'These details are used to find matching roles and to complete your applications. Please review them carefully; you can update them at any time from your Profile.',
+      reading: 'Still reviewing your résumé…',
+      edit: 'Edit',
+      done: 'Done',
+      missing: 'Not provided. You can add it now or later from your Profile.',
+      you: 'Personal details',
+      name: 'Name',
+      email: 'Email',
+      phone: 'Phone',
+      location: 'Location',
+      work: 'Professional summary',
+      headline: 'Headline',
+      years: 'Years of experience',
+      skills: 'Skills',
+      skillsHint: 'Skills, separated by commas',
+      experience: 'Experience',
+      education: 'Education',
+      jobN: 'Job {n}',
+      schoolN: 'Education {n}',
+      jobTitle: 'Job title',
+      company: 'Company',
+      from: 'From',
+      to: 'To',
+      toHint: 'Leave empty if you work here now.',
+      degree: 'Degree',
+      school: 'School or university',
+      year: 'Year',
+      remove: 'Remove',
+      addJob: 'Add a job',
+      editJob: 'Edit {job}',
+      untitled: 'New job',
+      description: 'What you did there',
+      add: 'Add',
+      addSkill: 'Add a skill',
+      skillPlaceholder: 'Choose from the list or type your own',
+      removeSkill: 'Remove {skill}',
+      addSchool: 'Add education',
+      editLater: 'You can always edit these details in your Profile.',
+      now: 'present',
+      submit: 'Confirm and start searching',
+    },
+    /** #473: how soon they can start (the applicant answers' notice period). */
+    start: {
+      title: 'When can you start?',
+      line: 'Employers ask this on almost every application.',
+      options: {
+        '0': 'Immediately',
+        '15': 'In 15 days',
+        '30': 'In 30 days',
+        '60': 'In 60 days or more',
+      },
     },
     status: {
-      title: 'Where are you in your search?',
+      title: 'How actively are you looking?',
       line: 'So your deputy knows how hard to push.',
+      /** #473: a quiet opt-in under the options. */
+      alerts: 'Email me new matches every day.',
       options: {
         active: 'Actively looking',
         open: 'Open to offers',
@@ -978,12 +1071,14 @@ export const en = {
       title: 'Add your résumé.',
       intro: 'I read it to judge fit and draft tailored versions. You can skip this for now.',
       speech: 'I check every file first.',
+      /** #473: Continue pressed on the set-up with no résumé in. */
+      required: 'Add your résumé to continue.',
       /** While the file is sent and checked: the deputy's line and status pill. */
       workingSpeech: 'I check it before reading.',
       workingStatus: 'Checking your file',
       readySpeech: 'I’ll tailor from this one.',
       dropTitle: 'Drop your résumé here',
-      dropMeta: 'PDF or DOCX, up to 5 MB, kept in your United States home Region.',
+      dropMeta: 'PDF or DOCX, up to 5 MB.',
       choose: 'Choose a file',
       /** The list holding the one résumé. */
       listName: 'Your résumé',

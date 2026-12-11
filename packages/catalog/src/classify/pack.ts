@@ -54,6 +54,14 @@ export interface FieldPack {
     onet?: Readonly<Record<string, string>>;
     isco?: Readonly<Record<string, string>>;
   };
+  /**
+   * Words that make a title another field's, whichever step would give it to the pack: a
+   * rule, a name or a code of the tables, when the part of the title the answer is read from
+   * has the word; a hint, when the title's first part has it. "IT Auditor" is an auditor though the tables
+   * hold it under a computing code; "Software Engineer, Marketing Platform" is still an
+   * engineer. One word each.
+   */
+  never?: readonly string[];
   /** Step 5: what a source's department or job family says ("Engineering", "IT"). */
   hints?: readonly { phrase: string; family: string }[];
   levels?: readonly PackLevel[];
@@ -62,6 +70,14 @@ export interface FieldPack {
 /** A pack that names a family it does not have is a mistake found at start, not per job. */
 export function checkPack(pack: FieldPack): void {
   const families = new Set(pack.families);
+  // #382: a field and a family are folders of the snapshots (`publish.ts`); a job whose
+  // family is no folder name would be published nowhere. `none` is the family of a job
+  // that has none.
+  for (const name of [pack.id, ...pack.families]) {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name) || name === 'none') {
+      throw new Error(`The ${pack.id} pack has a name that is no folder name: ${name}`);
+    }
+  }
   const named = [
     ...pack.rules.map((rule) => rule.family),
     ...Object.values(pack.aliases ?? {}).map((alias) => alias.family),

@@ -118,7 +118,7 @@ test.describe('landing page', () => {
       const watch = () => {
         new MutationObserver(() => {
           const setUp = [...document.querySelectorAll('h1')].some((h) =>
-            h.textContent?.includes('what should I call you'),
+            h.textContent?.includes('begin with your résumé'),
           );
           if (!setUp && document.querySelector('#root footer')) {
             document.documentElement.dataset.footerBeforeSetUp = '1';
@@ -130,7 +130,7 @@ test.describe('landing page', () => {
     await visibleButton(page, 'Get started free').click();
     // The test build's sign-up page: back at once, as a new account, on the set-up's first screen.
     await expect(
-      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+      page.getByRole('heading', { level: 1, name: /begin with your résumé/ }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/$/);
     expect(
@@ -143,7 +143,7 @@ test.describe('landing page', () => {
     // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
     // the set-up opens) and the sign-in's code gone from the address.
     await expect(
-      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+      page.getByRole('heading', { level: 1, name: /begin with your résumé/ }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
@@ -201,6 +201,34 @@ test.describe('with reduced motion', () => {
     await chapters(page).nth(1).click();
     await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step');
     await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');
+  });
+
+  test('the app demo shows its shortlist still, never fading in (#466)', async ({ page }) => {
+    // Every transition the demo starts, counted from the first paint: it jumps to the shortlist
+    // as it mounts, so a fade would start before any check could look.
+    await page.addInitScript(() => {
+      const started: string[] = [];
+      (window as unknown as { demoTransitions: string[] }).demoTransitions = started;
+      document.addEventListener(
+        'transitionrun',
+        (event) => {
+          const target = event.target as Element;
+          if (target.closest('[aria-labelledby="matches-demo-title"]'))
+            started.push((event as TransitionEvent).propertyName);
+        },
+        true,
+      );
+    });
+    await openHome(page);
+    const demo = page.getByRole('region', { name: 'Applied today. Shortlisted tomorrow.' });
+    await demo.scrollIntoViewIfNeeded();
+    await expect(demo.getByText('Shortlisted at top companies')).toBeVisible();
+    // Mid-fade its heading was half see-through: axe's contrast check failed on it by chance.
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { demoTransitions: string[] }).demoTransitions,
+      ),
+    ).toEqual([]);
   });
 
   test('the sections under the hero show finished, fit, and pass axe', async ({ page }) => {

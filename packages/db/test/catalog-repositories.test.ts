@@ -348,6 +348,88 @@ describe('CatalogJobRepository (#369)', () => {
     await expect(none.getJob(JOB.boardKey, 'x')).resolves.toBeUndefined();
   });
 
+  it('passes over the whole table a page at a time, with only the attributes asked for (#382)', async () => {
+    const { send, client: c } = client((cmd) =>
+      cmd.input.ExclusiveStartKey
+        ? { Items: [{ boardKey: 'b', jobId: 'b', rev: 2 }] }
+        : {
+            Items: [{ boardKey: 'a', jobId: 'a', rev: 1, countries: new Set(['US', 'CA']) }],
+            LastEvaluatedKey: { boardKey: 'a', jobId: 'a' },
+          },
+    );
+    const pages: unknown[] = [];
+    const repo = new CatalogJobRepository(c, 'jobs');
+    for await (const page of repo.scanJobs(['boardKey', 'jobId', 'rev', 'countries'])) {
+      pages.push(page);
+    }
+    expect(pages).toEqual([
+      [{ boardKey: 'a', jobId: 'a', rev: 1, countries: ['CA', 'US'] }],
+      [{ boardKey: 'b', jobId: 'b', rev: 2 }],
+    ]);
+    expect(send.mock.calls.map(([cmd]) => cmd.constructor.name)).toEqual([
+      'ScanCommand',
+      'ScanCommand',
+    ]);
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'jobs',
+      ProjectionExpression: '#a0, #a1, #a2, #a3',
+      ExpressionAttributeNames: {
+        '#a0': 'boardKey',
+        '#a1': 'jobId',
+        '#a2': 'rev',
+        '#a3': 'countries',
+      },
+    });
+    expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'a', jobId: 'a' });
+  });
+
+  it('reads many jobs as they are now, a hundred a request, and asks again for what was not read (#382)', async () => {
+    const keys = Array.from({ length: 150 }, (_, i) => ({ boardKey: 'b', jobId: `j${i}` }));
+    let calls = 0;
+    const { send, client: c } = client((cmd) => {
+      calls += 1;
+      const asked = cmd.input.RequestItems.jobs.Keys as { boardKey: string; jobId: string }[];
+      // The first request is throttled for its last two keys; j149 is not in the table.
+      const held = calls === 1 ? asked.slice(-2) : [];
+      return {
+        Responses: {
+          jobs: asked
+            .filter((key) => !held.includes(key) && key.jobId !== 'j149')
+            .map((key) => ({ ...JOB, ...key, countries: new Set(['US']) })),
+        },
+        ...(held.length > 0 ? { UnprocessedKeys: { jobs: { Keys: held } } } : {}),
+      };
+    });
+    const jobs = await new CatalogJobRepository(c, 'jobs').getJobs(keys);
+    expect(jobs).toHaveLength(149);
+    expect(new Set(jobs.map((job) => job.jobId)).size).toBe(149);
+    expect(jobs[0]?.countries).toEqual(['US']);
+    expect(send.mock.calls.map(([cmd]) => cmd.input.RequestItems.jobs.Keys.length)).toEqual([
+      100, 2, 50,
+    ]);
+    for (const [cmd] of send.mock.calls) {
+      expect(cmd.constructor.name).toBe('BatchGetCommand');
+      expect(cmd.input.RequestItems.jobs.ConsistentRead).toBe(true);
+    }
+    await expect(new CatalogJobRepository(c, 'jobs').getJobs([])).resolves.toEqual([]);
+  });
+
+  it('throws when a batch of jobs is still not read after its retries (#382)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { send, client: c } = client((cmd) => ({
+        UnprocessedKeys: { jobs: { Keys: cmd.input.RequestItems.jobs.Keys } },
+      }));
+      const read = new CatalogJobRepository(c, 'jobs').getJobs([{ boardKey: 'b', jobId: 'j' }]);
+      const failed = expect(read).rejects.toThrow('Catalog jobs not read after retries');
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(send).toHaveBeenCalledTimes(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads every open job of a board across DynamoDB's pages, consistently", async () => {
     const { send, client: c } = client((cmd) =>
       cmd.input.ExclusiveStartKey

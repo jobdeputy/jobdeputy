@@ -37,26 +37,55 @@ export async function openHome(page: Page) {
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
 }
 
+/** #473: the set-up's first screen, the résumé. */
+export const FIRST_STEP = /begin with your résumé/;
+
 /**
- * Answers the set-up's name screen and moves on to the search status. The card can redraw as its
- * data arrives, wiping what was typed or losing the click (#429, #431), so it types the name again
- * if it is gone and clicks again until the next screen has the focus, never past it.
+ * #473: the set-up's first screen passed: the terms ticked (from the keyboard, as in every
+ * browser: a forced click on the hidden box doesn't reach it in Firefox), a PDF uploaded and
+ * ready (the fake's check takes 3 s), then Continue to the search status.
  */
-export async function passNameStep(page: Page) {
-  const next = page.getByRole('heading', { level: 1, name: 'Where are you in your search?' });
+export async function passResumeStep(page: Page) {
+  await page.getByRole('heading', { level: 1, name: FIRST_STEP }).waitFor({ timeout: 15_000 });
+  const terms = page.getByRole('checkbox', { name: /I agree to the/ });
+  await terms.focus();
+  await page.keyboard.press('Space');
+  await expect(terms).toBeChecked();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'Alex_Morgan_Resume.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.alloc(184_320, 'a'),
+  });
+  await page
+    .getByRole('list', { name: 'Your résumé' })
+    .getByText('Ready', { exact: true })
+    .waitFor({ timeout: 15_000 });
+  await moveToStep(page, 'Continue', 'How actively are you looking?');
+}
+
+/** #473: from the search status to the last screen, the profile check: a title picked, the rest skipped. */
+export async function skipToReview(page: Page) {
+  await moveToStep(page, 'Skip', /kind of roles/);
+  // The roles screen needs a title (it has no Skip).
+  await page.getByText('Engineering manager', { exact: true }).click();
+  await moveToStep(page, 'Continue', /Can you work/);
+  await moveToStep(page, 'Skip', 'When can you start?');
+  // Not focused at once: the screen is chosen once the résumé's details are asked for.
   await expect(async () => {
-    if (!(await next.isVisible())) {
-      for (const [label, name] of [
-        ['First name', 'Alex'],
-        ['Last name', 'Morgan'],
-      ] as const) {
-        const field = page.getByLabel(label);
-        if ((await field.inputValue()) !== name) await field.fill(name);
-      }
-      await page.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 2_000 });
+    const review = page.getByRole('heading', { level: 1, name: 'Review your profile' });
+    if (!(await review.isVisible())) {
+      await page.getByRole('button', { name: 'Skip', exact: true }).click({ timeout: 2_000 });
     }
-    await expect(next).toBeFocused({ timeout: 3_000 });
+    await expect(review).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
+}
+
+/** #473: the profile check confirmed (its name from the résumé): the app opens on Matches. */
+export async function confirmProfile(page: Page) {
+  await page.getByRole('button', { name: 'Confirm and start searching' }).click();
+  await page
+    .getByRole('heading', { level: 1, name: 'The best jobs at each company.' })
+    .waitFor({ timeout: 15_000 });
 }
 
 /**

@@ -15,6 +15,9 @@ import { isBoardKey, isVisitId } from './catalog-board-repository.js';
  *   deletes it 2 days after it is written (the bucket's lifecycle rule).
  * - `catalog/pending/<boardKey>.json`: the job IDs the mass-close guard holds back, kept until
  *   the next full read settles the close.
+ * - #463: `catalog/pages/<boardKey>.json`: a sitemap board's page memory (what each job page was
+ *   when it was last read), written by the adapter and kept as it wrote it. Every complete read
+ *   writes it again; S3 deletes it 60 days after (a board no longer read).
  *
  * A file that is gone or cannot be read answers `undefined`, never an empty list: the worker
  * then starts the list again, or starts the guard again from the current read.
@@ -27,6 +30,14 @@ import { isBoardKey, isVisitId } from './catalog-board-repository.js';
  */
 export const CATALOG_VISITS_PREFIX = 'catalog/visits/';
 export const CATALOG_PENDING_PREFIX = 'catalog/pending/';
+export const CATALOG_PAGES_PREFIX = 'catalog/pages/';
+/**
+ * #463: the most an adapter may carry in a place, and a board's page memory: a sitemap board's
+ * 5,000 pages need about a third of each. Larger is not kept (the next run reads the list again;
+ * a memory is not saved, and the pages are judged as with none).
+ */
+export const CATALOG_CARRIED_MAX_CHARS = 4 * 1024 * 1024;
+export const CATALOG_PAGES_MAX_CHARS = 2 * 1024 * 1024;
 
 /** A long visit's place: what its earlier runs learned. */
 export interface VisitPlace {
@@ -36,6 +47,25 @@ export interface VisitPlace {
   seen: string[];
   /** An earlier run wrote a job. */
   changed: boolean;
+  /**
+   * #380: the readers' version every earlier run read every listed job with, throwing on none
+   * and leaving no classifier rewrite over its cap. Absent: not so (or a place saved before
+   * #380), and a list whose jobs carry their text then saves no validator at the visit's end.
+   */
+  readers?: number;
+  /**
+   * #380: the jobs the readers threw on in the earlier runs, and the jobs those runs' pages named
+   * (kept ones too): the visit's end weighs the unread over the whole list.
+   */
+  unread?: number;
+  listed?: number;
+  /** #380: an earlier run left unread a job the catalog does not hold open. */
+  lostUnread?: true;
+  /**
+   * #463: what the adapter carried to the visit's next run (`SourceAdapter.carry`): the sitemap
+   * adapter's list and the pages it read, so the list is read once a visit.
+   */
+  carried?: string;
 }
 
 /** A close the mass-close guard holds back. */
@@ -59,8 +89,16 @@ export function pendingCloseKey(boardKey: string): string {
   return `${CATALOG_PENDING_PREFIX}${boardKey}.json`;
 }
 
+/** #463: a board's page memory. */
+export function pagesKey(boardKey: string): string {
+  if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
+  return `${CATALOG_PAGES_PREFIX}${boardKey}.json`;
+}
+
 const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string' && id !== '');
+const count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 const isTime = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
 
@@ -70,7 +108,18 @@ function asPlace(value: unknown): VisitPlace | undefined {
   if (!isTime(place.at) || !isIds(place.seen) || typeof place.changed !== 'boolean') {
     return undefined;
   }
-  return { at: place.at, seen: place.seen, changed: place.changed };
+  return {
+    at: place.at,
+    seen: place.seen,
+    changed: place.changed,
+    ...(Number.isInteger(place.readers) ? { readers: place.readers as number } : {}),
+    ...(count(place.unread) ? { unread: place.unread } : {}),
+    ...(count(place.listed) ? { listed: place.listed } : {}),
+    ...(place.lostUnread === true ? { lostUnread: true as const } : {}),
+    ...(typeof place.carried === 'string' && place.carried.length <= CATALOG_CARRIED_MAX_CHARS
+      ? { carried: place.carried }
+      : {}),
+  };
 }
 
 function asPending(value: unknown): PendingCloseFile | undefined {
@@ -89,11 +138,15 @@ export class CatalogVisitFiles {
   ) {}
 
   private async put(key: string, value: unknown): Promise<void> {
+    await this.putText(key, JSON.stringify(value));
+  }
+
+  private async putText(key: string, text: string): Promise<void> {
     await this.s3.send(
       new PutObjectCommand({
         Bucket: this.bucket,
         Key: key,
-        Body: JSON.stringify(value),
+        Body: text,
         ContentType: 'application/json',
       }),
     );
@@ -101,21 +154,25 @@ export class CatalogVisitFiles {
 
   /** The file's JSON, or `undefined` when it is gone or is not JSON. */
   private async get(key: string): Promise<unknown> {
-    let text: string | undefined;
+    const text = await this.getText(key);
+    try {
+      return JSON.parse(text ?? '');
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The file's text, or `undefined` when it is gone. */
+  private async getText(key: string): Promise<string | undefined> {
     try {
       const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
-      text = await res.Body?.transformToString();
+      return await res.Body?.transformToString();
     } catch (error) {
       if (error instanceof Error && error.name === 'NoSuchKey') return undefined;
       if (error instanceof Error && error.name === 'AccessDenied' && (await this.gone(key))) {
         return undefined;
       }
       throw error;
-    }
-    try {
-      return JSON.parse(text ?? '');
-    } catch {
-      return undefined;
     }
   }
 
@@ -166,5 +223,23 @@ export class CatalogVisitFiles {
 
   async deletePending(boardKey: string): Promise<void> {
     await this.delete(pendingCloseKey(boardKey));
+  }
+
+  /**
+   * #463: saves a board's page memory as the adapter wrote it (the adapter reads it back and
+   * checks it). One larger than `CATALOG_PAGES_MAX_CHARS` is refused before any request.
+   */
+  async savePages(boardKey: string, text: string): Promise<void> {
+    const key = pagesKey(boardKey);
+    if (text.length > CATALOG_PAGES_MAX_CHARS) {
+      throw new RangeError(`A page memory of ${text.length} characters for ${boardKey}`);
+    }
+    await this.putText(key, text);
+  }
+
+  /** #463: the board's page memory, or `undefined` when there is none (or one too large). */
+  async readPages(boardKey: string): Promise<string | undefined> {
+    const text = await this.getText(pagesKey(boardKey));
+    return text !== undefined && text.length <= CATALOG_PAGES_MAX_CHARS ? text : undefined;
   }
 }

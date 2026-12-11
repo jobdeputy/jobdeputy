@@ -101,10 +101,10 @@ export const PACKET_INSTRUCTIONS =
   'The person reviews the filled form and clicks Submit themselves: never submit it for them, and JobDeputy never does. ' +
   'Once the person says they submitted it, call record_application with this jobId and packetId: it records the application with this résumé and cover letter, and keeps the packet with it.';
 
-/** The parts of a packet beyond the job, and the scope each needs (its own read tool's). */
 /** #385: how a brought job reached the person (its matched apply page is the deputy's guess). */
 const BROUGHT: ReadonlySet<string> = new Set(['pasted', 'agent']);
 
+/** The parts of a packet beyond the job, and the scope each needs (its own read tool's). */
 const PART_SCOPES = {
   documents: 'documents:read',
   answers: 'profile:read',

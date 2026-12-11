@@ -78,6 +78,11 @@ export interface CatalogBoard {
   failingFrom?: number;
   /** #372: visits in a row that ended "not now" (429, 503, robots.txt not reachable). */
   notNows?: number;
+  /**
+   * #380: visits in a row skipped because the readers threw on most of the list
+   * (`classifier_failed`); removed by a visit that completes its read.
+   */
+  classifierSkips?: number;
   counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
   /** The validator from the last complete read (one of the two). */
   etag?: string;
@@ -92,6 +97,12 @@ export interface CatalogBoard {
   /** #371: when the planner last queued the closing visit of an opted-out board. */
   closeQueuedAt?: string;
   revivedAt?: string;
+  /**
+   * #380: the classifier version the reclassify script last queued a `reclassify` visit for, and
+   * when. A record of the attempt only, written as it is queued: never that the visit ran.
+   */
+  reclassifyQueuedFor?: number;
+  reclassifyQueuedAt?: string;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
   discoveredBy: (typeof CATALOG_PIPED_DISCOVERED_BY)[number] | 'test';
@@ -115,8 +126,21 @@ export type ScannedBoard = Pick<
   | 'discoveredBy'
 >;
 
+/** #380: what the reclassify script reads of a board. */
+export interface ReclassifyBoard {
+  boardKey: string;
+  status: BoardStatus;
+  visit: BoardVisit;
+  adapter: string;
+  /** Open jobs (`counts.open`). */
+  open: number;
+  reclassifyQueuedFor?: number;
+  /** When it was last queued: the script queues again the boards queued longest ago first. */
+  reclassifyQueuedAt?: string;
+}
+
 /** The table's other item kinds (data-model section 19). */
-const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
+const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING|SITES)#/;
 
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
@@ -346,7 +370,7 @@ export class CatalogBoardRepository {
   /**
    * Every board, and the adapters whose `ADAPTER#<id>` item says `tripped`, in one scan of the
    * table (eventually consistent: the write that queues a visit checks again). Only what the
-   * planner reads is kept, so a large catalog fits in memory. The other item kinds (`ROBOTS#`,
+   * planner reads is kept, so a large catalog fits in memory. The other item kinds (`ROBOTS#`, `SITES#`,
    * `LANE#`, `META#`) and the dev test route's boards (`TEST_BOARD_PREFIX`) are skipped.
    */
   async scanBoards(): Promise<BoardScan> {
@@ -483,6 +507,100 @@ export class CatalogBoardRepository {
   }
 
   /**
+   * #380: what the reclassify script reads of every board, in one scan of `catalog-boards` (the
+   * small table; `catalog-jobs` is never scanned): the status, the adapter, the visit, the open
+   * jobs and the version it was last queued for, and when. The other item kinds and the dev test
+   * route's boards are skipped.
+   */
+  async reclassifyScan(): Promise<ReclassifyBoard[]> {
+    const boards: ReclassifyBoard[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ProjectionExpression:
+            'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor, reclassifyQueuedAt',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      start = page.LastEvaluatedKey;
+      for (const item of page.Items ?? []) {
+        const key = String(item.boardKey);
+        if (!isBoardKey(key) || key.startsWith(TEST_BOARD_PREFIX)) continue;
+        const counts = item.counts as { open?: unknown } | undefined;
+        boards.push({
+          boardKey: key,
+          status: item.status as BoardStatus,
+          adapter: String(item.adapter),
+          visit: item.visit as BoardVisit,
+          open: typeof counts?.open === 'number' ? counts.open : 0,
+          ...(typeof item.reclassifyQueuedFor === 'number'
+            ? { reclassifyQueuedFor: item.reclassifyQueuedFor }
+            : {}),
+          ...(typeof item.reclassifyQueuedAt === 'string'
+            ? { reclassifyQueuedAt: item.reclassifyQueuedAt }
+            : {}),
+        });
+      }
+    } while (start !== undefined);
+    return boards;
+  }
+
+  /**
+   * #380: queues a `reclassify` visit (a new `visitId`, the next `seq`), as the planner queues
+   * one: only if the visit is still the idle one the script saw, and the board is `new`, `ok` or
+   * `failing` (never one a person stopped, nor a `blocked` one: its jobs are not read either).
+   * The visit makes no request to the site. With it, `reclassifyQueuedFor` (`version`) and
+   * `reclassifyQueuedAt`: the attempt, never that it ran. `undefined` when anything changed: the
+   * script says so and leaves the board for its next run.
+   */
+  async requestReclassify(
+    boardKey: string,
+    seen: Pick<BoardVisit, 'seq'>,
+    version: number,
+  ): Promise<BoardVisit | undefined> {
+    if (!Number.isInteger(version) || version < 0)
+      throw new RangeError(`Not a version: ${version}`);
+    if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
+    const visit: BoardVisit = {
+      state: 'queued',
+      seq: seen.seq + 1,
+      visitId: randomUUID(),
+      reason: 'reclassify',
+      queuedAt: this.now().toISOString(),
+    };
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { boardKey },
+          UpdateExpression:
+            'SET visit = :visit, reclassifyQueuedFor = :version, reclassifyQueuedAt = :at',
+          ConditionExpression:
+            'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
+          ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state', '#status': 'status' },
+          ExpressionAttributeValues: {
+            ':visit': visit,
+            ':version': version,
+            ':at': visit.queuedAt,
+            ':seq': seen.seq,
+            ':idle': 'idle',
+            ':s0': 'new',
+            ':s1': 'ok',
+            ':s2': 'failing',
+          },
+        }),
+      );
+      return visit;
+    } catch (error) {
+      if (isConditionFailure(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /**
    * #371: a lost visit on a board that may no longer be visited goes back to `idle` (the next
    * `seq`, so its old message, if any, takes nothing), only if it is still the one the planner saw.
    */
@@ -570,7 +688,8 @@ export class CatalogBoardRepository {
   /**
    * #374: the visit a pasted link asks for (docs/flows/catalog.md, "Jobs people bring
    * themselves"). It holds only if the board is still as the resolver saw it: `idle` with the same
-   * `seq`, and `new` (its first visit), `ok` and not visited for `freshMs` (a refresh), or
+   * `seq`, and `new` (its first visit; #380: not visited for `freshMs` either), `ok` and not
+   * visited for `freshMs` (a refresh), or
    * `removed` and not revived for `reviveMs` (set back to `new`, with `revivedAt`, in the same
    * write). Reason `user`. Nothing about who pasted the link is written. `undefined` when
    * anything changed: the paste still gets its answer, without a visit.
@@ -601,8 +720,14 @@ export class CatalogBoardRepository {
     const conditions = ['visit.#seq = :seq', 'visit.#state = :idle'];
     let update = 'SET visit = :visit';
     if (kind === 'first') {
-      conditions.push('#status = :new');
+      // #380: a board kept `new` by a read with many jobs unread is not read again for every
+      // paste: as a refresh, at most once in `freshMs`.
+      conditions.push(
+        '#status = :new',
+        '(attribute_not_exists(lastVisitAt) OR lastVisitAt <= :fresh)',
+      );
       values[':new'] = 'new';
+      values[':fresh'] = new Date(at.getTime() - windows.freshMs).toISOString();
     } else if (kind === 'refresh') {
       conditions.push(
         '#status = :ok',

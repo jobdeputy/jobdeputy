@@ -1,6 +1,8 @@
 import {
   CATALOG_ADAPTER_TRIPPED,
   CATALOG_PIPED_DISCOVERED_BY,
+  CATALOG_READERS_FAILED_LOGGED,
+  CATALOG_READERS_STALLED_LOGGED,
   TEST_BOARD_PREFIX,
   TEST_FIXTURES_PREFIX,
   TEST_LANE_PREFIX,
@@ -25,6 +27,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { ARCHIVED_THROUGH } from './catalog-repair.js';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
 
@@ -81,6 +84,8 @@ export class CatalogVisits extends Construct {
   readonly testRoute: AppFunction | undefined;
   /** Shared stacks only: adapters that switched themselves off, per 5 minutes (#383's dashboard). */
   readonly adapterTripped: IMetric | undefined;
+  /** #380: the readers' faults (`ReadersFailed`, `ReadersStalled`); none without an alarm topic. */
+  readonly readerFaults: IMetric[];
   /**
    * #373: whether this stack's visits of test boards go to the fake board (personal and PR
    * stacks, no alarm topic). The cell stack then gives the worker its test site's URL.
@@ -278,14 +283,17 @@ export class CatalogVisits extends Construct {
       'dynamodb:UpdateItem',
     );
     props.jobs.grant(this.worker.fn, 'dynamodb:PutItem', 'dynamodb:Query');
-    const visitFiles = ['catalog/visits/', 'catalog/pending/'].map((prefix) => `${prefix}*`);
+    // #463: and a sitemap board's page memory (`catalog/pages/`).
+    const visitFiles = ['catalog/visits/', 'catalog/pending/', 'catalog/pages/'].map(
+      (prefix) => `${prefix}*`,
+    );
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
         resources: visitFiles.map((key) => props.bucket.arnForObjects(key)),
       }),
     );
-    // To list those two prefixes only, so that a file that is gone reads as "no such key", not
+    // To list those prefixes only, so that a file that is gone reads as "no such key", not
     // "access denied" (`CatalogVisitFiles`).
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
@@ -301,6 +309,7 @@ export class CatalogVisits extends Construct {
       }),
     );
     this.adapterTripped = undefined;
+    this.readerFaults = [];
     if (props.alarmTopic) {
       // Visits are not being made: the worker is stuck or failing slowly, or a lane is far
       // longer than a day of visits. A lane the host told to wait does not hold messages: such
@@ -327,6 +336,22 @@ export class CatalogVisits extends Construct {
         metricValue: '1',
       });
       this.adapterTripped = tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' });
+      // #380: the readers' faults, counted for the dashboard. No alarm of their own (a paid one
+      // each): the daily report asks for a look at any visit they made skip.
+      this.readerFaults = (
+        [
+          ['ReadersFailed', CATALOG_READERS_FAILED_LOGGED],
+          ['ReadersStalled', CATALOG_READERS_STALLED_LOGGED],
+        ] as const
+      ).map(([metricName, line]) =>
+        new MetricFilter(this, `${metricName}Filter`, {
+          logGroup: this.worker.fn.logGroup,
+          filterPattern: FilterPattern.stringValue('$.message', '=', line),
+          metricNamespace: 'JobDeputy/Catalog',
+          metricName,
+          metricValue: '1',
+        }).metric({ period: Duration.hours(1), statistic: 'Sum' }),
+      );
       new Alarm(this, 'AdapterTrippedAlarm', {
         alarmDescription:
           'A catalog adapter switched itself off: its feed no longer reads. See docs/runbooks/catalog.md.',
@@ -419,6 +444,30 @@ export class CatalogVisits extends Construct {
           new PolicyStatement({
             actions: ['s3:PutObject', 's3:DeleteObject'],
             resources: [props.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+        // #382, the `publish` case: it reads back the files of the country code no country
+        // has, where the publisher of such a stack puts the route's own jobs; and it writes
+        // one of them over with text that is no file, for the weekly repair to build again.
+        const checkFiles = 'catalog/snapshots/v1/zz/*';
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject', 's3:PutObject'],
+            resources: [props.bucket.arnForObjects(checkFiles)],
+          }),
+        );
+        // And the day the repair's archive ahead of expiry got to: proof that it ran.
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
+          }),
+        );
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:ListBucket'],
+            resources: [props.bucket.bucketArn],
+            conditions: { StringLike: { 's3:prefix': [checkFiles, ARCHIVED_THROUGH] } },
           }),
         );
       }

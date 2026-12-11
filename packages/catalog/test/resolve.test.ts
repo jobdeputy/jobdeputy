@@ -12,7 +12,9 @@ import {
   type ResolveInput,
   type ResolverBoard,
   resolveLink,
+  sitemapHostKey,
 } from '../src/resolve.js';
+import { sitemap, sitemapRef } from '../src/sitemap-adapter.js';
 
 // #374: a pasted link checks the catalog first (docs/flows/catalog.md, "Jobs people bring
 // themselves"): one test per row of its table.
@@ -98,6 +100,53 @@ describe('which board and job a link names', () => {
   });
 });
 
+// #462: a link no adapter names is checked against the sitemap board of its host.
+describe('sitemapHostKey', () => {
+  it("is the sitemap adapter's own key for a board on the link's host", () => {
+    for (const [link, ref] of [
+      ['https://careers-acme.icims.com/jobs/1234/engineer/job', { platform: 'icims' }],
+      ['https://acme.applytojob.com/apply/AbC123/Engineer', { platform: 'jazzhr' }],
+      ['https://careers.acme.com/jobs/1', { platform: 'site', jobPath: '/jobs/' }],
+    ] as const) {
+      const host = new URL(link).hostname;
+      const key = sitemap.boardKey({ ats: 'sitemap', host, ...ref });
+      expect(sitemapHostKey(new URL(link))).toBe(key);
+    }
+  });
+
+  it('covers the whole host, however the link is written, and only that host', () => {
+    const key = 'sitemap:careers.acme.com';
+    for (const link of [
+      'https://careers.acme.com/',
+      'https://Careers.ACME.com/about-us',
+      'http://careers.acme.com:8443/jobs/1?x=1#top',
+      'https://careers.acme.com./jobs/1',
+    ]) {
+      expect(sitemapHostKey(new URL(link))).toBe(key);
+    }
+    expect(sitemapHostKey(new URL('https://www.careers.acme.com/'))).toBe(
+      'sitemap:www.careers.acme.com',
+    );
+    expect(sitemapHostKey(new URL('https://acme.com/'))).toBe('sitemap:acme.com');
+  });
+
+  it('is none for a host no sitemap board can have: no read is made for it', () => {
+    for (const link of [
+      'https://93.184.216.34/jobs',
+      'https://[2606:2800:220:1::]/jobs',
+      'https://localhost/jobs',
+      `https://${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(10)}.com/`,
+    ]) {
+      expect(sitemapHostKey(new URL(link))).toBeUndefined();
+      // Nor can a board row name such a host: no opt-out is ever missed by skipping the read.
+      const host = new URL(link).hostname;
+      expect(sitemapRef({ ats: 'sitemap', host, platform: 'site', jobPath: '/jobs/' })).toBe(
+        undefined,
+      );
+    }
+  });
+});
+
 describe('what a pasted link does', () => {
   it('answers a job the catalog has from the catalog, and asks no visit of a fresh board', () => {
     expect(resolve(JOB)).toEqual({
@@ -158,10 +207,15 @@ describe('what a pasted link does', () => {
   });
 
   it('crawls a board not read yet (new) and queues its first visit', () => {
-    expect(resolve(BOARD, { board: board({ status: 'new' }) })).toEqual({
-      kind: 'crawl',
-      visit: 'first',
-    });
+    const { lastVisitAt: _, ...never } = board({ status: 'new' });
+    expect(resolve(BOARD, { board: never })).toEqual({ kind: 'crawl', visit: 'first' });
+    // #380: a board a read kept new is visited again only after the same 12 hours as a refresh.
+    expect(
+      resolve(BOARD, { board: board({ status: 'new', lastVisitAt: ago(PASTE_FRESH_MS - 1) }) }),
+    ).toEqual({ kind: 'crawl' });
+    expect(
+      resolve(BOARD, { board: board({ status: 'new', lastVisitAt: ago(PASTE_FRESH_MS) }) }),
+    ).toEqual({ kind: 'crawl', visit: 'first' });
   });
 
   it('gives no list for a held board it never read whole, and dates only a whole read (#374)', () => {

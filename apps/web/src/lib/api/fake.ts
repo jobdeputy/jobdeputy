@@ -535,6 +535,45 @@ export function createFakeApi({
       const me = await user();
       if (!me) throw new ApiError('signed-out', { status: 401 });
       const saved = profiles.get(me);
+      // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
+      if (path === '/me/profile/suggestions' && method === 'GET') {
+        // No résumé uploaded (Skip in dev): still reading, so the set-up shows its other last screen.
+        if ((documents.get(me) ?? []).length === 0) return { status: 'reading' } as T;
+        return {
+          status: 'ready',
+          profile: {
+            firstName: 'Alex',
+            lastName: 'Morgan',
+            email: me,
+            phone: '+1 206 555 0100',
+            city: 'Seattle',
+            country: 'US',
+            headline: 'Staff software engineer',
+            yearsExperience: 9,
+            skills: ['TypeScript', 'React', 'Node.js', 'AWS', 'PostgreSQL', 'System design'],
+            links: { linkedin: 'linkedin.com/in/alexmorgan', github: 'github.com/alexmorgan' },
+          },
+          experience: [
+            {
+              company: 'Acme Cloud',
+              title: 'Staff software engineer',
+              start: '2021-03',
+              description:
+                'Lead the platform team of 8 engineers.\nCut deploy time from 40 to 6 minutes by moving builds to a shared cache.',
+            },
+            {
+              company: 'Northwind',
+              title: 'Senior software engineer',
+              start: '2018-01',
+              end: '2021-02',
+            },
+            { company: 'Contoso', title: 'Software engineer', start: '2015-06', end: '2017-12' },
+          ],
+          education: [
+            { school: 'University of Washington', degree: 'BSc Computer Science', end: '2015' },
+          ],
+        } as T;
+      }
       if (path === '/me/profile' && method === 'GET') {
         return (saved ?? {
           version: 0,

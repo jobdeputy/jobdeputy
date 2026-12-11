@@ -10,6 +10,7 @@ import {
   isCatalogOnly,
   isNeverRead,
   missingSite,
+  sitemapHostKey,
 } from '@jobdeputy/catalog';
 import {
   AccountRepository,
@@ -54,8 +55,10 @@ import {
   CatalogUnreadableError,
   type CrawlCatalogDeps,
   gateBoard,
+  gateByRow,
   gateCatalogOnlyBoard,
   gateOncePerBoard,
+  gateOncePerKey,
   postingsFromCatalog,
   refusedBoard,
 } from './jobs/catalog-answer.js';
@@ -461,16 +464,23 @@ export async function processRecord(
   const gateOnly = catalog
     ? gateOncePerBoard((b: CatalogOnlyBoard) => gateCatalogOnlyBoard(b, catalog))
     : undefined;
+  // #462: a host no adapter names is asked as a sitemap board (`sitemap:<host>`), once a host.
+  const gateHost = catalog ? gateOncePerKey((key) => gateByRow(key, catalog)) : undefined;
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
   const fetch = deps.newFetcher(
     gateOf
       ? async (url, hop) => {
+          const found = adapterForUrl(url);
+          // #462: a sitemap board covers its whole host, its robots.txt included.
+          if (found === undefined) {
+            const key = sitemapHostKey(url);
+            if (gateHost && key !== undefined) await gateHost(key);
+          }
           // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
           if (url.pathname === '/robots.txt') return;
           const board = boardForUrl(url.href);
           if (board === undefined) {
             // #392: a Gem link is read as a page, but never once its employer opted out.
-            const found = adapterForUrl(url);
             if (gateOnly && found && isCatalogOnly(found.ref)) await gateOnly(found.ref);
             return;
           }

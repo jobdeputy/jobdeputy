@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
-import type { ExtractedJob } from './job.js';
+import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { isNeverRead } from './never-read.js';
 import type { SitemapBoard } from './sitemap-adapter.js';
 
@@ -16,11 +16,25 @@ import type { SitemapBoard } from './sitemap-adapter.js';
 
 /**
  * #392: platforms only the catalog reads, through their adapters (`gem.ts`; `rippling.ts`, built
- * but not registered). The per-person crawl reads the five platforms of boards.ts and does not
- * recognise these: a link to one is crawled as any other page, and the catalog only ever refuses
- * it for an opt-out or a pause (`resolve.ts`, `catalogOnlyRefusal`).
+ * but not registered). #395: `teamtailor.ts` and `pinpoint.ts`; `personio.ts`, built but not
+ * registered. #396: `oracle.ts`, built but not registered (its `slug` is `<host>/<site>`). #397:
+ * `zohorecruit.ts` and `keka.ts`, both built but not registered. #392: `recruitee.ts`, built but
+ * not registered (its careers API needs each company's token from 10 February 2027). The
+ * per-person crawl reads the five platforms of boards.ts and does not recognise these: a link to
+ * one is crawled as any other page, and the catalog only ever refuses it for an opt-out or a
+ * pause (`resolve.ts`, `catalogOnlyRefusal`).
  */
-export const CATALOG_ONLY_ATS = ['gem', 'rippling'] as const;
+export const CATALOG_ONLY_ATS = [
+  'gem',
+  'rippling',
+  'teamtailor',
+  'pinpoint',
+  'personio',
+  'oracle',
+  'zohorecruit',
+  'keka',
+  'recruitee',
+] as const;
 
 /** A board on one of those platforms. `job` is the posting's ID, as the platform's feed gives it. */
 export type CatalogOnlyBoard = {
@@ -46,8 +60,19 @@ export interface AdapterResponse {
   text: string;
 }
 
-/** The worker's safe fetcher, as an adapter uses it. A JSON body makes it a `POST`. */
-export type AdapterFetch = (url: string, options?: { json?: unknown }) => Promise<AdapterResponse>;
+/** What one request may ask of the fetcher. */
+export interface AdapterFetchOptions {
+  /** A JSON body makes it a `POST`. */
+  json?: unknown;
+  /**
+   * #463: a smaller limit on the body than the fetcher's own (a sitemap's). A larger body fails
+   * as the fetcher's own limit does (`too_large`), before more of it is read.
+   */
+  maxBytes?: number;
+}
+
+/** The worker's safe fetcher, as an adapter uses it. */
+export type AdapterFetch = (url: string, options?: AdapterFetchOptions) => Promise<AdapterResponse>;
 
 export interface AdapterContext {
   fetch: AdapterFetch;
@@ -69,6 +94,16 @@ export interface AdapterContext {
    * complete read, `lastCompleteAt`). A sitemap adapter's fallback when no validator was saved.
    */
   since?: Date;
+  /**
+   * #463, a catalog visit only: what the board's last complete read left for the next one
+   * (`ListResult.pages`), read when the adapter asks. `undefined`: none, or it could not be read.
+   */
+  pages?: () => Promise<string | undefined>;
+  /**
+   * #463, a catalog visit only: what this adapter left for the visit's next run (`carry`), from
+   * the visit's place. Absent in a visit's first run.
+   */
+  carried?: string;
 }
 
 /** Where a read of a board's list starts, and what the last complete read saved. */
@@ -115,6 +150,11 @@ export type ListResult =
        * read stays sure). The visit logs it.
        */
       overCap?: number;
+      /**
+       * #463, with a complete read only: what the adapter keeps of the board for its next read
+       * (the sitemap adapter's page memory). The visit saves it, and gives it back as `pages`.
+       */
+      pages?: string;
     };
 
 /** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */
@@ -161,6 +201,12 @@ export interface SourceAdapter {
    * Absent: the adapter's own review covers every board.
    */
   reviewed?(ref: BoardRef): boolean;
+  /**
+   * #463: what this run learned of the board that the visit's next run needs (the sitemap
+   * adapter's list and the pages it read), asked when a run stops before the list's end. The visit
+   * keeps it in its place and gives it back as `carried`.
+   */
+  carry?(ctx: AdapterContext): string | undefined;
   /** One posting with its description, for a list that has none. */
   readJob?(ref: BoardRef, job: ListedJob, ctx: AdapterContext): Promise<ExtractedJob | undefined>;
 }
@@ -198,7 +244,7 @@ export class NeverReadError extends ForeignHostError {
  * fetcher's to check (public addresses only, robots.txt), as for every crawl.
  */
 export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch: AdapterFetch) {
-  return (url: string, options?: { json?: unknown }) => {
+  return (url: string, options?: AdapterFetchOptions) => {
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -231,4 +277,28 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
  */
 export function listValidator(body: string): string {
   return `list:${createHash('sha256').update(body).digest('hex').slice(0, 32)}`;
+}
+
+/**
+ * #397 review: a complete list's validator from the jobs it gave, for a feed whose answer moves
+ * when no job does. Each job's ID, what a reader sees (`contentHash`), its description's hash
+ * and its link, in ID order, and how many listings could not be read: what the visit compares,
+ * so an equal one means the visit would change nothing. The same `list:` form as
+ * `listValidator`.
+ */
+export function jobsValidator(jobs: readonly ExtractedJob[], skipped: number): string {
+  const rows = jobs
+    .map((job) =>
+      [
+        job.jobId,
+        contentHash(job),
+        job.description !== undefined ? descriptionHash(job.description) : '',
+        job.jobUrl,
+      ].join(' '),
+    )
+    .sort();
+  const hash = createHash('sha256')
+    .update(`${skipped}\n${rows.join('\n')}`)
+    .digest('hex');
+  return `list:${hash.slice(0, 32)}`;
 }

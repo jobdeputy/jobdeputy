@@ -7,10 +7,14 @@ import {
   BlockedByRobotsError,
   type BoardRef,
   FeedFormatError,
+  ForeignHostError,
+  forgetSitemapReads,
   hashId,
   jobPageId,
   NEVER_READ,
+  NeverReadError,
   NotReviewedError,
+  OffHostSitemapError,
   parseSitemap,
   robotsSitemaps,
   SITEMAP_ADAPTER_LIMITS,
@@ -21,7 +25,9 @@ import {
   sitemapAdapter,
   sitemapDate,
   sitemapRef,
+  sitemapReviewed,
 } from '../src/index.js';
+import { expectSameDiffs } from './diff-parity.js';
 
 /**
  * #391: the sitemap adapter's contract, on hand-written fixtures in the shapes of iCIMS, JazzHR
@@ -201,7 +207,9 @@ describe('the registry (#391)', () => {
     expect(sitemap.reviewed?.(site)).toBe(false);
     expect(sitemap.reviewed?.({ ...site, ...own })).toBe(true);
     // A platform reviewed as a whole is not reviewed by a board's row.
-    expect(sitemap.reviewed?.({ ...icims, ...own })).toBe(false);
+    // (#463: terms on its own site, or the row would name no board at all.)
+    const icimsOwn = { ...own, termsUrl: `https://${ICIMS_HOST}/terms` };
+    expect(sitemap.reviewed?.({ ...icims, ...icimsOwn })).toBe(false);
     // A row that is not a sitemap board is the visit's row check's to refuse.
     expect(sitemap.reviewed?.({ ats: 'greenhouse', slug: 'acme' })).toBe(true);
   });
@@ -387,8 +395,8 @@ describe('what closes (#391)', () => {
     for (const answer of [
       fetchFail('unsupported_content'),
       fetchFail('too_large'),
-      // A redirect to a path robots.txt disallows: that page is not read; the board still is.
-      fetchFail('blocked_by_robots'),
+      // (#463: a page robots.txt refuses on the way, a redirect's hop or the visit's cached
+      // rules, is not read and not counted: its own test, below.)
       { url: 'https://login.other.example/', text: fixture('sitemap-icims-job.html') },
       'x'.repeat(SITEMAP_ADAPTER_LIMITS.maxPageChars + 1),
     ]) {
@@ -847,6 +855,21 @@ describe('the caps (#391)', () => {
     expect(urls(disallowed)).toEqual([`https://${PHENOM_HOST}/robots.txt`]);
   });
 
+  it('fails the row, loudly and not against the adapter, when every page is on another host (review round 1)', async () => {
+    // The sitemap is served on the board's host but lists another host's pages (a `www.` row
+    // for a bare host, a vanity domain): a row to fix, never a board that refuses us.
+    const elsewhere = `<urlset><url><loc>https://jobs.acme.example/jobs/1001/sre/job</loc></url><url><loc>https://jobs.acme.example/jobs/1002/analyst/job</loc></url></urlset>`;
+    const fetch = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: elsewhere }));
+    const error = await adapter.listJobs(icims, {}, ctx(fetch)).catch((e: unknown) => e);
+    // The visit maps a ForeignHostError that is not NeverReadError to `failed` (`invalid_url`),
+    // logs it as an error naming the board, and counts nothing against the adapter.
+    expect(error).toBeInstanceOf(OffHostSitemapError);
+    expect(error).toBeInstanceOf(ForeignHostError);
+    expect(error).not.toBeInstanceOf(NeverReadError);
+    expect((error as Error).message).toContain('jobs.acme.example');
+    expect((error as Error).message).toContain(ICIMS_HOST);
+  });
+
   it('fails on a sitemap that moved to another host, or that is not there, closing nothing', async () => {
     const moved = serve(
       phenomSite({
@@ -866,6 +889,443 @@ describe('the caps (#391)', () => {
     const busy = httpFail(429);
     const fetch = serve(phenomSite({ [`https://${PHENOM_HOST}/robots.txt`]: busy }));
     await expect(adapter.listJobs(phenom, {}, ctx(fetch))).rejects.toBe(busy);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// #463: each page's own memory, and the list read once a visit
+// ---------------------------------------------------------------------------------------------
+
+/** The board's page memory, as the visit keeps it from one visit to the next (#463). */
+function memory(text?: string) {
+  const kept = { text };
+  return {
+    pages: async () => kept.text,
+    /** What a complete read gives the visit to save. */
+    save(result: Awaited<ReturnType<SitemapAdapterRead>>) {
+      if ('pages' in result && result.pages !== undefined) kept.text = result.pages;
+    },
+    get text() {
+      return kept.text;
+    },
+  };
+}
+type SitemapAdapterRead = typeof adapter.listJobs;
+const sitemapAt = `https://${ICIMS_HOST}/sitemap.xml`;
+const jobPages = (fetch: ReturnType<typeof serve>) =>
+  urls(fetch).filter((u) => u.includes('/jobs/1'));
+/** A new list (another validator's hash), so no read answers "unchanged". */
+const otherList = (validator: string | undefined) =>
+  validator?.replace(/:[0-9a-f]{32}:/, `:${'0'.repeat(32)}:`);
+const movedTo = (from: string, to: string) => fixture('sitemap-icims.xml').replace(from, to);
+
+describe('each page’s own lastmod and read time (#463)', () => {
+  it('gives a complete read’s page memory, and judges each page by its own date after it', async () => {
+    const mem = memory();
+    const first = await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages }));
+    mem.save(first);
+    expect(mem.text).toBeDefined();
+    // No validator at all (a close held back removes it) and no `since`: with no memory every
+    // page would be read; with it, none whose lastmod has not moved.
+    const fetch = serve(icimsSite());
+    const result = await read(
+      icims,
+      {},
+      ctx(fetch, { pages: mem.pages, heldOpen: holding([ID_1001]) }),
+    );
+    expect(jobPages(fetch)).toEqual([]);
+    expect(result.kept).toEqual([ID_1001]);
+    expect(result.unsure).toBeUndefined();
+    // 1002's page moves: it alone is read.
+    const moved = serve(
+      icimsSite({
+        [sitemapAt]: movedTo(
+          '2026-12-03T10:30:00+00:00</lastmod>',
+          '2026-12-07T10:30:00+00:00</lastmod>',
+        ),
+      }),
+    );
+    await read(icims, {}, ctx(moved, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(moved)).toEqual([ICIMS_1002]);
+  });
+
+  it('judges a page by its own date, not by a board-wide mark a later page set', async () => {
+    const mem = memory();
+    mem.save(await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages })));
+    // 1001's page goes back in time (a site's clock fixed): before any mark, yet not the date
+    // read last time, so it is read.
+    const back = serve(icimsSite({ [sitemapAt]: movedTo('2026-12-01T09:00', '2026-11-20T09:00') }));
+    await read(icims, {}, ctx(back, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(back)).toEqual([ICIMS_1001]);
+  });
+
+  it('gives its page memory only with a complete read', async () => {
+    const site = bigSite(25);
+    const first = await read(icimsNamed, {}, ctx(serve(site.answers), { pages: memory().pages }));
+    expect(first.complete).toBe(false);
+    expect(first).not.toHaveProperty('pages');
+  });
+
+  it('reads with no memory as before when the file is not one it wrote', async () => {
+    for (const text of ['not json', '{"v":2}', '{"v":1,"pages":{"x":["a"]}}', '[]']) {
+      const fetch = serve(icimsSite());
+      await read(icims, {}, ctx(fetch, { pages: memory(text).pages }));
+      expect(jobPages(fetch)).toEqual([ICIMS_1003, ICIMS_1001, ICIMS_1002]);
+    }
+  });
+
+  it('forgets the pages that left the list', async () => {
+    const mem = memory();
+    mem.save(await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages })));
+    const shorter = fixture('sitemap-icims.xml').replace(
+      /<url>\s*<loc>[^<]*1001[\s\S]*?<\/url>/,
+      '',
+    );
+    mem.save(
+      await read(icims, {}, ctx(serve(icimsSite({ [sitemapAt]: shorter })), { pages: mem.pages })),
+    );
+    expect(mem.text).not.toContain(ID_1001);
+    expect(mem.text).toContain(ID_1002);
+  });
+});
+
+describe('pages that named no job (#463)', () => {
+  const undated = fixture('sitemap-icims.xml').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
+
+  it('does not read again a page with no lastmod that named no job, until its turn', async () => {
+    const mem = memory();
+    const site = icimsSite({ [sitemapAt]: undated });
+    const start = new Date(NOW.getTime() - SITEMAP_ADAPTER_LIMITS.rereadMs);
+    const first = await rereading.listJobs(
+      icims,
+      {},
+      ctx(serve(site), { now: start, pages: mem.pages }),
+    );
+    if ('unchanged' in first) throw new Error('Not a read');
+    mem.save(first);
+    // A day later: nothing to read (1001 is held and kept, the others named no job).
+    const dayAfter = new Date(start.getTime() + 86_400_000);
+    const next = serve(site);
+    const result = await rereading.listJobs(
+      icims,
+      fromOf({ validator: otherList(first.validator) }),
+      ctx(next, { now: dayAfter, pages: mem.pages, heldOpen: holding([ID_1001]), since: start }),
+    );
+    expect(jobPages(next)).toEqual([]);
+    expect(result).toMatchObject({ kept: [ID_1001] });
+    // A whole round later, every one is read again (the periodic check).
+    const later = serve(site);
+    await rereading.listJobs(
+      icims,
+      fromOf({ validator: otherList(first.validator) }),
+      ctx(later, { pages: mem.pages, heldOpen: holding([ID_1001]), since: start }),
+    );
+    expect(jobPages(later).sort()).toEqual([ICIMS_1001, ICIMS_1002, ICIMS_1003].sort());
+  });
+
+  it('reads again in its turn the page of a job the catalog closed, though its lastmod has not moved', async () => {
+    const mem = memory();
+    const first = await rereading.listJobs(
+      icims,
+      {},
+      ctx(serve(icimsSite()), { pages: mem.pages }),
+    );
+    if ('unchanged' in first) throw new Error('Not a read');
+    mem.save(first);
+    // 1001 was closed since (it is not held): its page is not asked for while its lastmod
+    // stays, but it is read again in the round.
+    const soon = serve(icimsSite());
+    await rereading.listJobs(
+      icims,
+      fromOf({ validator: otherList(first.validator) }),
+      ctx(soon, { now: new Date(NOW.getTime() + 3_600_000), pages: mem.pages, since: NOW }),
+    );
+    expect(jobPages(soon)).toEqual([]);
+    const fetch = serve(icimsSite());
+    const result = await rereading.listJobs(
+      icims,
+      fromOf({ validator: otherList(first.validator) }),
+      ctx(fetch, {
+        now: new Date(NOW.getTime() + SITEMAP_ADAPTER_LIMITS.rereadMs),
+        pages: mem.pages,
+        since: NOW,
+      }),
+    );
+    expect(jobPages(fetch)).toContain(ICIMS_1001);
+    expect('jobs' in result && result.jobs.map((j) => j.externalId)).toEqual(['1001']);
+  });
+
+  it('reads more than a visit’s pages of junk with no lastmod over a few visits, then none', async () => {
+    const n = SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit + 30;
+    const loc = (i: number) => `https://${ICIMS_HOST}/jobs/${7000 + i}/junk-${i}/job`;
+    const answers: Record<string, Answer> = {
+      [`https://${ICIMS_HOST}/robots.txt`]: '',
+      [sitemapAt]: `<urlset>${Array.from({ length: n }, (_, i) => `<url><loc>${loc(i)}</loc></url>`).join('')}</urlset>`,
+    };
+    for (let i = 0; i < n; i++) answers[loc(i)] = noPosting;
+    const mem = memory();
+    const reads: number[] = [];
+    let validator: string | undefined;
+    for (let visit = 0; visit < 3; visit++) {
+      const fetch = serve(answers);
+      const context = ctx(fetch, { pages: mem.pages });
+      let result = await adapter.listJobs(icimsNamed, fromOf({ validator }), context);
+      while (!('unchanged' in result) && !result.complete) {
+        result = await adapter.listJobs(icimsNamed, fromOf({ cursor: result.next }), context);
+      }
+      if (!('unchanged' in result)) {
+        mem.save(result);
+        validator = result.validator;
+      }
+      reads.push(urls(fetch).filter((u) => u.includes('/junk-')).length);
+    }
+    expect(reads).toEqual([SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit, 30, 0]);
+  });
+});
+
+describe('a posting’s validThrough (#463)', () => {
+  it('closes a held job whose remembered validThrough passed, without a request', async () => {
+    const mem = memory();
+    const first = await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages }));
+    mem.save(first);
+    // The fixture's posting is valid through 2027-02-28: a visit after it, on the same list.
+    const fetch = serve(icimsSite());
+    const result = await adapter.listJobs(
+      icims,
+      fromOf({ validator: first.validator }),
+      ctx(fetch, {
+        now: new Date('2027-03-02T00:00Z'),
+        pages: mem.pages,
+        heldOpen: holding([ID_1001]),
+      }),
+    );
+    // Not "unchanged": a held job is over.
+    if ('unchanged' in result) throw new Error('Not a read');
+    expect(jobPages(fetch)).toEqual([]);
+    expect(result.kept ?? []).not.toContain(ID_1001);
+    expect(result.jobs).toEqual([]);
+    expect(result.complete).toBe(true);
+    // Before that date, it is kept.
+    const before = await read(
+      icims,
+      { validator: otherList(first.validator) },
+      ctx(serve(icimsSite()), { pages: mem.pages, heldOpen: holding([ID_1001]) }),
+    );
+    expect(before.kept).toEqual([ID_1001]);
+  });
+
+  it('asks once for a held page past its validThrough when the sitemap gives it no lastmod', async () => {
+    const undated = fixture('sitemap-icims.xml').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
+    const site = icimsSite({ [sitemapAt]: undated });
+    const mem = memory();
+    mem.save(await read(icims, {}, ctx(serve(site), { pages: mem.pages })));
+    const fetch = serve(site);
+    const result = await read(
+      icims,
+      {},
+      ctx(fetch, {
+        now: new Date('2027-03-02T00:00Z'),
+        pages: mem.pages,
+        heldOpen: holding([ID_1001]),
+      }),
+    );
+    // Nothing says the page is the one read then: it is asked for (here it now says the job is
+    // over, by its own date).
+    expect(jobPages(fetch)).toEqual([ICIMS_1001]);
+    expect(result.kept ?? []).not.toContain(ID_1001);
+  });
+});
+
+describe('a close the guard held back (#463)', () => {
+  it('asks again at the next visit for a held job whose page said 404, so one burst never closes it', async () => {
+    const mem = memory();
+    const site = icimsSite({ [ICIMS_1001]: httpFail(404) });
+    const first = await read(
+      icims,
+      {},
+      ctx(serve(site), { pages: mem.pages, heldOpen: holding([ID_1001]) }),
+    );
+    mem.save(first);
+    // Not named: the visit closes it, or its guard holds the close back (the job stays open, and
+    // the validator is removed).
+    expect(first.kept ?? []).not.toContain(ID_1001);
+    // Still held at the next visit (held back): its page is asked for again, though its lastmod
+    // has not moved. Back, it is named; a second 404 confirms it.
+    const later = { now: new Date(NOW.getTime() + 3_600_000), pages: mem.pages };
+    const back = serve(icimsSite());
+    const named = await read(icims, {}, ctx(back, { ...later, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(back)).toEqual([ICIMS_1001]);
+    expect(named.jobs.map((j) => j.externalId)).toEqual(['1001']);
+    const again = serve(site);
+    const gone = await read(icims, {}, ctx(again, { ...later, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(again)).toEqual([ICIMS_1001]);
+    expect(gone.kept ?? []).not.toContain(ID_1001);
+    expect(gone.jobs).toEqual([]);
+  });
+
+  it('asks again for a held job whose posting had expired, too', async () => {
+    const mem = memory();
+    const expired = fixture('sitemap-icims-job.html').replace('2027-02-28T23:59', '2026-12-01');
+    const site = icimsSite({ [ICIMS_1001]: expired });
+    mem.save(
+      await read(icims, {}, ctx(serve(site), { pages: mem.pages, heldOpen: holding([ID_1001]) })),
+    );
+    const fetch = serve(site);
+    await read(icims, {}, ctx(fetch, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(fetch)).toEqual([ICIMS_1001]);
+  });
+});
+
+describe('a page robots.txt keeps refusing (#463)', () => {
+  it('keeps its held job once; refused again at the next visit, it is unreadable as before', async () => {
+    const mem = memory();
+    const refused = icimsSite({ [ICIMS_1001]: fetchFail('blocked_by_robots') });
+    const held = { pages: mem.pages, heldOpen: holding([ID_1001]) };
+    const first = await read(icims, {}, ctx(serve(refused), held));
+    mem.save(first);
+    expect(first.kept).toEqual([ID_1001]);
+    expect(first.unsure).toBeUndefined();
+    const second = await read(icims, {}, ctx(serve(refused), held));
+    mem.save(second);
+    // Not kept: unreadable, so the read is unsure and the close is held back, then settles at
+    // the next full read that misses it.
+    expect(second.kept ?? []).not.toContain(ID_1001);
+    expect(second.unsure).toBe(true);
+    expect(second.skipped).toBeGreaterThanOrEqual(1);
+  });
+
+  it('starts again after a read: a refusal after it is the first', async () => {
+    const mem = memory();
+    const refused = icimsSite({ [ICIMS_1001]: fetchFail('blocked_by_robots') });
+    const held = { pages: mem.pages, heldOpen: holding([ID_1001]) };
+    mem.save(await read(icims, {}, ctx(serve(refused), held)));
+    // Read at the next visit (the visit's cache was refreshed).
+    mem.save(await read(icims, {}, ctx(serve(icimsSite()), held)));
+    // Moved, so it is asked again, and refused once more: a first refusal again.
+    const moved = movedTo('2026-12-01T09:00', '2026-12-07T09:00');
+    const third = await read(icims, {}, ctx(serve({ ...refused, [sitemapAt]: moved }), held));
+    expect(third.kept).toEqual([ID_1001]);
+    expect(third.unsure).toBeUndefined();
+  });
+});
+
+describe('pages read again at the next visit (#463)', () => {
+  it('asks again for every page a visit read, once its memory is forgotten', async () => {
+    const mem = memory();
+    const first = await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages }));
+    const text = forgetSitemapReads(first.pages as string, NOW.getTime());
+    expect(text).toBeDefined();
+    mem.save({ ...first, pages: text as string });
+    // The lastmods have not moved, yet each page this visit read is asked for again.
+    const fetch = serve(icimsSite());
+    await read(icims, {}, ctx(fetch, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(fetch).sort()).toEqual([ICIMS_1001, ICIMS_1002, ICIMS_1003].sort());
+    // Only the pages read at that time; and none of a memory it cannot read.
+    expect(forgetSitemapReads(first.pages as string, NOW.getTime() - 1)).toBe(first.pages);
+    expect(forgetSitemapReads('not json', NOW.getTime())).toBeUndefined();
+  });
+});
+
+describe('the list read once a visit (#463)', () => {
+  it('reads robots.txt and the sitemap in the first run only; the next runs take what it carried', async () => {
+    const site = bigSite(25);
+    const firstRun = ctx(serve(site.answers));
+    const first = await read(icimsNamed, {}, firstRun);
+    const carried = adapter.carry?.(firstRun);
+    expect(carried).toBeDefined();
+    const fetch = serve(site.answers);
+    const second = await read(
+      icimsNamed,
+      { cursor: first.next },
+      ctx(fetch, { carried: carried as string }),
+    );
+    expect(urls(fetch).some((u) => u.endsWith('robots.txt') || u.endsWith('sitemap.xml'))).toBe(
+      false,
+    );
+    expect(second.jobs).toHaveLength(SITEMAP_ADAPTER_LIMITS.pagesPerCall);
+    // The pages the first run read are not read again.
+    expect(urls(fetch)).not.toContain(site.loc(0));
+  });
+
+  it('reads the list again when what was carried is not its own', async () => {
+    const site = bigSite(25);
+    const first = await read(icimsNamed, {}, ctx(serve(site.answers)));
+    const jazz = ctx(serve(jazzSite()));
+    await read(jazzhr, {}, jazz);
+    for (const carried of [adapter.carry?.(jazz) as string, 'not json', '{"v":1,"board":"x"}']) {
+      const fetch = serve(site.answers);
+      await read(icimsNamed, { cursor: first.next }, ctx(fetch, { carried }));
+      expect(urls(fetch)[0]).toBe(`https://${ICIMS_HOST}/robots.txt`);
+    }
+  });
+
+  it('carries the pages it read, so the visit’s end remembers every run’s', async () => {
+    const site = bigSite(15);
+    const mem = memory();
+    const firstRun = ctx(serve(site.answers), { pages: mem.pages });
+    const first = await read(icimsNamed, {}, firstRun);
+    const second = await read(
+      icimsNamed,
+      { cursor: first.next },
+      ctx(serve(site.answers), { carried: adapter.carry?.(firstRun) as string }),
+    );
+    expect(second.complete).toBe(true);
+    mem.save(second);
+    for (let i = 0; i < 15; i++) expect(mem.text).toContain(site.id(i));
+  });
+});
+
+describe('the sitemap’s own byte limit (#463)', () => {
+  it('asks for a sitemap with its own limit, and fails the read on a larger one', async () => {
+    const fetch = serve(icimsSite());
+    await read(icims, {}, ctx(fetch));
+    const asked = fetch.mock.calls.find(([url]) => url === sitemapAt);
+    expect(asked?.[1]).toEqual({ maxBytes: SITEMAP_LIMITS.maxChars });
+    const pageAsked = fetch.mock.calls.find(([url]) => url === ICIMS_1001);
+    expect(pageAsked?.[1]).toBeUndefined();
+    const large = serve(icimsSite({ [sitemapAt]: fetchFail('too_large') }));
+    await expect(adapter.listJobs(icims, {}, ctx(large))).rejects.toThrow(FeedFormatError);
+  });
+});
+
+describe('a page the visit’s cached robots.txt refuses (#463)', () => {
+  it('keeps its held job, sure, and reads it next time', async () => {
+    const mem = memory();
+    const refused = serve(icimsSite({ [ICIMS_1001]: fetchFail('blocked_by_robots') }));
+    const result = await read(
+      icims,
+      {},
+      ctx(refused, { pages: mem.pages, heldOpen: holding([ID_1001]) }),
+    );
+    mem.save(result);
+    expect(result.kept).toEqual([ID_1001]);
+    expect(result.unsure).toBeUndefined();
+    // Only 1002's page, which has no posting, is unreadable.
+    expect(result.skipped).toBe(1);
+    // Remembered as refused, not as read (review round 1).
+    const stored = JSON.parse(mem.text as string) as { pages: Record<string, unknown> };
+    expect(stored.pages[ID_1001]).toEqual([null, null, null, 0, NOW.getTime()]);
+  });
+});
+
+describe('more than the cap of held jobs (#463)', () => {
+  it('names every held job of a board that holds more than it keeps', async () => {
+    const n = SITEMAP_ADAPTER_LIMITS.maxUrls + 40;
+    const site = bigSite(n);
+    const held = Array.from({ length: n }, (_, i) => site.id(i));
+    const context = ctx(serve(site.answers), { heldOpen: holding(held) });
+    let result = await read(
+      icimsNamed,
+      { validator: `sitemap:${'0'.repeat(32)}:${Date.UTC(2026, 10, 1, 0, n)}:0` },
+      context,
+    );
+    const named = new Set([...(result.kept ?? []), ...result.jobs.map((j) => j.jobId)]);
+    while (!result.complete) {
+      result = await read(icimsNamed, { cursor: result.next }, context);
+      for (const id of [...(result.kept ?? []), ...result.jobs.map((j) => j.jobId)]) named.add(id);
+    }
+    expect(result.unsure).toBeUndefined();
+    expect(named.size).toBe(n);
   });
 });
 
@@ -899,6 +1359,10 @@ describe('a board row (#391)', () => {
     expect(sitemapRef({ ...phenom, host: '10.0.0.1' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, host: 'localhost' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, platform: 'workday' })).toBeUndefined();
+    // Review round 1: a name every object has is no platform.
+    for (const platform of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(sitemapRef({ ...phenom, platform })).toBeUndefined();
+    }
     expect(sitemapRef({ ...phenom, sitemap: 'https://other.example/sitemap.xml' })).toBeUndefined();
     expect(sitemapRef({ ...phenom, sitemap: '//other.example/sitemap.xml' })).toBeUndefined();
     // An employer's own site says where its job pages are.
@@ -906,6 +1370,31 @@ describe('a board row (#391)', () => {
     expect(sitemapRef(site)).toBeUndefined();
     expect(sitemapRef({ ...site, jobPath: '/careers/jobs/' })).toBeDefined();
     expect(() => adapter.host({ ...phenom, host: '127.0.0.1' } as BoardRef)).toThrow(TypeError);
+  });
+
+  it('takes a board’s review only with a real date that has come (#463)', () => {
+    const own = { reviewedOn: '2026-12-01', termsUrl: `https://${PHENOM_HOST}/terms` };
+    expect(sitemapRef({ ...phenom, ...own })).toBeDefined();
+    // Terms on the employer's main site, or its parent company's: where they live is the
+    // reviewer's call (review round 1), not a rule of the row.
+    for (const terms of [
+      'https://acme.example/legal/terms',
+      'https://parent-group.example/terms',
+    ]) {
+      expect(sitemapRef({ ...phenom, ...own, termsUrl: terms }), terms).toBeDefined();
+    }
+    // A date that is no day of the calendar.
+    expect(sitemapRef({ ...phenom, ...own, reviewedOn: '2026-13-45' })).toBeUndefined();
+    // A review dated after today is not one yet.
+    const at = new Date('2026-12-08T12:00:00Z');
+    expect(sitemapReviewed({ phenom: { byBoard: true } }, { ...phenom, ...own }, at)).toBe(true);
+    expect(
+      sitemapReviewed(
+        { phenom: { byBoard: true } },
+        { ...phenom, ...own, reviewedOn: '2026-12-10' },
+        at,
+      ),
+    ).toBe(false);
   });
 
   it('knows each platform’s job pages and their IDs', () => {
@@ -984,6 +1473,20 @@ describe('parseSitemap (#391)', () => {
     }
   });
 
+  it('strips many comments and CDATA sections in one pass (#463)', () => {
+    const n = 45_000;
+    const body = Array.from(
+      { length: n },
+      (_, i) =>
+        `<!-- c${i} --><url><loc><![CDATA[https://${ICIMS_HOST}/jobs/${i}/x/job]]></loc></url>`,
+    ).join('');
+    const started = performance.now();
+    const map = parseSitemap(`<urlset>${body}</urlset>`);
+    // Linear: a quadratic pass over 90,000 sections would take minutes, not this.
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(map.entries).toHaveLength(n);
+  });
+
   it('refuses a DTD: no entity is ever expanded, no external one ever read', () => {
     const laughs = `<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><urlset><url><loc>&lol2;</loc></url></urlset>`;
     const external = `<?xml version="1.0"?><!DOCTYPE urlset [<!ENTITY x SYSTEM "file:///etc/passwd">]><urlset><url><loc>&x;</loc></url></urlset>`;
@@ -1048,5 +1551,19 @@ describe('parseSitemap (#391)', () => {
       'https://a.example/1.xml',
       'https://a.example/2.xml',
     ]);
+  });
+});
+
+describe('reading the jobs with the classifier changes no visit’s decision (#380)', () => {
+  it.each(CASES)('$name, with pages kept from an earlier read and without', async (c) => {
+    const whole = await read(c.ref, {}, ctx(serve(c.site())));
+    expectSameDiffs(whole.jobs);
+    // Pages kept (`kept`): the jobs read are fewer, and the decisions on them still the same.
+    const held = await read(
+      c.ref,
+      {},
+      ctx(serve(c.site()), { heldOpen: holding(c.jobs), since: NOW }),
+    );
+    if (held.jobs.length > 0) expectSameDiffs(held.jobs);
   });
 });

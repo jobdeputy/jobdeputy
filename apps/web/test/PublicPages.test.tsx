@@ -77,7 +77,7 @@ describe('the public pages (#304)', () => {
     expect(window.location.pathname).toBe('/');
     // A new account lands in its set-up.
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+      await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ }),
     ).toBeTruthy();
   });
 

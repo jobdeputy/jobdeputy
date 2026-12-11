@@ -3,11 +3,9 @@ import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile'
 import { fill } from '@jobdeputy/shared/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
-import { Field } from '@/components/auth/fields.tsx';
+import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
-import { MailIcon } from '@/components/icons.tsx';
-import { cityField, putCity } from '@/components/profile/fields.ts';
-import { COUNTRY, type FormSpec, useProfileForm } from '@/components/profile/profile-form.tsx';
+import { COUNTRY } from '@/components/profile/profile-form.tsx';
 import { plan } from '@/components/profile/roles-form.tsx';
 import {
   HELP_PATH,
@@ -23,9 +21,14 @@ import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
 import { useDocuments } from '@/lib/api/documents.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import {
+  type ResumeSuggestions,
+  type SuggestedJob,
+  type SuggestedSchool,
+  useResumeSuggestions,
+} from '@/lib/api/resume-suggestions.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
-import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
@@ -87,6 +90,15 @@ export type GetStartedAnswers = {
   types: (typeof TYPES)[number][];
   city?: string | undefined;
   right?: (typeof RIGHTS)[number] | undefined;
+  /** #473: how soon they can start (days), and daily match alerts (not saved until they exist). */
+  start?: (typeof STARTS)[number] | undefined;
+  /** #473: from the résumé, as checked on the last screen. */
+  headline?: string | undefined;
+  yearsExperience?: number | undefined;
+  skills?: string[] | undefined;
+  experience?: SuggestedJob[] | undefined;
+  education?: SuggestedSchool[] | undefined;
+  alerts?: boolean | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
   /** The final step: job tips by email (optional), and when the terms were agreed. */
@@ -125,29 +137,32 @@ function keep(answers: GetStartedAnswers) {
 
 /** The set-up's screens, in order (#408). */
 const FLOW = [
-  'name',
+  // #473: six screens, the résumé first. Then how actively they look (with daily alerts), the
+  // kind of roles (level by experience, then titles), the right to work, when they can start,
+  // and last the name with the terms: a profile save needs the name, so the profile's answers
+  // (the search status, the terms) are saved with it.
+  'resume',
   'status',
   'roles',
-  'level',
-  'work',
-  'place',
   'right',
-  'resume',
-  'terms',
+  'start',
+  'profile',
 ] as const;
 type FlowStep = (typeof FLOW)[number];
+/** What a save writes: a screen's own, or (#473) the name and level saved from another screen. */
+type AnswerStep = FlowStep | 'name' | 'level' | 'work' | 'place' | 'terms';
+
+/** #473: how soon they can start, in days (`noticePeriodDays` in the applicant answers). */
+const STARTS = ['0', '15', '30', '60'] as const;
 
 /** The deputy's pose beside each screen. */
 const POSES: Record<FlowStep, PandaPose> = {
-  name: 'setup',
+  resume: 'apply',
   status: 'setup',
   roles: 'search',
-  level: 'setup',
-  work: 'pending',
-  place: 'search',
   right: 'setup',
-  resume: 'apply',
-  terms: 'magic',
+  start: 'pending',
+  profile: 'magic',
 };
 
 /** A country the set-up knows (its cities, pay and visas), or undefined. */
@@ -175,16 +190,6 @@ function firstCountry(profile: Profile): Country {
   }
 }
 
-/** The city, saved to the profile's location from the place screen. */
-const citySpec: FormSpec<'city'> = {
-  fields: { city: cityField },
-  apply(body, answers) {
-    putCity(body, answers.city);
-  },
-  savedMeanwhile: copy.setUp.errors.savedMeanwhile,
-  changedElsewhere: copy.setUp.errors.changedElsewhere,
-};
-
 /**
  * #408: a new account's set-up, right after creating it on managed login, one screen at a time in
  * one card beside the deputy: the name (saved, and from then on the deputy uses it), where the
@@ -195,7 +200,7 @@ const citySpec: FormSpec<'city'> = {
 export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () => void }) {
   const text = copy.getStarted;
   const [index, setIndex] = useState(0);
-  const step: FlowStep = FLOW[index] ?? 'name';
+  const step: FlowStep = FLOW[index] ?? 'resume';
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   // Read now what later screens show (the saved job titles and résumés), and keep them while the
   // set-up is open: their screens open with them in place, so nothing moves under a click as they
@@ -204,6 +209,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   useQuery(rolesQuery(api));
   useDocuments();
   const [mood, setMood] = useState<ResumeMood>('idle');
+  const [termsMissing, setTermsMissing] = useState(false);
   const firstName =
     answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
@@ -265,9 +271,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   // waits for them all before the app opens.
   const save = useSaveAnswers();
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const [failed, setFailed] = useState<{ step: FlowStep; answers: GetStartedAnswers } | null>(null);
+  const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers } | null>(
+    null,
+  );
   const failedNow = useRef(false);
-  const saveBehind = (step: FlowStep, snapshot: GetStartedAnswers) => {
+  const saveBehind = (step: AnswerStep, snapshot: GetStartedAnswers) => {
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
         () => undefined,
@@ -285,9 +293,14 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     saveBehind(failed.step, failed.answers);
   };
   const [saving, setSaving] = useState(false);
-  const finish = async () => {
+  const finish = async (snapshot: GetStartedAnswers) => {
     setSaving(true);
-    saveBehind('terms', answers);
+    setAnswers(snapshot);
+    // #473: the name first (a profile save needs it), then the profile's other answers.
+    saveBehind('name', snapshot);
+    saveBehind('profile', snapshot);
+    saveBehind('status', snapshot);
+    saveBehind('terms', snapshot);
     await queue.current;
     setSaving(false);
     if (failedNow.current) return;
@@ -317,7 +330,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         onBack={index > 0 ? back : undefined}
         onSkip={next}
         onNext={() => {
-          saveBehind(step, answers);
+          // #473: the search status is a profile answer: saved at the end, with the name.
+          if (step !== 'status') saveBehind(step, answers);
           next();
         }}
         nextLabel={text.next}
@@ -333,7 +347,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
       {/* On phones and tablets the deputy sits small beside his words, above the card. */}
       <div
         aria-hidden="true"
-        className="flex items-center gap-3 lg:hidden [@media(max-height:700px)]:hidden"
+        className="flex items-center gap-3 lg:hidden [@media(max-height:780px)]:hidden"
       >
         <Panda pose={pose} className="w-14 shrink-0 -scale-x-100 sm:w-[84px]" />
         <p className="relative rounded-2xl border border-line-soft bg-white px-3.5 py-2 font-display text-base leading-snug text-pretty text-ink shadow-panel sm:px-4 sm:py-3 sm:text-lg">
@@ -374,24 +388,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
         <div
           key={step}
-          className="grid gap-4 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:pt-6 sm:pb-7 [@media(min-width:1024px)_and_(max-height:700px)]:gap-3 [@media(min-width:1024px)_and_(max-height:700px)]:pt-3 [@media(min-width:1024px)_and_(max-height:700px)]:pb-3"
+          className="grid gap-4 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:pt-6 sm:pb-7 [@media(min-width:1024px)_and_(max-height:780px)]:gap-3 [@media(min-width:1024px)_and_(max-height:780px)]:pt-3 [@media(min-width:1024px)_and_(max-height:780px)]:pb-3"
         >
           {/* A save behind an earlier Continue that failed: said on whichever screen is showing. */}
           <SaveFailed shown={saveFailed} onRetry={retry} />
-          {step === 'name' && (
-            <NameStep
-              titleRef={title}
-              profile={profile}
-              country={country}
-              onCountry={setCountry}
-              onDone={(names) => {
-                const snapshot = { ...answers, ...names };
-                setAnswers(snapshot);
-                saveBehind('name', snapshot);
-                next();
-              }}
-            />
-          )}
           {step === 'status' && (
             <>
               <Question
@@ -408,6 +408,21 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                     update({ status: answers.status === value ? undefined : value })
                   }
                 />
+                {/* #473: daily alerts, a quiet opt-in (kept with the answers until alerts exist). */}
+                <Tick
+                  id="get-started-alerts"
+                  checked={answers.alerts === true}
+                  onChange={(on) => update({ alerts: on })}
+                >
+                  {text.status.alerts}
+                </Tick>
+                <Tick
+                  id="get-started-news"
+                  checked={answers.marketing === true}
+                  onChange={(on) => update({ marketing: on })}
+                >
+                  {text.account.news}
+                </Tick>
               </Question>
               {footer}
             </>
@@ -416,83 +431,44 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
             <>
               <Heading
                 titleRef={title}
-                title={text.roles.title}
-                line={fill(text.roles.line, { max: String(MAX_ROLES) })}
+                title={text.kind.title}
+                line={fill(text.kind.line, { max: String(MAX_ROLES) })}
+              />
+              {/* #473: the level by experience, then the job titles, on one screen. */}
+              {/* One dropdown, so the job titles below stay on the same screen. */}
+              <SelectField
+                name="level"
+                label={text.kind.level}
+                value={answers.levels[0] ?? ''}
+                onChange={(event) =>
+                  update({
+                    levels: event.target.value
+                      ? [event.target.value as (typeof LEVELS)[number]]
+                      : [],
+                  })
+                }
+                options={[
+                  { value: '', label: text.kind.anyLevel },
+                  ...LEVELS.map((level) => ({ value: level, label: text.level.options[level] })),
+                ]}
               />
               <StepRoles
                 intro={false}
                 labelledBy="get-started-title"
-                onSaved={next}
+                onSaved={() => {
+                  saveBehind('level', answers);
+                  next();
+                }}
                 onChosen={(roles) => {
                   const snapshot = { ...answers, roles };
                   setAnswers(snapshot);
                   saveBehind('roles', snapshot);
+                  saveBehind('level', snapshot);
                   next();
                 }}
                 onBack={back}
               />
             </>
-          )}
-          {step === 'level' && (
-            <>
-              <Question
-                titleRef={title}
-                title={text.level.title}
-                line={text.level.line}
-                hint={text.pickAny}
-              >
-                <Options
-                  values={LEVELS}
-                  labels={text.level.options}
-                  chosen={answers.levels}
-                  onToggle={(value) => update({ levels: toggled(answers.levels, value) })}
-                />
-              </Question>
-              {footer}
-            </>
-          )}
-          {step === 'work' && (
-            <>
-              <Question
-                titleRef={title}
-                title={text.work.title}
-                line={text.work.line}
-                hint={text.pickAny}
-              >
-                <Group label={text.work.setupLabel}>
-                  <Options
-                    values={SETUPS}
-                    labels={text.work.setup}
-                    chosen={answers.setups}
-                    onToggle={(value) => update({ setups: toggled(answers.setups, value) })}
-                  />
-                </Group>
-                <Group label={text.work.typeLabel}>
-                  <Options
-                    values={TYPES}
-                    labels={text.work.types}
-                    chosen={answers.types}
-                    onToggle={(value) => update({ types: toggled(answers.types, value) })}
-                  />
-                </Group>
-              </Question>
-              {footer}
-            </>
-          )}
-          {step === 'place' && (
-            <PlaceStep
-              titleRef={title}
-              profile={profile}
-              country={country}
-              minPay={answers.minPay}
-              onPay={(minPay) => update({ minPay })}
-              onBack={back}
-              onSkip={next}
-              onSaved={() => {
-                saveBehind('place', answers);
-                next();
-              }}
-            />
           )}
           {step === 'right' && (
             <>
@@ -502,6 +478,15 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 line={text.rights.line}
                 hint={text.pickOne}
               >
+                {/* #473: the country here (it was on the name screen): the options follow it. */}
+                <Group label={text.name.countryLabel}>
+                  <Options
+                    values={COUNTRIES}
+                    labels={text.name.countries}
+                    chosen={[country]}
+                    onToggle={setCountry}
+                  />
+                </Group>
                 <Options
                   values={RIGHTS}
                   labels={text.rights.options[country]}
@@ -517,24 +502,84 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           {step === 'resume' && (
             <>
               <Heading titleRef={title} title={text.resume.title} line={text.resume.line} />
-              <StepResume intro={false} onDone={next} onBack={back} onMood={setMood} />
+              {/* #473: required; a dev build may skip it, to see every screen. */}
+              <StepResume
+                intro={false}
+                required={!import.meta.env.DEV}
+                onDone={() => {
+                  // #473: the terms are agreed on this first screen.
+                  if (answers.agreedAt === undefined) {
+                    setTermsMissing(true);
+                    document.getElementById('get-started-terms')?.focus();
+                    return;
+                  }
+                  next();
+                }}
+                beforeFooter={
+                  <div className="grid gap-1">
+                    <TermsTick
+                      agreed={answers.agreedAt !== undefined}
+                      invalid={termsMissing}
+                      onChange={(on) => {
+                        update({ agreedAt: on ? new Date().toISOString() : undefined });
+                        setTermsMissing(false);
+                      }}
+                    />
+                    {termsMissing && (
+                      <span role="alert" className="ps-8 text-xs font-semibold text-danger-ink">
+                        {text.account.termsNeeded}
+                      </span>
+                    )}
+                  </div>
+                }
+                onBack={back}
+                onMood={setMood}
+              />
             </>
           )}
-          {step === 'terms' && (
-            <AccountStep
-              answers={answers}
+          {step === 'start' && (
+            <>
+              <Question
+                titleRef={title}
+                title={text.start.title}
+                line={text.start.line}
+                hint={text.pickOne}
+              >
+                <Options
+                  values={STARTS}
+                  labels={text.start.options}
+                  chosen={answers.start ? [answers.start] : []}
+                  onToggle={(value) =>
+                    update({ start: answers.start === value ? undefined : value })
+                  }
+                />
+              </Question>
+              {footer}
+            </>
+          )}
+          {step === 'profile' && (
+            <LastStep
               titleRef={title}
-              onChange={update}
-              onBack={back}
+              profile={profile}
+              answers={answers}
+              country={country}
               saving={saving}
-              onDone={() => void finish()}
+              onDone={(snapshot) => void finish(snapshot)}
             />
           )}
         </div>
       </div>
 
       {/* Beside the card from laptops up: the deputy, saying why he asks. */}
-      <div aria-hidden="true" className="hidden flex-col items-center gap-2 lg:flex">
+      <div
+        aria-hidden="true"
+        className={cn(
+          'hidden flex-col items-center gap-2 lg:flex',
+          // #473: the profile check scrolls; the deputy stays in view beside it.
+          step === 'profile' &&
+            'lg:sticky lg:top-[calc(var(--header-height)+2.5rem)] lg:self-start',
+        )}
+      >
         {/* A fixed-height slot above him, so a longer line never moves the panda. */}
         <div className="flex h-[8.5rem] items-end">
           <p
@@ -556,12 +601,6 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
             look={gaze ?? (watching ? [12, 2] : [0, 0])}
           />
         </div>
-        {/* The terms: what a reachable inbox brings, a recruiter's reply arriving. */}
-        {step === 'terms' && (
-          <div className="flex w-[min(100%,21rem)] items-start justify-center">
-            <Inbox items={text.account.inbox} />
-          </div>
-        )}
       </div>
       <StepHelp step={step} open={helping} onOpenChange={setHelping} />
     </section>
@@ -631,11 +670,12 @@ function Heading({
         ref={titleRef}
         id="get-started-title"
         tabIndex={-1}
-        className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:700px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+        className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:780px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
       >
         {title}
       </h1>
-      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:700px)]:text-base">
+      {/* #473: hidden on a short laptop window (under 700 px), so the screen fits it. */}
+      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:780px)]:text-base [@media(min-width:1024px)_and_(max-height:700px)]:hidden">
         {line}
       </p>
     </div>
@@ -681,174 +721,6 @@ function Footer({
   );
 }
 
-/**
- * The first screen: the first and last name and the country. Trial: checked here, then saved
- * behind (Continue moves on at once), as the other screens' answers are.
- */
-function NameStep({
-  titleRef,
-  profile,
-  country,
-  onCountry,
-  onDone,
-}: {
-  titleRef: Ref<HTMLHeadingElement>;
-  profile: Profile;
-  country: Country;
-  onCountry: (country: Country) => void;
-  onDone: (names: { firstName: string; lastName: string }) => void;
-}) {
-  const text = copy.getStarted.name;
-  const errors = copy.setUp.errors;
-  const [firstName, setFirstName] = useState(() =>
-    typeof profile.firstName === 'string' ? profile.firstName : '',
-  );
-  const [lastName, setLastName] = useState(() =>
-    typeof profile.lastName === 'string' ? profile.lastName : '',
-  );
-  const [problems, setProblems] = useState<{
-    firstName?: string | undefined;
-    lastName?: string | undefined;
-  }>({});
-  const check = (
-    key: 'firstName' | 'lastName',
-    value: string,
-    missing: string,
-    invalid: string,
-  ): string | undefined => {
-    const name = value.trim();
-    if (!name) return missing;
-    const checked = profileInput.shape[key].safeParse(name);
-    if (checked.success) return undefined;
-    const issue = checked.error.issues[0];
-    return issue?.code === 'too_big'
-      ? fill(copy.setUp.errors.tooLong, { max: String(issue.maximum) })
-      : invalid;
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const found = {
-      firstName: check('firstName', firstName, errors.firstNameMissing, errors.firstNameInvalid),
-      lastName: check('lastName', lastName, errors.lastNameMissing, errors.lastNameInvalid),
-    };
-    setProblems(found);
-    if (found.firstName || found.lastName) {
-      const first = event.currentTarget.querySelector<HTMLInputElement>(
-        found.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
-      );
-      first?.focus();
-      return;
-    }
-    onDone({ firstName: firstName.trim(), lastName: lastName.trim() });
-  };
-  return (
-    <>
-      <Heading titleRef={titleRef} title={text.title} line={text.line} />
-      <form noValidate onSubmit={submit} aria-labelledby="get-started-title" className="grid gap-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            name="firstName"
-            label={text.firstName}
-            autoComplete="given-name"
-            value={firstName}
-            error={problems.firstName ?? null}
-            onChange={(event) => {
-              setFirstName(event.target.value);
-              setProblems((now) => ({ ...now, firstName: undefined }));
-            }}
-          />
-          <Field
-            name="lastName"
-            label={text.lastName}
-            autoComplete="family-name"
-            value={lastName}
-            error={problems.lastName ?? null}
-            onChange={(event) => {
-              setLastName(event.target.value);
-              setProblems((now) => ({ ...now, lastName: undefined }));
-            }}
-          />
-        </div>
-        {/* The country decides the cities, pay and visa questions that follow (0017). */}
-        <Group label={text.countryLabel}>
-          <Options
-            values={COUNTRIES}
-            labels={text.countries}
-            chosen={[country]}
-            onToggle={onCountry}
-          />
-        </Group>
-        <Footer submit nextLabel={copy.getStarted.next} />
-      </form>
-    </>
-  );
-}
-
-/** The city in the account's country (saved to the profile's location) and the pay floor. */
-function PlaceStep({
-  titleRef,
-  profile,
-  country,
-  minPay,
-  onPay,
-  onBack,
-  onSkip,
-  onSaved,
-}: {
-  titleRef: Ref<HTMLHeadingElement>;
-  profile: Profile;
-  country: Country;
-  minPay: number | undefined;
-  onPay: (minPay: number | undefined) => void;
-  onBack: () => void;
-  onSkip: () => void;
-  /** The city is saved: now the pay (to the search preferences). */
-  onSaved: () => void;
-}) {
-  const text = copy.getStarted.place;
-  const { bind, pending, form, messages } = useProfileForm({
-    spec: citySpec,
-    profile,
-    onSaved,
-  });
-  const city = bind('city');
-  return (
-    <>
-      <Heading
-        titleRef={titleRef}
-        title={fill(text.title, { country: text.countriesIn[country] })}
-        line={text.line}
-      />
-      <form
-        {...form}
-        aria-labelledby="get-started-title"
-        className={cn('grid gap-5', form.className)}
-      >
-        <CityPicker
-          country={country}
-          value={city.value}
-          onChange={(value) => city.onChange({ target: { value } })}
-        />
-        <Group label={text.payLabel}>
-          <PayOptions country={country} chosen={minPay} onChoose={onPay} />
-        </Group>
-        {messages}
-        <Footer
-          submit
-          pending={pending}
-          onBack={onBack}
-          onSkip={onSkip}
-          nextLabel={copy.getStarted.next}
-        />
-      </form>
-    </>
-  );
-}
-
-function toggled<T>(list: T[], value: T): T[] {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
-}
-
 function Question({
   titleRef,
   title,
@@ -869,7 +741,7 @@ function Question({
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:700px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+          className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:780px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
         >
           {title}
         </h1>
@@ -917,36 +789,6 @@ function Options<T extends string>({
   );
 }
 
-function PayOptions({
-  country,
-  chosen,
-  onChoose,
-}: {
-  country: Country;
-  chosen: number | undefined;
-  onChoose: (floor: number | undefined) => void;
-}) {
-  const { currency, locale, floors } = PAY[country];
-  const money = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-    notation: 'compact',
-    maximumFractionDigits: 0,
-  });
-  return (
-    <div className="flex flex-wrap gap-2.5">
-      <Chip pressed={chosen === undefined} onClick={() => onChoose(undefined)}>
-        {copy.getStarted.place.payAny}
-      </Chip>
-      {floors.map((floor) => (
-        <Chip key={floor} pressed={chosen === floor} onClick={() => onChoose(floor)}>
-          {`${money.format(floor)}+`}
-        </Chip>
-      ))}
-    </div>
-  );
-}
-
 function Chip({
   pressed,
   onClick,
@@ -986,112 +828,672 @@ function Chip({
 }
 
 /**
- * The final step: the address recruiters reach, with Google or typed here, then the secure sign-up
- * page (managed login). The terms box must be ticked first; job tips by email are optional. Both
- * choices stay with the answers until the account exists.
+ * #473: the last screen, chosen once when it opens: the profile check when the résumé has been
+ * read, else (still reading, nothing read, or no résumé) the screen that starts the search with
+ * the level and job titles chosen, and asks only for the name.
  */
-function AccountStep({
-  answers,
-  titleRef,
-  onChange,
-  onBack,
-  onDone,
-  saving,
-}: {
-  answers: GetStartedAnswers;
+function LastStep(props: {
   titleRef: Ref<HTMLHeadingElement>;
-  onChange: (change: Partial<GetStartedAnswers>) => void;
-  onBack: () => void;
-  onDone: () => void;
+  profile: Profile;
+  answers: GetStartedAnswers;
+  country: Country;
   saving: boolean;
+  onDone: (snapshot: GetStartedAnswers) => void;
 }) {
-  const text = copy.getStarted.account;
-  const [termsMissing, setTermsMissing] = useState(false);
-  const agreed = answers.agreedAt !== undefined;
+  const read = useResumeSuggestions();
+  // Decided on the first answer, so the screen never swaps under the person.
+  const [chosen, setChosen] = useState<ResumeSuggestions | 'pending' | undefined>(undefined);
+  useEffect(() => {
+    if (chosen !== undefined) return;
+    if (read.data) setChosen(read.data.status === 'ready' ? read.data : 'pending');
+    else if (read.isError) setChosen('pending');
+  }, [chosen, read.data, read.isError]);
+  if (chosen === undefined) {
+    return (
+      <p role="status" className="m-0 text-sm font-semibold text-muted-foreground">
+        {copy.getStarted.profileCheck.reading}
+      </p>
+    );
+  }
+  return chosen === 'pending' ? (
+    <PendingStep {...props} />
+  ) : (
+    <ProfileStep {...props} found={chosen} />
+  );
+}
 
+/**
+ * #473: the last screen while the résumé isn't read yet (or can't be): the search starts now with
+ * the level and job titles chosen; the profile fills in later and can be edited in Profile. It
+ * asks what to call them: a profile needs the name.
+ */
+function PendingStep({
+  titleRef,
+  profile,
+  answers,
+  saving,
+  onDone,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  answers: GetStartedAnswers;
+  saving: boolean;
+  onDone: (snapshot: GetStartedAnswers) => void;
+}) {
+  const text = copy.getStarted.pending;
+  const errors = copy.setUp.errors;
+  const own = (key: 'firstName' | 'lastName') =>
+    answers[key] ?? (typeof profile[key] === 'string' ? String(profile[key]) : '');
+  const [names, setNames] = useState({ firstName: own('firstName'), lastName: own('lastName') });
+  const [problems, setProblems] = useState<{
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+  }>({});
+  const problem = (key: 'firstName' | 'lastName') => {
+    const name = names[key].trim();
+    if (!name) return key === 'firstName' ? errors.firstNameMissing : errors.lastNameMissing;
+    if (profileInput.shape[key].safeParse(name).success) return undefined;
+    return key === 'firstName' ? errors.firstNameInvalid : errors.lastNameInvalid;
+  };
+  const level = answers.levels[0];
+  const titles = answers.roles ?? [];
   return (
     <>
-      <div className="grid gap-2">
-        <h1
-          ref={titleRef}
-          id="get-started-title"
-          tabIndex={-1}
-          className="font-display text-[clamp(1.75rem,5vw,2.375rem)] leading-[1.08] tracking-[-0.035em] text-balance text-ink outline-none"
-        >
-          {text.title}{' '}
-          <span className="bg-[linear-gradient(90deg,var(--color-green-ink),color-mix(in_oklab,var(--color-orange),var(--color-ink)_22%))] bg-clip-text text-transparent">
-            {text.titleAccent}
-          </span>
-        </h1>
-        <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
-          {text.line}
+      <Heading titleRef={titleRef} title={text.title} line={text.line} />
+      <div className="grid gap-2 rounded-2xl border border-line-soft bg-white/70 p-4">
+        <p className="m-0 text-sm font-semibold text-ink">{text.searching}</p>
+        <p className="m-0 text-sm text-muted-foreground">
+          {[level ? copy.getStarted.level.options[level] : text.anyLevel, ...titles].join(' · ') ||
+            text.anyLevel}
         </p>
       </div>
-
       <form
         noValidate
-        className="grid gap-3"
+        aria-labelledby="get-started-title"
+        className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!agreed) {
-            setTermsMissing(true);
-            document.getElementById('get-started-terms')?.focus();
+          const wrong = { firstName: problem('firstName'), lastName: problem('lastName') };
+          setProblems(wrong);
+          if (wrong.firstName || wrong.lastName) {
+            event.currentTarget
+              .querySelector<HTMLInputElement>(
+                wrong.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
+              )
+              ?.focus();
             return;
           }
-          onDone();
+          onDone({
+            ...answers,
+            firstName: names.firstName.trim(),
+            lastName: names.lastName.trim(),
+          });
         }}
       >
-        <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
-          <Tick
-            id="get-started-terms"
-            checked={agreed}
-            invalid={termsMissing}
-            onChange={(on) => {
-              onChange({ agreedAt: on ? new Date().toISOString() : undefined });
-              setTermsMissing(false);
-            }}
-          >
-            {text.termsBefore}
-            <a
-              href={TERMS_PATH}
-              target="_blank"
-              rel="noopener"
-              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-            >
-              {text.terms}
-            </a>{' '}
-            {text.termsAnd}{' '}
-            <a
-              href={PRIVACY_PATH}
-              target="_blank"
-              rel="noopener"
-              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-            >
-              {text.privacy}
-            </a>
-            .
-          </Tick>
-          {termsMissing && (
-            <span
-              id="get-started-terms-error"
-              role="alert"
-              className="ps-8 text-sm font-semibold text-danger-ink"
-            >
-              {text.termsNeeded}
-            </span>
-          )}
-          <Tick
-            id="get-started-news"
-            checked={answers.marketing === true}
-            onChange={(on) => onChange({ marketing: on })}
-          >
-            {text.news}
-          </Tick>
-        </div>
-
-        <Footer submit onBack={onBack} nextLabel={text.submit} pending={saving} />
+        <Group label={text.callYou}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(['firstName', 'lastName'] as const).map((key) => (
+              <Field
+                key={key}
+                name={key}
+                label={copy.getStarted.name[key]}
+                autoComplete={key === 'firstName' ? 'given-name' : 'family-name'}
+                value={names[key]}
+                error={problems[key] ?? null}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setNames((now) => ({ ...now, [key]: value }));
+                  setProblems((now) => ({ ...now, [key]: undefined }));
+                }}
+              />
+            ))}
+          </div>
+        </Group>
+        <p className="m-0 text-sm text-muted-foreground">{text.note}</p>
+        <Footer submit nextLabel={text.submit} pending={saving} />
       </form>
     </>
+  );
+}
+
+/** #473: skills offered in the profile check's list (any other can be typed). */
+const SKILL_CHOICES = [
+  'JavaScript',
+  'TypeScript',
+  'React',
+  'Node.js',
+  'Python',
+  'Java',
+  'Go',
+  'C#',
+  'SQL',
+  'PostgreSQL',
+  'AWS',
+  'Azure',
+  'Google Cloud',
+  'Docker',
+  'Kubernetes',
+  'Terraform',
+  'GraphQL',
+  'System design',
+  'Machine learning',
+  'Data analysis',
+  'Product management',
+  'Project management',
+  'Agile',
+  'Figma',
+  'Communication',
+  'Leadership',
+];
+
+/** Where a section of the profile check is being changed. */
+type Editing = 'you' | 'work' | 'skills' | 'schools' | undefined;
+
+/**
+ * #473: the set-up's last screen, "Here's your profile": what the résumé gave, as it will go into
+ * the profile (used to search and to fill applications), each part with Edit, and a note that it
+ * can be changed any time. It may scroll. While the résumé is still being read, it says so; with
+ * nothing read (no résumé, or the reading failed), it asks for the name, which a profile needs.
+ */
+function ProfileStep({
+  titleRef,
+  profile,
+  answers,
+  country,
+  saving,
+  onDone,
+  found,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  answers: GetStartedAnswers;
+  country: Country;
+  saving: boolean;
+  onDone: (snapshot: GetStartedAnswers) => void;
+  /** What the résumé gave. */
+  found: ResumeSuggestions;
+}) {
+  const text = copy.getStarted.profileCheck;
+  const errors = copy.setUp.errors;
+  const reading = false;
+  const [jobs, setJobs] = useState<SuggestedJob[]>(
+    () => answers.experience ?? found.experience ?? [],
+  );
+  const [schools, setSchools] = useState<SuggestedSchool[]>(
+    () => answers.education ?? found.education ?? [],
+  );
+  const from = found.profile ?? {};
+  const own = (key: 'firstName' | 'lastName') =>
+    typeof profile[key] === 'string' ? String(profile[key]) : '';
+  const [draft, setDraft] = useState({
+    firstName: answers.firstName ?? own('firstName'),
+    lastName: answers.lastName ?? own('lastName'),
+    headline: answers.headline ?? '',
+    years: answers.yearsExperience === undefined ? '' : String(answers.yearsExperience),
+    skills: (answers.skills ?? []).join(', '),
+  });
+  // The résumé's details fill only what is still empty, never over what was typed.
+  useEffect(() => {
+    if (!found) return;
+    setDraft((now) => ({
+      firstName: now.firstName || from.firstName || '',
+      lastName: now.lastName || from.lastName || '',
+      headline: now.headline || from.headline || '',
+      years: now.years || (from.yearsExperience === undefined ? '' : String(from.yearsExperience)),
+      skills: now.skills || (from.skills ?? []).join(', '),
+    }));
+  }, [found, from.firstName, from.lastName, from.headline, from.yearsExperience, from.skills]);
+  const [editing, setEditing] = useState<Editing>(undefined);
+  const [problems, setProblems] = useState<{
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+  }>({});
+  const nameProblem = (value: string, key: 'firstName' | 'lastName') => {
+    const name = value.trim();
+    if (!name) return key === 'firstName' ? errors.firstNameMissing : errors.lastNameMissing;
+    if (profileInput.shape[key].safeParse(name).success) return undefined;
+    return key === 'firstName' ? errors.firstNameInvalid : errors.lastNameInvalid;
+  };
+  const named = draft.firstName.trim() !== '' && draft.lastName.trim() !== '';
+  // No name to show: the name fields are open from the start.
+  const open = (part: Editing) => editing === part || (part === 'you' && !named && !reading);
+  const set = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
+    const value = event.target.value;
+    setDraft((now) => ({ ...now, [key]: value }));
+    if (key === 'firstName' || key === 'lastName') {
+      setProblems((now) => ({ ...now, [key]: undefined }));
+    }
+  };
+  const skills = draft.skills
+    .split(',')
+    .map((skill) => skill.trim())
+    .filter(Boolean);
+  const years = Number.parseInt(draft.years, 10);
+  const [typedSkill, setTypedSkill] = useState('');
+  const removeSkill = (skill: string) => {
+    setDraft((now) => ({ ...now, skills: skills.filter((kept) => kept !== skill).join(', ') }));
+  };
+  const addSkill = () => {
+    const skill = typedSkill.trim();
+    setTypedSkill('');
+    if (!skill || skills.some((kept) => kept.toLowerCase() === skill.toLowerCase())) return;
+    setDraft((now) => ({ ...now, skills: [...skills, skill].join(', ') }));
+  };
+  // One job open for editing at a time (its index), or none.
+  const [editingJob, setEditingJob] = useState<number | undefined>(undefined);
+  const changeSchool = (at: number, change: Partial<SuggestedSchool>) =>
+    setSchools((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
+  const changeJob = (at: number, change: Partial<SuggestedJob>) =>
+    setJobs((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const wrong = {
+      firstName: nameProblem(draft.firstName, 'firstName'),
+      lastName: nameProblem(draft.lastName, 'lastName'),
+    };
+    setProblems(wrong);
+    if (wrong.firstName || wrong.lastName) {
+      setEditing('you');
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLInputElement>(
+            wrong.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
+          )
+          ?.focus(),
+      );
+      return;
+    }
+    onDone({
+      ...answers,
+      firstName: draft.firstName.trim(),
+      lastName: draft.lastName.trim(),
+      ...(draft.headline.trim() ? { headline: draft.headline.trim() } : {}),
+      ...(Number.isFinite(years) ? { yearsExperience: years } : {}),
+      ...(skills.length > 0 ? { skills } : {}),
+      ...(answers.city === undefined && from.city ? { city: from.city } : {}),
+      experience: jobs.filter((job) => job.title.trim() || job.company.trim()),
+      education: schools.filter((school) => school.school.trim()),
+    });
+  };
+  const place = [answers.city ?? from.city, copy.getStarted.name.countries[country]]
+    .filter(Boolean)
+    .join(', ');
+  const editButton = (part: Exclude<Editing, undefined>) => (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => setEditing(editing === part ? undefined : part)}
+    >
+      {editing === part ? text.done : text.edit}
+    </Button>
+  );
+  const row = (label: string, value: ReactNode) => (
+    <div className="grid gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3">
+      <dt className="text-sm font-semibold text-muted-foreground">{label}</dt>
+      <dd className="m-0 text-sm text-ink sm:text-base">{value || text.missing}</dd>
+    </div>
+  );
+  const section = (title: string, part: Editing, body: ReactNode) => (
+    <section className="grid gap-3 rounded-2xl border border-line-soft bg-white/70 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="m-0 text-base font-semibold text-ink">{title}</h2>
+        {part && editButton(part)}
+      </div>
+      {body}
+    </section>
+  );
+  return (
+    <>
+      <Heading titleRef={titleRef} title={text.title} line={text.line} />
+      <p className="m-0 rounded-xl bg-green-soft/60 px-4 py-3 text-sm text-green-ink">
+        {text.note}
+      </p>
+      {reading && (
+        <p role="status" className="m-0 text-sm font-semibold text-muted-foreground">
+          {text.reading}
+        </p>
+      )}
+      <form noValidate onSubmit={submit} aria-labelledby="get-started-title" className="grid gap-4">
+        {section(
+          text.you,
+          'you',
+          open('you') ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                name="firstName"
+                label={copy.getStarted.name.firstName}
+                autoComplete="given-name"
+                value={draft.firstName}
+                error={problems.firstName ?? null}
+                onChange={set('firstName')}
+              />
+              <Field
+                name="lastName"
+                label={copy.getStarted.name.lastName}
+                autoComplete="family-name"
+                value={draft.lastName}
+                error={problems.lastName ?? null}
+                onChange={set('lastName')}
+              />
+            </div>
+          ) : (
+            <dl className="m-0 grid gap-2">
+              {row(text.name, `${draft.firstName} ${draft.lastName}`.trim())}
+              {row(
+                text.email,
+                from.email ?? (typeof profile.email === 'string' ? profile.email : ''),
+              )}
+              {row(text.phone, from.phone)}
+              {row(text.location, place)}
+            </dl>
+          ),
+        )}
+        {section(
+          text.work,
+          'work',
+          open('work') ? (
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+              <Field
+                name="headline"
+                label={text.headline}
+                value={draft.headline}
+                onChange={set('headline')}
+              />
+              <Field
+                name="years"
+                label={text.years}
+                inputMode="numeric"
+                value={draft.years}
+                onChange={set('years')}
+              />
+            </div>
+          ) : (
+            <dl className="m-0 grid gap-2">
+              {row(text.headline, draft.headline)}
+              {row(text.years, draft.years)}
+            </dl>
+          ),
+        )}
+        {section(
+          text.skills,
+          'skills',
+          open('skills') ? (
+            <div className="grid gap-3">
+              {skills.length > 0 && (
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+                  {skills.map((skill) => (
+                    <li
+                      key={skill}
+                      className="inline-flex items-center gap-1 rounded-full bg-blue-soft py-1 ps-3 pe-1 text-sm font-semibold text-ink"
+                    >
+                      {skill}
+                      <button
+                        type="button"
+                        aria-label={fill(text.removeSkill, { skill })}
+                        onClick={() => removeSkill(skill)}
+                        className="grid size-7 place-items-center rounded-full hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* Pick from the list, or type one of their own. */}
+              <Field
+                name="skill"
+                label={text.addSkill}
+                placeholder={text.skillPlaceholder}
+                list="get-started-skills"
+                value={typedSkill}
+                onChange={(event) => setTypedSkill(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addSkill();
+                  }
+                }}
+                action={
+                  <Button type="button" variant="outline" onClick={addSkill}>
+                    {text.add}
+                  </Button>
+                }
+              />
+              <datalist id="get-started-skills">
+                {SKILL_CHOICES.filter((skill) => !skills.includes(skill)).map((skill) => (
+                  <option key={skill} value={skill} />
+                ))}
+              </datalist>
+            </div>
+          ) : skills.length > 0 ? (
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+              {skills.map((skill) => (
+                <li
+                  key={skill}
+                  className="rounded-full bg-blue-soft px-3 py-1 text-sm font-semibold text-ink"
+                >
+                  {skill}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
+          ),
+        )}
+        <section className="grid gap-3 rounded-2xl border border-line-soft bg-white/70 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="m-0 text-base font-semibold text-ink">{text.experience}</h2>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setJobs((now) => [...now, { title: '', company: '' }]);
+                setEditingJob(jobs.length);
+              }}
+            >
+              {text.addJob}
+            </Button>
+          </div>
+          {jobs.length === 0 && <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>}
+          <ul className="m-0 grid list-none gap-3 p-0">
+            {jobs.map((job, at) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                key={at}
+                className="grid gap-3 rounded-xl border border-line-soft bg-white p-3"
+              >
+                {editingJob === at ? (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field
+                        name={`job-title-${at}`}
+                        label={text.jobTitle}
+                        value={job.title}
+                        onChange={(event) => changeJob(at, { title: event.target.value })}
+                      />
+                      <Field
+                        name={`job-company-${at}`}
+                        label={text.company}
+                        value={job.company}
+                        onChange={(event) => changeJob(at, { company: event.target.value })}
+                      />
+                      <Field
+                        name={`job-start-${at}`}
+                        label={text.from}
+                        type="month"
+                        value={job.start ?? ''}
+                        onChange={(event) =>
+                          changeJob(at, { start: event.target.value || undefined })
+                        }
+                      />
+                      <Field
+                        name={`job-end-${at}`}
+                        label={text.to}
+                        hint={text.toHint}
+                        type="month"
+                        value={job.end ?? ''}
+                        onChange={(event) =>
+                          changeJob(at, { end: event.target.value || undefined })
+                        }
+                      />
+                    </div>
+                    <TextAreaField
+                      name={`job-description-${at}`}
+                      label={text.description}
+                      rows={5}
+                      value={job.description ?? ''}
+                      onChange={(event) =>
+                        changeJob(at, { description: event.target.value || undefined })
+                      }
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" onClick={() => setEditingJob(undefined)}>
+                        {text.done}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setJobs((now) => now.filter((_, i) => i !== at));
+                          setEditingJob(undefined);
+                        }}
+                      >
+                        {text.remove}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="m-0 text-sm text-ink sm:text-base">
+                        <span className="font-semibold">{job.title || text.untitled}</span>
+                        {job.company ? `, ${job.company}` : ''}
+                        <span className="block text-sm text-muted-foreground">
+                          {job.start ?? ''} – {job.end ?? text.now}
+                        </span>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-label={fill(text.editJob, { job: job.title || text.untitled })}
+                        onClick={() => setEditingJob(at)}
+                      >
+                        {text.edit}
+                      </Button>
+                    </div>
+                    {job.description && (
+                      <p className="m-0 whitespace-pre-line text-sm text-muted-foreground">
+                        {job.description}
+                      </p>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+        {section(
+          text.education,
+          'schools',
+          open('schools') ? (
+            <div className="grid gap-4">
+              {schools.map((school, at) => (
+                <fieldset
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                  key={at}
+                  className="grid gap-3 rounded-xl border border-line-soft p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem]"
+                >
+                  <legend className="sr-only">{fill(text.schoolN, { n: String(at + 1) })}</legend>
+                  <Field
+                    name={`school-degree-${at}`}
+                    label={text.degree}
+                    value={school.degree ?? ''}
+                    onChange={(event) =>
+                      changeSchool(at, { degree: event.target.value || undefined })
+                    }
+                  />
+                  <Field
+                    name={`school-name-${at}`}
+                    label={text.school}
+                    value={school.school}
+                    onChange={(event) => changeSchool(at, { school: event.target.value })}
+                  />
+                  <Field
+                    name={`school-end-${at}`}
+                    label={text.year}
+                    inputMode="numeric"
+                    value={school.end ?? ''}
+                    onChange={(event) => changeSchool(at, { end: event.target.value || undefined })}
+                  />
+                  <div className="sm:col-span-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setSchools((now) => now.filter((_, i) => i !== at))}
+                    >
+                      {text.remove}
+                    </Button>
+                  </div>
+                </fieldset>
+              ))}
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSchools((now) => [...now, { school: '' }])}
+                >
+                  {text.addSchool}
+                </Button>
+              </div>
+            </div>
+          ) : schools.length > 0 ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {schools.map((school, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
+                <li key={at} className="text-sm text-ink sm:text-base">
+                  <span className="font-semibold">{school.degree || school.school}</span>
+                  {school.degree ? `, ${school.school}` : ''}
+                  {school.end ? (
+                    <span className="text-muted-foreground"> · {school.end}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
+          ),
+        )}
+        <p className="m-0 text-xs text-muted-foreground">{text.editLater}</p>
+        <Footer submit nextLabel={text.submit} pending={saving} />
+      </form>
+    </>
+  );
+}
+
+/** #473: the terms and privacy tick, on the résumé screen. */
+function TermsTick({
+  agreed,
+  invalid,
+  onChange,
+}: {
+  agreed: boolean;
+  invalid: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const text = copy.getStarted.account;
+  const link = 'font-semibold text-ink underline underline-offset-2 hover:text-green-ink';
+  return (
+    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange}>
+      {text.termsBefore}
+      <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
+        {text.terms}
+      </a>{' '}
+      {text.termsAnd}{' '}
+      <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
+        {text.privacy}
+      </a>
+      .
+    </Tick>
   );
 }
 
@@ -1146,222 +1548,6 @@ function Tick({
       </span>
       <span>{children}</span>
     </label>
-  );
-}
-
-/** The final step's inbox under the panda: three good news, one after another, every 3.2s. */
-const INBOX_TONES = [
-  { icon: 'mail', badge: 'bg-blue-soft', tag: 'bg-green-soft' },
-  { icon: 'calendar', badge: 'bg-green-soft', tag: 'bg-blue-soft' },
-  { icon: 'star', badge: 'bg-orange-soft', tag: 'bg-orange-soft' },
-] as const;
-
-function Inbox({ items }: { items: readonly { from: string; tag: string; text: string }[] }) {
-  const [shown, setShown] = useState(0);
-  const still = useReducedMotion();
-  useEffect(() => {
-    if (still) return;
-    const timer = window.setInterval(() => setShown((n) => (n + 1) % items.length), 3200);
-    return () => window.clearInterval(timer);
-  }, [still, items.length]);
-  const item = items[shown] ?? items[0];
-  const tone = INBOX_TONES[shown] ?? INBOX_TONES[0];
-  if (!item) return null;
-  return (
-    <div className="-mt-6 grid w-full gap-2">
-      <div
-        key={shown}
-        className="flex items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
-      >
-        <span
-          className={cn(
-            'grid size-9 shrink-0 place-items-center rounded-full text-ink',
-            tone.badge,
-          )}
-        >
-          {tone.icon === 'mail' && <MailIcon className="size-4.5" />}
-          {tone.icon === 'calendar' && <CalendarIcon className="size-4.5" />}
-          {tone.icon === 'star' && <StarIcon className="size-4.5" />}
-        </span>
-        <span className="grid gap-0.5 text-left">
-          <span className="flex items-center gap-2 text-xs font-bold text-ink">
-            {item.from}
-            <span className={cn('rounded-full px-2 py-px text-[0.6875rem] text-ink', tone.tag)}>
-              {item.tag}
-            </span>
-          </span>
-          <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function CalendarIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <rect
-        x="4"
-        y="5.5"
-        width="16"
-        height="14.5"
-        rx="2.5"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M4 10h16M8.5 3.5v4M15.5 3.5v4"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function StarIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <path
-        d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/**
- * #408: the city, picked from the country's tech hubs or typed. A combobox: typing filters the
- * list by the start of any word of a name or its other names ("ben" and "bang" both find
- * Bengaluru); arrows move, Enter picks, Escape closes the list (not the page). Until a country
- * is chosen it waits, saying why.
- */
-function CityPicker({
-  country,
-  value,
-  onChange,
-}: {
-  country: Country;
-  value: string;
-  onChange: (city: string) => void;
-}) {
-  const text = copy.getStarted.place;
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const hubs: readonly { name: string; also?: readonly string[] }[] = text.hubs[country];
-  const query = value.trim().toLowerCase();
-  const matches = hubs.filter(
-    (hub) =>
-      !query ||
-      [hub.name, ...(hub.also ?? [])].some((name) => {
-        const lower = name.toLowerCase();
-        return lower.startsWith(query) || lower.split(/[\s,()-]+/).some((w) => w.startsWith(query));
-      }),
-  );
-  const shown = open && matches.length > 0;
-  const pick = (name: string) => {
-    onChange(name);
-    setOpen(false);
-  };
-  return (
-    <div className="grid gap-2">
-      <label htmlFor="get-started-city" className="text-sm font-semibold text-ink lg:text-base">
-        {text.cityLabel}
-      </label>
-      <div className="relative">
-        <input
-          id="get-started-city"
-          type="text"
-          role="combobox"
-          autoComplete="off"
-          aria-autocomplete="list"
-          aria-expanded={shown}
-          aria-controls="get-started-city-list"
-          aria-activedescendant={shown ? `get-started-city-${active}` : undefined}
-          value={value}
-          maxLength={100}
-          placeholder={text.cityHint[country]}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
-          onChange={(event) => {
-            onChange(event.target.value);
-            setActive(0);
-            setOpen(true);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              setOpen(true);
-              setActive((n) => Math.min(n + 1, matches.length - 1));
-            } else if (event.key === 'ArrowUp') {
-              event.preventDefault();
-              setActive((n) => Math.max(n - 1, 0));
-            } else if (event.key === 'Enter' && shown) {
-              event.preventDefault();
-              const hub = matches[active];
-              if (hub) pick(hub.name);
-            } else if (event.key === 'Escape' && shown) {
-              // Closes the list only: the page's own Escape would close the whole page.
-              event.nativeEvent.stopImmediatePropagation();
-              event.stopPropagation();
-              setOpen(false);
-            }
-          }}
-          className="min-h-11 w-full rounded-xl border border-line-strong bg-white ps-4 pe-10 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-paper-deep/60 [@media(max-height:780px)]:min-h-10"
-        />
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-muted-foreground"
-        >
-          <path
-            d="M4 6l4 4 4-4"
-            className="fill-none stroke-current"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <div
-          id="get-started-city-list"
-          role="listbox"
-          aria-label={text.cityLabel}
-          hidden={!shown}
-          className="absolute inset-x-0 top-full z-10 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
-        >
-          {matches.map((hub, index) => (
-            <div
-              key={hub.name}
-              tabIndex={-1}
-              id={`get-started-city-${index}`}
-              role="option"
-              aria-selected={index === active}
-              // Before the input's blur closes the list.
-              onMouseDown={(event) => {
-                event.preventDefault();
-                pick(hub.name);
-              }}
-              onMouseEnter={() => setActive(index)}
-              className={cn(
-                'flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-[0.9375rem] text-ink',
-                index === active && 'bg-green-soft',
-              )}
-            >
-              <span className="font-semibold">{hub.name}</span>
-              {hub.also && (
-                <span
-                  className={cn('text-xs', index === active ? 'text-ink' : 'text-muted-foreground')}
-                >
-                  {hub.also.join(', ')}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -1428,7 +1614,7 @@ function useSaveAnswers() {
   const profileKeys = profileInput.keyof().options;
   const searchKeys = searchInput.keyof().options;
   const applicantKeys = applicantInput.keyof().options;
-  return async (step: FlowStep, answers: GetStartedAnswers, country: Country) => {
+  return async (step: AnswerStep, answers: GetStartedAnswers, country: Country) => {
     switch (step) {
       case 'name':
         return put('/me/profile', ['profile'], profileKeys, (body) => {
@@ -1487,6 +1673,13 @@ function useSaveAnswers() {
             };
           }
         });
+      case 'start': {
+        if (!answers.start) return;
+        const days = Number(answers.start);
+        return put('/me/applicant', APPLICANT_KEY, applicantKeys, (body) => {
+          body.noticePeriodDays = days;
+        });
+      }
       case 'right': {
         if (!answers.right) return;
         const right = answers.right;
@@ -1497,6 +1690,12 @@ function useSaveAnswers() {
           body.workAuthorization = [...others, { country, ...RIGHT_AUTHORIZATION[right] }];
         });
       }
+      case 'profile':
+        return put('/me/profile', ['profile'], profileKeys, (body) => {
+          if (answers.headline) body.headline = answers.headline;
+          if (answers.yearsExperience !== undefined) body.yearsExperience = answers.yearsExperience;
+          if (answers.skills) body.skills = answers.skills;
+        });
       case 'terms':
         return put('/me/profile', ['profile'], profileKeys, (body) => {
           body.termsVersion = TERMS_VERSION;
