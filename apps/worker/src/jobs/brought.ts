@@ -190,7 +190,8 @@ function plainLine(value: string, max: number): string | undefined {
 
 /**
  * #385: the board is the employer's by its own name, or by its jobs' employer (a board named
- * "Acme Careers" whose postings name "Acme").
+ * "Acme Careers" whose postings name "Acme"). A board found by a slug alone is checked first by
+ * its own name, when it has one, before its jobs are read (`look`): there the name decides.
  */
 function employers(
   companyName: string,

@@ -317,9 +317,9 @@ async function catalogMatch(
     if (!answering) return { catalogMatch: { unread: true } };
     // An employer who opted out, a board paused or removed: nothing of theirs is shown.
     // No such board any more, or one that gives nothing out: gone.
-    if (board?.status === 'opted_out' || board?.status === 'removed') {
-      return { catalogMatch: { gone: true }, final: true };
-    }
+    // Opted out: for good. Removed (a board may be added back): withheld, never removed.
+    if (board?.status === 'opted_out') return { catalogMatch: { gone: true }, final: true };
+    if (board?.status === 'removed') return { catalogMatch: { gone: true } };
     // No board row read (a miss, or one re-imported): withheld for now, never removed.
     if (board === undefined) return { catalogMatch: { gone: true } };
     // Paused, or not read yet: withheld for now.
@@ -614,11 +614,8 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const job = await deps.repo.get(caller.userId, id.data);
       if (!job) return problem(404, 'Not found', { requestId });
-      // The extension reads the job as stored (no catalog reads, never a write), with no apply
-      // page from a brought job's match: it can't tell a gone one (the person's own link stays).
-      if (!caller.webScope) {
-        return json(200, toView(isBrought(job) && job.catalogRef ? withoutApply(job) : job));
-      }
+      // The extension's view has no apply page: no catalog reads, never a write.
+      if (!caller.webScope) return json(200, toView(job));
       // #385: a brought job whose match is gone carries no apply page from it: hidden now, and,
       // when the posting itself is gone for good (not a board paused for now), removed from the
       // job so every list shows it without (best effort; no sweep).
