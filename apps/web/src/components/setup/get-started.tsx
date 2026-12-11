@@ -1407,7 +1407,9 @@ function ProfileStep({
                     name={`school-degree-${at}`}
                     label={text.degree}
                     value={school.degree ?? ''}
-                    onChange={(event) => changeSchool(at, { degree: event.target.value || undefined })}
+                    onChange={(event) =>
+                      changeSchool(at, { degree: event.target.value || undefined })
+                    }
                   />
                   <Field
                     name={`school-name-${at}`}
