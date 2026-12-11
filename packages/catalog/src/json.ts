@@ -16,6 +16,16 @@ export const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export const filled = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v : undefined;
 
+/**
+ * #395, #396: over `max` bytes in UTF-8, checked before a body is parsed. A string's length is at
+ * most its byte count, so most bodies need no count.
+ */
+export function overBytes(text: string, max: number): boolean {
+  if (text.length > max) return true;
+  if (text.length * 3 <= max) return false;
+  return new TextEncoder().encode(text).byteLength > max;
+}
+
 export function parseJson(body: string): unknown {
   try {
     return JSON.parse(body);

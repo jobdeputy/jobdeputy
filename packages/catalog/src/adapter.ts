@@ -17,11 +17,19 @@ import type { SitemapBoard } from './sitemap-adapter.js';
 /**
  * #392: platforms only the catalog reads, through their adapters (`gem.ts`; `rippling.ts`, built
  * but not registered). #395: `teamtailor.ts` and `pinpoint.ts`; `personio.ts`, built but not
- * registered. The per-person crawl reads the five platforms of boards.ts and does not recognise
- * these: a link to one is crawled as any other page, and the catalog only ever refuses it for an
- * opt-out or a pause (`resolve.ts`, `catalogOnlyRefusal`).
+ * registered. #396: `oracle.ts`, built but not registered (its `slug` is `<host>/<site>`). The
+ * per-person crawl reads the five platforms of boards.ts and does not recognise these: a link to
+ * one is crawled as any other page, and the catalog only ever refuses it for an opt-out or a pause
+ * (`resolve.ts`, `catalogOnlyRefusal`).
  */
-export const CATALOG_ONLY_ATS = ['gem', 'rippling', 'teamtailor', 'pinpoint', 'personio'] as const;
+export const CATALOG_ONLY_ATS = [
+  'gem',
+  'rippling',
+  'teamtailor',
+  'pinpoint',
+  'personio',
+  'oracle',
+] as const;
 
 /** A board on one of those platforms. `job` is the posting's ID, as the platform's feed gives it. */
 export type CatalogOnlyBoard = {

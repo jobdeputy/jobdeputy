@@ -11,6 +11,7 @@ import {
   hostChecked,
   type ListFrom,
   type ListResult,
+  NeverReadError,
   NotReviewedError,
   type SourceAdapter,
 } from './adapter.js';
@@ -27,12 +28,14 @@ import { isNeverRead } from './never-read.js';
 import { robotsAllows, robotsWithinLimit } from './robots.js';
 import { type JsonObject, jobPostingsIn, postingToRawJob } from './schema-org.js';
 import { parseSitemap, robotsSitemaps } from './sitemap.js';
+import { successFactorsPosting } from './successfactors.js';
 
 /**
  * #391 (docs/flows/catalog.md, "Sitemap, then job pages"): one adapter for every site whose job
  * pages are listed in its sitemap and carry schema.org `JobPosting` data: iCIMS, JazzHR and
- * Phenom career sites, and an employer's own site. A platform adds only the pattern of its job
- * pages' addresses (`JOB_PAGE`).
+ * Phenom career sites, and an employer's own site; #396: SAP SuccessFactors career sites (their
+ * job pages' `JobPosting` is microdata, read by `successfactors.ts`). A platform adds only the
+ * pattern of its job pages' addresses (`JOB_PAGE`).
  *
  * This adapter reads employers' own servers, so it keeps to more than the fetcher's rules:
  *
@@ -52,7 +55,7 @@ import { parseSitemap, robotsSitemaps } from './sitemap.js';
  * - One page at a time, in the visit's lane, with the visit's gap before each request.
  */
 
-export type SitemapPlatform = 'icims' | 'jazzhr' | 'phenom' | 'site';
+export type SitemapPlatform = 'icims' | 'jazzhr' | 'phenom' | 'site' | 'successfactors';
 
 /**
  * A site read through its sitemap. Stored as a board's `ref` (`catalog-boards`). A type, not an
@@ -128,18 +131,27 @@ export const SITEMAP_ADAPTER_LIMITS = Object.freeze({
  * row to carry its own `reviewedOn` and `termsUrl`. Until then the visit skips the board
  * (`reviewed`), with no request. The adapter itself has no review: it reads no source of its
  * own.
+ *
+ * #396: SAP SuccessFactors (Career Site Builder) runs on employers' own domains, so its boards
+ * are reviewed one by one, and it needs the platform's own review too (`platformToo`): SAP's
+ * terms could not be read when it was added, so none is recorded and no SuccessFactors board is
+ * read, whatever its row says.
  */
 export interface PlatformPolicy {
   termsUrl?: string;
   reviewedOn?: string;
   byBoard?: true;
+  /** With `byBoard`: the platform's own `reviewedOn` is needed as well as the board's. */
+  platformToo?: true;
 }
-export type SitemapPolicies = Readonly<Record<SitemapPlatform, PlatformPolicy>>;
-export const SITEMAP_PLATFORMS: SitemapPolicies = Object.freeze({
+/** A platform missing from the table is not reviewed (tests give their own tables). */
+export type SitemapPolicies = Readonly<Partial<Record<SitemapPlatform, PlatformPolicy>>>;
+export const SITEMAP_PLATFORMS: Readonly<Record<SitemapPlatform, PlatformPolicy>> = Object.freeze({
   icims: {},
   jazzhr: {},
   phenom: { byBoard: true },
   site: { byBoard: true },
+  successfactors: { byBoard: true, platformToo: true },
 });
 
 /** The platform's own host, where it has one (Phenom and an employer's site are anywhere). */
@@ -150,13 +162,14 @@ const PLATFORM_HOST: Partial<Record<SitemapPlatform, RegExp>> = {
 
 /**
  * A job page's path, and its ID: iCIMS `/jobs/1234/title/job`, JazzHR `/apply/AbC123xYz/Title`,
- * Phenom `/us/en/job/R12345/Title` (a locale or two first). An employer's own site is the
- * board's `jobPath`.
+ * Phenom `/us/en/job/R12345/Title` (a locale or two first), SuccessFactors
+ * `/job/<place>-<title>/1453730233/` (#396). An employer's own site is the board's `jobPath`.
  */
 const JOB_PAGE: Record<Exclude<SitemapPlatform, 'site'>, RegExp> = {
   icims: /^\/jobs\/(\d{1,12})(?:\/|$)/,
   jazzhr: /^\/apply\/([A-Za-z0-9]{4,32})(?:\/|$)/,
   phenom: /^(?:\/[A-Za-z0-9_-]{1,20}){0,3}\/job\/([A-Za-z0-9._-]{1,64})(?:\/|$)/,
+  successfactors: /^\/job\/[^/]{1,400}\/(\d{1,12})\/?$/,
 };
 
 /** A DNS name with a dot and a letter in its last label: never an address, never one label. */
@@ -242,9 +255,10 @@ export function jobPageId(board: SitemapBoard, path: string): string | undefined
 /** Whether the board may be read: its platform's review, or its own (`SITEMAP_PLATFORMS`). */
 export function sitemapReviewed(platforms: SitemapPolicies, board: SitemapBoard): boolean {
   const policy = platforms[board.platform];
-  return policy.byBoard === true
-    ? board.reviewedOn !== undefined && board.termsUrl !== undefined
-    : policy.reviewedOn !== undefined;
+  if (policy === undefined) return false;
+  if (policy.byBoard !== true) return policy.reviewedOn !== undefined;
+  const own = board.reviewedOn !== undefined && board.termsUrl !== undefined;
+  return own && (policy.platformToo !== true || policy.reviewedOn !== undefined);
 }
 
 /** A page of the sitemap that is a job page of the board. */
@@ -708,9 +722,14 @@ export function sitemapAdapter(
     const now = ctx.now.getTime();
     const byId = new Map<string, Entry>();
     let disallowed = 0;
+    let offHost = 0;
     for (const page of pages) {
       const url = pageUrl(board, page.loc);
-      if (url === undefined) continue;
+      if (url === undefined) {
+        const host = hostOf(page.loc);
+        if (host !== undefined && host !== board.host) offHost += 1;
+        continue;
+      }
       const id = jobPageId(board, new URL(url).pathname);
       if (id === undefined) continue;
       if (!allowed(url)) {
@@ -732,6 +751,12 @@ export function sitemapAdapter(
     }
     if (byId.size === 0) {
       if (disallowed > 0) throw new BlockedByRobotsError('robots.txt disallows every job page');
+      // #396: every page on another host: the board moved (an employer's new domain), not the
+      // format. A board-level refusal (`blocked`, never_read) that does not count toward
+      // switching the adapter off for every site, as a changed format would (as #395's feeds).
+      if (pages.length > 0 && offHost === pages.length) {
+        throw new NeverReadError(`Every page of ${board.host}'s sitemap is on another host`);
+      }
       // A sitemap of pages of which none is a job page is not this board's list (a wrong
       // platform, or a moved site): that is not "every job is gone".
       if (pages.length > 0) throw new FeedFormatError('No job page in the sitemap');
@@ -904,6 +929,17 @@ async function readPage(
   if (hostOf(answer.url) !== board.host) return 'unreadable';
   if (answer.text.length > SITEMAP_ADAPTER_LIMITS.maxPageChars) return 'unreadable';
   const postings = jobPostingsIn(answer.text);
+  if (postings.length === 0 && board.platform === 'successfactors') {
+    // #396: Career Site Builder writes its `JobPosting` as microdata, not JSON-LD.
+    const read = successFactorsPosting(answer.text, now);
+    if (read === 'expired') return 'expired';
+    if (read === undefined) return 'unreadable';
+    const job = finalizeJob(
+      { ...read, ats: 'sitemap', externalId: entry.externalId, jobUrl: entry.url },
+      { method: 'schema_org', companyKey, baseUrl: entry.url },
+    );
+    return job ?? 'unreadable';
+  }
   const own = postings.filter((p) => safeUrl(p.url, entry.url) === entry.url);
   const node = postings.length === 1 ? postings[0] : own.length === 1 ? own[0] : undefined;
   if (node === undefined) return 'unreadable';

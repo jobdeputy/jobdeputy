@@ -3,7 +3,7 @@ import { feedAdapter } from './adapters.js';
 import { segments, UUID } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
 import { employmentTypeFrom, finalizeJobs, type RawJob, salaryFrom, workplaceFrom } from './job.js';
-import { filled, isObject, type Json, list, parseJson } from './json.js';
+import { filled, isObject, type Json, list, overBytes, parseJson } from './json.js';
 
 /**
  * #395: Pinpoint career sites (`<company>.pinpointhq.com`), read from the job postings JSON
@@ -37,13 +37,6 @@ const MAX_POSTINGS = 10_000;
  * (`unreadable_feed`, counted toward the adapter's trip).
  */
 const MAX_BYTES = 10 * 1024 * 1024;
-
-/** Over `max` bytes in UTF-8. A string's length is at most its byte count, so most need no count. */
-function overBytes(text: string, max: number): boolean {
-  if (text.length > max) return true;
-  if (text.length * 3 <= max) return false;
-  return new TextEncoder().encode(text).byteLength > max;
-}
 
 /** The pay periods kept; any other (`two_weeks`, `quarter`, …) has no period of ours. */
 const PERIODS = new Set(['hour', 'day', 'week', 'month', 'year']);

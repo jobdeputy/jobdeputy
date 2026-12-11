@@ -1,0 +1,294 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type AdapterContext,
+  type AdapterFetch,
+  jobPageId,
+  NeverReadError,
+  NotReviewedError,
+  parseSitemap,
+  SITEMAP_PLATFORMS,
+  type SitemapBoard,
+  sitemap,
+  sitemapAdapter,
+  sitemapRef,
+} from '../src/index.js';
+import { successFactorsPosting } from '../src/successfactors.js';
+
+/**
+ * #396: SAP SuccessFactors career sites (Career Site Builder), read by the sitemap adapter as the
+ * platform `successfactors`. The fixtures keep the shapes of a real Career Site Builder site read
+ * on 2026-12-10 (a sitemap in Google's old namespace with a stylesheet line, and a job page whose
+ * `JobPosting` is microdata), written for the tests under the name `acme`.
+ */
+
+const NOW = new Date('2026-12-10T12:00:00Z');
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const page = fixture('successfactors-job.html');
+
+const HOST = 'careers.acme.example';
+const JOB_1 = `https://${HOST}/job/Lausanne-Platform-Engineer/1453730233/`;
+const JOB_2 = `https://${HOST}/job/S%C3%A3o-Paulo-Data-Analyst-SP-01310-000/1402917133/`;
+const REVIEW = { reviewedOn: '2026-12-10', termsUrl: `https://${HOST}/content/Terms/` };
+const board: SitemapBoard = {
+  ats: 'sitemap',
+  host: HOST,
+  platform: 'successfactors',
+  sitemap: '/sitemap.xml',
+  ...REVIEW,
+};
+
+/** The platform's review recorded, for the tests: the registry's table has none. */
+const reviewed = sitemapAdapter(
+  { successfactors: { byBoard: true, platformToo: true, reviewedOn: '2026-12-10' } },
+  { rereadMs: Number.POSITIVE_INFINITY },
+);
+
+function serve(answers: Record<string, string | Error>) {
+  return vi.fn<AdapterFetch>(async (url) => {
+    const answer = answers[url];
+    if (answer === undefined) throw new Error(`Unexpected request: ${url}`);
+    if (answer instanceof Error) throw answer;
+    return { url, text: answer };
+  });
+}
+const gone = () =>
+  Object.assign(new Error('HTTP 404'), { code: 'not_found', http: { status: 404 } });
+const ctx = (fetch: AdapterFetch): AdapterContext => ({ fetch, now: NOW });
+
+/** The posting as the reader gives it; fails the test when the page gives none. */
+function read(html: string) {
+  const raw = successFactorsPosting(html, NOW);
+  if (raw === undefined || raw === 'expired') throw new Error(`No posting: ${raw}`);
+  return raw;
+}
+
+describe('SuccessFactors in the sitemap adapter: the review gate', () => {
+  it('is reviewed board by board, and needs the platform’s own review, which is not recorded', async () => {
+    expect(SITEMAP_PLATFORMS.successfactors).toEqual({ byBoard: true, platformToo: true });
+    // The registry's adapter reads no SuccessFactors board, even one whose row is reviewed.
+    expect(sitemap.reviewed?.(board)).toBe(false);
+    const fetch = serve({});
+    await expect(sitemap.listJobs(board, {}, ctx(fetch))).rejects.toThrow(NotReviewedError);
+    expect(fetch).not.toHaveBeenCalled();
+    // With the platform's review recorded, the board's own row is still needed.
+    expect(reviewed.reviewed?.(board)).toBe(true);
+    const { termsUrl: _t, ...noTerms } = board;
+    const { reviewedOn: _r, ...noDate } = board;
+    expect(reviewed.reviewed?.(noTerms)).toBe(false);
+    expect(reviewed.reviewed?.(noDate)).toBe(false);
+    // A table without the platform reviews none of its boards.
+    expect(sitemapAdapter({}).reviewed?.(board)).toBe(false);
+  });
+
+  it('takes a board row on the employer’s own host, with its review', () => {
+    expect(sitemapRef(board)).toEqual(board);
+    expect(sitemapRef({ ...board, host: 'localhost' })).toBeUndefined();
+    expect(
+      sitemapRef({ ...board, sitemap: 'https://elsewhere.example/sitemap.xml' }),
+    ).toBeUndefined();
+  });
+
+  it('knows a job page by its address: `/job/<title>/<number>/`', () => {
+    expect(jobPageId(board, '/job/Lausanne-Platform-Engineer/1453730233/')).toBe('1453730233');
+    expect(jobPageId(board, '/job/S%C3%A3o-Paulo-Data-Analyst/1402917133')).toBe('1402917133');
+    for (const path of [
+      '/job/Lausanne-Platform-Engineer/',
+      '/job/Lausanne-Platform-Engineer/1453730233/apply/',
+      '/content/About-Us/',
+      '/go/Engineering/1234567/',
+      '/job/x/12345678901234/',
+    ]) {
+      expect(jobPageId(board, path)).toBeUndefined();
+    }
+  });
+
+  it('reads the sitemap Career Site Builder writes (Google’s old namespace, a stylesheet line)', () => {
+    const { kind, entries, dropped } = parseSitemap(fixture('successfactors-sitemap.xml'));
+    expect(kind).toBe('urlset');
+    expect(dropped).toBe(0);
+    expect(entries.map((e) => e.loc)).toEqual([JOB_1, JOB_2]);
+  });
+});
+
+describe('SuccessFactors in the sitemap adapter: a visit', () => {
+  it('reads robots.txt, the sitemap, then each job page on the board’s own host', async () => {
+    const fetch = serve({
+      [`https://${HOST}/robots.txt`]: 'User-agent: *\nDisallow: /talentcommunity/\n',
+      [`https://${HOST}/sitemap.xml`]: fixture('successfactors-sitemap.xml'),
+      [JOB_1]: page,
+      [JOB_2]: gone(),
+    });
+    const result = await reviewed.listJobs(board, {}, ctx(fetch));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    for (const [url] of fetch.mock.calls) expect(new URL(url).hostname).toBe(HOST);
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0]).toMatchObject({
+      ats: 'sitemap',
+      externalId: '1453730233',
+      jobUrl: JOB_1,
+      title: 'Platform Engineer',
+      companyName: 'Acme Operations SA',
+      locations: [{ text: 'Lausanne, CH', city: 'Lausanne', country: 'CH' }],
+      postedAt: '2026-12-02T02:00:00.000Z',
+      method: 'schema_org',
+    });
+    expect(result.jobs[0]?.description).toContain('You will run the build platform.');
+  });
+
+  it('refuses the board, not the format, when every page is on another host', async () => {
+    const moved = fixture('successfactors-sitemap.xml').replaceAll(HOST, 'jobs.acme-new.example');
+    const fetch = serve({
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: moved,
+    });
+    // A board-level refusal (`blocked`, never_read): not counted toward the adapter's trip.
+    const error = await reviewed.listJobs(board, {}, ctx(fetch)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NeverReadError);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `https://${HOST}/robots.txt`,
+      `https://${HOST}/sitemap.xml`,
+    ]);
+    // Some pages on the board's host: the others are left out, as before.
+    const mixed = fixture('successfactors-sitemap.xml').replace(
+      `${HOST}/job/Lausanne`,
+      'jobs.acme-new.example/job/Lausanne',
+    );
+    const some = serve({
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: mixed,
+      [JOB_2]: page,
+    });
+    const result = await reviewed.listJobs(board, {}, ctx(some));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expect(result.jobs.map((j) => j.externalId)).toEqual(['1402917133']);
+  });
+
+  it('skips a page past the size limit without reading it', async () => {
+    const fetch = serve({
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: fixture('successfactors-sitemap.xml'),
+      [JOB_1]: page + ' '.repeat(5 * 1024 * 1024),
+      [JOB_2]: gone(),
+    });
+    const result = await reviewed.listJobs(board, {}, ctx(fetch));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expect(result.jobs).toEqual([]);
+    expect(result.skipped).toBe(1);
+  });
+
+  it('reads a JSON-LD posting first, when a site has one', async () => {
+    const jsonLd = `<html><head><script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'JobPosting',
+      title: 'Data Analyst',
+      datePosted: '2026-12-01',
+      jobLocation: {
+        '@type': 'Place',
+        address: { addressLocality: 'São Paulo', addressCountry: 'BR' },
+      },
+    })}</script></head><body></body></html>`;
+    const fetch = serve({
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: fixture('successfactors-sitemap.xml'),
+      [JOB_1]: gone(),
+      [JOB_2]: jsonLd,
+    });
+    const result = await reviewed.listJobs(board, {}, ctx(fetch));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expect(result.jobs.map((j) => [j.externalId, j.title])).toEqual([
+      ['1402917133', 'Data Analyst'],
+    ]);
+  });
+});
+
+describe("Career Site Builder's job page (microdata)", () => {
+  it('reads the posting’s own title, not one in a script, a comment or the description', () => {
+    const raw = read(page);
+    expect(raw.title).toBe('Platform Engineer');
+    // The first description; the page writes it again for small screens.
+    expect(raw.descriptionHtml).toContain('You will run the build platform.');
+    expect(raw.descriptionHtml).not.toContain('for small screens');
+  });
+
+  it('keeps no person the page names outside the description', () => {
+    const raw = read(page);
+    const { descriptionHtml: _, ...fields } = raw;
+    const stored = JSON.stringify(fields);
+    for (const person of ['Jane Example', 'jane.example@example.com', '+41 21 000 00 00']) {
+      expect(stored).not.toContain(person);
+    }
+  });
+
+  it('reads a place as Career Site Builder writes it, and never a street address', () => {
+    const at = (value: string) => page.replace('content="Lausanne, CH"', `content="${value}"`);
+    expect(read(at('Pune, Maharashtra, IN')).locations).toEqual([
+      { text: 'Pune, Maharashtra, IN', city: 'Pune', region: 'Maharashtra', country: 'IN' },
+    ]);
+    for (const street of [
+      '1 Example Street, Lausanne, CH',
+      'Avenue Example 12, 1000 Lausanne',
+      'Lausanne',
+    ]) {
+      expect(read(at(street)).locations).toEqual([]);
+    }
+    // A posting that names its locality and country is read from those.
+    const parts = page.replace(
+      '<meta itemprop="streetAddress" content="Lausanne, CH">',
+      '<meta itemprop="streetAddress" content="1 Example Street"><meta itemprop="addressLocality" content="Lausanne"><meta itemprop="addressCountry" content="CH">',
+    );
+    expect(read(parts).locations).toEqual([{ city: 'Lausanne', region: undefined, country: 'CH' }]);
+  });
+
+  it('says remote only when the posting does, and gives no pay', () => {
+    expect(read(page).workplace).toBeUndefined();
+    const remote = page.replace(
+      '<meta itemprop="datePosted"',
+      '<meta itemprop="jobLocationType" content="TELECOMMUTE"><meta itemprop="datePosted"',
+    );
+    expect(read(remote).workplace).toBe('remote');
+    const paid = page.replace(
+      '<meta itemprop="datePosted"',
+      '<span itemprop="baseSalary" itemscope><meta itemprop="currency" content="CHF"><meta itemprop="value" content="2000"></span><meta itemprop="datePosted"',
+    );
+    expect(read(paid).salary).toBeUndefined();
+    const typed = page.replace(
+      '<meta itemprop="datePosted"',
+      '<meta itemprop="employmentType" content="INTERN"><meta itemprop="datePosted"',
+    );
+    expect(read(typed).employmentType).toBe('internship');
+  });
+
+  it('reads no posting from a page with none, several, or an element that never closes', () => {
+    expect(
+      successFactorsPosting('<html><body><h1>Careers</h1></body></html>', NOW),
+    ).toBeUndefined();
+    const twice = page.replace(
+      '</body>',
+      `${/<div class="jobDisplayShell"[\s\S]*?<\/div>/.exec(page)?.[0]}</body>`,
+    );
+    expect(successFactorsPosting(twice, NOW)).toBeUndefined();
+    // The posting's element, or its description, cut short.
+    expect(
+      successFactorsPosting(page.slice(0, page.indexOf('<div id="footer">') - 7), NOW),
+    ).toBeUndefined();
+    const open = page.replace(
+      '<span class="jobdescription"><p>The same text',
+      '<span class="jobdescription"><span><p>The same text',
+    );
+    expect(successFactorsPosting(open, NOW)).toBeUndefined();
+    // A comment or a script that never closes.
+    expect(successFactorsPosting(page.replace('-->', ''), NOW)).toBeUndefined();
+  });
+
+  it('gives `expired` for a posting whose own `validThrough` has passed', () => {
+    const until = (date: string) =>
+      page.replace(
+        '<meta itemprop="datePosted"',
+        `<meta itemprop="validThrough" content="${date}"><meta itemprop="datePosted"`,
+      );
+    expect(successFactorsPosting(until('2026-12-01'), NOW)).toBe('expired');
+    expect(read(until('2027-01-31')).title).toBe('Platform Engineer');
+  });
+});
