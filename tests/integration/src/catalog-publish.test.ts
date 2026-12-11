@@ -96,6 +96,7 @@ describe('the catalog publisher (deployed, #382)', () => {
         expect(rebuilt.seq).toBeGreaterThan(first.seq as number);
         // The same run archived ahead of expiry before it compared the files: its marker
         // says a day from today on (the run read it, found none or an older one, and wrote).
+        expect(rebuilt.archivedThrough).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         expect(String(rebuilt.archivedThrough) >= new Date().toISOString().slice(0, 10)).toBe(true);
         // A closed job leaves its file; the other stays, and the family's number does not
         // go back.

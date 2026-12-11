@@ -414,10 +414,14 @@ export interface RepairReport {
   unbuilt: string[];
   /**
    * Closed jobs archived ahead of their expiry (`expiring.ts`), and the last day done, if
-   * this run did any.
+   * this run did any. `archiveLate`: days this run had to do that were already past (no run
+   * came in time: jobs that expired on them and were deleted are not in the archive ahead).
+   * `archiveLeft`: days it did not get to.
    */
   archived: number;
   archivedThrough?: string;
+  archiveLate: number;
+  archiveLeft: number;
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
@@ -458,6 +462,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     rebuiltJobs: 0,
     unbuilt: [],
     archived: 0,
+    archiveLate: 0,
+    archiveLeft: 0,
     written: 0,
     retries: 0,
     failed: [],
@@ -472,7 +478,9 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
   let days: string[] = [];
   try {
     const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
-    days = expiringDays(readThrough(marker?.text), deps.now());
+    const window = expiringDays(readThrough(marker?.text), deps.now());
+    days = window.days;
+    report.archiveLate = window.late;
   } catch (error) {
     failure('archive', error);
   }
@@ -482,27 +490,26 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     for (const item of page) view.add(item);
     if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');
   }
-  if (days.length > 0) {
-    try {
-      const done = await archiveExpiring(
-        {
-          store: deps.store,
-          getJobs: (keys) => deps.jobs.getJobs(keys),
-          ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
-        },
-        days,
-        view.expiring,
-      );
-      report.archived = done.archived;
-      if (done.through !== undefined) report.archivedThrough = done.through;
-    } catch (error) {
-      failure('archive', error);
-    }
-  }
   report.scanned = view.scanned;
   report.open = view.open;
   report.published = view.published;
   report.unreadable = view.unreadable;
+  if (days.length > 0) {
+    const done = await archiveExpiring(
+      {
+        store: deps.store,
+        getJobs: (keys) => deps.jobs.getJobs(keys),
+        ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
+      },
+      days,
+      view.expiring,
+    );
+    report.archived = done.archived;
+    report.unreadable += done.unreadable;
+    report.archiveLeft = done.left;
+    if (done.through !== undefined) report.archivedThrough = done.through;
+    if (done.failed !== undefined) failure('archive', done.failed);
+  }
 
   // Every country and field that has jobs or a manifest: one whose jobs all closed while the
   // publisher was not looking has only the manifest.

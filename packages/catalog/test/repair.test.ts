@@ -83,6 +83,12 @@ function memory() {
       before = undefined;
       await first?.();
       if (objects.get(key)?.version !== version) return false;
+      // The archive's files are not the snapshots': `writes` counts those.
+      if (key.startsWith('catalog/archive/')) {
+        plain += 1;
+        objects.set(key, { text, version: `w${plain}` });
+        return true;
+      }
       writes += 1;
       objects.set(key, { text, version: `v${writes}` });
       return true;

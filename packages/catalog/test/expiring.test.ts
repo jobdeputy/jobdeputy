@@ -10,6 +10,8 @@ import {
   expiryDay,
   readThrough,
 } from '../src/expiring.js';
+import { LOST_VISIT_MS } from '../src/plan.js';
+import { CLOSED_JOB_DAYS } from '../src/visit.js';
 
 const NOW = new Date('2026-12-13T14:20:00.000Z');
 const seconds = (iso: string) => Date.parse(iso) / 1000;
@@ -51,6 +53,12 @@ function setup(...jobs: CatalogJob[]) {
     order,
     deps: {
       store: {
+        put: async (key: string, text: string, _version: undefined) => {
+          if (written.has(key)) return false;
+          order.push(key);
+          written.set(key, text);
+          return true;
+        },
         write: async (key: string, text: string) => {
           order.push(key);
           written.set(key, text);
@@ -71,26 +79,29 @@ const keysOf = (...jobs: CatalogJob[]) => jobs.map(({ boardKey, jobId }) => ({ b
 
 describe('the days a run archives ahead (#382)', () => {
   it('starts today on a first run and goes eleven days on', () => {
-    const days = expiringDays(undefined, NOW);
+    const { days, late } = expiringDays(undefined, NOW);
     expect(days).toHaveLength(ARCHIVE_AHEAD_DAYS + 1);
     expect(days[0]).toBe('2026-12-13');
     expect(days.at(-1)).toBe('2026-12-24');
+    expect(late).toBe(0);
   });
 
   it('goes on after the last day done: a week later, seven days', () => {
     const next = new Date('2026-12-20T14:20:00.000Z');
-    const days = expiringDays('2026-12-24', next);
-    expect(days).toEqual([
-      '2026-12-25',
-      '2026-12-26',
-      '2026-12-27',
-      '2026-12-28',
-      '2026-12-29',
-      '2026-12-30',
-      '2026-12-31',
-    ]);
+    expect(expiringDays('2026-12-24', next)).toEqual({
+      days: [
+        '2026-12-25',
+        '2026-12-26',
+        '2026-12-27',
+        '2026-12-28',
+        '2026-12-29',
+        '2026-12-30',
+        '2026-12-31',
+      ],
+      late: 0,
+    });
     // Across a month and a year.
-    expect(expiringDays('2026-12-31', new Date('2026-12-27T00:00:00.000Z'))).toEqual([
+    expect(expiringDays('2026-12-31', new Date('2026-12-27T00:00:00.000Z')).days).toEqual([
       '2027-01-01',
       '2027-01-02',
       '2027-01-03',
@@ -101,13 +112,33 @@ describe('the days a run archives ahead (#382)', () => {
     ]);
   });
 
-  it('does nothing twice, and skips what expired while no run came', () => {
-    expect(expiringDays('2026-12-24', NOW)).toEqual([]);
-    expect(expiringDays('2027-03-01', NOW)).toEqual([]);
-    // Five weeks without a run: from today, not from the day after the marker.
-    const late = expiringDays('2026-11-10', NOW);
-    expect(late[0]).toBe('2026-12-13');
-    expect(late).toHaveLength(ARCHIVE_AHEAD_DAYS + 1);
+  it('does nothing twice', () => {
+    expect(expiringDays('2026-12-24', NOW)).toEqual({ days: [], late: 0 });
+  });
+
+  it('does the days a late run missed too, and counts them', () => {
+    // Two Sundays without a run: the marker is two days behind today.
+    const late = expiringDays('2026-12-10', NOW);
+    expect(late.days[0]).toBe('2026-12-11');
+    expect(late.days.at(-1)).toBe('2026-12-24');
+    expect(late.late).toBe(2);
+    // Not on time, but nothing missed yet: the marker is at today or later.
+    expect(expiringDays('2026-12-12', NOW).late).toBe(0);
+    // Months without a run: no further back than a closed job is kept.
+    const long = expiringDays('2026-09-01', NOW);
+    expect(long.days[0]).toBe('2026-11-29');
+    expect(long.late).toBe(CLOSED_JOB_DAYS);
+  });
+
+  it('takes a marker later than any run can have written as none', () => {
+    expect(expiringDays('2027-12-24', NOW)).toEqual(expiringDays(undefined, NOW));
+    expect(expiringDays('2026-12-25', NOW).days).toHaveLength(ARCHIVE_AHEAD_DAYS + 1);
+  });
+
+  it('is three days short of the days a closed job is kept: room for a late run', () => {
+    expect(ARCHIVE_AHEAD_DAYS).toBe(CLOSED_JOB_DAYS - 3);
+    // And a visit's time is at most two days before its last write (`closedAt` is that time).
+    expect(LOST_VISIT_MS).toBeLessThanOrEqual(2 * 86_400_000);
   });
 
   it('covers every closed job before it expires, with a run a week', () => {
@@ -117,7 +148,7 @@ describe('the days a run archives ahead (#382)', () => {
     const archivedOn = new Map<string, number>();
     for (let week = 0; week < 8; week += 1) {
       const at = NOW.getTime() + week * 7 * 86_400_000;
-      const days = expiringDays(through, new Date(at));
+      const { days } = expiringDays(through, new Date(at));
       for (const day of days) archivedOn.set(day, at);
       through = days.at(-1) ?? through;
     }
@@ -126,9 +157,18 @@ describe('the days a run archives ahead (#382)', () => {
       const expires = closedAt + 14 * 86_400_000;
       const run = archivedOn.get(dayOf(expires));
       expect(run).toBeDefined();
-      // Closed before that run, and not expired by it.
-      expect(closedAt).toBeLessThan(run as number);
+      // Closed before that run, and not expired by it. The write that closed it may have
+      // come up to `LOST_VISIT_MS` after `closedAt`: before the run all the same.
+      expect(closedAt + LOST_VISIT_MS).toBeLessThan(run as number);
       expect(expires).toBeGreaterThan(run as number);
+    }
+    // Also for a run by hand at any hour of its day: a job whose day it does was written
+    // before that day began.
+    for (const hour of [0, 6, 23]) {
+      const at = Date.parse('2026-12-13T00:00:00.000Z') + hour * 3_600_000;
+      const last = expiringDays(undefined, new Date(at)).days.at(-1) as string;
+      const latestClosedAt = Date.parse(last) + 86_400_000 - 1 - CLOSED_JOB_DAYS * 86_400_000;
+      expect(latestClosedAt + LOST_VISIT_MS).toBeLessThan(Date.parse('2026-12-13T00:00:00.000Z'));
     }
   });
 
@@ -180,7 +220,7 @@ describe('archiving the jobs of a run’s days', () => {
         ['2026-12-16', keysOf(c)],
       ]),
     );
-    expect(report).toEqual({ archived: 3, through: '2026-12-16', left: 0 });
+    expect(report).toEqual({ archived: 3, unreadable: 0, through: '2026-12-16', left: 0 });
     expect(s.lines('2026-12-14')).toMatchObject([
       { jobId: a.jobId, closedAt: a.closedAt, closedReason: 'not_listed' },
       { jobId: b.jobId, expiresAt: '2026-12-14T20:00:00.000Z' },
@@ -220,6 +260,33 @@ describe('archiving the jobs of a run’s days', () => {
     expect(s.lines('2026-12-14').map((line) => line.jobId)).toEqual([stays.jobId]);
   });
 
+  it('counts a job it cannot read, and leaves it out', async () => {
+    const good = closed('1', '2026-12-14T03:00:00.000Z');
+    const bad = closed('2', '2026-12-14T03:00:00.000Z');
+    const s = setup(good, bad);
+    const { detail: _detail, ...partial } = bad;
+    s.table.set(bad.jobId, partial);
+    const report = await archiveExpiring(
+      s.deps,
+      ['2026-12-14'],
+      new Map([['2026-12-14', keysOf(good, bad)]]),
+    );
+    expect(report).toMatchObject({ archived: 1, unreadable: 1 });
+  });
+
+  it('writes a day’s file once: a later run of the day does not replace it', async () => {
+    const a = closed('1', '2026-12-14T03:00:00.000Z');
+    const b = closed('2', '2026-12-14T20:00:00.000Z');
+    const s = setup(a, b);
+    const days = new Map([['2026-12-14', keysOf(a, b)]]);
+    await archiveExpiring(s.deps, ['2026-12-14'], days);
+    // By the second run its time to live has deleted the first job.
+    s.table.delete(a.jobId);
+    const again = await archiveExpiring(s.deps, ['2026-12-14'], days);
+    expect(again).toMatchObject({ archived: 0, through: '2026-12-14', left: 0 });
+    expect(s.lines('2026-12-14').map((line) => line.jobId)).toEqual([a.jobId, b.jobId]);
+  });
+
   it('stops when the run’s time is nearly up, and leaves the rest to the next run', async () => {
     const a = closed('1', '2026-12-14T03:00:00.000Z');
     const b = closed('2', '2026-12-15T03:00:00.000Z');
@@ -233,22 +300,46 @@ describe('archiving the jobs of a run’s days', () => {
         ['2026-12-15', keysOf(b)],
       ]),
     );
-    expect(report).toEqual({ archived: 1, through: '2026-12-14', left: 2 });
+    expect(report).toEqual({ archived: 1, unreadable: 0, through: '2026-12-14', left: 2 });
     expect(s.written.has(expiringKey('2026-12-15'))).toBe(false);
     expect(s.written.get(EXPIRING_THROUGH_KEY)).toBe('{"through":"2026-12-14"}\n');
     // The next run goes on from there.
-    expect(expiringDays('2026-12-14', NOW)[0]).toBe('2026-12-15');
+    expect(expiringDays('2026-12-14', NOW).days[0]).toBe('2026-12-15');
   });
 
-  it('does not move the marker past a day whose file could not be written', async () => {
+  it('says what it did before a day failed, and does not move the marker past that day', async () => {
     const a = closed('1', '2026-12-14T03:00:00.000Z');
-    const s = setup(a);
-    s.deps.store.write = async () => {
+    const b = closed('2', '2026-12-15T03:00:00.000Z');
+    const s = setup(a, b);
+    const getJobs = s.deps.getJobs;
+    s.deps.getJobs = async (keys) => {
+      if (keys.some((key) => key.jobId === b.jobId)) throw new Error('Catalog jobs not read');
+      return getJobs(keys);
+    };
+    const report = await archiveExpiring(
+      s.deps,
+      ['2026-12-14', '2026-12-15', '2026-12-16'],
+      new Map([
+        ['2026-12-14', keysOf(a)],
+        ['2026-12-15', keysOf(b)],
+      ]),
+    );
+    expect(report).toEqual({
+      archived: 1,
+      unreadable: 0,
+      through: '2026-12-14',
+      left: 2,
+      failed: 'Catalog jobs not read',
+    });
+    expect(s.written.get(EXPIRING_THROUGH_KEY)).toBe('{"through":"2026-12-14"}\n');
+    // A file that cannot be written: the same, with nothing done.
+    const down = setup(a);
+    down.deps.store.put = async () => {
       throw new Error('S3 is not answering');
     };
-    await expect(
-      archiveExpiring(s.deps, ['2026-12-14'], new Map([['2026-12-14', keysOf(a)]])),
-    ).rejects.toThrow('S3 is not answering');
-    expect(s.written.size).toBe(0);
+    expect(
+      await archiveExpiring(down.deps, ['2026-12-14'], new Map([['2026-12-14', keysOf(a)]])),
+    ).toEqual({ archived: 0, unreadable: 0, left: 1, failed: 'S3 is not answering' });
+    expect(down.written.size).toBe(0);
   });
 });

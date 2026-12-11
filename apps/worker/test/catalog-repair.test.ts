@@ -30,6 +30,8 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   rebuiltJobs: 0,
   unbuilt: [],
   archived: 0,
+  archiveLate: 0,
+  archiveLeft: 0,
   written: 0,
   retries: 0,
   failed: [],
@@ -176,6 +178,24 @@ describe('the weekly repair’s email (#382)', () => {
     expect(unbuilt?.text).toContain('the new file could not be written');
     expect(unbuilt?.text).toContain(`- ${key}`);
     expect(unbuilt?.text).not.toContain('built again from the table');
+  });
+
+  it('says when the archive of closed jobs came late, or has days left', () => {
+    const late = repairEmail('s', report({ archiveLate: 2 }));
+    expect(late?.subject).toBe('[s] Catalog repair: the archive of closed jobs came 2 day(s) late');
+    expect(late?.text).toContain('came 2 day(s) late');
+    const left = repairEmail('s', report({ partial: 'time', stoppedAt: 'ae/it', archiveLeft: 5 }));
+    expect(left?.subject).toBe('[s] Catalog repair: the run stopped early');
+    expect(left?.text).toContain('has 5 day(s) left to do');
+    // A failed archive step is said once, as a failure.
+    const failed = repairEmail(
+      's',
+      report({ failed: ['archive: S3 is not answering'], archiveLeft: 5 }),
+    );
+    expect(failed?.text).toContain('- archive: S3 is not answering');
+    expect(failed?.text).not.toContain('left to do');
+    // An archive that only did its days is nothing to tell.
+    expect(repairEmail('s', report({ archived: 40 }))).toBeUndefined();
   });
 
   it('lists only the first of very many files or failures', () => {

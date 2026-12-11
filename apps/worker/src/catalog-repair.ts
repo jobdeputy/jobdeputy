@@ -24,7 +24,8 @@ import type { Context } from 'aws-lambda';
  * - a real difference: the table changed over an hour before and the publisher had not
  *   brought it (a batch it gave up, or jobs older than the publisher);
  * - a file that could not be read, which it removed and built again;
- * - a run that stopped before everything was compared.
+ * - a run that stopped before everything was compared;
+ * - an archive of closed jobs ahead of their expiry that came days late (`expiring.ts`).
  *
  * A run in which a country and field could not be repaired at all throws after that, so the
  * failure reaches the function's failure queue, which is watched.
@@ -60,7 +61,7 @@ export function repairEmail(
   stackName: string,
   report: RepairReport,
 ): { subject: string; text: string } | undefined {
-  const problems = report.real + report.rebuilt.length + report.failed.length;
+  const problems = report.real + report.rebuilt.length + report.failed.length + report.archiveLate;
   if (problems === 0 && report.partial === undefined) return undefined;
   const lines = [
     `The weekly repair compared the catalog's published job files on ${stackName} with its table.`,
@@ -98,6 +99,18 @@ export function repairEmail(
       '',
     );
   }
+  if (report.archiveLate > 0) {
+    lines.push(
+      `The archive of closed jobs ahead of their expiry came ${report.archiveLate} day(s) late: no run did those days in time. Closed jobs that expired on them and were already deleted are in the archive only if the publisher saw their delete.`,
+      '',
+    );
+  }
+  if (report.archiveLeft > 0 && !report.failed.some((failure) => failure.startsWith('archive:'))) {
+    lines.push(
+      `The archive of closed jobs ahead of their expiry has ${report.archiveLeft} day(s) left to do: the run's time was nearly up. The next run goes on; one started by hand within four days loses nothing.`,
+      '',
+    );
+  }
   if (report.partial !== undefined) {
     lines.push(
       report.partial === 'time'
@@ -118,7 +131,9 @@ export function repairEmail(
         ? `${report.real} jobs were not in step with the table`
         : report.rebuilt.length > 0
           ? `${report.rebuilt.length} files were built again`
-          : 'the run stopped early';
+          : report.partial !== undefined
+            ? 'the run stopped early'
+            : `the archive of closed jobs came ${report.archiveLate} day(s) late`;
   return {
     subject: `[${stackName}] Catalog repair: ${what}`.slice(0, 100),
     text: lines.join('\n'),

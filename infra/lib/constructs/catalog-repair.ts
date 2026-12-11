@@ -98,12 +98,16 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects('catalog/snapshots/*')],
       }),
     );
-    // The archive ahead of expiry (`expiring.ts`): written, never read back, but for the one
-    // object that says which day a run got to.
+    // The archive ahead of expiry (`expiring.ts`): its own day files and the one object that
+    // says which day a run got to, which alone is read back. Not the publisher's files of
+    // the same days.
     fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:PutObject'],
-        resources: [props.bucket.arnForObjects('catalog/archive/*')],
+        resources: [
+          props.bucket.arnForObjects('catalog/archive/*/expiring.jsonl.gz'),
+          props.bucket.arnForObjects(ARCHIVED_THROUGH),
+        ],
       }),
     );
     fn.addToRolePolicy(
