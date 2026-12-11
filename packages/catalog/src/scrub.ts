@@ -55,7 +55,8 @@ const CONTACT =
 const NAME_AFTER =
   /^ ?(: ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
-const ASKING_BEFORE = /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly))[\s\p{P}]*$/iu;
+const ASKING_BEFORE =
+  /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
 const ASKS = /^(?:contact|reach out to|questions to|send)/i;
 /** Capitalised words that name a team, a title or a page, never a person. */
@@ -346,6 +347,9 @@ export function scrubPersonalData(text: string): string {
       .replace(/ {2,}/g, ' ')
       .replace(/ +([,.;:!?)])/g, '$1')
       .trim();
+    // A name its contact data stood after ("Recruiter: Jane Doe (jane@example.com)") is seen
+    // once the data is gone.
+    if (left.length <= CONTACT_LINE_CHARS && namesContact(left)) return [];
     return LABEL_ONLY.test(left) ? [] : [left];
   });
   return lines

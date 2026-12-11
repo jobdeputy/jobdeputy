@@ -11,6 +11,8 @@ describe('scrubPersonalData (#381)', () => {
     // Only its label is left: the line goes.
     expect(scrubPersonalData('Write to jane [at] example [dot] com.')).toBe('');
     expect(scrubPersonalData('Contact us at jobs@example.com')).toBe('');
+    expect(scrubPersonalData('Recruiter: Jane Doe (jane@example.com)')).toBe('');
+    expect(scrubPersonalData('For questions contact Jane.')).toBe('');
     expect(scrubPersonalData('Write to jane(at)example.co.uk please')).toBe('Write to please');
   });
 
