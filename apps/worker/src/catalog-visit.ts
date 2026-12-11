@@ -956,8 +956,10 @@ export async function runVisit(
       // person's request left so queues a `details` visit at once.
       // Or our storage failed this run: the rest stay wanted too, not tried one by one.
       if (storageDown || overBudget(started, deps.now().getTime())) {
-        // Not saved with this read's validator, so the next visit reads the list again for it.
+        // Not saved with this read's validator, so the next visit reads the list again for it
+        // (in any run of the visit: `steady` is kept in the place).
         textsLeft = true;
+        steady = false;
         continue;
       }
       // The list carries the texts: one it gives none is none, never fetched another way.
@@ -1080,8 +1082,13 @@ export async function runVisit(
           const counted =
             (stopped.kind === 'blocked' && stopped.code === 'never_read') ||
             (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
-          if (counted) report.texts.failed += 1;
           await save([failedText(job, undefined, counted)], 'written');
+          // This one posting refused (or sent elsewhere): counted, and the rest go on.
+          if (counted) {
+            report.texts.failed += 1;
+            hostFaults = 0;
+            continue;
+          }
           return done(false);
         }
         report.texts.failed += 1;

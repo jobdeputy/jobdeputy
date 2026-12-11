@@ -51,9 +51,12 @@ const RANGE = /^\d+ [\u2010\u2011\u2012\u2013\u2014-] \d+$/u;
 /** Words that introduce whom to contact; the name, if any, comes right after. */
 const CONTACT =
   /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
-/** Right after such words: a capitalised name of one to four words, maybe after a colon. */
+/**
+ * Right after such words: a capitalised name of one to four words, maybe after a colon or a
+ * dash ("Recruiter – Jane Doe"), and before punctuation or a separator ("Jane Doe | jane@…").
+ */
 const NAME_AFTER =
-  /^ ?(: ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
+  /^ ?((?::| [\u2013\u2014-]) ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| [|/\u2013\u2014-](?: |$)| (?:for|about|regarding|with|at|on|if|or)\b)/u;
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;

@@ -14,6 +14,13 @@ describe('scrubPersonalData (#381)', () => {
     expect(scrubPersonalData('Recruiter: Jane Doe (jane@example.com)')).toBe('');
     expect(scrubPersonalData('For questions contact Jane.')).toBe('');
     expect(scrubPersonalData('Recruiter: Sean McKenzie')).toBe('');
+    // A separator or a dash after the name, or a dash after the label (#381).
+    expect(scrubPersonalData('Recruiter: Jane Doe | jane@x.com | +1 415 555 0100')).not.toMatch(
+      /Jane/,
+    );
+    expect(scrubPersonalData('Contact: Jane Doe / jane@x.com')).not.toMatch(/Jane/);
+    expect(scrubPersonalData('Recruiter – Jane Doe (jane@x.com)')).not.toMatch(/Jane/);
+    expect(scrubPersonalData('Recruiter: Jane Doe | Talent Acquisition')).not.toMatch(/Jane/);
     expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');
     // A paragraph on one line loses only the sentence naming whom to contact.
     const duty = 'You will build services in TypeScript. '.repeat(10);
