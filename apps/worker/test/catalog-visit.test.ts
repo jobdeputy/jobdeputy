@@ -1390,6 +1390,28 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('counts neither a host failing nor a timeout toward giving up', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
+          jobs: [waitingJob('1'), waitingJob('2', { changedAt: iso(NOW) })],
+          answers: {
+            [posting('1')]: httpError('http_error', 500),
+            [posting('2')]: new FetchError('timeout', true),
+          },
+        });
+        await w.run();
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('a posting that fails is that job’s failure, never the board’s', async () => {
       adapterMode.inList = false;
       try {
@@ -1400,7 +1422,8 @@ describe('descriptions (#381)', () => {
           },
           jobs: [waitingJob('1'), waitingJob('2')],
           answers: {
-            [posting('1')]: httpError('http_error', 500),
+            // Refused (not the host failing, which counts nothing).
+            [posting('1')]: httpError('http_error', 400),
             [posting('2')]: { description: TEXT },
           },
         });
@@ -1423,7 +1446,7 @@ describe('descriptions (#381)', () => {
           jobs: [
             waitingJob('1', { detail: { state: 'wanted', triedAt: iso(NOW - DAY), tries: 2 } }),
           ],
-          answers: { [posting('1')]: httpError('http_error', 500) },
+          answers: { [posting('1')]: httpError('http_error', 400) },
         });
         await last.run();
         expect(last.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
@@ -1471,11 +1494,12 @@ describe('descriptions (#381)', () => {
             [posting('3')]: { description: TEXT },
           },
         });
-        // The bucket fails once: that job's failure, not the visit's.
+        // The bucket fails at the last: that job's failure, not the visit's (and the step
+        // stops there).
         const save = w.deps.descriptions.save;
         let calls = 0;
         w.deps.descriptions.save = async (...args) => {
-          if (calls++ === 0) throw new Error('SlowDown');
+          if (calls++ === 1) throw new Error('SlowDown');
           await save(...args);
         };
         await expect(w.run()).resolves.toMatchObject({
@@ -1484,8 +1508,8 @@ describe('descriptions (#381)', () => {
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
         // Our own storage failing is not the posting's: an outage must not retire jobs.
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
-        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
+        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {
         adapterMode.inList = true;
@@ -1746,13 +1770,14 @@ describe('descriptions (#381)', () => {
           jobs: ids.map((id) => waitingJob(id)),
           answers: Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
         });
-        // Every text fails to be stored: the requests stay, for the planner's next daily try.
+        // Every text fails to be stored: the step stops at the first, and the requests stay,
+        // for the planner's next daily try.
         w.deps.descriptions.save = async () => {
           throw new Error('SlowDown');
         };
         await expect(w.run()).resolves.toMatchObject({
           outcome: 'described',
-          texts: { stored: 0, failed: DETAILS_PER_VISIT },
+          texts: { stored: 0, failed: 1 },
         });
         expect(w.calls.ended[0]).toMatchObject({ detailsDone: [] });
         expect(w.calls.ended[0]?.queueDetails).toBeUndefined();

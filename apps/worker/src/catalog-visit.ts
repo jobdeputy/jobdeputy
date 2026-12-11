@@ -901,12 +901,12 @@ export async function runVisit(
         }
         if (stopped.kind !== 'failed') {
           // Whatever stopped the step at this posting, it goes behind the others not tried next
-          // time, so it holds none back. A timeout or a refusal of this one posting counts
-          // toward giving up, as does a redirect of it to a host we never read; a 429 or 503,
-          // or a challenge of the whole host, is the host's, and counts nothing.
+          // time, so it holds none back. A refusal of this one posting counts toward giving up,
+          // as does a redirect of it to a host we never read; a timeout (tried again, never
+          // counted as failed: the maintainer's decision, 2026-12-08), a 429 or 503, or a
+          // challenge of the whole host counts nothing.
           const http = error instanceof FetchError ? error.http : undefined;
           const counted =
-            (error instanceof FetchError && error.code === 'timeout') ||
             (stopped.kind === 'blocked' && stopped.code === 'never_read') ||
             (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
           if (counted) report.texts.failed += 1;
@@ -914,12 +914,13 @@ export async function runVisit(
           return done(false);
         }
         report.texts.failed += 1;
-        await save([failedText(job)], 'written');
-        // The host itself failing (unreachable, a 5xx), not this posting: a struggling host is
-        // not asked 50 times.
+        // The host itself failing (unreachable, a 5xx), not this posting: it counts nothing
+        // toward giving up (an outage must not retire jobs), and a struggling host is not
+        // asked 50 times.
         const hostFault =
           error instanceof FetchError &&
           (error.code === 'unreachable' || (error.http?.status ?? 0) >= 500);
+        await save([failedText(job, undefined, !hostFault)], 'written');
         hostFaults = hostFault ? hostFaults + 1 : 0;
         deps.log('warn', 'A catalog job’s description could not be read', {
           boardKey,
@@ -945,9 +946,10 @@ export async function runVisit(
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
-        // Our own storage: counts nothing toward giving up (above).
+        // Our own storage: counts nothing toward giving up (above), and the rest would be
+        // read for nothing while it fails.
         await save([failedText(job, undefined, false)], 'written');
-        continue;
+        return done(false);
       }
       await save([described], 'written');
       // A text scrubbed to nothing is no text: settled, not fetched.
