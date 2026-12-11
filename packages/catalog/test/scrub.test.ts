@@ -18,6 +18,9 @@ describe('scrubPersonalData (#381)', () => {
       ['Mobile: 98765 43210 9am to 6pm IST', '9am to 6pm IST'],
       ['Call (415) 555-0100 24/7', '24/7'],
       ['Phone: 415-555-0100 2nd option', '2nd option'],
+      // Nor a number right before it.
+      ['Suite 200 415-555-0100', 'Suite 200'],
+      ['Hours 9 415-555-0100', 'Hours 9'],
     ]) {
       const out = scrubPersonalData(line);
       expect(out, line).not.toMatch(/\d{4}/);
@@ -37,6 +40,8 @@ describe('scrubPersonalData (#381)', () => {
       '07700 900123',
       '2125550100',
       '1-415-555-0100',
+      '98765-43210',
+      '415 555-0100',
     ]) {
       // A phone's own label is no ID's ("number", "No.").
       for (const label of ['Phone number:', 'Mobile No.', 'Contact number -']) {

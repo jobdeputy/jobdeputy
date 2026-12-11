@@ -42,7 +42,7 @@ const PHONE_LABEL_BEFORE =
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
  */
 const UNMARKED_PHONE =
-  /^(?:[02-9]\d{9}|0\d{10}|\d{3}([-. ])\d{3}\1\d{4}|1([-. ])\d{3}\2\d{3}\2\d{4}|[06-9]\d{4} \d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
+  /^(?:[02-9]\d{9}|0\d{10}|\d{3}[-. ]\d{3}[-. ]\d{4}|1[-. ]\d{3}[-. ]\d{3}[-. ]\d{4}|[06-9]\d{4}[-. ]\d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
 /** After a number that is not a phone's: a currency or an amount's unit. */
 const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
 /** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
@@ -227,24 +227,39 @@ function isPhone(match: string, before: string, after: string): boolean {
 
 /** A phone match's last group and the separator before it. */
 const LAST_GROUP = /[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?$/u;
+/** A phone match's first group and the separator after it. */
+const FIRST_GROUP = /^\(?\d{1,12}\)?[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}/u;
 
 function removePhones(line: string): { text: string; found: boolean } {
   let found = false;
   const text = line.replace(PHONE, (match: string, offset: number) => {
     // Keep a space the match took at either end: only the number goes.
-    let core = match.trim();
-    const start = offset + match.indexOf(core);
-    const before = line.slice(Math.max(0, start - 24), start);
+    let head = match.trim();
+    let start = offset + match.indexOf(head);
     // The match may have taken in a number that follows the phone ("98765 43210 9am",
-    // "(415) 555-0100 24/7"): its shorter forms are tried, last group off each time.
-    while (!isPhone(core, before, line.slice(start + core.length, start + core.length + 12))) {
-      const shorter = core.replace(LAST_GROUP, '');
-      if (shorter === core) return match;
-      core = shorter;
+    // "(415) 555-0100 24/7"): its shorter forms are tried, last group off each time. Or one
+    // before it ("Suite 200 415-555-0100"): then the same from its next group.
+    for (;;) {
+      const before = line.slice(Math.max(0, start - 24), start);
+      let core: string | undefined = head;
+      while (!isPhone(core, before, line.slice(start + core.length, start + core.length + 12))) {
+        const shorter: string = core.replace(LAST_GROUP, '');
+        if (shorter === core) {
+          core = undefined;
+          break;
+        }
+        core = shorter;
+      }
+      if (core !== undefined) {
+        found = true;
+        const at = start - offset;
+        return match.slice(0, at) + match.slice(at + core.length);
+      }
+      const rest = head.replace(FIRST_GROUP, '');
+      if (rest === head || rest === '') return match;
+      start += head.length - rest.length;
+      head = rest;
     }
-    found = true;
-    const at = match.indexOf(core);
-    return match.slice(0, at) + match.slice(at + core.length);
   });
   return { text, found };
 }

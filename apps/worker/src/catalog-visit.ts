@@ -1251,12 +1251,10 @@ export async function runVisit(
     result.end.kind === 'read' &&
     seen.size > 0
   ) {
-    const listChanged = changed;
     const unlisted = textsToFetch(stored.values(), requested).filter(
       (job) => !seen.has(job.jobId) && !settled.has(job.jobId),
     );
     for (const job of unlisted) settled.add(job.jobId);
-    changed = listChanged;
   }
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
   // the read already did, or descriptions are known to be waiting.
