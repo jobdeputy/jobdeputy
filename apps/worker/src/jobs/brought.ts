@@ -1,5 +1,6 @@
 import {
   broughtBoards,
+  cleanedName,
   contentHash,
   descriptionHash,
   type ExtractedJob,
@@ -36,6 +37,9 @@ export interface BroughtReading {
 /** How long the catalog is looked in for a brought job, at most: the job is saved either way. */
 export const LOOKUP_BUDGET_MS = 5_000;
 
+/** #385: at most this many 1 MB pages of a board's open jobs for a match (about 5 MB). */
+export const BROUGHT_MATCH_PAGES = 5;
+
 /**
  * The catalog's job this brought job is, if any; `looked` false when it could not be asked, or
  * not within `LOOKUP_BUDGET_MS` (a large board read whole by the employer's name).
@@ -46,15 +50,18 @@ async function lookUp(
   budgetMs = LOOKUP_BUDGET_MS,
 ): Promise<{ looked: boolean; match?: CatalogJob }> {
   if (!catalog) return { looked: false };
+  // Past the budget the lookup stops: no read is sent after it, and the one in flight is aborted.
+  const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<{ looked: boolean }>((resolve) => {
     timer = setTimeout(() => {
       logger.warn('The catalog took too long; the brought job is saved unmatched');
+      stop.abort();
       resolve({ looked: false });
     }, budgetMs);
   });
   try {
-    return await Promise.race([look(paste, catalog), late]);
+    return await Promise.race([look(paste, catalog, stop.signal), late]);
   } finally {
     clearTimeout(timer);
   }
@@ -63,6 +70,7 @@ async function lookUp(
 async function look(
   paste: CrawlPaste,
   catalog: CrawlCatalogDeps,
+  signal: AbortSignal,
 ): Promise<{ looked: boolean; match?: CatalogJob }> {
   try {
     const [switches, costMode] = await Promise.all([catalog.switches(), catalog.costMode()]);
@@ -72,8 +80,11 @@ async function look(
     const adapterOn = (id: string) =>
       (switches.adapters as Record<string, { enabled?: boolean } | undefined>)[id]?.enabled ===
       true;
+    // A board too large to read whole within its pages: not checked, so nothing is learned.
+    let unchecked = false;
     for (const board of broughtBoards(paste.link, paste.companyName)) {
-      const row = await catalog.board(board.boardKey);
+      if (signal.aborted) return { looked: false };
+      const row = await catalog.board(board.boardKey, signal);
       // Nothing of an opted-out or paused board is given out.
       // Nor of one removed, or not read yet.
       if (!row || ['opted_out', 'paused', 'removed', 'new'].includes(row.status)) continue;
@@ -82,16 +93,38 @@ async function look(
       // A board found by a slug alone is the employer's only when its own name says so.
       if (board.byName && row.name !== undefined && !isEmployersBoard(paste.companyName, row, []))
         continue;
+      if (signal.aborted) return { looked: false };
       // The posting a link names is read alone, never the whole board.
-      const jobs = await catalog.jobs(board.boardKey, board.jobId);
-      if (board.byName && !isEmployersBoard(paste.companyName, row, jobs)) continue;
+      let jobs: CatalogJob[];
+      if (board.jobId !== undefined) {
+        jobs = await catalog.jobs(board.boardKey, board.jobId, signal);
+      } else {
+        const read = await catalog.matchCandidates(board.boardKey, signal);
+        if (!read.complete) {
+          unchecked = true;
+          continue;
+        }
+        jobs = read.jobs;
+      }
+      // A board (its link's or its name's) is the employer's only when its name, or its jobs'
+      // employer, is the one the person typed.
+      if (board.jobId === undefined && !isEmployersBoard(paste.companyName, row, jobs)) continue;
       const match = matchBrought(
         { title: paste.title, location: paste.location, jobId: board.jobId },
         jobs,
       );
+      // A posting the link names is the person's job only with its title or its employer.
+      if (
+        match &&
+        board.jobId !== undefined &&
+        cleanedName(match.title) !== cleanedName(paste.title) &&
+        !isEmployersBoard(paste.companyName, row, [match])
+      ) {
+        continue;
+      }
       if (match) return { looked: true, match };
     }
-    return { looked: true };
+    return { looked: !unchecked };
   } catch (error) {
     // The person's job is saved either way: a match is a help, never a condition.
     logger.warn('The catalog could not be read; the brought job is saved unmatched', {

@@ -399,6 +399,37 @@ describe('a brought job’s catalog match (#385)', () => {
     expect(body(await get(noBoard)).catalogMatch).toEqual({ gone: true });
   });
 
+  it('hides the apply page a gone match gave, and a match past its ttl is gone (#497)', async () => {
+    const matched = (catalogJob: NonNullable<JobsDeps['catalogJob']>) => ({
+      ...deps({
+        get: vi.fn(async () =>
+          job({
+            origin: 'pasted',
+            catalogRef: REF,
+            applyUrl: 'https://boards.greenhouse.io/acme/jobs/11',
+          }),
+        ),
+      }),
+      ...ON,
+      catalogJob,
+    });
+    const expired = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer', ttl: 1 })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    const res = body(await get(expired));
+    expect(res.catalogMatch).toEqual({ gone: true });
+    expect(res.applyUrl).toBeUndefined();
+    // A live match keeps it.
+    const live = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    expect(body(await get(live)).applyUrl).toBe('https://boards.greenhouse.io/acme/jobs/11');
+  });
+
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {
     const d = deps();
     const del = (dd: JobsDeps, scope = WEB_SCOPE) =>

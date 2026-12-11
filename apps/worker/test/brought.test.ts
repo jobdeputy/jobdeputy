@@ -18,8 +18,9 @@ describe('broughtReading: the catalog lookup’s time budget (#385)', () => {
       })),
       costMode: vi.fn(async () => 'normal' as const),
       // A board read that never ends (a large board, a slow table).
-      board: vi.fn(() => new Promise<never>(() => {})),
+      board: vi.fn((_key: string, _signal?: AbortSignal) => new Promise<never>(() => {})),
       jobs: vi.fn(async () => []),
+      matchCandidates: vi.fn(async () => ({ jobs: [], complete: true })),
       addBoard: vi.fn(async () => 'added' as const),
       countMissing: vi.fn(async () => {}),
     };
@@ -38,5 +39,8 @@ describe('broughtReading: the catalog lookup’s time budget (#385)', () => {
     expect(read.looked).toBe(false);
     expect(read.match).toBeUndefined();
     expect(read.posting.matchUnchecked).toBe(true);
+    // The read in flight is aborted, so nothing goes on past the budget.
+    const signal = catalog.board.mock.calls[0]?.[1] as AbortSignal | undefined;
+    expect(signal?.aborted).toBe(true);
   });
 });

@@ -469,3 +469,30 @@ describe('CatalogJobRepository (#369)', () => {
     expect(input).not.toHaveProperty('FilterExpression');
   });
 });
+
+describe('CatalogJobRepository.matchCandidates (#385)', () => {
+  it('reads open jobs, projected, not strongly consistent, at most maxPages pages', async () => {
+    const { send, client: c } = client(() => ({
+      Items: [{ boardKey: 'greenhouse:acme', jobId: '1', title: 'Engineer' }],
+      LastEvaluatedKey: { boardKey: 'greenhouse:acme', jobId: '1' },
+    }));
+    const repo = new CatalogJobRepository(c, 'jobs');
+    const read = await repo.matchCandidates('greenhouse:acme', { maxPages: 2 });
+    expect(read.complete).toBe(false);
+    expect(read.jobs).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(2);
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.ConsistentRead).toBeUndefined();
+    expect(input.FilterExpression).toBe('attribute_not_exists(#closed)');
+    expect(Object.values(input.ExpressionAttributeNames)).toEqual(
+      expect.arrayContaining(['title', 'companyName', 'locations', 'applyUrl']),
+    );
+    expect(Object.values(input.ExpressionAttributeNames)).not.toContain('description');
+    const whole = client(() => ({ Items: [] }));
+    expect(
+      await new CatalogJobRepository(whole.client, 'jobs').matchCandidates('greenhouse:acme', {
+        maxPages: 2,
+      }),
+    ).toEqual({ jobs: [], complete: true });
+  });
+});

@@ -271,7 +271,21 @@ export function jobSummary(j: JobSummaryItem) {
  * brought or not matched; `gone` when the posting left, or its board gives nothing out;
  * `unread` (logged) when the catalog cannot be read now.
  */
-async function catalogMatch(job: Job, deps: JobsDeps) {
+/** #385: a brought job without the apply page its (now gone) match gave it. */
+function withoutApply(job: Job): Job {
+  const { applyUrl: _gone, ...rest } = job;
+  return rest as Job;
+}
+
+async function catalogMatch(
+  job: Job,
+  deps: JobsDeps,
+): Promise<{
+  catalogMatch?:
+    | { title: string; companyName?: string; closedAt?: string }
+    | { gone: true }
+    | { unread: true };
+}> {
   if (!isBrought(job) || !job.catalogRef) return {};
   // A stack without the catalog: the match is there (and can be removed), never shown.
   if (!deps.catalogJob || !deps.catalogBoardStatus) return { catalogMatch: { unread: true } };
@@ -309,7 +323,11 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
     )
       return { catalogMatch: { gone: true } };
     const found = await deps.catalogJob(boardKey, jobId);
-    if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };
+    // Past its `ttl` (DynamoDB deletes late): gone, as if deleted.
+    const expired = found?.ttl !== undefined && found.ttl * 1000 <= deps.now().getTime();
+    if (!found || expired || found.closedReason === 'board_opted_out') {
+      return { catalogMatch: { gone: true } };
+    }
     return {
       catalogMatch: {
         title: found.title,
@@ -593,8 +611,11 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const job = await deps.repo.get(caller.userId, id.data);
       if (!job) return problem(404, 'Not found', { requestId });
-      if (!caller.webScope) return json(200, toView(job));
-      return json(200, { ...jobView(job), ...(await catalogMatch(job, deps)) });
+      // #385: a brought job whose match is gone carries no apply page from it (hidden when read).
+      const match = await catalogMatch(job, deps);
+      const shown = match.catalogMatch && 'gone' in match.catalogMatch ? withoutApply(job) : job;
+      if (!caller.webScope) return json(200, toView(shown));
+      return json(200, { ...jobView(shown), ...match });
     }
     case 'DELETE /me/jobs/{jobId}/catalog-ref': {
       // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).

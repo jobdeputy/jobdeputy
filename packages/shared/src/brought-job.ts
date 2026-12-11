@@ -105,7 +105,12 @@ const cleaned = (text: string) =>
 export function broughtCompanyKey(companyName: string): string {
   // Cut after normalizing (a character can grow to many): well inside every key limit.
   // Cut by UTF-16 length, as every schema counts it, never inside a surrogate pair.
-  let name = cleaned(companyName).replaceAll(' ', '-').slice(0, BROUGHT_KEY_CHARS);
+  // Never a `#`: the key sits inside `COMPANY#…` and `APPLIED#…` sort keys.
+  let name = cleaned(companyName)
+    .replaceAll('#', '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, BROUGHT_KEY_CHARS);
   if (/[\uD800-\uDBFF]$/.test(name)) name = name.slice(0, -1);
   return `${BROUGHT_COMPANY_PREFIX}${name}`;
 }

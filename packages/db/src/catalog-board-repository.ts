@@ -342,10 +342,14 @@ export class CatalogBoardRepository {
   }
 
   /** A board, or none. Never one of the table's other item kinds. */
-  async getBoard(boardKey: string): Promise<CatalogBoard | undefined> {
+  async getBoard(
+    boardKey: string,
+    options: { abortSignal?: AbortSignal } = {},
+  ): Promise<CatalogBoard | undefined> {
     if (!isBoardKey(boardKey)) return undefined;
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
+      options.abortSignal ? { abortSignal: options.abortSignal } : {},
     );
     if (!Item) return undefined;
     const requested = Item.detailsRequested;
