@@ -8,8 +8,44 @@ import {
   workdayLookalikes,
   workdaySeedHosts,
   workdaySitesFromRobots,
+  workdaySitesOrder,
   workdayTenantHost,
 } from '../src/index.js';
+
+describe('the order a run asks the hosts in (#388, review round 2)', () => {
+  const NOW = new Date('2026-12-10T00:00:00.000Z');
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+  const h = (t: string, dc: string) => `${t}.${dc}.myworkdayjobs.com`;
+
+  it('never read first, data centres taking turns; then the longest unread; none read within 7 days', () => {
+    const hosts = [
+      h('a1', 'wd5'),
+      h('a2', 'wd5'),
+      h('b1', 'wd1'),
+      h('c', 'wd5'),
+      h('d', 'wd1'),
+      h('e', 'wd3'),
+    ];
+    const checked = new Map([
+      [h('c', 'wd5'), ago(8)],
+      [h('d', 'wd1'), ago(20)],
+      [h('e', 'wd3'), ago(2)],
+    ]);
+    expect(workdaySitesOrder(hosts, checked, NOW)).toEqual({
+      due: [h('a1', 'wd5'), h('b1', 'wd1'), h('a2', 'wd5'), h('d', 'wd1'), h('c', 'wd5')],
+      recent: [h('e', 'wd3')],
+    });
+  });
+
+  it('a date it cannot read counts as the oldest', () => {
+    const hosts = [h('x', 'wd5'), h('y', 'wd5')];
+    const checked = new Map([
+      [h('x', 'wd5'), ago(9)],
+      [h('y', 'wd5'), 'not a date'],
+    ]);
+    expect(workdaySitesOrder(hosts, checked, NOW).due).toEqual([h('y', 'wd5'), h('x', 'wd5')]);
+  });
+});
 
 /**
  * #388: a Workday company's other public sites, from the `Sitemap:` lines of its own

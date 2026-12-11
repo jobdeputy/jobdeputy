@@ -13,6 +13,7 @@ import {
 import {
   CatalogBoardRepository,
   CatalogRobotsCache,
+  CatalogSitesMemory,
   CatalogVisitStore,
   documentClient,
   ssmCatalogSwitchesOrThrow,
@@ -206,14 +207,16 @@ async function run(
     const minutes = Math.ceil(sitesRunMs(Math.min(seeds.hosts.length, sitesHosts), gapMs) / 60_000);
     console.log(
       `Workday companies: ${seeds.hosts.length} hosts; left out: ${JSON.stringify(seeds.skipped)}. ` +
-        `This run reads at most ${sitesHosts} of them, one request every ` +
-        `${Math.max(gapMs, WORKDAY_SITES_LIMITS.minGapMs) / 1000} s: about ${minutes} minutes ` +
-        '(less for hosts read within the last day), then the checks of the sites found.',
+        `This run reads at most ${sitesHosts} of them, one request at least every ` +
+        `${Math.max(gapMs, WORKDAY_SITES_LIMITS.minGapMs) / 1000} s: at least ${minutes} minutes ` +
+        '(a host that does not answer takes up to its timeout; hosts read within the week are ' +
+        'skipped), then the checks of the sites found.',
     );
     const found = await findWorkdaySites(
       {
         lanes: visits,
         robots,
+        memory: new CatalogSitesMemory(client, table),
         fetcher: catalogFetcher,
         adapterOn: adapterOn('workday'),
         tripped: () => visits.adapterTripped('workday'),

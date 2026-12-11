@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { type BoardCandidate, candidateOf, workdaySeedHosts } from '@jobdeputy/catalog';
 import type { CostMode } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
-import { type ImportDeps, ImportRefused, runImport } from '../src/catalog-import.js';
+import {
+  type ImportDeps,
+  ImportRefused,
+  isProdStack,
+  refuseProdWrite,
+  runImport,
+} from '../src/catalog-import.js';
 import {
   findWorkdaySites,
   refuseProdSites,
@@ -34,10 +40,17 @@ interface World {
   /** One answer, or one per call (the last repeats). */
   tripped?: boolean | boolean[];
   costModes?: CostMode[];
+  /** The step's memory (`SITES#<host>`: when it last read the host), shared between runs. */
+  memory?: Map<string, string>;
+  /** `ROBOTS#` entries already there (a visit's). */
+  cached?: Record<string, string>;
+  /** The run's clock. */
+  start?: number;
 }
 
 function world(given: World = {}) {
-  let clock = NOW;
+  let clock = given.start ?? NOW;
+  const memory = given.memory ?? new Map<string, string>();
   const calls = {
     requests: [] as string[],
     sleeps: [] as number[],
@@ -46,7 +59,7 @@ function world(given: World = {}) {
     lanesRead: [] as string[],
     logs: [] as string[],
   };
-  const cache = new Map<string, string>();
+  const cache = new Map<string, string>(Object.entries(given.cached ?? {}));
   const modes = [...(given.costModes ?? [])];
   const trips = Array.isArray(given.tripped) ? [...given.tripped] : [given.tripped ?? false];
   const deps: SitesDeps = {
@@ -66,6 +79,13 @@ function world(given: World = {}) {
       get: async (host) => cache.get(host),
       put: async (host, rules) => {
         cache.set(host, rules);
+      },
+    },
+    memory: {
+      checkedAt: async (hosts) =>
+        new Map(hosts.flatMap((h) => (memory.has(h) ? [[h, memory.get(h) as string]] : []))),
+      note: async (host, at) => {
+        memory.set(host, at.toISOString());
       },
     },
     // As the safe fetcher does: the caller's gap before every request.
@@ -100,6 +120,7 @@ function world(given: World = {}) {
     deps,
     calls,
     cache,
+    memory,
     find: (hosts: string[], options: SitesOptions = { maxHosts: 100, maxSites: 500 }) =>
       findWorkdaySites(deps, hosts, options),
   };
@@ -328,7 +349,7 @@ describe('review round 1 (#388)', () => {
   const lines = (host: string, n: number) =>
     Array.from({ length: n }, (_, i) => `Sitemap: https://${host}/Site${i}/siteMap.xml`).join('\n');
 
-  it('a second run moves on: hosts read within the day are not asked again, held sites fill no cap', async () => {
+  it('a second run moves on: hosts the step read within 7 days are not asked again, held sites fill no cap', async () => {
     const w = world({
       robots: {
         [A]: { status: 200, text: ROBOTS_OF_A },
@@ -346,7 +367,7 @@ describe('review round 1 (#388)', () => {
       maxSites: 7,
       isHeld: (key) => held.has(key),
     });
-    // No second request to A or B the same day: their robots.txt is still in the cache.
+    // No second request to A or B: the step read them (`SITES#`) within 7 days.
     expect(w.calls.requests).toEqual([
       `https://${A}/robots.txt`,
       `https://${B}/robots.txt`,
@@ -357,7 +378,7 @@ describe('review round 1 (#388)', () => {
     );
     expect(second.report.recent).toBe(2);
 
-    // A day later the cache has gone: B's held sites are their own drop, so the rest come.
+    // When B's turn comes again: its held sites are their own drop, so the rest come.
     const later = world({ robots: { [B]: { status: 200, text: lines(B, 15) } } });
     const known = new Set([
       ...held,
@@ -399,20 +420,11 @@ describe('review round 1 (#388)', () => {
       },
     });
     const { report } = await w.find(hosts);
+    // Data centres take turns (round 2): wd1, wd5, wd1, wd5, wd5; the fourth wd5 host is not asked.
     expect(w.calls.requests).toEqual(
-      [wd1[0], wd5[0], wd5[1], wd5[2], wd1[1]].map((h) => `https://${h}/robots.txt`),
+      [wd1[0], wd5[0], wd1[1], wd5[1], wd5[2]].map((h) => `https://${h}/robots.txt`),
     );
     expect(report.notNow).toBe(4);
-  });
-
-  it('stops the whole step when every data centre it has seen is stopped', async () => {
-    const wd5 = ['a1', 'a2', 'a3'].map((t) => `${t}.wd5.myworkdayjobs.com`);
-    const w = world({
-      robots: Object.fromEntries(wd5.map((h) => [h, { status: 503 }])),
-    });
-    const { report } = await w.find([...wd5, 'z.wd1.myworkdayjobs.com', 'y.wd3.myworkdayjobs.com']);
-    expect(w.calls.requests).toHaveLength(3);
-    expect(report.notNow).toBe(5);
   });
 
   it('asks before each host whether the adapter switched itself off', async () => {
@@ -437,5 +449,132 @@ describe('review round 1 (#388)', () => {
     expect(() => refuseProdSites('jobdeputy-prod-iad', true, true)).not.toThrow();
     expect(() => refuseProdSites('jobdeputy-dev-iad', true, false)).not.toThrow();
     expect(() => refuseProdSites('jobdeputy-prod-iad', false, false)).not.toThrow();
+  });
+});
+
+describe('review round 2 (#388)', () => {
+  const DAY = 86_400_000;
+  const on = (dc: string, ...tenants: string[]) =>
+    tenants.map((t) => `${t}.${dc}.myworkdayjobs.com`);
+  const robotsOf = (hosts: string[], answer: RobotsAnswer | Error) =>
+    Object.fromEntries(hosts.map((h) => [h, answer]));
+  const asked = (w: { calls: { requests: string[] } }) =>
+    w.calls.requests.map((url) => new URL(url).hostname);
+
+  it('runs a day apart get past the first maxHosts hosts: the step remembers what it read', async () => {
+    const hosts = on('wd5', 'h1', 'h2', 'h3', 'h4');
+    const memory = new Map<string, string>();
+    const first = world({ memory, robots: robotsOf(hosts, { status: 404 }) });
+    await first.find(hosts, { maxHosts: 2, maxSites: 500 });
+    expect(asked(first)).toEqual(hosts.slice(0, 2));
+    expect([...memory.keys()]).toEqual(hosts.slice(0, 2));
+    // More than 24 hours later, with no ROBOTS# left: the hosts never read come first.
+    const second = world({
+      memory,
+      start: NOW + 25 * 3_600_000,
+      robots: robotsOf(hosts, { status: 404 }),
+    });
+    const { report } = await second.find(hosts, { maxHosts: 2, maxSites: 500 });
+    expect(asked(second)).toEqual(hosts.slice(2));
+    // A week after a host was read, its turn comes again, the longest unread first.
+    const third = world({ memory, start: NOW + 8 * DAY, robots: robotsOf(hosts, { status: 404 }) });
+    await third.find(hosts, { maxHosts: 2, maxSites: 500 });
+    expect(asked(third)).toEqual(hosts.slice(0, 2));
+    // In the second run the first two hosts were read within the week: not asked.
+    expect(report.recent).toBe(2);
+  });
+
+  it('a host with a fresh ROBOTS# entry (a visit’s) but no SITES# is read: the cache holds no Sitemap lines', async () => {
+    const w = world({
+      cached: { [A]: 'D /refreshFacet/' },
+      robots: { [A]: { status: 200, text: ROBOTS_OF_A } },
+    });
+    const { sites, report } = await w.find([A]);
+    expect(asked(w)).toEqual([A]);
+    expect(sites).toHaveLength(5);
+    expect(report.recent).toBe(0);
+  });
+
+  it('remembers a host only when its robots.txt was read: not after a 429, a 5xx or a timeout', async () => {
+    const w = world({
+      robots: {
+        ...robotsOf(on('wd1', 'ok'), { status: 200, text: '' }),
+        ...robotsOf(on('wd3', 'gone'), { status: 404 }),
+        ...robotsOf(on('wd5', 'slow'), { status: 429 }),
+        ...robotsOf(on('wd12', 'down'), { status: 503 }),
+        ...robotsOf(on('wd103', 'lost'), new FetchError('timeout', true)),
+      },
+    });
+    await w.find([
+      ...on('wd1', 'ok'),
+      ...on('wd3', 'gone'),
+      ...on('wd5', 'slow'),
+      ...on('wd12', 'down'),
+      ...on('wd103', 'lost'),
+    ]);
+    expect([...w.memory.keys()].sort()).toEqual([...on('wd3', 'gone'), ...on('wd1', 'ok')].sort());
+  });
+
+  it('counts timeouts and lost connections as refusals: 429, 429, timeout stops a data centre', async () => {
+    const hosts = on('wd5', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9');
+    const answers: (RobotsAnswer | Error)[] = [
+      { status: 429 },
+      { status: 429 },
+      new FetchError('timeout', true),
+    ];
+    const w = world({
+      robots: Object.fromEntries(hosts.map((h, i) => [h, answers[i % 3] as RobotsAnswer | Error])),
+    });
+    const { report } = await w.find(hosts);
+    expect(asked(w)).toEqual(hosts.slice(0, 3));
+    expect(report.stoppedDataCentres).toEqual(['wd5']);
+    expect(report.notNow).toBe(9);
+
+    const lost = world({
+      robots: robotsOf(hosts, new FetchError('unreachable', true)),
+    });
+    await lost.find(hosts);
+    expect(asked(lost)).toEqual(hosts.slice(0, 3));
+  });
+
+  it('only a real answer that is not 429 or 5xx starts the count again', async () => {
+    const hosts = on('wd5', 'a1', 'a2', 'a3', 'a4', 'a5');
+    const w = world({
+      robots: {
+        [hosts[0] as string]: { status: 429 },
+        [hosts[1] as string]: { status: 429 },
+        [hosts[2] as string]: { status: 404 },
+        [hosts[3] as string]: { status: 429 },
+        [hosts[4] as string]: { status: 429 },
+      },
+    });
+    await w.find(hosts);
+    expect(asked(w)).toEqual(hosts);
+  });
+
+  it('a stopped data centre does not stop the others, and data centres take turns', async () => {
+    const wd5 = on('wd5', 'a1', 'a2', 'a3', 'a4');
+    const wd12 = on('wd12', 'd', 'e');
+    const w = world({
+      robots: { ...robotsOf(wd5, { status: 429 }), ...robotsOf(wd12, { status: 404 }) },
+    });
+    const { report } = await w.find([...wd5, ...wd12]);
+    expect(asked(w)).toEqual([wd5[0], wd12[0], wd5[1], wd12[1], wd5[2]]);
+    expect(report).toMatchObject({ read: 2, notNow: 4, stoppedDataCentres: ['wd5'] });
+  });
+
+  it('tells the operator how to fix a row it cannot read, and the key rule', () => {
+    expect(() => refuseUnreadableWorkday(['Workday:acme.wd5.myworkdayjobs.com/External'])).toThrow(
+      /fix or delete each row.*opt-out.*lowercase/s,
+    );
+  });
+
+  it('a stack named for prod by any dash-separated part needs --write-prod', () => {
+    expect(isProdStack('jobdeputy-prod')).toBe(true);
+    expect(isProdStack('jobdeputy-prod-iad')).toBe(true);
+    expect(isProdStack('jobdeputy-dev-iad')).toBe(false);
+    expect(isProdStack('jobdeputy-production-iad')).toBe(false);
+    expect(() => refuseProdSites('jobdeputy-prod', true, false)).toThrow(ImportRefused);
+    expect(() => refuseProdWrite('jobdeputy-prod', true, false)).toThrow(ImportRefused);
   });
 });

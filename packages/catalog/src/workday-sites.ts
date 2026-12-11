@@ -20,7 +20,8 @@ export const WORKDAY_SITES_LIMITS = Object.freeze({
   sitemapLines: 50,
   /**
    * New sites one company (one tenant host) may bring in a run. A site the catalog holds is not
-   * new, and does not count: the next run (a day later) brings the ones past the cap.
+   * new, and does not count: the next time the step reads the host (a week later at the soonest,
+   * `SITES_RECHECK_MS`) brings the ones past the cap.
    */
   sitesPerHost: 10,
   /** Hosts whose robots.txt one run reads, by default (`--sites-hosts`), and at most. */
@@ -40,6 +41,61 @@ export const WORKDAY_SITES_LIMITS = Object.freeze({
 /** The data centre of a tenant host (`acme.wd5.myworkdayjobs.com` → `wd5`). */
 export function workdayDataCentre(host: string): string | undefined {
   return /\.(wd\d{1,3})\.myworkdayjobs\.com$/.exec(host)?.[1];
+}
+
+/** A host the step read (`SITES#<host>`) is read again no sooner than this. */
+export const SITES_RECHECK_MS = 7 * 24 * 3_600_000;
+
+/**
+ * The order a run asks the hosts in, from when the step last read each (`checkedAt`, its own
+ * `SITES#` memory, never the robots.txt cache): the hosts it never read first, then the longest
+ * unread; a host read within `SITES_RECHECK_MS` is `recent` and not asked. Within each group the
+ * data centres take turns, so one centre's hosts never all come first.
+ */
+export function workdaySitesOrder(
+  hosts: readonly string[],
+  checkedAt: ReadonlyMap<string, string>,
+  now: Date,
+): { due: string[]; recent: string[] } {
+  const never: string[] = [];
+  const read: { host: string; at: number }[] = [];
+  const recent: string[] = [];
+  for (const host of hosts) {
+    const when = checkedAt.get(host);
+    if (when === undefined) {
+      never.push(host);
+      continue;
+    }
+    // A date that cannot be read is as old as can be.
+    const at = Number.isNaN(Date.parse(when)) ? 0 : Date.parse(when);
+    if (now.getTime() - at < SITES_RECHECK_MS) recent.push(host);
+    else read.push({ host, at });
+  }
+  read.sort((a, b) => a.at - b.at);
+  return {
+    due: [...takingTurns(never), ...takingTurns(read.map((r) => r.host))],
+    recent,
+  };
+}
+
+/** One host of each data centre in turn, each centre's hosts in the order given. */
+function takingTurns(hosts: readonly string[]): string[] {
+  const byCentre = new Map<string, string[]>();
+  for (const host of hosts) {
+    const centre = workdayDataCentre(host) ?? host;
+    const queue = byCentre.get(centre) ?? [];
+    queue.push(host);
+    byCentre.set(centre, queue);
+  }
+  const queues = [...byCentre.values()];
+  const out: string[] = [];
+  for (let i = 0; out.length < hosts.length; i++) {
+    for (const queue of queues) {
+      const host = queue[i];
+      if (host !== undefined) out.push(host);
+    }
+  }
+  return out;
 }
 
 /**

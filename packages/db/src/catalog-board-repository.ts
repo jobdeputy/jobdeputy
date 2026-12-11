@@ -116,7 +116,7 @@ export type ScannedBoard = Pick<
 >;
 
 /** The table's other item kinds (data-model section 19). */
-const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
+const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING|SITES)#/;
 
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
@@ -346,7 +346,7 @@ export class CatalogBoardRepository {
   /**
    * Every board, and the adapters whose `ADAPTER#<id>` item says `tripped`, in one scan of the
    * table (eventually consistent: the write that queues a visit checks again). Only what the
-   * planner reads is kept, so a large catalog fits in memory. The other item kinds (`ROBOTS#`,
+   * planner reads is kept, so a large catalog fits in memory. The other item kinds (`ROBOTS#`, `SITES#`,
    * `LANE#`, `META#`) and the dev test route's boards (`TEST_BOARD_PREFIX`) are skipped.
    */
   async scanBoards(): Promise<BoardScan> {

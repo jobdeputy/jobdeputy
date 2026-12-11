@@ -2,7 +2,6 @@ import {
   BACKOFF,
   type BoardCandidate,
   backoffUntil,
-  decodeRules,
   encodeRules,
   isNeverRead,
   laneWaitMs,
@@ -16,10 +15,11 @@ import {
   workdayDataCentre,
   workdayLookalikes,
   workdaySitesFromRobots,
+  workdaySitesOrder,
 } from '@jobdeputy/catalog';
-import type { CatalogVisitStore } from '@jobdeputy/db';
+import type { CatalogSitesMemory, CatalogVisitStore } from '@jobdeputy/db';
 import type { CostMode } from '@jobdeputy/shared';
-import { ImportRefused } from './catalog-import.js';
+import { ImportRefused, isProdStack } from './catalog-import.js';
 import type { VisitFetcher, VisitFetchHooks } from './catalog-visit.js';
 import { FetchError, RefusedHostError } from './fetch/fetcher.js';
 
@@ -31,13 +31,17 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
  * lines name the company's sites (`workdaySitesFromRobots`). It reads nothing else: a site found
  * is only a candidate, which the import then checks and adds as any other board (#387).
  *
+ * Which hosts, in what order: the step remembers when it read each host itself (`SITES#<host>`,
+ * 30 days, written only when robots.txt answered). It asks the hosts it never read first, then
+ * the longest unread, the data centres taking turns, and none it read within a week, so runs a
+ * day apart move through every host. The robots.txt cache (`ROBOTS#`, rules only, refreshed by
+ * every visit) cannot say which sites a host lists, so it never makes a host skipped.
+ *
  * Pacing: the Workday adapter's gap from the stack's last request to the host (`LANE#<host>`),
  * and one gap of at least 2 s between any two requests of the step, whatever the host (every
- * tenant is its own lane, but a data centre's tenants answer from one place). Three 429s or 5xx
- * answers in a row from one data centre stop the step there; when every data centre it has asked
- * is stopped, the step stops. A host whose robots.txt the stack read within the last 24 hours
- * (`ROBOTS#` is still there) is not asked again: the run moves on to the next hosts, and that
- * host's turn comes when its cache entry has gone.
+ * tenant is its own lane, but a data centre's tenants answer from one place). Three refusals in
+ * a row from one data centre (a 429, a 5xx, a timeout, no connection) stop the step there; the
+ * other data centres go on.
  *
  * Nothing is read unless the Workday adapter is switched on (and has not switched itself off,
  * asked before each host), and never with the cost mode `paused`.
@@ -46,6 +50,8 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
 export interface SitesDeps {
   lanes: Pick<CatalogVisitStore, 'lane' | 'noteRequest' | 'backOff'>;
   robots: RobotsCache;
+  /** The step's own memory of the hosts it read (`SITES#<host>`). */
+  memory: Pick<CatalogSitesMemory, 'checkedAt' | 'note'>;
   /** The visits' fetcher (`catalogFetcher`), with this step's hooks. */
   fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
   /** The Workday adapter's switch is on. */
@@ -73,11 +79,11 @@ export interface SitesReport {
   /** Hosts given, and those whose robots.txt was read (answered, whatever the answer). */
   hosts: number;
   read: number;
-  /** Not asked: the stack read its robots.txt within the last 24 hours. */
+  /** Not asked: the step read its robots.txt within the last week (`SITES#`). */
   recent: number;
   /**
    * Not read: the host asked us to wait, did not answer, or answered 429 or a 5xx; or its data
-   * centre, or the whole step, was stopped after refusals.
+   * centre was stopped after refusals.
    */
   notNow: number;
   /** robots.txt not there (a 4xx), or one that moved to another host: it names no site here. */
@@ -110,7 +116,10 @@ export function stepGapMs(gapMs: number): number {
   return Math.max(gapMs, WORKDAY_SITES_LIMITS.minGapMs);
 }
 
-/** How long a run of `hosts` hosts takes at least, one request each, a step's gap apart. */
+/**
+ * The least time a run of `hosts` hosts takes, one request each, a step's gap apart. A host that
+ * does not answer takes longer (up to the fetcher's timeout).
+ */
 export function sitesRunMs(hosts: number, gapMs: number): number {
   return Math.max(0, hosts - 1) * stepGapMs(gapMs);
 }
@@ -123,31 +132,36 @@ export function refuseUnreadableWorkday(unreadable: readonly string[]): void {
   const rows = workdayLookalikes(unreadable);
   if (rows.length === 0) return;
   throw new ImportRefused(
-    `The board table has rows that look like Workday boards but are not keys a board may have ` +
-      `(written by hand?): ${JSON.stringify(rows)}. An opt-out among them would not be seen: ` +
-      'fix them (a key is lowercase, docs/data-model.md section 19) before looking for sites.',
+    `The board table has rows that look like Workday boards but are not keys a board may have: ` +
+      `${JSON.stringify(rows)}. A key is lowercase, with no spaces, as the runbook's opt-out step ` +
+      'gives it (docs/data-model.md section 19). An opt-out among these would not be seen, so ' +
+      'nothing is read: fix or delete each row; if it records an opt-out, write it again with the ' +
+      "runbook's opt-out step (scripts/catalog-opt-out.sh), key in lowercase, then run again.",
   );
 }
 
 /**
  * Looking for sites on a prod stack needs `--write-prod`, a dry run too: a dry run still asks the
- * sites and writes the stack's `LANE#` and `ROBOTS#` items.
+ * sites and writes the stack's `LANE#`, `ROBOTS#` and `SITES#` items.
  */
 export function refuseProdSites(stack: string, sites: boolean, writeProd: boolean): void {
-  if (stack.includes('-prod-') && sites && !writeProd) {
+  if (isProdStack(stack) && sites && !writeProd) {
     throw new ImportRefused(
       `${stack} is a prod stack: looking for Workday sites there needs --write-prod, a dry run too.`,
     );
   }
 }
 
+/** What a data centre's refusal is: a 429 or a 5xx, a timeout, no connection, a TLS failure. */
+const REFUSAL_CODES: ReadonlySet<string> = new Set(['timeout', 'unreachable', 'tls_error']);
+
 export async function findWorkdaySites(
   deps: SitesDeps,
-  hosts: readonly string[],
+  given: readonly string[],
   options: SitesOptions,
 ): Promise<{ sites: BoardCandidate[]; report: SitesReport }> {
   const report: SitesReport = {
-    hosts: hosts.length,
+    hosts: given.length,
     read: 0,
     recent: 0,
     notNow: 0,
@@ -174,11 +188,18 @@ export async function findWorkdaySites(
     return { sites, report };
   }
 
+  // Never read first, then the longest unread; none read within the week.
+  const { due: hosts, recent } = workdaySitesOrder(
+    given,
+    await deps.memory.checkedAt(given),
+    deps.now(),
+  );
+  report.recent = recent.length;
+
   const isHeld = options.isHeld ?? (() => false);
   const pace = { freeAt: Number.NEGATIVE_INFINITY, gapMs: stepGapMs(deps.gapMs) };
   const refusals = new Map<string, number>();
   const stopped = new Set<string>();
-  const seen = new Set<string>();
   let attempted = 0;
   for (const [i, host] of hosts.entries()) {
     const left = hosts.length - i;
@@ -192,6 +213,7 @@ export async function findWorkdaySites(
       report.neverRead += 1;
       continue;
     }
+    // A stopped data centre's hosts wait for a later run; the others go on.
     const centre = workdayDataCentre(host) ?? host;
     if (stopped.has(centre)) {
       report.notNow += 1;
@@ -209,24 +231,16 @@ export async function findWorkdaySites(
       deps.log(`The workday adapter switched itself off: ${left} hosts left unread.`);
       break;
     }
-    // Read within the day (by this step, a check or a visit): not asked again, so a second run
-    // the same day moves on to the next hosts.
-    const cached = await Promise.resolve()
-      .then(() => deps.robots.get(host))
-      .catch(() => undefined);
-    if (cached !== undefined && decodeRules(cached) !== undefined) {
-      report.recent += 1;
-      continue;
-    }
     attempted += 1;
     const room = Math.min(WORKDAY_SITES_LIMITS.sitesPerHost, options.maxSites - sites.length);
     const outcome = await readHost(deps, host, room, pace, isHeld);
     report.requests += outcome.requests;
-    if (outcome.requests > 0) seen.add(centre);
     if (outcome.kind === 'not_now') report.notNow += 1;
     else if (outcome.kind === 'never_read') report.neverRead += 1;
     else {
       report.read += 1;
+      // robots.txt answered: the step has read this host (a 429, a 5xx or no answer has not).
+      await deps.memory.note(host, deps.now());
       if (outcome.kind === 'no_list') report.noList += 1;
       else {
         report.sitemaps += outcome.found.sitemaps;
@@ -238,7 +252,8 @@ export async function findWorkdaySites(
     }
     deps.log(describe(host, outcome));
 
-    // Refusals in a row, per data centre: any other answer from it starts the count again.
+    // Refusals in a row, per data centre. Only a real answer that is not a refusal starts the
+    // count again; a lane already waiting, or a never-read redirect, neither counts nor resets.
     if (outcome.kind === 'not_now' && outcome.refused) {
       const count = (refusals.get(centre) ?? 0) + 1;
       refusals.set(centre, count);
@@ -248,13 +263,8 @@ export async function findWorkdaySites(
         deps.log(
           `${centre} refused ${count} times in a row: its other hosts wait for a later run.`,
         );
-        if ([...seen].every((c) => stopped.has(c))) {
-          report.notNow += left - 1;
-          deps.log(`Every data centre asked has refused: ${left - 1} hosts left unread.`);
-          break;
-        }
       }
-    } else if (outcome.requests > 0) {
+    } else if (outcome.kind === 'listed' || outcome.kind === 'no_list') {
       refusals.set(centre, 0);
     }
   }
@@ -262,7 +272,10 @@ export async function findWorkdaySites(
   return { sites, report };
 }
 
-/** `refused`: the host answered 429 or a 5xx (not a timeout, nor a lane already waiting). */
+/**
+ * `refused`: the host answered 429 or a 5xx, timed out, or could not be reached (not a lane
+ * already waiting).
+ */
 type HostOutcome = { requests: number } & (
   | { kind: 'not_now'; code: string; refused?: true }
   | { kind: 'never_read' }
@@ -318,7 +331,16 @@ async function readHost(
   } catch (error) {
     if (error instanceof RefusedHostError) return { kind: 'never_read', requests };
     // A timeout, no connection, a TLS failure: not judged, nothing is cached.
-    if (error instanceof FetchError) return { kind: 'not_now', code: error.code, requests };
+    if (error instanceof FetchError) {
+      // A timeout, no connection or a TLS failure is a refusal of the data centre's too: a
+      // centre that drops our connections must stop as one that answers 429 does.
+      return {
+        kind: 'not_now',
+        code: error.code,
+        ...(REFUSAL_CODES.has(error.code) ? { refused: true as const } : {}),
+        requests,
+      };
+    }
     throw error;
   }
   if (answer.status === 429 || answer.status >= 500) {
