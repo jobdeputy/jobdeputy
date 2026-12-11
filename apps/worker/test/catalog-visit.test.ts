@@ -1,8 +1,10 @@
 import {
+  type AdapterContext,
   adapterById,
   type ExtractedJob,
   feedReading,
   fixtureAdapter,
+  type ListFrom,
   type ListResult,
 } from '@jobdeputy/catalog';
 import { createJobReaders } from '@jobdeputy/catalog/classify';
@@ -94,6 +96,8 @@ const HOST = 'boards.example.test';
 const VISIT = '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
 const LIST = `https://${HOST}/list?page=1`;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** #463: a sitemap adapter's own validator: a hash, the mark, the round's turn and its time. */
+const OWN_SITEMAP = `sitemap:${'0'.repeat(32)}:1765000000000:12345:1765000000000`;
 
 const listed = (id: string, over: Partial<ExtractedJob> = {}): ExtractedJob => ({
   dedupeKey: `ats:greenhouse:acme:${id}`,
@@ -161,7 +165,11 @@ function world(given: World = {}) {
     ...given.board,
   } as CatalogBoard;
   const jobs = new Map((given.jobs ?? []).map((job) => [job.jobId, job]));
-  const files = { place: undefined as unknown, pending: undefined as unknown };
+  const files = {
+    place: undefined as unknown,
+    pending: undefined as unknown,
+    pages: undefined as string | undefined,
+  };
   const cache = new Map<string, string>();
   const calls = {
     requests: [] as string[],
@@ -267,6 +275,10 @@ function world(given: World = {}) {
       deletePending: async () => {
         files.pending = undefined;
         calls.deleted.push('pending');
+      },
+      readPages: async () => files.pages,
+      savePages: async (_key, text) => {
+        files.pages = text;
       },
     },
     robots: {
@@ -2337,6 +2349,100 @@ describe('a list visit corrects what an older classifier read from the list’s 
       await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', unread: 0 });
       expect(w.calls.ended[0]?.validator).toBe('sitemap:x::12345:1765000000000');
     });
+  });
+
+  it('#463: gives a sitemap adapter the board’s page memory, and saves the one its complete read gives', async () => {
+    const asked: (string | undefined)[] = [];
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked.push(await ctx.pages?.());
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.files.pages = 'memory-1';
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toEqual(['memory-1']);
+        expect(w.files.pages).toBe('memory-2');
+      },
+    );
+  });
+
+  it('#463: saves no page memory when the sitemap board’s mark is forgotten, so those pages are read again', async () => {
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async () => ({
+          ...page(['1', '2']),
+          validator: OWN_SITEMAP,
+          pages: 'memory-2',
+        }),
+      },
+      async () => {
+        const w = world();
+        w.files.pages = 'memory-1';
+        throwOn(w, (job) => job.externalId === '1');
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 1 });
+        expect(w.calls.ended[0]?.validator).toMatch(/^sitemap:x:/);
+        expect(w.files.pages).toBe('memory-1');
+      },
+    );
+  });
+
+  it('#463: goes on, logged, when a page memory cannot be read or saved', async () => {
+    let asked: string | undefined = 'not asked';
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, _from: unknown, ctx: AdapterContext) => {
+          asked = await ctx.pages?.();
+          return { ...page(['1']), validator: OWN_SITEMAP, pages: 'memory-2' };
+        },
+      },
+      async () => {
+        const w = world();
+        w.deps.files.readPages = async () => {
+          throw new Error('S3 is busy');
+        };
+        w.deps.files.savePages = async () => {
+          throw new Error('S3 is busy');
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+        expect(asked).toBeUndefined();
+        expect(w.calls.ended[0]?.validator).toBe(OWN_SITEMAP);
+        expect(w.calls.logs.filter(([level]) => level === 'warn').length).toBeGreaterThanOrEqual(2);
+      },
+    );
+  });
+
+  it('#463: keeps what the adapter carries in the visit’s place, and gives it to the next run', async () => {
+    const given: (string | undefined)[] = [];
+    let w = world();
+    await withAdapter(
+      {
+        family: 'sitemap',
+        listJobs: async (_ref: unknown, from: ListFrom, ctx: AdapterContext) => {
+          given.push(ctx.carried);
+          if (from.cursor === undefined) {
+            w.tick(100_000);
+            return { ...page(['1']), complete: false, next: 'c1', pagesRead: 1 };
+          }
+          return { ...page(['2']), validator: OWN_SITEMAP };
+        },
+        carry: () => 'the list',
+      },
+      async () => {
+        w = world();
+        w.cache.set(HOST, '');
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'continued' });
+        expect(w.files.place).toMatchObject({ carried: 'the list' });
+        await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read' });
+        expect(given).toEqual([undefined, 'the list']);
+      },
+    );
   });
 
   it('keeps no validator on a list without text while a job is unread, so the first visit that can read it writes it', async () => {

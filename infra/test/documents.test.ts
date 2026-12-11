@@ -48,11 +48,19 @@ describe('documents (T05c)', () => {
             TagFilters: [{ Key: 'retention', Value: 'crawl-page' }],
             Status: 'Enabled',
           }),
-          // #369: a long catalog visit's place expires after 2 days; nothing else in catalog/.
+          // #369: a long catalog visit's place expires after 2 days.
           Match.objectLike({
             Id: 'ExpireCatalogVisits',
             ExpirationInDays: 2,
             Prefix: 'catalog/visits/',
+            Status: 'Enabled',
+          }),
+          // #463: a sitemap board's page memory, written again by every complete read: gone
+          // 60 days after a board's last one.
+          Match.objectLike({
+            Id: 'ExpireCatalogPages',
+            ExpirationInDays: 60,
+            Prefix: 'catalog/pages/',
             Status: 'Enabled',
           }),
           // #372, dev only: a pending-close file a dead run of the test route left behind.

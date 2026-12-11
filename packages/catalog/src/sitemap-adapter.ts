@@ -26,7 +26,7 @@ import {
 import { isNeverRead } from './never-read.js';
 import { robotsAllows, robotsWithinLimit } from './robots.js';
 import { type JsonObject, jobPostingsIn, postingToRawJob } from './schema-org.js';
-import { parseSitemap, robotsSitemaps } from './sitemap.js';
+import { parseSitemap, robotsSitemaps, SITEMAP_LIMITS } from './sitemap.js';
 import { successFactorsPosting } from './successfactors.js';
 
 /**
@@ -51,6 +51,12 @@ import { successFactorsPosting } from './successfactors.js';
  * - A page is read again when its `lastmod` says it changed since the last read, and a page the
  *   catalog holds open is read again at least every `rereadMs` whatever its `lastmod` says. The
  *   other pages the catalog holds are named in `kept`, with no request.
+ * - #463: what each page was when it was read (its `lastmod`, when, its posting's `validThrough`)
+ *   is the board's page memory, kept by the visit between reads (`ctx.pages`, `pages`). A page
+ *   is judged by its own memory, not by one board-wide mark; a page read before that has not
+ *   changed is read again only in its turn, whether it named a job or not; a held job whose
+ *   `validThrough` passed closes without a request. The list is read once a visit: a later run
+ *   takes it from what the run before carried (`carry`, `ctx.carried`).
  * - One page at a time, in the visit's lane, with the visit's gap before each request.
  */
 
@@ -225,17 +231,15 @@ export function sitemapRef(ref: unknown): SitemapBoard | undefined {
       return undefined;
     }
   }
-  if (
-    r.reviewedOn !== undefined &&
-    (typeof r.reviewedOn !== 'string' || !DATE.test(r.reviewedOn))
-  ) {
+  if (r.reviewedOn !== undefined && (typeof r.reviewedOn !== 'string' || !isDay(r.reviewedOn))) {
     return undefined;
   }
   if (
     r.termsUrl !== undefined &&
     (typeof r.termsUrl !== 'string' ||
       r.termsUrl.length > 500 ||
-      !r.termsUrl.startsWith('https://'))
+      !r.termsUrl.startsWith('https://') ||
+      !onSite(r.termsUrl, host))
   ) {
     return undefined;
   }
@@ -253,6 +257,45 @@ export function sitemapRef(ref: unknown): SitemapBoard | undefined {
   };
 }
 
+/** #463: a day of the calendar (`2026-12-01`), not only its shape (`2026-13-45` is none). */
+function isDay(text: string): boolean {
+  if (!DATE.test(text)) return false;
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
+/**
+ * Second-level names under which a country's sites are registered (`acme.co.uk`, `acme.com.au`):
+ * there a site is its last three labels, not two.
+ */
+const COUNTRY_SECOND_LEVEL = new Set(['ac', 'co', 'com', 'edu', 'gov', 'net', 'org', 'ltd', 'plc']);
+
+/**
+ * The site a host is part of, roughly its registered domain: `careers.acme.example` and
+ * `www.acme.example` are both of `acme.example`, and `jobs.acme.co.uk` of `acme.co.uk`.
+ */
+function siteOf(host: string): string {
+  const labels = host.split('.');
+  const tld = labels.at(-1) ?? '';
+  const second = labels.at(-2) ?? '';
+  const take = labels.length >= 3 && /^[a-z]{2}$/.test(tld) && COUNTRY_SECOND_LEVEL.has(second);
+  return labels.slice(take ? -3 : -2).join('.');
+}
+
+/**
+ * #463: a board's terms are on its own site: the board's host, or another host of the same
+ * registered domain (an employer's main site, where its terms usually are).
+ */
+function onSite(url: string, host: string): boolean {
+  let other: string;
+  try {
+    other = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return DNS_NAME.test(other) && siteOf(other) === siteOf(host);
+}
+
 /** The posting's ID from its page's path, when the path is a job page of the board's platform. */
 export function jobPageId(board: SitemapBoard, path: string): string | undefined {
   if (board.platform === 'site') {
@@ -265,12 +308,22 @@ export function jobPageId(board: SitemapBoard, path: string): string | undefined
   return JOB_PAGE[board.platform].exec(path)?.[1];
 }
 
-/** Whether the board may be read: its platform's review, or its own (`SITEMAP_PLATFORMS`). */
-export function sitemapReviewed(platforms: SitemapPolicies, board: SitemapBoard): boolean {
+/**
+ * Whether the board may be read: its platform's review, or its own (`SITEMAP_PLATFORMS`). #463: a
+ * board's own review dated after `now` (a day's margin for time zones) is not one yet.
+ */
+export function sitemapReviewed(
+  platforms: SitemapPolicies,
+  board: SitemapBoard,
+  now: Date = new Date(),
+): boolean {
   const policy = platforms[board.platform];
   if (policy === undefined) return false;
   if (policy.byBoard !== true) return policy.reviewedOn !== undefined;
-  const own = board.reviewedOn !== undefined && board.termsUrl !== undefined;
+  const own =
+    board.reviewedOn !== undefined &&
+    board.termsUrl !== undefined &&
+    Date.parse(`${board.reviewedOn}T00:00:00Z`) <= now.getTime() + DAY_MS;
   return own && (policy.platformToo !== true || policy.reviewedOn !== undefined);
 }
 
@@ -282,9 +335,28 @@ interface Entry {
   lastmod?: number;
 }
 
+/**
+ * #463: what a page was when the board's last reads read it: its `lastmod` then (none when the
+ * sitemap gave none, or its dates were not used), when it was read, and the end date its posting
+ * gave (`validThrough`; for a page that said its job is over, 404, 410 or an expired posting, the
+ * time it said so).
+ */
+interface PageMemory {
+  lastmod?: number;
+  readAt: number;
+  validThrough?: number;
+}
+
+/** The board's pages as read, by job ID: the page memory a complete read gives the visit. */
+type Memory = Map<string, PageMemory>;
+
 /** What one run of a visit learned of the site, read once for all its calls. */
 interface RunState {
   boardKey: string;
+  /** #463: the board's page memory as the visit found it (never changed by the visit's reads). */
+  before: ReadonlyMap<string, PageMemory>;
+  /** #463: the pages this visit read to an answer, over all of its runs so far. */
+  read: Memory;
   /** The board's job pages, oldest change first (a list that does not depend on `held`). */
   entries: Entry[];
   /** The list's hash: its pages and their `lastmod`. */
@@ -299,6 +371,153 @@ interface RunState {
   heldPastCap: string[];
   /** Job pages past `maxUrls`. */
   overCap: number;
+}
+
+/** The board's job pages as one run lists them, before their hash. */
+type Listed = Pick<RunState, 'entries' | 'held' | 'partial' | 'heldPastCap' | 'overCap'>;
+
+/**
+ * #463, the page memory as stored (`catalog/pages/<boardKey>.json`): `{v: 1, pages: {<job ID>:
+ * [lastmod, readAt, validThrough]}}`, times in milliseconds, `null` for none. A file of another
+ * version or shape is no memory at all: the pages are judged by the board's mark, as before it.
+ */
+const MEMORY_VERSION = 1;
+type StoredPage = [number | null, number, number | null];
+
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);
+/** A job ID as `hashId` makes it, and no other key. */
+const JOB_ID = /^[0-9a-f]{8,64}$/;
+
+function storedPages(value: unknown): Memory | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const pages = new Map<string, PageMemory>();
+  for (const [id, page] of Object.entries(value)) {
+    if (!JOB_ID.test(id) || !Array.isArray(page) || page.length !== 3) return undefined;
+    const [lastmod, readAt, validThrough] = page as unknown[];
+    if (!isTimeOrNull(lastmod) || !isTime(readAt) || !isTimeOrNull(validThrough)) return undefined;
+    pages.set(id, {
+      ...(lastmod !== null ? { lastmod } : {}),
+      readAt,
+      ...(validThrough !== null ? { validThrough } : {}),
+    });
+    // Never more than a board's pages, twice over (the visit's reads and the memory before).
+    if (pages.size > 2 * SITEMAP_ADAPTER_LIMITS.maxUrls) return undefined;
+  }
+  return pages;
+}
+
+const pagesObject = (pages: Iterable<[string, PageMemory]>) => {
+  const out: Record<string, StoredPage> = {};
+  for (const [id, page] of pages) {
+    out[id] = [page.lastmod ?? null, page.readAt, page.validThrough ?? null];
+  }
+  return out;
+};
+
+function parseMemory(text: string | undefined): Memory | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value = JSON.parse(text) as { v?: unknown; pages?: unknown } | null;
+    return value?.v === MEMORY_VERSION ? storedPages(value.pages) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The memory a complete read leaves: the pages still listed, each as this visit read it, else as
+ * it was remembered. A page that left the list is forgotten.
+ */
+function memoryText(
+  entries: readonly Entry[],
+  before: ReadonlyMap<string, PageMemory>,
+  read: ReadonlyMap<string, PageMemory>,
+): string {
+  const pages = entries.flatMap((e): [string, PageMemory][] => {
+    const page = read.get(e.jobId) ?? before.get(e.jobId);
+    return page !== undefined ? [[e.jobId, page]] : [];
+  });
+  return JSON.stringify({ v: MEMORY_VERSION, pages: pagesObject(pages) });
+}
+
+/**
+ * #463, what a run carries to the visit's next one (in the visit's place file): the board's job
+ * pages as listed, in their order, and the pages' memory as the visit found it and as it read
+ * them so far. `{v: 1, board, entries: [[url, externalId, lastmod]], partial, heldPastCap,
+ * overCap, before, read}`.
+ */
+function carryText(run: RunState): string {
+  return JSON.stringify({
+    v: MEMORY_VERSION,
+    board: run.boardKey,
+    entries: run.entries.map((e) => [e.url, e.externalId, e.lastmod ?? null]),
+    partial: run.partial,
+    heldPastCap: run.heldPastCap,
+    overCap: run.overCap,
+    before: pagesObject(run.before),
+    read: pagesObject(run.read),
+  });
+}
+
+/**
+ * What the run before carried, checked as a stranger's data would be (it is the worker's own
+ * file, but nothing it holds is trusted): every address on the board and a job page of it.
+ * `undefined` for anything else, and the list is read from the site again.
+ */
+function fromCarried(
+  board: SitemapBoard,
+  text: string | undefined,
+  boardKey: string,
+  companyKey: string,
+): (Omit<Listed, 'held'> & { before: Memory; read: Memory }) | undefined {
+  if (text === undefined) return undefined;
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || value.v !== MEMORY_VERSION) return undefined;
+  if (value.board !== boardKey || !Array.isArray(value.entries)) return undefined;
+  if (value.entries.length > SITEMAP_ADAPTER_LIMITS.maxUrls) return undefined;
+  const entries: Entry[] = [];
+  for (const item of value.entries as unknown[]) {
+    if (!Array.isArray(item) || item.length !== 3) return undefined;
+    const [url, externalId, lastmod] = item as unknown[];
+    if (typeof url !== 'string' || typeof externalId !== 'string' || !isTimeOrNull(lastmod)) {
+      return undefined;
+    }
+    if (pageUrl(board, url) !== url || jobPageId(board, new URL(url).pathname) !== externalId) {
+      return undefined;
+    }
+    entries.push({
+      ...entryOf(url, externalId, companyKey),
+      ...(lastmod !== null ? { lastmod } : {}),
+    });
+  }
+  const heldPastCap = value.heldPastCap;
+  if (
+    !Array.isArray(heldPastCap) ||
+    !heldPastCap.every((id) => typeof id === 'string' && JOB_ID.test(id))
+  ) {
+    return undefined;
+  }
+  const overCap = value.overCap;
+  if (typeof value.partial !== 'boolean' || !Number.isInteger(overCap) || (overCap as number) < 0) {
+    return undefined;
+  }
+  const before = storedPages(value.before);
+  const read = storedPages(value.read);
+  if (before === undefined || read === undefined) return undefined;
+  return {
+    entries,
+    partial: value.partial,
+    heldPastCap: heldPastCap as string[],
+    overCap: overCap as number,
+    before,
+    read,
+  };
 }
 
 /**
@@ -426,23 +645,27 @@ function failure(error: unknown): { status?: number; code?: string } {
 }
 
 /**
- * A page's answer that is the page's own fault, not the site's: that page is not read. A
- * redirect to a path robots.txt disallows (`blocked_by_robots` on a later hop) is one: the
- * page is not ours to read, the board still is.
+ * A page's answer that is the page's own fault, not the site's: that page is not read. (#463: a
+ * robots.txt refusal, `blocked_by_robots`, is `refused` instead: no doubt of the list.)
  */
-const PAGE_UNREADABLE = new Set([
-  'unsupported_content',
-  'too_large',
-  'login_required',
-  'blocked_by_robots',
-]);
+const PAGE_UNREADABLE = new Set(['unsupported_content', 'too_large', 'login_required']);
 
 /** A page that failed for a moment: the error, to be thrown if the site keeps failing. */
 interface Transient {
   failed: unknown;
 }
 
-type PageRead = ExtractedJob | 'gone' | 'expired' | 'unreadable' | Transient;
+/** A page's posting, and the end date it gave (#463). */
+interface PageJob {
+  job: ExtractedJob;
+  validThrough?: number;
+}
+
+/**
+ * `refused` (#463): robots.txt refused the page on the way, though the adapter's own read of it
+ * allows the page: the visit's cached rules (up to a day older) or a redirect's hop. Not read.
+ */
+type PageRead = PageJob | 'gone' | 'expired' | 'unreadable' | 'refused' | Transient;
 
 const isObject = (v: unknown): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -472,6 +695,8 @@ export function sitemapAdapter(
   const keyOf = (board: SitemapBoard) => `sitemap:${board.host}`;
   /** One run's state, by the context the visit made for that run. */
   const runs = new WeakMap<AdapterContext, Promise<RunState>>();
+  /** #463: the same, once read, for `carry`. */
+  const done = new WeakMap<AdapterContext, RunState>();
 
   const adapter: SourceAdapter = {
     id: 'sitemap',
@@ -494,7 +719,7 @@ export function sitemapAdapter(
     },
     async listJobs(ref: BoardRef, from: ListFrom, ctx: AdapterContext): Promise<ListResult> {
       const board = own(ref);
-      if (!sitemapReviewed(platforms, board)) {
+      if (!sitemapReviewed(platforms, board, ctx.now)) {
         throw new NotReviewedError(`sitemap: ${keyOf(board)} is not reviewed`);
       }
       const companyKey = ctx.companyKey ?? keyOf(board);
@@ -509,7 +734,7 @@ export function sitemapAdapter(
         const page = await read(entryOf(url, id, companyKey));
         if (isTransient(page)) throw page.failed;
         return typeof page === 'object'
-          ? { jobs: [page], skipped: 0, complete: false }
+          ? { jobs: [page.job], skipped: 0, complete: false }
           : { jobs: [], skipped: page === 'unreadable' ? 1 : 0, complete: false };
       }
 
@@ -521,6 +746,7 @@ export function sitemapAdapter(
       }
       const run = await state;
       if (run.boardKey !== keyOf(board)) throw new TypeError('One context reads one board');
+      done.set(ctx, run);
 
       const saved = place === undefined ? parseValidator(from.validator) : undefined;
       const since = ctx.since?.getTime();
@@ -556,15 +782,36 @@ export function sitemapAdapter(
       };
       const changedPage = (entry: Entry) =>
         entry.lastmod !== undefined && (at.through === undefined || entry.lastmod >= at.through);
-      /** A held page whose `lastmod` did not move: named without a request, unless it is due. */
-      const unchangedHeld = (entry: Entry) => run.held.has(entry.jobId) && !changedPage(entry);
+      const now = ctx.now.getTime();
+      const memoryOf = (entry: Entry) => run.before.get(entry.jobId);
+      /**
+       * A page read before whose `lastmod` has not moved: read again only in its turn, and named
+       * in `kept` meanwhile when the catalog holds its job. #463: judged by its own memory (the
+       * `lastmod` it had when it was read; a page that now has none has not moved); a page with
+       * none, by the mark, and only when its job is held (as #460 did).
+       */
+      const settled = (entry: Entry) => {
+        const was = memoryOf(entry);
+        if (was !== undefined) return entry.lastmod === undefined || entry.lastmod === was.lastmod;
+        return run.held.has(entry.jobId) && !changedPage(entry);
+      };
+      /** #463: a held job whose posting's own end date has passed: it closes, with no request. */
+      const over = (entry: Entry) => {
+        const until = memoryOf(entry)?.validThrough;
+        return until !== undefined && until < now && run.held.has(entry.jobId) && settled(entry);
+      };
+      /** #463: read in the last half round: its turn passes, and a held job is kept. */
+      const recent = (entry: Entry) => {
+        const was = memoryOf(entry);
+        return was !== undefined && now - was.readAt < rereadMs / 2;
+      };
 
       if (
         saved !== undefined &&
         saved.hash === run.hash &&
         saved.through === run.newest &&
         !run.partial &&
-        !run.entries.some((e) => unchangedHeld(e) && due(e, at))
+        !run.entries.some((e) => over(e) || (settled(e) && due(e, at) && !recent(e)))
       ) {
         return { unchanged: true };
       }
@@ -599,12 +846,29 @@ export function sitemapAdapter(
         const entry = (rereading ? rereads[i - n] : run.entries[i]) as Entry;
         const held = run.held.has(entry.jobId);
         if (rereading) {
-          if (!unchangedHeld(entry)) continue;
-        } else if (unchangedHeld(entry)) {
-          // Read again in its turn, below; or named as it stands.
-          if (!due(entry, at)) kept.push(entry.jobId);
+          // Only a page read before and unchanged; not one this visit read already (#463), nor
+          // one whose posting is over.
+          if (!settled(entry) || over(entry) || run.read.has(entry.jobId)) continue;
+          if (recent(entry)) {
+            // #463: read in the last half round (its `lastmod` moved then): its turn passes.
+            if (held) kept.push(entry.jobId);
+            continue;
+          }
+        } else if (over(entry)) {
+          // #463: the posting's own end date has passed since its page was read: not named, so
+          // the complete read closes it (through the visit's guard), with no request.
           continue;
-        } else if (!held && !changedPage(entry) && at.saved && entry.lastmod !== undefined) {
+        } else if (settled(entry)) {
+          // Read again in its turn, below; or named as it stands.
+          if (held && !due(entry, at)) kept.push(entry.jobId);
+          continue;
+        } else if (
+          !held &&
+          memoryOf(entry) === undefined &&
+          !changedPage(entry) &&
+          at.saved &&
+          entry.lastmod !== undefined
+        ) {
           // Read before the saved mark, and named no job then (it would be held): it is not
           // asked for again until its `lastmod` moves.
           continue;
@@ -613,7 +877,7 @@ export function sitemapAdapter(
           // The visit's pages are spent. A job the catalog holds stays open, and the read is
           // unsure when its page changed; the page is read at the next visit.
           if (rereading) {
-            kept.push(entry.jobId);
+            if (held) kept.push(entry.jobId);
             at.turnStop ??= turnOf(entry.jobId);
             continue;
           }
@@ -641,8 +905,26 @@ export function sitemapAdapter(
           continue;
         }
         failures = 0;
+        if (page === 'refused') {
+          // #463: robots.txt as the visit cached it (or a redirect's hop) refused a page the
+          // site's own robots.txt allows: no doubt of the list. A held job stays open; the page
+          // is not remembered, and a changed one is asked for at the next visit.
+          if (held) kept.push(entry.jobId);
+          if (!rereading) defer(entry);
+          continue;
+        }
+        // #463: remembered as read, whatever it named. A page that said its job is over (404 or
+        // 410, or a `validThrough` passed) is remembered as over from now: should its job still
+        // be held at the next visit (the guard held its close back), it is not kept, and closes.
+        const until =
+          typeof page === 'object' ? page.validThrough : page === 'unreadable' ? undefined : now;
+        run.read.set(entry.jobId, {
+          ...(entry.lastmod !== undefined ? { lastmod: entry.lastmod } : {}),
+          readAt: now,
+          ...(until !== undefined ? { validThrough: until } : {}),
+        });
         if (typeof page === 'object') {
-          jobs.push(page);
+          jobs.push(page.job);
           pagesRead += 1;
         } else if (page === 'unreadable') {
           skipped += 1;
@@ -672,18 +954,77 @@ export function sitemapAdapter(
         complete: true,
         validator: `sitemap:${at.deferred ? 'x' : run.hash}:${through ?? ''}:${turn}${movedAt !== undefined ? `:${movedAt}` : ''}`,
         total: n,
+        // #463: what the board's pages were when last read, for its next read.
+        pages: memoryText(run.entries, run.before, run.read),
       };
+    },
+    carry(ctx) {
+      const run = done.get(ctx);
+      return run === undefined ? undefined : carryText(run);
     },
   };
   return adapter;
 
-  /** The run's view of the site: its robots.txt, its sitemaps, and its job pages. */
+  /**
+   * The run's view of the site: its job pages and the pages' memory. #463: the visit's first run
+   * reads them from the site (robots.txt, then its sitemaps) and the board's page memory; a later
+   * run takes what the run before it carried, and reads nothing of the site for it.
+   */
   async function runState(
     board: SitemapBoard,
     fetch: AdapterFetch,
     ctx: AdapterContext,
     companyKey: string,
   ): Promise<RunState> {
+    const carried = fromCarried(board, ctx.carried, keyOf(board), companyKey);
+    let listed: Listed;
+    let before: ReadonlyMap<string, PageMemory>;
+    let read: Memory;
+    if (carried !== undefined) {
+      // The catalog's own jobs, asked again: this visit's earlier runs may have written some.
+      const held = ctx.heldOpen
+        ? await ctx.heldOpen(carried.entries.map((e) => e.jobId))
+        : new Set<string>();
+      listed = { ...carried, held };
+      ({ before, read } = carried);
+    } else {
+      listed = await readList(board, fetch, ctx, companyKey);
+      before = parseMemory(await ctx.pages?.().catch(() => undefined)) ?? new Map();
+      read = new Map();
+    }
+    const { entries } = listed;
+    const byUrl = (a: Entry, b: Entry) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
+    const hash = createHash('sha256')
+      .update(
+        [...entries]
+          .sort(byUrl)
+          .map((e) => `${e.url}\t${e.lastmod ?? ''}`)
+          .join('\n'),
+      )
+      .digest('hex')
+      .slice(0, 32);
+    const dates = entries.flatMap((e) => (e.lastmod !== undefined ? [e.lastmod] : []));
+    const newest = dates.length > 0 ? Math.max(...dates) : undefined;
+    return {
+      boardKey: keyOf(board),
+      ...listed,
+      hash,
+      ...(newest !== undefined ? { newest } : {}),
+      before,
+      read,
+    };
+  }
+
+  /**
+   * The board's job pages, from the site: its robots.txt, its sitemaps, and the pages they list,
+   * the ones the catalog holds first, in the order every run reads them.
+   */
+  async function readList(
+    board: SitemapBoard,
+    fetch: AdapterFetch,
+    ctx: AdapterContext,
+    companyKey: string,
+  ): Promise<Listed> {
     const robots = await readRobots(board, fetch);
     const allowed = (url: string) => robotsAllows(robots, new URL(url));
     const named =
@@ -716,7 +1057,7 @@ export function sitemapAdapter(
         throw new FeedFormatError(`More than ${SITEMAP_ADAPTER_LIMITS.maxFiles} sitemaps`);
       }
       read += 1;
-      const answer = await fetch(next.url);
+      const answer = await fetchSitemap(fetch, next.url);
       // A sitemap that moved to another host: its list is not this board's to read.
       if (hostOf(answer.url) !== board.host) {
         throw new FeedFormatError('A sitemap that moved to another host');
@@ -827,30 +1168,10 @@ export function sitemapAdapter(
     ) {
       entries = entries.map(({ lastmod: _, ...entry }) => entry);
     }
-    const hash = createHash('sha256')
-      .update(
-        [...entries]
-          .sort(byUrl)
-          .map((e) => `${e.url}\t${e.lastmod ?? ''}`)
-          .join('\n'),
-      )
-      .digest('hex')
-      .slice(0, 32);
-    const dates = entries.flatMap((e) => (e.lastmod !== undefined ? [e.lastmod] : []));
-    const newest = dates.length > 0 ? Math.max(...dates) : undefined;
     // Oldest change first, then by address: one order for every run of the visit, whatever
     // the catalog holds.
     entries.sort((a, b) => (a.lastmod ?? -1) - (b.lastmod ?? -1) || byUrl(a, b));
-    return {
-      boardKey: keyOf(board),
-      entries,
-      hash,
-      ...(newest !== undefined ? { newest } : {}),
-      held,
-      partial,
-      heldPastCap,
-      overCap,
-    };
+    return { entries, held, partial, heldPastCap, overCap };
   }
 }
 
@@ -865,6 +1186,21 @@ function hostOf(url: string): string | undefined {
     return new URL(url).hostname.toLowerCase();
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * #463: a sitemap file, asked for with its own limit (`SITEMAP_LIMITS.maxChars`), so the fetcher
+ * stops there and not at its own larger one. A larger file is not a sitemap this adapter reads.
+ */
+async function fetchSitemap(fetch: AdapterFetch, url: string): Promise<AdapterResponse> {
+  try {
+    return await fetch(url, { maxBytes: SITEMAP_LIMITS.maxChars });
+  } catch (error) {
+    if (failure(error).code === 'too_large') {
+      throw new FeedFormatError(`A sitemap over ${SITEMAP_LIMITS.maxChars} bytes`);
+    }
+    throw error;
   }
 }
 
@@ -959,6 +1295,9 @@ async function readPage(
   } catch (error) {
     const { status, code } = failure(error);
     if (status === 404 || status === 410) return 'gone';
+    // #463: listed, so the adapter's own read of robots.txt allows the page: what refused it is
+    // the visit's cached rules (up to a day older) or a redirect's hop.
+    if (code === 'blocked_by_robots') return 'refused';
     if (code !== undefined && PAGE_UNREADABLE.has(code)) return 'unreadable';
     if (status !== undefined && status >= 500 && status !== 503) return { failed: error };
     throw error;
@@ -976,7 +1315,7 @@ async function readPage(
       { ...read, ats: 'sitemap', externalId: entry.externalId, jobUrl: entry.url },
       { method: 'schema_org', companyKey, baseUrl: entry.url },
     );
-    return job ?? 'unreadable';
+    return job !== undefined ? { job } : 'unreadable';
   }
   const own = postings.filter((p) => safeUrl(p.url, entry.url) === entry.url);
   const node = postings.length === 1 ? postings[0] : own.length === 1 ? own[0] : undefined;
@@ -1007,5 +1346,9 @@ async function readPage(
     },
     { method: 'schema_org', companyKey, baseUrl: entry.url },
   );
-  return job ?? 'unreadable';
+  if (job === undefined) return 'unreadable';
+  // #463: the posting's own end date, remembered so that it closes when it passes, with no
+  // request (a date `postingToRawJob` found passed made the page `expired` above).
+  const until = typeof node.validThrough === 'string' ? Date.parse(node.validThrough) : Number.NaN;
+  return Number.isFinite(until) ? { job, validThrough: until } : { job };
 }

@@ -468,17 +468,19 @@ describe('the catalog tables (#369)', () => {
       's3:ListBucket',
       's3:PutObject',
     ]);
-    // In the bucket that also holds people's files: the catalog's two prefixes only, to read,
-    // write, delete and list.
+    // In the bucket that also holds people's files: the catalog's three prefixes only, to read,
+    // write, delete and list (#463: a sitemap board's page memory, `catalog/pages/`).
     const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
     const objects = s3.filter((s) => ![s.Action].flat().includes('s3:ListBucket'));
     expect(objects).toHaveLength(1);
     const keys = JSON.stringify(objects[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g);
-    expect(keys).toEqual(['/catalog/visits/*', '/catalog/pending/*']);
-    expect(JSON.stringify(objects[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(2);
+    expect(keys).toEqual(['/catalog/visits/*', '/catalog/pending/*', '/catalog/pages/*']);
+    expect(JSON.stringify(objects[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(3);
     const listing = s3.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
-      { StringLike: { 's3:prefix': ['catalog/visits/*', 'catalog/pending/*'] } },
+      {
+        StringLike: { 's3:prefix': ['catalog/visits/*', 'catalog/pending/*', 'catalog/pages/*'] },
+      },
     ]);
   });
 
