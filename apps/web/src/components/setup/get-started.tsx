@@ -576,7 +576,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         className={cn(
           'hidden flex-col items-center gap-2 lg:flex',
           // #473: the profile check scrolls; the deputy stays in view beside it.
-          step === 'profile' && 'lg:sticky lg:top-6 lg:self-start',
+          step === 'profile' && 'lg:sticky lg:top-[calc(var(--header-height)+2.5rem)] lg:self-start',
         )}
       >
         {/* A fixed-height slot above him, so a longer line never moves the panda. */}
