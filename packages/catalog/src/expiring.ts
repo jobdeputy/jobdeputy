@@ -12,7 +12,8 @@
  * - Every run covers its days anew, whatever an earlier run did. A closed job is kept
  *   `CLOSED_JOB_DAYS` (fourteen) and the run is weekly, so every job is among a run's days
  *   while it is still in the table, also one whose closing was written days after the time
- *   it carries (a long visit closes with its first hour): up to a week after.
+ *   it carries (a long visit closes with its first hour): up to a week after, less the
+ *   days a run comes late.
  * - Eleven days ahead (three short of the fourteen): two runs a week apart overlap by five
  *   days, so a run up to four days late leaves no day uncovered, and a job closed in the last
  *   three days, which may yet be listed again, waits for the next run.
@@ -20,8 +21,9 @@
  *   on one of them is archived if its time to live has not deleted it yet (that takes up to
  *   a few days). The run says how many such days there were (`late`); their other jobs rest
  *   on the stream.
- * - A file is written once: a second run on the same day would find fewer of a day's jobs
- *   in the table, not more.
+ * - A file is written once: a second run on the same day does not replace the first's
+ *   (it would lack the jobs deleted since), and a closing written between the two waits
+ *   for the next run.
  * - The archive is for statistics. A job is then in it more than once: here, with
  *   `expiresAt`, in the files of one or two runs, and in the publisher's file, with
  *   `deletedAt`. Its readers keep one line per `jobId` and `closedAt`, the one with
@@ -73,8 +75,9 @@ export function readThrough(text: string | undefined): string | undefined {
  * most the days a closed job is kept, older ones hold nothing any more).
  *
  * `late`: how many days came without a run having covered them, today among them (what
- * expired since midnight may be deleted already). None on a first run, and none for a marker
- * later than any run can have written, which is not believed.
+ * expired since midnight may be deleted already), however long ago: more than the days done
+ * when the last run is longer ago than a closed job is kept. None on a first run, and none
+ * for a marker later than any run can have written, which is not believed.
  */
 export function expiringDays(
   through: string | undefined,
@@ -89,7 +92,7 @@ export function expiringDays(
   const days: string[] = [];
   for (let at = first; at <= last; at += DAY_MS) days.push(dayOf(at));
   const covered = known ? Date.parse(through) : today;
-  return { days, late: covered < today ? (today - first) / DAY_MS + 1 : 0 };
+  return { days, late: covered < today ? (today - covered) / DAY_MS : 0 };
 }
 
 /** The day a scanned item expires on, if it is a closed job to archive. */
@@ -120,6 +123,7 @@ export interface ExpiringDeps {
   };
   /** The jobs as they are now; one that is not there is left out. */
   getJobs(keys: readonly JobKey[]): Promise<unknown[]>;
+  /** The time the run began: the one `expiringDays` was asked with. */
   now: () => Date;
   outOfTime?: () => boolean;
 }
@@ -142,13 +146,18 @@ export interface ExpiringReport {
 
 /**
  * The marker moves forward only: of two runs at once, neither sets it back. A few tries,
- * as each is conditional on what was read.
+ * as each is conditional on what was read. A marker later than any run can have written
+ * (`latest`) is replaced, as `expiringDays` does not believe it.
  */
-async function advanceThrough(store: ExpiringDeps['store'], day: string): Promise<void> {
+async function advanceThrough(
+  store: ExpiringDeps['store'],
+  day: string,
+  latest: string,
+): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const stored = await store.get(EXPIRING_THROUGH_KEY);
     const through = readThrough(stored?.text);
-    if (through !== undefined && through >= day) return;
+    if (through !== undefined && through >= day && through <= latest) return;
     const text = `${JSON.stringify({ through: day })}\n`;
     if (await store.put(EXPIRING_THROUGH_KEY, text, stored?.version)) return;
   }
@@ -168,7 +177,8 @@ export async function archiveExpiring(
   expiring: ReadonlyMap<string, readonly JobKey[]>,
 ): Promise<ExpiringReport> {
   const report: ExpiringReport = { archived: 0, unreadable: 0, left: 0 };
-  const runDay = dayOf(deps.now().getTime());
+  const began = deps.now().getTime();
+  const runDay = dayOf(began);
   const stop = (i: number) => {
     report.left = days.length - i;
     const next = days[i];
@@ -209,7 +219,7 @@ export async function archiveExpiring(
   }
   if (report.through !== undefined) {
     try {
-      await advanceThrough(deps.store, report.through);
+      await advanceThrough(deps.store, report.through, dayOf(began + ARCHIVE_AHEAD_DAYS * DAY_MS));
     } catch (error) {
       report.failed ??= error instanceof Error ? error.message : String(error);
     }

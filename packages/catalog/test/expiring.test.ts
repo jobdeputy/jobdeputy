@@ -116,10 +116,11 @@ describe('the days a run archives ahead (#382)', () => {
     expect(late.days[0]).toBe('2026-12-11');
     expect(late.days.at(-1)).toBe('2026-12-24');
     expect(late.late).toBe(3);
-    // Months without a run: no further back than a closed job is kept.
+    // Months without a run: no further back than a closed job is kept, and every day
+    // since the marker is counted.
     const long = expiringDays('2026-09-01', NOW);
     expect(long.days[0]).toBe('2026-11-29');
-    expect(long.late).toBe(CLOSED_JOB_DAYS + 1);
+    expect(long.late).toBe(103);
   });
 
   it('does not believe a marker later than any run can have written', () => {
@@ -375,6 +376,11 @@ describe('archiving the jobs of a run’s days', () => {
     );
     expect(report).toMatchObject({ archived: 1, through: '2026-12-14' });
     expect(s.through()).toBe('{"through":"2026-12-24"}\n');
+    // One later than any run can have written is not believed, and replaced.
+    const wrong = setup(a);
+    await wrong.deps.store.put(EXPIRING_THROUGH_KEY, '{"through":"2027-12-24"}\n', undefined);
+    await archiveExpiring(wrong.deps, ['2026-12-14'], new Map([['2026-12-14', keysOf(a)]]));
+    expect(wrong.through()).toBe('{"through":"2026-12-14"}\n');
     // The marker changes under each write: the file is there, and counted.
     const busy = setup(a);
     const put = busy.deps.store.put;

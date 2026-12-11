@@ -164,17 +164,17 @@ export class TableView {
       return;
     }
     if (item.closedAt === undefined) this.open += 1;
+    const boardKey = this.boards.get(item.boardKey) ?? item.boardKey;
+    this.boards.set(boardKey, boardKey);
     const day = expiryDay(item);
     if (day !== undefined && this.expiringDays.has(day)) {
       const keys = this.expiring.get(day) ?? [];
-      keys.push({ boardKey: item.boardKey, jobId: item.jobId });
+      keys.push({ boardKey, jobId: item.jobId });
       this.expiring.set(day, keys);
     }
     const places = placements(item, this.options);
     if (places.length === 0) return;
     this.published += 1;
-    const boardKey = this.boards.get(item.boardKey) ?? item.boardKey;
-    this.boards.set(boardKey, boardKey);
     const seen: SeenJob = { boardKey, rev: item.rev, dupKey: item.dupKey };
     for (const place of places) {
       const id = `${place.country}/${place.field}`;
@@ -474,14 +474,18 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
 
   // The days whose closed jobs this run archives ahead of their expiry: the pass collects
   // them. An archive that fails does not stop the repair of the files.
-  let days: string[] = [];
+  // A marker that cannot be read is reported, and the run does today's days all the same:
+  // the marker only says which earlier days no run covered.
+  const began = deps.now();
+  let days: string[];
   try {
     const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
-    const window = expiringDays(readThrough(marker?.text), deps.now());
+    const window = expiringDays(readThrough(marker?.text), began);
     days = window.days;
     report.archiveLate = window.late;
   } catch (error) {
     failure('archive', error);
+    days = expiringDays(undefined, began).days;
   }
 
   const view = new TableView(options, new Set(days));
@@ -498,7 +502,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       {
         store: deps.store,
         getJobs: (keys) => deps.jobs.getJobs(keys),
-        now: deps.now,
+        now: () => began,
         ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
       },
       days,
@@ -509,7 +513,9 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     report.archiveLeft = done.left;
     if (done.through !== undefined) report.archivedThrough = done.through;
     if (done.next !== undefined) report.archiveNext = done.next;
-    if (done.failed !== undefined) failure('archive', done.failed);
+    if (done.failed !== undefined && !report.failed.includes(`archive: ${done.failed}`)) {
+      failure('archive', done.failed);
+    }
   }
 
   // Every country and field that has jobs or a manifest: one whose jobs all closed while the

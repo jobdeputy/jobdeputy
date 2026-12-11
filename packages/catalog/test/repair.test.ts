@@ -1202,10 +1202,13 @@ describe('a run of the repair', () => {
       if (key === EXPIRING_THROUGH_KEY) throw new Error('Access Denied');
       return get(key);
     };
-    const other = await run(blind, table(job('1')));
+    const other = await run(blind, table(job('1'), soon));
     expect(other.failed).toEqual(['archive: Access Denied']);
     expect(lineIds(blind.shard())).toEqual([id('1')]);
     expect(blind.objects.has(EXPIRING_THROUGH_KEY)).toBe(false);
+    // The run's own days are done all the same: the marker only says what came before.
+    expect(other).toMatchObject({ archived: 1, archiveLate: 0, archiveLeft: 0 });
+    expect(blind.objects.has(expiringKey('2026-12-15', '2026-12-13'))).toBe(true);
   });
 
   it('throws when the pass over the table does not finish in time', async () => {
