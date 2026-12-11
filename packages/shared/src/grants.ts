@@ -131,6 +131,8 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   list_matches: { scope: 'jobs:read' },
   get_search: { scope: 'jobs:read' },
   find_jobs: { scope: 'search:run' },
+  // #386: a job the person found, handed over as its text (a search of one job).
+  bring_job: { scope: 'search:run' },
   list_resumes: { scope: 'documents:read' },
   list_tailorings: { scope: 'documents:read' },
   get_tailoring: { scope: 'documents:read' },

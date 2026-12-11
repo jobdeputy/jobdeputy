@@ -112,11 +112,14 @@ export async function bringJob(
   const sourceUrl = broughtSourceUrl(jobId);
   const sourceId = sourceIdFor(sourceUrl);
 
-  const [config, settings, preferred] = await Promise.all([
+  const [config, settings, chosen] = await Promise.all([
     deps.limits(),
     deps.settings.get(userId),
     deps.aiDefault(userId),
   ]);
+  // #386 (#240): an assistant's hand-over uses no AI, ever: keyword matching only, nothing
+  // charged to the person or the platform.
+  const preferred: AiSource = origin === 'agent' ? 'none' : chosen;
   // #275: a paused platform starts no search, and a brought job is one.
   const paused = costPausedProblem(config, requestId);
   if (paused) return paused;

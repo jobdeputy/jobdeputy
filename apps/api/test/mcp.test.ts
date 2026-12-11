@@ -87,6 +87,10 @@ function deps(over: Partial<McpDeps> = {}) {
       ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
     ),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
+    bringJob: vi.fn(async () => ({
+      ...ok({ crawlId: 'b', status: 'queued', kind: 'paste', paste: { jobId: 'j' } }),
+      statusCode: 202,
+    })),
     site: 'https://app.example',
     now: () => 1_000,
     ...over,
@@ -169,6 +173,7 @@ describe('the MCP server (#122)', () => {
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
       'application_packet',
+      'bring_job',
       'find_jobs',
       'get_ai_key_link',
       'get_cover_letter',
@@ -215,6 +220,7 @@ describe('the MCP server (#122)', () => {
         .sort(),
     ).toEqual([
       'application_packet',
+      'bring_job',
       'find_jobs',
       'record_application',
       'report_auto_apply_failure',
@@ -350,6 +356,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       tailoring: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       startCrawl: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
+      bringJob: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -806,6 +813,62 @@ describe('set_application_stage (#122 write tools)', () => {
   });
 });
 
+describe('bring_job (#386)', () => {
+  const JOB = {
+    title: 'Backend Engineer',
+    companyName: 'Acme Robotics',
+    description: 'Build the robots that sort parcels. Five years of TypeScript.',
+    link: 'https://www.linkedin.com/jobs/view/1',
+  };
+  it('hands the job over as the app brings one, with the caller’s tier, and links to Search', async () => {
+    const premium = deps({
+      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
+    });
+    const { body } = await rpc(premium.d, 'tools/call', { name: 'bring_job', arguments: JOB });
+    expect(premium.d.bringJob).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', tier: 'premium' }),
+      JOB,
+      'req-1',
+    );
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      crawlId: 'b',
+      paste: { jobId: 'j' },
+    });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/search');
+  });
+
+  it('checks each field by the app’s own rules, and sends nothing when one fails', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'bring_job',
+      arguments: { ...JOB, description: 'Too short' },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('description');
+    expect(d.bringJob).not.toHaveBeenCalled();
+  });
+
+  it('tells assistants to look in JobDeputy first, and takes no model (#240)', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const tool = (
+      body.result.tools as {
+        name: string;
+        description: string;
+        inputSchema: { properties: object };
+      }[]
+    ).find((t) => t.name === 'bring_job');
+    expect(tool?.description).toContain('Look in JobDeputy first');
+    expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      'companyName',
+      'description',
+      'link',
+      'location',
+      'title',
+    ]);
+  });
+});
+
 describe('find_jobs (#122 write tools)', () => {
   const URL_ = 'https://jobs.example.com/careers';
   it('starts a search as the app does, with the caller’s tier, and links to Search', async () => {
@@ -1119,6 +1182,9 @@ describe('get_ai_key_link (#122: keys are never typed into an assistant)', () =>
     });
     expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
     expect(init.body.result.instructions).toMatch(/get_ai_key_link gives the page/);
+    // #386: JobDeputy first; a page read by the assistant only for a job JobDeputy doesn't have.
+    expect(init.body.result.instructions).toMatch(/look in JobDeputy first/);
+    expect(init.body.result.instructions).toMatch(/bring_job/);
   });
 });
 
@@ -2391,6 +2457,11 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    bring_job: {
+      title: 'Backend Engineer',
+      companyName: 'Acme',
+      description: 'Build the robots that sort parcels, in TypeScript.',
+    },
     save_answers: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },

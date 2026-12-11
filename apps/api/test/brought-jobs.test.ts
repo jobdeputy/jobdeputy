@@ -218,6 +218,8 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
     expect(res.statusCode).toBe(202);
     expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
       grantGuard: guard,
+      // #240: an assistant's hand-over uses no AI, whatever the person's own choice.
+      aiSource: 'none',
       paste: { origin: 'agent' },
       audit: { detail: { origin: 'agent', client: 'mcp', platform: 'claude', grantId: 'g1' } },
     });

@@ -20,6 +20,9 @@ import {
 } from '@jobdeputy/db';
 import {
   ANSWER_MAX,
+  BROUGHT_LIMITS,
+  type BringJobInput,
+  bringJobInput,
   callerFromEvent,
   crawlId as crawlIdSchema,
   createLogger,
@@ -43,6 +46,7 @@ import {
   tailoredParts,
   tailoringId as tailoringIdSchema,
   tailoringsQuery,
+  validationProblem,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import {
@@ -99,6 +103,7 @@ import {
   UNAVAILABLE_RETRY_SECONDS,
 } from './authorize.js';
 import { autoApplyPauseAudit } from './auto-apply.js';
+import { bringJob } from './brought-jobs.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
@@ -336,6 +341,17 @@ export interface McpDeps {
     requestId: string,
     agent?: AgentWrite,
   ) => Promise<HttpResponse>;
+  /**
+   * #386: a job the person found, handed over as its text, as `POST /me/jobs` brings one
+   * (`bringJob`), with `origin: agent`, their tier's limits and the audit naming the client `mcp`.
+   * No AI (#240).
+   */
+  bringJob: (
+    caller: { userId: string; tier: Tier },
+    input: BringJobInput,
+    requestId: string,
+    agent?: AgentWrite,
+  ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
   /**
@@ -386,6 +402,8 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
+  // #386: JobDeputy first; a page the assistant reads itself only for a job JobDeputy can't read.
+  'For a job the person names, look in JobDeputy first (list_matches, or find_jobs with its link); read a page yourself only when JobDeputy doesn’t have it, then hand the job over with bring_job, as posted, once the person confirms. ' +
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. The person tailors a résumé in the app, or you draft one for a company: get_tailoring_packet gives the jobs, the résumé and the rules; write the draft and show it to the person; save_drafts runs JobDeputy’s automatic checks on it (entries, numbers, links, skills and the jobs’ keywords, which don’t prove it true) and saves it for the person to review, which get_tailoring then shows once ready; the person’s review in JobDeputy is the safeguard, JobDeputy doesn’t use it for applying until the person chooses it in the app (the job’s pane on Matches shows it, with Use this draft), or they download it from get_tailoring’s link. A cover letter for one job goes the same way: get_tailoring_packet with the job’s jobId, then save_letter_draft, then get_cover_letter. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
@@ -1844,6 +1862,66 @@ function toolsFor(
     },
   );
   register(
+    'bring_job',
+    {
+      title: 'Hand over a job the person found',
+      description:
+        'Saves one job the person found and wants, from its text, after the person confirms it: for a posting JobDeputy can’t read itself (LinkedIn, a recruiter’s email, a page behind a sign-in). Look in JobDeputy first: list_matches and find_jobs with the posting’s link cover most jobs; read a page yourself and hand it over here only when JobDeputy doesn’t have it. Give the title, company and the posting’s text as written (never a summary, never words of your own), and its place and link when known. JobDeputy saves it to Matches within a minute (as one search of one job, counted toward the person’s daily limit), matched to the same posting it reads when it has it, and scores it by keywords (no AI model). The same job already being saved answers with that run. get_search follows it. Nothing here applies to a job.',
+      inputSchema: {
+        title: z.string().max(BROUGHT_LIMITS.titleChars).describe('The job’s title, as posted.'),
+        companyName: z
+          .string()
+          .max(BROUGHT_LIMITS.companyChars)
+          .describe('The employer’s name, as posted.'),
+        description: z
+          .string()
+          .max(BROUGHT_LIMITS.descriptionChars)
+          .describe('The posting’s text, as written: never a summary.'),
+        location: z
+          .string()
+          .max(BROUGHT_LIMITS.placeChars)
+          .optional()
+          .describe('Where the job is, as posted.'),
+        link: z
+          .string()
+          .max(MAX_URL_LENGTH)
+          .optional()
+          .describe('The posting’s address, when it has one. Never fetched by JobDeputy.'),
+      },
+      // Not read-only (it saves a job and counts toward a limit); nothing on the open web.
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      const caller = callerFromEvent(apiEvent('POST /me/jobs', asMcp, requestId));
+      if (!caller) {
+        return answer('bring_job', 'bring_job', async () =>
+          problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+        );
+      }
+      // The app's own rules for each field: a 400 names the field.
+      const input = bringJobInput.safeParse(args);
+      if (!input.success) {
+        return answer('bring_job', 'bring_job', async () =>
+          validationProblem(input.error, requestId),
+        );
+      }
+      return answer(
+        'bring_job',
+        'bring_job',
+        (agent) =>
+          agent
+            ? deps.bringJob(caller, input.data, requestId, agent)
+            : deps.bringJob(caller, input.data, requestId),
+        'search',
+      );
+    },
+  );
+  register(
     'get_overview',
     {
       title: 'Where you stand',
@@ -2256,6 +2334,8 @@ function defaultDeps(): McpDeps {
     },
     startCrawl: (caller, input, requestId, agent) =>
       crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId, agent),
+    bringJob: (caller, input, requestId, agent) =>
+      bringJob(caller, input, 'mcp', crawlsDeps, requestId, 'agent', agent),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
     tailoring: (event) => tailoring.route(event, tailoringDeps),
