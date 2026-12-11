@@ -178,6 +178,11 @@ const NOT_NAMES = new Set([
   'vendors',
   'candidates',
   'prospects',
+  // A CRM's records ("Maintain accurate Contact Records.").
+  'records',
+  'record',
+  'lists',
+  'list',
   'leadership',
   'leaders',
   'executives',

@@ -352,7 +352,7 @@ export class CatalogVisitStore {
       ? {
           state: 'queued',
           seq: own.seq + 1,
-          visitId: randomUUID(),
+          visitId: this.newId(),
           reason: 'details',
           queuedAt: endedAt,
         }

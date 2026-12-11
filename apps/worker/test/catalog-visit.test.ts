@@ -1228,7 +1228,7 @@ describe('descriptions (#381)', () => {
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'], queueDetails: true });
   });
 
-  it('waits no more for a list-carried text of a job the whole list no longer names', async () => {
+  it('settles a request for a list-carried text of a job the whole list no longer names', async () => {
     const w = world({
       switches: IT_ON,
       board: { counts: { open: 10, detailsWanted: 1 }, detailsRequested: ['job-3'] },
@@ -1239,11 +1239,10 @@ describe('descriptions (#381)', () => {
       answers: { [LIST]: page(['1', '2']) },
     });
     await expect(w.run()).resolves.toMatchObject({ held: 8 });
-    expect(w.jobs.get('job-3')).toMatchObject({
-      detail: { state: 'not_needed', goneAt: iso(NOW) },
-    });
+    // Still wanted: listed again, its text comes with the list.
+    expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted' });
     expect(w.jobs.get('job-3')?.closedAt).toBeUndefined();
-    expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-3'] });
+    expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1, detailsDone: ['job-3'] });
   });
 
   it('settles a requested job its list gives no text for', async () => {
@@ -1462,12 +1461,8 @@ describe('descriptions (#381)', () => {
           texts: { stored: 1, gone: 1, failed: 1 },
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-        // Our own storage failing counts toward giving up too (it may never stop failing).
-        expect(w.jobs.get('job-2')?.detail).toEqual({
-          state: 'wanted',
-          triedAt: iso(NOW),
-          tries: 1,
-        });
+        // Our own storage failing is not the posting's: an outage must not retire jobs.
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
         expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {
@@ -1665,7 +1660,7 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('settles a posting robots.txt refuses, and goes on to the next', async () => {
+    it('counts a posting robots.txt refuses as a try, and goes on to the next', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
@@ -1679,10 +1674,16 @@ describe('descriptions (#381)', () => {
         });
         await expect(w.run()).resolves.toMatchObject({
           outcome: 'described',
-          texts: { stored: 1, gone: 1 },
+          texts: { stored: 1, gone: 0, failed: 1 },
         });
         expect(w.calls.requests).not.toContain(posting('1'));
-        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
+        // A rule may be lifted: tried again, and given up after `TEXT_TRIES` visits.
+        expect(w.jobs.get('job-1')?.detail).toEqual({
+          state: 'wanted',
+          triedAt: iso(NOW),
+          tries: 1,
+        });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-2'] });
       } finally {
         adapterMode.inList = true;
       }

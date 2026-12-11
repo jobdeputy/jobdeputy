@@ -256,7 +256,8 @@ describe('ending a visit (#372)', () => {
       reason: 'details',
       queuedAt: NOW.toISOString(),
     });
-    expect(visit.visitId).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    // From the store's own ID source, as every other ID it writes.
+    expect(visit.visitId).toBe('w3');
     expect(visit.visitId).not.toBe(OWN.visitId);
     expect(condition(input())).toBe(
       `${OURS('running')} AND NOT (status IN ("opted_out", "paused", "removed"))`,

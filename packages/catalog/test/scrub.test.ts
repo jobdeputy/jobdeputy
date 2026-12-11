@@ -90,6 +90,8 @@ describe('scrubPersonalData (#381)', () => {
       'Serve 1000 500 2000 users',
       '- Proactively reach out to Prospects.',
       'Contact Salesforce.',
+      'Maintain accurate Contact Records.',
+      'Build and segment Contact Lists.',
       'Reach out to Engineering Leadership.',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);

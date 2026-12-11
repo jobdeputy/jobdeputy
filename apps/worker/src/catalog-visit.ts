@@ -802,10 +802,10 @@ export async function runVisit(
         out.set(job.jobId, noText(job, written?.rev));
         continue;
       }
-      // A text that cannot be stored counts toward giving up too: a job our own storage keeps
-      // refusing would otherwise keep the list's "unchanged" off for ever.
+      // A text our own storage could not keep counts nothing toward giving up: an outage of
+      // the bucket must not retire jobs (the next visit stores it).
       const described = await storeText(job, listedJob.description, written?.rev);
-      out.set(job.jobId, described ?? failedText(job, written?.rev));
+      out.set(job.jobId, described ?? failedText(job, written?.rev, false));
     }
     return [...out.values()];
   };
@@ -891,21 +891,23 @@ export async function runVisit(
           }
           throw fault;
         });
-        // robots.txt refuses this one posting's path: no text, as for a 404; the rest go on.
+        // robots.txt refuses this one posting's path: that posting's failure, counted toward
+        // giving up (a rule may be lifted, so not gone at once); the rest go on.
         if (stopped.kind === 'blocked' && stopped.code === 'blocked_by_robots') {
-          await save([noText(job)], 'written');
-          progressed += 1;
+          report.texts.failed += 1;
+          await save([failedText(job)], 'written');
           hostFaults = 0;
           continue;
         }
         if (stopped.kind !== 'failed') {
           // Whatever stopped the step at this posting, it goes behind the others not tried next
           // time, so it holds none back. A timeout or a refusal of this one posting counts
-          // toward giving up; a 429 or 503, a challenge of the whole host, or a redirect to a
-          // host we never read is the host's, and counts nothing.
+          // toward giving up, as does a redirect of it to a host we never read; a 429 or 503,
+          // or a challenge of the whole host, is the host's, and counts nothing.
           const http = error instanceof FetchError ? error.http : undefined;
           const counted =
             (error instanceof FetchError && error.code === 'timeout') ||
+            (stopped.kind === 'blocked' && stopped.code === 'never_read') ||
             (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
           if (counted) report.texts.failed += 1;
           await save([failedText(job, undefined, counted)], 'written');
@@ -943,7 +945,8 @@ export async function runVisit(
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
-        await save([failedText(job, undefined)], 'written');
+        // Our own storage: counts nothing toward giving up (above).
+        await save([failedText(job, undefined, false)], 'written');
         continue;
       }
       await save([described], 'written');
@@ -1237,9 +1240,9 @@ export async function runVisit(
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
-  // A list that carries the texts, read whole: a wanted job it no longer names (held open by
-  // the mass-close guard) will get none from it, and a request for one is settled, so neither
-  // keeps every later visit from its "unchanged" answer.
+  // A list that carries the texts, read whole: a request for a job it no longer names (held
+  // open by the mass-close guard) is settled. The job stays wanted: listed again, unchanged,
+  // its text comes with the list; closed, it waits no more.
   if (
     inList &&
     !readSkipped &&
@@ -1252,11 +1255,7 @@ export async function runVisit(
     const unlisted = textsToFetch(stored.values(), requested).filter(
       (job) => !seen.has(job.jobId) && !settled.has(job.jobId),
     );
-    for (const job of unlisted) if (job.detail.state !== 'wanted') settled.add(job.jobId);
-    await save(
-      unlisted.filter((job) => job.detail.state === 'wanted').map((job) => noText(job)),
-      'written',
-    );
+    for (const job of unlisted) settled.add(job.jobId);
     changed = listChanged;
   }
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
