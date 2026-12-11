@@ -262,7 +262,8 @@ describe("Career Site Builder's job page (microdata)", () => {
   });
 
   it('reads a hostile page of long tags in about the time of a plain page (review rounds 1, 2)', () => {
-    // No wall-clock bound (a shared runner is many times slower): ratios, the best of three runs.
+    // No wall-clock bound (a shared runner is many times slower): ratios to a plain page of the
+    // same size, each the best of five runs, so both sides slow down together.
     const sized = (unit: string, mib: number) =>
       page.replace(
         '<div class="jobDisplay">',
@@ -270,7 +271,7 @@ describe("Career Site Builder's job page (microdata)", () => {
       );
     const best = (html: string) =>
       Math.min(
-        ...[0, 1, 2].map(() => {
+        ...[0, 1, 2, 3, 4].map(() => {
           const started = performance.now();
           successFactorsPosting(html, NOW);
           return performance.now() - started;
@@ -282,15 +283,16 @@ describe("Career Site Builder's job page (microdata)", () => {
     const plain = sized(`<p>${' x'.repeat(990)}</p>`, 5);
     expect(hostile.length).toBeLessThanOrEqual(5 * 1024 * 1024 + page.length);
     const hostileTime = best(hostile);
-    expect(hostileTime).toBeLessThan(10 * Math.max(best(plain), 1));
-    // Many small items: five times the page, under ten times the time (the old check of every
-    // item found so far grew with the square).
+    const plainTime = Math.max(best(plain), 5);
+    expect(hostileTime).toBeLessThan(10 * plainTime);
+    // Many small items, about 4 MiB of them, against the plain page too (the old check of every
+    // item found so far grew with the square: 17.9 s).
     const items = (count: number) =>
       page.replace(
         '<div class="jobDisplay">',
         `<div class="jobDisplay">${'<i itemscope></i>'.repeat(count)}`,
       );
-    expect(best(items(250_000))).toBeLessThan(10 * Math.max(best(items(50_000)), 1));
+    expect(best(items(250_000))).toBeLessThan(10 * plainTime);
     // And a generous bound, in case a ratio is ever too noisy to say anything.
     expect(hostileTime).toBeLessThan(5_000);
     // Thousands of items are not a job page.

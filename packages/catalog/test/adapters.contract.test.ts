@@ -17,18 +17,23 @@ import {
   hostChecked,
   type ListedJob,
   lever,
+  listValidator,
+  NeverReadError,
   pinpoint,
   type SourceAdapter,
   teamtailor,
   workable,
   workday,
 } from '../src/index.js';
-// #396: built, not registered, so not exported: imported by path.
+// #396 and #397: built, not registered, so not exported: imported by path.
+import { keka } from '../src/keka.js';
 import { ORACLE_PAGE, oracle, oracleRequest } from '../src/oracle.js';
 // #395: built, not registered, so not exported: imported by path.
 import { personio } from '../src/personio.js';
 // #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
+// #397: built, not registered, so not exported: imported by path.
+import { zohoRecruit } from '../src/zohorecruit.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
@@ -95,7 +100,10 @@ interface Case {
   host: string;
   /** A link on the board's public site. */
   link: string;
-  /** #392: built but not in the registry (Rippling, #395 Personio, #396 Oracle: not reviewed yet). */
+  /**
+   * #392: built but not in the registry (Rippling, #395 Personio, #396 Oracle, #397 Zoho Recruit
+   * and Keka: terms not reviewed yet).
+   */
   unregistered?: true;
 }
 
@@ -133,6 +141,8 @@ const oracleFull = (() => {
   }));
   return JSON.stringify(list);
 })();
+const ZOHO_RSS = 'https://acme.zohorecruit.in/jobs/Careers/rss';
+const KEKA_API = 'https://acme.keka.com/careers/api/jobs/default/active';
 
 const CASES: Case[] = [
   {
@@ -417,6 +427,45 @@ const CASES: Case[] = [
     host: 'acme.fa.us2.oraclecloud.com',
     link: 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions',
   },
+  {
+    // #397: one RSS answer, every item with its description. Built and tested here, but not
+    // registered until the maintainer has reviewed Zoho's terms.
+    adapter: zohoRecruit,
+    unregistered: true,
+    ref: { ats: 'zohorecruit', slug: 'acme.zohorecruit.in' },
+    list: { url: ZOHO_RSS, body: fixture('zohorecruit-feed.xml') },
+    single: {
+      ref: { ats: 'zohorecruit', slug: 'acme.zohorecruit.in', job: '500100000000100002' },
+      url: ZOHO_RSS,
+      body: fixture('zohorecruit-feed.xml'),
+    },
+    empty:
+      "<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>Acme</title></channel></rss>",
+    changed: '<?xml version="1.0"?><feed><entry><title>A job</title></entry></feed>',
+    validates: true,
+    key: 'zohorecruit:acme.zohorecruit.in',
+    host: 'acme.zohorecruit.in',
+    link: 'https://acme.zohorecruit.in/jobs/Careers',
+  },
+  {
+    // #397: one JSON answer, every job with its description. Built and tested here, but not
+    // registered until the maintainer has reviewed Keka's terms.
+    adapter: keka,
+    unregistered: true,
+    ref: { ats: 'keka', slug: 'acme' },
+    list: { url: KEKA_API, body: fixture('keka-jobs.json') },
+    single: {
+      ref: { ats: 'keka', slug: 'acme', job: '900102' },
+      url: KEKA_API,
+      body: fixture('keka-jobs.json'),
+    },
+    empty: '[]',
+    changed: '{"jobs":[]}',
+    validates: true,
+    key: 'keka:acme',
+    host: 'acme.keka.com',
+    link: 'https://acme.keka.com/careers/',
+  },
 ];
 
 describe('the registry', () => {
@@ -601,6 +650,104 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     );
     if ('unchanged' in other) throw new Error('A changed list is not unchanged');
     expect(other.validator).not.toBe(validator);
+  });
+});
+
+describe('#397 review: a departed Keka tenant, and validators from the parsed jobs', () => {
+  const ref: BoardRef = { ats: 'keka', slug: 'acme' };
+  const gone = (url: string, text = '<html><body>Tenant not found</body></html>') =>
+    vi.fn<AdapterFetch>(async () => ({ url, text }));
+
+  it('refuses the board, not the adapter, when the list redirects to TenantNotFound.html', async () => {
+    // A board-level refusal (`blocked`, never_read, `formatFailure: false`): it never counts
+    // toward the adapter's trip, as a changed format (`FeedFormatError`) would.
+    for (const url of [
+      'https://acme.keka.com/careers/Content/TenantNotFound.html',
+      'https://acme.keka.com/careers/content/tenantnotfound.HTML?x=1',
+    ]) {
+      const result = keka.listJobs(ref, {}, ctx(gone(url)));
+      await expect(result).rejects.toThrow(NeverReadError);
+      await expect(keka.listJobs(ref, {}, ctx(gone(url)))).rejects.not.toThrow(FeedFormatError);
+    }
+  });
+
+  it('reads the final address only, never the body, and only its last segment', async () => {
+    const list = 'https://acme.keka.com/careers/api/jobs/default/active';
+    // The body names the page, the address does not: a changed format, as before.
+    await expect(
+      keka.listJobs(ref, {}, ctx(gone(list, '<a href="/TenantNotFound.html">x</a>'))),
+    ).rejects.toThrow(FeedFormatError);
+    await expect(
+      keka.listJobs(
+        ref,
+        {},
+        ctx(gone('https://acme.keka.com/careers/TenantNotFound.html/more', '<html></html>')),
+      ),
+    ).rejects.toThrow(FeedFormatError);
+  });
+
+  it('gives Zoho Recruit and Keka a validator that ignores what changes with no job', async () => {
+    const zohoRef: BoardRef = { ats: 'zohorecruit', slug: 'acme.zohorecruit.in' };
+    const zoho = fixture('zohorecruit-feed.xml');
+    const zohoUrl = 'https://acme.zohorecruit.in/jobs/Careers/rss';
+    const first = await zohoRecruit.listJobs(zohoRef, {}, ctx(serve({ [zohoUrl]: zoho })));
+    if ('unchanged' in first) throw new Error('A first read is never unchanged');
+    expect(first.validator).toMatch(/^list:[0-9a-f]{32}$/);
+    // The channel's own time (when the feed was built) moves: still unchanged.
+    const rebuilt = zoho.replace('Mon, 07 Dec 2026 10:00:13 IST', 'Thu, 10 Dec 2026 09:00:00 IST');
+    expect(rebuilt).not.toBe(zoho);
+    expect(
+      await zohoRecruit.listJobs(
+        zohoRef,
+        { validator: first.validator as string },
+        ctx(serve({ [zohoUrl]: rebuilt })),
+      ),
+    ).toEqual({ unchanged: true });
+    // A description edited: changed.
+    const edited = zoho.replace('Test what we ship.', 'Test what we ship, and more.');
+    expect(
+      await zohoRecruit.listJobs(
+        zohoRef,
+        { validator: first.validator as string },
+        ctx(serve({ [zohoUrl]: edited })),
+      ),
+    ).not.toEqual({ unchanged: true });
+
+    const kekaUrl = 'https://acme.keka.com/careers/api/jobs/default/active';
+    const jobs = fixture('keka-jobs.json');
+    const one = await keka.listJobs(ref, {}, ctx(serve({ [kekaUrl]: jobs })));
+    if ('unchanged' in one) throw new Error('A first read is never unchanged');
+    // A day later only `publishedSinceDays` has moved: unchanged.
+    const later = jobs.replace(
+      /"publishedSinceDays": (\d+)/g,
+      (_m, n) => `"publishedSinceDays": ${Number(n) + 1}`,
+    );
+    expect(later).not.toBe(jobs);
+    expect(
+      await keka.listJobs(
+        ref,
+        { validator: one.validator as string },
+        ctx(serve({ [kekaUrl]: later })),
+      ),
+    ).toEqual({ unchanged: true });
+    const retitled = jobs.replace('"Support Engineer"', '"Support Lead"');
+    expect(
+      await keka.listJobs(
+        ref,
+        { validator: one.validator as string },
+        ctx(serve({ [kekaUrl]: retitled })),
+      ),
+    ).not.toEqual({ unchanged: true });
+  });
+
+  it("leaves every other adapter's validator a hash of its whole answer", async () => {
+    for (const c of CASES.filter(
+      (c) => c.validates && !['zohorecruit', 'keka'].includes(c.adapter.id),
+    )) {
+      const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
+      if ('unchanged' in result) throw new Error('A first read is never unchanged');
+      expect(result.validator).toBe(listValidator(c.list.body));
+    }
   });
 });
 

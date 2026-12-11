@@ -17,7 +17,7 @@ export const filled = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v : undefined;
 
 /**
- * #395, #396: over `max` bytes in UTF-8, checked before a body is parsed. A string's length is at
+ * #395, #396, #397: over `max` bytes in UTF-8, checked before a body is parsed. A string's length is at
  * most its byte count, so most bodies need no count.
  */
 export function overBytes(text: string, max: number): boolean {
