@@ -56,6 +56,8 @@ export interface ReportInput {
   classifierFailed?: Row | undefined;
   /** #380: the boards with a listed job the readers threw on. */
   unreadBoards?: Row | undefined;
+  /** #452: visits skipped mid-way for a busy lane, and their boards (one row, or none). */
+  skippedBusy?: Row | undefined;
 }
 
 /** #380: the longest title the report shows. */
@@ -136,6 +138,10 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const readerSkips = num(input.classifierFailed, 'classifierSkips');
   const readerBoards = num(input.classifierFailed, 'classifierBoards');
   const unreadBoards = num(input.unreadBoards, 'unreadBoards');
+  // #452: a busy lane's skips count nothing against their boards; named here, so a board that
+  // is only ever skipped so is seen.
+  const busySkips = num(input.skippedBusy, 'skippedBusy');
+  const busyBoards = num(input.skippedBusy, 'skippedBusyBoards');
   const attention = [
     ...input.tripped.map(
       (adapter) =>
@@ -149,6 +155,11 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     ...(unreadBoards > 0
       ? [
           `- ${unreadBoards} board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated). See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+        ]
+      : []),
+    ...(busySkips > 0
+      ? [
+          `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
         ]
       : []),
   ];
@@ -178,6 +189,9 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
           `Readers: ${unread} listed job(s) unread, counted once a visit run (not written); ${readerSkips} visit(s) on ${readerBoards} board(s) where the classifier threw on most of the list (skipped, or read on once a board stalled).`,
         ]
       : []),
+    ...(busySkips > 0
+      ? [`Skipped for a busy lane (skipped_busy): ${busySkips} visit(s) on ${busyBoards} board(s).`]
+      : []),
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
     `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
     '',
@@ -187,10 +201,12 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const subject =
     input.tripped.length > 0
       ? `[${input.stackName}] Catalog daily report: ${input.tripped.length} adapter(s) switched off`
-      : attention.length > 0
-        ? // A stalled board is on both lines: counted once (it has unread jobs too).
-          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
-        : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
+      : busySkips > 0 && readerSkips === 0 && unreadBoards === 0
+        ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
+        : attention.length > 0
+          ? // A stalled board is on both lines: counted once (it has unread jobs too).
+            `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
+          : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }
 
@@ -210,7 +226,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
-  const [visits, jobs, guard, usage, titles, classifierFailed, unreadBoards, tripped] =
+  const [visits, jobs, guard, usage, titles, classifierFailed, unreadBoards, skippedBusy, tripped] =
     await Promise.all([
       deps.query(visit, catalogQueries.visits(), start, end),
       deps.query(visit, catalogQueries.jobs(), start, end),
@@ -219,6 +235,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
       deps.query(visit, catalogQueries.classifierFailed(), start, end),
       deps.query(visit, catalogQueries.unreadBoards(), start, end),
+      deps.query(visit, catalogQueries.skippedBusy(), start, end),
       Promise.all(
         CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
       ).then((ids) => ids.flat()),
@@ -235,6 +252,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     titles,
     classifierFailed: classifierFailed[0],
     unreadBoards: unreadBoards[0],
+    skippedBusy: skippedBusy[0],
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

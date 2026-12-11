@@ -409,7 +409,7 @@ describe('a host’s lane (#372)', () => {
     const none = client();
     await expect(none.store.claimRequest(HOST, undefined, at)).resolves.toBe(true);
     expect(condition(none.input())).toBe(
-      `(attribute_not_exists(lastRequestAt) OR attribute_not_exists(ttl) OR ttl <= ${seconds(NOW)}) AND ${free}`,
+      `(attribute_not_exists(lastRequestAt) OR NOT attribute_type(ttl, "N") OR ttl <= ${seconds(NOW)}) AND ${free}`,
     );
   });
 

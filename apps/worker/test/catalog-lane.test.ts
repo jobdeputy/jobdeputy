@@ -73,7 +73,7 @@ describe('one gap per host, whoever sends (#452)', () => {
     for (const gap of gaps(runs.flat())) expect(gap).toBeGreaterThanOrEqual(GAP);
   });
 
-  it('keeps the slower gap of two adapters that share a host, from each runner’s side', async () => {
+  it('keeps each runner’s own gap when two runners on one host use different gaps', async () => {
     const table = laneTable(() => 5);
     const [slow, fast] = await settle(
       Promise.all([requests(runner(table), 5, 3000), requests(runner(table), 5, GAP)]),
@@ -156,6 +156,21 @@ describe('one gap per host, whoever sends (#452)', () => {
     const slot = await settle(takeLaneSlot(crashed, HOST, GAP));
     const [next] = await settle(requests(runner(table), 1));
     expect((next ?? 0) - slot.getTime()).toBe(GAP);
+  });
+
+  it('claims over a lane item it reads as none: past its `ttl`, or with a `ttl` not a number', async () => {
+    for (const ttl of [Math.floor(NOW / 1000) - 1, 'soon', undefined]) {
+      const table = laneTable();
+      table.items.set(`LANE#${HOST}`, {
+        boardKey: `LANE#${HOST}`,
+        lastRequestAt: new Date(NOW + 2000).toISOString(),
+        ...(ttl !== undefined ? { ttl } : {}),
+      });
+      const [sent] = await settle(requests(runner(table), 1));
+      // Not held up by the stale slot, and not refused as `lane_busy`.
+      expect(sent).toBe(NOW);
+      expect(table.counts.failed).toBe(0);
+    }
   });
 
   it('never sends on a slot its claim reached too late', async () => {

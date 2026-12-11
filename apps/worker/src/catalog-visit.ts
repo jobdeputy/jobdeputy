@@ -218,6 +218,12 @@ export interface VisitReport {
    */
   stalled?: true;
   /**
+   * #452: the visit was skipped mid-way because the host's lane refused it a slot
+   * (`lane_waiting` after another runner's 429, `lane_busy`). Absent otherwise. The daily
+   * report counts these apart, so a board that is only ever skipped so is seen.
+   */
+  skippedBusy?: 1;
+  /**
    * #380: of `unclassified`, how many had each title (`reportTitle`), for the daily report's most
    * common unclassified titles; at most `UNCLASSIFIED_TITLES.perRun` titles a run. Not part of
    * the visit's line: the worker logs one line a title (`CATALOG_UNCLASSIFIED_LOGGED`).
@@ -674,14 +680,9 @@ export async function runVisit(
     // the lane, so the gap holds from the request before, whoever sent it (the visit before,
     // or an import's check running at the same time, #452). The fetcher's time limit for a
     // page does not run while this waits. A lane that starts to wait, or that other runners
-    // keep claiming, ends the visit as "not now".
+    // keep claiming, ends the visit as a skip (below).
     beforeRequest: async () => {
-      try {
-        await takeLaneSlot({ lanes: deps.visits, now: deps.now, sleep: deps.sleep }, host, gapMs);
-      } catch (error) {
-        if (error instanceof LaneRefusedError) throw new Stop('not_now', error.code);
-        throw error;
-      }
+      await takeLaneSlot({ lanes: deps.visits, now: deps.now, sleep: deps.sleep }, host, gapMs);
       report.requests += 1;
     },
     allows,
@@ -1027,6 +1028,15 @@ export async function runVisit(
     if (error instanceof ReadersFailedError) {
       deps.log('error', CATALOG_READERS_FAILED_LOGGED, { boardKey, detail: error.message });
       return skip('classifier_failed');
+    }
+    // #452: the lane refused a slot mid-visit: another runner's 429 made it wait
+    // (`lane_waiting`), or other runners kept claiming its slots (`lane_busy`). Neither says
+    // anything of this board: a skip, counted nothing (no `notNows`, no failure, no count for
+    // the adapter), the board due at the next wave, and never a whole read, so nothing is
+    // closed. Marked `skippedBusy` on the visit's line, for the daily report: a board that is
+    // only ever skipped so does not go unseen.
+    if (error instanceof LaneRefusedError) {
+      return { ...(await skip(error.code)), skippedBusy: 1 };
     }
     const stopped = await stoppedBy(error);
     if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });

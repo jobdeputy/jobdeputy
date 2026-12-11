@@ -156,6 +156,69 @@ export class ImportRefused extends Error {
   override name = 'ImportRefused';
 }
 
+/**
+ * #452: the most this machine's clock may be off AWS's before the import refuses to run. Each
+ * request's slot is a time on the lane that the stack's visits (on AWS's clock) also read, so a
+ * clock off by more than a lane's gap would let a check and a visit come closer than the gap.
+ */
+export const CLOCK_SKEW_LIMIT_MS = 2_000;
+/** #452: how many AWS answers the clock is checked against. */
+export const CLOCK_SAMPLES = 3;
+
+/** #452: one AWS answer: when the request went and came back (this machine's clock), and its `Date`. */
+export interface ClockSample {
+  sentAt: number;
+  receivedAt: number;
+  /** The answer's `Date` header: whole seconds. */
+  serverDate: string;
+}
+
+/**
+ * #452: how far this machine's clock is ahead of AWS's (behind when negative): for each answer,
+ * the midpoint of its request's send and receive times against the middle of the `Date`
+ * header's second (the header drops the milliseconds), and the median of those. Any one answer
+ * is within half a second plus half its round trip. Refused when no answer has a `Date`.
+ */
+export function clockSkewMs(samples: readonly ClockSample[]): number {
+  const skews = samples
+    .map((s) => (s.sentAt + s.receivedAt) / 2 - (Date.parse(s.serverDate) + 500))
+    .filter((skew) => Number.isFinite(skew))
+    .sort((a, b) => a - b);
+  if (skews.length === 0) {
+    throw new ImportRefused('AWS sent no usable Date header: the clock cannot be checked.');
+  }
+  return skews[Math.floor(skews.length / 2)] as number;
+}
+
+/** #452: the clock's limit for a run: 2 s, or the shortest lane gap it uses when shorter. */
+export function clockLimitMs(gapsMs: readonly number[]): number {
+  return Math.min(CLOCK_SKEW_LIMIT_MS, ...gapsMs.filter((gap) => Number.isFinite(gap) && gap > 0));
+}
+
+/**
+ * #452: checks this machine's clock against `CLOCK_SAMPLES` AWS answers, one after another, and
+ * refuses to run when it is more than `limitMs` off. Returns the skew. Once, at the start: a
+ * long run can drift after it, so the machine keeps NTP on (docs/runbooks/catalog.md).
+ */
+export async function checkClock(
+  sample: () => Promise<ClockSample>,
+  limitMs: number,
+): Promise<number> {
+  const samples: ClockSample[] = [];
+  for (let i = 0; i < CLOCK_SAMPLES; i++) samples.push(await sample());
+  const skew = clockSkewMs(samples);
+  if (Math.abs(skew) > limitMs) {
+    const seconds = (ms: number) => `${(Math.abs(ms) / 1000).toFixed(1)} s`;
+    throw new ImportRefused(
+      `This machine's clock is ${skew > 0 ? 'ahead of' : 'behind'} AWS's by about ` +
+        `${seconds(skew)}, more than the ${seconds(limitMs)} the lanes allow: the gap between this ` +
+        "import's requests and the stack's visits to one host would not hold. Set the clock " +
+        '(turn on network time, NTP) and run again.',
+    );
+  }
+  return skew;
+}
+
 /** A prod stack: `prod` is one of its name's dash-separated parts (`jobdeputy-prod-iad`, `jobdeputy-prod`). */
 export function isProdStack(stack: string): boolean {
   return stack.toLowerCase().split('-').includes('prod');

@@ -108,6 +108,16 @@ export const catalogQueries = {
       'sort unclassifiedJobs desc',
       `limit ${UNCLASSIFIED_REPORT_TITLES}`,
     ].join('\n| '),
+  /**
+   * #452: visits skipped mid-way because the host's lane refused them a slot (another runner kept
+   * claiming it, or another runner's 429 made it wait), and their boards. Such a skip counts
+   * nothing against its board, so a board skipped so at every wave would otherwise go unseen.
+   */
+  skippedBusy: (byDay = false) =>
+    [
+      `${VISIT_LINES} and skippedBusy > 0`,
+      `stats sum(skippedBusy) as skippedBusy, count_distinct(boardKey) as skippedBusyBoards${per(byDay)}`,
+    ].join('\n| '),
   /** The mass-close guard's hits: visits that held jobs back, and how many jobs they held. */
   guard: (byDay = false) =>
     [

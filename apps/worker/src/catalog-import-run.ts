@@ -2,6 +2,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
+  adapterById,
   adapterGapMs,
   type BoardCandidate,
   type ListDrop,
@@ -22,6 +23,9 @@ import {
 import { CATALOG_ADAPTER_IDS, type CatalogAdapterId } from '@jobdeputy/shared';
 import { checkBoard } from './catalog-check.js';
 import {
+  type ClockSample,
+  checkClock,
+  clockLimitMs,
   HOSTS_AT_ONCE,
   ImportRefused,
   parseResults,
@@ -155,6 +159,29 @@ async function accountOf(parameter: string): Promise<string> {
   return Parameter?.ARN?.split(':')[4] ?? 'unknown';
 }
 
+/**
+ * #452: one AWS answer for the clock check: the switches' parameter read again (SSM, no
+ * charge), its `Date` header taken from the HTTP answer, with no retry (a retry's time would
+ * count as the round trip).
+ */
+async function ssmClockSample(parameter: string): Promise<ClockSample> {
+  const client = new SSMClient({ maxAttempts: 1 });
+  let serverDate = '';
+  client.middlewareStack.add(
+    (next) => async (args) => {
+      const result = await next(args);
+      const headers = (result.response as { headers?: Record<string, string> } | undefined)
+        ?.headers;
+      serverDate = headers?.date ?? '';
+      return result;
+    },
+    { step: 'deserialize', name: 'jobdeputyClockDate' },
+  );
+  const sentAt = Date.now();
+  await client.send(new GetParameterCommand({ Name: parameter }));
+  return { sentAt, receivedAt: Date.now(), serverDate };
+}
+
 async function run(
   values: { write: boolean },
   stack: string,
@@ -180,6 +207,17 @@ async function run(
     `Account ${await accountOf(parameter)}, stack ${stack}, table ${table}: ` +
       (values.write ? 'adds boards, ' : 'a dry run (adds no board), ') +
       'writes the LANE# and ROBOTS# items of the hosts it reads.',
+  );
+  // #452: the lanes' slots are times that the stack's visits read on AWS's clock: this
+  // machine's must be within 2 s of it (the shortest lane gap the run uses, if shorter).
+  const gaps = [...new Set(candidates.map((candidate) => candidate.adapter))].flatMap((id) => {
+    const adapter = adapterById(id);
+    return adapter ? [adapterGapMs(switches, adapter)] : [];
+  });
+  if (sitesHosts !== undefined) gaps.push(adapterGapMs(switches, workday));
+  const skew = await checkClock(() => ssmClockSample(parameter), clockLimitMs(gaps));
+  console.log(
+    `Clock: ${(skew / 1000).toFixed(1)} s from AWS's, checked once now (keep network time on).`,
   );
   const visits = new CatalogVisitStore(client, table);
   const boards = new CatalogBoardRepository(client, table);

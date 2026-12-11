@@ -8,6 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { type CheckDeps, type CheckOutcome, checkBoard } from '../src/catalog-check.js';
 import {
   type CheckRecord,
+  CLOCK_SAMPLES,
+  CLOCK_SKEW_LIMIT_MS,
+  type ClockSample,
+  checkClock,
+  clockLimitMs,
+  clockSkewMs,
   type ImportDeps,
   type ImportOptions,
   ImportRefused,
@@ -528,5 +534,78 @@ describe('what keeps a run deliberate (#387)', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the clock check at the import’s start (#452)', () => {
+  const SERVER = Date.parse('2026-12-11T09:00:00.000Z');
+  /**
+   * AWS as seen from a machine whose clock is `skewMs` ahead: each request takes `rttMs`, the
+   * server answers half-way, and its `Date` header has whole seconds only.
+   */
+  const aws = (skewMs: number, rttMs = 80) => {
+    let server = SERVER + 123;
+    const samples: ClockSample[] = [];
+    const sample = async (): Promise<ClockSample> => {
+      const sentAt = server + skewMs;
+      const answeredAt = server + rttMs / 2;
+      server += rttMs;
+      const taken = {
+        sentAt,
+        receivedAt: server + skewMs,
+        serverDate: new Date(Math.floor(answeredAt / 1000) * 1000).toUTCString(),
+      };
+      samples.push(taken);
+      // The next request a little later, so the samples fall in other seconds.
+      server += 377;
+      return taken;
+    };
+    return { sample, samples };
+  };
+
+  it('takes the median of the samples’ midpoints against the Date header', async () => {
+    const { sample, samples } = aws(0);
+    const skew = await checkClock(sample, CLOCK_SKEW_LIMIT_MS);
+    expect(samples).toHaveLength(CLOCK_SAMPLES);
+    // A whole-second header puts any one sample within half a second, plus half the round trip.
+    expect(Math.abs(skew)).toBeLessThanOrEqual(500 + 40);
+    expect(
+      clockSkewMs([
+        { sentAt: 10_000, receivedAt: 10_200, serverDate: new Date(9_000).toUTCString() },
+        { sentAt: 20_000, receivedAt: 20_200, serverDate: new Date(19_000).toUTCString() },
+        { sentAt: 30_000, receivedAt: 30_200, serverDate: new Date(25_000).toUTCString() },
+      ]),
+    ).toBe(10_100 - 9_500);
+  });
+
+  it('refuses to run with a clock more than 2 s off, ahead or behind, naming the skew', async () => {
+    await expect(checkClock(aws(3_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(ImportRefused);
+    await expect(checkClock(aws(3_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(
+      /ahead of AWS's by about [23]\.\d s/,
+    );
+    await expect(checkClock(aws(-4_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(
+      /behind AWS's by about [34]\.\d s/,
+    );
+    await expect(checkClock(aws(800).sample, CLOCK_SKEW_LIMIT_MS)).resolves.toBeTypeOf('number');
+  });
+
+  it('holds the clock to the shortest lane gap the run uses, when shorter than 2 s', async () => {
+    expect(clockLimitMs([])).toBe(CLOCK_SKEW_LIMIT_MS);
+    expect(clockLimitMs([2_000, 5_000])).toBe(2_000);
+    expect(clockLimitMs([1_000, 2_000])).toBe(1_000);
+    // A gap that is not a number above zero says nothing.
+    expect(clockLimitMs([Number.NaN, 0, -1])).toBe(CLOCK_SKEW_LIMIT_MS);
+    await expect(checkClock(aws(1_700).sample, clockLimitMs([1_000]))).rejects.toThrow(
+      /more than the 1\.0 s/,
+    );
+  });
+
+  it('refuses when AWS sends no usable Date header', async () => {
+    const none = async (): Promise<ClockSample> => ({
+      sentAt: SERVER,
+      receivedAt: SERVER + 50,
+      serverDate: 'soon',
+    });
+    await expect(checkClock(none, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(ImportRefused);
   });
 });

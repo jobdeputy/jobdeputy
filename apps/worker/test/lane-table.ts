@@ -3,7 +3,8 @@ import { type DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk
 /**
  * #452: a table in memory that applies a conditional update as DynamoDB does, in one step, for
  * the few expressions the lane's writes use (`SET`, `REMOVE`; `attribute_exists`,
- * `attribute_not_exists`, `=`, `<`, `<=`, `>`, `AND`, `OR`, brackets). Each call first waits
+ * `attribute_not_exists`, `attribute_type` (`S`, `N`), `=`, `<`, `<=`, `>`, `AND`, `OR`, `NOT`,
+ * brackets). Each call first waits
  * `latency(kind)` ms on the timers, so runners that share it interleave their reads and writes as
  * they would over the network. Anything else it is sent throws, so a test never passes on a
  * write it did not check.
@@ -92,15 +93,29 @@ function evaluate(
     return result;
   };
   const and = (): boolean => {
-    let result = term();
+    let result = not();
     while (peek() === 'AND') {
       next();
-      result = term() && result;
+      result = not() && result;
     }
     return result;
   };
+  const not = (): boolean => {
+    if (peek() !== 'NOT') return term();
+    next();
+    return !not();
+  };
   const term = (): boolean => {
     const token = next();
+    if (token === 'attribute_type') {
+      next();
+      const value = item[name(next(), names)];
+      const type = values[String(next())];
+      next();
+      if (type === 'N') return typeof value === 'number';
+      if (type === 'S') return typeof value === 'string';
+      throw new Error(`The lane table does not take the type ${String(type)}`);
+    }
     if (token === '(') {
       const result = or();
       if (next() !== ')') throw new Error(`Unbalanced: ${expression}`);
