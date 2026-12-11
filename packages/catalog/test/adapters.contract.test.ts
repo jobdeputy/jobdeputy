@@ -25,10 +25,13 @@ import {
   workable,
   workday,
 } from '../src/index.js';
-// #397: built, not registered, so not exported: imported by path.
+// #396 and #397: built, not registered, so not exported: imported by path.
 import { keka } from '../src/keka.js';
+import { ORACLE_PAGE, oracle, oracleRequest } from '../src/oracle.js';
 // #395: built, not registered, so not exported: imported by path.
 import { personio } from '../src/personio.js';
+// #392: built, not registered, so not exported: imported by path.
+import { recruitee } from '../src/recruitee.js';
 // #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
 // #397: built, not registered, so not exported: imported by path.
@@ -100,8 +103,8 @@ interface Case {
   /** A link on the board's public site. */
   link: string;
   /**
-   * #392: built but not in the registry (Rippling, #395 Personio, #397 Zoho Recruit and Keka:
-   * terms not reviewed yet).
+   * #392: built but not in the registry (Rippling, #395 Personio, #396 Oracle, #397 Zoho Recruit
+   * and Keka: terms not reviewed yet; #392 Recruitee: its API needs a token from February 2027).
    */
   unregistered?: true;
 }
@@ -128,8 +131,21 @@ const teamtailorFull = (() => {
 const PINPOINT_API = 'https://acme.pinpointhq.com/postings.json';
 const PINPOINT_POSTING = '6fc547ee-7139-41eb-92c8-add28d890001';
 const PERSONIO_API = 'https://acme.jobs.personio.de/xml?language=en';
+const ORACLE_REF = { ats: 'oracle', slug: 'acme.fa.us2.oraclecloud.com/CX_1' } as const;
+/** A full Oracle page (25 of 45 jobs), so a next page follows. */
+const oracleFull = (() => {
+  const list = JSON.parse(fixture('oracle-list.json'));
+  const [one] = list.items[0].requisitionList;
+  list.items[0].TotalJobsCount = 45;
+  list.items[0].requisitionList = Array.from({ length: ORACLE_PAGE }, (_, i) => ({
+    ...one,
+    Id: String(310000 + i),
+  }));
+  return JSON.stringify(list);
+})();
 const ZOHO_RSS = 'https://acme.zohorecruit.in/jobs/Careers/rss';
 const KEKA_API = 'https://acme.keka.com/careers/api/jobs/default/active';
+const RECRUITEE_API = 'https://acme.recruitee.com/api/offers/';
 
 const CASES: Case[] = [
   {
@@ -378,6 +394,43 @@ const CASES: Case[] = [
     link: 'https://acme.jobs.personio.de/',
   },
   {
+    // #396: 25 jobs a page without descriptions, and one job with its description. Built and
+    // tested here, but not registered until the maintainer has reviewed it.
+    adapter: oracle,
+    unregistered: true,
+    ref: ORACLE_REF,
+    list: { url: oracleRequest(ORACLE_REF, 0).url, body: fixture('oracle-list.json') },
+    page: { body: oracleFull, next: '25', nextUrl: oracleRequest(ORACLE_REF, 25).url },
+    single: {
+      ref: { ...ORACLE_REF, job: '300101' },
+      url: oracleRequest({ ...ORACLE_REF, job: '300101' }).url,
+      body: fixture('oracle-job.json'),
+    },
+    posting: {
+      job: {
+        jobUrl:
+          'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/300101',
+        externalId: '300101',
+      },
+      url: oracleRequest({ ...ORACLE_REF, job: '300101' }).url,
+      body: fixture('oracle-job.json'),
+      unaddressable: [
+        {
+          jobUrl:
+            'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/300101',
+        },
+        { jobUrl: 'https://acme.fa.us2.oraclecloud.com/', externalId: '' },
+        { jobUrl: 'https://acme.fa.us2.oraclecloud.com/', externalId: '300101,limit=999' },
+      ],
+    },
+    empty: '{"items":[{"SiteNumber":"CX_1","TotalJobsCount":0,"requisitionList":[]}]}',
+    changed: '{"items":[{"SiteNumber":"CX_1","requisitions":[]}]}',
+    validates: false,
+    key: 'oracle:acme.fa.us2.oraclecloud.com/cx_1',
+    host: 'acme.fa.us2.oraclecloud.com',
+    link: 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions',
+  },
+  {
     // #397: one RSS answer, every item with its description. Built and tested here, but not
     // registered until the maintainer has reviewed Zoho's terms.
     adapter: zohoRecruit,
@@ -415,6 +468,25 @@ const CASES: Case[] = [
     key: 'keka:acme',
     host: 'acme.keka.com',
     link: 'https://acme.keka.com/careers/',
+  },
+  {
+    // #392: one JSON answer, every offer with its description. Built and tested here, but not
+    // registered: its careers API needs each company's own token from 10 February 2027.
+    adapter: recruitee,
+    unregistered: true,
+    ref: { ats: 'recruitee', slug: 'acme' },
+    list: { url: RECRUITEE_API, body: fixture('recruitee-offers.json') },
+    single: {
+      ref: { ats: 'recruitee', slug: 'acme', job: 'product-designer' },
+      url: RECRUITEE_API,
+      body: fixture('recruitee-offers.json'),
+    },
+    empty: '{"offers":[]}',
+    changed: '{"jobs":[]}',
+    validates: true,
+    key: 'recruitee:acme',
+    host: 'acme.recruitee.com',
+    link: 'https://acme.recruitee.com/',
   },
 ];
 
@@ -692,7 +764,7 @@ describe('#397 review: a departed Keka tenant, and validators from the parsed jo
 
   it("leaves every other adapter's validator a hash of its whole answer", async () => {
     for (const c of CASES.filter(
-      (c) => c.validates && !['zohorecruit', 'keka'].includes(c.adapter.id),
+      (c) => c.validates && !['zohorecruit', 'keka', 'recruitee'].includes(c.adapter.id),
     )) {
       const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
       if ('unchanged' in result) throw new Error('A first read is never unchanged');
