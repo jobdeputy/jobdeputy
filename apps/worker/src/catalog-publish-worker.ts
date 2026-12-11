@@ -61,6 +61,16 @@ export function changeOf(record: DynamoDBRecord): StreamChange {
   };
 }
 
+/**
+ * How far behind the table a batch is when its work ends: the time since its oldest record
+ * was written (the snapshot's age, as the dashboard and the daily report show it). Nothing
+ * when no record says when it was written.
+ */
+export function lagMs(changes: readonly StreamChange[], now: Date): number | undefined {
+  const times = changes.map((change) => change.at.getTime()).filter((time) => time > 0);
+  return times.length > 0 ? Math.max(0, now.getTime() - Math.min(...times)) : undefined;
+}
+
 let cached: PublishBatchDeps | undefined;
 
 function publishDeps(): PublishBatchDeps {
@@ -112,9 +122,20 @@ export async function runBatch(
       });
     }
   }
+  // Measured when the batch's work ends, done or failed: a batch that is tried again for an
+  // hour says so.
+  const lag = () => {
+    const ms = lagMs(changes, deps.now());
+    return ms === undefined ? {} : { lagMs: ms };
+  };
   try {
     const report = await publishBatch(deps, changes);
-    logger.info(CATALOG_PUBLISH_LOGGED, { ...report, records: event.Records.length, unreadable });
+    logger.info(CATALOG_PUBLISH_LOGGED, {
+      ...report,
+      records: event.Records.length,
+      unreadable,
+      ...lag(),
+    });
   } catch (error) {
     const report = error instanceof PublishBatchError ? error.report : undefined;
     const causes = error instanceof PublishBatchError ? error.causes : [error];
@@ -122,6 +143,7 @@ export async function runBatch(
       ...report,
       records: event.Records.length,
       unreadable,
+      ...lag(),
       error: causes.map((cause) => (cause instanceof Error ? cause.message : String(cause))),
     });
     // A damaged file fails at once every time: waiting would only be paid for.

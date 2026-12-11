@@ -17,6 +17,8 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import type { StageName } from '../../config/stages.js';
+import type { CatalogPublisher } from './catalog-publisher.js';
+import type { CatalogRepair } from './catalog-repair.js';
 import type { CatalogVisits } from './catalog-visits.js';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
@@ -25,6 +27,9 @@ export interface CatalogMonitoringProps {
   readonly namePrefix: string;
   readonly stage: StageName;
   readonly visits: CatalogVisits;
+  /** #382: the snapshot's age and the weekly repair's last run are read from their logs. */
+  readonly publisher: CatalogPublisher;
+  readonly repair: CatalogRepair;
   /** `catalog-boards`: the report reads the `ADAPTER#<id>` items only. */
   readonly boards: Table;
   /** Shared stacks only: personal and PR stacks get no dashboard and no report. */
@@ -38,7 +43,7 @@ export const CATALOG_REPORT_AT = { hour: '7', minute: '15' } as const;
 
 /**
  * #383 (docs/flows/catalog.md, "Tests and monitoring"): the catalog's dashboard and its daily
- * report. Nothing here costs money while the catalog is idle: the dashboard is one of the
+ * report (#382: with the snapshot's age, from the publisher's log line and its stream). Nothing here costs money while the catalog is idle: the dashboard is one of the
  * account's three free ones, its charts are AWS's own queue and Lambda metrics, the visit
  * worker's existing adapter-tripped metric, and Logs Insights queries (paid per gigabyte
  * scanned, when the dashboard is opened); the report is one Lambda run a day, which emails only
@@ -53,7 +58,9 @@ export class CatalogMonitoring extends Construct {
 
   constructor(scope: Construct, id: string, props: CatalogMonitoringProps) {
     super(scope, id);
-    const { visits } = props;
+    const { visits, publisher, repair } = props;
+    const publishLogs = [publisher.fn.fn.logGroup.logGroupName];
+    const repairLogs = [repair.fn.fn.logGroup.logGroupName];
     const dashboardName = `${props.namePrefix}-catalog`;
     const visitLogs = [visits.worker.fn.logGroup.logGroupName];
     const costLogs = [visits.worker.fn.logGroup, visits.planner.fn.logGroup].map(
@@ -70,7 +77,7 @@ export class CatalogMonitoring extends Construct {
       new TextWidget({
         markdown: [
           `# The shared job catalog (${props.stage})`,
-          "From the visit worker's `Catalog visit` lines and the queues. What to do: docs/runbooks/catalog.md; the daily report emails the same totals. Snapshot age, rebuild differences and the snapshot targets come with the publisher (#382).",
+          "From the visit worker's `Catalog visit` lines and the queues. What to do: docs/runbooks/catalog.md; the daily report emails the same totals. The snapshot's age is how far the publisher is behind the table (#382); the weekly repair's differences are in the daily report and its own email.",
         ].join('\n'),
         width: 24,
         height: 2,
@@ -131,6 +138,27 @@ export class CatalogMonitoring extends Construct {
         width: 12,
       }),
       query(
+        'Snapshot: publisher batches, the ones that failed, jobs and files, and its age at the slowest batch (ms behind the table), per day',
+        publishLogs,
+        catalogQueries.publish(true),
+      ),
+      new GraphWidget({
+        title:
+          'Snapshot age: how far the publisher is behind the jobs’ stream (ms), and batches it gave up',
+        left: [
+          publisher.fn.fn.metric('IteratorAge', {
+            period: Duration.minutes(15),
+            statistic: 'Maximum',
+          }),
+        ],
+        right: [
+          publisher.failureQueue.metricApproximateNumberOfMessagesVisible({
+            period: Duration.minutes(15),
+          }),
+        ],
+        width: 12,
+      }),
+      query(
         'Lambda GB-seconds and runs per day (worker and planner; the cost estimate is in the daily report)',
         costLogs,
         catalogQueries.usage(true),
@@ -163,6 +191,8 @@ export class CatalogMonitoring extends Construct {
         DASHBOARD_NAME: dashboardName,
         VISIT_LOG_GROUP: visitLogs[0] as string,
         COST_LOG_GROUPS: costLogs.join(','),
+        PUBLISH_LOG_GROUP: publishLogs[0] as string,
+        REPAIR_LOG_GROUP: repairLogs[0] as string,
         ALARM_TOPIC_ARN: props.alarmTopic.topicArn,
         CATALOG_BOARDS_TABLE_NAME: props.boards.tableName,
       },
@@ -174,7 +204,7 @@ export class CatalogMonitoring extends Construct {
     });
     props.health.watch(failuresName, this.reportFailures, this.reportFailures);
     props.alarmTopic.grantPublish(fn);
-    // Queries over the worker's and the planner's logs only. Reading a query's results takes no
+    // Queries over the worker's, the planner's, the publisher's and the repair's logs only. Reading a query's results takes no
     // resource (IAM has none for it); a query ID is only returned to the one that started it.
     // Both forms of a log group's ARN, with and without the `:*` that CDK's `logGroupArn` adds.
     const groupArn = (name: string) =>
@@ -190,7 +220,10 @@ export class CatalogMonitoring extends Construct {
     fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['logs:StartQuery'],
-        resources: costLogs.flatMap((name) => [groupArn(name), `${groupArn(name)}:*`]),
+        resources: [...costLogs, ...publishLogs, ...repairLogs].flatMap((name) => [
+          groupArn(name),
+          `${groupArn(name)}:*`,
+        ]),
       }),
     );
     fn.addToRolePolicy(

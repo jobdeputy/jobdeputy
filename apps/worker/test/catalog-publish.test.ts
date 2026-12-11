@@ -16,7 +16,7 @@ import {
   publishBatch,
   type StreamChange,
 } from '../src/catalog-publish.js';
-import { changeOf, FAILED_BATCH_WAIT_MS, runBatch } from '../src/catalog-publish-worker.js';
+import { changeOf, FAILED_BATCH_WAIT_MS, lagMs, runBatch } from '../src/catalog-publish-worker.js';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 const AT = new Date('2026-12-09T23:59:58.000Z');
@@ -378,9 +378,28 @@ describe('the publisher’s handler (#382)', () => {
     await runBatch(event, deps(m), wait);
     expect(m.lines('us')).toHaveLength(2);
     expect(wait).not.toHaveBeenCalled();
+    // With the snapshot's age: how long the batch's oldest record had waited.
     expect(lines()).toEqual([
-      expect.objectContaining({ level: 'INFO', records: 2, jobs: 2, files: 1, failed: [] }),
+      expect.objectContaining({
+        level: 'INFO',
+        records: 2,
+        jobs: 2,
+        files: 1,
+        failed: [],
+        lagMs: NOW.getTime() - AT.getTime(),
+      }),
     ]);
+  });
+
+  it('measures a batch’s age from its oldest record, and says none when no record has a time', () => {
+    const at = (ms: number) => ({ ...changeOf(record(undefined, job('1'))), at: new Date(ms) });
+    const now = new Date(10_000);
+    expect(lagMs([at(4_000), at(1_000), at(7_000)], now)).toBe(9_000);
+    // A record without its time (read as 0) is left out; a clock that is behind gives 0.
+    expect(lagMs([at(0), at(6_000)], now)).toBe(4_000);
+    expect(lagMs([at(12_000)], now)).toBe(0);
+    expect(lagMs([at(0)], now)).toBeUndefined();
+    expect(lagMs([], now)).toBeUndefined();
   });
 
   it('waits, then throws a batch that failed, with what it did in the line', async () => {
@@ -395,6 +414,7 @@ describe('the publisher’s handler (#382)', () => {
       expect.objectContaining({
         level: 'ERROR',
         failed: ['us/it'],
+        lagMs: NOW.getTime() - AT.getTime(),
         error: [expect.stringContaining('S3 is down')],
       }),
     ]);

@@ -45,6 +45,15 @@ export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 /** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
+/**
+ * #382: how far behind the table a batch may be before the daily report asks for a look. The
+ * publisher waits up to five minutes for a batch to fill, and a failed batch is tried again
+ * for about an hour before it goes to the failure queue.
+ */
+export const CATALOG_PUBLISH_LATE_MS = 60 * 60 * 1000;
+/** #382: how far back the daily report looks for the weekly repair's last run. */
+export const CATALOG_REPAIR_LOOKBACK_DAYS = 8;
+
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 
@@ -125,10 +134,35 @@ export const catalogQueries = {
       `stats count(*) as guardHits, sum(held) as heldJobs${per(byDay)}`,
     ].join('\n| '),
   /**
+   * #382, over the publisher's log group: its batches (one line each), the ones that failed
+   * (logged as errors, and tried again), the jobs they changed and the files they wrote, and
+   * the snapshot's age: how long the slowest batch's oldest record had waited since the table
+   * wrote it (`lagMs`; a line written before it was logged has none).
+   */
+  publish: (byDay = false) =>
+    [
+      `filter message = "${CATALOG_PUBLISH_LOGGED}"`,
+      'fields strcontains(level, "ERROR") as failedBatch',
+      `stats count(*) as batches, sum(failedBatch) as failedBatches, sum(jobs) as publishedJobs, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #382, over the weekly repair's log group: its last run that compared the files (a run
+   * while the catalog is switched off logs no counts), with the differences it found
+   * (`real`). The report's alone.
+   */
+  repair: () =>
+    [
+      `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
+      'sort @timestamp desc',
+      'limit 1',
+      'fields @timestamp as repairAt, real, written, rebuiltJobs, partial, strcontains(level, "ERROR") as repairFailed',
+    ].join('\n| '),
+  /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's
    * log groups): GB-seconds billed and runs. Logs Insights gives `@memorySize` in bytes (512 MB is
    * 512000000), and refuses a `stats` result named as a field the query made (`gbs`).
-   * (All four queries were checked against dev's log groups with StartQuery.)
+   * (These queries, `publish` and `repair` too, were checked against dev's log groups with
+   * StartQuery.)
    */
   usage: (byDay = false) =>
     [

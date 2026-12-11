@@ -1,5 +1,10 @@
 import { GetQueryResultsCommand, StartQueryCommand } from '@aws-sdk/client-cloudwatch-logs';
-import { CATALOG_UNCLASSIFIED_LOGGED, catalogQueries } from '@jobdeputy/shared';
+import {
+  CATALOG_PUBLISH_LATE_MS,
+  CATALOG_REPAIR_LOOKBACK_DAYS,
+  CATALOG_UNCLASSIFIED_LOGGED,
+  catalogQueries,
+} from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   catalogReport,
@@ -8,10 +13,26 @@ import {
   type ReportInput,
   runInsightsQuery,
   sendCatalogReport,
+  span,
   titleLines,
 } from '../src/catalog-report.js';
 
 const END = new Date('2026-12-09T07:00:00.000Z');
+/** A publisher's day and a weekly repair with nothing to say. */
+const PUBLISHED = {
+  batches: '4',
+  failedBatches: '0',
+  publishedJobs: '29',
+  fileWrites: '6',
+  slowestMs: '312000',
+  lastPublish: '2026-12-09 02:10:05.000',
+};
+const REPAIRED = {
+  repairAt: '2026-12-06 14:21:40.000',
+  real: '0',
+  written: '0',
+  repairFailed: '0',
+};
 const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   stackName: 'jobdeputy-dev-iad',
   dashboardName: 'jobdeputy-dev-iad-catalog',
@@ -21,6 +42,8 @@ const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   guard: undefined,
   usage: undefined,
   tripped: [],
+  publish: PUBLISHED,
+  repair: REPAIRED,
   ...over,
 });
 
@@ -141,7 +164,14 @@ describe('catalogReport (#383)', () => {
     // 144 board writes.
     expect(text).toContain('Estimated cost: $0.0589 (Lambda $0.0400');
     expect(text).toContain('job and board writes $0.0189');
-    expect(text).toContain('#382');
+    // #382: the snapshot's day, and the weekly repair's last run.
+    expect(text).toContain(
+      'Snapshot: 4 publisher batch(es) took 29 job change(s) and wrote 6 file(s). Age: the slowest batch was 5 min behind the table. Last batch: 2026-12-09 02:10:05.000 UTC.',
+    );
+    expect(text).toContain(
+      'Weekly repair: the last run (2026-12-06 14:21:40.000 UTC) found 0 real difference(s) and wrote 0 file(s).',
+    );
+    expect(text).not.toContain('Not measured yet');
     expect(text).not.toContain('Needs a look');
   });
 
@@ -153,6 +183,99 @@ describe('catalogReport (#383)', () => {
     expect(report?.text).toMatch(/^.*\n\nNeeds a look:\n- The workday adapter is switched off/);
     expect(report?.text).toContain('by adapter and outcome:\n  none');
     expect(report?.text).toContain('Unclassified: 0 of 0 new jobs (none new).');
+  });
+});
+
+describe('the snapshot’s lines (#382)', () => {
+  const day = (over: Partial<ReportInput>) =>
+    catalogReport(
+      input({
+        visits: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+        jobs: { newJobs: '3', changedJobs: '1', closedJobs: '1' },
+        ...over,
+      }),
+    );
+
+  it('says a time span in a unit that keeps it small', () => {
+    expect([0, 89_999, 90_000, 5_399_999, 5_400_000, 13 * 3_600_000].map(span)).toEqual([
+      '0 s',
+      '90 s',
+      '2 min',
+      '90 min',
+      '1.5 h',
+      '13.0 h',
+    ]);
+  });
+
+  it('asks for a look when jobs were written and the publisher logged no batch', () => {
+    const report = day({ publish: undefined });
+    expect(report?.text).toContain('Snapshot: the publisher logged no batch.');
+    expect(report?.text).toContain(
+      'Needs a look:\n- The visits wrote 5 job(s) and the publisher logged no batch: the snapshot is behind the table.',
+    );
+    expect(report?.subject).toBe(
+      '[jobdeputy-dev-iad] Catalog daily report: the snapshot needs a look',
+    );
+    // Jobs classified again are written too.
+    expect(day({ publish: undefined, jobs: { reclassifiedJobs: '2' } })?.text).toContain(
+      'The visits wrote 2 job(s)',
+    );
+    // A day of visits that wrote nothing needs no batch.
+    const still = day({ publish: undefined, jobs: { newJobs: '0' } });
+    expect(still?.text).toContain('Snapshot: the publisher logged no batch.');
+    expect(still?.text).not.toContain('Needs a look');
+  });
+
+  it('asks for a look at a batch that failed, and at a snapshot more than an hour behind', () => {
+    const failed = day({ publish: { ...PUBLISHED, failedBatches: '2' } });
+    expect(failed?.text).toContain('wrote 6 file(s); 2 failed and were tried again. Age:');
+    expect(failed?.text).toContain('- 2 publisher batch(es) failed and were tried again');
+    expect(failed?.subject).toContain('the snapshot needs a look');
+
+    const hour = String(CATALOG_PUBLISH_LATE_MS);
+    expect(day({ publish: { ...PUBLISHED, slowestMs: hour } })?.text).not.toContain('Needs a look');
+    const late = day({ publish: { ...PUBLISHED, slowestMs: String(CATALOG_PUBLISH_LATE_MS + 1) } });
+    expect(late?.text).toContain('Age: the slowest batch was 60 min behind the table.');
+    expect(late?.text).toContain(
+      '- The snapshot was 60 min behind the table at its slowest batch (a look is asked for past 60 min).',
+    );
+    // Lines from before the age was logged.
+    const { slowestMs: _, ...old } = PUBLISHED;
+    const unknown = day({ publish: old });
+    expect(unknown?.text).toContain('Its age was not logged. Last batch:');
+    expect(unknown?.text).not.toContain('Needs a look');
+  });
+
+  it('says the weekly repair’s last run, and asks for a look at differences or a failure', () => {
+    expect(day({ repair: undefined })?.text).toContain(
+      'Weekly repair: no run compared the files in the last 8 days.',
+    );
+    expect(day({ repair: undefined })?.text).not.toContain('Needs a look');
+    const differences = day({ repair: { ...REPAIRED, real: '3', written: '2', partial: 'time' } });
+    expect(differences?.text).toContain(
+      'found 3 real difference(s) and wrote 2 file(s); it stopped early (time).',
+    );
+    expect(differences?.text).toContain(
+      '- The weekly repair found 3 real difference(s) on its last run.',
+    );
+    const failed = day({ repair: { ...REPAIRED, repairFailed: '1' } });
+    expect(failed?.text).toContain('wrote 0 file(s); part of it failed.');
+    expect(failed?.text).toContain('- The weekly repair failed in part on its last run.');
+  });
+
+  it('keeps the classifier’s subject first, and a busy lane’s after the snapshot’s', () => {
+    const both = day({
+      publish: undefined,
+      jobs: { newJobs: '3', unreadJobs: '3' },
+      unreadBoards: { unreadBoards: '1' },
+    });
+    expect(both?.subject).toContain('the classifier needs a look');
+    const busy = day({
+      publish: undefined,
+      skippedBusy: { skippedBusy: '2', skippedBusyBoards: '1' },
+    });
+    expect(busy?.subject).toContain('the snapshot needs a look');
+    expect(busy?.text).toContain('Skipped for a busy lane');
   });
 });
 
@@ -214,6 +337,8 @@ describe('sendCatalogReport (#383)', () => {
       dashboardName: 'jobdeputy-dev-iad-catalog',
       visitLogGroup: 'worker-logs',
       costLogGroups: ['worker-logs', 'planner-logs'],
+      publishLogGroup: 'publisher-logs',
+      repairLogGroup: 'repair-logs',
       query: async (groups, query, start, end) => {
         queries.push([groups, query, start, end]);
         return rows[query] ?? [];
@@ -231,6 +356,8 @@ describe('sendCatalogReport (#383)', () => {
     const { d, queries, published } = deps({
       [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
       [catalogQueries.jobs()]: [{ newJobs: '3' }],
+      [catalogQueries.publish()]: [PUBLISHED],
+      [catalogQueries.repair()]: [REPAIRED],
     });
     await expect(sendCatalogReport(d)).resolves.toEqual({ sent: true });
     expect(queries.map(([groups, query]) => [groups, query])).toEqual([
@@ -242,13 +369,19 @@ describe('sendCatalogReport (#383)', () => {
       [['worker-logs'], catalogQueries.classifierFailed()],
       [['worker-logs'], catalogQueries.unreadBoards()],
       [['worker-logs'], catalogQueries.skippedBusy()],
+      [['publisher-logs'], catalogQueries.publish()],
+      [['repair-logs'], catalogQueries.repair()],
     ]);
-    for (const [, , start, end] of queries) {
+    // A day, and for the weekly repair's last run the eight days before.
+    for (const [groups, , start, end] of queries) {
       expect(end).toEqual(END);
-      expect(end.getTime() - start.getTime()).toBe(24 * 60 * 60 * 1000);
+      const days = groups[0] === 'repair-logs' ? CATALOG_REPAIR_LOOKBACK_DAYS : 1;
+      expect(end.getTime() - start.getTime()).toBe(days * 24 * 60 * 60 * 1000);
     }
     expect(published).toHaveLength(1);
     expect(published[0]?.[1]).toContain('Jobs: 3 new');
+    expect(published[0]?.[1]).toContain('Snapshot: 4 publisher batch(es)');
+    expect(published[0]?.[1]).toContain('Weekly repair: the last run (2026-12-06');
   });
 
   it('sends nothing while the catalog is idle', async () => {
@@ -356,5 +489,22 @@ describe('catalogQueries (#383)', () => {
       /stats sum\(skippedBusy\) as skippedBusy, count_distinct\(boardKey\) as skippedBusyBoards$/,
     );
     expect(catalogQueries.skippedBusy(true)).toMatch(/by bin\(1d\)$/);
+  });
+
+  it('reads the publisher’s one line per batch and the weekly repair’s last run (#382)', () => {
+    expect(catalogQueries.publish()).toContain('filter message = "Catalog publish"');
+    expect(catalogQueries.publish()).toMatch(
+      /stats count\(\*\) as batches, sum\(failedBatch\) as failedBatches, sum\(jobs\) as publishedJobs, sum\(files\) as fileWrites, max\(lagMs\) as slowestMs, max\(@timestamp\) as lastPublish$/,
+    );
+    expect(catalogQueries.publish(true)).toMatch(/as lastPublish by bin\(1d\)$/);
+    // The last run that compared the files: a run while the catalog is off has no counts.
+    expect(catalogQueries.repair()).toBe(
+      [
+        'filter message = "Catalog repair" and ispresent(real)',
+        'sort @timestamp desc',
+        'limit 1',
+        'fields @timestamp as repairAt, real, written, rebuiltJobs, partial, strcontains(level, "ERROR") as repairFailed',
+      ].join('\n| '),
+    );
   });
 });
