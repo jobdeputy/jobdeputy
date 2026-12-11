@@ -683,11 +683,12 @@ describe('the catalog tables (#369)', () => {
     const keysOf = (action: string) =>
       statements
         .filter((s) => [s.Action].flat().includes(action))
-        .flatMap((s) => JSON.stringify(s.Resource).match(/\/catalog\/[a-z/.*-]*(?=")/g) ?? []);
+        // Any path in the bucket, not only the catalog's: a grant elsewhere shows here.
+        .flatMap((s) => JSON.stringify(s.Resource).match(/\/[A-Za-z0-9/.*_-]*(?=")/g) ?? []);
     expect(keysOf('s3:PutObject')).toEqual([
       '/catalog/snapshots/*',
-      // Its own day files, not the publisher's of the same days.
-      '/catalog/archive/*/expiring.jsonl.gz',
+      // Its own files, not the publisher's of the same days.
+      '/catalog/archive/*/expiring-*.jsonl.gz',
       '/catalog/archive/expiring-through.json',
     ]);
     expect(keysOf('s3:GetObject')).toEqual([

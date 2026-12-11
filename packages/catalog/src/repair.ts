@@ -354,8 +354,6 @@ export interface RepairStore extends SnapshotStore {
    * throws for a damaged object carries that object's `version` on the error.
    */
   removeIf(key: string, version: string): Promise<boolean>;
-  /** Writes an object whatever is there (the archive ahead of expiry, and its marker). */
-  write(key: string, text: string): Promise<void>;
   /** Every key under the prefix. */
   list(prefix: string): Promise<string[]>;
 }
@@ -414,14 +412,15 @@ export interface RepairReport {
   unbuilt: string[];
   /**
    * Closed jobs archived ahead of their expiry (`expiring.ts`), and the last day done, if
-   * this run did any. `archiveLate`: days this run had to do that were already past (no run
-   * came in time: jobs that expired on them and were deleted are not in the archive ahead).
-   * `archiveLeft`: days it did not get to.
+   * this run did any. `archiveLate`: days that came before any run had covered them, today
+   * among them (jobs that expired on them and were deleted are not in the archive ahead).
+   * `archiveLeft`: days it did not get to, and `archiveNext` the first of them.
    */
   archived: number;
   archivedThrough?: string;
   archiveLate: number;
   archiveLeft: number;
+  archiveNext?: string;
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
@@ -499,6 +498,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       {
         store: deps.store,
         getJobs: (keys) => deps.jobs.getJobs(keys),
+        now: deps.now,
         ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
       },
       days,
@@ -508,6 +508,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     report.unreadable += done.unreadable;
     report.archiveLeft = done.left;
     if (done.through !== undefined) report.archivedThrough = done.through;
+    if (done.next !== undefined) report.archiveNext = done.next;
     if (done.failed !== undefined) failure('archive', done.failed);
   }
 
