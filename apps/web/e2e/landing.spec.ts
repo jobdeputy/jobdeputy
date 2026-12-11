@@ -118,7 +118,7 @@ test.describe('landing page', () => {
       const watch = () => {
         new MutationObserver(() => {
           const setUp = [...document.querySelectorAll('h1')].some((h) =>
-            h.textContent?.includes('what should I call you'),
+            h.textContent?.includes('begin with your résumé'),
           );
           if (!setUp && document.querySelector('#root footer')) {
             document.documentElement.dataset.footerBeforeSetUp = '1';
@@ -130,7 +130,7 @@ test.describe('landing page', () => {
     await visibleButton(page, 'Get started free').click();
     // The test build's sign-up page: back at once, as a new account, on the set-up's first screen.
     await expect(
-      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+      page.getByRole('heading', { level: 1, name: /begin with your résumé/ }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/$/);
     expect(
@@ -143,7 +143,7 @@ test.describe('landing page', () => {
     // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
     // the set-up opens) and the sign-in's code gone from the address.
     await expect(
-      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+      page.getByRole('heading', { level: 1, name: /begin with your résumé/ }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);

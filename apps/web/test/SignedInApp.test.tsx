@@ -24,133 +24,119 @@ async function signedIn() {
 }
 
 describe('the signed-in app', () => {
-  it('starts a new account (no profile yet: version 0) on the set-up, its name first (#408)', async () => {
+  it('starts a new account (no profile yet: version 0) on the set-up, its résumé first (#473)', async () => {
     await renderApp(await signedIn());
-    const title = await screen.findByRole('heading', {
-      level: 1,
-      name: 'First, what should I call you?',
-    });
+    const title = await screen.findByRole('heading', { level: 1, name: FIRST });
     expect(document.activeElement).toBe(title);
-    expect(screen.getByText('Step 1 of 9')).toBeTruthy();
+    expect(screen.getByText('Step 1 of 6')).toBeTruthy();
     // Sign out stays; Report a problem waits for the app.
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
   });
 
-  it('saves every answer on Continue, calls the person by name, then opens the app (#408)', async () => {
+  it('saves every answer, asks the name last while the résumé is read, then opens the app (#473)', async () => {
     const api = createFakeApi({ delay: 0 });
     await renderApp(await signedIn(), {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    fill('Alex', 'Morgan');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    expect(screen.getAllByText(/Nice to meet you, Alex!/).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /job titles/ });
-    fireEvent.click(await screen.findByText('Engineering manager'));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /level/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Senior' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /How do you want/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Remote' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Full-time' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /Where in/ });
-    fireEvent.click(screen.getByRole('button', { name: /100K/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Green card holder' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: /résumé/ });
+    await screen.findByRole('heading', { level: 1, name: FIRST });
+    // The terms are needed to move on, even past the résumé.
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    // The terms: agreeing is required.
-    fireEvent.click(await screen.findByRole('button', { name: 'Start my search' }));
     expect(
       await screen.findByText('Tick the box to agree to the terms before you continue.'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Email me/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
+    // Both emails are optional.
+    fireEvent.click(screen.getByRole('checkbox', { name: /job-search tips/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    fireEvent.change(screen.getByLabelText('Your level, by experience'), {
+      target: { value: 'senior' },
+    });
+    fireEvent.click(await screen.findByText('Engineering manager'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Green card holder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Immediately' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    // No résumé read yet: the search starts with the answers given, and asks the name.
+    await screen.findByRole('heading', { level: 1, name: /still reviewing your résumé/ });
+    expect(screen.getByText(/Engineering manager/)).toBeTruthy();
+    fill('Alex', 'Morgan');
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
     ).toBeTruthy();
     // Each answer is where job matching and applications read it.
-    expect(await api.request('GET', '/me/profile')).toMatchObject({
-      firstName: 'Alex',
-      searchStatus: 'active',
-      termsVersion: '2026-12-07',
-      termsAcceptedAt: expect.any(String),
-      marketingEmails: true,
-    });
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/profile')).toMatchObject({
+        firstName: 'Alex',
+        lastName: 'Morgan',
+        searchStatus: 'active',
+        termsVersion: '2026-12-07',
+        termsAcceptedAt: expect.any(String),
+        marketingEmails: true,
+      }),
+    );
     expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
       seniority: ['senior'],
-      workplace: ['remote'],
-      employmentTypes: ['full_time'],
-      minSalary: { amount: 100_000, currency: 'USD', period: 'year' },
     });
     expect(await api.request('GET', '/me/applicant')).toMatchObject({
+      noticePeriodDays: 0,
       workAuthorization: [{ country: 'US', authorized: true, needsSponsorship: false }],
     });
   });
 
   it('opens the next screen while the save is still under way (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Student or new grad' }));
+    await toRoles(api);
     const request = api.request.bind(api);
     // Every save hangs: Continue must not wait for it.
     const hanging = vi
       .spyOn(api, 'request')
       .mockImplementation((method, path, body) =>
-        method === 'PUT' ? new Promise(() => {}) : request(method, path, body),
+        method === 'GET' ? request(method, path, body) : new Promise(() => {}),
       );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('heading', { level: 1, name: /job titles/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /Can you work/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Saving/ })).toBeNull();
     hanging.mockRestore();
   });
 
   it('moves on at once, says when the last answers didn’t save, and saves them on Try again (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Student or new grad' }));
+    await toRoles(api);
     const request = api.request.bind(api);
     const failing = vi
       .spyOn(api, 'request')
       .mockImplementation((method, path, body) =>
-        method === 'PUT' ? Promise.reject(new ApiError('offline')) : request(method, path, body),
+        method === 'GET' ? request(method, path, body) : Promise.reject(new ApiError('offline')),
       );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     // The next screen opens without waiting for the save; its failure is said there.
-    await screen.findByRole('heading', { level: 1, name: /job titles/ });
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
     expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
     failing.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
     // The save runs behind: saved once it lands.
     await waitFor(async () =>
-      expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' }),
+      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+        seniority: ['senior'],
+      }),
     );
   });
 
   it('saves nothing for a screen skipped (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    await toStatus(api);
     const save = vi.spyOn(api, 'request');
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByRole('heading', { level: 1, name: /job titles/ });
-    expect(save.mock.calls.filter(([method]) => method === 'PUT')).toHaveLength(0);
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
   });
 
   it('takes someone with a profile straight to Job matches (#49)', async () => {
@@ -176,16 +162,14 @@ describe('the signed-in app', () => {
     // Never a trap: Sign out is in the header.
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: FIRST })).toBeTruthy();
     // The profile read twice (the set-up also reads the job titles and résumés it shows later).
     expect(read.mock.calls.filter(([, path]) => path === '/me/profile')).toHaveLength(2);
   });
 
   it('signs out from the set-up, back to the landing page, forgetting what it loaded', async () => {
     const { queries } = await renderApp(await signedIn());
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
+    await screen.findByRole('heading', { level: 1, name: FIRST });
     expect(queries.getQueryCache().getAll().length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() =>
@@ -206,13 +190,11 @@ describe('the signed-in app', () => {
   it('keeps the page when a later refresh of the profile fails', async () => {
     const api = createFakeApi({ delay: 0 });
     const { queries } = await renderApp(await signedIn(), {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
+    await screen.findByRole('heading', { level: 1, name: FIRST });
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('offline'));
     await queries.refetchQueries({ queryKey: ['profile'] }).catch(() => {});
     await waitFor(() => expect(queries.getQueryState(['profile'])?.status).toBe('error'));
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: FIRST })).toBeTruthy();
   });
 
   it('keeps Sign out within reach while the profile is still loading', async () => {
@@ -238,81 +220,30 @@ describe('the signed-in app', () => {
     expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
   });
 
-  it('saves step 1, You, and moves on (the set-up stays, though a profile now exists)', async () => {
+  it('asks the name on the last screen when the résumé isn’t read yet, and saves it trimmed (#473)', async () => {
     const api = createFakeApi({ delay: 0 });
+    await toLast(api);
     const save = vi.spyOn(api, 'request');
-    await renderApp(await signedIn(), {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    fireEvent.change(screen.getByLabelText('First name'), { target: { value: ' Alex ' } });
-    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
-    ).toBeTruthy();
+    fill(' Alex ', 'Morgan');
+    fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
+    await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
     expect(save).toHaveBeenCalledWith(
       'PUT',
       '/me/profile',
-      expect.objectContaining({
-        version: 0,
-        firstName: 'Alex',
-        lastName: 'Morgan',
-      }),
+      expect.objectContaining({ version: 0, firstName: 'Alex', lastName: 'Morgan' }),
     );
   });
 
   it('marks what is missing beside it, and starts at the first', async () => {
     const api = createFakeApi({ delay: 0 });
+    await toLast(api);
     const save = vi.spyOn(api, 'request');
-    await renderApp(await signedIn(), {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'x'.repeat(101) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fill('', 'x'.repeat(101));
+    fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
     expect(screen.getByText('Use at most 100 characters.')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText('First name'));
-    expect(save.mock.calls.filter(([method]) => method === 'PUT')).toHaveLength(0);
-  });
-
-  it('moves on when a save whose answer was lost did go through', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    const request = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (method !== 'PUT') return request(method, path, body);
-      await request(method, path, body);
-      throw new ApiError('unsure');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
-    ).toBeTruthy();
-  });
-
-  it('saves the name behind: a refusal is said on the next screen, and Try again saves it', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    const request = api.request.bind(api);
-    const failing = vi
-      .spyOn(api, 'request')
-      .mockImplementation((method, path, body) =>
-        method === 'PUT'
-          ? Promise.reject(new ApiError('too-many', { status: 429, retryAfterSeconds: 30 }))
-          : request(method, path, body),
-      );
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    // The next screen opens at once; the name's failed save is said there.
-    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
-    expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
-    failing.mockRestore();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(async () =>
-      expect(await api.request('GET', '/me/profile')).toMatchObject({
-        firstName: 'Alex',
-        lastName: 'Morgan',
-      }),
-    );
+    expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
   });
 
   it('sends back only what a save may carry, keeping the saved region', async () => {
@@ -355,14 +286,14 @@ describe('the signed-in app', () => {
     );
   });
 
-  it('saves under React’s development check (StrictMode mounts twice)', async () => {
+  it('moves on under React’s development check (StrictMode mounts twice)', async () => {
     const api = createFakeApi({ delay: 0 });
     await renderApp(await signedIn(), { wrapper: StrictMode }, api);
-    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
-    fill('Alex', 'Morgan');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: FIRST });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
+      await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' }),
     ).toBeTruthy();
   });
 
@@ -550,34 +481,40 @@ describe('the signed-in app', () => {
       vi.useRealTimers();
     }
   });
-
-  it('moves on when a refused save turns out to hold these answers already', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    const request = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (method !== 'PUT') return request(method, path, body);
-      // An earlier save of the same answers did go through (its answer was lost).
-      await request('PUT', '/me/profile', {
-        version: 0,
-        firstName: 'Alex',
-        lastName: 'Morgan',
-        location: { country: 'US' },
-      });
-      throw new ApiError('conflict', { status: 409 });
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
-    ).toBeTruthy();
-  });
 });
 
-/** Signs a new account in: the set-up opens on its first screen, the name (#408). */
-async function toStepYou(api: ReturnType<typeof createFakeApi>) {
+/** #473: the set-up's first screen, the résumé. */
+const FIRST = /begin with your résumé/;
+
+/** Signs a new account in, agrees to the terms and skips the résumé: the search status. */
+async function toStatus(api: ReturnType<typeof createFakeApi>) {
   await renderApp(await signedIn(), {}, api);
-  await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
+  await screen.findByRole('heading', { level: 1, name: FIRST });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+  await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+}
+
+/** The roles screen, a title picked and the level Senior: Continue saves them. */
+async function toRoles(api: ReturnType<typeof createFakeApi>) {
+  await toStatus(api);
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+  fireEvent.change(screen.getByLabelText('Your level, by experience'), {
+    target: { value: 'senior' },
+  });
+  fireEvent.click(await screen.findByText('Engineering manager'));
+}
+
+/** The last screen with no résumé read: it asks the name. */
+async function toLast(api: ReturnType<typeof createFakeApi>) {
+  await toStatus(api);
+  for (const next of [/kind of roles/, /Can you work/, 'When can you start?']) {
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: next });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  await screen.findByRole('heading', { level: 1, name: /still reviewing your résumé/ });
 }
 
 function fill(first: string, last: string) {
