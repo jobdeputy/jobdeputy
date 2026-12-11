@@ -1,0 +1,84 @@
+{
+  "items": [
+    {
+      "SearchId": 1,
+      "Keyword": null,
+      "Offset": 0,
+      "Limit": 25,
+      "SortBy": "POSTING_DATES_DESC",
+      "TotalJobsCount": 3,
+      "SiteNumber": "CX_1",
+      "requisitionList": [
+        {
+          "Id": "300101",
+          "Title": "Principal Software Engineer, Platform",
+          "PostedDate": "2026-12-09",
+          "PostingEndDate": null,
+          "Language": "US",
+          "PrimaryLocationCountry": "US",
+          "GeographyId": 100000000000001,
+          "HotJobFlag": false,
+          "WorkplaceTypeCode": "ORA_HYBRID",
+          "JobFamily": null,
+          "JobFunction": null,
+          "WorkerType": null,
+          "ContractType": null,
+          "JobSchedule": "Full time",
+          "BusinessUnitId": 300000000000001,
+          "LegalEmployerId": 300000000000002,
+          "OrganizationId": 300000000000003,
+          "ShortDescriptionStr": "Build the platform that runs Acme's services.",
+          "PrimaryLocation": "Austin, TX, United States",
+          "TrendingFlag": false,
+          "WorkplaceType": "Hybrid",
+          "ExternalQualificationsStr": null,
+          "ExternalResponsibilitiesStr": null,
+          "secondaryLocations": [
+            {
+              "Name": "Bengaluru, Karnataka, India",
+              "CountryCode": "IN",
+              "GeographyId": 300000000000101
+            },
+            {
+              "Name": "1 Example Street, Austin, TX 78701",
+              "CountryCode": "US",
+              "GeographyId": 300000000000102
+            }
+          ]
+        },
+        {
+          "Id": "300102",
+          "Title": "Data Engineer",
+          "PostedDate": "2026-12-08",
+          "PostingEndDate": null,
+          "Language": "US",
+          "PrimaryLocationCountry": "GB",
+          "WorkplaceTypeCode": null,
+          "JobSchedule": null,
+          "ShortDescriptionStr": "Move Acme's data.",
+          "PrimaryLocation": "London, England, United Kingdom",
+          "WorkplaceType": "",
+          "secondaryLocations": []
+        },
+        {
+          "Id": "300103",
+          "Title": "Site Reliability Engineer",
+          "PostedDate": "2026-12-07",
+          "Language": "US",
+          "PrimaryLocationCountry": "IN",
+          "WorkplaceTypeCode": "ORA_REMOTE",
+          "JobSchedule": "Part time",
+          "ShortDescriptionStr": "Keep Acme up.",
+          "PrimaryLocation": "India",
+          "WorkplaceType": "Remote",
+          "secondaryLocations": []
+        }
+      ]
+    }
+  ],
+  "count": 1,
+  "hasMore": false,
+  "limit": 200,
+  "offset": 0,
+  "links": []
+}
