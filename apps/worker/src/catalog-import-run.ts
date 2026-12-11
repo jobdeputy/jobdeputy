@@ -160,26 +160,42 @@ async function accountOf(parameter: string): Promise<string> {
 }
 
 /**
- * #452: one AWS answer for the clock check: the switches' parameter read again (SSM, no
- * charge), its `Date` header taken from the HTTP answer, with no retry (a retry's time would
- * count as the round trip).
+ * #452: AWS answers for the clock check: the switches' parameter read again (SSM, no charge)
+ * through one client, so after the first call (which `checkClock` throws away) credentials and
+ * the connection are warm. The send time is taken in the last `finalizeRequest` middleware, after
+ * signing and just before the request goes; the receive time and the `Date` header as the HTTP
+ * answer comes back, before it is parsed. No retry: a retry's time would count as the round trip.
  */
-async function ssmClockSample(parameter: string): Promise<ClockSample> {
+function ssmClockSampler(parameter: string): () => Promise<ClockSample> {
   const client = new SSMClient({ maxAttempts: 1 });
+  let sentAt = Number.NaN;
+  let receivedAt = Number.NaN;
   let serverDate = '';
   client.middlewareStack.add(
     (next) => async (args) => {
+      sentAt = Date.now();
+      return next(args);
+    },
+    { step: 'finalizeRequest', priority: 'low', name: 'jobdeputyClockSent' },
+  );
+  client.middlewareStack.add(
+    (next) => async (args) => {
       const result = await next(args);
+      receivedAt = Date.now();
       const headers = (result.response as { headers?: Record<string, string> } | undefined)
         ?.headers;
       serverDate = headers?.date ?? '';
       return result;
     },
-    { step: 'deserialize', name: 'jobdeputyClockDate' },
+    { step: 'deserialize', priority: 'low', name: 'jobdeputyClockReceived' },
   );
-  const sentAt = Date.now();
-  await client.send(new GetParameterCommand({ Name: parameter }));
-  return { sentAt, receivedAt: Date.now(), serverDate };
+  return async () => {
+    sentAt = Number.NaN;
+    receivedAt = Number.NaN;
+    serverDate = '';
+    await client.send(new GetParameterCommand({ Name: parameter }));
+    return { sentAt, receivedAt, serverDate };
+  };
 }
 
 async function run(
@@ -215,9 +231,10 @@ async function run(
     return adapter ? [adapterGapMs(switches, adapter)] : [];
   });
   if (sitesHosts !== undefined) gaps.push(adapterGapMs(switches, workday));
-  const skew = await checkClock(() => ssmClockSample(parameter), clockLimitMs(gaps));
+  const clock = await checkClock(ssmClockSampler(parameter), clockLimitMs(gaps));
   console.log(
-    `Clock: ${(skew / 1000).toFixed(1)} s from AWS's, checked once now (keep network time on).`,
+    `Clock: ${(clock.lowMs / 1000).toFixed(1)} to ${(clock.highMs / 1000).toFixed(1)} s from ` +
+      "AWS's, checked once now (keep network time on).",
   );
   const visits = new CatalogVisitStore(client, table);
   const boards = new CatalogBoardRepository(client, table);
