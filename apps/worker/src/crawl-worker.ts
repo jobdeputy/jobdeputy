@@ -5,6 +5,7 @@ import {
   adapterForUrl,
   type Board,
   boardKey,
+  broughtBoards,
   type CatalogOnlyBoard,
   isCatalogOnly,
   isNeverRead,
@@ -672,7 +673,19 @@ export async function processRecord(
     // (bringing it again counts nothing), after the one end.
     const link = crawl.paste?.link;
     const fresh = (saved.madeHere ?? 0) > 0;
-    if (ended && fresh && catalog && brought?.looked && !brought.match && link !== undefined) {
+    // A link to a board an adapter reads (a posting since closed, say) is no missing site.
+    const onAdapterBoard =
+      link !== undefined &&
+      broughtBoards(link, crawl.paste?.companyName ?? '').some((each) => !each.byName);
+    if (
+      ended &&
+      fresh &&
+      catalog &&
+      brought?.looked &&
+      !brought.match &&
+      link !== undefined &&
+      !onAdapterBoard
+    ) {
       await catalog.countMissing(missingSite(link)).catch((error: unknown) => {
         logger.warn('Missing site not counted', { crawlId, error: error as Error });
       });

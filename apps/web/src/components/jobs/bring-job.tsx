@@ -1,5 +1,5 @@
 import { BROUGHT_LIMITS, bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
-import { isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
+import { isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type BroughtJob, bringJob, runsKey, useCrawl } from '@/lib/api/crawls.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
-import { matchesKey } from '@/lib/api/jobs.ts';
+import { markScoring, matchesKey } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
 
 const text = copy.searchPage.bring;
@@ -110,6 +110,12 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   // Saved, then scored: Matches is read again each time, so the job (and its fit) is there when
   // it opens. The run history lists it too.
   const scored = status === 'succeeded' && crawl.data !== undefined && !isCrawling(crawl.data);
+  // Saved and being scored: Matches waits for the score too, even once this form is gone.
+  const scoringUntil =
+    status === 'succeeded' && crawl.data !== undefined ? workDeadline(crawl.data) : null;
+  useEffect(() => {
+    if (sent && scoringUntil !== null) markScoring(sent.jobId, scoringUntil);
+  }, [sent, scoringUntil]);
   useEffect(() => {
     if (status === 'succeeded' || status === 'failed') {
       void queries.invalidateQueries({ queryKey: runsKey });

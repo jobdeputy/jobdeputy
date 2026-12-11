@@ -6,7 +6,13 @@ import { MatchesList } from '../src/components/jobs/matches-list.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
-import { awaitsScore, companyName, fitOf, type JobSummary } from '../src/lib/api/jobs.ts';
+import {
+  awaitsScore,
+  companyName,
+  fitOf,
+  type JobSummary,
+  markScoring,
+} from '../src/lib/api/jobs.ts';
 
 /**
  * A link pressed here never navigates: happy-dom would open the employer's real page (a request
@@ -1069,14 +1075,16 @@ describe('awaitsScore (#385)', () => {
   const at = Date.parse('2026-12-10T12:00:00Z');
   const job = (over: Partial<JobSummary>) =>
     ({ jobId: 'j', firstSeenAt: '2026-12-10T11:55:00Z', ...over }) as JobSummary;
-  it('waits only for a brought job brought lately with no score yet', () => {
-    expect(awaitsScore({ jobs: [job({ origin: 'pasted' })], truncated: false }, at)).toBe(true);
-    expect(awaitsScore({ jobs: [job({ origin: 'agent' })], truncated: false }, at)).toBe(true);
-    expect(awaitsScore({ jobs: [job({})], truncated: false }, at)).toBe(false);
+  it('waits only for a job this tab saw brought while its run scores it', () => {
+    const list = (j: JobSummary) => ({ jobs: [j], truncated: false });
+    // Not marked (a keyword-only run, or another tab's): never waited for.
+    expect(awaitsScore(list(job({ origin: 'pasted' })), at)).toBe(false);
+    markScoring('j', at + 60_000);
+    expect(awaitsScore(list(job({ origin: 'pasted' })), at)).toBe(true);
     const scored = job({ origin: 'pasted', relevance: { score: 70, reasons: [] } });
-    expect(awaitsScore({ jobs: [scored], truncated: false }, at)).toBe(false);
-    const old = job({ origin: 'pasted', firstSeenAt: '2026-12-10T11:00:00Z' });
-    expect(awaitsScore({ jobs: [old], truncated: false }, at)).toBe(false);
+    expect(awaitsScore(list(scored), at)).toBe(false);
     expect(awaitsScore(undefined, at)).toBe(false);
+    // Past its time: no longer.
+    expect(awaitsScore(list(job({ origin: 'pasted' })), at + 60_000)).toBe(false);
   });
 });

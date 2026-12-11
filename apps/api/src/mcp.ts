@@ -967,8 +967,15 @@ function toolsFor(
           if (res.statusCode !== 200) return res;
           // Stalled as get_overview and the Search page say it (reading, or its scoring), so the
           // assistant never waits on one that stopped.
-          const crawl = JSON.parse(res.body) as CrawlWork;
-          return { ...res, body: JSON.stringify(searchView(crawl, deps.now())) };
+          const crawl = JSON.parse(res.body) as CrawlWork & {
+            url?: string;
+            paste?: { jobId: string };
+          };
+          // #385: a brought job's run names its job, never its internal `paste:` key.
+          const { url, ...view } = searchView(crawl, deps.now());
+          const what =
+            crawl.kind === 'paste' && crawl.paste ? { broughtJobId: crawl.paste.jobId } : { url };
+          return { ...res, body: JSON.stringify({ ...view, ...what }) };
         },
         'search',
       ),

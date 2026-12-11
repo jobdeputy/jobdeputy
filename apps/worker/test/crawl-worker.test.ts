@@ -1615,6 +1615,14 @@ describe('crawl worker: a job the person brought (#385)', () => {
   const saved = (deps: { saveJobs: { mock: { calls: unknown[][] } } }) =>
     (deps.saveJobs.mock.calls[0]?.[1] as JobPosting[] | undefined)?.[0];
 
+  it('counts no missing site for a link to a board an adapter reads', async () => {
+    const { deps, catalog } = brought({
+      link: 'https://job-boards.greenhouse.io/acmerobotics/jobs/99',
+    });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
+
   it('keeps the person’s own words as typed, never read as markup', async () => {
     const { deps } = brought({
       title: 'Engineer <Backend Platform>',

@@ -1,5 +1,4 @@
 import { JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
-import { STALLED_MS } from '@jobdeputy/shared/crawl-work';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
@@ -162,15 +161,21 @@ export function useMatches(version: string | undefined) {
 /** #385: how often Matches is read again while a brought job's score may still come. */
 export const BROUGHT_SCORE_CHECK_EVERY_MS = 10_000;
 
-/** #385: a job brought less than `STALLED_MS` ago with no score yet. */
+/**
+ * #385: brought jobs whose run is scoring them (its AI is at work), and until when (epoch ms) to
+ * wait. Bring a job marks one when its run is saved and still scoring; this tab only.
+ */
+const scoring = new Map<string, number>();
+
+export function markScoring(jobId: string, until: number) {
+  scoring.set(jobId, until);
+}
+
+/** #385: a job this tab saw brought, its score not in yet and still coming. */
 export function awaitsScore(matches: Matches | undefined, now: number): boolean {
+  for (const [jobId, until] of scoring) if (until <= now) scoring.delete(jobId);
   return (
-    matches?.jobs.some(
-      (job) =>
-        (job.origin === 'pasted' || job.origin === 'agent') &&
-        job.relevance === undefined &&
-        now - Date.parse(job.firstSeenAt) < STALLED_MS,
-    ) ?? false
+    matches?.jobs.some((job) => scoring.has(job.jobId) && job.relevance === undefined) ?? false
   );
 }
 

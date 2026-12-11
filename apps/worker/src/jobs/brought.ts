@@ -57,7 +57,8 @@ async function lookUp(
       // A board found by a slug alone is the employer's only when its own name says so.
       if (board.byName && row.name !== undefined && !isEmployersBoard(paste.companyName, row, []))
         continue;
-      const jobs = await catalog.jobs(board.boardKey);
+      // The posting a link names is read alone, never the whole board.
+      const jobs = await catalog.jobs(board.boardKey, board.jobId);
       if (board.byName && !isEmployersBoard(paste.companyName, row, jobs)) continue;
       const match = matchBrought(
         { title: paste.title, location: paste.location, jobId: board.jobId },
