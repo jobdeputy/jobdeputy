@@ -83,6 +83,7 @@ import { AiKeys } from './constructs/ai-keys.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
 import { Auth, googleSignInParameters } from './constructs/auth.js';
 import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
+import { CatalogPublisher } from './constructs/catalog-publisher.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
@@ -975,6 +976,19 @@ export class CellStack extends Stack {
       alarmTopic: sharedAlarms,
     });
     new CfnOutput(this, 'CatalogVisitQueueUrl', { value: catalogVisits.queue.queueUrl });
+
+    // #382 (docs/flows/catalog.md, "Publishing"): the jobs' stream kept as files for readers.
+    const catalogPublisher = new CatalogPublisher(this, 'CatalogPublisher', {
+      namePrefix: id,
+      jobs: catalogJobsTable,
+      bucket: documents.bucket,
+      health: queueHealth,
+      testBoards: catalogVisits.visitCheck,
+      removalPolicy,
+    });
+    new CfnOutput(this, 'CatalogPublishFailuresUrl', {
+      value: catalogPublisher.failureQueue.queueUrl,
+    });
 
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,

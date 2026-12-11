@@ -24,6 +24,9 @@ export const UNCLASSIFIED_REPORT_TITLES = 20;
 /** #380: a title reaches the report only when this many boards listed it that day. */
 export const UNCLASSIFIED_REPORT_MIN_BOARDS = 3;
 
+/** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
+export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
+
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 

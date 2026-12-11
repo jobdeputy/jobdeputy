@@ -421,6 +421,22 @@ export class CatalogVisits extends Construct {
             resources: [props.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
           }),
         );
+        // #382, the `publish` case: it reads back the files of the country code no country
+        // has, where the publisher of such a stack puts the route's own jobs.
+        const checkFiles = 'catalog/snapshots/v1/zz/*';
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [props.bucket.arnForObjects(checkFiles)],
+          }),
+        );
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:ListBucket'],
+            resources: [props.bucket.bucketArn],
+            conditions: { StringLike: { 's3:prefix': [checkFiles] } },
+          }),
+        );
       }
     }
   }
