@@ -111,6 +111,7 @@ describe('scrubPersonalData (#381)', () => {
       'Experience with Contact Tracing.',
       'Questions to Ask',
       'You will reach out to Partners.',
+      'Reach out to Engineering Managers to align on priorities.',
       'Reach out to Engineering Leadership.',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);

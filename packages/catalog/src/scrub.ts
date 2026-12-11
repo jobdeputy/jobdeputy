@@ -280,7 +280,16 @@ function namesContact(line: string): boolean {
     if (name === undefined) continue;
     const words = name.split(' ').map((word) => word.replace(/[.'’-]/g, '').toLowerCase());
     // Every word of a name is a name's: "Engineering Leadership" is a team's.
-    if (words.some((word) => word.length < 2 || NOT_NAMES.has(word))) continue;
+    if (
+      words.some(
+        (word) =>
+          word.length < 2 ||
+          NOT_NAMES.has(word) ||
+          (word.endsWith('s') && NOT_NAMES.has(word.slice(0, -1))),
+      )
+    ) {
+      continue;
+    }
     // A name stands after a colon ("Recruiter: Jane Doe"), or after words that ask the reader
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of

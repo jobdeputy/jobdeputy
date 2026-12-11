@@ -774,15 +774,15 @@ export async function runVisit(
     return rev === undefined ? tried : { ...tried, rev };
   };
 
+  /** A text could not be stored in this run: no other is tried. */
+  let storageDown = false;
+  /** The whole read in this run skipped listings it could not read (it may miss a job). */
+  let readSkipped = true;
   /**
    * A page's jobs to write: the list's changes, with the text of every listed job whose
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
    */
-  /** A text could not be stored in this run: no other is tried. */
-  let storageDown = false;
-  /** The whole read in this run skipped listings it could not read (it may miss a job). */
-  let readSkipped = true;
   const withListedTexts = async (
     listedJobs: readonly ExtractedJob[],
     writes: readonly JobWrite[],
@@ -837,9 +837,14 @@ export async function runVisit(
     const readJob = adapter.readJob?.bind(adapter);
     if (!readsPostings || readJob === undefined) {
       // An adapter that cannot read one posting: no text will come, so none is waited for
-      // (a person's request is settled, never asked again every day).
+      // (a person's request is settled, never asked again every day). Not `goneAt`: no posting
+      // said so, and an adapter that learns to read one is asked by the next launch.
+      const left = textsToFetch(all.values(), requested);
+      for (const job of left) settled.add(job.jobId);
       await save(
-        textsToFetch(all.values(), requested).map((job) => noText(job)),
+        left
+          .filter((job) => job.detail.state === 'wanted')
+          .map((job) => ({ ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 })),
         'written',
       );
       return { more: false };
@@ -1258,13 +1263,24 @@ export async function runVisit(
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
+  // A list that carries the texts answered "unchanged" (only a sitemap's is asked while texts
+  // wait, #391): no page was read, and none can give a requested text until one changes, so the
+  // requests are settled rather than asked again every day.
+  if (inList && result.end.kind === 'read' && result.end.unchanged === true && requested.size > 0) {
+    // The jobs are read for it, so the requests settled are written with the visit's end.
+    const listChanged = changed;
+    await load();
+    changed = listChanged;
+    for (const id of requested) settled.add(id);
+  }
   // A list that carries the texts, read whole: a request for a job it no longer names (held
   // open by the mass-close guard) is settled. The job stays wanted: listed again, unchanged,
   // its text comes with the list; closed, it waits no more.
   if (
     inList &&
     !readSkipped &&
-    // (A visit read over several runs too: `seen` holds every run's jobs, from its place.)
+    // One run's read only: an earlier run's unreadable listings are not known here.
+    board.visit.cursor === undefined &&
     stored !== undefined &&
     result.end.kind === 'read' &&
     seen.size > 0

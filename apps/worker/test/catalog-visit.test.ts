@@ -1822,9 +1822,11 @@ describe('descriptions (#381)', () => {
         });
         await expect(w.run()).resolves.toMatchObject({
           outcome: 'described',
-          texts: { gone: 1 },
+          texts: { gone: 0 },
         });
         expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toEqual([]);
+        // Not `goneAt`: no posting said so.
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
       } finally {
         adapterMode.inList = true;
