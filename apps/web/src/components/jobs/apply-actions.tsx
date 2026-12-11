@@ -237,7 +237,7 @@ export function ApplyActions({
           className={cn(buttonVariants(), 'no-underline')}
         >
           {text.manual}
-          {until === undefined && (
+          {until === undefined && (job.applyUrl ?? job.jobUrl) !== undefined && (
             <>
               <span aria-hidden="true">↗</span>
               <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>

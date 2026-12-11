@@ -101,6 +101,12 @@ export function cooldownUntil(
 
 /** Matches lists the shown, not-applied jobs seen in this many days. */
 export const MATCHES_WINDOW_DAYS = 30;
+
+/**
+ * #385: a job the person brought is never seen again by a crawl: Matches keeps it this many days
+ * after it was last brought (bringing it again starts them over).
+ */
+export const BROUGHT_WINDOW_DAYS = 90;
 /** At most this many rows in Matches; past it, the answer says `truncated`. */
 export const MATCHES_MAX = 500;
 

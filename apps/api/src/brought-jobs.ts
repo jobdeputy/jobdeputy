@@ -207,6 +207,13 @@ export async function bringJob(
       const activeId = (await deps.repo.getSource(userId, sourceId))?.activeCrawlId;
       if (activeId === undefined) continue;
       const active: Crawl | undefined = await deps.repo.getCrawl(userId, activeId);
+      // Another request's crawl, queued meanwhile, is that request's: answered, never ended.
+      if (
+        active !== undefined &&
+        (await activeCrawlOf(userId, sourceId, deps))?.crawlId === activeId
+      ) {
+        return json(200, crawlView(active));
+      }
       if (active !== undefined && ACTIVE_CRAWL_STATUSES.includes(active.status)) {
         await endStale(deps, active);
       }

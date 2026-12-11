@@ -19,6 +19,7 @@ import {
 import {
   applicationsCursor,
   applicationsPageQuery,
+  BROUGHT_WINDOW_DAYS,
   type CrawlLimitsConfig,
   callerFromEvent,
   companiesPageQuery,
@@ -433,6 +434,7 @@ async function matches(userId: string, deps: JobsDeps) {
     for (const j of read.flat()) found.set(j.jobId, j);
   }
   const since = now.getTime() - MATCHES_WINDOW_DAYS * 86_400_000;
+  const broughtSince = now.getTime() - BROUGHT_WINDOW_DAYS * 86_400_000;
   const rows: {
     rank: RankedJob;
     view: ReturnType<typeof jobSummary> & { coolingDownUntil?: string };
@@ -452,8 +454,11 @@ async function matches(userId: string, deps: JobsDeps) {
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: it stays until closed or acted on.
-      if (job.status === 'new' && (isBrought(job) || Date.parse(job.lastSeenAt) >= since)) {
+      // #385: a brought job is never seen again by a crawl: its own, longer window.
+      if (
+        job.status === 'new' &&
+        Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
+      ) {
         const until = cooling(job);
         const letter = job.materials?.coverLetterDocumentId;
         const view = {

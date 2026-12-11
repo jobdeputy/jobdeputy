@@ -247,7 +247,9 @@ function CatalogMatch({ job }: { job: Job }) {
     try {
       const now = await removeCatalogMatch(api, job.jobId);
       queries.setQueryData(['jobs', job.jobId], now);
+      // Every list holding its summary (its apply page went with the match) is read again.
       void queries.invalidateQueries({ queryKey: matchesKey });
+      void queries.invalidateQueries({ queryKey: ['jobs'], exact: false, refetchType: 'none' });
     } catch (failure) {
       // Already gone (another tab): read the job again; anything else can be tried again.
       if (failure instanceof ApiError && failure.code === 'no-match') {

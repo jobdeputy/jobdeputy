@@ -112,24 +112,21 @@ export function isEmployersBoard(
   return name !== undefined && plain(name) === plain(companyName);
 }
 
-/** `part` as whole words of `text` (both cleaned): "austin" is in "austin tx", "tx" never decides. */
-const hasWords = (text: string, part: string) => part !== '' && ` ${text} `.includes(` ${part} `);
-
 /** A place's own name: its city, else what comes before its first comma ("Austin, TX" → austin). */
 const placeName = (text: string) => cleanedName(text.split(',')[0] ?? '');
 
 /**
  * Whether a catalog job is at the place the person typed: one of its places' names (its city,
- * else its text up to the first comma) is whole words of what they typed, or the other way
- * round. A region or country alone ("TX", "US") never makes two places the same.
+ * else its text up to the first comma) is the name they typed (up to their first comma). A
+ * region or country alone ("TX", "US") never makes two places the same, nor does a name inside
+ * another ("York" in "New York"). A job that names no place does not rule the place out.
  */
 function atPlace(job: Pick<CatalogJob, 'locations'>, place: string): boolean {
-  const wanted = cleanedName(place);
-  if (wanted === '') return true;
-  const wantedName = placeName(place);
+  const wanted = placeName(place);
+  if (wanted === '' || job.locations.length === 0) return true;
   return job.locations.some((l) => {
-    const name = l.city !== undefined ? cleanedName(l.city) : placeName(l.text);
-    return hasWords(wanted, name) || hasWords(cleanedName(l.text), wantedName);
+    const names = [l.city, l.text].flatMap((p) => (p === undefined ? [] : [placeName(p)]));
+    return names.includes(wanted);
   });
 }
 

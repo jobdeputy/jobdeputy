@@ -106,6 +106,15 @@ describe('matchBrought', () => {
       matchBrought({ title: 'Backend Engineer', location: 'Houston, Texas, USA' }, [houston])
         ?.jobId,
     ).toBe('7');
+    const york = job('9', { locations: [{ text: 'York, UK', city: 'York' }] });
+    expect(
+      matchBrought({ title: 'Backend Engineer', location: 'New York, NY' }, [york]),
+    ).toBeUndefined();
+    // A posting that names no place does not rule the place out.
+    const anywhere = job('10', { locations: [] });
+    expect(matchBrought({ title: 'Backend Engineer', location: 'Remote' }, [anywhere])?.jobId).toBe(
+      '10',
+    );
   });
 });
 
