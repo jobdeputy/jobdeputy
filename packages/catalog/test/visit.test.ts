@@ -145,6 +145,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       behind: 0,
+      unread: 0,
     });
   });
 
@@ -171,6 +172,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       behind: 0,
+      unread: 0,
     });
     // Another place is a change.
     const moved = diffListed([listed('1', { locations: [berlin] })], byId(before), SOURCE, NOW);
@@ -2021,5 +2023,116 @@ describe('the adapter’s trip and the lane (#372)', () => {
   it('saves its place after about 100 seconds', () => {
     expect(overBudget(0, VISIT_BUDGET_MS - 1)).toBe(false);
     expect(overBudget(0, VISIT_BUDGET_MS)).toBe(true);
+  });
+});
+
+describe('a list that gives the same values in another order (#380)', () => {
+  const options = { wantsDescription: () => true, classify: READERS.read };
+  /** A seeded shuffle, so a failure names the order that broke it. */
+  const shuffled = <T>(items: readonly T[], seed: number): T[] => {
+    const out = [...items];
+    let state = seed;
+    for (let i = out.length - 1; i > 0; i--) {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      const j = state % (i + 1);
+      [out[i], out[j]] = [out[j] as T, out[i] as T];
+    }
+    return out;
+  };
+  const CASES: Partial<ExtractedJob>[] = [
+    { locations: [{ text: 'London, UK' }, { text: 'New York, NY' }] },
+    {
+      locations: [{ text: 'London, UK' }, { text: 'New York, NY' }],
+      description: 'Hybrid role. Salary £60,000 - £80,000.',
+    },
+    {
+      locations: [{ text: 'Remote - US' }, { text: 'Remote - Canada' }, { text: 'Toronto' }],
+      workplace: 'remote',
+      description: 'Work from anywhere in the US or Canada.',
+    },
+    {
+      locations: [
+        { text: 'Bengaluru, India' },
+        { text: 'Pune, India' },
+        { text: 'Hyderabad, India' },
+        { text: 'Remote, India' },
+      ],
+      description: 'CTC: 12-18 LPA',
+    },
+    // More places than are stored, once the packs split them: the same ones are kept.
+    {
+      locations: Array.from({ length: 20 }, (_, i) => ({
+        text: `New York, NY; London, UK; Office ${i}, Germany`,
+      })),
+    },
+  ];
+
+  it.each(CASES.map((over, i) => [i, over] as const))(
+    'never rewrites job %i listed again with its places shuffled',
+    (_i, over) => {
+      const first = listed('1', over);
+      const [write] = diffListed([first], new Map(), SOURCE, NOW, options).writes;
+      const stored = write?.job as CatalogJob;
+      for (let visit = 1; visit <= 12; visit++) {
+        const again = { ...first, locations: shuffled(first.locations, visit) };
+        const at = new Date(NOW.getTime() + visit * DAY);
+        const diff = diffListed([again], byId(stored), SOURCE, at, options);
+        expect(diff.writes).toEqual([]);
+        expect(diff.reclassified).toEqual([]);
+        expect(diff.behind).toBe(0);
+      }
+    },
+  );
+
+  it('keeps a job whose remote countries the description gave, its places reversed', () => {
+    const first = listed('1', {
+      locations: [{ text: 'Remote' }, { text: 'Anywhere' }],
+      workplace: 'remote',
+      description: 'The text.',
+    });
+    const [write] = diffListed([first], new Map(), SOURCE, NOW, options).writes;
+    const stored = {
+      ...(write?.job as CatalogJob),
+      detail: { state: 'fetched' as const },
+      remoteCountries: ['IN', 'GB'],
+    };
+    const reversed = { ...first, locations: [...first.locations].reverse() };
+    // The same places in another order: no rewrite.
+    const same = diffListed([reversed], byId(stored), SOURCE, NOW, options);
+    expect(same).toMatchObject({ writes: [], reclassified: [], unchanged: 1 });
+    // Another change, the same places reversed: the description's remote countries are kept.
+    const moved = diffListed(
+      [{ ...reversed, jobUrl: `${first.jobUrl}-moved` }],
+      byId(stored),
+      SOURCE,
+      NOW,
+      options,
+    );
+    expect(moved.writes[0]?.job.remoteCountries).toEqual(['IN', 'GB']);
+  });
+});
+
+describe('a job the readers throw on (#380)', () => {
+  it('is stored with the feed’s values and counted, and the rest of the list is read', () => {
+    const classify: typeof READERS.read = (job, employer) => {
+      if (job.title === 'Broken') throw new Error('a reader failed');
+      return READERS.read(job, employer);
+    };
+    const diff = diffListed(
+      [listed('1'), listed('2', { title: 'Broken' })],
+      new Map(),
+      SOURCE,
+      NOW,
+      {
+        wantsDescription: () => true,
+        classify,
+      },
+    );
+    expect(diff.writes.map((w) => w.job.jobId)).toEqual(['job-1', 'job-2']);
+    expect(diff).toMatchObject({ unread: 1, behind: 1 });
+    expect(diff.writes[1]?.job).toMatchObject({
+      title: 'Broken',
+      field: 'unclassified',
+    });
   });
 });

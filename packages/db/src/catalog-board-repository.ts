@@ -93,11 +93,16 @@ export interface CatalogBoard {
   closeQueuedAt?: string;
   revivedAt?: string;
   /**
-   * #380: the classifier version the board's open jobs were last all read with, by a `reclassify`
-   * visit that reached their end. Absent: never. The reclassify script queues the boards where it
-   * is not the deployed `CLASSIFIER_VERSION`.
+   * #380: the classifier version every open job of the board was read with (its mark): written
+   * by a list visit that listed and read every open job with it, or, for a list without the
+   * jobs' text, by a `reclassify` visit that read every open job. Absent: never.
    */
   classifierVersion?: number;
+  /**
+   * #380: the classifier version a `reclassify` visit last ran to its end for. The script queues
+   * the boards where neither this nor `classifierVersion` is the deployed `CLASSIFIER_VERSION`.
+   */
+  reclassifyRanFor?: number;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
   discoveredBy: (typeof CATALOG_PIPED_DISCOVERED_BY)[number] | 'test';
@@ -129,6 +134,7 @@ export interface ReclassifyBoard {
   /** Open jobs (`counts.open`). */
   open: number;
   classifierVersion?: number;
+  reclassifyRanFor?: number;
 }
 
 /** The table's other item kinds (data-model section 19). */
@@ -490,7 +496,8 @@ export class CatalogBoardRepository {
       const page = await this.client.send(
         new ScanCommand({
           TableName: this.table,
-          ProjectionExpression: 'boardKey, #status, visit, counts, classifierVersion',
+          ProjectionExpression:
+            'boardKey, #status, visit, counts, classifierVersion, reclassifyRanFor',
           ExpressionAttributeNames: { '#status': 'status' },
           ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
         }),
@@ -507,6 +514,9 @@ export class CatalogBoardRepository {
           open: typeof counts?.open === 'number' ? counts.open : 0,
           ...(typeof item.classifierVersion === 'number'
             ? { classifierVersion: item.classifierVersion }
+            : {}),
+          ...(typeof item.reclassifyRanFor === 'number'
+            ? { reclassifyRanFor: item.reclassifyRanFor }
             : {}),
         });
       }

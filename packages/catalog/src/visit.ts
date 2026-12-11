@@ -305,15 +305,28 @@ export function readingAttributes(reading: JobReading) {
   };
 }
 
-function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting {
+function posting(
+  job: ExtractedJob,
+  source: JobSource,
+  options: DiffOptions,
+): { posting: Posting; unread: boolean } {
   // The board's name, else the listing's company, else the board's key: never nothing.
   const employer = jobEmployer(source, job.companyName);
   // #380: read before it is compared. What the reading changes (places, workplace, pay) is
   // stored; what decides whether the job changed (`contentHash`, `dupKey`, the feed's
   // countries) is still built from the feed's own values, so a better reading alone is never a
   // change of the job or of the board (see `differs`; it may be a classifier-only rewrite).
-  const reading = (options.classify ?? feedReading)(job, employer);
-  return {
+  // One job the readers throw on does not stop the visit: it is stored with the feed's own values
+  // (unclassified), counted, and the board is not marked with this classifier version.
+  let reading: JobReading;
+  let unread = false;
+  try {
+    reading = (options.classify ?? feedReading)(job, employer);
+  } catch {
+    reading = feedReading(job);
+    unread = true;
+  }
+  const value: Posting = {
     boardKey: source.boardKey,
     jobId: job.jobId,
     title: job.title,
@@ -335,6 +348,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
   };
+  return { posting: value, unread };
 }
 
 /** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
@@ -534,15 +548,18 @@ export interface ListDiff {
    * differs from this one: rewritten with this reading (`reclassifiedJob`'s write). Counted in
    * `unchanged` too: they are no change of the job or of the board. A reclassify visit cannot
    * correct what was read from a list's text (it has no text); this is where that is corrected,
-   * whatever version the stored reading carries (a reclassify visit may have stamped the
-   * deployed one on a reading made without the text).
+   * whatever version the stored job carries (a job's version is only the one that last changed
+   * it, and a reclassify visit may have rewritten it without the text).
    */
   reclassified: CatalogJob[];
   /**
-   * #380: jobs listed unchanged without their text whose stored reading differs from this one:
-   * left for a reclassify visit. While any is, the board's `classifierVersion` is not written.
+   * #380: jobs listed but not read with this classifier: listed unchanged without their text
+   * whose stored reading differs (left for a reclassify visit), or ones the readers threw on.
+   * While any is, the visit does not mark the board's `classifierVersion`.
    */
   behind: number;
+  /** #380: jobs the readers threw on: stored with the feed's values (`feedReading`). */
+  unread: number;
 }
 
 /**
@@ -563,14 +580,25 @@ export function diffListed(
   skip: ReadonlySet<string> = new Set(),
 ): ListDiff {
   const at = now.toISOString();
-  const diff: ListDiff = { writes: [], unchanged: 0, seen: [], reclassified: [], behind: 0 };
+  const diff: ListDiff = {
+    writes: [],
+    unchanged: 0,
+    seen: [],
+    reclassified: [],
+    behind: 0,
+    unread: 0,
+  };
   const done = new Set<string>();
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
     done.add(job.jobId);
     diff.seen.push(job.jobId);
     if (skip.has(job.jobId)) continue;
-    const next = posting(job, source, options);
+    const { posting: next, unread } = posting(job, source, options);
+    if (unread) {
+      diff.unread++;
+      diff.behind++;
+    }
     const wanted = options.wantsDescription?.(next.field, next.countries ?? []) ?? false;
     const old = stored.get(job.jobId);
 
@@ -594,7 +622,7 @@ export function diffListed(
     const changed = differs(old, next, job);
     if (!reopened && !changed) {
       diff.unchanged++;
-      if (options.classify !== undefined) {
+      if (options.classify !== undefined && !unread) {
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
         const again = withReading(old, next, now, options.wantsDescription);
         if (again !== undefined) {
@@ -676,16 +704,27 @@ const READ = [
   'grade',
 ] as const;
 
-/** One spelling of a value whatever order its object keys were written in. */
+/**
+ * One spelling of a value whatever order its object keys, and its lists, were written in, and
+ * whether an empty value is there or not: what decides a classifier-only rewrite. A feed that
+ * lists the same places in another order (its `contentHash` sorts them) is no new reading.
+ */
 function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
+  if (Array.isArray(value)) {
+    return value
+      .map(canonical)
+      .map((inner) => [JSON.stringify(inner), inner] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, inner]) => inner);
+  }
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value)
         .sort()
         .flatMap((key) => {
           const inner = (value as Record<string, unknown>)[key];
-          return inner === undefined ? [] : [[key, canonical(inner)]];
+          const none = inner === undefined || (Array.isArray(inner) && inner.length === 0);
+          return none ? [] : [[key, canonical(inner)]];
         }),
     );
   }
@@ -728,9 +767,13 @@ function keepsRemote(
     reading.remoteCountries === undefined &&
     stored.remoteCountries !== undefined &&
     reading.workplace === 'remote' &&
-    JSON.stringify(listedValues(stored).locations.map((place) => place.text)) ===
-      JSON.stringify(feedPlaces.map((place) => place.text))
+    placeTexts(listedValues(stored).locations) === placeTexts(feedPlaces)
   );
+}
+
+/** A feed's places as a set: the same places in another order are the same places. */
+function placeTexts(places: readonly { text: string }[]): string {
+  return JSON.stringify([...new Set(places.map((place) => place.text))].sort());
 }
 
 /**
@@ -916,8 +959,8 @@ export type VisitEnd =
       /** #387: the newest posting of the open jobs, given for a seeded board's read. */
       newestPostedAt?: string;
       /**
-       * #380: every job the read listed was read with this classifier version, and none is left
-       * to rewrite: written as the board's `classifierVersion` (not with a close held back).
+       * #380: every open job was listed and read with this classifier version, nothing left to
+       * rewrite (the worker's `marksBoard`): written as the board's `classifierVersion`.
        */
       classifierVersion?: number;
     }

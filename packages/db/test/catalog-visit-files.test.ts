@@ -88,6 +88,23 @@ describe('a visit’s files in S3 (#372)', () => {
     }
   });
 
+  it('#380: keeps that an earlier run left a job behind, and only a `true`', async () => {
+    for (const [behind, kept] of [
+      [true, { behind: true }],
+      ['yes', {}],
+      [false, {}],
+    ] as const) {
+      const body = JSON.stringify({ at: AT, seen: ['a'], changed: false, behind });
+      const { files } = bucket(new Map([[visitPlaceKey(BOARD, VISIT), body]]));
+      await expect(files.readPlace(BOARD, VISIT)).resolves.toEqual({
+        at: AT,
+        seen: ['a'],
+        changed: false,
+        ...kept,
+      });
+    }
+  });
+
   it('drops anything else a file holds', async () => {
     const body = JSON.stringify({ at: AT, seen: ['a'], changed: false, userId: 'u' });
     const { files } = bucket(new Map([[visitPlaceKey(BOARD, VISIT), body]]));

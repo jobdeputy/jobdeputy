@@ -67,7 +67,7 @@ describe('the planner pass over catalog-boards (#371)', () => {
 });
 
 describe('the reclassify script’s reads and writes (#380)', () => {
-  it('reads every board’s status, visit, open jobs and classifier version, and skips the rest', async () => {
+  it('reads every board’s status, visit, open jobs and classifier versions, and skips the rest', async () => {
     const visit = { state: 'idle', seq: 2 };
     const pages = [
       {
@@ -78,6 +78,7 @@ describe('the reclassify script’s reads and writes (#380)', () => {
             visit,
             counts: { open: 4 },
             classifierVersion: 1,
+            reclassifyRanFor: 2,
           },
           { boardKey: 'ADAPTER#workday', tripped: true },
           { boardKey: 'greenhouse:jd-test-1234', status: 'ok', visit, counts: { open: 1 } },
@@ -90,12 +91,19 @@ describe('the reclassify script’s reads and writes (#380)', () => {
     const boards = await new CatalogBoardRepository(c, 'boards').reclassifyScan();
     expect(send.mock.calls[0]?.[0].input).toEqual({
       TableName: 'boards',
-      ProjectionExpression: 'boardKey, #status, visit, counts, classifierVersion',
+      ProjectionExpression: 'boardKey, #status, visit, counts, classifierVersion, reclassifyRanFor',
       ExpressionAttributeNames: { '#status': 'status' },
     });
     expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'x' });
     expect(boards).toEqual([
-      { boardKey: 'greenhouse:acme', status: 'ok', visit, open: 4, classifierVersion: 1 },
+      {
+        boardKey: 'greenhouse:acme',
+        status: 'ok',
+        visit,
+        open: 4,
+        classifierVersion: 1,
+        reclassifyRanFor: 2,
+      },
       { boardKey: 'lever:globex', status: 'new', visit, open: 0 },
     ]);
   });

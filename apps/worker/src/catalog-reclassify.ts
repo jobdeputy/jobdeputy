@@ -8,7 +8,7 @@ import {
   reclassifiedJob,
   visitBlockedBy,
 } from '@jobdeputy/catalog';
-import type { CatalogBoard, CatalogJob, OwnVisit } from '@jobdeputy/db';
+import type { CatalogBoard, CatalogJob, OwnVisit, VisitEndWrite } from '@jobdeputy/db';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import type { VisitDeps, VisitReport } from './catalog-visit.js';
 
@@ -21,16 +21,20 @@ import type { VisitDeps, VisitReport } from './catalog-visit.js';
  *
  * It never touches what a list visit decides: not `lastVisitAt`, `lastCompleteAt`,
  * `lastChangeAt`, the tier, the validator, `failures`, a pending close or any job's close.
- * Its end writes only the visit back to `idle` and, once it has read every open job without a
- * fault, the board's `classifierVersion`, by which the maintainer's script knows the board is
- * done.
+ * Its end writes only the visit back to `idle`, `reclassifyRanFor` (this version: the script
+ * does not queue the board again for it) and, for a board whose list carries no text, once it
+ * read every open job without a fault, the board's `classifierVersion`. A board whose list
+ * carries the jobs' text (`supports.descriptionInList`) is marked only by its list visit
+ * (`marksBoard` in catalog-visit.ts): a reclassify visit has no text, so it cannot know the
+ * jobs read from it are current.
  *
  * Bounded like a long list visit: after about 100 seconds it queues itself again (the same
  * `visitId`, the next `seq`) with its place in `visit.cursor`, the last job ID it went through
  * (jobs are taken in ID order). Safe to deliver again: a job already rewritten reads the same
  * and is not written twice. A job the readers throw on is left as it is (logged once a run,
- * with a count); a run that throws otherwise comes back, and on its last delivery ends the
- * visit, so the board's list visits are not held up behind a dead letter.
+ * with a count) and the board is not marked; a run that throws otherwise comes back, and on
+ * its last delivery ends the visit (not marked, not `reclassifyRanFor`), so the board's list
+ * visits are not held up behind a dead letter.
  *
  * It writes only where a list visit could: not while the catalog is off or the cost mode is
  * `low-cost` or `paused`, not for a board whose adapter is off, unknown or not reviewed for it,
@@ -62,17 +66,6 @@ export type ReclassifyHeld =
  */
 export const UNREADABLE_MARK = '!';
 
-/**
- * #380: a job whose stored values may have come from its list's text, which a reclassify visit
- * does not have: one the packs read partly from the text (`asListed.text`), or one stored before
- * the packs (version 0) by an adapter whose list carries text. While a board holds one, only a
- * list visit (which has the text, and reads the whole list while the board's version is not the
- * deployed one) may write the board's `classifierVersion`.
- */
-export function textBound(job: CatalogJob, listHasText: boolean): boolean {
-  return listHasText && (job.asListed?.text === true || job.classifierVersion === 0);
-}
-
 export async function reclassifyVisit(run: {
   deps: VisitDeps;
   board: CatalogBoard;
@@ -88,15 +81,11 @@ export async function reclassifyVisit(run: {
 }): Promise<VisitReport> {
   const { deps, board, own, report, started } = run;
   const { boardKey } = board;
-  const end = async (why: string, done: boolean): Promise<VisitReport> => {
-    const ended = await deps.visits.endVisit(
-      boardKey,
-      own,
-      done ? { classifierVersion: deps.readers.version } : {},
-    );
+  const end = async (why: string, write: VisitEndWrite): Promise<VisitReport> => {
+    const ended = await deps.visits.endVisit(boardKey, own, write);
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
-  const held = (why: ReclassifyHeld) => end(why, false);
+  const held = (why: ReclassifyHeld) => end(why, {});
 
   if (board.status === 'blocked') return held('blocked');
   if (boardKey.startsWith(TEST_BOARD_PREFIX)) return held('test_board');
@@ -114,9 +103,9 @@ export async function reclassifyVisit(run: {
     return held('settings_unreadable');
   }
   const [switches, costMode] = settings;
+  const listHasText = adapter.supports.descriptionInList;
   const wants = (field: string, countries: readonly string[]) =>
     isLaunched(switches, field, countries);
-  const listHasText = adapter.supports.descriptionInList;
   // As a list visit is gated (no request is made, so an adapter tripped by the site's answers
   // does not matter here).
   const block = visitBlockedBy(switches, costMode, adapter, board.lane, false);
@@ -151,11 +140,8 @@ export async function reclassifyVisit(run: {
     // An earlier run of this visit left a job unread: carried to the end (only the version).
     const carried = cursor?.startsWith(UNREADABLE_MARK) === true;
     const after = carried ? cursor?.slice(UNREADABLE_MARK.length) : cursor;
-    const everyOpen = [...all.values()].filter(
-      (job) => job.closedAt === undefined && !isExpired(job, now),
-    );
-    const bound = everyOpen.some((job) => textBound(job, listHasText));
-    const open = everyOpen
+    const open = [...all.values()]
+      .filter((job) => job.closedAt === undefined && !isExpired(job, now))
       .filter((job) => after === undefined || job.jobId > after)
       .sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
     const employer = (job: CatalogJob) =>
@@ -212,10 +198,12 @@ export async function reclassifyVisit(run: {
       }
     }
     logUnreadable();
-    if (carried || unreadable > 0) return end('unreadable', false);
-    // A board whose list carries text, with a job whose values may come from it: its list
-    // visit (a full read while the board's version is behind) finishes the job.
-    return bound ? end('reclassify_text', false) : end('reclassify', true);
+    // Ran for this version: the script does not queue the board again for it, marked or not.
+    const ran = { reclassifyRanFor: deps.readers.version };
+    if (carried || unreadable > 0) return end('unreadable', ran);
+    // A list with the jobs' text: only its list visit marks the board (see the header).
+    if (listHasText) return end('reclassify', ran);
+    return end('reclassify', { ...ran, classifierVersion: deps.readers.version });
   }
 }
 
@@ -230,29 +218,43 @@ export interface ReclassifyCandidate {
   visit: { state: string; seq: number };
   open: number;
   classifierVersion?: number;
+  /** The version a reclassify visit last ran for. */
+  reclassifyRanFor?: number;
 }
 
 /** The statuses a reclassify visit may be queued on (the repository's condition says the same). */
 const READABLE = new Set(['new', 'ok', 'failing']);
 
 /**
- * #380: the boards whose open jobs were last read with another classifier version than this
- * one (never read again, or read by an older or, after a rollback, a newer one), that hold open
- * jobs and whose visit is idle. A board busy with a visit is left for the script's next run.
- * Sorted by key, so a `limit` takes the same boards each time until they are done.
+ * #380: the boards that hold open jobs, are not marked with this classifier version
+ * (`classifierVersion`: never read again, or read by an older or, after a rollback, a newer
+ * one) and had no reclassify visit for it yet (`reclassifyRanFor`). A board busy with a visit is
+ * left for the script's next run. Boards never queued for any version come first, then by key,
+ * so a `limit` always takes boards not yet done and each run makes progress. A board a
+ * reclassify visit ran for but did not mark (its list carries text, or a job was unreadable)
+ * is left to its list visits: counted as `ran`, not queued again.
  */
 export function boardsToReclassify(
   boards: readonly ReclassifyCandidate[],
   version: number,
   limit = Number.POSITIVE_INFINITY,
-): { due: ReclassifyCandidate[]; busy: number; done: number } {
+): { due: ReclassifyCandidate[]; busy: number; done: number; ran: number } {
   let busy = 0;
   let done = 0;
+  let ran = 0;
   const due: ReclassifyCandidate[] = [];
-  for (const board of [...boards].sort((a, b) => (a.boardKey < b.boardKey ? -1 : 1))) {
+  const order = (board: ReclassifyCandidate) => (board.reclassifyRanFor === undefined ? 0 : 1);
+  const sorted = [...boards].sort(
+    (a, b) => order(a) - order(b) || (a.boardKey < b.boardKey ? -1 : 1),
+  );
+  for (const board of sorted) {
     if (!READABLE.has(board.status) || board.open <= 0) continue;
     if (board.classifierVersion === version) {
       done++;
+      continue;
+    }
+    if (board.reclassifyRanFor === version) {
+      ran++;
       continue;
     }
     if (board.visit.state !== 'idle') {
@@ -261,5 +263,5 @@ export function boardsToReclassify(
     }
     if (due.length < limit) due.push(board);
   }
-  return { due, busy, done };
+  return { due, busy, done, ran };
 }

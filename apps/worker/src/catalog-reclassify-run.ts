@@ -15,9 +15,10 @@ import { boardsToReclassify } from './catalog-reclassify.js';
  * `--write`, a conditional write of a `reclassify` visit on each board due (the planner's path:
  * the stream, the Pipe, the board's lane). The visit worker does the rest, with no request to
  * the site. A dry run (the default) writes nothing. Run it again until no board is due: a board
- * busy with another visit is left for the next run. Nothing in SSM is read or changed; a
- * reclassify visit checks the catalog's switch itself, and while the catalog is off it ends
- * without writing a job (and the board stays due).
+ * busy with another visit is left for the next run, and one a reclassify visit already ran for
+ * (`reclassifyRanFor`) is not queued again, marked or not, so each run takes new boards. Nothing
+ * in SSM is read or changed; a reclassify visit checks the catalog's switch itself, and while the
+ * catalog is off it ends without writing a job (and the board stays due).
  */
 
 const USAGE =
@@ -48,13 +49,13 @@ async function main() {
   process.env.AWS_REGION ??= 'us-east-1';
   const table = `${stack}-catalog-boards`;
   const boards = new CatalogBoardRepository(documentClient(), table);
-  const { due, busy, done } = boardsToReclassify(
+  const { due, busy, done, ran } = boardsToReclassify(
     await boards.reclassifyScan(),
     CLASSIFIER_VERSION,
     limit,
   );
   console.log(
-    `${table}, classifier version ${CLASSIFIER_VERSION}: ${due.length} board(s) due, ${busy} busy with a visit (next run), ${done} done.`,
+    `${table}, classifier version ${CLASSIFIER_VERSION}: ${due.length} board(s) due, ${busy} busy with a visit (next run), ${done} done, ${ran} ran but left to their list visits.`,
   );
   if (!values.write) {
     for (const board of due) console.log(`  would queue ${board.boardKey} (${board.open} open)`);

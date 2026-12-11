@@ -326,6 +326,9 @@ export async function runVisit(
   let cursor = placed ? board.visit.cursor : undefined;
   const seen = new Set(placed?.seen ?? []);
   let changed = placed?.changed ?? false;
+  // #380: this visit (any of its runs) left a listed job not read with this classifier, or a
+  // classifier rewrite over its cap: see `marksBoard`.
+  let unmarked = placed?.behind === true;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -380,7 +383,10 @@ export async function runVisit(
   const saveReclassified = async (jobs: readonly CatalogJob[]) => {
     const all = await load();
     const some = jobs.slice(0, Math.max(0, RECLASSIFIED_PER_RUN - rewrites));
-    if (some.length < jobs.length) leftOver = true;
+    if (some.length < jobs.length) {
+      leftOver = true;
+      unmarked = true;
+    }
     rewrites += some.length;
     const when = deps.now().toISOString();
     for (let i = 0; i < some.length; i += WRITES_AT_ONCE) {
@@ -760,17 +766,24 @@ export async function runVisit(
       wantsDescription: (field: string, countries: readonly string[]) =>
         isLaunched(switches, field, countries),
     };
-    // Only a read from the list's start may answer "unchanged". #380: and, on a list that carries
-    // the jobs' text, not while the board's jobs were not all read with this classifier version:
-    // only a full read rewrites what was read from the text (a reclassify visit has no text).
-    const textBehind =
-      adapter.supports.descriptionInList && board.classifierVersion !== deps.readers.version;
+    // Only a read from the list's start may answer "unchanged" (#380: see `sendsValidator`).
     let validator =
-      cursor === undefined && !textBehind ? (board.etag ?? board.listHash) : undefined;
-    // #380: jobs listed whose stored reading differs from this one and is not rewritten here
-    // (their list has no text; or a page kept, #391, not read again): left for a reclassify
-    // visit, so the board's `classifierVersion` is not written.
-    let behind = 0;
+      cursor === undefined && sendsValidator(adapter, board, deps.readers.version)
+        ? (board.etag ?? board.listHash)
+        : undefined;
+    // Jobs the readers threw on (stored with the feed's values): logged once a run.
+    let unreadableByReader = 0;
+    const logUnread = () => {
+      if (unreadableByReader === 0) return;
+      deps.log(
+        'error',
+        'The classifier could not read some listed jobs; the feed’s values were kept',
+        {
+          boardKey,
+          jobs: unreadableByReader,
+        },
+      );
+    };
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
@@ -851,7 +864,10 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of listedIds) named.add(id);
-      behind += diff.behind + kept.length;
+      // #380: a listed job not read with this classifier (its list has no text and it reads
+      // differently, a page kept and not read again (#391), or one the readers threw on).
+      if (diff.behind > 0 || kept.length > 0) unmarked = true;
+      unreadableByReader += diff.unread;
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -869,8 +885,12 @@ export async function runVisit(
       if (page.next === undefined) throw new FeedFormatError('The list stopped before its end');
       cursor = page.next;
       unsure = true;
-      if (overBudget(started, deps.now().getTime())) return undefined;
+      if (overBudget(started, deps.now().getTime())) {
+        logUnread();
+        return undefined;
+      }
     }
+    logUnread();
 
     // Step 5, after a complete read only. The open jobs before this visit: not the ones it
     // first saw itself, which every run of the visit dated with its one time.
@@ -917,9 +937,7 @@ export async function runVisit(
         // #380: not with classifier rewrites left over: the next visit must read the list again
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
         ...(listed !== undefined && !leftOver ? { validator: listed } : {}),
-        // #380: a whole read in one run, sure, with nothing left to rewrite: every open job it
-        // listed has this version's reading, so the board needs no reclassify visit.
-        ...(whole && !unsure && !leftOver && behind === 0
+        ...(marksBoard(unmarked, openJobs(all), seen)
           ? { classifierVersion: deps.readers.version }
           : {}),
         // #387: a board added from a list takes its change date from its own read, too.
@@ -941,7 +959,12 @@ export async function runVisit(
   }
   if (result === undefined) {
     // A long board: the place, then the same visit queued again with the next `seq`.
-    await deps.files.savePlace(boardKey, own.visitId, { at: atIso, seen: [...seen], changed });
+    await deps.files.savePlace(boardKey, own.visitId, {
+      at: atIso,
+      seen: [...seen],
+      changed,
+      ...(unmarked ? { behind: true as const } : {}),
+    });
     const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
@@ -1028,6 +1051,41 @@ function noteUnclassified(report: VisitReport, title: string) {
   const count = titles.get(key);
   if (count !== undefined) titles.set(key, count + 1);
   else if (titles.size < UNCLASSIFIED_TITLES.perRun) titles.set(key, 1);
+}
+
+/**
+ * #380: whether a list visit sends the board's saved validator. Not on a feed whose list carries
+ * the jobs' text (Ashby, Gem) while the board is not marked with this classifier version: an
+ * "unchanged" answer would leave what was read from the text as an older classifier read it,
+ * and only a read of the list can correct it (a reclassify visit has no text). Always on the
+ * sitemap adapter's: its validator carries its own mark and its place in the round of pages it
+ * reads again, so without it the round never moves on; those re-reads correct its jobs in turn.
+ */
+export function sendsValidator(
+  adapter: Pick<SourceAdapter, 'family' | 'supports'>,
+  board: Pick<CatalogBoard, 'classifierVersion'>,
+  version: number,
+): boolean {
+  if (adapter.family === 'sitemap' || !adapter.supports.descriptionInList) return true;
+  return board.classifierVersion === version;
+}
+
+/**
+ * #380, the one rule for a list visit marking its board with the classifier version (the
+ * board's `classifierVersion`; docs/flows/catalog.md, "Improving it later"): after the close
+ * pass of a complete read, every job still open was listed in this visit (any of its pages and
+ * runs) and read with this version's readers, and no rewrite was left over the cap. A job not
+ * listed (one a held-back close keeps open), a listing kept and not read again (#391), a job a
+ * reader threw on, or one listed without its text whose reading differs (a reclassify visit's)
+ * keeps the board unmarked. One unreadable listing or a second page does not, as long as every
+ * open job was read.
+ */
+export function marksBoard(
+  unmarked: boolean,
+  open: readonly Pick<CatalogJob, 'jobId'>[],
+  seen: ReadonlySet<string>,
+): boolean {
+  return !unmarked && open.every((job) => seen.has(job.jobId));
 }
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */

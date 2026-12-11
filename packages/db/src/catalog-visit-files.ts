@@ -36,6 +36,11 @@ export interface VisitPlace {
   seen: string[];
   /** An earlier run wrote a job. */
   changed: boolean;
+  /**
+   * #380: an earlier run left a listed job not read with this classifier, or a classifier
+   * rewrite over its cap: the board's `classifierVersion` is not written at the visit's end.
+   */
+  behind?: true;
 }
 
 /** A close the mass-close guard holds back. */
@@ -70,7 +75,12 @@ function asPlace(value: unknown): VisitPlace | undefined {
   if (!isTime(place.at) || !isIds(place.seen) || typeof place.changed !== 'boolean') {
     return undefined;
   }
-  return { at: place.at, seen: place.seen, changed: place.changed };
+  return {
+    at: place.at,
+    seen: place.seen,
+    changed: place.changed,
+    ...(place.behind === true ? { behind: true as const } : {}),
+  };
 }
 
 function asPending(value: unknown): PendingCloseFile | undefined {
