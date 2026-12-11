@@ -1379,6 +1379,43 @@ export class JobRepository {
     return job ? { kind: 'ok', job } : { kind: 'not-found' };
   }
 
+  /**
+   * #385: a brought job's match found gone when read: the apply page it gave goes (the match
+   * stays, so the pane says it is gone). Only while the job still has that match; false when not.
+   */
+  async dropMatchedApply(
+    userId: string,
+    jobId: string,
+    ref: { boardKey: string; jobId: string },
+  ): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId },
+          // A read's side effect: `updatedAt` stays (nothing the person did).
+          UpdateExpression: 'REMOVE #apply',
+          ConditionExpression:
+            'attribute_exists(#apply) AND #ref.#board = :board AND #ref.#job = :job',
+          ExpressionAttributeNames: {
+            '#apply': 'applyUrl',
+            '#ref': 'catalogRef',
+            '#board': 'boardKey',
+            '#job': 'jobId',
+          },
+          ExpressionAttributeValues: {
+            ':board': ref.boardKey,
+            ':job': ref.jobId,
+          },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isConditionFailure(error)) return false;
+      throw error;
+    }
+  }
+
   private async getConsistent(userId: string, jobId: string): Promise<Job | undefined> {
     const res = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { userId, jobId }, ConsistentRead: true }),

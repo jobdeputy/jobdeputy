@@ -331,9 +331,10 @@ sequenceDiagram
 
 - It counts as one of the day's searches and holds an active slot while it runs; it uses the person's AI, and with the platform model a free run (none left: saved and ranked by keywords only). While the platform is paused, it is refused (429).
 - The match is never a guess: the posting the link names, while it is open (a closed one is no match, never another by its title); without such a link, the one open job with the same title at the employer (narrowed by place). Boards removed or not read yet are passed over too. Two candidates and no place to tell them apart: no match. A board found by the employer's name is used only when its own name, or its jobs' employer, is that name.
-- The lookup has 5 seconds (`LOOKUP_BUDGET_MS`); past that the job is saved unmatched, an earlier match kept.
+- The lookup has 5 seconds (`LOOKUP_BUDGET_MS`); past that its reads are aborted and the job is saved unmatched, an earlier match kept. A board's open jobs are read projected, not strongly consistent, at most 5 pages (`BROUGHT_MATCH_PAGES`, about 5 MB); a larger board is unchecked.
+- A board a link names is used only when it is the employer's (its name, or its jobs' employer); a posting a link names is matched only with the same title or on the employer's board.
 - It is matched only while the catalog answers people (`answers` on, not cost-paused, the board's adapter on).
-- The person's pane shows the matched posting (its title, employer, and when the employer closed it; nothing of an opted-out or paused board), read when the job opens; Remove the match (`DELETE /me/jobs/{jobId}/catalog-ref`) takes away `catalogRef` and the apply link it gave (audited `job.match_removed`).
+- The person's pane shows the matched posting (its title, employer, and when the employer closed it; nothing of an opted-out or paused board), read when the job opens; a gone match's apply link is hidden there (lists keep it until the job is opened), and a match gone for good (posting gone or past its ttl, board opted out) has it removed from the stored job then (`dropMatchedApply`, a conditional update); Remove the match (`DELETE /me/jobs/{jobId}/catalog-ref`) takes away `catalogRef` and the apply link it gave (audited `job.match_removed`).
 
 ## Countries
 

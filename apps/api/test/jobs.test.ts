@@ -101,6 +101,7 @@ function deps(
         items: [],
       }),
     ),
+    dropMatchedApply: vi.fn(async () => true),
     removeCatalogRef: vi.fn(
       async (): Promise<Awaited<ReturnType<JobsDeps['repo']['removeCatalogRef']>>> => ({
         kind: 'ok',
@@ -397,6 +398,61 @@ describe('a brought job’s catalog match (#385)', () => {
     // No board row any more: gone too.
     const noBoard = with_({ ...ON, catalogBoardStatus: vi.fn(async () => undefined) });
     expect(body(await get(noBoard)).catalogMatch).toEqual({ gone: true });
+  });
+
+  it('hides the apply page a gone match gave, and a match past its ttl is gone (#497)', async () => {
+    const matched = (catalogJob: NonNullable<JobsDeps['catalogJob']>) => ({
+      ...deps({
+        get: vi.fn(async () =>
+          job({
+            origin: 'pasted',
+            catalogRef: REF,
+            applyUrl: 'https://boards.greenhouse.io/acme/jobs/11',
+          }),
+        ),
+      }),
+      ...ON,
+      catalogJob,
+    });
+    const expired = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer', ttl: 1 })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    const res = body(await get(expired));
+    expect(res.catalogMatch).toEqual({ gone: true });
+    expect(res.applyUrl).toBeUndefined();
+    // And removed from the job, so the lists show it without too.
+    expect(expired.repo.dropMatchedApply).toHaveBeenCalledWith('user-a', expect.any(String), REF);
+    // A live match keeps it.
+    const live = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    expect(body(await get(live)).applyUrl).toBe('https://boards.greenhouse.io/acme/jobs/11');
+    // A board paused for now: hidden, never removed.
+    const paused = {
+      ...live,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'paused', adapter: 'greenhouse' })),
+    };
+    const held = body(await get(paused));
+    expect(held.catalogMatch).toEqual({ gone: true });
+    expect(held.applyUrl).toBeUndefined();
+    expect(paused.repo.dropMatchedApply).not.toHaveBeenCalled();
+    // No board row read: hidden, never removed.
+    const missing = { ...live, catalogBoardStatus: vi.fn(async () => undefined) };
+    expect(body(await get(missing)).applyUrl).toBeUndefined();
+    expect(missing.repo.dropMatchedApply).not.toHaveBeenCalled();
+    // Not checkable now (answers off): hidden too, never removed.
+    const off = {
+      ...live,
+      catalogSwitches: vi.fn(async () => ({ ...SWITCHES, answers: false })),
+    };
+    const offBody = body(await get(off));
+    expect(offBody.catalogMatch).toEqual({ unread: true });
+    expect(offBody.applyUrl).toBeUndefined();
+    expect(off.repo.dropMatchedApply).not.toHaveBeenCalled();
   });
 
   it('removes a wrong match, with an audit entry; 409 when there is none', async () => {

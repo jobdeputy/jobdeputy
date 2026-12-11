@@ -49,7 +49,7 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
 import { createFetcher, FetchError, type FetchedPage, RefusedHostError } from './fetch/fetcher.js';
-import { type BroughtReading, broughtReading } from './jobs/brought.js';
+import { BROUGHT_MATCH_PAGES, type BroughtReading, broughtReading } from './jobs/brought.js';
 import {
   addReadBoard,
   CatalogUnreadableError,
@@ -776,12 +776,17 @@ export function crawlCatalogDeps(
     // Throws while they cannot be read: the board is then not read on a guess.
     switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
     costMode,
-    board: (key) => boards.getBoard(key),
-    jobs: async (key, jobId) => {
+    board: (key, signal) => boards.getBoard(key, signal ? { abortSignal: signal } : {}),
+    jobs: async (key, jobId, signal) => {
       if (jobId === undefined) return catalogJobs.openJobs(key);
-      const job = await catalogJobs.getJob(key, jobId);
+      const job = await catalogJobs.getJob(key, jobId, signal ? { abortSignal: signal } : {});
       return job ? [job] : [];
     },
+    matchCandidates: (key, signal) =>
+      catalogJobs.matchCandidates(key, {
+        maxPages: BROUGHT_MATCH_PAGES,
+        ...(signal ? { abortSignal: signal } : {}),
+      }),
     addBoard: (board, maxBoards) => boards.addBoard(board, maxBoards),
     countMissing: (site) => boards.countMissing(site),
   };

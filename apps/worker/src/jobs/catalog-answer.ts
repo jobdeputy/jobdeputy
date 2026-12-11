@@ -35,9 +35,18 @@ export interface CrawlCatalogDeps {
   /** Throws while they cannot be read: the board is then not read on a guess. */
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
-  board: (boardKey: string) => Promise<CatalogBoard | undefined>;
+  /** #385: `signal` stops a brought job's lookup past its time budget. */
+  board: (boardKey: string, signal?: AbortSignal) => Promise<CatalogBoard | undefined>;
   /** The board's open jobs, or the one job (open or closed). */
-  jobs: (boardKey: string, jobId?: string) => Promise<CatalogJob[]>;
+  jobs: (boardKey: string, jobId?: string, signal?: AbortSignal) => Promise<CatalogJob[]>;
+  /**
+   * #385: a board's open jobs for a brought job's match, read in bounded pages
+   * (`BROUGHT_MATCH_PAGES`); `complete` false past them.
+   */
+  matchCandidates: (
+    boardKey: string,
+    signal?: AbortSignal,
+  ) => Promise<{ jobs: CatalogJob[]; complete: boolean }>;
   addBoard: (
     board: Pick<CatalogBoard, 'boardKey' | 'adapter' | 'ref' | 'lane'> & {
       discoveredBy: 'user' | 'list';

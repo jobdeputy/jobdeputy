@@ -929,6 +929,7 @@ describe('crawl worker: the catalog (#374)', () => {
       jobs: vi.fn(async (_b: string, jobId?: string) =>
         jobId ? [catalogJob('77')] : [catalogJob('77'), catalogJob('78', { closedAt: 'x' })],
       ),
+      matchCandidates: vi.fn(async (_b: string) => ({ jobs: [], complete: true })),
       addBoard: vi.fn(
         async (_board: Parameters<CrawlCatalogDeps['addBoard']>[0], _max: number) =>
           'added' as const,
@@ -1745,7 +1746,12 @@ describe('crawl worker: a job the person brought (#385)', () => {
     paste: {
       [K in keyof NonNullable<Crawl['paste']>]?: NonNullable<Crawl['paste']>[K] | undefined;
     } = {},
-    catalog: { board?: CatalogBoard; jobs?: CatalogJob[]; switches?: CatalogSwitches } = {},
+    catalog: {
+      board?: CatalogBoard;
+      jobs?: CatalogJob[];
+      switches?: CatalogSwitches;
+      complete?: boolean;
+    } = {},
   ) {
     const ctx = setup(async () => {
       throw new Error('A brought job reads no site');
@@ -1756,7 +1762,13 @@ describe('crawl worker: a job the person brought (#385)', () => {
       board: vi.fn(async (key: string) =>
         catalog.board && key === catalog.board.boardKey ? catalog.board : undefined,
       ),
-      jobs: vi.fn(async (_key: string) => catalog.jobs ?? []),
+      jobs: vi.fn(async (_key: string, jobId?: string) =>
+        (catalog.jobs ?? []).filter((j) => jobId === undefined || j.jobId === jobId),
+      ),
+      matchCandidates: vi.fn(async (_key: string) => ({
+        jobs: (catalog.jobs ?? []).filter((j) => j.closedAt === undefined),
+        complete: catalog.complete ?? true,
+      })),
       addBoard: vi.fn(async () => 'added' as const),
       countMissing: vi.fn(async (_site: string) => {}),
     };
@@ -1787,6 +1799,73 @@ describe('crawl worker: a job the person brought (#385)', () => {
   }
   const saved = (deps: { saveJobs: { mock: { calls: unknown[][] } } }) =>
     (deps.saveJobs.mock.calls[0]?.[1] as JobPosting[] | undefined)?.[0];
+
+  it('never matches another employer’s board a link names, nor another job a link names (#497)', async () => {
+    const globex = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Globex',
+    } as CatalogBoard;
+    // A link to a board, no posting: the board's own name must be the employer's.
+    const board = brought(
+      { link: 'https://job-boards.greenhouse.io/acmerobotics' },
+      { board: globex, jobs: [open('11')] },
+    );
+    expect(await processRecord(record(), board.deps)).toBe('succeeded');
+    expect(saved(board.deps)?.catalogRef).toBeUndefined();
+    // A link to a posting with another title, on another employer's board: no match.
+    const posting = brought(
+      { link: 'https://job-boards.greenhouse.io/acmerobotics/jobs/11' },
+      { board: globex, jobs: [open('11', { title: 'Sales Director' })] },
+    );
+    // The link's posting, whatever its catalog ID.
+    posting.catalog.jobs.mockImplementation(async (_k, id) => [
+      open(id ?? '11', { title: 'Sales Director' }),
+    ]);
+    expect(await processRecord(record(), posting.deps)).toBe('succeeded');
+    expect(saved(posting.deps)?.catalogRef).toBeUndefined();
+    // The same posting with its own title still matches, whatever the board's name.
+    const same = brought(
+      { link: 'https://job-boards.greenhouse.io/acmerobotics/jobs/11' },
+      { board: globex, jobs: [open('11')] },
+    );
+    same.catalog.jobs.mockImplementation(async (_k, id) => [open(id ?? '11')]);
+    expect(await processRecord(record(), same.deps)).toBe('succeeded');
+    expect(saved(same.deps)?.catalogRef).toEqual({
+      boardKey: 'greenhouse:acmerobotics',
+      jobId: same.catalog.jobs.mock.calls[0]?.[1],
+    });
+  });
+
+  it('never matches a catalog job past its ttl (#497)', async () => {
+    const acme = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Robotics',
+    } as CatalogBoard;
+    const { deps } = brought({ link: undefined }, { board: acme, jobs: [open('11', { ttl: 1 })] });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)?.catalogRef).toBeUndefined();
+  });
+
+  it('treats a board too large to read within its pages as unchecked', async () => {
+    const acme = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Robotics',
+    } as CatalogBoard;
+    const { deps, catalog } = brought(
+      { link: undefined },
+      { board: acme, jobs: [open('11')], complete: false },
+    );
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)?.catalogRef).toBeUndefined();
+    expect(saved(deps)?.matchUnchecked).toBe(true);
+    expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
 
   it('counts no missing site for a link to a board an adapter reads', async () => {
     const { deps, catalog } = brought({
@@ -1841,7 +1920,7 @@ describe('crawl worker: a job the person brought (#385)', () => {
     // It is scored as a search's candidates are.
     expect(deps.repo.finish.mock.calls[0]?.[1]).toMatchObject({ candidates: [JOB] });
     // Looked on the slug platforms by the employer's name; LinkedIn is counted, not the person.
-    expect(catalog.board).toHaveBeenCalledWith('greenhouse:acmerobotics');
+    expect(catalog.board).toHaveBeenCalledWith('greenhouse:acmerobotics', expect.anything());
     expect(catalog.countMissing).toHaveBeenCalledTimes(1);
     expect(catalog.countMissing).toHaveBeenCalledWith('linkedin.com');
   });

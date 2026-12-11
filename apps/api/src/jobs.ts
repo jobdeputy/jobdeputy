@@ -72,6 +72,7 @@ export interface JobsDeps {
     | 'listApplied'
     | 'setSentWith'
     | 'removeCatalogRef'
+    | 'dropMatchedApply'
   >;
   /**
    * #385: one catalog job (`catalog-jobs` `GetItem`), for a brought job's match; absent where the
@@ -265,13 +266,29 @@ export function jobSummary(j: JobSummaryItem) {
   };
 }
 
+/** #385: a brought job without the apply page its (now gone) match gave it. */
+function withoutApply(job: Job): Job {
+  const { applyUrl: _gone, ...rest } = job;
+  return rest as Job;
+}
+
 /**
  * #385: the catalog job a brought job is matched to, read now: its title and employer, so the
  * person can tell a wrong match, and when the employer closed it. Nothing when the job is not
  * brought or not matched; `gone` when the posting left, or its board gives nothing out;
  * `unread` (logged) when the catalog cannot be read now.
  */
-async function catalogMatch(job: Job, deps: JobsDeps) {
+async function catalogMatch(
+  job: Job,
+  deps: JobsDeps,
+): Promise<{
+  catalogMatch?:
+    | { title: string; companyName?: string; closedAt?: string }
+    | { gone: true }
+    | { unread: true };
+  /** Gone for good (the posting left or its ttl passed, or its board opted out): never sent. */
+  final?: true;
+}> {
   if (!isBrought(job) || !job.catalogRef) return {};
   // A stack without the catalog: the match is there (and can be removed), never shown.
   if (!deps.catalogJob || !deps.catalogBoardStatus) return { catalogMatch: { unread: true } };
@@ -300,16 +317,20 @@ async function catalogMatch(job: Job, deps: JobsDeps) {
     if (!answering) return { catalogMatch: { unread: true } };
     // An employer who opted out, a board paused or removed: nothing of theirs is shown.
     // No such board any more, or one that gives nothing out: gone.
-    if (
-      board === undefined ||
-      board.status === 'opted_out' ||
-      board.status === 'paused' ||
-      board.status === 'removed' ||
-      board.status === 'new'
-    )
+    // Opted out: for good. Removed (a board may be added back): withheld, never removed.
+    if (board?.status === 'opted_out') return { catalogMatch: { gone: true }, final: true };
+    if (board?.status === 'removed') return { catalogMatch: { gone: true } };
+    // No board row read (a miss, or one re-imported): withheld for now, never removed.
+    if (board === undefined) return { catalogMatch: { gone: true } };
+    // Paused, or not read yet: withheld for now.
+    if (board.status === 'paused' || board.status === 'new')
       return { catalogMatch: { gone: true } };
     const found = await deps.catalogJob(boardKey, jobId);
-    if (!found || found.closedReason === 'board_opted_out') return { catalogMatch: { gone: true } };
+    // Past its `ttl` (DynamoDB deletes late): gone, as if deleted.
+    const expired = found?.ttl !== undefined && found.ttl * 1000 <= deps.now().getTime();
+    if (!found || expired || found.closedReason === 'board_opted_out') {
+      return { catalogMatch: { gone: true }, final: true };
+    }
     return {
       catalogMatch: {
         title: found.title,
@@ -593,8 +614,23 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const job = await deps.repo.get(caller.userId, id.data);
       if (!job) return problem(404, 'Not found', { requestId });
+      // The extension's view has no apply page: no catalog reads, never a write.
       if (!caller.webScope) return json(200, toView(job));
-      return json(200, { ...jobView(job), ...(await catalogMatch(job, deps)) });
+      // #385: a brought job whose match is gone carries no apply page from it: hidden now, and,
+      // when the posting itself is gone for good (not a board paused for now), removed from the
+      // job so every list shows it without (best effort; no sweep).
+      const { final, ...match } = await catalogMatch(job, deps);
+      const gone = match.catalogMatch !== undefined && 'gone' in match.catalogMatch;
+      // Not checkable now (catalog off or unreadable): its apply page is hidden too, kept.
+      const unread = match.catalogMatch !== undefined && 'unread' in match.catalogMatch;
+      if (gone && final && job.applyUrl !== undefined && job.catalogRef) {
+        await deps.repo
+          .dropMatchedApply(caller.userId, job.jobId, job.catalogRef)
+          .catch((error) => {
+            logger.warn('Gone match apply page not removed', { error: error as Error });
+          });
+      }
+      return json(200, { ...jobView(gone || unread ? withoutApply(job) : job), ...match });
     }
     case 'DELETE /me/jobs/{jobId}/catalog-ref': {
       // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
