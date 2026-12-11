@@ -5,12 +5,14 @@ import {
   JobsTable,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
+import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy } from '@/copy/index.ts';
 import { type Crawl, crawlName, type RunState, runState, useRuns } from '@/lib/api/crawls.ts';
+import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.searchPage.runs;
@@ -164,20 +166,28 @@ const COLUMNS: JobsColumn<Crawl>[] = [
     key: 'link',
     label: text.columns.link,
     title: true,
-    cell: (run) => (
-      <a
-        href={run.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-grid min-h-11 content-center rounded-[4px] break-all text-ink no-underline outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
-      >
-        {crawlName(run)}
-        <span className="text-xs font-normal text-muted-foreground">
-          {run.kind === 'list' ? text.kind.list : text.kind.page}
-          <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
-        </span>
-      </a>
-    ),
+    cell: (run) => {
+      // #385: a brought job's run opens the job, in Matches.
+      const brought =
+        run.kind === 'paste' && run.paste ? jobPath(HOME_TAB.path, run.paste.jobId) : undefined;
+      return (
+        <a
+          href={brought ?? run.url}
+          {...(brought
+            ? {
+                onClick: (event: React.MouseEvent<HTMLAnchorElement>) => followLink(event, brought),
+              }
+            : { target: '_blank', rel: 'noopener noreferrer' })}
+          className="inline-grid min-h-11 content-center rounded-[4px] break-all text-ink no-underline outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
+        >
+          {brought ? text.broughtName : crawlName(run)}
+          <span className="text-xs font-normal text-muted-foreground">
+            {brought ? text.kind.brought : run.kind === 'list' ? text.kind.list : text.kind.page}
+            {!brought && <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>}
+          </span>
+        </a>
+      );
+    },
   },
   {
     key: 'started',

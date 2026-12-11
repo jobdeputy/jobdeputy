@@ -25,7 +25,8 @@ export interface Crawl {
   url: string;
   /**
    * #50: `list` for a list of roles (a GitHub repository): its best companies are crawled.
-   * #385: `paste` for a job the person brought (never in the run history; followed by its ID).
+   * #385: `paste` for a job the person brought (in the run history as a brought job; Search's
+   * Bring a job follows it by its ID).
    */
   kind?: 'list' | 'paste';
   /** #385: the brought job's ID (`kind: paste`). */

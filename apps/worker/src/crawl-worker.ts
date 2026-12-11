@@ -665,9 +665,11 @@ export async function processRecord(
         jobsOverLimit: fit.overLimit,
       }),
     );
-    // #385: a brought job the catalog does not have counts its site, once (after the one end).
+    // #385: a brought job the catalog does not have counts its site, once: when the job is new
+    // (bringing it again counts nothing), after the one end.
     const link = crawl.paste?.link;
-    if (ended && catalog && brought?.looked && !brought.match && link !== undefined) {
+    const fresh = saved.created > 0;
+    if (ended && fresh && catalog && brought?.looked && !brought.match && link !== undefined) {
       await catalog.countMissing(missingSite(link)).catch((error: unknown) => {
         logger.warn('Missing site not counted', { crawlId, error: error as Error });
       });

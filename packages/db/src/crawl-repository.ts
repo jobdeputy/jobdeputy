@@ -572,11 +572,10 @@ export class CrawlRepository {
         new QueryCommand({
           TableName: this.tables.crawls,
           KeyConditionExpression: 'userId = :u',
-          // #385: a brought job's crawl is no search: it is not listed either.
-          FilterExpression:
-            'attribute_not_exists(parentCrawlId) AND (attribute_not_exists(#kind) OR #kind <> :paste)',
-          ExpressionAttributeNames: { '#kind': 'kind' },
-          ExpressionAttributeValues: { ':u': userId, ':paste': 'paste' },
+          // #385: a brought job's crawl is listed (one of the day's searches): leaving it out here
+          // would empty pages after many of them.
+          FilterExpression: 'attribute_not_exists(parentCrawlId)',
+          ExpressionAttributeValues: { ':u': userId },
           ScanIndexForward: false,
           // A list adds at most `listCompanies` (50) company crawls above it.
           Limit: limit - items.length + MAX_LIST_CHILDREN,

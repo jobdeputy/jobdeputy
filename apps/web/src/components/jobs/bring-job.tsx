@@ -7,7 +7,7 @@ import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type BroughtJob, bringJob, useCrawl } from '@/lib/api/crawls.ts';
-import { ApiError, useApi } from '@/lib/api/index.ts';
+import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { matchesKey } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
 
@@ -46,7 +46,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const form = useRef<HTMLFormElement>(null);
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
   const status = crawl.data?.status;
-  const saving = sent !== null && status !== 'succeeded' && status !== 'failed' && !crawl.isError;
+  const saving =
+    sent !== null && status !== 'succeeded' && status !== 'failed' && !isFinal(crawl.error);
 
   function change(name: FieldName, value: string) {
     setDraft((was) => ({ ...was, [name]: value }));
@@ -101,7 +102,7 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     if (status === 'succeeded') void queries.invalidateQueries({ queryKey: matchesKey });
   }, [status, queries]);
   // Not saved: what was pasted comes back, unless something new was typed meanwhile.
-  const failed = sent !== null && (status === 'failed' || crawl.isError);
+  const failed = sent !== null && (status === 'failed' || isFinal(crawl.error));
   useEffect(() => {
     if (!failed || !sent) return;
     setDraft((now) => (Object.values(now).every((v) => v === '') ? sent.draft : now));
@@ -187,10 +188,10 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
       </form>
       {/* Always there, so how it went is read out when it comes. */}
       <div role="status" className="grid justify-items-start gap-3">
-        {sent && status !== 'succeeded' && status !== 'failed' && !crawl.isError && (
+        {sent && status !== 'succeeded' && status !== 'failed' && !isFinal(crawl.error) && (
           <p className="m-0 text-sm text-muted-foreground">{text.saving}</p>
         )}
-        {sent && (status === 'failed' || crawl.isError) && (
+        {sent && (status === 'failed' || isFinal(crawl.error)) && (
           <p className="m-0 text-sm font-[650] text-danger-ink">{text.failed}</p>
         )}
         {sent && status === 'succeeded' && (

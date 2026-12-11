@@ -1672,6 +1672,13 @@ describe('crawl worker: a job the person brought (#385)', () => {
     expect(catalog.countMissing).toHaveBeenCalledWith('linkedin.com');
   });
 
+  it('counts a site once per job: bringing the same job again counts nothing', async () => {
+    const { deps, catalog } = brought();
+    deps.saveJobs.mockResolvedValue({ found: 1, created: 0, updated: 1 });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(catalog.countMissing).not.toHaveBeenCalled();
+  });
+
   it('keeps a text-only job with no link, and counts no site for it', async () => {
     const { deps, catalog } = brought({ link: undefined, location: undefined });
     expect(await processRecord(record(), deps)).toBe('succeeded');

@@ -1161,7 +1161,9 @@ export const en = {
         jobs: 'Jobs found',
       },
       /** Under a run's name: what was given. */
-      kind: { page: 'Careers page', list: 'GitHub list' },
+      kind: { page: 'Careers page', list: 'GitHub list', brought: 'Brought job' },
+      /** #385: a job the person brought (its title stays in the job, not the run). */
+      broughtName: 'A job you brought',
       states: {
         waiting: 'Waiting',
         reading: 'Reading',

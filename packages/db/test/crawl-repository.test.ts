@@ -557,10 +557,7 @@ describe('reads', () => {
       ScanIndexForward: false,
       // #50: room for a list's company crawls, which are left out.
       Limit: 51,
-      // #385: a brought job's crawl is not listed either.
-      FilterExpression:
-        'attribute_not_exists(parentCrawlId) AND (attribute_not_exists(#kind) OR #kind <> :paste)',
-      ExpressionAttributeNames: { '#kind': 'kind' },
+      FilterExpression: 'attribute_not_exists(parentCrawlId)',
       ExclusiveStartKey: { userId: USER, crawlId: 'C3' },
     });
 
