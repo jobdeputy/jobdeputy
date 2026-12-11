@@ -5,7 +5,7 @@ description: Self-review the current branch and open a JobDeputy pull request wi
 
 # Prepare a pull request
 
-1. Check the branch is not `main`. Rebase onto `origin/main` if it is behind.
+1. Check the branch is not `main`, and that you have fewer than 2 open PRs (`gh pr list --author @me`; CLAUDE.md allows 2 at a time). Rebase onto `origin/main` if it is behind, then run `pnpm check` (lint) and fix what it reports before anything else.
 2. Review `git diff origin/main...HEAD` as a skeptical reviewer would:
    - bugs and unhandled error paths;
    - secrets, personal data, or credentials in code, tests, fixtures, or logs;
