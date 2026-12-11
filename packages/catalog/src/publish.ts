@@ -366,10 +366,19 @@ export interface ManifestFamily {
   seq: number;
   /** How many shards the family has; their names are `shardName(shards, 0…)`. */
   shards: number;
-  /** Per shard that was ever written: its committed number, and its jobs without duplicates. */
+  /**
+   * Per shard of this count that was ever written: its committed number, and its jobs
+   * without duplicates.
+   */
   files: Record<string, { seq: number; jobs: number }>;
   jobs: number;
   updatedAt: string;
+  /**
+   * When the weekly repair last changed the shard count (`reshardFamily`); absent while it
+   * never has. The files of the count before stay for readers that hold the manifest before,
+   * and are removed some days after this time.
+   */
+  shardsAt?: string;
 }
 
 export interface Manifest {
@@ -595,6 +604,23 @@ export interface FamilyResult {
   commit: boolean;
 }
 
+/** A shard while a write of its family is worked out. */
+interface Shard {
+  lines: Map<string, SnapshotLine>;
+  gone: Map<string, GoneMark>;
+  /** The lines this batch took out, and the jobs it put in as new lines. */
+  left: Map<string, SnapshotLine>;
+  entered: Set<string>;
+  changed: boolean;
+  seq: number;
+  /** The number the manifest has committed for the file its lines were read from. */
+  committed: number;
+  /** Whether the file was there when it was read. */
+  there: boolean;
+  /** Lines known not to be committed, whatever their number (`splitFamily`). */
+  pending?: ReadonlySet<string>;
+}
+
 /**
  * Applies a batch's changes to a family's files. `files` holds every shard `shardsTouched`
  * named, as read (absent: no such file yet). Nothing given is changed in place.
@@ -616,15 +642,6 @@ export function applyToFamily(
 
   // Each file's lines by job. A line that is not committed keeps its number while no reader
   // can hold it as a marker: once the family's number has reached it, it is stamped again.
-  interface Shard {
-    lines: Map<string, SnapshotLine>;
-    gone: Map<string, GoneMark>;
-    /** The lines this batch took out, and the jobs it put in as new lines. */
-    left: Map<string, SnapshotLine>;
-    entered: Set<string>;
-    changed: boolean;
-    seq: number;
-  }
   const state = new Map<string, Shard>();
   for (const [name, file] of files) {
     const lines = new Map<string, SnapshotLine>();
@@ -651,6 +668,8 @@ export function applyToFamily(
       entered: new Set(),
       changed,
       seq: file?.seq ?? 0,
+      committed: committed(name),
+      there: file !== undefined,
     });
   }
   const at = (dupKey: string) => {
@@ -709,13 +728,31 @@ export function applyToFamily(
     }
   }
 
+  return finishFamily(family, shards, { ...(family?.files ?? {}) }, state, stamp, now);
+}
+
+/**
+ * The end of every write of a family: duplicates marked, the numbers of lines that are shown
+ * for the first time, the files to write and the family's entry. `listed`: the entry's files
+ * to start from (their committed numbers).
+ */
+function finishFamily(
+  family: ManifestFamily | undefined,
+  shards: number,
+  listed: ManifestFamily['files'],
+  state: ReadonlyMap<string, Shard>,
+  stamp: number,
+  now: Date,
+): FamilyResult {
+  const committed = (name: string) => (Object.hasOwn(listed, name) ? listed[name]?.seq : 0) ?? 0;
   const write: FamilyResult['write'] = [];
   const entry: ManifestFamily = {
     seq: family?.seq ?? 0,
     shards,
-    files: { ...(family?.files ?? {}) },
+    files: { ...listed },
     jobs: 0,
     updatedAt: family?.updatedAt ?? now.toISOString(),
+    ...(family?.shardsAt !== undefined ? { shardsAt: family.shardsAt } : {}),
   };
   let commit = false;
   for (const [name, shard] of [...state].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -729,7 +766,9 @@ export function applyToFamily(
     for (const line of lines) {
       if (line.dupOf === undefined || line.unseen !== undefined) continue;
       if (shard.entered.has(line.jobId)) line.unseen = 'entered';
-      else if (line.seq > committed(name)) line.unseen = 'pending';
+      else if (line.seq > shard.committed || shard.pending?.has(line.jobId)) {
+        line.unseen = 'pending';
+      }
     }
     // A duplicate that is a job of its own now.
     // - No reader was shown it, and the job it named has just left as its twin (the same key
@@ -762,7 +801,7 @@ export function applyToFamily(
     }
     // A file that was written and never committed (its writer stopped) is committed here,
     // though this batch changes nothing in it.
-    if (seq !== committed(name) && (shard.changed || files.get(name) !== undefined)) {
+    if (seq !== committed(name) && (shard.changed || shard.there)) {
       entry.files[name] = { seq, jobs: lines.filter((line) => line.dupOf === undefined).length };
       entry.seq = Math.max(entry.seq, seq);
       commit = true;
@@ -773,6 +812,94 @@ export function applyToFamily(
     .filter(([name]) => name.startsWith(`${shards}-`))
     .reduce((sum, [, file]) => sum + file.jobs, 0);
   return { write, family: entry, commit };
+}
+
+/** How full a shard is, of `SHARD_JOBS`, when a family's shard count is set anew. */
+export const SHARD_FILL = 2 / 3;
+
+/**
+ * How many shards a family of so many jobs should have, given how many it has. The count
+ * changes only when its shards hold more than `SHARD_JOBS` jobs on average, or less than a
+ * quarter of that; the new count fills them to two thirds, so a family that grows or shrinks
+ * a little further does not change again the week after.
+ */
+export function shardsFor(jobs: number, shards: number): number {
+  const average = jobs / Math.max(1, shards);
+  if (average <= SHARD_JOBS && (shards <= 1 || average >= SHARD_JOBS / 4)) return shards;
+  return Math.max(1, Math.ceil(jobs / (SHARD_JOBS * SHARD_FILL)));
+}
+
+/**
+ * A family's files under another shard count. `files` holds every shard of the count the
+ * manifest has, as read (absent: never written); `headers`, the numbers of files that are
+ * already there under the new names (what an earlier attempt, or an earlier time with this
+ * count, left: they are written over).
+ *
+ * - Every line keeps its number, so no reader is told again of a job it was shown. A line
+ *   that was not committed is carried as one: it keeps its number, or is stamped again if
+ *   the family's number has reached it, as by any write.
+ * - Duplicates share a `dupKey` and so a shard, under any count: they stay together.
+ * - Of a job in two of the files (between the two writes of a move) that now meet in one,
+ *   the line with the higher `rev` is kept.
+ * - A mark of a job that left goes into every new shard that has no line of the job as new:
+ *   the mark does not say which `dupKey` the job had, and an older record that comes again
+ *   may name any.
+ * - Every new file is written, an empty one too: a reader finds every file the manifest names.
+ */
+export function splitFamily(
+  family: ManifestFamily,
+  files: ReadonlyMap<string, ShardFile | undefined>,
+  to: number,
+  headers: readonly number[],
+  now: Date,
+): FamilyResult {
+  const stamp =
+    Math.max(family.seq, ...[...files.values()].map((file) => file?.seq ?? 0), ...headers) + 1;
+  const state = new Map<string, Shard & { pending: Set<string> }>();
+  for (const name of shardNames(to)) {
+    state.set(name, {
+      lines: new Map(),
+      gone: new Map(),
+      left: new Map(),
+      entered: new Set(),
+      changed: true,
+      seq: 0,
+      // Which lines are not committed is known from the files they come from.
+      committed: Number.MAX_SAFE_INTEGER,
+      there: false,
+      pending: new Set(),
+    });
+  }
+  const marks = new Map<string, GoneMark>();
+  for (const [name, file] of files) {
+    const committed = (Object.hasOwn(family.files, name) ? family.files[name]?.seq : 0) ?? 0;
+    for (const line of file?.lines ?? []) {
+      const shard = state.get(shardName(to, shardOf(line.dupKey, to)));
+      if (shard === undefined) continue;
+      const held = shard.lines.get(line.jobId);
+      if (held !== undefined && held.rev >= line.rev) continue;
+      const open = line.seq > committed;
+      shard.lines.set(
+        line.jobId,
+        open && line.seq <= family.seq ? { ...line, seq: stamp } : { ...line },
+      );
+      if (open) shard.pending.add(line.jobId);
+      else shard.pending.delete(line.jobId);
+    }
+    for (const mark of file?.gone ?? []) {
+      if (now.getTime() - Date.parse(mark.at) >= GONE_KEPT_MS) continue;
+      const held = marks.get(mark.gone);
+      if (held === undefined || held.rev < mark.rev) marks.set(mark.gone, mark);
+    }
+  }
+  for (const shard of state.values()) {
+    for (const mark of marks.values()) {
+      const line = shard.lines.get(mark.gone);
+      if (line === undefined || line.rev < mark.rev) shard.gone.set(mark.gone, mark);
+    }
+  }
+  const result = finishFamily(family, to, {}, state, stamp, now);
+  return { ...result, family: { ...result.family, shardsAt: now.toISOString() } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -874,6 +1001,107 @@ export async function publishGroups(
     if (!commit) return report;
     const next: Manifest = { ...manifest, updatedAt: now.toISOString(), families };
     if (await store.put(key, `${JSON.stringify(next)}\n`, stored?.version)) return report;
+  }
+  throw new PublishContendedError(key);
+}
+
+/** Whether an error says a stored object is no file of the snapshots. */
+export const isDamaged = (error: unknown): boolean =>
+  error instanceof SnapshotDamagedError ||
+  // The store's own error for bytes that are not gzip has the same name.
+  (error instanceof Error && error.name === 'SnapshotDamagedError');
+
+export interface ReshardReport {
+  from: number;
+  to: number;
+  files: number;
+  retries: number;
+}
+
+/**
+ * Only the weekly repair: gives a family the shard count its size asks for (`shardsFor` of
+ * the jobs its manifest counts), if that is another than it has. The new files are written
+ * first, under names no manifest has, then the manifest names them, on condition that it has
+ * not changed since it was read: whatever a publisher committed meanwhile starts this again,
+ * and a publisher that held the manifest before loses its own commit and applies its batch
+ * again, to the new files. The files of the count before are left as they are, for a reader
+ * that holds the manifest before; the repair removes them days later.
+ *
+ * Nothing is done, and `undefined` returned, when the count is right, or when a file of the
+ * family is missing or cannot be read: the repair mends that first, and the count waits.
+ */
+export async function reshardFamily(
+  store: SnapshotStore,
+  placement: Placement,
+  now: Date,
+  wanted: (jobs: number, shards: number) => number = shardsFor,
+): Promise<ReshardReport | undefined> {
+  const key = manifestKey(placement.country, placement.field);
+  const report = { files: 0, retries: 0 };
+  attempts: for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) report.retries += 1;
+    const stored = await store.get(key);
+    if (stored === undefined) return undefined;
+    const manifest = readManifest(stored.text);
+    const family = Object.hasOwn(manifest.families, placement.family)
+      ? manifest.families[placement.family]
+      : undefined;
+    if (family === undefined) return undefined;
+    const to = wanted(family.jobs, family.shards);
+    if (!Number.isSafeInteger(to) || to < 1 || to === family.shards) return undefined;
+
+    const files = new Map<string, ShardFile | undefined>();
+    for (const name of shardNames(family.shards)) {
+      try {
+        const read = await store.get(shardKey(placement, name));
+        if (read === undefined && Object.hasOwn(family.files, name)) return undefined;
+        files.set(name, read === undefined ? undefined : readShard(read.text));
+      } catch (error) {
+        if (isDamaged(error)) return undefined;
+        throw error;
+      }
+    }
+    // What is under the new names already: written over, each as the object that was read.
+    const names = shardNames(to);
+    const there: { version?: string; seq: number }[] = [];
+    for (const name of names) {
+      let read: Stored | undefined;
+      try {
+        read = await store.get(shardKey(placement, name));
+        there.push(
+          read === undefined
+            ? { seq: 0 }
+            : { version: read.version, seq: readShard(read.text).seq },
+        );
+      } catch (error) {
+        if (!isDamaged(error)) throw error;
+        const version = read?.version ?? (error as { version?: unknown }).version;
+        if (typeof version !== 'string') throw error;
+        there.push({ version, seq: 0 });
+      }
+    }
+    const result = splitFamily(
+      family,
+      files,
+      to,
+      there.map(({ seq }) => seq),
+      now,
+    );
+    for (const { name, file } of result.write) {
+      const version = there[names.indexOf(name)]?.version;
+      if (!(await store.put(shardKey(placement, name), shardText(file), version))) {
+        continue attempts;
+      }
+      report.files += 1;
+    }
+    const next: Manifest = {
+      ...manifest,
+      updatedAt: now.toISOString(),
+      families: { ...manifest.families, [placement.family]: result.family },
+    };
+    if (await store.put(key, `${JSON.stringify(next)}\n`, stored.version)) {
+      return { from: family.shards, to, ...report };
+    }
   }
   throw new PublishContendedError(key);
 }
