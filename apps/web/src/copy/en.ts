@@ -775,6 +775,7 @@ export const en = {
       skillPlaceholder: 'Choose from the list or type your own',
       removeSkill: 'Remove {skill}',
       addSchool: 'Add education',
+      editLater: 'You can always edit these details in your Profile.',
       now: 'present',
       submit: 'Confirm and start searching',
     },

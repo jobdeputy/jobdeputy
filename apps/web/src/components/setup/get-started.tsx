@@ -1476,6 +1476,7 @@ function ProfileStep({
             <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
           ),
         )}
+        <p className="m-0 text-xs text-muted-foreground">{text.editLater}</p>
         <Footer submit nextLabel={text.submit} pending={saving} />
       </form>
     </>
