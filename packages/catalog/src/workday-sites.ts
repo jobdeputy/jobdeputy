@@ -1,5 +1,5 @@
 import { type BoardCandidate, candidateOf } from './board-list.js';
-import { feedRequest, WORKDAY_HOST } from './boards.js';
+import { feedRequest, WORKDAY_HOST, WORKDAY_SITE_HOST } from './boards.js';
 import { isNeverRead } from './never-read.js';
 import { type RobotsRule, rulesAllow } from './robots.js';
 import { robotsSitemaps } from './sitemap.js';
@@ -18,14 +18,29 @@ import { robotsSitemaps } from './sitemap.js';
 export const WORKDAY_SITES_LIMITS = Object.freeze({
   /** `Sitemap:` lines read from one robots.txt; any after them are not read. */
   sitemapLines: 50,
-  /** New sites one company (one tenant host) may bring in a run. */
+  /**
+   * New sites one company (one tenant host) may bring in a run. A site the catalog holds is not
+   * new, and does not count: the next run (a day later) brings the ones past the cap.
+   */
   sitesPerHost: 10,
   /** Hosts whose robots.txt one run reads, by default (`--sites-hosts`), and at most. */
   hostsPerRun: 100,
-  maxHostsPerRun: 1_000,
+  maxHostsPerRun: 200,
   /** New sites one run may bring, whatever the number of hosts. */
   sitesPerRun: 500,
+  /**
+   * The least time between any two requests of the step, whatever host they go to: every
+   * tenant host is its own lane, but the tenants of one data centre answer from the same place.
+   */
+  minGapMs: 2_000,
+  /** 429s or 5xx answers in a row from one data centre (`wdN`) that stop the step there. */
+  refusalsPerDataCentre: 3,
 });
+
+/** The data centre of a tenant host (`acme.wd5.myworkdayjobs.com` → `wd5`). */
+export function workdayDataCentre(host: string): string | undefined {
+  return /\.(wd\d{1,3})\.myworkdayjobs\.com$/.exec(host)?.[1];
+}
 
 /**
  * The statuses that let a host be read. A tenant host holding any board in another status
@@ -46,6 +61,30 @@ export function workdayTenantHost(boardKey: string): string | undefined {
   const slash = rest.indexOf('/');
   const host = slash < 0 ? rest : rest.slice(0, slash);
   return WORKDAY_HOST.test(host) ? host : undefined;
+}
+
+/**
+ * The tenant a Workday board key names, on a tenant host (`workday:acme.wd5.myworkdayjobs.com/x`)
+ * or on Workday's shared host (`workday:wd5.myworkdaysite.com/acme/x`): `acme`.
+ */
+export function workdayTenant(boardKey: string): string | undefined {
+  const host = workdayTenantHost(boardKey);
+  if (host !== undefined) return WORKDAY_HOST.exec(host)?.[1];
+  if (!boardKey.startsWith('workday:')) return undefined;
+  const [shared, tenant] = boardKey.slice('workday:'.length).split('/');
+  return shared !== undefined && WORKDAY_SITE_HOST.test(shared) && tenant ? tenant : undefined;
+}
+
+/**
+ * Rows of the board table that no board may have (`scanBoards`'s `unreadable`: written by hand)
+ * and that look like a Workday board: a key in mixed case is not read as one, so an opt-out typed
+ * that way would be missed. The step refuses to run while there is one.
+ */
+export function workdayLookalikes(rows: readonly string[]): string[] {
+  return rows.filter((row) => {
+    const lower = row.trim().toLowerCase();
+    return lower.startsWith('workday:') || lower.includes('myworkday');
+  });
 }
 
 /** A board the catalog holds, as the planner's scan reads it. */
@@ -77,12 +116,17 @@ export function workdaySeedHosts(
   held: readonly HeldBoard[],
 ): SeedHosts {
   const wanted = new Set<string>();
+  // By tenant, not host: a board held on the shared host, or on another data centre, closes the
+  // tenant's own host on every data centre.
   const closed = new Set<string>();
   for (const board of held) {
+    if (!READABLE.has(board.status ?? '')) {
+      const tenant = workdayTenant(board.boardKey);
+      if (tenant !== undefined) closed.add(tenant);
+      continue;
+    }
     const host = workdayTenantHost(board.boardKey);
-    if (host === undefined) continue;
-    if (READABLE.has(board.status ?? '')) wanted.add(host);
-    else closed.add(host);
+    if (host !== undefined) wanted.add(host);
   }
   for (const candidate of candidates) {
     if (candidate.adapter !== 'workday') continue;
@@ -92,7 +136,7 @@ export function workdaySeedHosts(
   const skipped: Record<SeedSkip, number> = { host_held: 0, never_read: 0 };
   const hosts: string[] = [];
   for (const host of [...wanted].sort()) {
-    if (closed.has(host)) skipped.host_held += 1;
+    if (closed.has(WORKDAY_HOST.exec(host)?.[1] ?? '')) skipped.host_held += 1;
     else if (isNeverRead(host)) skipped.never_read += 1;
     else hosts.push(host);
   }
@@ -111,6 +155,8 @@ export type SiteDrop =
   | 'robots'
   /** Named by an earlier line. */
   | 'duplicate'
+  /** The catalog holds it already (whatever its status): not new, and outside every cap. */
+  | 'held'
   /** Past the number of sites this host may bring. */
   | 'over_cap';
 
@@ -130,24 +176,36 @@ export const noSiteDrops = (): Record<SiteDrop, number> => ({
   never_read: 0,
   robots: 0,
   duplicate: 0,
+  held: 0,
   over_cap: 0,
 });
 
 /**
  * The sites one tenant's robots.txt names. `robotsTxt` is the file as `robotsWithinLimit` gives
  * it, from this host itself (not one it redirected to); `rules` are the ones that apply to us.
- * At most `max` sites; the rest are counted as `over_cap`.
+ * A site the catalog holds (`isHeld`) is counted as `held`, outside the cap; of the others, at
+ * most `max` are taken and the rest counted as `over_cap`.
  */
 export function workdaySitesFromRobots(
   host: string,
   robotsTxt: string,
   rules: readonly RobotsRule[],
   max: number = WORKDAY_SITES_LIMITS.sitesPerHost,
+  isHeld: (boardKey: string) => boolean = () => false,
 ): SitesFound {
   const dropped = noSiteDrops();
   const sites: BoardCandidate[] = [];
   const seen = new Set<string>();
-  const lines = robotsSitemaps(robotsTxt, WORKDAY_SITES_LIMITS.sitemapLines);
+  // RFC 9309 and our robots.txt parser (`parseRobots`) read a `#` as the start of a comment on
+  // any line; `robotsSitemaps` (the sitemap adapter's, #391) does not, so the comments go first.
+  const text = robotsTxt
+    .split(/\r\n|\r|\n/)
+    .map((line) => {
+      const hash = line.indexOf('#');
+      return hash < 0 ? line : line.slice(0, hash);
+    })
+    .join('\n');
+  const lines = robotsSitemaps(text, WORKDAY_SITES_LIMITS.sitemapLines);
   for (const line of lines) {
     const site = siteOf(host, line);
     if (typeof site === 'string') {
@@ -180,6 +238,11 @@ export function workdaySitesFromRobots(
       continue;
     }
     seen.add(candidate.boardKey);
+    // A site the catalog holds is not new: it takes no room, so the sites past a cap come next.
+    if (isHeld(candidate.boardKey)) {
+      dropped.held += 1;
+      continue;
+    }
     if (sites.length >= max) {
       dropped.over_cap += 1;
       continue;

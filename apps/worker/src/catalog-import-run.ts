@@ -30,7 +30,12 @@ import {
   runImport,
   takeLock,
 } from './catalog-import.js';
-import { findWorkdaySites } from './catalog-sites.js';
+import {
+  findWorkdaySites,
+  refuseProdSites,
+  refuseUnreadableWorkday,
+  sitesRunMs,
+} from './catalog-sites.js';
 import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-worker.js';
 
 /**
@@ -91,6 +96,7 @@ async function main() {
   }
   if (!sites && values['sites-hosts'] !== undefined) throw new ImportRefused(USAGE);
   refuseProdWrite(stack, values.write, values['write-prod']);
+  refuseProdSites(stack, sites, values['write-prod']);
   const sample = count(values.sample, 'sample', 10_000);
   const limit = count(values.limit, 'limit', 100_000);
   const hostsAtOnce = count(values.hosts, 'hosts', 5) ?? HOSTS_AT_ONCE;
@@ -192,9 +198,17 @@ async function run(
     // #388: the lists' and the catalog's Workday companies. A host where the catalog holds a
     // board that is not `new` or `ok` (an opt-out among them) is left out before any request.
     const scan = await boards.scanBoards();
+    // An opt-out typed by hand in mixed case would not be seen: refuse rather than miss it.
+    refuseUnreadableWorkday(scan.unreadable);
     const seeds = workdaySeedHosts(candidates, scan.boards);
+    const heldKeys = new Set(scan.boards.map((board) => board.boardKey));
+    const gapMs = adapterGapMs(switches, workday);
+    const minutes = Math.ceil(sitesRunMs(Math.min(seeds.hosts.length, sitesHosts), gapMs) / 60_000);
     console.log(
-      `Workday companies: ${seeds.hosts.length} hosts; left out: ${JSON.stringify(seeds.skipped)}`,
+      `Workday companies: ${seeds.hosts.length} hosts; left out: ${JSON.stringify(seeds.skipped)}. ` +
+        `This run reads at most ${sitesHosts} of them, one request every ` +
+        `${Math.max(gapMs, WORKDAY_SITES_LIMITS.minGapMs) / 1000} s: about ${minutes} minutes ` +
+        '(less for hosts read within the last day), then the checks of the sites found.',
     );
     const found = await findWorkdaySites(
       {
@@ -204,13 +218,17 @@ async function run(
         adapterOn: adapterOn('workday'),
         tripped: () => visits.adapterTripped('workday'),
         costMode,
-        gapMs: adapterGapMs(switches, workday),
+        gapMs,
         now: () => new Date(),
         sleep,
         log: (line) => console.log(line),
       },
       seeds.hosts,
-      { maxHosts: sitesHosts, maxSites: WORKDAY_SITES_LIMITS.sitesPerRun },
+      {
+        maxHosts: sitesHosts,
+        maxSites: WORKDAY_SITES_LIMITS.sitesPerRun,
+        isHeld: (key) => heldKeys.has(key),
+      },
     );
     console.log(JSON.stringify({ workdaySites: found.report }, null, 2));
     toCheck = found.sites;

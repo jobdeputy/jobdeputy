@@ -5,6 +5,7 @@ import {
   candidateOf,
   robotsRules,
   WORKDAY_SITES_LIMITS,
+  workdayLookalikes,
   workdaySeedHosts,
   workdaySitesFromRobots,
   workdayTenantHost,
@@ -197,5 +198,70 @@ describe('which Workday hosts may be read for their sites (#388)', () => {
       [{ boardKey: `workday:${B}/external`, status: 'opted_out' }],
     );
     expect(seeds.hosts).toEqual([A]);
+  });
+});
+
+describe('review round 1 (#388)', () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => `Sitemap: https://${HOST}/Site${i}/siteMap.xml`).join('\n');
+  const key = (i: number) => `workday:${HOST}/site${i}`;
+
+  it('a site the catalog holds is its own drop, outside the host’s cap: the next run finds the rest', () => {
+    const text = many(15);
+    const first = workdaySitesFromRobots(HOST, text, robotsRules(text));
+    expect(first.sites).toHaveLength(10);
+    const held = new Set(keys(first));
+    const second = workdaySitesFromRobots(HOST, text, robotsRules(text), undefined, (k) =>
+      held.has(k),
+    );
+    expect(keys(second)).toEqual([10, 11, 12, 13, 14].map(key));
+    expect(second.dropped.held).toBe(10);
+    expect(second.dropped.over_cap).toBe(0);
+  });
+
+  it('reads a Sitemap line with a trailing comment, as the robots.txt parser reads every line', () => {
+    const text = [
+      `Sitemap: https://${HOST}/External/siteMap.xml # the main site`,
+      `Sitemap: https://${HOST}/Other/siteMap.xml#no space`,
+    ].join('\n');
+    expect(keys(sites(text))).toEqual([`workday:${HOST}/external`, `workday:${HOST}/other`]);
+  });
+
+  it('an opt-out on Workday’s shared host closes the tenant’s own host, on every data centre', () => {
+    const seeds = workdaySeedHosts(
+      [
+        board('https://acme.wd5.myworkdayjobs.com/External'),
+        board('https://acme.wd1.myworkdayjobs.com/Careers'),
+        board('https://beta.wd5.myworkdayjobs.com/External'),
+      ],
+      [{ boardKey: 'workday:wd5.myworkdaysite.com/acme/external', status: 'opted_out' }],
+    );
+    expect(seeds.hosts).toEqual(['beta.wd5.myworkdayjobs.com']);
+    expect(seeds.skipped.host_held).toBe(2);
+  });
+
+  it('a held board in another status closes the same tenant on another data centre', () => {
+    const seeds = workdaySeedHosts(
+      [board('https://acme.wd1.myworkdayjobs.com/External')],
+      [{ boardKey: 'workday:acme.wd5.myworkdayjobs.com/external', status: 'paused' }],
+    );
+    expect(seeds.hosts).toEqual([]);
+  });
+
+  it('names the unreadable rows that look like Workday keys (an opt-out typed in mixed case)', () => {
+    expect(
+      workdayLookalikes([
+        'Workday:acme.wd5.myworkdayjobs.com/External',
+        'workday:ACME.wd5.myworkdayjobs.com/external',
+        ' workday:acme.wd5.myworkdayjobs.com/x',
+        'greenhouse:Acme',
+        'something.MyWorkdayJobs.com',
+      ]),
+    ).toEqual([
+      'Workday:acme.wd5.myworkdayjobs.com/External',
+      'workday:ACME.wd5.myworkdayjobs.com/external',
+      ' workday:acme.wd5.myworkdayjobs.com/x',
+      'something.MyWorkdayJobs.com',
+    ]);
   });
 });

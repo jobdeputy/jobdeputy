@@ -3,7 +3,13 @@ import { type BoardCandidate, candidateOf, workdaySeedHosts } from '@jobdeputy/c
 import type { CostMode } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { type ImportDeps, ImportRefused, runImport } from '../src/catalog-import.js';
-import { findWorkdaySites, type SitesDeps } from '../src/catalog-sites.js';
+import {
+  findWorkdaySites,
+  refuseProdSites,
+  refuseUnreadableWorkday,
+  type SitesDeps,
+  type SitesOptions,
+} from '../src/catalog-sites.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 // #388: the import's step that finds a Workday company's other sites. The real rules; only the
@@ -25,7 +31,8 @@ interface World {
   robots?: Record<string, RobotsAnswer | Error>;
   lanes?: Record<string, { lastRequestAt?: string; waitUntil?: string }>;
   adapterOn?: boolean;
-  tripped?: boolean;
+  /** One answer, or one per call (the last repeats). */
+  tripped?: boolean | boolean[];
   costModes?: CostMode[];
 }
 
@@ -41,6 +48,7 @@ function world(given: World = {}) {
   };
   const cache = new Map<string, string>();
   const modes = [...(given.costModes ?? [])];
+  const trips = Array.isArray(given.tripped) ? [...given.tripped] : [given.tripped ?? false];
   const deps: SitesDeps = {
     lanes: {
       lane: async (host) => {
@@ -76,7 +84,7 @@ function world(given: World = {}) {
       },
     }),
     adapterOn: given.adapterOn ?? true,
-    tripped: async () => given.tripped ?? false,
+    tripped: async () => (trips.length > 1 ? (trips.shift() as boolean) : (trips[0] as boolean)),
     costMode: async () => modes.shift() ?? 'normal',
     gapMs: GAP,
     now: () => new Date(clock),
@@ -92,7 +100,7 @@ function world(given: World = {}) {
     deps,
     calls,
     cache,
-    find: (hosts: string[], options = { maxHosts: 100, maxSites: 500 }) =>
+    find: (hosts: string[], options: SitesOptions = { maxHosts: 100, maxSites: 500 }) =>
       findWorkdaySites(deps, hosts, options),
   };
 }
@@ -172,7 +180,8 @@ describe('finding a Workday company’s other sites (#388)', () => {
     // The site's `Retry-After`, else the default 15 minutes; each host is its own lane.
     expect(w.calls.backOff).toEqual([
       `${A} ${iso(NOW + 120_000)}`,
-      `${B} ${iso(NOW + 15 * 60_000)}`,
+      // B's request came the step's 2 s gap after A's.
+      `${B} ${iso(NOW + 2_000 + 15 * 60_000)}`,
     ]);
     expect(w.cache.size).toBe(0);
   });
@@ -311,5 +320,122 @@ describe('a Workday company’s sites join as any board (#388)', () => {
     expect(again).toMatchObject({ candidates: 0, held: 5, checked: 0, added: 0 });
     expect(two.checked).toEqual([]);
     expect(stored.size).toBe(5);
+  });
+});
+
+describe('review round 1 (#388)', () => {
+  const C = 'corp.wd5.myworkdayjobs.com';
+  const lines = (host: string, n: number) =>
+    Array.from({ length: n }, (_, i) => `Sitemap: https://${host}/Site${i}/siteMap.xml`).join('\n');
+
+  it('a second run moves on: hosts read within the day are not asked again, held sites fill no cap', async () => {
+    const w = world({
+      robots: {
+        [A]: { status: 200, text: ROBOTS_OF_A },
+        [B]: { status: 200, text: lines(B, 15) },
+        [C]: { status: 200, text: lines(C, 3) },
+      },
+    });
+    const first = await w.find([A, B, C], { maxHosts: 100, maxSites: 7 });
+    expect(first.sites).toHaveLength(7);
+    expect(w.calls.requests).toEqual([`https://${A}/robots.txt`, `https://${B}/robots.txt`]);
+    // The first run's sites were added.
+    const held = new Set(first.sites.map((s) => s.boardKey));
+    const second = await w.find([A, B, C], {
+      maxHosts: 100,
+      maxSites: 7,
+      isHeld: (key) => held.has(key),
+    });
+    // No second request to A or B the same day: their robots.txt is still in the cache.
+    expect(w.calls.requests).toEqual([
+      `https://${A}/robots.txt`,
+      `https://${B}/robots.txt`,
+      `https://${C}/robots.txt`,
+    ]);
+    expect(second.sites.map((s) => s.boardKey)).toEqual(
+      [0, 1, 2].map((i) => `workday:${C}/site${i}`),
+    );
+    expect(second.report.recent).toBe(2);
+
+    // A day later the cache has gone: B's held sites are their own drop, so the rest come.
+    const later = world({ robots: { [B]: { status: 200, text: lines(B, 15) } } });
+    const known = new Set([
+      ...held,
+      ...Array.from({ length: 8 }, (_, i) => `workday:${B}/site${i}`),
+    ]);
+    const third = await later.find([B], {
+      maxHosts: 100,
+      maxSites: 500,
+      isHeld: (key) => known.has(key),
+    });
+    expect(third.sites.map((s) => s.boardKey)).toEqual(
+      [8, 9, 10, 11, 12, 13, 14].map((i) => `workday:${B}/site${i}`),
+    );
+    expect(third.report.dropped.held).toBe(8);
+  });
+
+  it('keeps one gap of at least 2 s between any two requests, whatever host they go to', async () => {
+    const w = world({
+      robots: { [A]: { status: 404 }, [B]: { status: 404 }, [C]: { status: 404 } },
+    });
+    await w.find([A, B, C]);
+    expect(w.calls.requests).toHaveLength(3);
+    expect(w.calls.sleeps).toEqual([2_000, 2_000]);
+    expect(w.calls.noted.map((n) => n.split(' ')[1])).toEqual([
+      iso(NOW),
+      iso(NOW + 2_000),
+      iso(NOW + 4_000),
+    ]);
+  });
+
+  it('stops a data centre after three 429s in a row, with no fourth request there', async () => {
+    const wd5 = ['a1', 'a2', 'a3', 'a4'].map((t) => `${t}.wd5.myworkdayjobs.com`);
+    const wd1 = ['b1', 'b2'].map((t) => `${t}.wd1.myworkdayjobs.com`);
+    const hosts = [wd1[0], ...wd5, wd1[1]] as string[];
+    const w = world({
+      robots: {
+        ...Object.fromEntries(wd5.map((h) => [h, { status: 429 }])),
+        ...Object.fromEntries(wd1.map((h) => [h, { status: 404 }])),
+      },
+    });
+    const { report } = await w.find(hosts);
+    expect(w.calls.requests).toEqual(
+      [wd1[0], wd5[0], wd5[1], wd5[2], wd1[1]].map((h) => `https://${h}/robots.txt`),
+    );
+    expect(report.notNow).toBe(4);
+  });
+
+  it('stops the whole step when every data centre it has seen is stopped', async () => {
+    const wd5 = ['a1', 'a2', 'a3'].map((t) => `${t}.wd5.myworkdayjobs.com`);
+    const w = world({
+      robots: Object.fromEntries(wd5.map((h) => [h, { status: 503 }])),
+    });
+    const { report } = await w.find([...wd5, 'z.wd1.myworkdayjobs.com', 'y.wd3.myworkdayjobs.com']);
+    expect(w.calls.requests).toHaveLength(3);
+    expect(report.notNow).toBe(5);
+  });
+
+  it('asks before each host whether the adapter switched itself off', async () => {
+    const w = world({
+      tripped: [false, false, true],
+      robots: { [A]: { status: 404 }, [B]: { status: 404 } },
+    });
+    await w.find([A, B]);
+    expect(w.calls.requests).toEqual([`https://${A}/robots.txt`]);
+  });
+
+  it('refuses to run when a row it cannot read looks like a Workday key', () => {
+    expect(() => refuseUnreadableWorkday(['LANE#x', 'greenhouse:Acme'])).not.toThrow();
+    expect(() => refuseUnreadableWorkday(['Workday:acme.wd5.myworkdayjobs.com/External'])).toThrow(
+      /Workday:acme\.wd5\.myworkdayjobs\.com\/External/,
+    );
+    expect(() => refuseUnreadableWorkday(['Workday:x'])).toThrow(ImportRefused);
+  });
+
+  it('on a prod stack, any run that looks for sites needs --write-prod, a dry run too', () => {
+    expect(() => refuseProdSites('jobdeputy-prod-iad', true, false)).toThrow(ImportRefused);
+    expect(() => refuseProdSites('jobdeputy-prod-iad', true, true)).not.toThrow();
+    expect(() => refuseProdSites('jobdeputy-dev-iad', true, false)).not.toThrow();
+    expect(() => refuseProdSites('jobdeputy-prod-iad', false, false)).not.toThrow();
   });
 });
