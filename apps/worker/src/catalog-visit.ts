@@ -1092,8 +1092,8 @@ function noteUnclassified(report: VisitReport, title: string) {
 
 /**
  * #380: a feed whose list carries the jobs' text (any adapter that `supports.descriptionInList`:
- * today Lever, Ashby, Gem, Teamtailor and Pinpoint, and the unregistered Personio): an
- * "unchanged" answer there would leave what an older classifier read from the text as it read
+ * today Lever, Ashby, Gem, Teamtailor and Pinpoint, and the unregistered Personio, Zoho Recruit
+ * and Keka): an "unchanged" answer there would leave what an older classifier read from the text as it read
  * it, so its validator is trusted only with the readers' version it was saved by. Not the sitemap adapter's: its validator
  * carries its own mark and its place in the round of pages it reads again (without it the round
  * never moves on), so it is always sent as it is, and those re-reads correct its jobs in turn.

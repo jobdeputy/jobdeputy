@@ -795,11 +795,19 @@ describe('reading the jobs with the classifier changes no visit’s decision (#3
     },
   );
 
-  it('covers Teamtailor and Pinpoint, which validate a list that carries text', async () => {
+  it('covers Teamtailor, Pinpoint, Zoho Recruit and Keka, which validate a list that carries text', async () => {
     expect(withText.map((c) => c.adapter.id)).toEqual(
-      expect.arrayContaining(['teamtailor', 'pinpoint', 'personio', 'ashby', 'gem']),
+      expect.arrayContaining([
+        'teamtailor',
+        'pinpoint',
+        'personio',
+        'zohorecruit',
+        'keka',
+        'ashby',
+        'gem',
+      ]),
     );
-    for (const id of ['teamtailor', 'pinpoint']) {
+    for (const id of ['teamtailor', 'pinpoint', 'zohorecruit', 'keka']) {
       const c = CASES.find((one) => one.adapter.id === id) as (typeof CASES)[number];
       const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
       expect('validator' in result && result.validator).toMatch(/^list:[0-9a-f]{32}$/);
