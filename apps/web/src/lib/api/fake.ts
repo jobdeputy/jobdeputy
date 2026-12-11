@@ -534,6 +534,8 @@ export function createFakeApi({
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
+        // No résumé uploaded (Skip in dev): still reading, so the set-up shows its other last screen.
+        if ((documents.get(me) ?? []).length === 0) return { status: 'reading' } as T;
         return {
           status: 'ready',
           profile: {
