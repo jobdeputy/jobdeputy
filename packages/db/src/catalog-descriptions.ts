@@ -56,7 +56,7 @@ export class CatalogDescriptions {
       const bytes = await res.Body?.transformToByteArray();
       return bytes === undefined
         ? undefined
-        : gunzipSync(bytes, { maxOutputLength: 32_000 * 4 }).toString('utf8');
+        : gunzipSync(bytes, { maxOutputLength: DESCRIPTION_MAX_CHARS * 4 }).toString('utf8');
     } catch (error) {
       if (error instanceof Error && error.name === 'NoSuchKey') return undefined;
       throw error;

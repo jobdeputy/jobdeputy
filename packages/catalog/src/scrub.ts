@@ -33,16 +33,16 @@ const PHONE =
   /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?|(?<=\))\d{1,12}){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|order|invoice|sku|part|version|users|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
   /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+)?$/iu;
 /** "Call Jane on", "Reach Priya at": a verb, a name, then the number. */
 const PHONE_NAMED_BEFORE =
   /(?<![\p{L}\p{N}])(?:[Cc]all|[Rr]ing|[Tt]ext|[Rr]each|[Pp]hone) \p{Lu}\p{Ll}+ (?:on|at) ?$/u;
-/** Near a number, words that say it is one to call or write to. */
-const CONTACT_NEAR =
-  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|telefon|mobile|mob|cell|ph|call|ring|text|whatsapp|fax|contact|reach)(?![\p{L}\p{N}])/iu;
+/** Near a number, words that say it is a figure or a code, not a phone. */
+const AMOUNT_NEAR =
+  /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|users|customers|employees|ticket|order|invoice|sku|budget|salary|worth)(?![\p{L}\p{N}])/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
@@ -56,7 +56,7 @@ const RANGE = /^\d+ [\u2010\u2011\u2012\u2013\u2014-] \d+$/u;
 
 /** Words that introduce whom to contact; the name, if any, comes right after. */
 const CONTACT =
-  /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|ask for|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
+  /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
 /**
  * Right after such words: a capitalised name of one to four words, maybe after a colon or a
  * dash ("Recruiter – Jane Doe"), and before punctuation or a separator ("Jane Doe | jane@…").
@@ -67,10 +67,10 @@ const NAME_AFTER =
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
-const ASKS = /^(?:contact|reach out to|ask for|questions to|send)/i;
+const ASKS = /^(?:contact|reach out to|questions to|send)/i;
 /** "Your recruiter for this role is Jane Doe": a contact named as who it is. */
 const CONTACT_IS =
-  /\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) (?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){0,3})(?![\p{L}])/u;
+  /\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) (?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){1,3})(?=\s*(?:$|[,.;!?(<]))/u;
 /** "Contact the hiring team: Jane Doe (Talent)": a contact label, then two or more name words. */
 const CONTACT_LABEL =
   /^[\s\p{P}]*(?:(?:[Pp]lease|[Ff]or questions,?|[Yy]our|[Oo]ur) )?(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact)(?: (?:the|our|your|hiring|recruiting|talent|team|person|for|this|role|position|job|us))*: ?(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){1,3})(?=$|[\s,.;!?()<|/])/u;
@@ -255,26 +255,15 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
   if (labelled) return true;
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
+  // A figure's words just before ("Revenue grew to 2000000000", "Ticket 4155550100"): unless a
+  // label said otherwise (above), not a phone.
+  if (AMOUNT_NEAR.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
   // "1 000 000 000", "192.168.100.200") are not. A run of ten digits is one unless it starts
   // with 1 (no area code or mobile does: "ARR of 1500000000"); eleven, and groups split by
   // spaces, only with a trunk 0 or as an Indian mobile ("0207 946 0958"): "1000 500 2000
   // users" is not.
-  // A run of digits alone ("Revenue grew to 2000000000", "Ticket 4155550100") is a phone only
-  // with a word near it that says so ("reach Jane at 4155550100"), at a line's or a field's
-  // start ("Jane Doe | 4155550100", "Questions? 9876543210"), or after a name ("Jane Doe").
-  if (/^\d+$/.test(match) && !marked) {
-    return (
-      UNMARKED_PHONE.test(match) &&
-      // A mobile's shape (India's 6-9, a trunk 0) is one wherever it stands.
-      (/^(?:[6-9]\d{9}|0[1-9]\d{8,9})$/.test(match) ||
-        CONTACT_NEAR.test(before) ||
-        /(?:^|[|:?!,;/(•·\u2013\u2014-]|\b(?:or|and|e-?mail))\s*$/iu.test(before) ||
-        /\b(?:share|send|drop|dm|message|ping|cv|resume|résumé)\b/iu.test(before) ||
-        /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ $/u.test(before))
-    );
-  }
   return marked || UNMARKED_PHONE.test(match);
 }
 

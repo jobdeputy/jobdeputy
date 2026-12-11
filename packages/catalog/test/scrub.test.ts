@@ -45,7 +45,7 @@ describe('scrubPersonalData (#381)', () => {
       ['Contact: Dr. Priya Sharma', /Priya/],
       ['Your recruiter for this role is Jane Doe.', /Jane/],
       ['Contact the hiring team: Jane Doe (Talent), John Roe (Eng).', /Jane/],
-      ['Ask for Tom Smith on (415) 555-0100.', /Tom|555/],
+      ['Ask for Tom Smith on (415) 555-0100.', /555/],
     ] as const;
     for (const [line, data] of gone) expect(scrubPersonalData(line)).not.toMatch(data);
     // A signature under a contact line goes with it.
@@ -73,6 +73,14 @@ describe('scrubPersonalData (#381)', () => {
       'About Acme\nOur Hiring Process',
     );
     expect(scrubPersonalData('Contact: Jane St. Clair')).toBe('');
+    for (const line of [
+      "Don't hesitate to ask for Visa Sponsorship.",
+      'The hiring manager is Bangalore-based and leads a team of 12.',
+      'Your main point of contact will be Slack.',
+    ]) {
+      expect(scrubPersonalData(line)).toBe(line);
+    }
+    expect(scrubPersonalData('Speak with our recruiter at 4155550100.')).not.toMatch(/4155550100/);
     for (const line of [
       'Hiring Manager Interview: Technical Deep Dive',
       'Recruiter Screen: Thirty Minutes',

@@ -509,7 +509,7 @@ export async function runVisit(
    * #381: the board's count of waiting descriptions and the requests settled, once its jobs
    * were read in this run (a run that did not read them leaves both as they are).
    */
-  const textsEnd = (more = false) =>
+  const textsEnd = (more = false, queueOk = queuable(board.status)) =>
     stored === undefined
       ? {}
       : {
@@ -517,9 +517,7 @@ export async function runVisit(
           detailsDone: requestsDone(requested, stored, settled),
           // A launch's marking left jobs: on, only from a run that got somewhere (a list read,
           // or a text stored or settled), as for a request left.
-          ...(more || (launchLeft && (inList || textsProgressed) && queuable(board.status))
-            ? { queueDetails: true }
-            : {}),
+          ...(more || (launchLeft && textsProgressed && queueOk) ? { queueDetails: true } : {}),
         };
   /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
   let launchLeft = false;
@@ -560,7 +558,10 @@ export async function runVisit(
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
-      ...textsEnd(options.more === true && queuable(result.status ?? board.status)),
+      ...textsEnd(
+        options.more === true && queuable(result.status ?? board.status),
+        queuable(result.status ?? board.status),
+      ),
       ...(skips !== undefined ? { classifierSkips: skips } : {}),
     });
     if (ended !== 'lost' && options.count) {
@@ -1000,6 +1001,7 @@ export async function runVisit(
       // the bucket must not retire jobs (the next visit stores it).
       const described = await storeText(job, listedJob.description, written?.rev);
       if (described === undefined) storageDown = true;
+      else textsProgressed = true;
       out.set(job.jobId, described ?? failedText(job, written?.rev, false, true));
     }
     return [...out.values()];
