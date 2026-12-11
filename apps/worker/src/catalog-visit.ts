@@ -17,6 +17,7 @@ import {
   FeedFormatError,
   ForeignHostError,
   forgetSitemapMark,
+  forgetSitemapReads,
   hostChecked,
   hostTimedOut,
   isLaunched,
@@ -1025,13 +1026,19 @@ export async function runVisit(
       pending = null;
     }
     const newest = board.seededChangeAt !== undefined ? newestPosting(openJobs(all)) : undefined;
-    // #463: a sitemap board's page memory, unless its mark is forgotten below (a job it could
-    // not store was on a page read, or rewrites are left over): then the pages read stay as the
-    // memory had them, and a changed one is read again. One that cannot be saved is logged:
-    // the next read judges its pages by the memory before, reading more, never closing more.
-    if (listedPages !== undefined && adapter.family === 'sitemap' && !lostUnread && !leftOver) {
+    // #463: a sitemap board's page memory. When its mark is forgotten below (a job it could not
+    // store was on a page read, or rewrites are left over), every page this visit read is
+    // saved as to be read again (`forgetSitemapReads`, review round 1), so that job is read at
+    // the next visit, not a round later. One that cannot be saved is logged: the next read
+    // judges its pages by the memory before, reading more, never closing more.
+    const forget = lostUnread || leftOver;
+    const pages =
+      listedPages !== undefined && forget
+        ? forgetSitemapReads(listedPages, at.getTime())
+        : listedPages;
+    if (pages !== undefined && adapter.family === 'sitemap') {
       try {
-        await deps.files.savePages(boardKey, listedPages);
+        await deps.files.savePages(boardKey, pages);
       } catch (error) {
         deps.log('warn', 'Could not save a catalog board’s page memory', {
           boardKey,

@@ -8,6 +8,7 @@ import {
   type BoardRef,
   FeedFormatError,
   ForeignHostError,
+  forgetSitemapReads,
   hashId,
   jobPageId,
   NEVER_READ,
@@ -1112,10 +1113,31 @@ describe('a posting’s validThrough (#463)', () => {
     );
     expect(before.kept).toEqual([ID_1001]);
   });
+
+  it('asks once for a held page past its validThrough when the sitemap gives it no lastmod', async () => {
+    const undated = fixture('sitemap-icims.xml').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
+    const site = icimsSite({ [sitemapAt]: undated });
+    const mem = memory();
+    mem.save(await read(icims, {}, ctx(serve(site), { pages: mem.pages })));
+    const fetch = serve(site);
+    const result = await read(
+      icims,
+      {},
+      ctx(fetch, {
+        now: new Date('2027-03-02T00:00Z'),
+        pages: mem.pages,
+        heldOpen: holding([ID_1001]),
+      }),
+    );
+    // Nothing says the page is the one read then: it is asked for (here it now says the job is
+    // over, by its own date).
+    expect(jobPages(fetch)).toEqual([ICIMS_1001]);
+    expect(result.kept ?? []).not.toContain(ID_1001);
+  });
 });
 
 describe('a close the guard held back (#463)', () => {
-  it('does not keep a held job whose page said it was gone, so the held-back close settles', async () => {
+  it('asks again at the next visit for a held job whose page said 404, so one burst never closes it', async () => {
     const mem = memory();
     const site = icimsSite({ [ICIMS_1001]: httpFail(404) });
     const first = await read(
@@ -1127,21 +1149,80 @@ describe('a close the guard held back (#463)', () => {
     // Not named: the visit closes it, or its guard holds the close back (the job stays open, and
     // the validator is removed).
     expect(first.kept ?? []).not.toContain(ID_1001);
-    expect(first.jobs).toEqual([]);
-    const fetch = serve(site);
-    const next = await read(
-      icims,
-      {},
-      ctx(fetch, {
-        now: new Date(NOW.getTime() + 3_600_000),
-        pages: mem.pages,
-        heldOpen: holding([ID_1001]),
-      }),
+    // Still held at the next visit (held back): its page is asked for again, though its lastmod
+    // has not moved. Back, it is named; a second 404 confirms it.
+    const later = { now: new Date(NOW.getTime() + 3_600_000), pages: mem.pages };
+    const back = serve(icimsSite());
+    const named = await read(icims, {}, ctx(back, { ...later, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(back)).toEqual([ICIMS_1001]);
+    expect(named.jobs.map((j) => j.externalId)).toEqual(['1001']);
+    const again = serve(site);
+    const gone = await read(icims, {}, ctx(again, { ...later, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(again)).toEqual([ICIMS_1001]);
+    expect(gone.kept ?? []).not.toContain(ID_1001);
+    expect(gone.jobs).toEqual([]);
+  });
+
+  it('asks again for a held job whose posting had expired, too', async () => {
+    const mem = memory();
+    const expired = fixture('sitemap-icims-job.html').replace('2027-02-28T23:59', '2026-12-01');
+    const site = icimsSite({ [ICIMS_1001]: expired });
+    mem.save(
+      await read(icims, {}, ctx(serve(site), { pages: mem.pages, heldOpen: holding([ID_1001]) })),
     );
-    // Missing again, with no request: the held-back close settles.
-    expect(jobPages(fetch)).toEqual([]);
-    expect(next.kept ?? []).not.toContain(ID_1001);
-    expect(next.complete).toBe(true);
+    const fetch = serve(site);
+    await read(icims, {}, ctx(fetch, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(fetch)).toEqual([ICIMS_1001]);
+  });
+});
+
+describe('a page robots.txt keeps refusing (#463)', () => {
+  it('keeps its held job once; refused again at the next visit, it is unreadable as before', async () => {
+    const mem = memory();
+    const refused = icimsSite({ [ICIMS_1001]: fetchFail('blocked_by_robots') });
+    const held = { pages: mem.pages, heldOpen: holding([ID_1001]) };
+    const first = await read(icims, {}, ctx(serve(refused), held));
+    mem.save(first);
+    expect(first.kept).toEqual([ID_1001]);
+    expect(first.unsure).toBeUndefined();
+    const second = await read(icims, {}, ctx(serve(refused), held));
+    mem.save(second);
+    // Not kept: unreadable, so the read is unsure and the close is held back, then settles at
+    // the next full read that misses it.
+    expect(second.kept ?? []).not.toContain(ID_1001);
+    expect(second.unsure).toBe(true);
+    expect(second.skipped).toBeGreaterThanOrEqual(1);
+  });
+
+  it('starts again after a read: a refusal after it is the first', async () => {
+    const mem = memory();
+    const refused = icimsSite({ [ICIMS_1001]: fetchFail('blocked_by_robots') });
+    const held = { pages: mem.pages, heldOpen: holding([ID_1001]) };
+    mem.save(await read(icims, {}, ctx(serve(refused), held)));
+    // Read at the next visit (the visit's cache was refreshed).
+    mem.save(await read(icims, {}, ctx(serve(icimsSite()), held)));
+    // Moved, so it is asked again, and refused once more: a first refusal again.
+    const moved = movedTo('2026-12-01T09:00', '2026-12-07T09:00');
+    const third = await read(icims, {}, ctx(serve({ ...refused, [sitemapAt]: moved }), held));
+    expect(third.kept).toEqual([ID_1001]);
+    expect(third.unsure).toBeUndefined();
+  });
+});
+
+describe('pages read again at the next visit (#463)', () => {
+  it('asks again for every page a visit read, once its memory is forgotten', async () => {
+    const mem = memory();
+    const first = await read(icims, {}, ctx(serve(icimsSite()), { pages: mem.pages }));
+    const text = forgetSitemapReads(first.pages as string, NOW.getTime());
+    expect(text).toBeDefined();
+    mem.save({ ...first, pages: text as string });
+    // The lastmods have not moved, yet each page this visit read is asked for again.
+    const fetch = serve(icimsSite());
+    await read(icims, {}, ctx(fetch, { pages: mem.pages, heldOpen: holding([ID_1001]) }));
+    expect(jobPages(fetch).sort()).toEqual([ICIMS_1001, ICIMS_1002, ICIMS_1003].sort());
+    // Only the pages read at that time; and none of a memory it cannot read.
+    expect(forgetSitemapReads(first.pages as string, NOW.getTime() - 1)).toBe(first.pages);
+    expect(forgetSitemapReads('not json', NOW.getTime())).toBeUndefined();
   });
 });
 
@@ -1221,8 +1302,9 @@ describe('a page the visit’s cached robots.txt refuses (#463)', () => {
     expect(result.unsure).toBeUndefined();
     // Only 1002's page, which has no posting, is unreadable.
     expect(result.skipped).toBe(1);
-    // Not remembered as read.
-    expect(mem.text).not.toContain(ID_1001);
+    // Remembered as refused, not as read (review round 1).
+    const stored = JSON.parse(mem.text as string) as { pages: Record<string, unknown> };
+    expect(stored.pages[ID_1001]).toEqual([null, null, null, 0, NOW.getTime()]);
   });
 });
 
@@ -1290,29 +1372,17 @@ describe('a board row (#391)', () => {
     expect(() => adapter.host({ ...phenom, host: '127.0.0.1' } as BoardRef)).toThrow(TypeError);
   });
 
-  it('takes a board’s review only with terms on its own site and a date that has come (#463)', () => {
+  it('takes a board’s review only with a real date that has come (#463)', () => {
     const own = { reviewedOn: '2026-12-01', termsUrl: `https://${PHENOM_HOST}/terms` };
     expect(sitemapRef({ ...phenom, ...own })).toBeDefined();
-    // The employer's other hosts: its main site, a sibling, a site of a host of its own.
+    // Terms on the employer's main site, or its parent company's: where they live is the
+    // reviewer's call (review round 1), not a rule of the row.
     for (const terms of [
       'https://acme.example/legal/terms',
-      'https://www.acme.example/terms',
-      `https://jobs.${PHENOM_HOST}/terms`,
+      'https://parent-group.example/terms',
     ]) {
       expect(sitemapRef({ ...phenom, ...own, termsUrl: terms }), terms).toBeDefined();
     }
-    const uk = { ...phenom, host: 'careers.acme.co.uk' };
-    expect(sitemapRef({ ...uk, ...own, termsUrl: 'https://www.acme.co.uk/terms' })).toBeDefined();
-    // Another site's terms are not this board's review.
-    for (const terms of [
-      'https://other.example/terms',
-      'https://acme.example.evil.test/terms',
-      'https://example/terms',
-      'https://not a url',
-    ]) {
-      expect(sitemapRef({ ...phenom, ...own, termsUrl: terms }), terms).toBeUndefined();
-    }
-    expect(sitemapRef({ ...uk, ...own, termsUrl: 'https://other.co.uk/terms' })).toBeUndefined();
     // A date that is no day of the calendar.
     expect(sitemapRef({ ...phenom, ...own, reviewedOn: '2026-13-45' })).toBeUndefined();
     // A review dated after today is not one yet.

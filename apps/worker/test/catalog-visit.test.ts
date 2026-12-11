@@ -4,6 +4,7 @@ import {
   type ExtractedJob,
   feedReading,
   fixtureAdapter,
+  forgetSitemapReads,
   type ListFrom,
   type ListResult,
 } from '@jobdeputy/catalog';
@@ -2371,25 +2372,43 @@ describe('a list visit corrects what an older classifier read from the list’s 
     );
   });
 
-  it('#463: saves no page memory when the sitemap board’s mark is forgotten, so those pages are read again', async () => {
-    await withAdapter(
-      {
-        family: 'sitemap',
-        listJobs: async () => ({
-          ...page(['1', '2']),
-          validator: OWN_SITEMAP,
-          pages: 'memory-2',
-        }),
-      },
-      async () => {
-        const w = world();
-        w.files.pages = 'memory-1';
-        throwOn(w, (job) => job.externalId === '1');
-        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 1 });
-        expect(w.calls.ended[0]?.validator).toMatch(/^sitemap:x:/);
-        expect(w.files.pages).toBe('memory-1');
-      },
-    );
+  it('#463: saves the page memory with this visit’s pages to be read again when the sitemap board’s mark is forgotten', async () => {
+    // Two pages: one read at this visit (its time), one remembered from an earlier one.
+    const ID_A = 'a'.repeat(32);
+    const ID_B = 'b'.repeat(32);
+    const memory = (at: number) =>
+      JSON.stringify({
+        v: 2,
+        pages: {
+          [ID_A]: [1764000000000, at, null, 0, null],
+          [ID_B]: [1764000000000, NOW - 3 * DAY, null, 0, null],
+        },
+      });
+    for (const [broken, saved] of [
+      // Review round 1: a job the readers threw on: every page this visit read is asked for
+      // again at the next visit, so the job is read again then (not a whole round later).
+      [true, forgetSitemapReads(memory(NOW), NOW)],
+      [false, memory(NOW)],
+    ] as const) {
+      await withAdapter(
+        {
+          family: 'sitemap',
+          listJobs: async () => ({
+            ...page(['1', '2']),
+            validator: OWN_SITEMAP,
+            pages: memory(NOW),
+          }),
+        },
+        async () => {
+          const w = world();
+          w.files.pages = 'memory-1';
+          if (broken) throwOn(w, (job) => job.externalId === '1');
+          await w.run();
+          expect(w.files.pages).toBe(saved);
+        },
+      );
+    }
+    expect(forgetSitemapReads(memory(NOW), NOW)).not.toBe(memory(NOW));
   });
 
   it('#463: goes on, logged, when a page memory cannot be read or saved', async () => {
