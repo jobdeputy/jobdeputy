@@ -6,8 +6,13 @@ import {
   repairSnapshots,
   SCANNED_ATTRIBUTES,
 } from '@jobdeputy/catalog';
-import { CatalogJobRepository, CatalogSnapshotStore, documentClient } from '@jobdeputy/db';
-import { CATALOG_REPAIR_LOGGED, createLogger } from '@jobdeputy/shared';
+import {
+  CatalogJobRepository,
+  CatalogSnapshotStore,
+  documentClient,
+  ssmCatalogSwitchesOrThrow,
+} from '@jobdeputy/db';
+import { CATALOG_REPAIR_LOGGED, type CatalogSwitches, createLogger } from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
 
 /**
@@ -23,6 +28,10 @@ import type { Context } from 'aws-lambda';
  *
  * A run in which a country and field could not be repaired at all throws after that, so the
  * failure reaches the function's failure queue, which is watched.
+ *
+ * On a shared stack the run reads the catalog's switches first (#370) and does nothing while
+ * the catalog is off (`enabled: false`): a stopped catalog changes no file. Switches that
+ * cannot be read fail the run.
  */
 
 const logger = createLogger('catalog-repair');
@@ -36,6 +45,14 @@ const KINDS: [keyof RepairReport['mended'], string][] = [
   ['left', 'lines of jobs that are closed, moved or gone'],
   ['misplaced', 'lines in the wrong shard'],
   ['other_life', 'lines of a posting’s earlier life'],
+];
+
+/** How many files or failures an email lists of each kind (a topic takes 256 KB). */
+export const EMAIL_LISTED = 30;
+
+const listed = (items: readonly string[]) => [
+  ...items.slice(0, EMAIL_LISTED).map((item) => `- ${item.slice(0, 300)}`),
+  ...(items.length > EMAIL_LISTED ? [`- and ${items.length - EMAIL_LISTED} more`] : []),
 ];
 
 /** The email, or `undefined` when the run found nothing a person should know. Pure. */
@@ -63,21 +80,21 @@ export function repairEmail(
   if (report.rebuilt.length > 0) {
     lines.push(
       `These files could not be read, or were listed and not there. They were built again from the table (${report.rebuiltJobs} jobs were put back), so their jobs are new to every reader once more:`,
-      ...report.rebuilt.map((key) => `- ${key}`),
+      ...listed(report.rebuilt),
       '',
     );
   }
   if (report.failed.length > 0) {
     lines.push(
       'These countries and fields could not be repaired. What the run had put right in them before it failed stays; the rest is as it was:',
-      ...report.failed.map((failure) => `- ${failure}`),
+      ...listed(report.failed),
       '',
     );
   }
   if (report.unbuilt.length > 0) {
     lines.push(
       'These files could not be read and were removed, and the new file could not be written. Their list names a file that is not there, and readers get none of its jobs, until a run writes it again: start one by hand now.',
-      ...report.unbuilt.map((key) => `- ${key}`),
+      ...listed(report.unbuilt),
       '',
     );
   }
@@ -142,13 +159,36 @@ export function startOf(event: unknown): string | undefined {
   throw new Error('The event’s "from" is no country and field, such as "us/it"');
 }
 
-export async function handler(event: unknown, context: Context): Promise<RepairReport> {
+/** A run by hand, after a person looked: `{"massRemovals": true}` (`REPAIR_MASS`). */
+export const massRemovalsOf = (event: unknown): boolean =>
+  (event as { massRemovals?: unknown } | null | undefined)?.massRemovals === true;
+
+/**
+ * Runs only while the catalog is on. `switches` is there on the shared stacks; a personal or
+ * PR stack has no such gate (its runs are the dev test route's).
+ */
+export async function whileSwitchedOn<T>(
+  switches: (() => Promise<CatalogSwitches>) | undefined,
+  run: () => Promise<T>,
+): Promise<T | { skipped: 'switched_off' }> {
+  if (switches !== undefined && !(await switches()).enabled) {
+    logger.info(CATALOG_REPAIR_LOGGED, { skipped: 'switched_off' });
+    return { skipped: 'switched_off' };
+  }
+  return run();
+}
+
+export async function handler(
+  event: unknown,
+  context: Context,
+): Promise<RepairReport | { skipped: 'switched_off' }> {
   const {
     STACK_NAME: stackName,
     CATALOG_JOBS_TABLE_NAME: jobsTable,
     DOCUMENTS_BUCKET_NAME: bucket,
     ALARM_TOPIC_ARN: topic,
     CATALOG_PUBLISH_TEST_BOARDS: testBoards,
+    CATALOG_SWITCHES_PARAMETER: switches,
   } = process.env;
   if (!stackName || !jobsTable || !bucket) {
     throw new Error('STACK_NAME, CATALOG_JOBS_TABLE_NAME and DOCUMENTS_BUCKET_NAME must be set');
@@ -156,23 +196,26 @@ export async function handler(event: unknown, context: Context): Promise<RepairR
   const from = startOf(event);
   const jobs = new CatalogJobRepository(documentClient(), jobsTable);
   const sns = topic ? new SNSClient({}) : undefined;
-  return runRepair(
-    {
-      store: new CatalogSnapshotStore(new S3Client({}), bucket),
-      jobs: {
-        scan: () => jobs.scanJobs(SCANNED_ATTRIBUTES),
-        getJobs: (keys) => jobs.getJobs(keys),
+  const run = () =>
+    runRepair(
+      {
+        store: new CatalogSnapshotStore(new S3Client({}), bucket),
+        jobs: {
+          scan: () => jobs.scanJobs(SCANNED_ATTRIBUTES),
+          getJobs: (keys) => jobs.getJobs(keys),
+        },
+        now: () => new Date(),
+        // Personal and PR stacks only, as the publisher of the same stack has it.
+        testBoards: testBoards === '1',
+        outOfTime: () => context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS,
+        ...(from !== undefined ? { from } : {}),
+        ...(massRemovalsOf(event) ? { massRemovals: true } : {}),
       },
-      now: () => new Date(),
-      // Personal and PR stacks only, as the publisher of the same stack has it.
-      testBoards: testBoards === '1',
-      outOfTime: () => context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS,
-      ...(from !== undefined ? { from } : {}),
-    },
-    stackName,
-    sns &&
-      (async ({ subject, text }) => {
-        await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
-      }),
-  );
+      stackName,
+      sns &&
+        (async ({ subject, text }) => {
+          await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
+        }),
+    );
+  return whileSwitchedOn(switches ? ssmCatalogSwitchesOrThrow(switches) : undefined, run);
 }

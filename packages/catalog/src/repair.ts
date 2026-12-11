@@ -30,10 +30,16 @@
  * mended here: the numbers readers hold as markers are in it, so it is reported and left as
  * it is.
  *
- * Known and left: a line whose item is gone is taken out as it is; if the posting is listed
- * again in the seconds between this run's read of the table and its write, the stream leaves
- * the old line (its `rev` is higher) and the repair then takes it out, so the job is in no
- * file until its next change or the next run.
+ * A line of an item's earlier life is put right from one read of the table. A change of that
+ * job in the seconds between that read and the write is skipped by the stream (the old line's
+ * `rev` is higher), so after the write those jobs are read once more and what the table has
+ * since is applied by the plain rules.
+ *
+ * Not compared yet: shard files of a family that neither the manifest nor the table names,
+ * and files of another shard count (they come with the change of a family's shard count).
+ * And one run reads the table from end to end, one page after another: at the size decision
+ * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
+ * over to the next.
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import {
@@ -69,6 +75,15 @@ export const REPAIR_GRACE_MS = 3_600_000;
 export const REPAIR_READS = 100_000;
 /** How many real differences a report names. */
 export const REPAIR_EXAMPLES = 20;
+/**
+ * A run takes no more lines than this out of one family unasked: at least so many, and over
+ * that share of the family's lines. Lines leave through the stream, a few at a time; a family
+ * that is to lose half its lines to the repair is far more likely a table that is not the
+ * one the files were built from (another table's name, a restored table, a changed key) than
+ * the publisher having missed them all. Such a family is left as it is and reported; a run
+ * started by hand with `massRemovals` does it.
+ */
+export const REPAIR_MASS = Object.freeze({ share: 0.5, atLeast: 50 });
 
 /** What the pass over the table reads of each job. */
 export const SCANNED_ATTRIBUTES = [
@@ -345,6 +360,8 @@ export interface RepairDeps {
   from?: string;
   /** Instead of `REPAIR_READS`. */
   maxReads?: number;
+  /** A run by hand, after a person looked: `REPAIR_MASS` does not hold it back. */
+  massRemovals?: boolean;
 }
 
 export interface RepairReport {
@@ -530,6 +547,17 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           deps.now(),
           options,
         );
+        const leaving = changes.filter((change) => change.job === undefined).length;
+        const lines = [...files.values()].reduce((sum, file) => sum + (file?.lines.length ?? 0), 0);
+        if (
+          deps.massRemovals !== true &&
+          leaving >= REPAIR_MASS.atLeast &&
+          leaving > REPAIR_MASS.share * lines
+        ) {
+          throw new Error(
+            `${leaving} of the ${lines} lines of ${family} would be taken out: more than a run removes unasked`,
+          );
+        }
         // Removed only if it is still the object that was read: another run of the repair
         // may have built the file again since, and the publisher written to it. Such a file
         // is left to the rules every change goes by, and this run counts nothing of it.
@@ -554,6 +582,45 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         );
         report.written += done.files;
         report.retries += done.retries;
+        // A change as it is was judged from one read of the table. A later change of that
+        // job may have reached the stream before the write above and been skipped there
+        // against the earlier life's line (its `rev` is higher). The line is of this life
+        // now, so what the table has since is applied by the plain rules.
+        const judged = changes.filter((change) => change.asIs !== undefined);
+        if (judged.length > 0) {
+          const boards = new Map(candidates.map((c) => [c.jobId, c.boardKey]));
+          report.reads += judged.length;
+          const again = await deps.jobs.getJobs(
+            judged.map(({ jobId }) => ({ boardKey: boards.get(jobId) as string, jobId })),
+          );
+          const later: FamilyChange[] = [];
+          for (const job of again.filter(isWholeJob)) {
+            const before = fresh.get(job.jobId);
+            if (before !== undefined && before.rev === job.rev) continue;
+            const here = placements(job, options).some(
+              (place) =>
+                place.country === country && place.field === field && place.family === family,
+            );
+            const keys = judged.find((change) => change.jobId === job.jobId)?.dupKeys ?? [];
+            later.push({
+              jobId: job.jobId,
+              rev: job.rev,
+              ...(here ? { job } : {}),
+              dupKeys: [...new Set([job.dupKey, ...keys])],
+            });
+          }
+          if (later.length > 0) {
+            const more = await publishGroups(
+              deps.store,
+              country,
+              field,
+              [{ placement, changes: later }],
+              deps.now(),
+            );
+            report.written += more.files;
+            report.retries += more.retries;
+          }
+        }
         for (const name of built) report.rebuilt.push(shardKey(placement, name));
         report.unbuilt = report.unbuilt.filter(
           (key) => !removed.some((name) => key === shardKey(placement, name)),

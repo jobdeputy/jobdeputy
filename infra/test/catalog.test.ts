@@ -611,6 +611,8 @@ describe('the catalog tables (#369)', () => {
       expect.arrayContaining([
         'ALARM_TOPIC_ARN',
         'CATALOG_JOBS_TABLE_NAME',
+        // A shared stack's run does nothing while the catalog is switched off.
+        'CATALOG_SWITCHES_PARAMETER',
         'DOCUMENTS_BUCKET_NAME',
         'STACK_NAME',
       ]),
@@ -643,7 +645,13 @@ describe('the catalog tables (#369)', () => {
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
+      'ssm:GetParameter',
     ]);
+    // Of the settings, the catalog's switches only.
+    const settings = statements.filter((s) => [s.Action].flat().includes('ssm:GetParameter'));
+    expect(settings).toHaveLength(1);
+    expect(JSON.stringify(settings[0]?.Resource)).toContain('CatalogSwitches');
+    expect(JSON.stringify(settings[0]?.Resource)).not.toContain('CrawlLimits');
     const jobsId = catalogIds.find((id) => id.startsWith('CatalogJobsTable'));
     const tables = statements.filter((s) =>
       [s.Action].flat().some((a) => a.startsWith('dynamodb:')),
@@ -708,6 +716,10 @@ describe('the catalog tables (#369)', () => {
       CATALOG_PUBLISH_TEST_BOARDS: '1',
     });
     expect(prFn?.[1].Properties.Environment.Variables).not.toHaveProperty('ALARM_TOPIC_ARN');
+    // No gate there: the dev test route's run must run whatever the switches say.
+    expect(prFn?.[1].Properties.Environment.Variables).not.toHaveProperty(
+      'CATALOG_SWITCHES_PARAMETER',
+    );
     expect(rules(pr)).toEqual([]);
     expect(JSON.stringify(pr.toJSON())).not.toContain('catalog-repair-failures');
     const invokers = (template: Template) =>
@@ -823,11 +835,13 @@ describe('the catalog tables (#369)', () => {
     );
     expect(id).toBeDefined();
     // #371, #372: the planner and the visit worker read it; #374: the crawl API, the MCP server
-    // and the crawl worker too. Only with GetParameter.
+    // and the crawl worker too; #382: the weekly repair, which does nothing while the catalog
+    // is off. Only with GetParameter.
     const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
+      'CatalogRepairFnServiceRoleDefaultPolicy',
       'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',

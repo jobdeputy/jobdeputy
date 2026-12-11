@@ -997,7 +997,9 @@ export class CellStack extends Stack {
       jobs: catalogJobsTable,
       bucket: documents.bucket,
       shared:
-        sharedAlarms && queueHealth ? { health: queueHealth, alarmTopic: sharedAlarms } : undefined,
+        sharedAlarms && queueHealth
+          ? { health: queueHealth, alarmTopic: sharedAlarms, switches: catalogSwitches }
+          : undefined,
       testBoards: catalogVisits.visitCheck,
       removalPolicy,
     });

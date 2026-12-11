@@ -1,8 +1,16 @@
 import type { RepairDeps, RepairReport, RepairStore } from '@jobdeputy/catalog';
 import type { CatalogJob } from '@jobdeputy/db';
-import { CATALOG_REPAIR_LOGGED } from '@jobdeputy/shared';
+import { CATALOG_OFF, CATALOG_REPAIR_LOGGED } from '@jobdeputy/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RepairFailedError, repairEmail, runRepair, startOf } from '../src/catalog-repair.js';
+import {
+  EMAIL_LISTED,
+  massRemovalsOf,
+  RepairFailedError,
+  repairEmail,
+  runRepair,
+  startOf,
+  whileSwitchedOn,
+} from '../src/catalog-repair.js';
 
 const NOW = new Date('2026-12-13T14:20:00.000Z');
 
@@ -166,6 +174,18 @@ describe('the weekly repair’s email (#382)', () => {
     expect(unbuilt?.text).not.toContain('built again from the table');
   });
 
+  it('lists only the first of very many files or failures', () => {
+    const many = Array.from(
+      { length: EMAIL_LISTED + 12 },
+      (_, i) => `gb/f${i}: ${'x'.repeat(900)}`,
+    );
+    const email = repairEmail('s', report({ failed: many, rebuilt: many, unbuilt: many }));
+    expect(email?.text.match(/^- and 12 more$/gm)).toHaveLength(3);
+    expect(email?.text.match(/^- gb\/f/gm)).toHaveLength(3 * EMAIL_LISTED);
+    // Far under what a topic takes (256 KB).
+    expect(email?.text.length).toBeLessThan(40_000);
+  });
+
   it('keeps the subject within what an email topic takes', () => {
     const email = repairEmail('x'.repeat(120), report({ partial: 'time' }));
     expect(email?.subject).toHaveLength(100);
@@ -183,6 +203,41 @@ describe('where a run by hand starts', () => {
     // A mistyped place is not taken for none.
     for (const event of [{ from: 7 }, { from: 'us' }, { from: 'US/it' }, { from: '../x/y' }]) {
       expect(() => startOf(event)).toThrow('no country and field');
+    }
+  });
+});
+
+describe('the catalog’s switch (shared stacks)', () => {
+  it('does nothing while the catalog is off, and says so in the log', async () => {
+    const lines = logLines();
+    const run = vi.fn(async () => 'ran');
+    expect(await whileSwitchedOn(async () => CATALOG_OFF, run)).toEqual({
+      skipped: 'switched_off',
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(lines()).toMatchObject([{ message: CATALOG_REPAIR_LOGGED, skipped: 'switched_off' }]);
+  });
+
+  it('runs while it is on, and where there is no switch to read', async () => {
+    const run = vi.fn(async () => 'ran');
+    expect(await whileSwitchedOn(async () => ({ ...CATALOG_OFF, enabled: true }), run)).toBe('ran');
+    expect(await whileSwitchedOn(undefined, run)).toBe('ran');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails, and does not run, when the switches cannot be read', async () => {
+    const run = vi.fn(async () => 'ran');
+    const unreadable = async () => {
+      throw new Error('The catalog switches could not be read');
+    };
+    await expect(whileSwitchedOn(unreadable, run)).rejects.toThrow('could not be read');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('takes mass removals only from an event that says so', () => {
+    expect(massRemovalsOf({ massRemovals: true })).toBe(true);
+    for (const event of [undefined, null, {}, { massRemovals: 'true' }, { massRemovals: 1 }]) {
+      expect(massRemovalsOf(event)).toBe(false);
     }
   });
 });

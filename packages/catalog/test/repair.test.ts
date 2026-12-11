@@ -691,6 +691,110 @@ describe('a run of the repair', () => {
     expect(m.shard()?.lines.map((line) => line.seq)).toEqual([1, 2]);
   });
 
+  it('gives way to a newer change the stream writes between its read and its write', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    // The publisher missed rev 2 and 3. While the repair is about to write rev 3, rev 4
+    // comes by the stream.
+    const three = job('1', { rev: 3, title: 'Third' });
+    const four = job('1', { rev: 4, title: 'Fourth' });
+    const t = table(three);
+    m.interrupt(async () => {
+      t.put(four);
+      await streamed(m.store, [{ old: three, new: four }]);
+    });
+    const report = await run(m, t);
+    expect(m.shard()?.lines).toMatchObject([{ jobId: id('1'), rev: 4, title: 'Fourth' }]);
+    expect(report).toMatchObject({ retries: 1, written: 0 });
+  });
+
+  it('leaves a job out that the stream closes between its read and its write', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const three = job('1', { rev: 3, title: 'Third' });
+    const shut = closed('1', { rev: 4 });
+    const t = table(three);
+    m.interrupt(async () => {
+      t.put(shut);
+      await streamed(m.store, [{ old: three, new: shut }]);
+    });
+    await run(m, t);
+    expect(m.shard()).toMatchObject({ lines: [], gone: [{ gone: id('1'), rev: 4 }] });
+    expect(m.manifest()?.families.software).toMatchObject({ jobs: 0 });
+  });
+
+  it('reads a job of an earlier life again after its write: listed again meanwhile', async () => {
+    const m = memory();
+    // A line of a life whose item its time to live deleted.
+    await streamed(m.store, [{ new: job('1', { rev: 6 }) }]);
+    const t = table();
+    const again = job('1', { rev: 1, title: 'Listed again' });
+    // Between the repair's read and its write the posting is listed again; the stream
+    // leaves the old line, whose rev is higher.
+    m.interrupt(async () => {
+      t.put(again);
+      await streamed(m.store, [{ new: again }]);
+      expect(m.shard()?.lines).toMatchObject([{ rev: 6 }]);
+    });
+    const report = await run(m, t);
+    expect(m.shard()?.lines).toMatchObject([{ jobId: id('1'), rev: 1, title: 'Listed again' }]);
+    expect(report.reads).toBe(2);
+  });
+
+  it('reads a job of an earlier life again after its write: closed meanwhile', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1', { rev: 6 }) }]);
+    // Listed again at rev 1, which the stream left out against the old line.
+    const again = job('1', { rev: 1, title: 'Listed again' });
+    const shut = closed('1', { rev: 2 });
+    const t = table(again);
+    m.interrupt(async () => {
+      t.put(shut);
+      await streamed(m.store, [{ old: again, new: shut }]);
+      expect(m.shard()?.lines).toMatchObject([{ rev: 6 }]);
+    });
+    await run(m, t);
+    // Not left published as open until the next run.
+    expect(m.shard()).toMatchObject({ lines: [], gone: [{ gone: id('1'), rev: 2 }] });
+    // Nothing changed meanwhile: the second read finds the same, and nothing more is written.
+    const calm = memory();
+    await streamed(calm.store, [{ new: job('1', { rev: 6 }) }]);
+    const report = await run(calm, table(again));
+    expect(calm.shard()?.lines).toMatchObject([{ rev: 1 }]);
+    expect(report).toMatchObject({ reads: 2, written: 1 });
+  });
+
+  it('takes no more than half of a family’s lines out unasked', async () => {
+    const all = Array.from({ length: 60 }, (_, i) => job(String(i + 1)));
+    const published = async () => {
+      const m = memory();
+      await streamed(
+        m.store,
+        all.map((j) => ({ new: j })),
+      );
+      return m;
+    };
+    // A table that is not the one the files were built from: every job reads as gone.
+    const m = await published();
+    const before = m.writes();
+    const report = await run(m, table());
+    expect(report.failed).toEqual([
+      'us/it: 60 of the 60 lines of software would be taken out: more than a run removes unasked',
+    ]);
+    expect(m.writes()).toBe(before);
+    expect(m.shard()?.lines).toHaveLength(60);
+    // A person looked, and it is right: a run by hand does it.
+    const asked = await run(m, table(), { massRemovals: true });
+    expect(asked.failed).toEqual([]);
+    expect(m.shard()?.lines).toHaveLength(0);
+    // Under half is the repair's ordinary work.
+    const some = await published();
+    const part = await run(some, table(...all.slice(0, 35)));
+    expect(part.failed).toEqual([]);
+    expect(some.shard()?.lines).toHaveLength(35);
+    expect(part.mended.left).toBe(25);
+  });
+
   it('commits a file that was written and never committed', async () => {
     const m = memory();
     await streamed(m.store, [{ new: job('1') }]);

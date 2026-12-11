@@ -7,6 +7,7 @@ import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { Topic } from 'aws-cdk-lib/aws-sns';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
+import type { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
@@ -19,10 +20,17 @@ export interface CatalogRepairProps {
   /** The bucket whose `catalog/snapshots/` prefix holds the published files. */
   readonly bucket: Bucket;
   /**
-   * Shared stacks only, both or neither: the run is scheduled, its email goes to the alarm
-   * topic, and its failure queue is watched.
+   * Shared stacks only, all or none: the run is scheduled, its email goes to the alarm
+   * topic, its failure queue is watched, and it does nothing while the catalog is switched
+   * off (#370's switches).
    */
-  readonly shared?: { readonly health: QueueHealth; readonly alarmTopic: Topic } | undefined;
+  readonly shared?:
+    | {
+        readonly health: QueueHealth;
+        readonly alarmTopic: Topic;
+        readonly switches: StringParameter;
+      }
+    | undefined;
   /** Personal and PR stacks only: as the publisher of the same stack (`CatalogPublisher`). */
   readonly testBoards: boolean;
   readonly removalPolicy: RemovalPolicy;
@@ -38,7 +46,9 @@ export const CATALOG_REPAIR_AT = { weekDay: 'SUN', hour: '14', minute: '20' } as
 /**
  * #382 (docs/flows/catalog.md, "Publishing", Repair): the weekly repair of the snapshots. A
  * function that reads the whole `catalog-jobs` table once, compares the published files with
- * it and puts right what differs. Nothing here costs while it does not run.
+ * it and puts right what differs. Nothing here costs while it does not run; a run costs its
+ * reads of the table (on demand: cents a month at the size decision 0034 plans for, nothing
+ * while the table is empty) and its function time.
  *
  * On a personal or PR stack the function is there and not scheduled: the dev test route
  * starts it, so the integration test proves its permissions.
@@ -62,7 +72,12 @@ export class CatalogRepair extends Construct {
         STACK_NAME: props.namePrefix,
         CATALOG_JOBS_TABLE_NAME: props.jobs.tableName,
         DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
-        ...(props.shared ? { ALARM_TOPIC_ARN: props.shared.alarmTopic.topicArn } : {}),
+        ...(props.shared
+          ? {
+              ALARM_TOPIC_ARN: props.shared.alarmTopic.topicArn,
+              CATALOG_SWITCHES_PARAMETER: props.shared.switches.parameterName,
+            }
+          : {}),
         ...(props.testBoards ? { CATALOG_PUBLISH_TEST_BOARDS: '1' } : {}),
       },
     });
@@ -107,6 +122,12 @@ export class CatalogRepair extends Construct {
     });
     props.shared.health.watch(name, this.failureQueue, this.failureQueue);
     props.shared.alarmTopic.grantPublish(fn);
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [props.shared.switches.parameterArn],
+      }),
+    );
     new Rule(this, 'Schedule', {
       schedule: Schedule.cron(CATALOG_REPAIR_AT),
       targets: [new LambdaFunction(fn, { retryAttempts: 0 })],
