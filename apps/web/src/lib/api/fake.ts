@@ -2030,6 +2030,8 @@ interface FakeBrought {
 /** #385: a brought job's crawl, as the API shows it: queued, then succeeded with its one job. */
 function broughtCrawl(job: FakeBrought, at: number, crawlMs: number): Record<string, unknown> {
   const done = at - job.startedAt >= crawlMs;
+  // Scored a while after it is saved, as the relevance worker does.
+  const scored = at - job.startedAt >= 2 * crawlMs;
   return {
     crawlId: job.crawlId,
     url: `paste:${job.jobId}`,
@@ -2037,7 +2039,13 @@ function broughtCrawl(job: FakeBrought, at: number, crawlMs: number): Record<str
     paste: { jobId: job.jobId },
     aiSource: 'platform',
     status: done ? 'succeeded' : 'queued',
-    ...(done ? { stats: { jobsFound: 1, jobsRelevant: 1 }, relevance: { status: 'done' } } : {}),
+    ...(done
+      ? {
+          stats: { jobsFound: 1, jobsRelevant: 1 },
+          finishedAt: new Date(job.startedAt + crawlMs).toISOString(),
+          relevance: { status: scored ? 'done' : 'running' },
+        }
+      : {}),
     createdAt: job.createdAt,
   };
 }

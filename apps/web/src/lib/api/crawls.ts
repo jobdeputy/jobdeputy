@@ -227,7 +227,8 @@ export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
 }
 
 /**
- * #385: one crawl, followed by its ID every `every` ms until its job is saved or it failed (a
+ * #385: one crawl, followed by its ID every `every` ms until its job is saved and scored, or it
+ * failed (a
  * brought job's run, which the newest-search query passes over). Null: nothing to follow.
  */
 export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
@@ -236,8 +237,11 @@ export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
     queryKey: ['crawls', 'one', crawlId],
     queryFn: () => api.request<Crawl>('GET', `/me/crawls/${encodeURIComponent(crawlId ?? '')}`),
     enabled: crawlId !== null,
+    // Until its job is saved and scored (or it failed): the score lands after `succeeded`.
     refetchInterval: ({ state }) =>
-      isFinal(state.error) || state.data?.status === 'succeeded' || state.data?.status === 'failed'
+      isFinal(state.error) ||
+      state.data?.status === 'failed' ||
+      (state.data?.status === 'succeeded' && !isCrawling(state.data))
         ? false
         : every,
     refetchOnWindowFocus: false,

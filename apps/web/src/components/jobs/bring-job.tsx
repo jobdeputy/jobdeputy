@@ -1,4 +1,5 @@
 import { BROUGHT_LIMITS, bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
+import { isCrawling } from '@jobdeputy/shared/crawl-work';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
@@ -46,6 +47,7 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
   const form = useRef<HTMLFormElement>(null);
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
   const status = crawl.data?.status;
+  const queries = useQueryClient();
   const saving =
     sent !== null && status !== 'succeeded' && status !== 'failed' && !isFinal(crawl.error);
 
@@ -78,6 +80,8 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     setPending(true);
     try {
       const started = await bringJob(api, job);
+      // Its run is in the history from now on.
+      void queries.invalidateQueries({ queryKey: runsKey });
       const jobId = started.paste?.jobId;
       if (!jobId) throw new Error('No job ID');
       setSent({ crawlId: started.crawlId, jobId, title: job.title, draft });
@@ -96,15 +100,20 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     }
   }
 
-  // Saved: Matches is read again, so the job is there when it opens.
-  const queries = useQueryClient();
+  // Saved, then scored: Matches is read again each time, so the job (and its fit) is there when
+  // it opens. The run history lists it too.
+  const scored = status === 'succeeded' && crawl.data !== undefined && !isCrawling(crawl.data);
   useEffect(() => {
-    // The run history lists it too.
     if (status === 'succeeded' || status === 'failed') {
       void queries.invalidateQueries({ queryKey: runsKey });
     }
     if (status === 'succeeded') void queries.invalidateQueries({ queryKey: matchesKey });
   }, [status, queries]);
+  useEffect(() => {
+    if (!scored) return;
+    void queries.invalidateQueries({ queryKey: runsKey });
+    void queries.invalidateQueries({ queryKey: matchesKey });
+  }, [scored, queries]);
   // Not saved: what was pasted comes back, unless something new was typed meanwhile.
   const failed = sent !== null && (status === 'failed' || isFinal(crawl.error));
   useEffect(() => {

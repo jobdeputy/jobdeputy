@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BringJob } from '../src/components/jobs/bring-job.tsx';
 import { JobPreview } from '../src/components/jobs/job-preview.tsx';
 import { Sheet, SheetContent } from '../src/components/ui/sheet.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
-import type { JobSummary } from '../src/lib/api/jobs.ts';
+import { type JobSummary, matchesKey } from '../src/lib/api/jobs.ts';
 
 afterEach(cleanup);
 
@@ -76,6 +76,21 @@ describe('Bring a job (#385)', () => {
     expect(await screen.findByText('Saved “Backend Engineer”. It’s in Matches.')).toBeTruthy();
     const open = screen.getByRole('link', { name: text.open });
     expect(open.getAttribute('href')).toMatch(/^\/matches\/[0-9a-f]{32}$/);
+  });
+
+  it('reads Matches again once the job is scored, not only when it is saved', async () => {
+    const { api, queries } = renderForm();
+    const read = vi.spyOn(queries, 'invalidateQueries');
+    const matchesReads = () =>
+      read.mock.calls.filter(([filter]) => filter?.queryKey?.[0] === matchesKey[0]).length;
+    fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT });
+    add();
+    expect(await screen.findByText(text.saving)).toBeTruthy();
+    api.next();
+    expect(await screen.findByText('Saved “Backend Engineer”. It’s in Matches.')).toBeTruthy();
+    await waitFor(() => expect(matchesReads()).toBe(1));
+    api.next();
+    await waitFor(() => expect(matchesReads()).toBe(2));
   });
 
   it('says why the API turned it away', async () => {
