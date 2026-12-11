@@ -1278,6 +1278,7 @@ describe('descriptions (#381)', () => {
         [LIST]: {
           ...page(['1', '2']),
           jobs: [listed('1', { description: TEXT }), listed('2', { description: TEXT })],
+          validator: 'list:x',
         },
       },
     });
@@ -1288,6 +1289,8 @@ describe('descriptions (#381)', () => {
     };
     await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'], queueDetails: true });
+    // Saved with no validator: the next read of the list gives the text it left.
+    expect(w.calls.ended[0]?.validator).toBeNull();
   });
 
   it('queues no details visit when only jobs nobody asked for were settled', async () => {

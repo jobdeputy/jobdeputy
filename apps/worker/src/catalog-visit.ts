@@ -911,6 +911,8 @@ export async function runVisit(
 
   /** A text could not be stored in this run: no other is tried. */
   let storageDown = false;
+  /** A list-carried text this run left unstored: the read saves no validator (#381). */
+  let textsLeft = false;
   /** The whole read in this run skipped listings it could not read (it may miss a job). */
   let readSkipped = true;
   /**
@@ -932,7 +934,10 @@ export async function runVisit(
     // read the visit can make would give one.
     for (const id of kept) {
       const job = out.get(id) ?? all.get(id);
-      if (job !== undefined && wantsText(job, requested)) settled.add(id);
+      if (job !== undefined && wantsText(job, requested)) {
+        settled.add(id);
+        unanswered.add(id);
+      }
     }
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
@@ -951,6 +956,8 @@ export async function runVisit(
       // person's request left so queues a `details` visit at once.
       // Or our storage failed this run: the rest stay wanted too, not tried one by one.
       if (storageDown || overBudget(started, deps.now().getTime())) {
+        // Not saved with this read's validator, so the next visit reads the list again for it.
+        textsLeft = true;
         continue;
       }
       // The list carries the texts: one it gives none is none, never fetched another way.
@@ -1405,7 +1412,7 @@ export async function runVisit(
         // again while the round goes on.
         ...(listed !== undefined
           ? textList
-            ? steady && !leftOver
+            ? steady && !leftOver && !textsLeft
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
             : adapter.family === 'sitemap'
@@ -1528,7 +1535,10 @@ export async function runVisit(
     const unlisted = textsToFetch(stored.values(), requested).filter(
       (job) => !seen.has(job.jobId) && !settled.has(job.jobId),
     );
-    for (const job of unlisted) settled.add(job.jobId);
+    for (const job of unlisted) {
+      settled.add(job.jobId);
+      unanswered.add(job.jobId);
+    }
   }
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
   // the read already did, or descriptions are known to be waiting.

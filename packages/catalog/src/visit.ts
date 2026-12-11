@@ -890,6 +890,9 @@ function withReading(
   } = stored;
   const wanted =
     stored.detail.state === 'not_needed' &&
+    // #381: not a posting found gone, or given up after its tries.
+    stored.detail.goneAt === undefined &&
+    stored.detail.tries === undefined &&
     wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
   // #381: a changed field's facts are the old field's: none are kept.
   const moved = afterFieldChange(stored, next.field ?? stored.field);
