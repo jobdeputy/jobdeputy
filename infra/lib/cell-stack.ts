@@ -1659,6 +1659,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET],
       integration: documentsIntegration,
     });
+    // #479: what the newest résumé says, for the set-up's last screen (read only).
+    httpApi.addRoutes({
+      path: '/me/profile/suggestions',
+      methods: [HttpMethod.GET],
+      integration: documentsIntegration,
+    });
 
     // #324: the private beta's invites (admins only, checked by the function).
     httpApi.addRoutes({

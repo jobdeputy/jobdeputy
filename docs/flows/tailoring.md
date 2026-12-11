@@ -24,6 +24,37 @@ flowchart LR
   U -->|GET /me/tailorings/id| API2[Tailoring API] -->|résumé to preview,<br/>5-minute download links| F
 ```
 
+## Reading a résumé as it is uploaded (#479)
+
+An uploaded résumé is read once as soon as it is ready, so the set-up can show what it says before any Tailor click. It is the same structured copy as step 1 above, cached per file version: tailoring then finds it and makes no call.
+
+```mermaid
+sequenceDiagram
+  participant DW as Document worker
+  participant DB as documents
+  participant P as Pipe (MODIFY, ready, uploaded, no structured)
+  participant Q as résumé-reading queue
+  participant W as Tailoring worker (readResume)
+  participant M as Bedrock (platform model)
+  participant S3 as S3 derived/
+  participant API as Documents API
+  DW->>DB: status ready (text extracted)
+  DB-->>P: stream
+  P->>Q: {userId, documentId}
+  Q->>W: message
+  W->>DB: get the résumé (skip if not ready, generated, or already read)
+  W->>M: structure-resume (one call, never retried)
+  W->>S3: structured-<eTag>.json
+  W->>DB: documents.structured (only for this ETag)
+  Note over API: GET /me/profile/suggestions
+  API->>DB: newest uploaded résumé (the default first)
+  API->>S3: its structured copy
+  API-->>API: reading | ready (profile, experience, education) | none
+```
+
+- One model call at most per message; a failure is logged, not thrown, so the queue never calls again. The set-up then asks for what it needs, and tailoring structures the file later as before.
+- `reading` while the file is scanned, and for 3 minutes after it is ready without a copy; then `none`.
+
 ## Asking for a version
 
 ```mermaid

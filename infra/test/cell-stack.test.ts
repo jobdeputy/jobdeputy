@@ -1055,6 +1055,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/matches',
       'GET /me/preferences/search',
       'GET /me/profile',
+      'GET /me/profile/suggestions',
       'GET /me/questions',
       'GET /me/roles',
       'GET /me/tailorings',
