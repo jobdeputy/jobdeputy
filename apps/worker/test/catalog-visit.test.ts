@@ -1228,6 +1228,28 @@ describe('descriptions (#381)', () => {
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'], queueDetails: true });
   });
 
+  it('queues no details visit when only jobs nobody asked for were settled', async () => {
+    const w = world({
+      board: { detailsRequested: ['job-1'] },
+      jobs: [
+        waitingJob('1', { detail: { state: 'not_needed' }, field: 'unclassified' }),
+        waitingJob('2', { detail: { state: 'wanted' } }),
+      ],
+      answers: {
+        [LIST]: {
+          ...page(['1', '2']),
+          jobs: [listed('1', { description: TEXT }), listed('2')],
+        },
+      },
+    });
+    // The requested job's text cannot be stored; the other job is settled (it has none).
+    w.deps.descriptions.save = async () => {
+      throw new Error('SlowDown');
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { failed: 1 } });
+    expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
+  });
+
   it('settles a request for a list-carried text of a job the whole list no longer names', async () => {
     const w = world({
       switches: IT_ON,

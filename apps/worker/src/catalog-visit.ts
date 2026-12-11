@@ -1267,7 +1267,8 @@ export async function runVisit(
         {
           more:
             inList &&
-            settled.size > 0 &&
+            // Progress on a person's request, not a job nobody asked for settled again.
+            [...settled].some((id) => requested.has(id)) &&
             stored !== undefined &&
             requested.size > requestsDone(requested, stored, settled).length,
         };
