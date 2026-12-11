@@ -53,6 +53,8 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       const page = JSON.parse((await ctx.fetch(url)).text) as Record<string, unknown>;
       if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
       if (page.robotsBlocked) throw new real.BlockedByRobotsError('robots.txt disallows it all');
+      // #395: every listing links to another host (Teamtailor's and Pinpoint's refusal).
+      if (page.offHost) throw new real.NeverReadError('Every job links to another host');
       if (page.validator !== undefined && page.validator === from.validator) {
         return { unchanged: true };
       }
@@ -2030,6 +2032,13 @@ describe('a site that refuses or fails (#372)', () => {
       expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'never_read' });
       expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
     }
+  });
+
+  it('blocks a board whose every listing links to another host, and counts nothing against its adapter (#395)', async () => {
+    const w = world({ answers: { [LIST]: { offHost: true } } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'never_read' });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    expect(w.calls.tripped).toEqual([]);
   });
 
   it('counts a failed visit with the fetcher’s code', async () => {

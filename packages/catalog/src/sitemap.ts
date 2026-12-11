@@ -1,4 +1,5 @@
 import { FeedFormatError } from './feeds.js';
+import { element, refuseDtd, startOf, withoutComments } from './xml.js';
 
 /**
  * #391: reading a sitemap (sitemaps.org), the list of pages a site asks search engines to read.
@@ -40,50 +41,6 @@ export interface Sitemap {
   dropped: number;
 }
 
-const XML_ESCAPES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-};
-
-/**
- * The five escapes XML predefines and numeric character references. Any other `&name;` would
- * need a DTD to mean something: the text is refused (`undefined`), never expanded. A bare `&`
- * (a query string written without escaping it) is left as it is.
- */
-function xmlText(raw: string): string | undefined {
-  let failed = false;
-  const text = raw.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{1,32});/gi, (_m, ref: string) => {
-    if (ref[0] === '#') {
-      const hex = ref[1] === 'x' || ref[1] === 'X';
-      const code = Number.parseInt(ref.slice(hex ? 2 : 1), hex ? 16 : 10);
-      if (code < 0x20 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-        failed = true;
-        return '';
-      }
-      return String.fromCodePoint(code);
-    }
-    const known = XML_ESCAPES[ref];
-    if (known === undefined) failed = true;
-    return known ?? '';
-  });
-  return failed ? undefined : text;
-}
-
-/** The text of the first `<name>` element in `block`, CDATA included; undefined when absent. */
-function element(block: string, name: string): string | undefined {
-  const open = new RegExp(`<${name}(?:\\s[^<>]{0,200})?>`).exec(block);
-  if (open === null) return undefined;
-  const from = open.index + open[0].length;
-  const to = block.indexOf(`</${name}`, from);
-  if (to === -1) return undefined;
-  const inner = block.slice(from, to).trim();
-  const cdata = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner);
-  return cdata ? cdata[1]?.trim() : xmlText(inner)?.trim();
-}
-
 /** A W3C date (`2026-12-01`, `2026-12-01T09:30:00+00:00`) in milliseconds; anything else none. */
 export function sitemapDate(text: string | undefined): number | undefined {
   if (text === undefined || text.length > 40) return undefined;
@@ -94,53 +51,8 @@ export function sitemapDate(text: string | undefined): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
-/** Where the element `name` starts at or after `from`: `<name` followed by a space, `>` or `/`. */
-function startOf(text: string, name: string, from: number): number {
-  let at = text.indexOf(`<${name}`, from);
-  while (at !== -1) {
-    if (/[\s>/]/.test(text[at + name.length + 1] ?? '')) return at;
-    at = text.indexOf(`<${name}`, at + 1);
-  }
-  return -1;
-}
-
 /** A closing tag of the protocol's structure, which a sitemap's data may never hold. */
 const STRUCTURE_CLOSE = /<\/(?:url|urlset|sitemap|sitemapindex)[\s>]/;
-
-/**
- * The text without its comments, in one pass: a `<url>` written inside a comment is not an
- * entry, and a `</urlset>` inside one does not end the list. A comment that never closes, or
- * a CDATA section that never closes or that holds a closing tag of the structure (which the
- * scan would read as the structure's own), refuses the file. A comment's opening inside a
- * CDATA section is data, and is kept as it is.
- */
-function withoutComments(text: string): string {
-  const parts: string[] = [];
-  let from = 0;
-  let comment = text.indexOf('<!--');
-  let cdata = text.indexOf('<![CDATA[');
-  while (comment !== -1 || cdata !== -1) {
-    if (cdata !== -1 && (comment === -1 || cdata < comment)) {
-      const close = text.indexOf(']]>', cdata + 9);
-      if (close === -1) throw new FeedFormatError('A sitemap with a CDATA section cut short');
-      if (STRUCTURE_CLOSE.test(text.slice(cdata + 9, close))) {
-        throw new FeedFormatError('A sitemap with its structure inside a CDATA section');
-      }
-      const after = close + 3;
-      if (comment !== -1 && comment < after) comment = text.indexOf('<!--', after);
-      cdata = text.indexOf('<![CDATA[', after);
-      continue;
-    }
-    const close = text.indexOf('-->', comment + 4);
-    if (close === -1) throw new FeedFormatError('A sitemap with a comment cut short');
-    parts.push(text.slice(from, comment));
-    from = close + 3;
-    if (cdata !== -1 && cdata < from) cdata = text.indexOf('<![CDATA[', from);
-    comment = text.indexOf('<!--', from);
-  }
-  parts.push(text.slice(from));
-  return parts.join('');
-}
 
 /**
  * One sitemap file, from its text. Throws `FeedFormatError` for anything that is not a whole
@@ -157,12 +69,10 @@ export function parseSitemap(file: string): Sitemap {
   if (file.startsWith('\u001f\u008b') || file.startsWith('\u001f�')) {
     throw new FeedFormatError('A compressed sitemap read as text');
   }
-  const text = withoutComments(file);
+  const text = withoutComments(file, STRUCTURE_CLOSE, 'A sitemap');
   // No DTD and no entity of its own: the protocol needs neither, and they are how XML is made
   // to expand without end or to read another file.
-  if (/<!(DOCTYPE|ENTITY|ELEMENT|ATTLIST)/i.test(text)) {
-    throw new FeedFormatError('A sitemap with a DTD');
-  }
+  refuseDtd(text, 'A sitemap');
   const index = startOf(text, 'sitemapindex', 0);
   const urlset = startOf(text, 'urlset', 0);
   if (index === -1 && urlset === -1) throw new FeedFormatError('Not a sitemap');

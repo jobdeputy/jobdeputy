@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<workzag-jobs>
+
+<position>
+    <id>2919711</id>
+    <subcompany>Acme GmbH</subcompany>
+    <office>Berlin</office>
+    <additionalOffices>
+        <office>Munich</office>
+    </additionalOffices>
+    <department>Engineering</department>
+    <recruitingCategory>Engineering</recruitingCategory>
+    <name>Senior Software Engineer (d/f/m)</name>
+    <jobDescriptions>
+        <jobDescription>
+            <name>The role</name>
+            <value>
+                <![CDATA[<p>Build the product with us, three days a week in the office.</p>]]>
+            </value>
+        </jobDescription>
+        <jobDescription>
+            <name>What you bring</name>
+            <value>
+                <![CDATA[<ul><li>TypeScript</li><li>Distributed systems</li></ul>]]>
+            </value>
+        </jobDescription>
+    </jobDescriptions>
+    <jobDescriptionCombined>
+        <![CDATA[<h1>The role</h1><p>Build the product with us, three days a week in the office.</p><h1>What you bring</h1><ul><li>TypeScript</li><li>Distributed systems</li></ul>]]>
+    </jobDescriptionCombined>
+    <employmentType>permanent</employmentType>
+    <seniority>experienced</seniority>
+    <schedule>full-time</schedule>
+    <yearsOfExperience>5-7</yearsOfExperience>
+    <keywords>TypeScript,Node</keywords>
+    <occupation>software_development</occupation>
+    <occupationCategory>it_software</occupationCategory>
+    <createdAt>2026-12-03T10:48:56+00:00</createdAt>
+    <applyUrl>https://acme.jobs.personio.com/job/2919711?display=en</applyUrl>
+    <recruiter>Jane Example, jane.example@acme.example</recruiter>
+</position>
+
+<position>
+    <id>2919712</id>
+    <subcompany>Acme GmbH</subcompany>
+    <office>Dublin</office>
+    <department>Customer Success</department>
+    <name>Customer Success Manager</name>
+    <jobDescriptions>
+        <jobDescription>
+            <name>The role</name>
+            <value>
+                <![CDATA[<p>Help our customers succeed.</p>]]>
+            </value>
+        </jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <seniority>experienced</seniority>
+    <schedule>part-time</schedule>
+    <occupation>customer_success</occupation>
+    <occupationCategory>customer_support_and_client_care</occupationCategory>
+    <createdAt>2026-11-20T08:00:00+00:00</createdAt>
+</position>
+
+<position>
+    <id>2919713</id>
+    <subcompany>Acme GmbH</subcompany>
+    <office>Munich</office>
+    <department>Engineering</department>
+    <name>Working Student Data (d/f/m)</name>
+    <jobDescriptionCombined>
+        <![CDATA[<p>Work with our data team while you study.</p>]]>
+    </jobDescriptionCombined>
+    <employmentType>working_student</employmentType>
+    <seniority>student</seniority>
+    <schedule>part-time</schedule>
+    <createdAt>2026-12-01T09:00:00+00:00</createdAt>
+</position>
+
+</workzag-jobs>
