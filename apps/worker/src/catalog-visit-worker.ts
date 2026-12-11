@@ -1,6 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
+import { createJobReaders } from '@jobdeputy/catalog/classify';
 import {
   CatalogBoardRepository,
   CatalogJobRepository,
@@ -12,6 +13,7 @@ import {
   ssmCostMode,
 } from '@jobdeputy/db';
 import {
+  CATALOG_UNCLASSIFIED_LOGGED,
   CATALOG_VISIT_LOGGED,
   type CatalogSwitches,
   type CostMode,
@@ -25,6 +27,7 @@ import {
   type VisitDeps,
   type VisitFetcher,
   type VisitFetchHooks,
+  type VisitReport,
 } from './catalog-visit.js';
 import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
@@ -168,6 +171,9 @@ function visitDeps(): VisitDeps {
       costModeOrThrow((failed) => ssmCostMode(limits, failed)),
       COST_MODE_CACHE_MS,
     ),
+    // #380: the title table is parsed here, once a container (not when another script imports
+    // this file).
+    readers: createJobReaders(),
     fetcher: catalogFetcher,
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -212,6 +218,22 @@ export interface MessageActions {
   retry: () => Promise<void>;
 }
 
+/**
+ * #383: the visit's one line; #380: then one line a title the run left `unclassified` (the
+ * daily report counts them by title), at most `UNCLASSIFIED_TITLES.perRun` a run.
+ */
+export function logVisit(
+  report: VisitReport,
+  log: (message: string, detail: Record<string, unknown>) => void = (message, detail) =>
+    logger.info(message, detail),
+) {
+  const { unclassifiedTitles, ...line } = report;
+  log(CATALOG_VISIT_LOGGED, { ...line });
+  for (const [title, jobs] of unclassifiedTitles) {
+    log(CATALOG_UNCLASSIFIED_LOGGED, { boardKey: report.boardKey, title, jobs });
+  }
+}
+
 /** One record. */
 export async function visitRecord(
   record: Pick<SQSRecord, 'body' | 'attributes' | 'messageId'>,
@@ -247,7 +269,7 @@ export async function visitRecord(
       report: partial,
     });
     running = false;
-    logger.info(CATALOG_VISIT_LOGGED, { ...report });
+    logVisit(report);
     if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
@@ -255,7 +277,7 @@ export async function visitRecord(
     // those jobs stored and does not count them again, so the dashboard and the daily report
     // would otherwise miss them. Not for a hold that failed after the visit was logged. A hold
     // of the mass-close guard is left to the delivery that ends the visit, so it counts once.
-    if (running) logger.info(CATALOG_VISIT_LOGGED, { ...partial, held: 0, outcome: 'error' });
+    if (running) logVisit({ ...partial, held: 0, outcome: 'error' });
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
     logger.error(

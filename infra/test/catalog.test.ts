@@ -245,11 +245,13 @@ describe('the catalog tables (#369)', () => {
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
     // #372: the visit worker; #374: the crawl API and the MCP server; #383: the daily report
     // (the adapters' trip marks only: catalog-monitoring.test.ts); #382: the publisher (the
-    // jobs' stream and one read). No role grants a table wildcard that would reach the catalog.
+    // jobs' stream and one read) and the weekly repair (reads of the jobs only). No role grants
+    // a table wildcard that would reach the catalog.
     expect(touching.map((d) => name(d.id)).sort()).toEqual(
       [
         'CatalogMonitoringReportFnServiceRoleDefaultPolicy',
         'CatalogPublisherFnServiceRoleDefaultPolicy',
+        'CatalogRepairFnServiceRoleDefaultPolicy',
         'CatalogVisitsPipeRole',
         'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
         'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
@@ -545,6 +547,25 @@ describe('the catalog tables (#369)', () => {
         );
     expect(routeReads(pr)).toEqual(['/catalog/snapshots/v1/zz/*']);
     expect(routeReads(t)).toEqual([]);
+    // And, of the archive, the one object that says which day the repair's archive ahead
+    // of expiry got to: read only.
+    const routeArchive = (template: Template) =>
+      Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .flatMap(
+          ([, p]) =>
+            p.Properties.PolicyDocument.Statement as {
+              Action: string | string[];
+              Resource: unknown;
+            }[],
+        )
+        .filter((st) => JSON.stringify(st.Resource).includes('/catalog/archive/'))
+        .map((st) => [
+          [st.Action].flat().join(','),
+          ...(JSON.stringify(st.Resource).match(/\/catalog\/archive\/[a-z0-9/.*-]*/g) ?? []),
+        ]);
+    expect(routeArchive(pr)).toEqual([['s3:GetObject', '/catalog/archive/expiring-through.json']]);
+    expect(routeArchive(t)).toEqual([]);
 
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('CatalogPublisherFn'))
@@ -596,6 +617,183 @@ describe('the catalog tables (#369)', () => {
     expect(listing.map((s) => s.Condition)).toEqual([
       { StringLike: { 's3:prefix': ['catalog/snapshots/*'] } },
     ]);
+  });
+
+  it('give the weekly repair reads of the jobs and the snapshot files only, on Sundays (#382)', () => {
+    const fns = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function')).filter(([id]) =>
+        id.startsWith('CatalogRepairFn'),
+      );
+    const [fn] = fns(t);
+    expect(fn?.[1].Properties).toMatchObject({ Timeout: 900, MemorySize: 2048 });
+    expect(Object.keys(fn?.[1].Properties.Environment.Variables).sort()).toEqual(
+      expect.arrayContaining([
+        'ALARM_TOPIC_ARN',
+        'CATALOG_JOBS_TABLE_NAME',
+        // A shared stack's run does nothing while the catalog is switched off.
+        'CATALOG_SWITCHES_PARAMETER',
+        'DOCUMENTS_BUCKET_NAME',
+        'STACK_NAME',
+      ]),
+    );
+    expect(fn?.[1].Properties.Environment.Variables).not.toHaveProperty(
+      'CATALOG_PUBLISH_TEST_BOARDS',
+    );
+
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('CatalogRepairFn'))
+      .flatMap(
+        ([, p]) =>
+          p.Properties.PolicyDocument.Statement as {
+            Action: string | string[];
+            Resource: unknown;
+            Condition?: Record<string, Record<string, unknown>>;
+          }[],
+      );
+    const actions = [...new Set(statements.flatMap((s) => [s.Action].flat()))].sort();
+    // It reads the jobs (one pass, then job by job) and never writes a table; it reads, writes
+    // and removes snapshot files; it records a failed run and emails the alarm topic.
+    expect(actions).toEqual([
+      'dynamodb:BatchGetItem',
+      'dynamodb:Scan',
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
+      'sns:Publish',
+      'sqs:GetQueueAttributes',
+      'sqs:GetQueueUrl',
+      'sqs:SendMessage',
+      'ssm:GetParameter',
+    ]);
+    // Of the settings, the catalog's switches only.
+    const settings = statements.filter((s) => [s.Action].flat().includes('ssm:GetParameter'));
+    expect(settings).toHaveLength(1);
+    expect(JSON.stringify(settings[0]?.Resource)).toContain('CatalogSwitches');
+    expect(JSON.stringify(settings[0]?.Resource)).not.toContain('CrawlLimits');
+    const jobsId = catalogIds.find((id) => id.startsWith('CatalogJobsTable'));
+    const tables = statements.filter((s) =>
+      [s.Action].flat().some((a) => a.startsWith('dynamodb:')),
+    );
+    expect(JSON.stringify(tables.map((s) => s.Resource))).toContain(String(jobsId));
+    expect(JSON.stringify(tables.map((s) => s.Resource))).not.toMatch(/Boards|Users|Jobs(?!Table)/);
+    // In the bucket that also holds people's files: the snapshots (read, written, removed);
+    // the archive, written only; and of the archive the one object read back, which says
+    // which day the archive ahead of expiry got to.
+    const keysOf = (action: string) =>
+      statements
+        .filter((s) => [s.Action].flat().includes(action))
+        // Any path in the bucket, not only the catalog's: a grant elsewhere shows here.
+        .flatMap((s) => JSON.stringify(s.Resource).match(/\/[A-Za-z0-9/.*_-]*(?=")/g) ?? []);
+    expect(keysOf('s3:PutObject')).toEqual([
+      '/catalog/snapshots/*',
+      // Its own files, not the publisher's of the same days.
+      '/catalog/archive/*/expiring-*.jsonl.gz',
+      '/catalog/archive/expiring-through.json',
+    ]);
+    expect(keysOf('s3:GetObject')).toEqual([
+      '/catalog/snapshots/*',
+      '/catalog/archive/expiring-through.json',
+    ]);
+    expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/snapshots/*']);
+    // And no other action on the bucket's objects.
+    expect(actions.filter((action) => action.startsWith('s3:'))).toEqual([
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
+    ]);
+    const listing = statements.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
+    expect(listing.map((s) => s.Condition)).toEqual([
+      {
+        StringLike: {
+          's3:prefix': ['catalog/snapshots/*', 'catalog/archive/expiring-through.json'],
+        },
+      },
+    ]);
+
+    // Once a week, with no retry: a run that failed is recorded in a queue that is watched.
+    const rules = (template: Template) =>
+      Object.values(template.findResources('AWS::Events::Rule')).filter((rule) =>
+        JSON.stringify(rule.Properties.Targets).includes('CatalogRepairFn'),
+      );
+    expect(rules(t).map((rule) => rule.Properties.ScheduleExpression)).toEqual([
+      'cron(20 14 ? * SUN *)',
+    ]);
+    const [failuresId, failures] =
+      Object.entries(t.findResources('AWS::SQS::Queue')).find(
+        ([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-repair-failures',
+      ) ?? [];
+    expect(failures?.Properties).toMatchObject({
+      MessageRetentionPeriod: 6 * 24 * 60 * 60,
+      SqsManagedSseEnabled: true,
+    });
+    const invoke = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')).filter(
+      (config) => JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
+    );
+    expect(invoke.map((config) => config.Properties)).toMatchObject([
+      {
+        MaximumRetryAttempts: 0,
+        DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [failuresId, 'Arn'] } } },
+      },
+    ]);
+
+    // A PR stack: the function is there, not scheduled, emails nobody, publishes the dev test
+    // route's boards as its publisher does, and only the test route may start it.
+    const pr = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'pr123', env: {} }).node.findChild(
+        'jobdeputy-dev-pr123-iad',
+      ) as never,
+    );
+    const [prFn] = fns(pr);
+    // Started by the test route, as an event: not retried there either.
+    expect(
+      Object.values(pr.findResources('AWS::Lambda::EventInvokeConfig'))
+        .filter((config) =>
+          JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
+        )
+        .map((config) => config.Properties.MaximumRetryAttempts),
+    ).toEqual([0]);
+    expect(prFn?.[1].Properties.Environment.Variables).toMatchObject({
+      CATALOG_PUBLISH_TEST_BOARDS: '1',
+    });
+    expect(prFn?.[1].Properties.Environment.Variables).not.toHaveProperty('ALARM_TOPIC_ARN');
+    // No gate there: the dev test route's run must run whatever the switches say.
+    expect(prFn?.[1].Properties.Environment.Variables).not.toHaveProperty(
+      'CATALOG_SWITCHES_PARAMETER',
+    );
+    expect(rules(pr)).toEqual([]);
+    expect(JSON.stringify(pr.toJSON())).not.toContain('catalog-repair-failures');
+    const invokers = (template: Template) =>
+      Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([, p]) =>
+          (p.Properties.PolicyDocument.Statement as { Action: string | string[] }[]).some((st) =>
+            [st.Action].flat().includes('lambda:InvokeFunction'),
+          ),
+        )
+        .filter(([, p]) => JSON.stringify(p).includes('CatalogRepairFn'))
+        .map(([id]) => id.replace(/[0-9A-F]{8}$/, ''));
+    expect(invokers(pr)).toEqual(['CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy']);
+    expect(invokers(t)).toEqual([]);
+    const routeEnv = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .map(([, f]) => 'CATALOG_REPAIR_FUNCTION_NAME' in f.Properties.Environment.Variables);
+    expect(routeEnv(pr)).toEqual([true]);
+    expect(routeEnv(t)).toEqual([false]);
+    // And the route may write the files of the country no country has, to damage one.
+    const routeWrites = Object.entries(pr.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+      .flatMap(
+        ([, p]) =>
+          p.Properties.PolicyDocument.Statement as {
+            Action: string | string[];
+            Resource: unknown;
+          }[],
+      )
+      .filter((st) => [st.Action].flat().includes('s3:PutObject'))
+      .flatMap((st) => JSON.stringify(st.Resource).match(/\/[a-z0-9/-]*\*(?=")/g) ?? []);
+    expect(routeWrites.sort()).toEqual(['/catalog/snapshots/v1/zz/*', '/test-fixtures/*']);
   });
 
   it('send each queued board to a FIFO queue, one message group per lane, IDs only (#371)', () => {
@@ -679,11 +877,13 @@ describe('the catalog tables (#369)', () => {
     );
     expect(id).toBeDefined();
     // #371, #372: the planner and the visit worker read it; #374: the crawl API, the MCP server
-    // and the crawl worker too. Only with GetParameter.
+    // and the crawl worker too; #382: the weekly repair, which does nothing while the catalog
+    // is off. Only with GetParameter.
     const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
+      'CatalogRepairFnServiceRoleDefaultPolicy',
       'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',

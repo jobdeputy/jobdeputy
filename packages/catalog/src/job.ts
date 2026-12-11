@@ -10,8 +10,9 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
 
 /**
  * Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only; #395:
- * Teamtailor, Pinpoint and Personio, the same). `sitemap` (#391): a site's job pages, by its
- * sitemap.
+ * Teamtailor, Pinpoint and Personio, the same; #396: Oracle Recruiting Cloud, the same; #397: Zoho
+ * Recruit and Keka, built but not registered; #392: Recruitee, the same). `sitemap` (#391): a
+ * site's job pages, by its sitemap.
  */
 export const ATS = [
   'greenhouse',
@@ -24,6 +25,10 @@ export const ATS = [
   'teamtailor',
   'pinpoint',
   'personio',
+  'oracle',
+  'zohorecruit',
+  'keka',
+  'recruitee',
   'sitemap',
 ] as const;
 export type Ats = (typeof ATS)[number];

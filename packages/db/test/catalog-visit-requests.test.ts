@@ -37,6 +37,8 @@ describe('the planner pass over catalog-boards (#371)', () => {
           // Keys no board may have: reported, never planned.
           { boardKey: 'Greenhouse:Upper' },
           { boardKey: 'MISSING#other', count: 3 },
+          // #388: the Workday sites step's memory of a host: never a board, never unreadable.
+          { boardKey: 'SITES#acme.wd5.myworkdayjobs.com', checkedAt: '2026-12-01T00:00:00.000Z' },
         ],
       },
     ];
@@ -63,6 +65,102 @@ describe('the planner pass over catalog-boards (#371)', () => {
     expect(boards[1]).not.toHaveProperty('detailsRequested');
     expect([...tripped]).toEqual(['workday']);
     expect(unreadable).toEqual(['Greenhouse:Upper']);
+  });
+});
+
+describe('the reclassify script’s reads and writes (#380)', () => {
+  it('reads every board’s status, adapter, visit, open jobs and last queued version and time, and skips the rest', async () => {
+    const visit = { state: 'idle', seq: 2 };
+    const pages = [
+      {
+        Items: [
+          {
+            boardKey: 'greenhouse:acme',
+            status: 'ok',
+            adapter: 'greenhouse',
+            visit,
+            counts: { open: 4 },
+            reclassifyQueuedFor: 2,
+            reclassifyQueuedAt: '2026-12-10T10:00:00.000Z',
+          },
+          { boardKey: 'ADAPTER#workday', tripped: true },
+          { boardKey: 'greenhouse:jd-test-1234', status: 'ok', visit, counts: { open: 1 } },
+        ],
+        LastEvaluatedKey: { boardKey: 'x' },
+      },
+      {
+        Items: [
+          { boardKey: 'lever:globex', status: 'new', adapter: 'lever', visit },
+          { boardKey: 'META#boards' },
+        ],
+      },
+    ];
+    const { send, client: c } = client(() => pages.shift());
+    const boards = await new CatalogBoardRepository(c, 'boards').reclassifyScan();
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'boards',
+      ProjectionExpression:
+        'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor, reclassifyQueuedAt',
+      ExpressionAttributeNames: { '#status': 'status' },
+    });
+    expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'x' });
+    expect(boards).toEqual([
+      {
+        boardKey: 'greenhouse:acme',
+        status: 'ok',
+        adapter: 'greenhouse',
+        visit,
+        open: 4,
+        reclassifyQueuedFor: 2,
+        reclassifyQueuedAt: '2026-12-10T10:00:00.000Z',
+      },
+      { boardKey: 'lever:globex', status: 'new', adapter: 'lever', visit, open: 0 },
+    ]);
+  });
+
+  it('queues a reclassify visit on an idle board it may read, only if nothing changed, and records the attempt', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    const visit = await repo.requestReclassify('greenhouse:acme', { seq: 3 }, 2);
+    expect(visit).toMatchObject({
+      state: 'queued',
+      seq: 4,
+      reason: 'reclassify',
+      queuedAt: NOW.toISOString(),
+    });
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input).toMatchObject({
+      Key: { boardKey: 'greenhouse:acme' },
+      UpdateExpression:
+        'SET visit = :visit, reclassifyQueuedFor = :version, reclassifyQueuedAt = :at',
+      ConditionExpression:
+        'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
+    });
+    expect(input.ExpressionAttributeValues).toMatchObject({
+      ':version': 2,
+      ':at': NOW.toISOString(),
+      ':seq': 3,
+      ':idle': 'idle',
+      ':s0': 'new',
+      ':s1': 'ok',
+      ':s2': 'failing',
+    });
+    const busy = client(() => {
+      throw conditionFailed();
+    });
+    await expect(
+      new CatalogBoardRepository(busy.client, 'boards').requestReclassify(
+        'greenhouse:acme',
+        { seq: 3 },
+        2,
+      ),
+    ).resolves.toBeUndefined();
+    await expect(repo.requestReclassify('ROBOTS#x', { seq: 1 }, 2)).rejects.toThrow(
+      'Not a board key',
+    );
+    await expect(repo.requestReclassify('greenhouse:acme', { seq: 1 }, 1.5)).rejects.toThrow(
+      'Not a version',
+    );
   });
 });
 

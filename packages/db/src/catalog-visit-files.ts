@@ -36,6 +36,20 @@ export interface VisitPlace {
   seen: string[];
   /** An earlier run wrote a job. */
   changed: boolean;
+  /**
+   * #380: the readers' version every earlier run read every listed job with, throwing on none
+   * and leaving no classifier rewrite over its cap. Absent: not so (or a place saved before
+   * #380), and a list whose jobs carry their text then saves no validator at the visit's end.
+   */
+  readers?: number;
+  /**
+   * #380: the jobs the readers threw on in the earlier runs, and the jobs those runs' pages named
+   * (kept ones too): the visit's end weighs the unread over the whole list.
+   */
+  unread?: number;
+  listed?: number;
+  /** #380: an earlier run left unread a job the catalog does not hold open. */
+  lostUnread?: true;
 }
 
 /** A close the mass-close guard holds back. */
@@ -61,6 +75,8 @@ export function pendingCloseKey(boardKey: string): string {
 
 const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string' && id !== '');
+const count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 const isTime = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
 
@@ -70,7 +86,15 @@ function asPlace(value: unknown): VisitPlace | undefined {
   if (!isTime(place.at) || !isIds(place.seen) || typeof place.changed !== 'boolean') {
     return undefined;
   }
-  return { at: place.at, seen: place.seen, changed: place.changed };
+  return {
+    at: place.at,
+    seen: place.seen,
+    changed: place.changed,
+    ...(Number.isInteger(place.readers) ? { readers: place.readers as number } : {}),
+    ...(count(place.unread) ? { unread: place.unread } : {}),
+    ...(count(place.listed) ? { listed: place.listed } : {}),
+    ...(place.lostUnread === true ? { lostUnread: true as const } : {}),
+  };
 }
 
 function asPending(value: unknown): PendingCloseFile | undefined {

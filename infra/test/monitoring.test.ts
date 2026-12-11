@@ -1,4 +1,8 @@
-import { CATALOG_ADAPTER_TRIPPED } from '@jobdeputy/shared';
+import {
+  CATALOG_ADAPTER_TRIPPED,
+  CATALOG_READERS_FAILED_LOGGED,
+  CATALOG_READERS_STALLED_LOGGED,
+} from '@jobdeputy/shared';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -85,6 +89,8 @@ describe('monitoring (T13)', () => {
       'account-deletions',
       // #382: the batches the publisher gave up (watched as both queue and dead letters).
       'catalog-publish',
+      // #382: a weekly repair run that failed (watched as both queue and dead letters).
+      'catalog-repair',
       // #383: the catalog daily report's failures (watched as both queue and dead letters).
       'catalog-report-failures',
       'catalog-visits',
@@ -131,8 +137,8 @@ describe('monitoring (T13)', () => {
     // Seven queues and their dead-letter queues: counts only.
     const sqs = statements.filter((s) => [s.Action].flat().includes('sqs:GetQueueAttributes'));
     // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
-    // #383: and the catalog report's failure queue. #382: and the publisher's.
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(19);
+    // #383: and the catalog report's failure queue. #382: the publisher's, and the repair's.
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(20);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {
@@ -300,5 +306,28 @@ describe('the catalog visit queue (#371 review)', () => {
         (f) => f.Properties.MetricTransformations[0].MetricName === 'AdapterTripped',
       ),
     ).toEqual([]);
+  });
+
+  it('counts the lines of readers that failed or stalled a board, with no alarm of their own (#380)', () => {
+    const t = stack('dev', 'jobdeputy-dev-iad');
+    for (const [name, line] of [
+      ['ReadersFailed', CATALOG_READERS_FAILED_LOGGED],
+      ['ReadersStalled', CATALOG_READERS_STALLED_LOGGED],
+    ] as const) {
+      const filters = Object.values(t.findResources('AWS::Logs::MetricFilter')).filter(
+        (f) => f.Properties.MetricTransformations[0].MetricName === name,
+      );
+      expect(filters, name).toHaveLength(1);
+      expect(filters[0]?.Properties).toMatchObject({
+        FilterPattern: `{ $.message = "${line}" }`,
+        MetricTransformations: [{ MetricNamespace: 'JobDeputy/Catalog', MetricValue: '1' }],
+      });
+      // A paid alarm each: the daily report and the dashboard show them instead.
+      expect(
+        Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
+          (a) => a.Properties.MetricName === name,
+        ),
+      ).toEqual([]);
+    }
   });
 });

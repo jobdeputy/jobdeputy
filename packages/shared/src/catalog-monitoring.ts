@@ -13,8 +13,37 @@ import { TEST_BOARD_PREFIX } from './auth.js';
  */
 export const CATALOG_VISIT_LOGGED = 'Catalog visit';
 
+/**
+ * #380: one line per title a visit's run left `unclassified` among the jobs new to the board,
+ * with `boardKey`, `title` (one line, at most 100 characters) and `jobs` (how many had it).
+ */
+export const CATALOG_UNCLASSIFIED_LOGGED = 'Catalog unclassified title';
+
+/** The daily report's list of unclassified titles: this many, the most common first. */
+export const UNCLASSIFIED_REPORT_TITLES = 20;
+/** #380: a title reaches the report only when this many boards listed it that day. */
+export const UNCLASSIFIED_REPORT_MIN_BOARDS = 3;
+
+/**
+ * #380: the error line a list visit logs when the readers threw on most of the list so far
+ * (`classifier_failed`): the visit is skipped. A metric filter counts it.
+ */
+export const CATALOG_READERS_FAILED_LOGGED =
+  "The classifier threw on most of a catalog visit's jobs; the visit is skipped";
+/**
+ * #380: the error line of a visit that reads on after `CATALOG_READERS_STALL_AFTER` such skips in
+ * a row, so the board does not stall: its unread jobs stay as stored. A metric filter counts it.
+ */
+export const CATALOG_READERS_STALLED_LOGGED =
+  "A catalog board's readers failed visit after visit; the visit reads on with jobs unread";
+/** #380: `classifier_failed` skips in a row after which a visit reads on all the same. */
+export const CATALOG_READERS_STALL_AFTER = 3;
+
 /** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
 export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
+
+/** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
+export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
@@ -40,8 +69,44 @@ export const catalogQueries = {
   jobs: (byDay = false) =>
     [
       VISIT_LINES,
-      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob',
-      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs${per(byDay)}`,
+      // #380: `reclassified`, the jobs rewritten for a new classifier only (not a change), and
+      // `unread`, the listed jobs the readers threw on (not written).
+      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob, coalesce(reclassified, 0) as reclassifiedJob, coalesce(unread, 0) as unreadJob',
+      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs, sum(reclassifiedJob) as reclassifiedJobs, sum(unreadJob) as unreadJobs${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: list visits where the readers threw on most of the list: skipped (`classifier_failed`),
+   * or read on all the same by a board that stalled (`stalled`, on the visit's line only then),
+   * and the boards they were on. Its own query: the visits panel counts outcomes, where such a
+   * visit is one more `skipped` or `read`.
+   */
+  classifierFailed: (byDay = false) =>
+    [
+      `${VISIT_LINES} and (why = "classifier_failed" or ispresent(stalled))`,
+      `stats count(*) as classifierSkips, count_distinct(boardKey) as classifierBoards${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: the boards with a listed job the readers threw on (`unread`, counted once a visit run):
+   * a small board all unread is never skipped, so the daily report asks for a look at these too.
+   */
+  unreadBoards: (byDay = false) =>
+    [
+      `${VISIT_LINES} and unread > 0`,
+      `stats count_distinct(boardKey) as unreadBoards${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: the most common titles left `unclassified`, from the visit worker's title lines (no
+   * scan of the jobs table, no metric per title). The report's alone, not the dashboard's.
+   */
+  unclassifiedTitles: () =>
+    [
+      `filter message = "${CATALOG_UNCLASSIFIED_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}" and ispresent(title)`,
+      // Only a title seen on several boards: not one board's many copies of a title, nor a
+      // title that names one person.
+      'stats sum(jobs) as unclassifiedJobs, count_distinct(boardKey) as boards by title',
+      `filter boards >= ${UNCLASSIFIED_REPORT_MIN_BOARDS}`,
+      'sort unclassifiedJobs desc',
+      `limit ${UNCLASSIFIED_REPORT_TITLES}`,
     ].join('\n| '),
   /** The mass-close guard's hits: visits that held jobs back, and how many jobs they held. */
   guard: (byDay = false) =>
