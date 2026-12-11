@@ -133,6 +133,55 @@ describe('places', () => {
     ]);
   });
 
+  it('keeps every part of a field, a part no pack knows as its text alone', () => {
+    const job = readJobPlaces([{ text: 'New York, NY; London, UK; Berlin, Germany' }]);
+    expect(job.locations).toEqual([
+      { text: 'New York, NY', city: 'New York', region: 'NY', country: 'US' },
+      { text: 'London, UK', city: 'London', region: 'England', country: 'GB' },
+      { text: 'Berlin, Germany' },
+    ]);
+    expect(job.countries).toEqual(['GB', 'US']);
+    expect(job.remoteCountries).toEqual([]);
+  });
+
+  it('keeps a part repeated across a job’s places once', () => {
+    const one = 'New York, NY; London, UK; Berlin, Germany';
+    const job = readJobPlaces([
+      ...Array.from({ length: 20 }, () => ({ text: one })),
+      { text: 'Berlin, Germany; London, UK' },
+    ]);
+    expect(job.locations.map((place) => place.text)).toEqual([
+      'New York, NY',
+      'London, UK',
+      'Berlin, Germany',
+    ]);
+    expect(job.countries).toEqual(['GB', 'US']);
+  });
+
+  it('gives a field of unknown parts one text-only place each, and no country', () => {
+    expect(readJobPlaces([{ text: 'Berlin, Germany; Paris, France' }])).toEqual({
+      locations: [{ text: 'Berlin, Germany' }, { text: 'Paris, France' }],
+      countries: [],
+      remoteCountries: [],
+    });
+  });
+
+  it('keeps the unknown part beside one it knows, and its country alone', () => {
+    const job = readJobPlaces([{ text: 'Remote - London, UK / Berlin, Germany' }]);
+    expect(job.locations).toEqual([
+      { text: 'London, UK', city: 'London', region: 'England', country: 'GB' },
+      { text: 'Berlin, Germany' },
+    ]);
+    expect(job).toMatchObject({ countries: ['GB'], remoteCountries: ['GB'], workplace: 'remote' });
+  });
+
+  it('keeps no part cut short where a long field is cut', () => {
+    const job = readJobPlaces([{ text: `${'London, UK; '.repeat(16)}Berlin, Germany` }]);
+    expect(job.locations).toEqual([
+      { text: 'London, UK', city: 'London', region: 'England', country: 'GB' },
+    ]);
+  });
+
   it('reads nothing from a text too long to be a place', () => {
     expect(readPlace(`London ${'x'.repeat(300)}`)).toBeUndefined();
   });

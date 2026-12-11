@@ -66,6 +66,7 @@ export function readJobPlaces(
   const countries = new Set<string>();
   const remote = new Set<string>();
   const said = new Set<Workplace>();
+  const split = new Set<string>();
   for (const location of locations.slice(0, MAX_LOCATIONS)) {
     const text =
       location.text ??
@@ -73,10 +74,15 @@ export function readJobPlaces(
     const field = workplaces.readField(text);
     if (field.workplace) said.add(field.workplace);
     const fed = location.country?.toUpperCase();
-    // "New York, NY; London, UK; Bangalore, India": one place each, when the feed gave none.
-    if (fed === undefined && location.city === undefined && field.each.length > 1) {
-      for (const { text: one, place } of field.each) {
-        out.push({ text: one, ...place });
+    // "New York, NY; London, UK; Berlin, Germany": one place each, when the feed gave none.
+    // A part no pack knows ("Berlin, Germany") is kept as its text alone, with no country
+    // (as "Remote" is); a part met before, in this field or another, is kept once.
+    if (fed === undefined && location.city === undefined && field.parts.length > 1) {
+      for (const { text: one, place } of field.parts) {
+        if (split.has(one)) continue;
+        split.add(one);
+        out.push(place ? { text: one, ...place } : { text: one });
+        if (!place) continue;
         countries.add(place.country);
         if (field.workplace === 'remote' || (!field.workplace && job.workplace === 'remote')) {
           remote.add(place.country);

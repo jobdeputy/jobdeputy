@@ -12,7 +12,7 @@
  */
 import type { Workplace } from '../../job.js';
 import { type CountryPack, placeKey } from './country.js';
-import { MAX_PLACE, type PackPlace, type PlaceReader } from './places.js';
+import { MAX_PLACE, type PackPlace, type PlacePart, type PlaceReader } from './places.js';
 
 export interface PackWorkplace {
   workplace?: Workplace;
@@ -132,7 +132,12 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
    */
   const readField = (
     text: string,
-  ): PackWorkplace & { places: PackPlace[]; each: { text: string; place: PackPlace }[] } => {
+  ): PackWorkplace & {
+    places: PackPlace[];
+    each: { text: string; place: PackPlace }[];
+    /** Every part the place names, `each` and the ones no pack knows ("Berlin, Germany"). */
+    parts: PlacePart[];
+  } => {
     let rest = text.slice(0, MAX_PLACE);
     const seen = new Set<Workplace>();
     for (const pattern of DAYS) {
@@ -158,18 +163,23 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
     const workplace = decide(seen);
     // What is left names the places: "US only", "within the UK", "California".
     if (seen.size > 0) rest = rest.replace(FILLER, ' ');
-    let each = places.readEach(rest);
+    let parts = places.readParts(rest);
+    // A field cut at MAX_PLACE: its last part may be cut short ("Ber"), kept only when read.
+    if (text.length > MAX_PLACE && parts.at(-1)?.place === undefined) parts = parts.slice(0, -1);
+    let each = parts.filter((one): one is { text: string; place: PackPlace } => !!one.place);
     // "Remote - must reside in CA, NY or TX": each state, when every code names only one.
     if (CODE_LIST.test(rest)) {
       const codes = rest.match(/\b[A-Z]{2}\b/g) ?? [];
       const states = codes.map((code) => places.regionByCode(code));
       if (states.every((state) => state !== undefined)) {
         each = codes.map((code, i) => ({ text: code, place: states[i] as PackPlace }));
+        parts = each;
       }
     }
     const named = each.map((one) => one.place);
     return {
       each,
+      parts,
       places: named,
       ...(workplace !== undefined ? { workplace } : {}),
       ...(workplace === 'remote' && named.length > 0 ? { openTo: named } : {}),
