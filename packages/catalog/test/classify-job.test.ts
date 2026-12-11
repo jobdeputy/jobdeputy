@@ -110,6 +110,27 @@ describe('reading a listed job (#380)', () => {
     expect(reading.countries).toEqual(['GB', 'IN', 'US']);
   });
 
+  it('past the cap, keeps the places a pack placed ahead of text alone', () => {
+    // 22 places no pack knows, all before "Washington, D.C." by their text.
+    const unknown = Array.from({ length: 22 }, (_, i) => `Aachen ${String(i).padStart(2, '0')}`);
+    const locations = [
+      { text: unknown.slice(0, 11).join('; ') },
+      { text: unknown.slice(11).join('; ') },
+      { text: 'Washington, D.C.; Zwickau' },
+    ];
+    const reading = readers.read({ title: 'Software Engineer', locations }, 'Acme');
+    expect(reading.locations).toHaveLength(MAX_LOCATIONS);
+    expect(reading.locations[0]).toMatchObject({ text: 'Washington, D.C.', country: 'US' });
+    expect(reading.locations.slice(1).map((place) => place.text)).toEqual(
+      unknown.slice(0, MAX_LOCATIONS - 1),
+    );
+    const reversed = readers.read(
+      { title: 'Software Engineer', locations: [...locations].reverse() },
+      'Acme',
+    );
+    expect(reversed.locations).toEqual(reading.locations);
+  });
+
   it('stores a place the feed lists twice once', () => {
     const twice = readers.read(
       { title: 'Software Engineer', locations: [{ text: 'London, UK' }, { text: 'London, UK' }] },
@@ -260,7 +281,11 @@ describe('reclassifiedJob (#380)', () => {
     expect(v0.classifierVersion).toBe(0);
     // The reclassify visit has no text: it/software at the deployed version, no pay, no workplace.
     const reclassified = reclassifiedJob(v0, readers.reread(v0, 'Acme'), NOW) as CatalogJob;
-    expect(reclassified).toMatchObject({ field: 'it', family: 'software', classifierVersion: 1 });
+    expect(reclassified).toMatchObject({
+      field: 'it',
+      family: 'software',
+      classifierVersion: CLASSIFIER_VERSION,
+    });
     expect(reclassified.salary).toBeUndefined();
     // The next list visit has the text: it rewrites the job though the versions are the same.
     const diff = diffListed([lever], new Map([[reclassified.jobId, reclassified]]), SOURCE, NOW, {
@@ -345,6 +370,8 @@ describe('reclassifiedJob (#380)', () => {
  */
 const FINGERPRINTS: Readonly<Record<number, string>> = {
   1: 'd62113ef2995baec',
+  // #482: every part of a field that names several places; known places first past the cap.
+  2: 'd32f7e0e2e227100',
 };
 
 /**
@@ -388,6 +415,24 @@ describe('the classifier version (#380)', () => {
     for (const place of [...US_PLACES, ...GB_PLACES, ...IN_PLACES]) {
       read({ title: 'Software Engineer', locations: [{ text: place.text }] });
     }
+    // Fields that name several places (#482): each part, the ones no pack knows, and the cap.
+    for (const text of [
+      'New York, NY; London, UK; Berlin, Germany',
+      'Remote - US/Canada',
+      'Remote - The Hague / London, UK',
+      'Hybrid - Bengaluru, IN / Pune',
+      'London, UK; EC1A 1BB; 12 Example Street',
+    ]) {
+      read({ title: 'Software Engineer', locations: [{ text }] });
+    }
+    read({
+      title: 'Software Engineer',
+      locations: [
+        { text: Array.from({ length: 15 }, (_, i) => `Aachen ${i}`).join('; ') },
+        { text: Array.from({ length: 15 }, (_, i) => `Bremen ${i}`).join('; ') },
+        { text: 'Washington, D.C.; Austin, TX; Zwickau' },
+      ],
+    });
     for (const pay of PAY_CASES) {
       read({
         title: 'Software Engineer',
