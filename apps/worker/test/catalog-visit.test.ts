@@ -2205,7 +2205,9 @@ describe('a list visit corrects what an older classifier read from the list’s 
       await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
       expect(w.calls.ended[1]).toMatchObject({ validator: 'etag-1' });
     });
-  });
+    // Over 100 jobs read by the real classifier three times: slow on a shared CI runner (the
+    // cap, `RECLASSIFIED_PER_RUN`, is the module's own and not injectable).
+  }, 30_000);
 
   it('counts a rewrite the store says it holds already as written', async () => {
     const ids = ['1'];
