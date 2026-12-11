@@ -17,6 +17,7 @@ import {
   broughtLink,
   broughtSourceUrl,
   type Caller,
+  type CrawlPaste,
   createLogger,
   dailyLimitMessage,
   effectiveDailyLimit,
@@ -98,6 +99,16 @@ export async function bringJob(
     ...(link !== undefined ? { link } : {}),
   };
   const jobId = await jobIdOf(broughtDedupeKey(paste));
+  // The same job on its way: its crawl, when it carries this text; otherwise the person brings
+  // it again once that one ends (never saved silently on the earlier text).
+  const onItsWay = (running: Crawl) =>
+    sameText(running.paste, paste)
+      ? json(200, crawlView(running))
+      : problem(409, 'This job is being saved', {
+          detail: 'This job is still being saved with the text sent before. Try again in a minute.',
+          code: 'job-being-saved',
+          requestId,
+        });
   const sourceUrl = broughtSourceUrl(jobId);
   const sourceId = sourceIdFor(sourceUrl);
 
@@ -134,7 +145,8 @@ export async function bringJob(
           name: 'job.brought',
           entity: { type: 'crawl', id: crawlId },
           actor: 'user',
-          summary: `Job brought: ${input.title}`,
+          // Never the person's own words: the job is in `detail.jobId`.
+          summary: 'Job brought',
           detail: {
             jobId,
             origin,
@@ -168,7 +180,7 @@ export async function bringJob(
       ) {
         // The same job already on its way: its crawl, never counted twice.
         const running = await activeCrawlOf(userId, sourceId, deps);
-        if (running) return json(200, crawlView(running));
+        if (running) return onItsWay(running);
       }
       // No free AI run left: the job is still brought, matched by keywords only.
       if (error instanceof PlatformAllowanceError) {
@@ -209,7 +221,7 @@ export async function bringJob(
       if (activeId === undefined) continue;
       const active: Crawl | undefined = await deps.repo.getCrawl(userId, activeId);
       // Another request's crawl, queued meanwhile, is that request's: answered, never ended.
-      if (isActive(active, deps.now())) return json(200, crawlView(active as Crawl));
+      if (isActive(active, deps.now())) return onItsWay(active as Crawl);
       if (active !== undefined && ACTIVE_CRAWL_STATUSES.includes(active.status)) {
         await endStale(deps, active);
       }
@@ -221,4 +233,19 @@ export async function bringJob(
     code: 'try-again',
     requestId,
   });
+}
+
+/** #385: a running crawl of this job carries exactly this text (and link). */
+function sameText(
+  running: CrawlPaste | undefined,
+  now: Omit<CrawlPaste, 'jobId' | 'origin'>,
+): boolean {
+  return (
+    running !== undefined &&
+    running.title === now.title &&
+    running.companyName === now.companyName &&
+    running.description === now.description &&
+    running.location === now.location &&
+    running.link === now.link
+  );
 }

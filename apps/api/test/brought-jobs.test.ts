@@ -173,7 +173,11 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
   });
 
   it('answers the crawl already making the same job, never counting it twice', async () => {
-    const running = crawl({ crawlId: 'RUNNING', status: 'running' });
+    // The text the crawl carries, as the API keeps it.
+    const first = deps();
+    await route(event(JOB), first.d);
+    const paste = vi.mocked(first.repo.request).mock.calls[0]?.[0].paste;
+    const running = crawl({ crawlId: 'RUNNING', status: 'running', paste } as Partial<Crawl>);
     const { d } = deps({
       request: vi.fn().mockRejectedValue(new DailyLimitError()),
       getSource: vi.fn(async () => ({ activeCrawlId: 'RUNNING' }) as Source),
@@ -182,6 +186,10 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
     const res = await route(event(JOB), d);
     expect(res.statusCode).toBe(200);
     expect(body(res).crawlId).toBe('RUNNING');
+    // The same job with other text: never saved on the earlier text without a word.
+    const edited = await route(event({ ...JOB, description: `${JOB.description} More.` }), d);
+    expect(edited.statusCode).toBe(409);
+    expect(body(edited).code).toBe('job-being-saved');
   });
 
   it('an assistant’s hand-over is checked for a deletion and carries its grant (#386)', async () => {

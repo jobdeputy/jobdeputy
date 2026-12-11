@@ -1137,6 +1137,9 @@ export const en = {
         description: 'Paste the job’s text (at least a sentence).',
         location: 'Shorten the location.',
         link: 'This isn’t a web link. Leave it empty, or paste the job’s address.',
+        /** The same job is still being saved with the text sent before. */
+        beingSaved:
+          'This job is still being saved with what you sent before. Try again in a minute.',
       },
     },
     eyebrow: 'Search',

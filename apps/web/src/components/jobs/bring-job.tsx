@@ -257,6 +257,7 @@ function withScheme(typed: string): string {
 function refusal(failure: unknown): string {
   if (failure instanceof ApiError) {
     if (failure.code === 'too-many-active-crawls') return findText.errors.busy;
+    if (failure.code === 'job-being-saved') return text.errors.beingSaved;
     if (failure.code === 'daily-limit-reached') return findText.errors.daily;
     if (failure.code === 'cost-paused') return findText.errors.paused;
     if (failure.kind === 'offline' || failure.kind === 'server' || failure.kind === 'unsure') {
