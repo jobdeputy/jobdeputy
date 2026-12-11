@@ -286,7 +286,7 @@ async function catalogMatch(
     | { title: string; companyName?: string; closedAt?: string }
     | { gone: true }
     | { unread: true };
-  /** Gone for good (the posting left, its board opted out or was removed): never sent. */
+  /** Gone for good (the posting left or its ttl passed, or its board opted out): never sent. */
   final?: true;
 }> {
   if (!isBrought(job) || !job.catalogRef) return {};
