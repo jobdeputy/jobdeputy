@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADAPTERS } from '../src/registry.js';
+import { sitemapHostKey } from '../src/resolve.js';
 
 /**
  * #384: the opt-out script (`scripts/catalog-opt-out.sh`), run against a stand-in `aws` that
@@ -101,8 +102,13 @@ describe('the opt-out script (#384)', () => {
       ['jobdeputy-dev-iad', 'acme'],
       ['jobdeputy-dev-iad', 'green-house:acme'],
       ['jobdeputy-dev-iad', 'smartrecruiters:acme'],
-      // #391: not a whole opt-out yet (#462).
-      ['jobdeputy-dev-iad', 'sitemap:careers-acme.icims.com'],
+      // #462: a sitemap board's key is its host, as `sitemapHostKey` makes it: nothing else.
+      ['jobdeputy-dev-iad', 'sitemap:careers-acme.icims.com/jobs'],
+      ['jobdeputy-dev-iad', 'sitemap:careers.acme.com.'],
+      ['jobdeputy-dev-iad', 'sitemap:acme'],
+      ['jobdeputy-dev-iad', 'sitemap:93.184.216.34'],
+      ['jobdeputy-dev-iad', 'sitemap:-acme.com'],
+      ['jobdeputy-dev-iad', `sitemap:${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(10)}.com`],
       ['jobdeputy-dev-iad', 'greenhouse:jd-test-1234'],
       ['jobdeputy-dev-iad', `greenhouse:${'a'.repeat(500)}`],
     ]) {
@@ -165,6 +171,26 @@ describe('the opt-out script (#384)', () => {
       });
       expect(result.stdout).toContain('Before: not in the catalog');
       expect(result.stdout).toContain('After: status opted_out, open jobs 0, visit idle');
+      expect(result.stdout).toContain('Done: no open job left');
+    },
+  );
+
+  it.skipIf(!hasJq)(
+    "records a sitemap board's opt-out (#462): every page of its host, for a person's crawl too",
+    () => {
+      // The key the API and the crawl worker read for a page on that host.
+      const key = sitemapHostKey(new URL('https://careers-acme.icims.com/jobs/1234/job')) ?? '';
+      expect(key).toBe('sitemap:careers-acme.icims.com');
+      const result = run(['jobdeputy-dev-iad', key, '--new-board', '--profile', 'p']);
+      expect(result.status).toBe(0);
+      expect(stored()).toMatchObject({
+        boardKey: { S: key },
+        adapter: { S: 'sitemap' },
+        status: { S: 'opted_out' },
+      });
+      expect(result.stdout).toContain(
+        "A sitemap board: a person's crawl now requests no page of careers-acme.icims.com",
+      );
       expect(result.stdout).toContain('Done: no open job left');
     },
   );

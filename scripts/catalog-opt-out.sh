@@ -34,11 +34,16 @@ adapter="${board%%:*}"
 known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done
 [[ "$known" == true ]] || { echo "Unknown adapter $adapter (one of: $adapters)" >&2; exit 1; }
-# #391: a sitemap board's row would stop the catalog only. A person's crawl finds such a site by
-# its host, not by this key, and would go on reading it: not a whole opt-out yet (#462).
+# #462: a sitemap board's key is `sitemap:<host>`, the host alone, as the crawl API and worker look
+# it up for every page of that host (`sitemapHostKey` in packages/catalog/src/resolve.ts): a
+# lowercase DNS name of at most 128 characters, never an address, a path or a trailing dot.
+host_pattern='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
 if [[ "$adapter" == sitemap ]]; then
-  echo "Refusing $board: an opt-out of a sitemap board does not stop a person's crawl of its host yet (#462). See docs/runbooks/catalog.md, 'The sitemap adapter'." >&2
-  exit 1
+  site="${board#sitemap:}"
+  if [[ ! "$site" =~ $host_pattern ]] || ((${#site} < 4 || ${#site} > 128)); then
+    echo "Not a sitemap board key: $board (sitemap:<host>, for example sitemap:careers-acme.icims.com)" >&2
+    exit 1
+  fi
 fi
 command -v jq >/dev/null || { echo "jq is needed" >&2; exit 1; }
 new_board=false
@@ -98,6 +103,9 @@ fi
 
 after=$(read_board) || { echo "Could not read $board from $table" >&2; exit 1; }
 echo "After: $(echo "$after" | describe)"
+if [[ "$adapter" == sitemap ]]; then
+  echo "A sitemap board: a person's crawl now requests no page of $site, whatever its path; other hosts of the employer (www. or not) need their own opt-out."
+fi
 open=$(echo "$after" | jq -r '.Item.counts.M.open.N // "0"')
 if [[ "$open" == 0 ]]; then
   echo "Done: no open job left. The board is never visited again."

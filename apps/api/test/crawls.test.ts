@@ -1451,6 +1451,47 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(r2.request).not.toHaveBeenCalled();
   });
 
+  it('#462: refuses a link on the host of an opted-out or paused sitemap board, whatever the switches say', async () => {
+    const PAGE = 'https://Careers.Acme.com/jobs/1234-engineer';
+    const siteBoard = (status: CatalogBoard['status']) =>
+      board({ boardKey: 'sitemap:careers.acme.com', adapter: 'sitemap', status });
+    for (const status of ['opted_out', 'paused'] as const) {
+      for (const switches of [ON, CATALOG_OFF]) {
+        const { d, repo, catalog } = withCatalog(siteBoard(status), {
+          switches: vi.fn(async () => switches),
+        });
+        const res = await route(post(PAGE), d);
+        expect(res.statusCode).toBe(409);
+        expect(body(res).code).toBe('not_read');
+        expect(repo.request).not.toHaveBeenCalled();
+        // One read, of the board's row only.
+        expect(catalog.board).toHaveBeenCalledTimes(1);
+        expect(catalog.board).toHaveBeenCalledWith('sitemap:careers.acme.com');
+        expect(catalog.switches).not.toHaveBeenCalled();
+      }
+    }
+    // Any other status, or no row: today's crawl, never an answer from the catalog or a visit.
+    for (const found of [siteBoard('ok'), siteBoard('blocked'), siteBoard('removed'), undefined]) {
+      const { d, repo, catalog } = withCatalog(found);
+      expect((await route(post(PAGE), d)).statusCode).toBe(202);
+      expect(sent(repo)?.catalog).toBeUndefined();
+      expect(catalog.requestVisit).not.toHaveBeenCalled();
+    }
+    // The row cannot be read: 503, never a read on a guess (it may be opted out).
+    const { d: down, repo: r2 } = withCatalog(undefined, {
+      board: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    });
+    expect((await route(post(PAGE), down)).statusCode).toBe(503);
+    expect(r2.request).not.toHaveBeenCalled();
+    // A host no sitemap board can have (over 128 characters): no read at all.
+    const long = `https://${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(10)}.com/jobs`;
+    const { d: ip, catalog: c3 } = withCatalog(siteBoard('opted_out'));
+    expect((await route(post(long), ip)).statusCode).toBe(202);
+    expect(c3.board).not.toHaveBeenCalled();
+  });
+
   it('asks no visit where the catalog may only be read (the MCP server)', async () => {
     const { d, catalog } = withCatalog(board({ status: 'new' }));
     const spy = catalog.requestVisit;

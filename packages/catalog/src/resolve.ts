@@ -58,6 +58,25 @@ export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
 }
 
 /**
+ * A host a sitemap board may have (the sitemap adapter's own check, `sitemapRef`): a lowercase
+ * DNS name of at most 128 characters whose last label starts with a letter (never an address).
+ */
+const SITEMAP_HOST =
+  /^(?=.{4,128}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * #462: the key of the sitemap board on a link's host (`sitemap:<host>`, as the sitemap adapter
+ * keys its boards), for a link no adapter names. A sitemap board covers its whole host: an
+ * `opted_out` or `paused` row refuses every person's read of a page there (`catalogOnlyRefusal`),
+ * whatever the switches say. Undefined for a host no sitemap board can have, so no row is read.
+ */
+export function sitemapHostKey(url: URL): string | undefined {
+  // `Acme.com.` and `acme.com` are one host: the URL parser lowercases, the dot is dropped here.
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  return SITEMAP_HOST.test(host) ? `sitemap:${host}` : undefined;
+}
+
+/**
  * #374: the same for a board the crawl worker reached some other way: a list run's company, a
  * page that redirects to the board, or one that embeds it.
  */

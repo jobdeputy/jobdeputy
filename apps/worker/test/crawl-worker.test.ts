@@ -918,7 +918,10 @@ describe('crawl worker: the catalog (#374)', () => {
     const catalog = {
       switches: vi.fn(async () => options.switches ?? ON),
       costMode: vi.fn(async () => 'normal' as const),
-      board: vi.fn(async (_key: string) => board),
+      // #462: a page's host is asked as a sitemap board (`sitemap:<host>`): only that row's own key.
+      board: vi.fn(async (key: string) =>
+        key.startsWith('sitemap:') && board?.boardKey !== key ? undefined : board,
+      ),
       jobs: vi.fn(async (_b: string, jobId?: string) =>
         jobId ? [catalogJob('77')] : [catalogJob('77'), catalogJob('78', { closedAt: 'x' })],
       ),
@@ -1133,6 +1136,85 @@ describe('crawl worker: the catalog (#374)', () => {
     );
   });
 
+  describe("a sitemap board's host (#462)", () => {
+    const SITE = 'https://careers.acme.com/jobs/1234-engineer';
+    const KEY = 'sitemap:careers.acme.com';
+    const siteRow = (status: CatalogBoard['status']) =>
+      row({ boardKey: KEY, adapter: 'sitemap', status } as Partial<CatalogBoard>);
+
+    /** As the real fetcher: `beforeHop` before each hop; URL_ redirects to SITE, or its robots.txt does. */
+    function siteHops(ctx: ReturnType<typeof withCatalog>, via: 'page' | 'robots' = 'page') {
+      const requested: string[] = [];
+      ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+        await beforeHop?.(new URL(url), { pageRequested: false });
+        if (via === 'robots' && url === URL_) {
+          await beforeHop?.(new URL('https://careers.acme.com/robots.txt'), {
+            pageRequested: false,
+          });
+        }
+        requested.push(url);
+        if (url === URL_ && via === 'page') {
+          await beforeHop?.(new URL(SITE), { pageRequested: true });
+          requested.push(SITE);
+        }
+        // A second request to the site's host (as a posting's description would be).
+        if (url === SITE || (url === URL_ && via === 'page')) {
+          await beforeHop?.(new URL(`${SITE}?again`), { pageRequested: true });
+        }
+        return page({ url: url === URL_ && via === 'page' ? SITE : url });
+      });
+      return requested;
+    }
+
+    it.each(['opted_out', 'paused'] as const)(
+      "never requests a page on a %s board's host: by a link, a redirect hop, a robots.txt hop or a list run, whatever the switches",
+      async (status) => {
+        for (const [url, via, parent] of [
+          [SITE, 'page', undefined],
+          [URL_, 'page', undefined],
+          [URL_, 'robots', undefined],
+          [SITE, 'page', 'L1'],
+        ] as const) {
+          for (const switches of [CATALOG_OFF, ON]) {
+            const ctx = withCatalog(url, siteRow(status), {
+              switches,
+              ...(parent ? { parent } : {}),
+            });
+            const requested = siteHops(ctx, via);
+            expect(await processRecord(record(), ctx.deps)).toBe('failed');
+            expect(ctx.state.error?.code).toBe('not_read');
+            expect(requested.filter((u) => u.startsWith('https://careers.acme.com/'))).toEqual([]);
+            expect(ctx.catalog.board).toHaveBeenCalledWith(KEY);
+          }
+        }
+      },
+    );
+
+    it('reads the host as before with any other row, or none: one read of its row per attempt', async () => {
+      for (const board of [siteRow('ok'), siteRow('blocked'), undefined]) {
+        for (const url of [SITE, URL_]) {
+          const ctx = withCatalog(url, board, { switches: ON });
+          const requested = siteHops(ctx);
+          expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+          expect(requested).toContain(SITE);
+          // Never answered from the catalog, never added to it.
+          expect(ctx.catalog.jobs).not.toHaveBeenCalled();
+          expect(ctx.catalog.addBoard).not.toHaveBeenCalled();
+          const asked = ctx.catalog.board.mock.calls.map((c) => c[0]);
+          expect(asked.filter((k) => k === KEY)).toHaveLength(1);
+        }
+      }
+    });
+
+    it('retries, and never requests the host, while its row cannot be read', async () => {
+      const ctx = withCatalog(SITE, undefined);
+      const requested = siteHops(ctx);
+      ctx.catalog.board.mockRejectedValue(new Error('unreadable'));
+      await expect(processRecord(record(1), ctx.deps)).rejects.toBeInstanceOf(RetryLaterError);
+      expect(requested).toEqual([]);
+    });
+  });
+
   // #395: the same for Teamtailor and Pinpoint, whose every page on the company's host names
   // the board, the site's root included.
   describe.each([
@@ -1187,7 +1269,11 @@ describe('crawl worker: the catalog (#374)', () => {
     // The page, the hop, the feed, then the postings' descriptions: one ask of the catalog.
     expect(requested.slice(0, 3)).toEqual([URL_, BOARD_URL, LIST]);
     expect(requested.length).toBeGreaterThan(3);
-    expect(ctx.catalog.board).toHaveBeenCalledTimes(1);
+    // #462: and the employer's own page's host once, as a sitemap board.
+    expect(ctx.catalog.board.mock.calls.map((c) => c[0])).toEqual([
+      'sitemap:jobs.example.com',
+      'greenhouse:acme',
+    ]);
   });
 
   it("counts a posting that redirects into a held board as a description not read, the crawl's own jobs kept", async () => {
