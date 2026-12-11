@@ -51,8 +51,9 @@ export class CatalogSnapshotStore {
   /**
    * The object, or `undefined` when there is none. Read at most twice: again after an "access
    * denied" for a key that a listing then holds (it was written in between), and again after
-   * compressed bytes that do not open (a download cut short). Bytes that do not open twice
-   * are a damaged file.
+   * compressed bytes that do not open (a download cut short). The two reads are all there
+   * are, whichever cause used the first: bytes that do not open on the last one are a damaged
+   * file (were it only a download cut short, the stream's next try reads the file whole).
    */
   async get(key: string): Promise<StoredSnapshot | undefined> {
     for (let attempt = 0; ; attempt += 1) {
