@@ -58,7 +58,7 @@ export function SignedInLayout({
           // #408: in the set-up, the home page's floating, frosted header (the brand and Sign out).
           report
             ? 'border-b border-line-soft sm:px-[clamp(21px,4vw,55px)]'
-            : 'mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6',
+            : 'sticky top-3 z-20 mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6',
         )}
       >
         <span className="inline-flex min-h-11 min-w-0 items-center gap-2 py-0.5 pe-2.5">
