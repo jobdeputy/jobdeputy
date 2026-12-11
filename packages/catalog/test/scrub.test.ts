@@ -33,6 +33,8 @@ describe('scrubPersonalData (#381)', () => {
       '+91-9876543210',
       '+44 20—7946—0958',
       '9876543210',
+      '0207 946 0958',
+      '07700 900123',
     ]) {
       // A phone's own label is no ID's ("number", "No.").
       for (const label of ['Phone number:', 'Mobile No.', 'Contact number -']) {
@@ -82,6 +84,11 @@ describe('scrubPersonalData (#381)', () => {
       'In this role you will reach out to Microsoft for partner escalations.',
       'Contract period: 1.1.2026 - 31.12.2026',
       'Recruiter - Technical Hiring',
+      'Our ARR is 1500000000 today',
+      'Serve 1000 500 2000 users',
+      '- Proactively reach out to Prospects.',
+      'Contact Salesforce.',
+      'Reach out to Engineering Leadership.',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);
   });

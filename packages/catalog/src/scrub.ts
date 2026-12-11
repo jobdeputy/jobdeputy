@@ -42,7 +42,7 @@ const PHONE_LABEL_BEFORE =
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
  */
 const UNMARKED_PHONE =
-  /^(?:\d{10,11}|\d{3}([-. ])\d{3}\1\d{4}|\d{5} \d{5,6}|\d{4} \d{3} \d{3,4}|\d{3} \d{4} \d{4})$/u;
+  /^(?:[06-9]\d{9}|0\d{10}|\d{3}([-. ])\d{3}\1\d{4}|[06-9]\d{4} \d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
 /** After a number that is not a phone's: a currency or an amount's unit. */
 const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
 /** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
@@ -177,6 +177,22 @@ const NOT_NAMES = new Set([
   'teams',
   'vendors',
   'candidates',
+  'prospects',
+  'leadership',
+  'leaders',
+  'executives',
+  // A product or a company asked about, not a person ("Contact Salesforce.").
+  'salesforce',
+  'hubspot',
+  'workday',
+  'microsoft',
+  'google',
+  'amazon',
+  'aws',
+  'oracle',
+  'sap',
+  'linkedin',
+  'zendesk',
 ]);
 /** A contact line longer than this is a paragraph, not a line about one person. */
 const CONTACT_LINE_CHARS = 300;
@@ -197,7 +213,9 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
-  // "1 000 000 000", "192.168.100.200") are not.
+  // "1 000 000 000", "192.168.100.200") are not. A run of digits or groups with no separator
+  // a phone uses is one only as an Indian mobile or with a trunk 0 ("9876543210",
+  // "0207 946 0958"): a figure ("ARR of 1500000000", "1000 500 2000 users") is not.
   return marked || UNMARKED_PHONE.test(match);
 }
 
@@ -237,7 +255,8 @@ function namesContact(line: string): boolean {
     const name = found?.[2];
     if (name === undefined) continue;
     const words = name.split(' ').map((word) => word.replace(/[.'’-]/g, '').toLowerCase());
-    if (!words.some((word) => word.length > 1 && !NOT_NAMES.has(word))) continue;
+    // Every word of a name is a name's: "Engineering Leadership" is a team's.
+    if (words.some((word) => word.length < 2 || NOT_NAMES.has(word))) continue;
     // A name stands after a colon ("Recruiter: Jane Doe"), or after words that ask the reader
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
@@ -258,7 +277,9 @@ function namesContact(line: string): boolean {
       continue;
     }
     const rest = after.slice(found?.[0].length ?? 0);
-    if (words.length > 1 || /^\s*(?:[.!?]|$)/.test(rest)) return true;
+    if (words.length > 1) return true;
+    // One word: a plural ("reach out to Prospects.") is whom a role deals with.
+    if (/^\s*(?:[.!?]|$)/.test(rest) && !/[^s]s$/.test(words[0] ?? '')) return true;
   }
   return false;
 }

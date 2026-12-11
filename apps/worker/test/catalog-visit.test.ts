@@ -683,6 +683,9 @@ describe('jobs a list names without reading them (#391)', () => {
       });
       await expect(w.run()).resolves.toMatchObject({ requests: 0 });
       expect(w.calls.requests).toEqual([]);
+      // Nor does it write a list visit's result for the board (#381).
+      expect(w.calls.ended[0]).not.toHaveProperty('status');
+      expect(w.calls.ended[0]).not.toHaveProperty('nextVisitAt');
     }
   });
 
@@ -1422,8 +1425,12 @@ describe('descriptions (#381)', () => {
           texts: { stored: 1, gone: 1, failed: 1 },
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-        // Our own storage failing is not the posting's: not counted toward giving up.
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        // Our own storage failing counts toward giving up too (it may never stop failing).
+        expect(w.jobs.get('job-2')?.detail).toEqual({
+          state: 'wanted',
+          triedAt: iso(NOW),
+          tries: 1,
+        });
         expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {

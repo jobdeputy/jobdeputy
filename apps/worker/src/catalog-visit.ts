@@ -569,6 +569,8 @@ export async function runVisit(
     // Below.
   }
   if (!reviewed) {
+    // A `details` visit says nothing of the board: its list visit blocks or skips it.
+    if (reason === 'details') return endDetails('skipped', 'not_reviewed');
     if (board.counts.open > 0) {
       return finish(
         { kind: 'blocked', code: 'not_reviewed', ...(await part()) },
@@ -791,8 +793,10 @@ export async function runVisit(
         out.set(job.jobId, noText(job, written?.rev));
         continue;
       }
+      // A text that cannot be stored counts toward giving up too: a job our own storage keeps
+      // refusing would otherwise keep the list's "unchanged" off for ever.
       const described = await storeText(job, listedJob.description, written?.rev);
-      out.set(job.jobId, described ?? failedText(job, written?.rev, false));
+      out.set(job.jobId, described ?? failedText(job, written?.rev));
     }
     return [...out.values()];
   };
@@ -921,6 +925,7 @@ export async function runVisit(
         progressed += 1;
         continue;
       }
+      const storedBefore = report.texts.stored;
       const text = await storeText(job, read.description);
       // The revision the text was read at, so a later edit to it alone is seen (a job stored
       // before revisions were read gets one here).
@@ -929,11 +934,12 @@ export async function runVisit(
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
-        await save([failedText(job, undefined, false)], 'written');
+        await save([failedText(job, undefined)], 'written');
         continue;
       }
       await save([described], 'written');
-      fetched += 1;
+      // A text scrubbed to nothing is no text: settled, not fetched.
+      if (report.texts.stored > storedBefore) fetched += 1;
       progressed += 1;
     }
     return done(false);
