@@ -886,10 +886,12 @@ export async function runVisit(
    * A wanted job whose text failed this visit: tried after the others next time, and after
    * `TEXT_TRIES` visits waited for no more (a posting that always fails is not asked for ever).
    */
-  const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
+  const failedText = (job: CatalogJob, rev?: number, counted = true, ours = false): CatalogJob => {
     // A person's request is for now: one that failed is settled (the job stays wanted for the
-    // board's own visits), so a host that keeps refusing never brings a visit every day.
-    if (requested.has(job.jobId)) {
+    // board's own visits), so a host that keeps refusing never brings a visit every day. Not
+    // when our own storage failed (`ours`): the request waits for the next visit, as a fetched
+    // job whose file is missing is asked for by nothing else.
+    if (requested.has(job.jobId) && !ours) {
       settled.add(job.jobId);
       unanswered.add(job.jobId);
     }
@@ -971,7 +973,7 @@ export async function runVisit(
       // the bucket must not retire jobs (the next visit stores it).
       const described = await storeText(job, listedJob.description, written?.rev);
       if (described === undefined) storageDown = true;
-      out.set(job.jobId, described ?? failedText(job, written?.rev, false));
+      out.set(job.jobId, described ?? failedText(job, written?.rev, false, true));
     }
     return [...out.values()];
   };
@@ -1057,11 +1059,17 @@ export async function runVisit(
           hostFaults = 0;
           continue;
         }
-        // A body that is not JSON (`SyntaxError`) is that job's failure too: the list's result
-        // is still written. Any other fault (a bug of ours, a TypeError; our own storage) fails
-        // the message, as anywhere else in the visit, so it is seen.
+        // A body that is not JSON (`SyntaxError`), or one of a shape its reader cannot take (a
+        // `TypeError`, a `RangeError` on a null or odd body), is that job's failure too, logged
+        // with its code: the list's result is still written, and one odd posting never fails
+        // the board's every message. Any other fault (our own storage) fails the message, as
+        // anywhere else in the visit, so it is seen.
         const stopped = await stoppedBy(error).catch((fault: unknown) => {
-          if (fault instanceof SyntaxError) {
+          if (
+            fault instanceof SyntaxError ||
+            fault instanceof TypeError ||
+            fault instanceof RangeError
+          ) {
             return { kind: 'failed' as const, code: fault.name };
           }
           throw fault;
@@ -1130,7 +1138,7 @@ export async function runVisit(
       if (described === undefined) {
         // Our own storage: counts nothing toward giving up (above), and the rest would be
         // read for nothing while it fails.
-        await save([failedText(job, undefined, false)], 'written');
+        await save([failedText(job, undefined, false, true)], 'written');
         return done(false);
       }
       await save([described], 'written');

@@ -64,6 +64,8 @@ vi.mock('@jobdeputy/catalog', async (original) => {
         // As the feeds' readers do: a body they cannot use is a format error.
         const body = JSON.parse(text) as { description?: string; revisedAt?: string } | null;
         if (body === null) throw new real.FeedFormatError('The posting could not be read');
+        // A reader's own bug on an odd body.
+        if ((body as { odd?: boolean }).odd) throw new TypeError('Cannot read properties of null');
         if (body.description === undefined) return undefined;
         return {
           description: body.description,
@@ -1823,6 +1825,45 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('counts a posting its reader throws a TypeError on as that job’s failure', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
+          jobs: [waitingJob('1'), waitingJob('2')],
+          answers: { [posting('1')]: { odd: true }, [posting('2')]: { description: TEXT } },
+        });
+        await expect(w.run()).resolves.toMatchObject({ texts: { stored: 1, failed: 1 } });
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', tries: 1 });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('keeps a request our own storage failed for, for the next visit', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1', { detail: { state: 'fetched' } })],
+          answers: { [posting('1')]: { description: TEXT } },
+        });
+        w.deps.descriptions.save = async () => {
+          throw new Error('SlowDown');
+        };
+        await w.run();
+        expect(w.calls.ended[0]?.detailsDone ?? []).not.toContain('job-1');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('counts a posting the host refuses (403) as a try, and goes on to the next', async () => {
       adapterMode.inList = false;
       try {
@@ -1961,8 +2002,8 @@ describe('descriptions (#381)', () => {
           jobs: ids.map((id) => waitingJob(id)),
           answers: Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
         });
-        // Every text fails to be stored: the step stops at the first, whose request is settled
-        // (unanswered); the rest wait for the planner's next daily try.
+        // Every text fails to be stored: the step stops at the first; every request (that one's
+        // too: our storage's failure is no answer) waits for the planner's next daily try.
         w.deps.descriptions.save = async () => {
           throw new Error('SlowDown');
         };
@@ -1970,8 +2011,8 @@ describe('descriptions (#381)', () => {
           outcome: 'described',
           texts: { stored: 0, failed: 1 },
         });
-        // The failed one's request is settled; no progress, so no `details` visit is queued.
-        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
+        // No progress, so no `details` visit is queued.
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: [] });
         expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
       } finally {
         adapterMode.inList = true;
