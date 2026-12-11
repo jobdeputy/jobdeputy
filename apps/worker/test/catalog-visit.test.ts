@@ -1521,7 +1521,8 @@ describe('descriptions (#381)', () => {
           triedAt: iso(NOW),
           tries: 1,
         });
-        expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: ['job-2'] }]);
+        // A failed request is settled too (the job stays wanted for the board's own visits).
+        expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: ['job-1', 'job-2'] }]);
         // At its last try, a posting that keeps failing is waited for no more.
         const last = world({
           board: {
@@ -1842,7 +1843,7 @@ describe('descriptions (#381)', () => {
           triedAt: iso(NOW),
           tries: 1,
         });
-        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-2'] });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
       } finally {
         adapterMode.inList = true;
       }
@@ -1913,8 +1914,8 @@ describe('descriptions (#381)', () => {
           jobs: ids.map((id) => waitingJob(id)),
           answers: Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
         });
-        // Every text fails to be stored: the step stops at the first, and the requests stay,
-        // for the planner's next daily try.
+        // Every text fails to be stored: the step stops at the first, whose request is settled
+        // (unanswered); the rest wait for the planner's next daily try.
         w.deps.descriptions.save = async () => {
           throw new Error('SlowDown');
         };
@@ -1922,7 +1923,8 @@ describe('descriptions (#381)', () => {
           outcome: 'described',
           texts: { stored: 0, failed: 1 },
         });
-        expect(w.calls.ended[0]).toMatchObject({ detailsDone: [] });
+        // The failed one's request is settled; no progress, so no `details` visit is queued.
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
         expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
       } finally {
         adapterMode.inList = true;
@@ -2800,6 +2802,8 @@ describe('a list visit corrects what an older classifier read from the list’s 
     await expect(w.run()).resolves.toMatchObject({ unread: 1, texts: { stored: 0 } });
     expect(w.jobs.get('job-1')).toEqual(first.jobs.get('job-1'));
     expect(w.texts.size).toBe(0);
+    // Its request is settled: no read of this list would give it.
+    expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
   });
 
   it('keeps a one-job board whose only job the readers throw on `ok` for 40 days, its job open', async () => {

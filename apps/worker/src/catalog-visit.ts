@@ -381,6 +381,8 @@ export async function runVisit(
   // or found none for (which settle a request).
   const requested = new Set(board.detailsRequested ?? []);
   const settled = new Set<string>();
+  /** Of `settled`, requests settled without an answer (their fetch failed): no progress. */
+  const unanswered = new Set<string>();
   const reason = board.visit.reason;
   // #380: every run of this visit so far read every listed job with these readers, threw on
   // none and left no classifier rewrite over its cap: only then may a list whose jobs carry
@@ -675,7 +677,8 @@ export async function runVisit(
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.
   if (block === 'never_read') {
     // A `details` visit says nothing of the board: its list visit blocks it.
-    if (reason === 'details') return endDetails('skipped', 'never_read');
+    // (One whose earlier runs wrote jobs ends as the list visit it then was.)
+    if (reason === 'details' && !changed) return endDetails('skipped', 'never_read');
     return finish(
       { kind: 'blocked', code: 'never_read', ...(await part()) },
       { count: { adapter: adapter.id, failed: false } },
@@ -695,7 +698,7 @@ export async function runVisit(
   }
   if (!reviewed) {
     // A `details` visit says nothing of the board: its list visit blocks or skips it.
-    if (reason === 'details') return endDetails('skipped', 'not_reviewed');
+    if (reason === 'details' && !changed) return endDetails('skipped', 'not_reviewed');
     if (board.counts.open > 0) {
       return finish(
         { kind: 'blocked', code: 'not_reviewed', ...(await part()) },
@@ -884,6 +887,12 @@ export async function runVisit(
    * `TEXT_TRIES` visits waited for no more (a posting that always fails is not asked for ever).
    */
   const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
+    // A person's request is for now: one that failed is settled (the job stays wanted for the
+    // board's own visits), so a host that keeps refusing never brings a visit every day.
+    if (requested.has(job.jobId)) {
+      settled.add(job.jobId);
+      unanswered.add(job.jobId);
+    }
     const tried = triedTextJob(job, at, counted);
     if (tried === undefined) {
       // Given up: waited for no more until its listing changes (not by a launch either: its
@@ -928,8 +937,14 @@ export async function runVisit(
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
-      // Not a job the readers threw on (#380): none of those is written.
-      if (job === undefined || unreadIds.has(listedJob.jobId) || !wantsText(job, requested)) {
+      if (job === undefined || !wantsText(job, requested)) continue;
+      // Not a job the readers threw on (#380): none of those is written. A request for one is
+      // settled: no read of this list would give it.
+      if (unreadIds.has(listedJob.jobId)) {
+        if (requested.has(listedJob.jobId)) {
+          settled.add(listedJob.jobId);
+          unanswered.add(listedJob.jobId);
+        }
         continue;
       }
       // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
@@ -1526,8 +1541,9 @@ export async function runVisit(
         {
           more:
             inList &&
-            // Progress on a person's request, not a job nobody asked for settled again.
-            [...settled].some((id) => requested.has(id)) &&
+            // Progress on a person's request, not a job nobody asked for settled again, nor a
+            // request settled because it failed.
+            [...settled].some((id) => requested.has(id) && !unanswered.has(id)) &&
             stored !== undefined &&
             requested.size > requestsDone(requested, stored, settled).length,
         };
