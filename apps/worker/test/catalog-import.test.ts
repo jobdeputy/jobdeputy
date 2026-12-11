@@ -13,7 +13,7 @@ import {
   type ClockSample,
   checkClock,
   clockLimitMs,
-  clockSkewMs,
+  clockSkewBounds,
   type ImportDeps,
   type ImportOptions,
   ImportRefused,
@@ -540,14 +540,17 @@ describe('what keeps a run deliberate (#387)', () => {
 describe('the clock check at the import’s start (#452)', () => {
   const SERVER = Date.parse('2026-12-11T09:00:00.000Z');
   /**
-   * AWS as seen from a machine whose clock is `skewMs` ahead: each request takes `rttMs`, the
-   * server answers half-way, and its `Date` header has whole seconds only.
+   * AWS as seen from a machine whose clock is `skewMs` ahead, through one client: its first call
+   * spends `setUpMs` on credentials, DNS and TLS before the request goes (counted in that
+   * call's window), each request then takes `rttMs` with the answer made half-way, and the
+   * `Date` header has whole seconds only. `phaseMs` moves the calls within the second.
    */
-  const aws = (skewMs: number, rttMs = 80) => {
-    let server = SERVER + 123;
-    const samples: ClockSample[] = [];
+  const aws = (skewMs: number, { setUpMs = 1_000, rttMs = 100, phaseMs = 0 } = {}) => {
+    let server = SERVER + phaseMs;
+    let calls = 0;
     const sample = async (): Promise<ClockSample> => {
       const sentAt = server + skewMs;
+      if (calls++ === 0) server += setUpMs;
       const answeredAt = server + rttMs / 2;
       server += rttMs;
       const taken = {
@@ -555,49 +558,87 @@ describe('the clock check at the import’s start (#452)', () => {
         receivedAt: server + skewMs,
         serverDate: new Date(Math.floor(answeredAt / 1000) * 1000).toUTCString(),
       };
-      samples.push(taken);
-      // The next request a little later, so the samples fall in other seconds.
-      server += 377;
+      server += 337;
       return taken;
     };
-    return { sample, samples };
+    return { sample, calls: () => calls };
   };
 
-  it('takes the median of the samples’ midpoints against the Date header', async () => {
-    const { sample, samples } = aws(0);
-    const skew = await checkClock(sample, CLOCK_SKEW_LIMIT_MS);
-    expect(samples).toHaveLength(CLOCK_SAMPLES);
-    // A whole-second header puts any one sample within half a second, plus half the round trip.
-    expect(Math.abs(skew)).toBeLessThanOrEqual(500 + 40);
-    expect(
-      clockSkewMs([
-        { sentAt: 10_000, receivedAt: 10_200, serverDate: new Date(9_000).toUTCString() },
-        { sentAt: 20_000, receivedAt: 20_200, serverDate: new Date(19_000).toUTCString() },
-        { sentAt: 30_000, receivedAt: 30_200, serverDate: new Date(25_000).toUTCString() },
-      ]),
-    ).toBe(10_100 - 9_500);
+  it('bounds the skew by the whole second of the Date header and the round trip', () => {
+    const date = new Date(9_000).toUTCString();
+    // Sent at 10.0 s and back at 10.2 s by this clock; AWS answered within 9.0 to 10.0 s.
+    expect(clockSkewBounds({ sentAt: 10_000, receivedAt: 10_200, serverDate: date })).toEqual({
+      lowMs: 10_000 - 10_000,
+      highMs: 10_200 - 9_000,
+      rttMs: 200,
+    });
+    expect(clockSkewBounds({ sentAt: 1, receivedAt: 2, serverDate: 'soon' })).toBeUndefined();
   });
 
-  it('refuses to run with a clock more than 2 s off, ahead or behind, naming the skew', async () => {
+  it('accepts a correct clock behind a slow first call, wherever the calls fall in the second', async () => {
+    for (let phaseMs = 0; phaseMs < 1_000; phaseMs += 50) {
+      const run = aws(0, { setUpMs: 1_000, rttMs: 100, phaseMs });
+      // The lanes' usual limit: every list adapter's gap is 1 s.
+      const bounds = await checkClock(run.sample, clockLimitMs([1_000]));
+      // The first call warms the client and is not used; then the samples.
+      expect(run.calls()).toBe(CLOCK_SAMPLES + 1);
+      expect(bounds.rttMs).toBe(100);
+      expect(bounds.lowMs).toBeLessThanOrEqual(0);
+      expect(bounds.highMs).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('uses the sample with the shortest round trip', async () => {
+    const rtts = [5_000, 900, 60, 700];
+    let server = SERVER;
+    const sample = async (): Promise<ClockSample> => {
+      const rtt = rtts.shift() ?? 100;
+      const taken = {
+        sentAt: server,
+        receivedAt: server + rtt,
+        serverDate: new Date(Math.floor((server + rtt / 2) / 1000) * 1000).toUTCString(),
+      };
+      server += rtt + 250;
+      return taken;
+    };
+    expect((await checkClock(sample, CLOCK_SKEW_LIMIT_MS)).rttMs).toBe(60);
+  });
+
+  it('refuses a clock 3 s off, ahead or behind, naming the skew', async () => {
     await expect(checkClock(aws(3_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(ImportRefused);
-    await expect(checkClock(aws(3_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(
-      /ahead of AWS's by about [23]\.\d s/,
+    await expect(checkClock(aws(3_000).sample, clockLimitMs([1_000]))).rejects.toThrow(
+      /ahead of AWS's by [23]\.\d to [34]\.\d s/,
     );
-    await expect(checkClock(aws(-4_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(
-      /behind AWS's by about [34]\.\d s/,
+    await expect(checkClock(aws(-3_000).sample, CLOCK_SKEW_LIMIT_MS)).rejects.toThrow(
+      /behind AWS's by [23]\.\d to [34]\.\d s/,
     );
-    await expect(checkClock(aws(800).sample, CLOCK_SKEW_LIMIT_MS)).resolves.toBeTypeOf('number');
   });
 
-  it('holds the clock to the shortest lane gap the run uses, when shorter than 2 s', async () => {
+  it('refuses only when the whole possible skew is past the limit', async () => {
+    // 1.5 s ahead, limit 1 s: some of the interval is within the limit for some phases, and
+    // then the run goes on; it is refused only where all of it is past.
+    for (let phaseMs = 0; phaseMs < 1_000; phaseMs += 100) {
+      const outcome = await checkClock(aws(1_500, { phaseMs }).sample, 1_000).then(
+        (bounds) => ({ bounds }),
+        (error: unknown) => ({ error }),
+      );
+      if ('bounds' in outcome) expect(outcome.bounds.lowMs).toBeLessThanOrEqual(1_000);
+      else expect(outcome.error).toBeInstanceOf(ImportRefused);
+    }
+    // 2.5 s ahead is past 1 s however the second falls.
+    for (let phaseMs = 0; phaseMs < 1_000; phaseMs += 100) {
+      await expect(checkClock(aws(2_500, { phaseMs }).sample, 1_000)).rejects.toThrow(
+        ImportRefused,
+      );
+    }
+  });
+
+  it('holds the clock to the shortest lane gap the run uses, when shorter than 2 s', () => {
     expect(clockLimitMs([])).toBe(CLOCK_SKEW_LIMIT_MS);
     expect(clockLimitMs([2_000, 5_000])).toBe(2_000);
     expect(clockLimitMs([1_000, 2_000])).toBe(1_000);
     // A gap that is not a number above zero says nothing.
     expect(clockLimitMs([Number.NaN, 0, -1])).toBe(CLOCK_SKEW_LIMIT_MS);
-    await expect(checkClock(aws(1_700).sample, clockLimitMs([1_000]))).rejects.toThrow(
-      /more than the 1\.0 s/,
-    );
   });
 
   it('refuses when AWS sends no usable Date header', async () => {
