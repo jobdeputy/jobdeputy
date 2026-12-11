@@ -35,6 +35,8 @@ function stack() {
     remove: async (key: string) => {
       objects.delete(key);
     },
+    removeIf: async (key: string, version: string) =>
+      objects.get(key)?.version === version && objects.delete(key),
     list: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
   };
   /** The table as it is: each job's last write. */

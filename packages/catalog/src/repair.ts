@@ -22,11 +22,18 @@
  *
  * Also: a file that was written and never committed is committed, and a file that cannot be
  * read is removed and built again from the table (its jobs are then new to every reader,
- * once more; they are counted apart, not as differences). It is removed only once its jobs
- * are read and the new file is about to be written; if that write then fails, the manifest
- * names a file that is not there, which the next run writes again. A manifest that cannot be
- * read is not mended here: the numbers readers hold as markers are in it, so it is reported
- * and left as it is.
+ * once more; they are counted apart, not as differences). It is removed only once every job
+ * of it is read (the limit on reads does not cut such a family short), only if it is still
+ * the object that was read (two runs at once, or the publisher, cannot undo each other), and
+ * just before the new file is written; if that write then fails, the manifest names a file
+ * that is not there, which the next run writes again. A manifest that cannot be read is not
+ * mended here: the numbers readers hold as markers are in it, so it is reported and left as
+ * it is.
+ *
+ * Known and left: a line whose item is gone is taken out as it is; if the posting is listed
+ * again in the seconds between this run's read of the table and its write, the stream leaves
+ * the old line (its `rev` is higher) and the repair then takes it out, so the job is in no
+ * file until its next change or the next run.
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import {
@@ -46,6 +53,7 @@ import {
   SNAPSHOT_PREFIX,
   SnapshotDamagedError,
   type SnapshotStore,
+  type Stored,
   shardKey,
   shardName,
   shardNames,
@@ -305,7 +313,11 @@ export function repairChanges(
 
 /** The snapshots' storage, with what only the repair does. */
 export interface RepairStore extends SnapshotStore {
-  remove(key: string): Promise<void>;
+  /**
+   * Removes the object if it is still at `version`, and says whether it did. A read that
+   * throws for a damaged object carries that object's `version` on the error.
+   */
+  removeIf(key: string, version: string): Promise<boolean>;
   /** Every key under the prefix. */
   list(prefix: string): Promise<string[]>;
 }
@@ -326,7 +338,10 @@ export interface RepairDeps {
    * pass that does not finish in time is thrown; after it, the run stops and says where.
    */
   outOfTime?: () => boolean;
-  /** Start at this country and field (`us/it`), as a run that stopped early names it. */
+  /**
+   * Start at this country and field (`us/it`), as a run that stopped early names it, and go
+   * on to the end: what sorts before it is not compared by this run.
+   */
   from?: string;
   /** Instead of `REPAIR_READS`. */
   maxReads?: number;
@@ -349,9 +364,14 @@ export interface RepairReport {
   real: number;
   /** The first real differences, as `<kind> <job ID>`. */
   examples: string[];
-  /** Files that could not be read: removed and built again, and the jobs put back in them. */
+  /**
+   * Files that could not be read, or that the manifest listed and were not there: built
+   * again, and the jobs put back in them.
+   */
   rebuilt: string[];
   rebuiltJobs: number;
+  /** Files removed whose new file could not be written: the next run writes them. */
+  unbuilt: string[];
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
@@ -390,6 +410,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     examples: [],
     rebuilt: [],
     rebuiltJobs: 0,
+    unbuilt: [],
     written: 0,
     retries: 0,
     failed: [],
@@ -414,10 +435,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     if (parts.length === 3 && parts[2] === 'manifest.json') ids.add(`${parts[0]}/${parts[1]}`);
   }
 
-  // In order, from where an earlier run stopped if it says so.
+  // In order; from where an earlier run stopped, if it says so, to the end.
   const sorted = [...ids].sort();
-  const start = deps.from === undefined ? 0 : sorted.findIndex((id) => id >= (deps.from as string));
-  const order = start <= 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
+  const from = deps.from;
+  const order = from === undefined ? sorted : sorted.filter((id) => id >= from);
 
   run: for (const id of order) {
     const [country, field] = id.split('/') as [string, string];
@@ -446,31 +467,43 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const shards = entry?.shards ?? 1;
 
         const files = new Map<string, ShardFile | undefined>();
-        // Files that cannot be read, and files the manifest lists that are not there (a run
-        // that removed one and could not write it again): written again below.
-        const damaged: string[] = [];
+        // Files that cannot be read (each with the version of the object that was read),
+        // and files the manifest lists that are not there (a run that removed one and could
+        // not write it again): written again below.
+        const damaged = new Map<string, string>();
         const absent: string[] = [];
         for (const name of shardNames(shards)) {
+          let stored: Stored | undefined;
           try {
-            const text = (await deps.store.get(shardKey(placement, name)))?.text;
-            files.set(name, text === undefined ? undefined : readShard(text));
-            if (text !== undefined) report.files += 1;
+            stored = await deps.store.get(shardKey(placement, name));
+            files.set(name, stored === undefined ? undefined : readShard(stored.text));
+            if (stored !== undefined) report.files += 1;
             else if (own(entry?.files, name) !== undefined) absent.push(name);
           } catch (error) {
             if (!isDamaged(error)) throw error;
+            const version = stored?.version ?? (error as { version?: unknown }).version;
+            if (typeof version !== 'string') throw error;
             // Taken as not there: every job of it is a candidate. It is removed further
-            // down, once its jobs are read.
-            damaged.push(name);
+            // down, once its jobs are read, and only if it is still this object.
+            damaged.set(name, version);
             files.set(name, undefined);
           }
         }
 
         const jobs = seen.get(family) ?? new Map<string, SeenJob>();
         const compared = familyCandidates(entry, files, jobs, deps.now());
-        const candidates = compared.candidates.slice(0, Math.max(0, maxReads - report.reads));
+        // A file that is built again gets every job of it: such a family is not cut short.
+        const whole = damaged.size > 0 || absent.length > 0;
+        const candidates = whole
+          ? compared.candidates
+          : compared.candidates.slice(0, Math.max(0, maxReads - report.reads));
         if (candidates.length < compared.candidates.length) stop('reads');
-        const also = [...compared.uncommitted, ...damaged, ...absent];
-        if (candidates.length === 0 && also.length === 0) continue;
+        if (
+          candidates.length === 0 &&
+          compared.uncommitted.length + damaged.size + absent.length === 0
+        ) {
+          continue;
+        }
 
         const fresh = new Map<string, CatalogJob>();
         const unreadable = new Set<string>();
@@ -497,12 +530,21 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           deps.now(),
           options,
         );
-        if (changes.length === 0 && also.length === 0) continue;
-        for (const name of damaged) {
+        // Removed only if it is still the object that was read: another run of the repair
+        // may have built the file again since, and the publisher written to it. Such a file
+        // is left to the rules every change goes by, and this run counts nothing of it.
+        const removed: string[] = [];
+        const changed = new Set<string>();
+        for (const [name, version] of damaged) {
           const key = shardKey(placement, name);
-          await deps.store.remove(key);
-          report.rebuilt.push(key);
+          if (await deps.store.removeIf(key, version)) {
+            removed.push(name);
+            report.unbuilt.push(key);
+          } else changed.add(name);
         }
+        const built = [...removed, ...absent];
+        const also = [...compared.uncommitted, ...built];
+        if (changes.length === 0 && also.length === 0) continue;
         const done = await publishGroups(
           deps.store,
           country,
@@ -512,18 +554,22 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         );
         report.written += done.files;
         report.retries += done.retries;
+        for (const name of built) report.rebuilt.push(shardKey(placement, name));
+        report.unbuilt = report.unbuilt.filter(
+          (key) => !removed.some((name) => key === shardKey(placement, name)),
+        );
         // A job put back into a file that was built again was not missed by the publisher.
-        const rebuilt = new Set(
-          changes
-            .filter(
-              (change) =>
-                change.job !== undefined &&
-                damaged.includes(shardName(shards, shardOf(change.job.dupKey, shards))),
-            )
-            .map((change) => change.jobId),
+        const shardOfJob = new Map(
+          changes.flatMap((change) =>
+            change.job === undefined
+              ? []
+              : [[change.jobId, shardName(shards, shardOf(change.job.dupKey, shards))] as const],
+          ),
         );
         for (const difference of differences) {
-          if (rebuilt.has(difference.jobId)) {
+          const shard = shardOfJob.get(difference.jobId);
+          if (shard !== undefined && changed.has(shard)) continue;
+          if (shard !== undefined && built.includes(shard)) {
             report.rebuiltJobs += 1;
             continue;
           }

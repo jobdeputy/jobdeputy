@@ -62,15 +62,22 @@ export function repairEmail(
   }
   if (report.rebuilt.length > 0) {
     lines.push(
-      `These files could not be read. They were removed and built again from the table (${report.rebuiltJobs} jobs were put back), so their jobs are new to every reader once more:`,
+      `These files could not be read, or were listed and not there. They were built again from the table (${report.rebuiltJobs} jobs were put back), so their jobs are new to every reader once more:`,
       ...report.rebuilt.map((key) => `- ${key}`),
       '',
     );
   }
   if (report.failed.length > 0) {
     lines.push(
-      'These could not be repaired, and are as they were:',
+      'These countries and fields could not be repaired. What the run had put right in them before it failed stays; the rest is as it was:',
       ...report.failed.map((failure) => `- ${failure}`),
+      '',
+    );
+  }
+  if (report.unbuilt.length > 0) {
+    lines.push(
+      'These files could not be read and were removed, and the new file could not be written. Their list names a file that is not there, and readers get none of its jobs, until a run writes it again: start one by hand now.',
+      ...report.unbuilt.map((key) => `- ${key}`),
       '',
     );
   }
@@ -79,7 +86,7 @@ export function repairEmail(
       report.partial === 'time'
         ? 'The run stopped before every file was compared: its time was up.'
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
-      `Run it again by hand to go on from where it stopped, with the event ${JSON.stringify({ from: report.stoppedAt })} (what it put right is not done twice).`,
+      `Run it again by hand to go on from where it stopped to the end, with the event ${JSON.stringify({ from: report.stoppedAt })} (what it put right is not done twice).`,
       '',
     );
   }
@@ -124,10 +131,15 @@ export async function runRepair(
   return report;
 }
 
-/** Where a run by hand starts, if its event says so: `{"from": "us/it"}`. */
+/**
+ * Where a run by hand starts, if its event says so: `{"from": "us/it"}`. A `from` that is no
+ * country and field is thrown, so a mistyped one does not start a whole run unnoticed.
+ */
 export function startOf(event: unknown): string | undefined {
   const from = (event as { from?: unknown } | null | undefined)?.from;
-  return typeof from === 'string' && /^[a-z]{2}\/[a-z0-9-]{1,40}$/.test(from) ? from : undefined;
+  if (from === undefined) return undefined;
+  if (typeof from === 'string' && /^[a-z]{2}\/[a-z0-9-]{1,40}$/.test(from)) return from;
+  throw new Error('The event’s "from" is no country and field, such as "us/it"');
 }
 
 export async function handler(event: unknown, context: Context): Promise<RepairReport> {
@@ -141,6 +153,7 @@ export async function handler(event: unknown, context: Context): Promise<RepairR
   if (!stackName || !jobsTable || !bucket) {
     throw new Error('STACK_NAME, CATALOG_JOBS_TABLE_NAME and DOCUMENTS_BUCKET_NAME must be set');
   }
+  const from = startOf(event);
   const jobs = new CatalogJobRepository(documentClient(), jobsTable);
   const sns = topic ? new SNSClient({}) : undefined;
   return runRepair(
@@ -154,7 +167,7 @@ export async function handler(event: unknown, context: Context): Promise<RepairR
       // Personal and PR stacks only, as the publisher of the same stack has it.
       testBoards: testBoards === '1',
       outOfTime: () => context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS,
-      ...(startOf(event) !== undefined ? { from: startOf(event) as string } : {}),
+      ...(from !== undefined ? { from } : {}),
     },
     stackName,
     sns &&

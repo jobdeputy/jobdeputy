@@ -23,7 +23,11 @@ const status = (error: unknown): number | undefined =>
  */
 export const SNAPSHOT_DAMAGED = 'SnapshotDamagedError';
 
-class NotGzipError extends Error {}
+class NotGzipError extends Error {
+  constructor(readonly version: string) {
+    super('Not gzip');
+  }
+}
 
 /** What a read gives: the object's text and the version a later write is conditional on. */
 export interface StoredSnapshot {
@@ -54,6 +58,7 @@ export class CatalogSnapshotStore {
    * compressed bytes that do not open (a download cut short). The two reads are all there
    * are, whichever cause used the first: bytes that do not open on the last one are a damaged
    * file (were it only a download cut short, the stream's next try reads the file whole).
+   * That error carries the `version` of the object that was read, for `removeIf`.
    */
   async get(key: string): Promise<StoredSnapshot | undefined> {
     for (let attempt = 0; ; attempt += 1) {
@@ -67,9 +72,10 @@ export class CatalogSnapshotStore {
         }
         if (error instanceof NotGzipError) {
           if (attempt === 0) continue;
-          const damaged = new Error(`Not a snapshot file: ${key} is not gzip`);
-          damaged.name = SNAPSHOT_DAMAGED;
-          throw damaged;
+          throw Object.assign(new Error(`Not a snapshot file: ${key} is not gzip`), {
+            name: SNAPSHOT_DAMAGED,
+            version: error.version,
+          });
         }
         throw error;
       }
@@ -85,7 +91,7 @@ export class CatalogSnapshotStore {
     try {
       text = (await unzip(bytes)).toString('utf8');
     } catch {
-      throw new NotGzipError();
+      throw new NotGzipError(res.ETag);
     }
     return { text, version: res.ETag };
   }
@@ -172,5 +178,26 @@ export class CatalogSnapshotStore {
   /** Removes an object; one that is not there is no failure. */
   async remove(key: string): Promise<void> {
     await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /**
+   * Removes the object if it is still at `version` (S3 `If-Match` on the delete). `false`
+   * when it is another object by now, or is not there: the caller's view of it is out of
+   * date. Any other failure is thrown.
+   */
+  async removeIf(key: string, version: string): Promise<boolean> {
+    try {
+      await this.s3.send(
+        new DeleteObjectCommand({ Bucket: this.bucket, Key: key, IfMatch: version }),
+      );
+      return true;
+    } catch (error) {
+      if (named(error, 'PreconditionFailed', 'ConditionalRequestConflict', 'NoSuchKey')) {
+        return false;
+      }
+      if ([404, 409, 412].includes(status(error) ?? 0)) return false;
+      if (named(error, 'AccessDenied') && (await this.gone(key))) return false;
+      throw error;
+    }
   }
 }

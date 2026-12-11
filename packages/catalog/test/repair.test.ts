@@ -12,6 +12,7 @@ import {
   readManifest,
   readShard,
   type ShardFile,
+  SnapshotDamagedError,
   type Stored,
   shardKey,
   shardName,
@@ -71,6 +72,8 @@ function memory() {
   const removed: string[] = [];
   /** Run once, before the next conditional write: another writer gets in first. */
   let before: (() => Promise<void>) | undefined;
+  /** The same, before the next removal. */
+  let beforeRemove: (() => Promise<void>) | undefined;
   const store: RepairStore = {
     get: async (key) => objects.get(key),
     put: async (key, text, version) => {
@@ -82,9 +85,13 @@ function memory() {
       objects.set(key, { text, version: `v${writes}` });
       return true;
     },
-    remove: async (key) => {
+    removeIf: async (key, version) => {
+      const first = beforeRemove;
+      beforeRemove = undefined;
+      await first?.();
+      if (objects.get(key)?.version !== version) return false;
       removed.push(key);
-      objects.delete(key);
+      return objects.delete(key);
     },
     list: async (prefix) => [...objects.keys()].filter((key) => key.startsWith(prefix)).sort(),
   };
@@ -95,6 +102,9 @@ function memory() {
     writes: () => writes,
     interrupt: (run: () => Promise<void>) => {
       before = run;
+    },
+    interruptRemove: (run: () => Promise<void>) => {
+      beforeRemove = run;
     },
     manifest: (country = 'us', field = 'it'): Manifest | undefined => {
       const stored = objects.get(manifestKey(country, field));
@@ -748,20 +758,32 @@ describe('a run of the repair', () => {
     let broken = true;
     m.store.get = async (key) => {
       if (broken && key === shardKey(US, '1-0')) {
-        const error = new Error('Not a snapshot file: it is not gzip');
-        error.name = 'SnapshotDamagedError';
-        throw error;
+        // As the store throws it: by its name, with the version of the object it read.
+        throw Object.assign(new Error('Not a snapshot file: it is not gzip'), {
+          name: 'SnapshotDamagedError',
+          version: m.objects.get(key)?.version,
+        });
       }
       return get(key);
     };
-    const remove = m.store.remove;
-    m.store.remove = async (key) => {
+    const removeIf = m.store.removeIf;
+    m.store.removeIf = async (key, version) => {
       broken = false;
-      await remove(key);
+      return removeIf(key, version);
     };
     const report = await run(m, table(job('1')));
     expect(report.rebuilt).toEqual([shardKey(US, '1-0')]);
     expect(lineIds(m.shard())).toEqual([id('1')]);
+    // A damaged file whose version is not known is not removed: the run says it failed there.
+    const blind = memory();
+    await streamed(blind.store, [{ new: job('1') }]);
+    blind.store.get = async (key) => {
+      if (key === shardKey(US, '1-0')) throw new SnapshotDamagedError('Not a snapshot file');
+      return blind.objects.get(key);
+    };
+    const failed = await run(blind, table(job('1')));
+    expect(failed.failed).toEqual(['us/it: Not a snapshot file']);
+    expect(blind.removed).toEqual([]);
   });
 
   it('moves a line that is in the wrong shard, and keeps the file’s other lines', async () => {
@@ -843,10 +865,21 @@ describe('a run of the repair', () => {
     const first = await run(m, table(job('1')));
     expect(first.failed).toEqual(['us/it: S3 is not answering']);
     expect(m.objects.has(shardKey(US, '1-0'))).toBe(false);
-    // The next run finds the manifest naming a file that is not there, and writes it.
+    // Said as it is: removed and not built again.
+    expect(first).toMatchObject({ rebuilt: [], rebuiltJobs: 0, unbuilt: [shardKey(US, '1-0')] });
+    // The next run finds the manifest naming a file that is not there, and writes it. Its
+    // jobs were not missed by the publisher either.
     m.store.put = put;
     const second = await run(m, table(job('1')));
-    expect(second).toMatchObject({ failed: [], rebuilt: [], written: 1 });
+    expect(second).toMatchObject({
+      failed: [],
+      rebuilt: [shardKey(US, '1-0')],
+      rebuiltJobs: 1,
+      unbuilt: [],
+      real: 0,
+      written: 1,
+    });
+    expect(second.mended.missing).toBe(0);
     expect(lineIds(m.shard())).toEqual([id('1')]);
     // Also when no job is left for it.
     const empty = memory();
@@ -867,13 +900,49 @@ describe('a run of the repair', () => {
     expect(first).toMatchObject({ partial: 'reads', stoppedAt: 'in/it', manifests: 2 });
     expect(m.objects.has(manifestKey('gb', 'it'))).toBe(true);
     expect(m.objects.has(manifestKey('in', 'it'))).toBe(false);
-    // From there: in, us, and round to gb, which is right by now.
+    // From there to the end: in and us. What sorts before is not compared again.
     const second = await run(m, t, { from: 'in/it' });
     expect(second.partial).toBeUndefined();
-    expect(second).toMatchObject({ manifests: 3, reads: 2 });
+    expect(second).toMatchObject({ manifests: 2, reads: 2 });
     expect(m.objects.has(manifestKey('us', 'it'))).toBe(true);
-    // A place that is no country and field of the run: from the start.
-    expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(3);
+    // A place between two: from the next. One after every country and field: nothing.
+    expect((await run(m, t, { from: 'in/zz' })).manifests).toBe(1);
+    expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(0);
+  });
+
+  it('leaves a file another run built again since it was read as damaged', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const t = table(job('1'), job('2'));
+    // Before this run's removal another run builds the file again, and the stream adds a job.
+    m.interruptRemove(async () => {
+      const other = await run(m, t);
+      expect(other).toMatchObject({ rebuilt: [shardKey(US, '1-0')], rebuiltJobs: 2 });
+      await streamed(m.store, [{ new: job('3') }]);
+    });
+    const report = await run(m, t);
+    expect(m.removed).toEqual([shardKey(US, '1-0')]);
+    expect(lineIds(m.shard()).sort()).toEqual([id('1'), id('2'), id('3')]);
+    // Nothing of that file is this run's doing, and nothing of it is counted.
+    expect(report).toMatchObject({ rebuilt: [], rebuiltJobs: 0, unbuilt: [], real: 0, failed: [] });
+    expect(report.mended.missing).toBe(0);
+    expect(m.manifest()?.families.software).toMatchObject({ jobs: 3 });
+  });
+
+  it('reads every job of a file it builds again, past the limit on reads', async () => {
+    const m = memory();
+    const all = ['1', '2', '3', '4', '5'].map((n) => job(n));
+    await streamed(
+      m.store,
+      all.map((j) => ({ new: j })),
+    );
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const report = await run(m, table(...all), { maxReads: 2 });
+    expect(lineIds(m.shard()).sort()).toEqual(all.map((j) => j.jobId).sort());
+    expect(m.manifest()?.families.software).toMatchObject({ jobs: 5 });
+    expect(report).toMatchObject({ reads: 5, rebuiltJobs: 5 });
+    expect(report.partial).toBeUndefined();
   });
 
   it('throws when the pass over the table does not finish in time', async () => {

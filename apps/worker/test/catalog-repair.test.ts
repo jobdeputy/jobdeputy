@@ -20,6 +20,7 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   examples: [],
   rebuilt: [],
   rebuiltJobs: 0,
+  unbuilt: [],
   written: 0,
   retries: 0,
   failed: [],
@@ -63,9 +64,8 @@ function deps(jobs: CatalogJob[], over: Partial<RepairStore> = {}): RepairDeps {
         objects.set(key, { text, version: `v${writes}` });
         return true;
       },
-      remove: async (key) => {
-        objects.delete(key);
-      },
+      removeIf: async (key, version) =>
+        objects.get(key)?.version === version && objects.delete(key),
       list: async (prefix) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
       ...over,
     },
@@ -154,6 +154,16 @@ describe('the weekly repair’s email (#382)', () => {
     );
     expect(failed?.subject).toBe('[s] Catalog repair: 1 could not be repaired');
     expect(failed?.text).toContain('- gb/it: Not a snapshot manifest');
+    expect(failed?.text).not.toContain('were removed');
+    // A file removed and not written again is said as that, not as built again.
+    const key = 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz';
+    const unbuilt = repairEmail(
+      's',
+      report({ failed: ['us/it: S3 is not answering'], unbuilt: [key] }),
+    );
+    expect(unbuilt?.text).toContain('the new file could not be written');
+    expect(unbuilt?.text).toContain(`- ${key}`);
+    expect(unbuilt?.text).not.toContain('built again from the table');
   });
 
   it('keeps the subject within what an email topic takes', () => {
@@ -166,8 +176,13 @@ describe('where a run by hand starts', () => {
   it('reads a country and field from the event, and nothing else', () => {
     expect(startOf({ from: 'us/it' })).toBe('us/it');
     expect(startOf({ from: 'zz/unclassified' })).toBe('zz/unclassified');
-    for (const event of [undefined, null, {}, { from: 7 }, { from: 'us' }, { from: '../x/y' }]) {
+    // The schedule's own event names no place.
+    for (const event of [undefined, null, {}, { source: 'aws.events' }]) {
       expect(startOf(event)).toBeUndefined();
+    }
+    // A mistyped place is not taken for none.
+    for (const event of [{ from: 7 }, { from: 'us' }, { from: 'US/it' }, { from: '../x/y' }]) {
+      expect(() => startOf(event)).toThrow('no country and field');
     }
   });
 });

@@ -696,6 +696,14 @@ describe('the catalog tables (#369)', () => {
       ) as never,
     );
     const [prFn] = fns(pr);
+    // Started by the test route, as an event: not retried there either.
+    expect(
+      Object.values(pr.findResources('AWS::Lambda::EventInvokeConfig'))
+        .filter((config) =>
+          JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
+        )
+        .map((config) => config.Properties.MaximumRetryAttempts),
+    ).toEqual([0]);
     expect(prFn?.[1].Properties.Environment.Variables).toMatchObject({
       CATALOG_PUBLISH_TEST_BOARDS: '1',
     });

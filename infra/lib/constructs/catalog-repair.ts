@@ -86,7 +86,12 @@ export class CatalogRepair extends Construct {
       }),
     );
 
-    if (!props.shared) return;
+    // No retry on any stack: a run that failed is a run to look at, and the next week's is
+    // the retry (a personal or PR stack's runs are started by the dev test route).
+    if (!props.shared) {
+      fn.configureAsyncInvoke({ retryAttempts: 0 });
+      return;
+    }
     const name = `${props.namePrefix}-catalog-repair`;
     this.failureQueue = new Queue(this, 'FailureQueue', {
       queueName: `${name}-failures`,
@@ -96,7 +101,6 @@ export class CatalogRepair extends Construct {
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });
-    // No retry: a run that failed is a run to look at, and the next week's is the retry.
     fn.configureAsyncInvoke({
       retryAttempts: 0,
       onFailure: new SqsDestination(this.failureQueue),

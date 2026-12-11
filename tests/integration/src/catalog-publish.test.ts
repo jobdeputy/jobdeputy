@@ -54,16 +54,23 @@ describe('the catalog publisher (deployed, #382)', () => {
         );
       // The files as a run that stopped half-way may have left them: built again first,
       // or the publisher could publish nothing here.
-      const whole = (boardKey: string) =>
-        waitFor(
+      // The repair is started once, and once more only after a minute and a half without
+      // the file: a run that overlaps another does no harm, but each reads the whole table.
+      const whole = (boardKey: string) => {
+        let started = 0;
+        return waitFor(
           async () => {
             const read = await step('read', boardKey);
             if (read.damaged !== true) return read;
-            await step('repair');
+            if (Date.now() - started > 90_000) {
+              started = Date.now();
+              await step('repair');
+            }
             return undefined;
           },
-          { timeoutMs: PUBLISH_TIMEOUT_MS, intervalMs: 15_000 },
+          { timeoutMs: PUBLISH_TIMEOUT_MS, intervalMs: 5_000 },
         );
+      };
       await whole(`greenhouse:jd-test-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`);
       const put = await step('put');
       expect(put.written).toEqual(['written', 'written']);
@@ -82,7 +89,7 @@ describe('the catalog publisher (deployed, #382)', () => {
         const { damaged } = await step('damage', boardKey);
         expect((damaged as string[]).length).toBeGreaterThanOrEqual(1);
         expect((await step('read', boardKey)).damaged).toBe(true);
-        expect((await step('repair')).started).toBe(true);
+        await whole(boardKey);
         const rebuilt = await published(boardKey, ['1', '2']);
         expect(rebuilt.published).toEqual(first.published);
         expect(rebuilt.seq).toBeGreaterThan(first.seq as number);
