@@ -16,12 +16,12 @@ import {
   shardKey,
   shardName,
   shardOf,
+  shardsTouched,
   shardText,
 } from '../src/publish.js';
 import {
   type Candidate,
   familyCandidates,
-  misplacedLine,
   type RepairDeps,
   type RepairStore,
   repairChanges,
@@ -314,14 +314,6 @@ describe('a family’s files against the pass', () => {
     // No entry in the manifest at all: the file's first write was never committed.
     expect(familyCandidates(undefined, files, seen(job('1')), NOW).uncommitted).toEqual(['1-0']);
   });
-
-  it('knows a line that is in the wrong shard', () => {
-    const one = file(job('1', { dupKey: 'a' }));
-    expect(misplacedLine('1-0', one, 1)).toBeUndefined();
-    const wrong = shardName(2, 1 - shardOf('a', 2));
-    expect(misplacedLine(wrong, one, 2)).toBe(id('1'));
-    expect(misplacedLine(shardName(2, shardOf('a', 2)), one, 2)).toBeUndefined();
-  });
 });
 
 describe('what a candidate becomes', () => {
@@ -381,7 +373,7 @@ describe('what a candidate becomes', () => {
 
   it('takes out the line of a job that is gone, as it is', () => {
     expect(of([candidate('1', 6)])).toEqual({
-      changes: [{ jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: true }],
+      changes: [{ jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: { revs: [6] } }],
       differences: [{ jobId: id('1'), kind: 'left', real: true }],
     });
   });
@@ -390,13 +382,15 @@ describe('what a candidate becomes', () => {
     // The posting was listed again from rev 1 after its closed item expired.
     const again = job('1', { rev: 1, changedAt: RECENT });
     expect(of([candidate('1', 6)], again)).toEqual({
-      changes: [{ jobId: id('1'), rev: 1, job: again, dupKeys: [again.dupKey], asIs: true }],
+      changes: [
+        { jobId: id('1'), rev: 1, job: again, dupKeys: [again.dupKey], asIs: { revs: [6] } },
+      ],
       differences: [{ jobId: id('1'), kind: 'other_life', real: true }],
     });
     // And one that is closed in its new life: the line goes, with no mark.
     const shut = closed('1', { rev: 2 });
     expect(of([candidate('1', 6)], shut).changes).toEqual([
-      { jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: true },
+      { jobId: id('1'), rev: 6, dupKeys: [job('1').dupKey], asIs: { revs: [6] } },
     ]);
   });
 
@@ -418,7 +412,30 @@ describe('what a candidate becomes', () => {
       NOW,
     );
     expect(moved.changes).toEqual([{ jobId: id('1'), rev: 1, job: fresh, dupKeys: [other, 'a'] }]);
-    expect(moved.differences).toEqual([{ jobId: id('1'), kind: 'missing', real: true }]);
+    expect(moved.differences).toEqual([{ jobId: id('1'), kind: 'misplaced', real: true }]);
+  });
+
+  it('names the shard of a line that is where its own key does not put it', () => {
+    const wrong = shardName(2, 1 - shardOf('a', 2));
+    const right = shardName(2, shardOf('a', 2));
+    const fresh = job('1', { dupKey: 'a' });
+    const lines = [{ shard: wrong, rev: 1, dupKey: 'a' }];
+    const candidates = [{ jobId: id('1'), boardKey: 'greenhouse:acme', lines }];
+    // The job belongs in the other shard: it is put there, and taken out of this one.
+    expect(repairChanges(US, 2, candidates, new Map([[fresh.jobId, fresh]]), NOW)).toEqual({
+      changes: [{ jobId: id('1'), rev: 1, job: fresh, dupKeys: ['a'], lineIn: [wrong] }],
+      differences: [{ jobId: id('1'), kind: 'misplaced', real: true }],
+    });
+    // The job is closed: its line goes from where it is.
+    const shut = closed('1', { dupKey: 'a' });
+    expect(repairChanges(US, 2, candidates, new Map([[shut.jobId, shut]]), NOW).changes).toEqual([
+      { jobId: id('1'), rev: 2, dupKeys: ['a'], lineIn: [wrong] },
+    ]);
+    // A line where its key puts it needs no such name.
+    const placed = [{ ...candidates[0], lines: [{ shard: right, rev: 1, dupKey: 'a' }] }];
+    expect(
+      repairChanges(US, 2, placed as Candidate[], new Map([[shut.jobId, shut]]), NOW).changes,
+    ).toEqual([{ jobId: id('1'), rev: 2, dupKeys: ['a'] }]);
   });
 
   it('leaves a test board’s job out unless the stack publishes them', () => {
@@ -450,12 +467,12 @@ describe('a change applied as it is', () => {
     const change = { jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey] };
     // By the stream's rule it is an older record, and nothing.
     expect(next(before, [change]).write).toEqual([]);
-    const after = next(before, [{ ...change, asIs: true }]);
+    const after = next(before, [{ ...change, asIs: { revs: [6] } }]);
     expect(after.write[0]?.file.lines).toMatchObject([{ rev: 1, title: 'Listed again', seq: 1 }]);
     expect(after.family.seq).toBe(2);
   });
 
-  it('puts a job back that a mark of its earlier life kept out', () => {
+  it('leaves a job of a lower rev out while a mark stands, as the stream’s rule has it', () => {
     const before = first(job('1', { rev: 6 }));
     const left = next(before, [{ jobId: id('1'), rev: 7, dupKeys: [job('1').dupKey] }]);
     expect(left.write[0]?.file.gone).toMatchObject([{ gone: id('1'), rev: 7 }]);
@@ -463,16 +480,61 @@ describe('a change applied as it is', () => {
     const back = applyToFamily(
       left.family,
       new Map([['1-0', left.write[0]?.file]]),
-      [{ jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey], asIs: true }],
+      [{ jobId: again.jobId, rev: 1, job: again, dupKeys: [again.dupKey] }],
       NOW,
     );
-    expect(back.write[0]?.file).toMatchObject({ lines: [{ rev: 1, seq: 3 }], gone: [] });
+    // By the stream's rule the mark keeps it out for two days.
+    expect(back.write).toEqual([]);
+  });
+
+  it('touches only the line that was judged: one written since is left', () => {
+    // The repair judged a line at rev 6; the stream has replaced it with rev 2 of a new life.
+    const before = first(job('1', { rev: 2, title: 'Listed again' }));
+    const stale = job('1', { rev: 1 });
+    expect(
+      next(before, [
+        { jobId: id('1'), rev: 1, job: stale, dupKeys: [stale.dupKey], asIs: { revs: [6] } },
+      ]).write,
+    ).toEqual([]);
+    expect(
+      next(before, [{ jobId: id('1'), rev: 6, dupKeys: [stale.dupKey], asIs: { revs: [6] } }])
+        .write,
+    ).toEqual([]);
+  });
+
+  it('takes a line out of a shard that only its name reaches', () => {
+    const wrong = shardName(2, 1 - shardOf('a', 2));
+    const right = shardName(2, shardOf('a', 2));
+    const family = {
+      seq: 5,
+      shards: 2,
+      files: { [wrong]: { seq: 5, jobs: 1 } },
+      jobs: 1,
+      updatedAt: '',
+    };
+    const line = first(job('1', { dupKey: 'a' })).write[0]?.file
+      .lines[0] as ShardFile['lines'][number];
+    const files = new Map<string, ShardFile | undefined>([
+      [wrong, { seq: 5, lines: [{ ...line, seq: 5 }], gone: [] }],
+      [right, undefined],
+    ]);
+    const change = { jobId: id('1'), rev: 1, job: job('1', { dupKey: 'a' }), dupKeys: ['a'] };
+    // Without the name the wrong shard is not even read.
+    expect(shardsTouched(family, [change])).toEqual([right]);
+    expect(shardsTouched(family, [{ ...change, lineIn: [wrong, '3-0'] }])).toEqual(
+      [right, wrong].sort(),
+    );
+    const moved = applyToFamily(family, files, [{ ...change, lineIn: [wrong] }], NOW);
+    const written = new Map(moved.write.map(({ name, file }) => [name, file]));
+    expect(written.get(wrong)).toMatchObject({ lines: [], gone: [{ gone: id('1'), rev: 1 }] });
+    expect(written.get(right)).toMatchObject({ lines: [{ jobId: id('1'), seq: 6 }] });
+    expect(moved.family).toMatchObject({ seq: 6, jobs: 1 });
   });
 
   it('takes a line out whatever its rev and leaves no mark', () => {
     const before = first(job('1', { rev: 6 }), job('2'));
     const after = next(before, [
-      { jobId: id('1'), rev: 0, dupKeys: [job('1').dupKey], asIs: true },
+      { jobId: id('1'), rev: 0, dupKeys: [job('1').dupKey], asIs: { revs: [6] } },
     ]);
     expect(after.write[0]?.file).toMatchObject({ lines: [{ jobId: id('2') }], gone: [] });
     // The posting listed again comes in by the stream's own rule.
@@ -489,7 +551,8 @@ describe('a change applied as it is', () => {
   it('writes nothing for a line that is not there', () => {
     const before = first(job('2'));
     expect(
-      next(before, [{ jobId: id('1'), rev: 3, dupKeys: [job('1').dupKey], asIs: true }]).write,
+      next(before, [{ jobId: id('1'), rev: 3, dupKeys: [job('1').dupKey], asIs: { revs: [3] } }])
+        .write,
     ).toEqual([]);
   });
 });
@@ -632,7 +695,7 @@ describe('a run of the repair', () => {
     expect(m.manifest()?.families.software).toMatchObject({ seq: 1, jobs: 1 });
 
     const report = await run(m, table(job('1'), job('2')));
-    expect(report).toMatchObject({ committed: 1, reads: 0, real: 0, written: 0 });
+    expect(report).toMatchObject({ reads: 0, real: 0, written: 0 });
     expect(m.manifest()?.families.software).toMatchObject({
       seq: 2,
       jobs: 2,
@@ -665,6 +728,9 @@ describe('a run of the repair', () => {
     const report = await run(m, table(job('1'), job('2')));
     expect(m.removed).toEqual([shardKey(US, '1-0')]);
     expect(report.rebuilt).toEqual([shardKey(US, '1-0')]);
+    // Its jobs were not missed by the publisher: counted apart, and no difference.
+    expect(report).toMatchObject({ rebuiltJobs: 2, real: 0, examples: [] });
+    expect(report.mended.missing).toBe(0);
     expect(m.shard()).toMatchObject({
       seq: 3,
       lines: [
@@ -698,7 +764,7 @@ describe('a run of the repair', () => {
     expect(lineIds(m.shard())).toEqual([id('1')]);
   });
 
-  it('builds a file again that holds a line in the wrong shard', async () => {
+  it('moves a line that is in the wrong shard, and keeps the file’s other lines', async () => {
     const m = memory();
     const keys = ['a', 'b', 'c', 'd', 'e'];
     const other = keys.find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
@@ -739,9 +805,10 @@ describe('a run of the repair', () => {
       }),
     );
     const report = await run(m, table(job('1', { dupKey: 'a' })));
-    expect(report.rebuilt).toEqual([shardKey(US, to)]);
-    // The file the manifest lists is there again, empty, and the job is in its own shard.
-    expect(m.shard(to)).toEqual({ seq: 6, lines: [], gone: [] });
+    expect(report.rebuilt).toEqual([]);
+    expect(m.removed).toEqual([]);
+    expect(report.mended).toMatchObject({ misplaced: 1 });
+    expect(m.shard(to)).toMatchObject({ seq: 6, lines: [], gone: [{ gone: id('1'), rev: 1 }] });
     expect(m.shard(from)).toMatchObject({ seq: 6, lines: [{ jobId: id('1'), seq: 6 }] });
     expect(m.manifest()?.families.software).toMatchObject({
       seq: 6,
@@ -749,6 +816,72 @@ describe('a run of the repair', () => {
       jobs: 1,
       files: { [to]: { seq: 6, jobs: 0 }, [from]: { seq: 6, jobs: 1 } },
     });
+  });
+
+  it('leaves a file that cannot be read where it is when its jobs cannot be read either', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const t = table(job('1'));
+    t.jobs.getJobs = async () => {
+      throw new Error('Catalog jobs not read after retries');
+    };
+    const report = await run(m, t);
+    expect(report.failed).toEqual(['us/it: Catalog jobs not read after retries']);
+    expect(m.removed).toEqual([]);
+    expect(report.rebuilt).toEqual([]);
+  });
+
+  it('writes again a file the manifest lists that an earlier run removed and could not write', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    const put = m.store.put;
+    m.store.put = async () => {
+      throw new Error('S3 is not answering');
+    };
+    const first = await run(m, table(job('1')));
+    expect(first.failed).toEqual(['us/it: S3 is not answering']);
+    expect(m.objects.has(shardKey(US, '1-0'))).toBe(false);
+    // The next run finds the manifest naming a file that is not there, and writes it.
+    m.store.put = put;
+    const second = await run(m, table(job('1')));
+    expect(second).toMatchObject({ failed: [], rebuilt: [], written: 1 });
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+    // Also when no job is left for it.
+    const empty = memory();
+    await streamed(empty.store, [{ new: job('1') }]);
+    empty.objects.delete(shardKey(US, '1-0'));
+    await run(empty, table(closed('1')));
+    expect(empty.shard()).toEqual({ seq: 2, lines: [], gone: [] });
+  });
+
+  it('starts where an earlier run stopped, and says where it stops', async () => {
+    const m = memory();
+    const t = table(
+      job('1', { countries: ['GB'] }),
+      job('2', { countries: ['IN'] }),
+      job('3', { countries: ['US'] }),
+    );
+    const first = await run(m, t, { maxReads: 1 });
+    expect(first).toMatchObject({ partial: 'reads', stoppedAt: 'in/it', manifests: 2 });
+    expect(m.objects.has(manifestKey('gb', 'it'))).toBe(true);
+    expect(m.objects.has(manifestKey('in', 'it'))).toBe(false);
+    // From there: in, us, and round to gb, which is right by now.
+    const second = await run(m, t, { from: 'in/it' });
+    expect(second.partial).toBeUndefined();
+    expect(second).toMatchObject({ manifests: 3, reads: 2 });
+    expect(m.objects.has(manifestKey('us', 'it'))).toBe(true);
+    // A place that is no country and field of the run: from the start.
+    expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(3);
+  });
+
+  it('throws when the pass over the table does not finish in time', async () => {
+    const m = memory();
+    await expect(run(m, table(job('1'), job('2')), { outOfTime: () => true })).rejects.toThrow(
+      'The pass over the table did not finish in time',
+    );
+    expect(m.writes()).toBe(0);
   });
 
   it('reports a manifest that cannot be read, leaves it, and repairs the others', async () => {
@@ -806,12 +939,18 @@ describe('a run of the repair', () => {
     const m = memory();
     let asked = 0;
     const report = await run(m, table(job('1'), job('2', { family: 'data' })), {
+      // Asked after each of the pass's two pages, then before each family.
       outOfTime: () => {
         asked += 1;
-        return asked > 1;
+        return asked > 3;
       },
     });
-    expect(report).toMatchObject({ partial: 'time', families: 1, written: 1 });
+    expect(report).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      families: 1,
+      written: 1,
+    });
   });
 
   it('publishes a test board only where the stack does, under the test country', async () => {
@@ -833,7 +972,7 @@ describe('a run of the repair', () => {
     const writes = m.writes();
     const again = await run(m, t);
     expect(m.writes()).toBe(writes);
-    expect(again).toMatchObject({ reads: 0, real: 0, written: 0, committed: 0 });
+    expect(again).toMatchObject({ reads: 0, real: 0, written: 0 });
   });
 });
 

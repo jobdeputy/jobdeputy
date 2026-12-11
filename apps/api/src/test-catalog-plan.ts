@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
-import { planVisits } from '@jobdeputy/catalog';
+import { planVisits, TEST_COUNTRY } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
   CatalogBoardRepository,
@@ -332,15 +332,19 @@ async function fixtureVisit(
 }
 
 /**
- * #382: runs the stack's repair function and gives its report. A run that threw is thrown
- * here too, with what it said.
+ * #382: starts the stack's repair function and returns at once (a run reads the whole table,
+ * which on a personal stack with real boards outlasts this route). Only the test country's
+ * files are the test's to wait for.
  */
-async function invokeRepair(functionName: string): Promise<Record<string, unknown>> {
+async function invokeRepair(functionName: string): Promise<void> {
   lambdaClient ??= new LambdaClient({});
-  const res = await lambdaClient.send(new InvokeCommand({ FunctionName: functionName }));
-  const text = res.Payload ? Buffer.from(res.Payload).toString('utf8') : '';
-  if (res.FunctionError) throw new Error(`The repair failed: ${text.slice(0, 500)}`);
-  return JSON.parse(text) as Record<string, unknown>;
+  await lambdaClient.send(
+    new InvokeCommand({
+      FunctionName: functionName,
+      InvocationType: 'Event',
+      Payload: Buffer.from(JSON.stringify({ from: `${TEST_COUNTRY}/unclassified` })),
+    }),
+  );
 }
 
 let lambdaClient: LambdaClient | undefined;

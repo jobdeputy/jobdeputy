@@ -62,7 +62,7 @@ export function repairEmail(
   }
   if (report.rebuilt.length > 0) {
     lines.push(
-      'These files could not be read. They were removed and built again from the table, so their jobs are new to every reader once more:',
+      `These files could not be read. They were removed and built again from the table (${report.rebuiltJobs} jobs were put back), so their jobs are new to every reader once more:`,
       ...report.rebuilt.map((key) => `- ${key}`),
       '',
     );
@@ -79,7 +79,7 @@ export function repairEmail(
       report.partial === 'time'
         ? 'The run stopped before every file was compared: its time was up.'
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
-      'Run it again by hand to go on (what it put right is not done twice).',
+      `Run it again by hand to go on from where it stopped, with the event ${JSON.stringify({ from: report.stoppedAt })} (what it put right is not done twice).`,
       '',
     );
   }
@@ -124,7 +124,13 @@ export async function runRepair(
   return report;
 }
 
-export async function handler(_event: unknown, context: Context): Promise<RepairReport> {
+/** Where a run by hand starts, if its event says so: `{"from": "us/it"}`. */
+export function startOf(event: unknown): string | undefined {
+  const from = (event as { from?: unknown } | null | undefined)?.from;
+  return typeof from === 'string' && /^[a-z]{2}\/[a-z0-9-]{1,40}$/.test(from) ? from : undefined;
+}
+
+export async function handler(event: unknown, context: Context): Promise<RepairReport> {
   const {
     STACK_NAME: stackName,
     CATALOG_JOBS_TABLE_NAME: jobsTable,
@@ -148,6 +154,7 @@ export async function handler(_event: unknown, context: Context): Promise<Repair
       // Personal and PR stacks only, as the publisher of the same stack has it.
       testBoards: testBoards === '1',
       outOfTime: () => context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS,
+      ...(startOf(event) !== undefined ? { from: startOf(event) as string } : {}),
     },
     stackName,
     sns &&

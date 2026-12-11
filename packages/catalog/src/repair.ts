@@ -22,8 +22,11 @@
  *
  * Also: a file that was written and never committed is committed, and a file that cannot be
  * read is removed and built again from the table (its jobs are then new to every reader,
- * once more). A manifest that cannot be read is not mended here: the numbers readers hold as
- * markers are in it, so it is reported and left as it is.
+ * once more; they are counted apart, not as differences). It is removed only once its jobs
+ * are read and the new file is about to be written; if that write then fails, the manifest
+ * names a file that is not there, which the next run writes again. A manifest that cannot be
+ * read is not mended here: the numbers readers hold as markers are in it, so it is reported
+ * and left as it is.
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import {
@@ -149,14 +152,6 @@ export interface Candidate {
 }
 
 /**
- * A shard file whose line is in a shard its `dupKey` does not name: no rule of the publisher
- * finds such a line again, so the file is built again like one that cannot be read.
- */
-export function misplacedLine(name: string, file: ShardFile, shards: number): string | undefined {
-  return file.lines.find((line) => shardName(shards, shardOf(line.dupKey, shards)) !== name)?.jobId;
-}
-
-/**
  * Compares a family's files (every shard, as read; absent: no such file) with the pass over
  * the table. Returns the jobs to read again, and the shards that were written and never
  * committed.
@@ -217,7 +212,7 @@ export type DifferenceKind =
   | 'missing'
   /** The line was older than the job. */
   | 'behind'
-  /** The line was in a shard the job's `dupKey` no longer names. */
+  /** The line was in a shard the job's `dupKey` does not name. */
   | 'misplaced'
   /** The file had a line, and the job is closed, in other files now, or gone. */
   | 'left'
@@ -263,6 +258,13 @@ export function repairChanges(
           place.family === placement.family,
       );
     const dupKeys = (first: string[]) => [...new Set([...first, ...lines.map((l) => l.dupKey)])];
+    // A line in a shard its own `dupKey` does not name is reached by the shard's name.
+    const lineIn = (keys: string[]) => {
+      const named = new Set(keys.map((key) => shardName(shards, shardOf(key, shards))));
+      const others = [...new Set(lines.map((l) => l.shard))].filter((name) => !named.has(name));
+      return others.length > 0 ? { lineIn: others } : {};
+    };
+    const asIs = otherLife ? { asIs: { revs: [...new Set(lines.map((l) => l.rev))] } } : {};
     if (here) {
       const target = shardName(shards, shardOf(job.dupKey, shards));
       const line = lines.find((l) => l.shard === target);
@@ -271,27 +273,26 @@ export function repairChanges(
       const kind: DifferenceKind = otherLife
         ? 'other_life'
         : line === undefined
-          ? 'missing'
+          ? elsewhere
+            ? 'misplaced'
+            : 'missing'
           : line.rev < job.rev
             ? 'behind'
             : 'misplaced';
-      changes.push({
-        jobId,
-        rev: job.rev,
-        job,
-        dupKeys: dupKeys([job.dupKey]),
-        ...(otherLife ? { asIs: true as const } : {}),
-      });
+      const keys = dupKeys([job.dupKey]);
+      changes.push({ jobId, rev: job.rev, job, dupKeys: keys, ...lineIn(keys), ...asIs });
       differences.push({ jobId, kind, real: real || otherLife });
       continue;
     }
     // Not in this family (closed, in other files, or gone), and no line: nothing to take out.
     if (lines.length === 0) continue;
+    const keys = dupKeys([]);
     changes.push({
       jobId,
       rev: Math.max(job?.rev ?? 0, newest),
-      dupKeys: dupKeys([]),
-      ...(otherLife ? { asIs: true as const } : {}),
+      dupKeys: keys,
+      ...lineIn(keys),
+      ...asIs,
     });
     differences.push({ jobId, kind: otherLife && job !== undefined ? 'other_life' : 'left', real });
   }
@@ -320,8 +321,13 @@ export interface RepairDeps {
   now: () => Date;
   /** A personal or PR stack: the dev test route's boards are published, as the publisher has it. */
   testBoards?: boolean;
-  /** Asked before each family: the run stops when its time is nearly up. */
+  /**
+   * Asked during the pass and before each family: whether the run's time is nearly up. A
+   * pass that does not finish in time is thrown; after it, the run stops and says where.
+   */
   outOfTime?: () => boolean;
+  /** Start at this country and field (`us/it`), as a run that stopped early names it. */
+  from?: string;
   /** Instead of `REPAIR_READS`. */
   maxReads?: number;
 }
@@ -343,15 +349,15 @@ export interface RepairReport {
   real: number;
   /** The first real differences, as `<kind> <job ID>`. */
   examples: string[];
-  /** Files that could not be read: removed and built again. */
+  /** Files that could not be read: removed and built again, and the jobs put back in them. */
   rebuilt: string[];
-  /** Files that were written and never committed, committed now. */
-  committed: number;
+  rebuiltJobs: number;
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
-  /** Why the run stopped before every family was compared. */
+  /** Why the run stopped before every family was compared, and at which country and field. */
   partial?: 'time' | 'reads';
+  stoppedAt?: string;
   /** Countries and fields that could not be repaired, each with its reason. */
   failed: string[];
 }
@@ -383,7 +389,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     real: 0,
     examples: [],
     rebuilt: [],
-    committed: 0,
+    rebuiltJobs: 0,
     written: 0,
     retries: 0,
     failed: [],
@@ -391,7 +397,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
   const maxReads = deps.maxReads ?? REPAIR_READS;
 
   const view = new TableView(options);
-  for await (const page of deps.jobs.scan()) for (const item of page) view.add(item);
+  for await (const page of deps.jobs.scan()) {
+    for (const item of page) view.add(item);
+    if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');
+  }
   report.scanned = view.scanned;
   report.open = view.open;
   report.published = view.published;
@@ -405,8 +414,17 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     if (parts.length === 3 && parts[2] === 'manifest.json') ids.add(`${parts[0]}/${parts[1]}`);
   }
 
-  run: for (const id of [...ids].sort()) {
+  // In order, from where an earlier run stopped if it says so.
+  const sorted = [...ids].sort();
+  const start = deps.from === undefined ? 0 : sorted.findIndex((id) => id >= (deps.from as string));
+  const order = start <= 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
+
+  run: for (const id of order) {
     const [country, field] = id.split('/') as [string, string];
+    const stop = (why: 'time' | 'reads') => {
+      report.partial = why;
+      report.stoppedAt = id;
+    };
     report.manifests += 1;
     try {
       const stored = await deps.store.get(manifestKey(country, field));
@@ -415,11 +433,11 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const families = new Set([...Object.keys(manifest?.families ?? {}), ...seen.keys()]);
       for (const family of [...families].sort()) {
         if (deps.outOfTime?.()) {
-          report.partial = 'time';
+          stop('time');
           break run;
         }
         if (report.reads >= maxReads) {
-          report.partial = 'reads';
+          stop('reads');
           break run;
         }
         report.families += 1;
@@ -428,25 +446,21 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const shards = entry?.shards ?? 1;
 
         const files = new Map<string, ShardFile | undefined>();
-        const removed: string[] = [];
+        // Files that cannot be read, and files the manifest lists that are not there (a run
+        // that removed one and could not write it again): written again below.
+        const damaged: string[] = [];
+        const absent: string[] = [];
         for (const name of shardNames(shards)) {
-          const key = shardKey(placement, name);
           try {
-            const text = (await deps.store.get(key))?.text;
-            const file = text === undefined ? undefined : readShard(text);
-            if (file !== undefined && misplacedLine(name, file, shards) !== undefined) {
-              throw new SnapshotDamagedError(`Not a snapshot file: a line of ${key} is misplaced`);
-            }
-            files.set(name, file);
-            if (file !== undefined) report.files += 1;
+            const text = (await deps.store.get(shardKey(placement, name)))?.text;
+            files.set(name, text === undefined ? undefined : readShard(text));
+            if (text !== undefined) report.files += 1;
+            else if (own(entry?.files, name) !== undefined) absent.push(name);
           } catch (error) {
             if (!isDamaged(error)) throw error;
-            // Built again below, from the table: every job of it is a candidate. The file is
-            // read by the write below even if no job is left for it, so it is there again
-            // (empty) for the manifest that lists it.
-            await deps.store.remove(key);
-            report.rebuilt.push(key);
-            removed.push(name);
+            // Taken as not there: every job of it is a candidate. It is removed further
+            // down, once its jobs are read.
+            damaged.push(name);
             files.set(name, undefined);
           }
         }
@@ -454,8 +468,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const jobs = seen.get(family) ?? new Map<string, SeenJob>();
         const compared = familyCandidates(entry, files, jobs, deps.now());
         const candidates = compared.candidates.slice(0, Math.max(0, maxReads - report.reads));
-        if (candidates.length < compared.candidates.length) report.partial = 'reads';
-        const also = [...compared.uncommitted, ...removed];
+        if (candidates.length < compared.candidates.length) stop('reads');
+        const also = [...compared.uncommitted, ...damaged, ...absent];
         if (candidates.length === 0 && also.length === 0) continue;
 
         const fresh = new Map<string, CatalogJob>();
@@ -484,6 +498,11 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           options,
         );
         if (changes.length === 0 && also.length === 0) continue;
+        for (const name of damaged) {
+          const key = shardKey(placement, name);
+          await deps.store.remove(key);
+          report.rebuilt.push(key);
+        }
         const done = await publishGroups(
           deps.store,
           country,
@@ -493,8 +512,21 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         );
         report.written += done.files;
         report.retries += done.retries;
-        report.committed += compared.uncommitted.length;
+        // A job put back into a file that was built again was not missed by the publisher.
+        const rebuilt = new Set(
+          changes
+            .filter(
+              (change) =>
+                change.job !== undefined &&
+                damaged.includes(shardName(shards, shardOf(change.job.dupKey, shards))),
+            )
+            .map((change) => change.jobId),
+        );
         for (const difference of differences) {
+          if (rebuilt.has(difference.jobId)) {
+            report.rebuiltJobs += 1;
+            continue;
+          }
           report.mended[difference.kind] += 1;
           if (!difference.real) continue;
           report.real += 1;

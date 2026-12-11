@@ -40,19 +40,24 @@ function stack() {
   /** The table as it is: each job's last write. */
   const current = () => [...new Map(table.map((job) => [job.jobId, job])).values()];
   /** What the repair function of a test stack does. */
-  const repair = async () => ({
-    ...(await repairSnapshots({
-      store,
-      jobs: {
-        scan: async function* () {
-          yield current();
+  const reports: { rebuilt: string[]; failed: string[]; rebuiltJobs: number }[] = [];
+  const repair = async () => {
+    reports.push(
+      await repairSnapshots({
+        store,
+        jobs: {
+          scan: async function* () {
+            yield current();
+          },
+          getJobs: async (keys) =>
+            current().filter((job) => keys.some((k) => k.jobId === job.jobId)),
         },
-        getJobs: async (keys) => current().filter((job) => keys.some((k) => k.jobId === job.jobId)),
-      },
-      now: () => NOW,
-      testBoards: true,
-    })),
-  });
+        now: () => NOW,
+        testBoards: true,
+        from: 'zz/unclassified',
+      }),
+    );
+  };
   const saveJob = vi.fn(async (job: CatalogJob) => {
     table.push(job);
     return 'written' as const;
@@ -71,7 +76,13 @@ function stack() {
     done = table.length;
     if (groups.length > 0) await publishGroups(store, 'zz', 'unclassified', groups, NOW);
   };
-  return { deps: { jobs: { saveJob }, store, repair, now: () => NOW }, table, objects, publish };
+  return {
+    deps: { jobs: { saveJob }, store, repair, now: () => NOW },
+    table,
+    objects,
+    publish,
+    reports,
+  };
 }
 
 describe('the publish check of POST /test/catalog-plan (#382)', () => {
@@ -147,13 +158,15 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
       boardKey,
       damaged: [key],
     });
-    await expect(publishCheck({ step: 'read', boardKey }, s.deps)).rejects.toThrow(
-      'Not a snapshot file',
-    );
-    const { report } = (await publishCheck({ step: 'repair' }, s.deps)) as {
-      report: { rebuilt: string[]; failed: string[]; published: number };
-    };
-    expect(report).toMatchObject({ rebuilt: [key], failed: [], published: 2 });
+    // Until the repair has run, a read says so and names no job.
+    expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toEqual({
+      boardKey,
+      seq: 1,
+      published: [],
+      damaged: true,
+    });
+    expect(await publishCheck({ step: 'repair' }, s.deps)).toEqual({ started: true });
+    expect(s.reports).toMatchObject([{ rebuilt: [key], failed: [], rebuiltJobs: 2 }]);
     expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toEqual({
       boardKey,
       seq: 2,

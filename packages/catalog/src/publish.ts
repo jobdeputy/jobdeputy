@@ -434,8 +434,17 @@ export interface FamilyChange {
    * replaced, or taken out, whatever its `rev`, and taking it out leaves no mark: a mark with
    * the earlier life's `rev` would keep the posting out when it is listed again, and no record
    * of that life can still come (the stream keeps a day; a closed job is kept fourteen).
+   *
+   * `revs`: the `rev` of each line the repair judged. Only such a line is touched: one the
+   * stream has written since (another `rev`) is left as it is, and the next run judges again.
    */
-  asIs?: true;
+  asIs?: { revs: readonly number[] };
+  /**
+   * Only the weekly repair: shards that hold a line of the job though none of `dupKeys` names
+   * them (a line in the wrong shard). The line is taken out there as from any shard the job
+   * has left. Names of another shard count are left out.
+   */
+  lineIn?: readonly string[];
 }
 
 export interface GroupChanges {
@@ -512,9 +521,11 @@ export function shardsTouched(
   changes: readonly FamilyChange[],
 ): string[] {
   const shards = family?.shards ?? 1;
+  const all = shardNames(shards);
   const names = new Set<string>();
   for (const change of changes) {
     for (const dupKey of change.dupKeys) names.add(shardName(shards, shardOf(dupKey, shards)));
+    for (const name of change.lineIn ?? []) if (all.includes(name)) names.add(name);
   }
   return [...names].sort();
 }
@@ -654,12 +665,16 @@ export function applyToFamily(
   // the one and enters the other with a new number.
   for (const change of changes) {
     const target = change.job ? at(change.job.dupKey) : undefined;
-    const places = new Set([...change.dupKeys.map(at), ...(target ? [target] : [])]);
+    const named = (change.lineIn ?? []).flatMap((name) => state.get(name) ?? []);
+    const places = new Set([...change.dupKeys.map(at), ...named, ...(target ? [target] : [])]);
     for (const shard of places) {
       const line = shard.lines.get(change.jobId);
       const mark = shard.gone.get(change.jobId);
+      // A change as it is touches only the line the repair judged.
+      const judged = change.asIs !== undefined && line !== undefined;
+      if (judged && !change.asIs?.revs.includes(line.rev)) continue;
       if (shard === target && change.job !== undefined) {
-        if (change.asIs !== true) {
+        if (!judged) {
           // As new already, or an older record of a job that has left since.
           if (line !== undefined && line.rev >= change.job.rev) continue;
           if (mark !== undefined && mark.rev >= change.job.rev) continue;
@@ -673,7 +688,7 @@ export function applyToFamily(
         shard.gone.delete(change.jobId);
         if (line === undefined) shard.entered.add(change.jobId);
         shard.changed = true;
-      } else if (change.asIs === true) {
+      } else if (change.asIs !== undefined) {
         // The table's own word of another life: the line goes, and no mark is left.
         if (line === undefined) continue;
         shard.left.set(change.jobId, line);

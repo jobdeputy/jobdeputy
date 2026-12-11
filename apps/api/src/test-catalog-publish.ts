@@ -4,6 +4,7 @@ import {
   readLines,
   readManifest,
   readShard,
+  SnapshotDamagedError,
   shardKey,
   TEST_COUNTRY,
 } from '@jobdeputy/catalog';
@@ -25,8 +26,8 @@ export const PUBLISH_CHECK_PLACE = {
 export interface PublishCheckDeps {
   jobs: Pick<CatalogJobRepository, 'saveJob'>;
   store: Pick<CatalogSnapshotStore, 'get' | 'write'>;
-  /** Starts the stack's own repair function and waits for its report. */
-  repair: () => Promise<Record<string, unknown>>;
+  /** Starts the stack's own repair function, and does not wait for it. */
+  repair: () => Promise<void>;
   now: () => Date;
 }
 
@@ -73,10 +74,10 @@ const closed = (job: CatalogJob, now: Date): CatalogJob => ({
  * - `put` writes two jobs on a board of its own.
  * - `read` answers which of them a reader of the files sees (committed lines only).
  * - `close` closes the first; `remove` closes both. Closed jobs expire in an hour.
- * - `damage` writes text that is no file over the check's files; `repair` runs the weekly
- *   repair, which removes such a file and builds it again from the table. Together they prove
- *   the repair's own permissions: the pass over the table, the reads, and the three kinds of
- *   S3 call.
+ * - `damage` writes text that is no file over the check's files; `repair` starts the weekly
+ *   repair, which removes such a file and builds it again from the table (the test waits for
+ *   it by reading: `read` answers `damaged` until then). Together they prove the repair's own
+ *   permissions: the pass over the table, the reads, and the three kinds of S3 call.
  */
 export async function publishCheck(
   input: {
@@ -86,7 +87,10 @@ export async function publishCheck(
   deps: PublishCheckDeps,
 ): Promise<Record<string, unknown>> {
   const now = deps.now();
-  if (input.step === 'repair') return { report: await deps.repair() };
+  if (input.step === 'repair') {
+    await deps.repair();
+    return { started: true };
+  }
   const boardKey = input.step === 'put' ? `${TEST_BOARD_PREFIX}${randomUUID()}` : input.boardKey;
   if (boardKey === undefined) throw new RangeError('This step needs the boardKey');
   const [first, second] = ['1', '2'].map((id) => checkJob(boardKey, id, now)) as [
@@ -126,8 +130,16 @@ export async function publishCheck(
   for (const [name, { seq: committed }] of Object.entries(family?.files ?? {})) {
     const file = await deps.store.get(shardKey(PUBLISH_CHECK_PLACE, name));
     if (file === undefined) continue;
+    let shard: ReturnType<typeof readShard>;
+    try {
+      shard = readShard(file.text);
+    } catch (error) {
+      // What `damage` wrote, until the repair has built the file again.
+      if (!(error instanceof SnapshotDamagedError)) throw error;
+      return { boardKey, seq: family?.seq ?? null, published: [], damaged: true };
+    }
     // Everything a reader with no marker is told, of this board.
-    for (const line of readLines(readShard(file.text), committed, 0).fresh) {
+    for (const line of readLines(shard, committed, 0).fresh) {
       if (line.boardKey !== boardKey) continue;
       published.push({
         externalId: line.jobId.slice(line.jobId.lastIndexOf(':') + 1),

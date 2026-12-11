@@ -57,7 +57,7 @@ export function catalogJobFromImage(image: Record<string, unknown>): CatalogJob 
 
 /** DynamoDB reads at most this many items in one batch. */
 const BATCH_GET_MAX = 100;
-/** How often a batch's throttled keys are asked for again (50 ms doubling: about 6 s). */
+/** How often a batch is asked for, its throttled keys again after 50 ms doubling (3 s in all). */
 const BATCH_GET_ATTEMPTS = 7;
 
 export class CatalogJobRepository {
@@ -189,7 +189,6 @@ export class CatalogJobRepository {
         .slice(i, i + BATCH_GET_MAX)
         .map(({ boardKey, jobId }) => ({ boardKey, jobId }));
       for (let attempt = 1; left.length > 0; attempt += 1) {
-        if (attempt > BATCH_GET_ATTEMPTS) throw new Error('Catalog jobs not read after retries');
         const res = await this.client.send(
           new BatchGetCommand({
             RequestItems: { [this.table]: { Keys: left, ConsistentRead: true } },
@@ -197,7 +196,9 @@ export class CatalogJobRepository {
         );
         for (const item of res.Responses?.[this.table] ?? []) jobs.push(fromItem(item));
         left = res.UnprocessedKeys?.[this.table]?.Keys ?? [];
-        if (left.length > 0) await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
+        if (left.length === 0) break;
+        if (attempt >= BATCH_GET_ATTEMPTS) throw new Error('Catalog jobs not read after retries');
+        await new Promise((r) => setTimeout(r, 50 * 2 ** (attempt - 1)));
       }
     }
     return jobs;

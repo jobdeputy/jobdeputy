@@ -2,7 +2,7 @@ import type { RepairDeps, RepairReport, RepairStore } from '@jobdeputy/catalog';
 import type { CatalogJob } from '@jobdeputy/db';
 import { CATALOG_REPAIR_LOGGED } from '@jobdeputy/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RepairFailedError, repairEmail, runRepair } from '../src/catalog-repair.js';
+import { RepairFailedError, repairEmail, runRepair, startOf } from '../src/catalog-repair.js';
 
 const NOW = new Date('2026-12-13T14:20:00.000Z');
 
@@ -19,7 +19,7 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   real: 0,
   examples: [],
   rebuilt: [],
-  committed: 0,
+  rebuiltJobs: 0,
   written: 0,
   retries: 0,
   failed: [],
@@ -106,7 +106,7 @@ describe('the weekly repair’s email (#382)', () => {
     expect(
       repairEmail(
         'jobdeputy-dev-iad',
-        report({ mended: { ...report().mended, behind: 4 }, written: 2, committed: 1 }),
+        report({ mended: { ...report().mended, behind: 4 }, written: 2 }),
       ),
     ).toBeUndefined();
   });
@@ -134,14 +134,17 @@ describe('the weekly repair’s email (#382)', () => {
   it('tells a file that was built again, a run that stopped early, and what failed', () => {
     const rebuilt = repairEmail(
       's',
-      report({ rebuilt: ['catalog/snapshots/v1/us/it/software/1-0.jsonl.gz'] }),
+      report({ rebuilt: ['catalog/snapshots/v1/us/it/software/1-0.jsonl.gz'], rebuiltJobs: 40 }),
     );
     expect(rebuilt?.subject).toBe('[s] Catalog repair: 1 files were built again');
     expect(rebuilt?.text).toContain('- catalog/snapshots/v1/us/it/software/1-0.jsonl.gz');
-    expect(repairEmail('s', report({ partial: 'time' }))).toMatchObject({
+    expect(rebuilt?.text).toContain('40 jobs were put back');
+    const early = repairEmail('s', report({ partial: 'time', stoppedAt: 'us/it' }));
+    expect(early).toMatchObject({
       subject: '[s] Catalog repair: the run stopped early',
       text: expect.stringContaining('its time was up'),
     });
+    expect(early?.text).toContain('{"from":"us/it"}');
     expect(repairEmail('s', report({ partial: 'reads' }))?.text).toContain(
       'as many jobs one by one as a run may',
     );
@@ -156,6 +159,16 @@ describe('the weekly repair’s email (#382)', () => {
   it('keeps the subject within what an email topic takes', () => {
     const email = repairEmail('x'.repeat(120), report({ partial: 'time' }));
     expect(email?.subject).toHaveLength(100);
+  });
+});
+
+describe('where a run by hand starts', () => {
+  it('reads a country and field from the event, and nothing else', () => {
+    expect(startOf({ from: 'us/it' })).toBe('us/it');
+    expect(startOf({ from: 'zz/unclassified' })).toBe('zz/unclassified');
+    for (const event of [undefined, null, {}, { from: 7 }, { from: 'us' }, { from: '../x/y' }]) {
+      expect(startOf(event)).toBeUndefined();
+    }
   });
 });
 
