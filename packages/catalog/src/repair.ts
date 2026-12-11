@@ -862,9 +862,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           resharded.add(family);
           report.resharded.push(`${id}/${family}: ${result.from} to ${result.to}`);
         } else if (wrong && result.why !== 'right') {
-          // The publisher was writing throughout, another run holds the family's lock, or
-          // the run's time is nearly up: the family is as it was, its files are repaired,
-          // and the next run tries the count again. No failure of the repair.
+          // Said with why (`ReshardLeft`): the publisher was writing throughout, another run
+          // holds the family's lock or the run's time is nearly up (the family is as it was,
+          // and the next run tries again); a file or the manifest could not be read; or the
+          // rule gave no count, which is a bug. No failure of the repair in any of them.
           report.reshardLeft.push(`${id}/${family}: ${result.why}`);
         }
         // The family's own file still says it is none: said, and tried again next run.

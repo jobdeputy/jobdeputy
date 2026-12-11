@@ -20,9 +20,10 @@
  * without committing takes the first mark off again; one that commits a change to one shard
  * takes the second off. Only a run that dies in between, or one that keeps losing the write
  * that takes the mark off (said in its result, `marked`), leaves a mark on a file that is
- * the family's, until the next weekly run takes it off: such a file is not taken up without a
- * manifest, and the family is built anew, which is safe and costs its readers a second
- * telling.
+ * the family's, until the next weekly run takes it off. Such a file is not taken up without a
+ * manifest: if the manifest is lost in that time too, the family starts anew from the
+ * publisher's batch, and its other jobs are out of the snapshot until the weekly repair puts
+ * them back. No closed job is published as open, which is what the mark is for.
  *
  * One change of a family at a time: a second one, of another run of the repair, could write
  * over the new files after the first had made them the family's own, and with them over what
@@ -229,13 +230,16 @@ export async function reshardFamily(
     const marked = await isMarked(store, placement).catch(() => false);
     return { done: false, why: 'busy', files: 0, retries: 0, marked };
   }
-  const report = { files: 0, retries: 0, mine: false };
+  const report: Work = { files: 0, retries: 0, mine: false };
   try {
     const result = await changeCount(store, placement, now, wanted, outOfTime, report);
     // The change is what it is by now: a mark that cannot be put right is said, not thrown.
-    const settled = await settleMark(store, placement, report).catch(() => false);
-    // After a change to another count than one, the family has no file a mark could wrong.
-    const marked = result.done && result.to !== 1 ? false : !settled;
+    // If it cannot even be looked at, a mark may be there only if the family has one shard
+    // as far as this call knows.
+    const marked = await settleMark(store, placement, report).then(
+      (settled) => !settled,
+      () => report.shards === 1,
+    );
     return { ...result, files: report.files, retries: report.retries, marked };
   } catch (error) {
     // As far as it can be: the error that stopped the change is the one to say.
@@ -266,15 +270,15 @@ async function isMarked(store: SnapshotStore, placement: Placement): Promise<boo
  *
  * The file is the family's own when the manifest says the family has one shard (a change
  * from one shard that did not commit, or a change to one shard that just has). It is also
- * when the manifest is gone or no longer names the family, and this call marked the file and
- * did not commit (`report.mine`): it was the family's file when it was marked, and nothing
- * has made it another's. Otherwise `1-0` is a file of a count before, or what a change to
+ * when the manifest is gone or no longer names the family, and this call read a manifest
+ * that named the file as the family's only one and did not commit (`report.mine`): it was
+ * the family's file then, and nothing has made it another's. Otherwise `1-0` is a file of a count before, or what a change to
  * one shard wrote and did not commit, and stays marked.
  */
 async function settleMark(
   store: SnapshotStore,
   placement: Placement,
-  report: { files: number; mine: boolean },
+  report: Work,
 ): Promise<boolean> {
   const name = shardName(1, 0);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
@@ -307,6 +311,20 @@ async function settleMark(
   return false;
 }
 
+/** What a call has done and seen so far. */
+type Work = {
+  files: number;
+  retries: number;
+  /**
+   * The manifest this call read named `1-0` as the family's only file, that file says `old`
+   * (by this call, or by one before it that did not commit), and this call has not
+   * committed.
+   */
+  mine: boolean;
+  /** The family's count as this call last read it, or made it. */
+  shards?: number;
+};
+
 type Changed = { done: true; from: number; to: number } | { done: false; why: ReshardLeft };
 
 async function changeCount(
@@ -315,7 +333,7 @@ async function changeCount(
   now: Date,
   wanted: (lines: number, shards: number) => number,
   outOfTime: (() => boolean) | undefined,
-  report: { files: number; retries: number; mine: boolean },
+  report: Work,
 ): Promise<Changed> {
   const key = manifestKey(placement.country, placement.field);
   const left = (why: ReshardLeft): Changed => ({ done: false, why });
@@ -333,6 +351,7 @@ async function changeCount(
       ? manifest.families[placement.family]
       : undefined;
     if (family === undefined) return left('unreadable');
+    report.shards = family.shards;
 
     const files = new Map<string, ShardFile | undefined>();
     const versions = new Map<string, string>();
@@ -360,13 +379,18 @@ async function changeCount(
     // that wrote it meanwhile makes the change start again. (If the change does not commit,
     // `settleMark` takes the mark off again.)
     const only = family.shards === 1 ? files.get(shardName(1, 0)) : undefined;
-    if (only !== undefined && only.old !== true) {
-      const name = shardName(1, 0);
-      const marked = shardText({ ...only, old: true });
-      if (!(await store.put(shardKey(placement, name), marked, versions.get(name)))) {
-        continue;
+    if (only !== undefined) {
+      if (only.old !== true) {
+        const name = shardName(1, 0);
+        const marked = shardText({ ...only, old: true });
+        if (!(await store.put(shardKey(placement, name), marked, versions.get(name)))) {
+          continue;
+        }
+        report.files += 1;
       }
-      report.files += 1;
+      // Marked now, or found marked (a write of this call whose answer was lost, or a
+      // change before that did not commit): the manifest says it is the family's own file,
+      // so the mark is this call's to take off if it does not commit.
       report.mine = true;
     }
 
@@ -417,6 +441,7 @@ async function changeCount(
     if (await store.put(key, `${JSON.stringify(next)}\n`, stored.version)) {
       // Committed: the file this call marked is one of a count the family has left.
       report.mine = false;
+      report.shards = to;
       return { done: true, from: family.shards, to };
     }
   }

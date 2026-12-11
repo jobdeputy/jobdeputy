@@ -1506,8 +1506,9 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(before).toHaveLength(3);
     m.at(NOW);
     const old = new Map(before.map((key) => [key, m.objects.get(`catalog/snapshots/v1/${key}`)]));
-    // The family is built as one of one shard (and said, as differences). No file goes,
-    // and none is written over: the count, which its size would change, is left too.
+    // The family is built as one of one shard (and said, as differences): its marked `1-0`
+    // is built anew from the table. No file goes, the files of two shards are left as they
+    // were, and the count, which its size would change, is left too.
     const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
     expect(report).toMatchObject({ orphans: 0, resharded: [], reshardLeft: [], failed: [] });
     expect(m.removed).toEqual([]);

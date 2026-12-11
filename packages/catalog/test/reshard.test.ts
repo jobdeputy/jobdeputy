@@ -846,6 +846,95 @@ describe('changing a family’s shard count in the store', () => {
     expect(m.shard('1-0')?.lines).toHaveLength(2);
   });
 
+  it('knows its own mark when the answer to its write was lost', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0');
+    const key = manifestKey('us', 'it');
+    let first = true;
+    const lossy: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at === key) {
+          m.objects.delete(key);
+          return false;
+        }
+        const done = await m.store.put(at, text, version);
+        if (at !== shardKey(US, '1-0') || !first) return done;
+        // Written, and said as refused: the answer was lost and the retry lost to itself.
+        first = false;
+        return false;
+      },
+    };
+    // Counted: the two new files and the mark's removal (not the write said as refused).
+    expect(await reshardFamily(lossy, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 3,
+      retries: 2,
+      marked: false,
+    });
+    expect(m.shard('1-0')).toEqual(file);
+  });
+
+  it('does not say a mark for a family of several shards when the store fails', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    await reshardFamily(m.store, US, NOW, to(2));
+    const key = manifestKey('us', 'it');
+    let refused = false;
+    const broken: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at !== key) return m.store.put(at, text, version);
+        refused = true;
+        return false;
+      },
+      get: async (at) => {
+        if (refused && at === key) throw new Error('the store is down');
+        return m.store.get(at);
+      },
+    };
+    // The change of two shards to three stops at the second attempt's read: thrown, as
+    // any failure of the store.
+    await expect(reshardFamily(broken, US, LATER, to(3))).rejects.toThrow('the store is down');
+    // With its time up instead, it ends as left, and the mark cannot be looked at: none is
+    // said, because the family has two shards.
+    refused = false;
+    expect(await reshardFamily(broken, US, LATER, to(3), () => true)).toEqual({
+      done: false,
+      why: 'time',
+      files: 3,
+      retries: 0,
+      marked: false,
+    });
+  });
+
+  it('takes off a mark it found on the family’s own file when the manifest is gone before it could commit', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0') as ShardFile;
+    // Left by a change that died.
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    const key = manifestKey('us', 'it');
+    const lost: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at !== key) return m.store.put(at, text, version);
+        m.objects.delete(key);
+        return false;
+      },
+    };
+    expect(await reshardFamily(lost, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 3,
+      retries: 1,
+      marked: false,
+    });
+    expect(m.shard('1-0')).toEqual(file);
+  });
+
   it('leaves a mark that is not its own when no manifest names the family', async () => {
     const m = memory();
     await publish(m.store, [{ new: job('1') }]);
