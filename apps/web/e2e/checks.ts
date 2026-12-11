@@ -45,12 +45,27 @@ export const FIRST_STEP = /begin with your résumé/;
  * browser: a forced click on the hidden box doesn't reach it in Firefox), a PDF uploaded and
  * ready (the fake's check takes 3 s), then Continue to the search status.
  */
+/**
+ * The terms ticked in every engine. The keyboard reaches the hidden box in Chromium and
+ * Firefox, but WebKit (Safari, iPhone) can drop the Space, so a press that didn't tick it is
+ * followed by a click sent to the box itself (#495: main's browser tests failed on WebKit).
+ * Retried until it holds: the screen may still be settling.
+ */
+export async function tickTerms(page: Page) {
+  const terms = page.getByRole('checkbox', { name: /I agree to the/ });
+  await expect(async () => {
+    if (!(await terms.isChecked())) {
+      await terms.focus();
+      await page.keyboard.press('Space');
+    }
+    if (!(await terms.isChecked())) await terms.dispatchEvent('click');
+    await expect(terms).toBeChecked({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
 export async function passResumeStep(page: Page) {
   await page.getByRole('heading', { level: 1, name: FIRST_STEP }).waitFor({ timeout: 15_000 });
-  const terms = page.getByRole('checkbox', { name: /I agree to the/ });
-  await terms.focus();
-  await page.keyboard.press('Space');
-  await expect(terms).toBeChecked();
+  await tickTerms(page);
   await page.locator('input[type="file"]').setInputFiles({
     name: 'Alex_Morgan_Resume.pdf',
     mimeType: 'application/pdf',

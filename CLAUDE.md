@@ -35,6 +35,7 @@ Do not design ahead of the task that needs it. For example, the crawler's archit
 ## Rules
 
 - Never commit to `main`. Branch `<issue number>-short-slug` (or `fix/…`, `chore/…`) → PR → squash merge.
+- **Every fix comes with a test that would have caught it** (the maintainer's call, 2026-12-11): whoever asks for a fix (a bug, a failed check, a review comment), the same PR adds or changes a test that fails without the fix and passes with it, so the problem can't come back. Name the test in the PR's *How it was tested*. A flaky test is fixed at its cause, never retried away.
 - **Agents merge their own PRs only once every check is green** (the maintainer's call, 2026-11-27): open the PR, watch its checks, fix failures, finish the review rounds, then squash merge (bottom of a stack first, then sync the stack) and report the link. Without that, open or update the PR, get CI green, report the link, and stop.
 - Long-running work (crawling, parsing, AI calls) is **asynchronous**: accept the request, return a job ID, and process it in a worker.
 - Never commit secrets, real résumés, or personal data. Use `.env` (git-ignored) and `.env.example`. The repo is intended to be public.

@@ -4,6 +4,7 @@ import {
   expectNoHorizontalScroll,
   FIRST_STEP,
   openHome,
+  tickTerms,
 } from './checks.ts';
 
 /**
@@ -90,11 +91,8 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   // (The deputy's line about it is in the unit tests: phones too short for the bubble hide it.)
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  // The terms, ticked from the keyboard, as in every browser (a forced click on the hidden box
-  // doesn't reach it in Firefox; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
+  // The terms, ticked in every engine (WebKit included: #495).
+  await tickTerms(page);
   await moveTo(page, 'Continue', 'How actively are you looking?');
   await expectNoAccessibilityViolations(page);
   await skipTo(page, /kind of roles/);
