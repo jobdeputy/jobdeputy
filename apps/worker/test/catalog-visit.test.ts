@@ -1182,8 +1182,9 @@ describe('descriptions (#381)', () => {
         [LIST]: { ...page(['1'], { kept: ['job-2'] }), jobs: [listed('1', { description: TEXT })] },
       },
     });
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { gone: 1 } });
-    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { gone: 0 } });
+    // Not marked gone: its text comes when its page is read again.
+    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'not_needed' });
     expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-2'] });
   });
 

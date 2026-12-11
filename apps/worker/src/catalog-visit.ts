@@ -781,12 +781,12 @@ export async function runVisit(
     const out = new Map(writes.map((write) => [write.job.jobId, write.job]));
     if (!inList) return [...out.values()];
     const all = await load();
-    // #391: a job the list names without reading it again comes with no text, and no later
-    // read gives one until its page changes: as a listing without one, it is settled.
+    // #391: a job the list names without reading it again comes with no text. It stays wanted
+    // (its text comes when its page changes and is read), and a request for it is settled: no
+    // read the visit can make would give one.
     for (const id of kept) {
       const job = out.get(id) ?? all.get(id);
-      if (job !== undefined && wantsText(job, requested))
-        out.set(id, noText(job, out.get(id)?.rev));
+      if (job !== undefined && wantsText(job, requested)) settled.add(id);
     }
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
@@ -1016,8 +1016,11 @@ export async function runVisit(
     };
     // Only a read from the list's start may answer "unchanged"; and not on a board whose list
     // carries the descriptions while some are waiting (#381): "unchanged" would not give them.
+    // A sitemap (#391) is the exception: its validator is also where its re-reads have got to,
+    // and without it a page not re-read gives no text anyway (`kept`).
+    const readsAgain = inList && waiting && adapter.id !== 'sitemap';
     let validator =
-      cursor === undefined && !(inList && waiting) ? (board.etag ?? board.listHash) : undefined;
+      cursor === undefined && !readsAgain ? (board.etag ?? board.listHash) : undefined;
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
