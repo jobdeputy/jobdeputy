@@ -200,7 +200,8 @@ export const pinpoint = feedAdapter<'pinpoint'>({
   // The endpoint's documentation (public, no key, unpaged, for "a job board or another site"),
   // Pinpoint's legal pages (no terms for a site's visitors are published; its terms are its
   // customers' contract), and a career site's robots.txt (`/postings.json` not disallowed),
-  // read on this date. Off until switched on.
+  // read on this date. The maintainer confirmed the registration on 2026-12-11 (#395). Off until
+  // switched on.
   reviewedOn: '2026-12-10',
   // Every posting has its description; no posting date.
   supports: { descriptionInList: true, etag: false, postedAt: 'none' },

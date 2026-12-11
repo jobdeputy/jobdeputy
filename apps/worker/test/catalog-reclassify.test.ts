@@ -9,6 +9,7 @@ import {
   type SitemapBoard,
   sitemapAdapter,
   teamtailor,
+  zohoRecruit,
 } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
 import {
@@ -181,8 +182,8 @@ describe('a text list’s validator, tied to the readers’ version (#380)', () 
     expect(carriesText({ ...feed(true), family: 'sitemap' })).toBe(false);
   });
 
-  it('applies to Ashby, Gem, Teamtailor and Pinpoint, whose list hashes never look prefixed', () => {
-    for (const adapter of [ashby, gem, teamtailor, pinpoint]) {
+  it('applies to Ashby, Gem, Teamtailor, Pinpoint and Zoho Recruit, whose list hashes never look prefixed', () => {
+    for (const adapter of [ashby, gem, teamtailor, pinpoint, zohoRecruit]) {
       expect(carriesText(adapter)).toBe(true);
     }
     // Their validator is a list hash (`list:<32 hex>`, the adapters' contract test).

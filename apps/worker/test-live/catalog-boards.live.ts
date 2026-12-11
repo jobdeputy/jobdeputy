@@ -28,6 +28,9 @@ export const LIVE_BOARDS: Record<string, string> = {
   // the catalog until switched on.
   teamtailor: 'https://career.teamtailor.com/jobs',
   pinpoint: 'https://workwithus.pinpointhq.com/',
+  // #397: Zoho's own career site, on its own domain; read every night though the adapter stays
+  // off for the catalog until switched on.
+  zohorecruit: 'https://careers.zohocorp.com/jobs/Careers',
 };
 
 describe('one real board per adapter (nightly, #373)', () => {

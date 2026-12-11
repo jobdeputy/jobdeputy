@@ -232,7 +232,8 @@ export const teamtailor = feedAdapter<'teamtailor'>({
   termsUrl: 'https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide',
   // The RSS guide (public, no key, paged), Teamtailor's terms (they bind its customers; no clause
   // about reading a career site), and a career site's robots.txt (`/jobs.rss` not disallowed for
-  // `*`; `Content-Signal: search=yes, ai-train=no`), read on this date. Off until switched on.
+  // `*`; `Content-Signal: search=yes, ai-train=no`), read on this date. The maintainer confirmed
+  // the registration on 2026-12-11 (#395). Off until switched on.
   reviewedOn: '2026-12-10',
   // Every item has its description and publication time; no endpoint for one job.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },

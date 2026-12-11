@@ -29,7 +29,7 @@ if [[ ! "$board" =~ $key_pattern ]] || (($(printf %s "$board" | LC_ALL=C wc -c) 
   exit 1
 fi
 # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint sitemap"
+adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint zohorecruit sitemap"
 adapter="${board%%:*}"
 known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done
@@ -51,6 +51,8 @@ platform_hosts=(
   'gem @ ^(jobs|api)\.gem\.com$ @ gem:<company>'
   'teamtailor @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.teamtailor\.com$ @ teamtailor:<company>, the subdomain'
   'pinpoint @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.pinpointhq\.com$ @ pinpoint:<company>, the subdomain'
+  'zohorecruit @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.zohorecruit\.(com|eu|in|com\.au)$ @ zohorecruit:<host>, the whole host'
+  'zohorecruit @ ^careers\.zohocorp\.com$ @ zohorecruit:<host>, the whole host'
 )
 if [[ "$adapter" == sitemap ]]; then
   site="${board#sitemap:}"

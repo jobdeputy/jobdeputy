@@ -219,6 +219,11 @@ describe('the opt-out script (#384)', () => {
     gem: ['https://jobs.gem.com/acme'],
     teamtailor: ['https://acme.teamtailor.com/jobs'],
     pinpoint: ['https://acme.pinpointhq.com/'],
+    zohorecruit: [
+      'https://acme.zohorecruit.in/jobs/Careers',
+      'https://acme.zohorecruit.com.au/jobs/Careers',
+      'https://careers.zohocorp.com/jobs/Careers',
+    ],
   };
 
   it('names a link of every registered adapter but sitemap in its table', () => {
