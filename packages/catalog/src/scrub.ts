@@ -30,13 +30,16 @@ const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
  * cannot backtrack for long.
  */
 const PHONE =
-  /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?){0,6}/g;
+  /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?|(?<=\))\d{1,12}){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
   /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
-  /\b(?:phone|tel|telephone|mobile|cell|call|whatsapp|fax|contact)\b[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?$/iu;
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:\p{L}+[\s.:#-]+){0,2}$/iu;
+/** Near a number, words that say it is one to call or write to. */
+const CONTACT_NEAR =
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|telefon|mobile|mob|cell|ph|call|ring|text|whatsapp|fax|contact|reach|at|on)(?![\p{L}\p{N}])/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
@@ -50,18 +53,24 @@ const RANGE = /^\d+ [\u2010\u2011\u2012\u2013\u2014-] \d+$/u;
 
 /** Words that introduce whom to contact; the name, if any, comes right after. */
 const CONTACT =
-  /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
+  /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|ask for|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
 /**
  * Right after such words: a capitalised name of one to four words, maybe after a colon or a
  * dash ("Recruiter – Jane Doe"), and before punctuation or a separator ("Jane Doe | jane@…").
  */
 const NAME_AFTER =
-  /^ ?((?::| [\u2013\u2014-]) ?)?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| [|/\u2013\u2014-](?: |$)| (?:for|about|regarding|with|at|on|if|or)\b| (?=\p{Ll}))/u;
+  /^ ?((?::| [\u2013\u2014-]) ?)?(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}(?=[\p{L}'’-]*\p{Ll})[\p{L}'’-]{1,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| [|/\u2013\u2014-](?: |$)| (?:for|about|regarding|with|at|on|if|or)\b| (?=\p{Ll}))/u;
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
-const ASKS = /^(?:contact|reach out to|questions to|send)/i;
+const ASKS = /^(?:contact|reach out to|ask for|questions to|send)/i;
+/** "Your recruiter for this role is Jane Doe": a contact named as who it is. */
+const CONTACT_IS =
+  /\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) (?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){0,3})(?![\p{L}])/u;
+/** "Contact the hiring team: Jane Doe (Talent)": a contact label, then two or more name words. */
+const CONTACT_LABEL =
+  /^[\s\p{P}]*[^:\n]{0,40}?\b(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact)\b[^:\n]{0,30}: ?(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.? )?(\p{Lu}\p{Ll}[\p{L}'’-]{0,30}(?: \p{Lu}[\p{L}'’-]{1,30}){1,3})(?=$|[\s,.;!?()<|/])/u;
 /** Capitalised words that name a team, a title or a page, never a person. */
 const NOT_NAMES = new Set([
   'us',
@@ -210,17 +219,37 @@ const CONTACT_LINE_CHARS = 300;
 
 const digitsIn = (text: string) => text.replace(/\D/g, '').length;
 
+/** Whether every word of a capitalised name is a name's ("Engineering Leadership" is not). */
+function isPersonName(name: string): boolean {
+  return name
+    .split(' ')
+    .map((word) => word.replace(/[.'’-]/g, '').toLowerCase())
+    .every(
+      (word) =>
+        word.length >= 2 &&
+        !NOT_NAMES.has(word) &&
+        !(word.endsWith('s') && NOT_NAMES.has(word.slice(0, -1))),
+    );
+}
+
+/** A line that is only a name, or a recruiter's title, as under a signature's contact line. */
+const NAME_LINE = /^\p{Lu}\p{Ll}[\p{L}'’.-]{0,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){1,3}$/u;
+const TITLE_LINE =
+  /^[\p{L} ,&/-]{0,40}\b(?:[Rr]ecruiter|[Rr]ecruiting|[Tt]alent|[Aa]cquisition|[Hh]iring|HR|[Pp]eople [Pp]artner|[Ss]ourcer)\b[\p{L} ,&/-]{0,40}$/u;
+
 function isPhone(match: string, before: string, after: string): boolean {
   const digits = digitsIn(match);
   if (digits > 15) return false;
-  const marked = match.startsWith('+') || /\(\d{1,5}\)/.test(match);
-  if (digits < (marked ? 8 : 10)) return false;
+  // "+44", "0049" (an international prefix written with 00) or an area code in brackets.
+  const marked = match.startsWith('+') || /^00[1-9]/.test(match) || /\(\d{1,5}\)/.test(match);
+  const labelled = PHONE_LABEL_BEFORE.test(before);
+  if (digits < (labelled ? 7 : marked ? 8 : 10)) return false;
   // Joined to a word, a code or a link's path: part of something else.
   // (An extension right after is still the phone's: "4155550100x22".)
   if (/[\p{L}\p{N}_/=&?]$/u.test(before)) return false;
   if (/^[\p{L}\p{N}_/]/u.test(after) && !/^(?:x|ext\.?) ?\d/iu.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
-  if (PHONE_LABEL_BEFORE.test(before)) return true;
+  if (labelled) return true;
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
@@ -228,6 +257,10 @@ function isPhone(match: string, before: string, after: string): boolean {
   // with 1 (no area code or mobile does: "ARR of 1500000000"); eleven, and groups split by
   // spaces, only with a trunk 0 or as an Indian mobile ("0207 946 0958"): "1000 500 2000
   // users" is not.
+  // A run of digits alone ("Revenue grew to 2000000000", "Ticket 4155550100") is a phone only
+  // with a word near it that says so ("reach Jane at 4155550100").
+  if (/^\d+$/.test(match) && !marked)
+    return UNMARKED_PHONE.test(match) && CONTACT_NEAR.test(before);
   return marked || UNMARKED_PHONE.test(match);
 }
 
@@ -276,23 +309,19 @@ function removePhones(line: string): { text: string; found: boolean } {
  * Resources", "Contact Us") is no person.
  */
 function namesContact(line: string): boolean {
+  // Named as who the contact is, or after a label that names one ("Contact the hiring team:").
+  for (const pattern of [CONTACT_IS, CONTACT_LABEL]) {
+    const name = pattern.exec(line)?.[1];
+    if (name !== undefined && isPersonName(name)) return true;
+  }
   for (const keyword of line.matchAll(CONTACT)) {
     const after = line.slice((keyword.index ?? 0) + keyword[0].length);
     const found = NAME_AFTER.exec(after);
     const name = found?.[2];
     if (name === undefined) continue;
-    const words = name.split(' ').map((word) => word.replace(/[.'’-]/g, '').toLowerCase());
+    const words = name.split(' ');
     // Every word of a name is a name's: "Engineering Leadership" is a team's.
-    if (
-      words.some(
-        (word) =>
-          word.length < 2 ||
-          NOT_NAMES.has(word) ||
-          (word.endsWith('s') && NOT_NAMES.has(word.slice(0, -1))),
-      )
-    ) {
-      continue;
-    }
+    if (!isPersonName(name)) continue;
     // A name stands after a colon ("Recruiter: Jane Doe"), or after words that ask the reader
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
@@ -342,18 +371,39 @@ function namesContact(line: string): boolean {
 const LABEL_ONLY =
   /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|contact|reach|write|text|at|or|and|on|us|me|to)[\s\p{P}]*)*$/iu;
 
+/** Where a sentence ends: not after a title ("Dr. Priya Sharma"). */
+const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof))[.!?])\s+/u;
+
 /** The description with recruiters' personal data removed. */
 export function scrubPersonalData(text: string): string {
+  /** Lines (by index) whose contact data went: a name or title right under them goes too. */
+  let signature = 0;
   const lines = text.split('\n').flatMap((original) => {
-    if (original.length <= CONTACT_LINE_CHARS && namesContact(original)) return [];
-    // A paragraph on one line: its sentences that name whom to contact go.
-    let line =
-      original.length <= CONTACT_LINE_CHARS
-        ? original
-        : original
-            .split(/(?<=[.!?])\s+/u)
-            .filter((sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence))
-            .join(' ');
+    // Under a line whose contact data went, up to two lines of a name or a recruiter's title
+    // (a signature: "Email: …", "Jane Doe", "Talent Acquisition Partner").
+    if (signature > 0) {
+      const trimmed = original.trim();
+      if (
+        (NAME_LINE.test(trimmed) && isPersonName(trimmed)) ||
+        (trimmed.length > 0 && TITLE_LINE.test(trimmed))
+      ) {
+        signature -= 1;
+        return [];
+      }
+      signature = 0;
+    }
+    if (original.length <= CONTACT_LINE_CHARS && namesContact(original)) {
+      // A line of one sentence goes; of more, only the sentences that name whom to contact.
+      const sentences = original.split(SENTENCE_END);
+      if (sentences.length === 1) return [];
+    }
+    // Its sentences that name whom to contact go ("Must have 5+ years. Contact Austin." keeps
+    // the first).
+    let line = original
+      .split(SENTENCE_END)
+      .filter((sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence))
+      .join(' ');
+    if (line.trim() === '' && original.trim() !== '') return [];
     let personal = false;
     const strip = (pattern: RegExp) => {
       const next = line.replace(pattern, '');
@@ -370,6 +420,7 @@ export function scrubPersonalData(text: string): string {
       line = phones.text;
     }
     if (!personal) return [line];
+    signature = 2;
     const left = line
       .replace(/\(\s*\)|\[\s*\]/g, '')
       .replace(/ {2,}/g, ' ')

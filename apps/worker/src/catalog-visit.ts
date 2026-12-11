@@ -97,6 +97,11 @@ export const ADAPTER_TRIPPED = CATALOG_ADAPTER_TRIPPED;
  * one visit. The rest are rewritten by the board's next visits.
  */
 export const RECLASSIFIED_PER_RUN = 100;
+/**
+ * #381: a `details` visit after a launch marks at most this many of the board's jobs as
+ * wanting their text in one run; the rest are marked by the `details` visit it queues next.
+ */
+export const LAUNCHED_PER_RUN = 200;
 
 /** Jobs written at a time. A board's first visit writes every job it lists. */
 const WRITES_AT_ONCE = 10;
@@ -510,8 +515,10 @@ export async function runVisit(
       : {
           detailsWanted: textsWanted(stored.values()),
           detailsDone: requestsDone(requested, stored, settled),
-          ...(more ? { queueDetails: true } : {}),
+          ...(more || (launchLeft && queuable(board.status)) ? { queueDetails: true } : {}),
         };
+  /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
+  let launchLeft = false;
 
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
@@ -1051,6 +1058,10 @@ export async function runVisit(
           ctx,
         );
       } catch (error) {
+        // #452: the lane refused a slot (another runner's 429, or its slots all claimed): not
+        // now, for the job too (nothing counted, left as it is); the step stops, and the list's
+        // result is still written.
+        if (error instanceof LaneRefusedError) return done(false);
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
           await save([noText(job, undefined, true)], 'written');
@@ -1109,7 +1120,8 @@ export async function runVisit(
         // asked 50 times.
         const hostFault =
           error instanceof FetchError &&
-          (error.code === 'unreachable' || (error.http?.status ?? 0) >= 500);
+          (['unreachable', 'tls_error', 'internal', 'blocked_address'].includes(error.code) ||
+            (error.http?.status ?? 0) >= 500);
         await save([failedText(job, undefined, !hostFault)], 'written');
         hostFaults = hostFault ? hostFaults + 1 : 0;
         deps.log('warn', 'A catalog job’s description could not be read', {
@@ -1519,7 +1531,9 @@ export async function runVisit(
       textsReadable && isLaunched(switches, field, countries);
     // Not a change of the board's jobs that a reader sees: the list's result does not say so.
     const listChanged = changed;
-    await save(launchedTexts(all.values(), launched), 'written');
+    const marked = launchedTexts(all.values(), launched);
+    launchLeft = marked.length > LAUNCHED_PER_RUN;
+    await save(marked.slice(0, LAUNCHED_PER_RUN), 'written');
     changed = listChanged;
     if (!inList) {
       const { more } = await fetchTexts();

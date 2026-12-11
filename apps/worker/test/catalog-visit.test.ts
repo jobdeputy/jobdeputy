@@ -25,6 +25,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LANE_CLAIM_TRIES } from '../src/catalog-lane.js';
 import {
   ADAPTER_TRIPPED,
+  LAUNCHED_PER_RUN,
   newVisitReport,
   RECLASSIFIED_PER_RUN,
   reportTitle,
@@ -1470,6 +1471,65 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
         expect(w.jobs.get('job-2')?.detail.state).toBe('not_needed');
         expect(w.jobs.get('job-3')?.detail.state).toBe('not_needed');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it(`marks at most ${LAUNCHED_PER_RUN} jobs a run after a launch, and queues the rest`, async () => {
+      adapterMode.inList = false;
+      try {
+        const ids = Array.from({ length: LAUNCHED_PER_RUN + 1 }, (_, i) => String(i + 1));
+        const w = world({
+          switches: IT_ON,
+          board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+          jobs: ids.map((id) => waitingJob(id, { detail: { state: 'not_needed' } })),
+          answers: Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
+        });
+        await w.run();
+        const untouched = [...w.jobs.values()].filter(
+          (job) => job.detail.state === 'not_needed' && job.detail.goneAt === undefined,
+        );
+        expect(untouched).toHaveLength(1);
+        expect(w.calls.ended[0]).toMatchObject({ queueDetails: true });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('stops the step, counting nothing, when the lane refuses a slot', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1')],
+          answers: { [posting('1')]: { description: TEXT } },
+        });
+        w.cache.set(HOST, '');
+        w.deps.visits.claimRequest = async () => false;
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'described' });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted' });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('counts a broken secure connection as the host’s fault, not the posting’s', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1')],
+          answers: { [posting('1')]: new FetchError('tls_error', false) },
+        });
+        await expect(w.run()).resolves.toMatchObject({ texts: { failed: 1 } });
+        expect(w.jobs.get('job-1')?.detail.tries).toBeUndefined();
       } finally {
         adapterMode.inList = true;
       }

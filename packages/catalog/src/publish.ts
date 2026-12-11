@@ -234,7 +234,10 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     occ: job.occ,
     ...(job.level !== undefined ? { level: job.level } : {}),
     ...(job.grade !== undefined ? { grade: job.grade } : {}),
-    ...(job.facets !== undefined ? { facets: job.facets } : {}),
+    // `{}`: read, and none stated (#381); nothing to publish.
+    ...(job.facets !== undefined && Object.keys(job.facets).length > 0
+      ? { facets: job.facets }
+      : {}),
     classifierVersion: job.classifierVersion,
     firstSeenAt: job.firstSeenAt,
     changedAt: job.changedAt,

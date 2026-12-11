@@ -54,7 +54,9 @@ export class CatalogDescriptions {
         new GetObjectCommand({ Bucket: this.bucket, Key: descriptionKey(boardKey, jobId) }),
       );
       const bytes = await res.Body?.transformToByteArray();
-      return bytes === undefined ? undefined : gunzipSync(bytes).toString('utf8');
+      return bytes === undefined
+        ? undefined
+        : gunzipSync(bytes, { maxOutputLength: 32_000 * 4 }).toString('utf8');
     } catch (error) {
       if (error instanceof Error && error.name === 'NoSuchKey') return undefined;
       throw error;

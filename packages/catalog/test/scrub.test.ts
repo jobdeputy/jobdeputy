@@ -32,6 +32,37 @@ describe('scrubPersonalData (#381)', () => {
       'Reach out to Passive Candidates via LinkedIn',
     ];
     for (const line of kept) expect(scrubPersonalData(line)).toBe(line);
+  });
+
+  it('takes the phone and name forms of the first review of #502', () => {
+    const gone = [
+      ['Phone: +44 (0)20 7946 0958', /7946/],
+      ['Phone: 555-0100', /555/],
+      ['Tél : 01 23 45 67 89', /45 67/],
+      ['Telefon: 030 12345678', /12345678/],
+      ['Call Jane on 030 12345678', /12345678/],
+      ['Ring 0049 30 1234567', /1234567/],
+      ['Contact: Dr. Priya Sharma', /Priya/],
+      ['Your recruiter for this role is Jane Doe.', /Jane/],
+      ['Contact the hiring team: Jane Doe (Talent), John Roe (Eng).', /Jane/],
+      ['Ask for Tom Smith on (415) 555-0100.', /Tom|555/],
+    ] as const;
+    for (const [line, data] of gone) expect(scrubPersonalData(line)).not.toMatch(data);
+    // A signature under a contact line goes with it.
+    expect(
+      scrubPersonalData(
+        'Apply today.\nEmail: jane@acme.com\nJane Doe\nTalent Acquisition Partner\nAbout Acme',
+      ),
+    ).toBe('Apply today.\nAbout Acme');
+  });
+
+  it('keeps what is not personal: other sentences, and bare figures', () => {
+    expect(scrubPersonalData('Must have 5+ years. Contact Austin.')).toBe('Must have 5+ years.');
+    for (const line of ['Revenue grew to 2000000000 this year.', 'Ticket 4155550100 is closed.']) {
+      expect(scrubPersonalData(line)).toBe(line);
+    }
+    // A run of ten digits a word marks as one to call still goes.
+    expect(scrubPersonalData('Reach Jane at 4155550100 today')).not.toMatch(/4155550100/);
     expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');
     // A paragraph on one line loses only the sentence naming whom to contact.
     const duty = 'You will build services in TypeScript. '.repeat(10);

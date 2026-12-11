@@ -8,6 +8,7 @@ import {
   storedText,
   textsToFetch,
   textsWanted,
+  triedTextJob,
   wantsText,
 } from '../src/details.js';
 import { descriptionHash } from '../src/job.js';
@@ -170,12 +171,30 @@ describe('a job once its description is stored (#381)', () => {
           closedAt: ago(1),
           ttl: 1,
         }),
-        job('has-text', { detail: { state: 'fetched' }, countries: ['US'] }),
+        job('has-text', { detail: { state: 'fetched' }, countries: ['US'], facets: {} }),
+        // Fetched with no facts read for its field (it moved in while IT was not launched).
+        job('no-facts', { detail: { state: 'fetched' }, countries: ['US'] }),
       ],
       launched,
     );
     expect(marked.map((j) => [j.jobId, j.detail, j.rev])).toEqual([
       ['yes', { state: 'wanted' }, 4],
+      ['no-facts', { state: 'wanted' }, 4],
     ]);
+  });
+
+  it('keeps `{}` for a text that states no facts of a field that reads them', () => {
+    expect(describedJob(job('a'), 'Nothing here.', 'Nothing here.').facets).toEqual({});
+    expect(
+      describedJob(job('b', { field: 'unclassified' }), 'Nothing.', 'Nothing.'),
+    ).not.toHaveProperty('facets');
+  });
+
+  it('counts one try for a posting failed twice at one visit’s time (a delivery again)', () => {
+    const once = triedTextJob(job('a'), NOW);
+    expect(once?.detail.tries).toBe(1);
+    expect(once === undefined ? undefined : triedTextJob(once, NOW)?.detail.tries).toBe(1);
+    const later = new Date(NOW.getTime() + 86_400_000);
+    expect(once === undefined ? undefined : triedTextJob(once, later)?.detail.tries).toBe(2);
   });
 });

@@ -1,5 +1,5 @@
 import type { CatalogJob } from '@jobdeputy/shared';
-import { readFacets } from './facets.js';
+import { hasFacets, readFacets } from './facets.js';
 import { descriptionHash, JOB_LIMITS } from './job.js';
 import { scrubPersonalData } from './scrub.js';
 import { truncate } from './text.js';
@@ -84,7 +84,9 @@ export function describedJob(
   rev = job.rev + 1,
 ): CatalogJob {
   const { facets: _, ...rest } = job;
-  const facets = readFacets(job.field, stored);
+  // A field that reads facts keeps `{}` when the text states none: read, so a launch does not
+  // fetch it again for them (`launchedTexts`).
+  const facets = readFacets(job.field, stored) ?? (hasFacets(job.field) ? {} : undefined);
   return {
     ...rest,
     descriptionHash: descriptionHash(description),
@@ -118,7 +120,9 @@ export const TEXT_TRIES = 3;
  * saying "not now"), which only moves it behind the others.
  */
 export function triedTextJob(job: CatalogJob, now: Date, counted = true): CatalogJob | undefined {
-  const tries = (job.detail.tries ?? 0) + (counted ? 1 : 0);
+  // Tried already at this visit's time (a delivery again of the same visit): one try, not two.
+  const again = job.detail.triedAt === now.toISOString();
+  const tries = (job.detail.tries ?? 0) + (counted && !again ? 1 : 0);
   if (tries >= TEXT_TRIES) return undefined;
   return {
     ...job,
@@ -139,7 +143,19 @@ export function launchedTexts(
 ): CatalogJob[] {
   const marked: CatalogJob[] = [];
   for (const job of jobs) {
-    if (job.closedAt !== undefined || job.detail.state !== 'not_needed') continue;
+    if (job.closedAt !== undefined) continue;
+    // A text fetched with no facts read for its field (it moved into the field while that was
+    // not launched, and lost the old field's facts): fetched again, for the new field's.
+    if (
+      job.detail.state === 'fetched' &&
+      job.facets === undefined &&
+      hasFacets(job.field) &&
+      launched(job.field, job.countries ?? [])
+    ) {
+      marked.push({ ...job, detail: { state: 'wanted' }, rev: job.rev + 1 });
+      continue;
+    }
+    if (job.detail.state !== 'not_needed') continue;
     // Nor one given up after its tries: until its listing changes, as for a gone one.
     if (job.detail.goneAt !== undefined || job.detail.tries !== undefined) continue;
     if (!launched(job.field, job.countries ?? [])) continue;

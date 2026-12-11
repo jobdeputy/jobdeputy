@@ -176,7 +176,9 @@ export async function publishBatch(
   const stored = deleted.filter(
     (c) =>
       c.old !== undefined &&
-      (c.old.detail.state !== 'not_needed' ||
+      (c.old.detail.state === 'fetched' ||
+        // Wanted again with a text kept from before (not one never fetched).
+        (c.old.detail.state === 'wanted' && c.old.descriptionHash !== undefined) ||
         c.old.detail.goneAt !== undefined ||
         c.old.detail.tries !== undefined),
   );
