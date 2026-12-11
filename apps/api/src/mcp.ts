@@ -1870,16 +1870,19 @@ function toolsFor(
       inputSchema: {
         title: z
           .string()
+          .trim()
           .min(1)
           .max(BROUGHT_LIMITS.titleChars)
           .describe('The job’s title, as posted.'),
         companyName: z
           .string()
+          .trim()
           .min(1)
           .max(BROUGHT_LIMITS.companyChars)
           .describe('The employer’s name, as posted.'),
         description: z
           .string()
+          .trim()
           .min(BROUGHT_LIMITS.descriptionMinChars)
           .max(BROUGHT_LIMITS.descriptionChars)
           .describe('The posting’s text, as written: never a summary.'),

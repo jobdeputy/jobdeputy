@@ -2879,7 +2879,7 @@ export const en = {
           'Read your profile, your saved answers to application questions, your target roles and your search settings. Never your voluntary self-identification answers.',
         'jobs:read': 'Read the jobs JobDeputy found for you, your searches and their companies.',
         'search:run':
-          'Start a new search of a careers page you give it. These searches never use your AI key.',
+          'Start a new search of a careers page you give it, or save a job you found from its text (each counts as one search). These searches never use your AI key.',
         'ratings:write': 'Score how well jobs fit you, so the best ones come first.',
         'documents:read':
           'Read your résumés, their tailored versions, cover letters and answer drafts, and open short-lived download links to them.',
