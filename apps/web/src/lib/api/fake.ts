@@ -549,7 +549,13 @@ export function createFakeApi({
             links: { linkedin: 'linkedin.com/in/alexmorgan', github: 'github.com/alexmorgan' },
           },
           experience: [
-            { company: 'Acme Cloud', title: 'Staff software engineer', start: '2021-03' },
+            {
+              company: 'Acme Cloud',
+              title: 'Staff software engineer',
+              start: '2021-03',
+              description:
+                'Lead the platform team of 8 engineers.\nCut deploy time from 40 to 6 minutes by moving builds to a shared cache.',
+            },
             {
               company: 'Northwind',
               title: 'Senior software engineer',

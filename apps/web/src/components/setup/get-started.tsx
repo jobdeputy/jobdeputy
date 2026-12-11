@@ -3,7 +3,7 @@ import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile'
 import { fill } from '@jobdeputy/shared/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
-import { Field, SelectField } from '@/components/auth/fields.tsx';
+import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
 import { plan } from '@/components/profile/roles-form.tsx';
@@ -954,8 +954,38 @@ function PendingStep({
   );
 }
 
+/** #473: skills offered in the profile check's list (any other can be typed). */
+const SKILL_CHOICES = [
+  'JavaScript',
+  'TypeScript',
+  'React',
+  'Node.js',
+  'Python',
+  'Java',
+  'Go',
+  'C#',
+  'SQL',
+  'PostgreSQL',
+  'AWS',
+  'Azure',
+  'Google Cloud',
+  'Docker',
+  'Kubernetes',
+  'Terraform',
+  'GraphQL',
+  'System design',
+  'Machine learning',
+  'Data analysis',
+  'Product management',
+  'Project management',
+  'Agile',
+  'Figma',
+  'Communication',
+  'Leadership',
+];
+
 /** Where a section of the profile check is being changed. */
-type Editing = 'you' | 'work' | 'skills' | 'jobs' | 'schools' | undefined;
+type Editing = 'you' | 'work' | 'skills' | 'schools' | undefined;
 
 /**
  * #473: the set-up's last screen, "Here's your profile": what the résumé gave, as it will go into
@@ -1036,6 +1066,17 @@ function ProfileStep({
     .map((skill) => skill.trim())
     .filter(Boolean);
   const years = Number.parseInt(draft.years, 10);
+  const [typedSkill, setTypedSkill] = useState('');
+  const addSkill = () => {
+    const skill = typedSkill.trim();
+    setTypedSkill('');
+    if (!skill || skills.some((kept) => kept.toLowerCase() === skill.toLowerCase())) return;
+    setDraft((now) => ({ ...now, skills: [...skills, skill].join(', ') }));
+  };
+  // One job open for editing at a time (its index), or none.
+  const [editingJob, setEditingJob] = useState<number | undefined>(undefined);
+  const changeJob = (at: number, change: Partial<SuggestedJob>) =>
+    setJobs((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const wrong = {
@@ -1169,12 +1210,58 @@ function ProfileStep({
           text.skills,
           'skills',
           open('skills') ? (
-            <Field
-              name="skills"
-              label={text.skillsHint}
-              value={draft.skills}
-              onChange={set('skills')}
-            />
+            <div className="grid gap-3">
+              {skills.length > 0 && (
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+                  {skills.map((skill) => (
+                    <li
+                      key={skill}
+                      className="inline-flex items-center gap-1 rounded-full bg-blue-soft py-1 ps-3 pe-1 text-sm font-semibold text-ink"
+                    >
+                      {skill}
+                      <button
+                        type="button"
+                        aria-label={fill(text.removeSkill, { skill })}
+                        onClick={() =>
+                          setDraft((now) => ({
+                            ...now,
+                            skills: skills.filter((kept) => kept !== skill).join(', '),
+                          }))
+                        }
+                        className="grid size-7 place-items-center rounded-full hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* Pick from the list, or type one of their own. */}
+              <Field
+                name="skill"
+                label={text.addSkill}
+                placeholder={text.skillPlaceholder}
+                list="get-started-skills"
+                value={typedSkill}
+                onChange={(event) => setTypedSkill(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addSkill();
+                  }
+                }}
+                action={
+                  <Button type="button" variant="outline" onClick={addSkill}>
+                    {text.add}
+                  </Button>
+                }
+              />
+              <datalist id="get-started-skills">
+                {SKILL_CHOICES.filter((skill) => !skills.includes(skill)).map((skill) => (
+                  <option key={skill} value={skill} />
+                ))}
+              </datalist>
+            </div>
           ) : skills.length > 0 ? (
             <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
               {skills.map((skill) => (
@@ -1190,107 +1277,118 @@ function ProfileStep({
             <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
           ),
         )}
-        {section(
-          text.experience,
-          'jobs',
-          open('jobs') ? (
-            <div className="grid gap-4">
-              {jobs.map((job, at) => (
-                <fieldset
-                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
-                  key={at}
-                  className="grid gap-3 rounded-xl border border-line-soft p-3 sm:grid-cols-2"
-                >
-                  <legend className="sr-only">{fill(text.jobN, { n: String(at + 1) })}</legend>
-                  <Field
-                    name={`job-title-${at}`}
-                    label={text.jobTitle}
-                    value={job.title}
-                    onChange={(event) =>
-                      setJobs((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, title: event.target.value } : kept,
-                        ),
-                      )
-                    }
-                  />
-                  <Field
-                    name={`job-company-${at}`}
-                    label={text.company}
-                    value={job.company}
-                    onChange={(event) =>
-                      setJobs((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, company: event.target.value } : kept,
-                        ),
-                      )
-                    }
-                  />
-                  <Field
-                    name={`job-start-${at}`}
-                    label={text.from}
-                    type="month"
-                    value={job.start ?? ''}
-                    onChange={(event) =>
-                      setJobs((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, start: event.target.value || undefined } : kept,
-                        ),
-                      )
-                    }
-                  />
-                  <Field
-                    name={`job-end-${at}`}
-                    label={text.to}
-                    hint={text.toHint}
-                    type="month"
-                    value={job.end ?? ''}
-                    onChange={(event) =>
-                      setJobs((now) =>
-                        now.map((kept, i) =>
-                          i === at ? { ...kept, end: event.target.value || undefined } : kept,
-                        ),
-                      )
-                    }
-                  />
-                  <div className="sm:col-span-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setJobs((now) => now.filter((_, i) => i !== at))}
-                    >
-                      {text.remove}
-                    </Button>
-                  </div>
-                </fieldset>
-              ))}
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setJobs((now) => [...now, { title: '', company: '' }])}
-                >
-                  {text.addJob}
-                </Button>
-              </div>
-            </div>
-          ) : jobs.length > 0 ? (
-            <ul className="m-0 grid list-none gap-2 p-0">
-              {jobs.map((job, at) => (
+        <section className="grid gap-3 rounded-2xl border border-line-soft bg-white/70 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="m-0 text-base font-semibold text-ink">{text.experience}</h2>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setJobs((now) => [...now, { title: '', company: '' }]);
+                setEditingJob(jobs.length);
+              }}
+            >
+              {text.addJob}
+            </Button>
+          </div>
+          {jobs.length === 0 && <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>}
+          <ul className="m-0 grid list-none gap-3 p-0">
+            {jobs.map((job, at) => (
+              <li
                 // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved.
-                <li key={at} className="text-sm text-ink sm:text-base">
-                  <span className="font-semibold">{job.title}</span>, {job.company}
-                  <span className="text-muted-foreground">
-                    {' '}
-                    · {job.start ?? ''} – {job.end ?? text.now}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="m-0 text-sm text-muted-foreground">{text.missing}</p>
-          ),
-        )}
+                key={at}
+                className="grid gap-3 rounded-xl border border-line-soft bg-white p-3"
+              >
+                {editingJob === at ? (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field
+                        name={`job-title-${at}`}
+                        label={text.jobTitle}
+                        value={job.title}
+                        onChange={(event) => changeJob(at, { title: event.target.value })}
+                      />
+                      <Field
+                        name={`job-company-${at}`}
+                        label={text.company}
+                        value={job.company}
+                        onChange={(event) => changeJob(at, { company: event.target.value })}
+                      />
+                      <Field
+                        name={`job-start-${at}`}
+                        label={text.from}
+                        type="month"
+                        value={job.start ?? ''}
+                        onChange={(event) =>
+                          changeJob(at, { start: event.target.value || undefined })
+                        }
+                      />
+                      <Field
+                        name={`job-end-${at}`}
+                        label={text.to}
+                        hint={text.toHint}
+                        type="month"
+                        value={job.end ?? ''}
+                        onChange={(event) =>
+                          changeJob(at, { end: event.target.value || undefined })
+                        }
+                      />
+                    </div>
+                    <TextAreaField
+                      name={`job-description-${at}`}
+                      label={text.description}
+                      rows={5}
+                      value={job.description ?? ''}
+                      onChange={(event) =>
+                        changeJob(at, { description: event.target.value || undefined })
+                      }
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" onClick={() => setEditingJob(undefined)}>
+                        {text.done}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setJobs((now) => now.filter((_, i) => i !== at));
+                          setEditingJob(undefined);
+                        }}
+                      >
+                        {text.remove}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="m-0 text-sm text-ink sm:text-base">
+                        <span className="font-semibold">{job.title || text.untitled}</span>
+                        {job.company ? `, ${job.company}` : ''}
+                        <span className="block text-sm text-muted-foreground">
+                          {job.start ?? ''} – {job.end ?? text.now}
+                        </span>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-label={fill(text.editJob, { job: job.title || text.untitled })}
+                        onClick={() => setEditingJob(at)}
+                      >
+                        {text.edit}
+                      </Button>
+                    </div>
+                    {job.description && (
+                      <p className="m-0 whitespace-pre-line text-sm text-muted-foreground">
+                        {job.description}
+                      </p>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
         {section(
           text.education,
           'schools',

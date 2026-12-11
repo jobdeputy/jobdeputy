@@ -9,6 +9,8 @@ export interface SuggestedJob {
   start?: string | undefined;
   /** yyyy-mm; absent while current. */
   end?: string | undefined;
+  /** What the résumé says about the role. */
+  description?: string | undefined;
 }
 
 /** #473: a school in the résumé's education, as read from it. */
