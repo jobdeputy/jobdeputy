@@ -49,7 +49,7 @@ Where two families fit, take the one the role noun names ("Data Platform Enginee
 | "Platform Engineer", "Infrastructure Engineer", "DevOps Engineer", "Site Reliability Engineer" with nothing else | `it`, `cloud` | The IT sense dominates; with a utility, oil, civil or telecoms word they are `not`. |
 | Product manager or owner, bare or of an app, platform, API, data, payments, checkout, growth or other software surface | `it`, `product` | |
 | Product manager of goods or of an insurance product ("Product Manager, Footwear", "Product Developer"), product marketing, product operations, product specialist | `not` | The product is not software, or the job is marketing or operations. |
-| Product manager, owner or director of a financial product ("Product Manager - Trading", "(Lending)", "Flex (Borrowing)", "Business Banking", "Product Manager - Mortgages") | `unsure` | The maintainer's ruling on #379 (2026-12-11): at a bank or a fintech the product is often the app, and the title alone does not say which. A payments or checkout product is a software surface, `it`, `product`, as above. |
+| Product manager, owner or director of a financial product ("Product Manager - Trading", "(Lending)", "Flex (Borrowing)", "Business Banking", "Product Manager - Mortgages") | `unsure` | The maintainer's [ruling on #379](https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957) (2026-12-11): at a bank or a fintech the product is often the app, and the title alone does not say which. A payments or checkout product is a software surface, `it`, `product`, as above. |
 | Customer support, customer service, customer success, member support, support specialist, support associate | `not` | Helping customers of a service, not supporting IT. |
 | Technical support engineer, application support, IT support, service desk, helpdesk | `it`, `it-support` | |
 | "Support Engineer" with nothing else | `unsure` | It may be IT or a plant's or a device's support. |
@@ -85,6 +85,8 @@ These were settled by the labels under the rules above but not named in the tabl
 | "Insights" roles: insights manager or lead, head of customer insights, director of digital insights | `not` | Research and analysis in another field, as the analysts above. "Analytics" in the title makes it `data` |
 
 ### The maintainer's rulings (#379, 2026-12-11)
+
+Recorded on the issue: [https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957](https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957).
 
 - **Product managers of a financial product** are `unsure` (the row above). Four labels changed to match, each `not` before: r0103 "Lead Product Manager - Trading", r0189 "Senior Product Director, Business Banking", r0392 "Senior Product Manager (Lending) - Engine by Starling" and r0912 "Product Director, Flex (Borrowing)". Product *marketing* of a financial product stays `not`.
 - **Engineering leadership:** the labels stay as the table says (`it`, `software`). The ruling is about the IT pack, which now names "Engineering Manager" and "Engineering Team Lead" (with its words of engineering that is not software) and still leaves a bare director, head or VP of engineering, a technical lead and a bare staff or principal engineer `unclassified`. Those rows remain the gate's misses.

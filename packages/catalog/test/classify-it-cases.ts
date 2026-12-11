@@ -693,7 +693,7 @@ export const REVIEW_CASES: readonly TitleCase[] = [
 ];
 
 /**
- * The maintainer's ruling on #379 (2026-12-11), the narrow option: an engineering manager and
+ * The maintainer's ruling on #379 (2026-12-11, https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957), the narrow option: an engineering manager and
  * an engineering team lead name a software team, unless the title has a word of engineering
  * that is not software. A bare director, head or VP of engineering, and a bare staff or
  * principal engineer, still say nothing of software.

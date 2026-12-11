@@ -148,7 +148,7 @@ const NOT_IT_DESKS = [
 ];
 
 /**
- * #379, the maintainer's ruling: an "Engineering Manager" or "Engineering Team Lead" with none
+ * #379, the maintainer's ruling (https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957): an "Engineering Manager" or "Engineering Team Lead" with none
  * of these is a software team's. They are a plant's, a building's, a hotel's, a lab's or a
  * clinic's, engineering that is not software, or pre-sales ("Solutions Engineering Manager").
  * A rule's `none` is read over the whole title, so none of these may be a word a software
@@ -163,6 +163,11 @@ const NOT_SOFTWARE_ENGINEERING = [
   ...['medical', 'device', 'pharmaceutical', 'packaging', 'mining', 'marine', 'offshore'],
   ...['hotel', 'hospitality', 'resort', 'casino', 'building', 'estate', 'property', 'broadcast'],
   ...['solution', 'application', 'rf'],
+  // The review of #501.
+  ...['electronic', 'electronics', 'semiconductor', 'silicon', 'optic', 'optics', 'optical'],
+  ...['photonic', 'photonics', 'propulsion', 'aircraft', 'aviation', 'powertrain', 'chassis'],
+  ...['battery', 'solar', 'wind', 'renewable', 'fluid', 'structure', 'mep', 'food'],
+  ...['beverage', 'pharma', 'hospital', 'shift'],
 ];
 
 /** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
