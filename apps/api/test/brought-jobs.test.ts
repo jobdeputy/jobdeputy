@@ -245,6 +245,7 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
       'mcp',
       d,
       'req',
+      'pasted',
     );
     expect(res.statusCode).toBe(202);
     expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({ aiSource: 'none' });
