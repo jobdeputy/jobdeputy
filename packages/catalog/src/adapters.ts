@@ -126,7 +126,9 @@ export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter
         ...(page.total !== undefined ? { total: page.total } : {}),
       };
       // Only a whole list read in one call has a validator (not one posting, not a paged feed).
-      if (!config.validates || !complete) return result;
+      // #395: a feed with pages (Teamtailor) validates only a board that fits its first page: the
+      // last page of a longer one is not the whole list.
+      if (!config.validates || !complete || offset !== 0) return result;
       const validator = listValidator(response.text);
       return from.validator === validator ? { unchanged: true } : { ...result, validator };
     },
