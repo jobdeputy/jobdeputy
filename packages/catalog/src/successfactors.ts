@@ -212,9 +212,9 @@ function propValue(element: Found | undefined): string | undefined {
 const CITY_COUNTRY = /^([^\d,]{1,100}?)(?:,\s*([^\d,]{1,100}?))?,\s*([A-Z]{2})$/;
 /**
  * Review round 1: "City, CC" whose code is also a US state's or a Canadian province's ("San Jose,
- * CA", "Chicago, IL") names no country we can trust: not read. A country sharing the code
- * (India's IN, Germany's DE, Canada's CA, Israel's IL) is lost with them; "City, Region, CC"
- * keeps it.
+ * CA" is not Canada; "Bengaluru, IN" is India) says no country this reader can trust. Such a
+ * place is kept as its text only, and the country packs read it in classification
+ * (`readJobPlaces`, which knows US states and Indian cities). "City, Region, CC" keeps its parts.
  */
 const STATE_OR_PROVINCE = new Set(
   (
@@ -242,7 +242,7 @@ function placeOf(location: Found): RawLocation | undefined {
   const [, town, area, code] = match;
   const name = town?.trim();
   if (name === undefined || code === undefined || STREET.test(name)) return undefined;
-  if (area === undefined && STATE_OR_PROVINCE.has(code)) return undefined;
+  if (area === undefined && STATE_OR_PROVINCE.has(code)) return { text: written };
   return {
     text: written,
     // "Remote" is no city.

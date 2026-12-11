@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { type FeedPlace, readJobPlaces } from '../src/classify/packs/countries.js';
 import {
   type AdapterContext,
   type AdapterFetch,
@@ -305,11 +306,23 @@ describe("Career Site Builder's job page (microdata)", () => {
     ]) {
       expect(read(at(street)).locations, street).toEqual([]);
     }
-    // Review round 1: a US state or a Canadian province is not a country. Two parts whose code is
-    // one are not read at all (a country that shares the code, India's IN, is lost with them).
-    for (const state of ['San Jose, CA', 'Chicago, IL', 'Wilmington, DE', 'Toronto, ON']) {
-      expect(read(at(state)).locations, state).toEqual([]);
+    // Review round 1: a code that is also a US state's or a Canadian province's says no country
+    // the reader can trust ("San Jose, CA" is not Canada; "Bengaluru, IN" is India). The place is
+    // kept as text only, for the country packs to read in classification.
+    for (const ambiguous of [
+      'Bengaluru, IN',
+      'Pune, IN',
+      'San Jose, CA',
+      'Chicago, IL',
+      'Berlin, DE',
+      'Toronto, ON',
+    ]) {
+      expect(read(at(ambiguous)).locations, ambiguous).toEqual([{ text: ambiguous }]);
     }
+    // An unambiguous code keeps its country.
+    expect(read(at('London, GB')).locations).toEqual([
+      { text: 'London, GB', city: 'London', country: 'GB' },
+    ]);
     expect(read(at('San Jose, CA, US')).locations).toEqual([
       { text: 'San Jose, CA, US', city: 'San Jose', region: 'CA', country: 'US' },
     ]);
@@ -321,6 +334,18 @@ describe("Career Site Builder's job page (microdata)", () => {
       '<meta itemprop="streetAddress" content="1 Example Street"><meta itemprop="addressLocality" content="Lausanne"><meta itemprop="addressCountry" content="CH">',
     );
     expect(read(parts).locations).toEqual([{ city: 'Lausanne', region: undefined, country: 'CH' }]);
+  });
+
+  it('leaves an ambiguous code to the country packs, which read the text (review round 1)', () => {
+    const at = (value: string) => page.replace('content="Lausanne, CH"', `content="${value}"`);
+    const countries = (value: string) =>
+      readJobPlaces((read(at(value)).locations ?? []) as FeedPlace[]).countries;
+    // What classification makes of the text-only places (#378's packs, unchanged here).
+    expect(countries('Bengaluru, IN')).toEqual(['IN']);
+    expect(countries('Pune, IN')).toEqual(['IN']);
+    expect(countries('San Jose, CA')).toEqual(['US']);
+    expect(countries('Chicago, IL')).toEqual(['US']);
+    expect(countries('London, GB')).toEqual(['GB']);
   });
 
   it('says remote only when the posting does, and gives no pay', () => {
