@@ -14,6 +14,7 @@ export * from './gem.js';
 export * from './job.js';
 export * from './never-read.js';
 export * from './plan.js';
+export * from './publish.js';
 export * from './registry.js';
 export * from './resolve.js';
 // #392: `rippling.ts` is built but not registered, and not exported until the PR that registers

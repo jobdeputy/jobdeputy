@@ -455,6 +455,9 @@ describe('classifying a job in code (#376)', () => {
       'names a family it does not have: hardware',
     );
     expect(wrong({ rules: [{ family: 'software' }] })).toThrow('matches nothing');
+    // #382: a family is a folder of the snapshots.
+    expect(wrong({ families: [...IT.families, 'Data_ML'] })).toThrow('no folder name: Data_ML');
+    expect(wrong({ families: [...IT.families, 'none'] })).toThrow('no folder name: none');
     // Words that are nothing once a title's words are read: the rule would match every title.
     expect(wrong({ rules: [{ family: 'software', phrase: 'of the' }] })).toThrow(
       'no word a title is compared by',
