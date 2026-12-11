@@ -467,7 +467,7 @@ Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, an
 | `closeQueuedAt?` | #371: when the planner last queued an opted-out board's closing visit; it queues one at most once a day, so a closing visit that left jobs open is not queued again on every run |
 | `detailsRequested SS?` | Job IDs whose description a person's search needs though the field is not launched; added by the API whatever the visit state; a visit removes only the IDs it fetched or found gone. The planner queues a visit for them at most once a day (`detailsQueuedAt`), and only for a `new` or `ok` board. Also added by the publisher's weekly repair for a missing description file. At most 100 |
 | `revivedAt?` | When a pasted link last set this board back from `removed` to `new` (at most once in 30 days) |
-| `discoveredBy`, `discoveredAt` | How we learned of the board, never who (`test` only for the dev test route's boards, which the visit Pipe never passes): `seed` or `list` (a stage's board list, added by the maintainer's script; the board import writes `list`, #387) or `user` (a person's link, after their crawl read it) |
+| `discoveredBy`, `discoveredAt` | How we learned of the board, never who (`test` only for the dev test route's boards, which the visit Pipe never passes): `seed` or `list` (a stage's board list, added by the maintainer's script; the board import writes `list`, #387, also for a Workday company's other sites its robots.txt names, #388) or `user` (a person's link, after their crawl read it) |
 
 Five more item kinds share the table, under their own key prefixes:
 

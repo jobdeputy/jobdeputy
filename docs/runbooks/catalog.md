@@ -254,6 +254,28 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 - At one request a second per host, every board of the list takes about two hours (Greenhouse's 7,300 boards share one host); Workday's companies each have their own.
 - The checks are made from where you run it. Workday may answer AWS differently from a home address (#375): a board that passed but refuses the visits from AWS becomes `blocked` by the usual rules.
 
+## A Workday company's other sites (#388)
+
+A Workday company often has several public career sites on its own host (`acme.wd5.myworkdayjobs.com/External`, `…/Students`, `…/Subsidiary`), and an open list names one of them. The company lists every public site itself: its robots.txt has one `Sitemap:` line per site (`Sitemap: https://acme.wd5.myworkdayjobs.com/Students/siteMap.xml`). `--workday-sites` reads those lines and checks each site as the import checks any board.
+
+```sh
+# A dry run: the other sites of the Workday companies in the list and in the catalog, checked, none added.
+AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
+  --workday-sites [--list ~/lists/workday.csv] --results ~/lists/checks-dev.jsonl
+
+# Add them (and print "Workday sites: N boards added.").
+AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
+  --workday-sites --results ~/lists/checks-dev.jsonl --write
+```
+
+- **Which companies.** The tenant hosts (`<tenant>.wdN.myworkdayjobs.com`) of the list's Workday boards and of the catalog's `new` and `ok` Workday boards. A host where the catalog holds any board in another status (`opted_out`, `paused`, `removed`, `blocked`, `failing`) is not read at all, so an employer who asked us to stop one board is not asked about its others. Workday's shared host (`wdN.myworkdaysite.com`) is not read: its host names no company.
+- **What is read.** One request a host: `https://<host>/robots.txt`, through the visits' fetcher (the `JobDeputyBot` user agent, the never-read list on every hop), after the Workday adapter's gap from the stack's last request to the host (`LANE#<host>`); one host at a time. Its rules are cached as a visit caches them (`ROBOTS#<host>`), so the checks that follow ask the cache. A 429 or a 5xx makes the lane wait, as for a visit, and the host is tried again by the next run; a host whose lane is waiting is not asked. The sitemaps themselves are never read: only the site's name is taken from each line.
+- **What becomes a site.** A line `https://<this very host>/[<locale>/]<site>/siteMap.xml`, whose site and list robots.txt lets us read. A line on another host (another tenant's too), over `http:`, with a port, or of any other shape is left out and counted.
+- **Then the import.** The sites found are the run's candidates, instead of the list's boards: a site the catalog holds (the board the company was known by, an opted-out one) is never checked, and every other one gets the import's one check and joins as `new`, `discoveredBy: list`, exactly as in [A stage's boards](#a-stages-boards-387). `--limit`, `--sample`, `--write`, `--write-prod`, the lock and the results file work as there.
+- **Limits.** At most 50 `Sitemap:` lines read a host, 10 new sites a host, 500 new sites a run, and 100 hosts a run (`--sites-hosts`, at most 1,000). A run that reaches a cap says how many hosts are left; run it again for the next ones (the sites already added are held, so nothing is added twice).
+- **Switched off, nothing happens.** It reads nothing with the Workday adapter switched off or switched itself off, and stops with the cost mode `paused`. Switched off is how the switches are in dev and prod until the maintainer turns Workday on for an import.
+- **Nothing is guessed.** It never tries site names that a company did not list, other data centres (`wd1` … `wd103`) for a company, or tenant names. Workday's 429s to our user agent (#455) are read as "not now", never worked around.
+
 ## After a rollback (#392)
 
 **An older build reads a setting that names an unknown adapter as all off**, including `"gem": {"enabled": false}`: the switches are strict. After any rollback past #392, by hand or a prod auto-rollback ([release.md](release.md)), check each stack's `catalog-switches` setting: if it names `gem`, the whole catalog is off on that stack until the key is removed (`aws ssm get-parameter` / `put-parameter`, without `adapters.gem`). The same holds for `answers` and #451.
