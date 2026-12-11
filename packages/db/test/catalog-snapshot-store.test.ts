@@ -1,0 +1,140 @@
+import { gunzipSync } from 'node:zlib';
+import { DeleteObjectCommand, type GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { describe, expect, it, vi } from 'vitest';
+import { CatalogSnapshotStore, catalogJobFromImage } from '../src/index.js';
+
+type Cmd = PutObjectCommand | GetObjectCommand | DeleteObjectCommand;
+
+const failure = (name: string, code: number) =>
+  Object.assign(new Error(name), { name, $metadata: { httpStatusCode: code } });
+
+/** A bucket in memory that keeps S3's conditions: `If-Match` and `If-None-Match: *`. */
+function bucket() {
+  const stored = new Map<string, { body: Uint8Array; etag: string }>();
+  let writes = 0;
+  const send = vi.fn(async (cmd: Cmd) => {
+    const key = cmd.input.Key as string;
+    if (cmd instanceof PutObjectCommand) {
+      const { IfMatch, IfNoneMatch, Body } = cmd.input;
+      const now = stored.get(key);
+      if (IfNoneMatch === '*' && now) throw failure('PreconditionFailed', 412);
+      if (IfMatch !== undefined && !now) throw failure('NoSuchKey', 404);
+      if (IfMatch !== undefined && now?.etag !== IfMatch) throw failure('PreconditionFailed', 412);
+      writes += 1;
+      stored.set(key, { body: Buffer.from(Body as string | Uint8Array), etag: `"e${writes}"` });
+      return {};
+    }
+    if (cmd instanceof DeleteObjectCommand) {
+      stored.delete(key);
+      return {};
+    }
+    const now = stored.get(key);
+    if (!now) throw failure('NoSuchKey', 404);
+    return { ETag: now.etag, Body: { transformToByteArray: async () => now.body } };
+  });
+  return { send, stored, store: new CatalogSnapshotStore({ send } as never, 'B') };
+}
+
+const FILE = 'catalog/snapshots/v1/us/it/software/1-0.jsonl.gz';
+const MANIFEST = 'catalog/snapshots/v1/us/it/manifest.json';
+
+describe('the snapshots’ store in S3 (#382)', () => {
+  it('reads nothing where there is no object', async () => {
+    expect(await bucket().store.get(FILE)).toBeUndefined();
+  });
+
+  it('stores a .gz key compressed and reads it back as text, with its version', async () => {
+    const { store, stored, send } = bucket();
+    const text = '{"v":1,"seq":1,"jobs":0}\n';
+    expect(await store.put(FILE, text, undefined)).toBe(true);
+    expect(gunzipSync(stored.get(FILE)?.body as Uint8Array).toString()).toBe(text);
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      Bucket: 'B',
+      IfNoneMatch: '*',
+      ContentType: 'application/gzip',
+    });
+    expect(await store.get(FILE)).toEqual({ text, version: '"e1"' });
+  });
+
+  it('stores the manifest as it is', async () => {
+    const { store, stored } = bucket();
+    await store.put(MANIFEST, '{"v":1}\n', undefined);
+    expect(Buffer.from(stored.get(MANIFEST)?.body as Uint8Array).toString()).toBe('{"v":1}\n');
+    expect((await store.get(MANIFEST))?.text).toBe('{"v":1}\n');
+  });
+
+  it('refuses a write when the object is not at the version read', async () => {
+    const { store } = bucket();
+    await store.put(MANIFEST, 'one', undefined);
+    const first = await store.get(MANIFEST);
+    // There is one by now.
+    expect(await store.put(MANIFEST, 'again', undefined)).toBe(false);
+    expect(await store.put(MANIFEST, 'two', first?.version)).toBe(true);
+    // Another writer was there.
+    expect(await store.put(MANIFEST, 'three', first?.version)).toBe(false);
+    expect((await store.get(MANIFEST))?.text).toBe('two');
+    // It was removed since.
+    await store.remove(MANIFEST);
+    expect(await store.put(MANIFEST, 'four', '"e2"')).toBe(false);
+  });
+
+  it('reads a conditional write that met another one as refused', async () => {
+    const send = vi.fn(async () => {
+      throw failure('ConditionalRequestConflict', 409);
+    });
+    const store = new CatalogSnapshotStore({ send } as never, 'B');
+    expect(await store.put(MANIFEST, 'x', '"e1"')).toBe(false);
+  });
+
+  it('throws any other failure, of a read or a write', async () => {
+    const send = vi.fn(async () => {
+      throw failure('AccessDenied', 403);
+    });
+    const store = new CatalogSnapshotStore({ send } as never, 'B');
+    await expect(store.get(MANIFEST)).rejects.toThrow('AccessDenied');
+    await expect(store.put(MANIFEST, 'x', undefined)).rejects.toThrow('AccessDenied');
+    // A missing object is no answer to a write that expects none.
+    const gone = new CatalogSnapshotStore(
+      {
+        send: vi.fn(async () => {
+          throw failure('NoSuchKey', 404);
+        }),
+      } as never,
+      'B',
+    );
+    await expect(gone.put(MANIFEST, 'x', undefined)).rejects.toThrow('NoSuchKey');
+  });
+
+  it('writes the archive whatever is there, and removes an object', async () => {
+    const { store, stored, send } = bucket();
+    const key = 'catalog/archive/2026-12/09/7001.jsonl.gz';
+    await store.write(key, 'a\n');
+    await store.write(key, 'b\n');
+    expect(gunzipSync(stored.get(key)?.body as Uint8Array).toString()).toBe('b\n');
+    expect(send.mock.calls[1]?.[0].input).not.toHaveProperty('IfMatch');
+    await store.remove(key);
+    await store.remove(key);
+    expect(stored.size).toBe(0);
+  });
+});
+
+describe('a job from a stream image (#382)', () => {
+  it('reads sets as sorted lists and numbers as numbers', () => {
+    const job = catalogJobFromImage({
+      boardKey: { S: 'greenhouse:acme' },
+      jobId: { S: 'ats:greenhouse:acme:1' },
+      rev: { N: '3' },
+      countries: { SS: ['US', 'GB'] },
+      occ: { M: { confidence: { N: '0.9' }, method: { S: 'exact' } } },
+      locations: { L: [{ M: { text: { S: 'Austin' } } }] },
+    });
+    expect(job).toMatchObject({
+      boardKey: 'greenhouse:acme',
+      rev: 3,
+      countries: ['GB', 'US'],
+      occ: { confidence: 0.9, method: 'exact' },
+      locations: [{ text: 'Austin' }],
+    });
+    expect(job.remoteCountries).toBeUndefined();
+  });
+});

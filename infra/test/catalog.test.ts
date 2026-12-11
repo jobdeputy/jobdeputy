@@ -244,11 +244,12 @@ describe('the catalog tables (#369)', () => {
     }
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
     // #372: the visit worker; #374: the crawl API and the MCP server; #383: the daily report
-    // (the adapters' trip marks only: catalog-monitoring.test.ts). No role grants a table
-    // wildcard that would reach the catalog.
+    // (the adapters' trip marks only: catalog-monitoring.test.ts); #382: the publisher (the
+    // jobs' stream and one read). No role grants a table wildcard that would reach the catalog.
     expect(touching.map((d) => name(d.id)).sort()).toEqual(
       [
         'CatalogMonitoringReportFnServiceRoleDefaultPolicy',
+        'CatalogPublisherFnServiceRoleDefaultPolicy',
         'CatalogVisitsPipeRole',
         'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
         'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
@@ -476,6 +477,123 @@ describe('the catalog tables (#369)', () => {
     const listing = s3.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
       { StringLike: { 's3:prefix': ['catalog/visits/*', 'catalog/pending/*'] } },
+    ]);
+  });
+
+  it('give the publisher the jobs’ stream in order, a failure queue, and only its own files (#382)', () => {
+    const [fn] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) =>
+      id.startsWith('CatalogPublisherFn'),
+    );
+    expect(fn?.[1].Properties).toMatchObject({ Timeout: 300, MemorySize: 1024 });
+    expect(Object.keys(fn?.[1].Properties.Environment.Variables)).toEqual(
+      expect.arrayContaining(['CATALOG_JOBS_TABLE_NAME', 'DOCUMENTS_BUCKET_NAME']),
+    );
+    const jobsId = catalogIds.find((id) => id.startsWith('CatalogJobsTable'));
+    const sources = Object.values(t.findResources('AWS::Lambda::EventSourceMapping')).filter((m) =>
+      JSON.stringify(m.Properties.EventSourceArn).includes(String(jobsId)),
+    );
+    // The stream's one consumer.
+    expect(sources).toHaveLength(1);
+    const [failuresId, failures] =
+      Object.entries(t.findResources('AWS::SQS::Queue')).find(
+        ([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-publish-failures',
+      ) ?? [];
+    expect(failures?.Properties).toMatchObject({
+      MessageRetentionPeriod: 14 * 24 * 60 * 60,
+      SqsManagedSseEnabled: true,
+    });
+    expect(sources[0]?.Properties).toMatchObject({
+      FunctionName: { Ref: fn?.[0] },
+      EventSourceArn: { 'Fn::GetAtt': [jobsId, 'StreamArn'] },
+      StartingPosition: 'TRIM_HORIZON',
+      BatchSize: 500,
+      // A shared stack gathers a batch for five minutes: each batch rewrites whole files.
+      MaximumBatchingWindowInSeconds: 300,
+      // In order: one batch at a time per shard, and a failed batch is not split.
+      ParallelizationFactor: 1,
+      BisectBatchOnFunctionError: false,
+      // Bounded: a batch that keeps failing is recorded and the stream goes on.
+      MaximumRetryAttempts: 40,
+      MaximumRecordAgeInSeconds: 3600,
+      DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [failuresId, 'Arn'] } } },
+    });
+    // A PR stack's test waits for the files: its batches are gathered for seconds.
+    const pr = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'pr123', env: {} }).node.findChild(
+        'jobdeputy-dev-pr123-iad',
+      ) as never,
+    );
+    const prSources = Object.values(pr.findResources('AWS::Lambda::EventSourceMapping')).filter(
+      (m) => JSON.stringify(m.Properties.EventSourceArn).includes('CatalogJobsTable'),
+    );
+    expect(prSources.map((m) => m.Properties.MaximumBatchingWindowInSeconds)).toEqual([5]);
+    // And only there does it publish the dev test route's boards, which the route reads back
+    // from the files of a country code no country has.
+    const testBoards = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('CatalogPublisherFn'))
+        .map(([, f]) => f.Properties.Environment.Variables.CATALOG_PUBLISH_TEST_BOARDS ?? null);
+    expect(testBoards(pr)).toEqual(['1']);
+    expect(testBoards(t)).toEqual([null]);
+    const routeReads = (template: Template) =>
+      Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as { Resource: unknown }[])
+        .flatMap(
+          (st) => JSON.stringify(st.Resource).match(/\/catalog\/snapshots[a-z0-9/]*\*/g) ?? [],
+        );
+    expect(routeReads(pr)).toEqual(['/catalog/snapshots/v1/zz/*']);
+    expect(routeReads(t)).toEqual([]);
+
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('CatalogPublisherFn'))
+      .flatMap(
+        ([, p]) =>
+          p.Properties.PolicyDocument.Statement as {
+            Action: string | string[];
+            Resource: unknown;
+            Condition?: Record<string, Record<string, unknown>>;
+          }[],
+      );
+    const actions = (prefix: string) =>
+      [...new Set(statements.flatMap((s) => [s.Action].flat()))]
+        .filter((action) => action.startsWith(prefix))
+        .sort();
+    // The stream, and one read of a job. It never writes the table.
+    expect(actions('dynamodb:')).toEqual([
+      'dynamodb:DescribeStream',
+      'dynamodb:GetItem',
+      'dynamodb:GetRecords',
+      'dynamodb:GetShardIterator',
+      'dynamodb:ListStreams',
+    ]);
+    const tables = statements.filter((s) => [s.Action].flat().includes('dynamodb:GetItem'));
+    expect(JSON.stringify(tables.map((s) => s.Resource))).not.toMatch(/Boards|Users|Jobs(?!Table)/);
+    expect(JSON.stringify(tables.map((s) => s.Resource))).toContain(String(jobsId));
+    // Only to record a batch it gave up.
+    expect(actions('sqs:')).toEqual([
+      'sqs:GetQueueAttributes',
+      'sqs:GetQueueUrl',
+      'sqs:SendMessage',
+    ]);
+    expect(actions('s3:')).toEqual([
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
+    ]);
+    // In the bucket that also holds people's files: it reads and writes the snapshots and the
+    // archive, deletes descriptions only, and lists the snapshots only.
+    const keysOf = (action: string) =>
+      statements
+        .filter((s) => [s.Action].flat().includes(action))
+        .flatMap((s) => JSON.stringify(s.Resource).match(/\/[a-z/]*\*(?=")/g) ?? []);
+    expect(keysOf('s3:PutObject')).toEqual(['/catalog/snapshots/*', '/catalog/archive/*']);
+    expect(keysOf('s3:GetObject')).toEqual(['/catalog/snapshots/*', '/catalog/archive/*']);
+    expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/descriptions/*']);
+    const listing = statements.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
+    expect(listing.map((s) => s.Condition)).toEqual([
+      { StringLike: { 's3:prefix': ['catalog/snapshots/*'] } },
     ]);
   });
 

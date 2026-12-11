@@ -53,12 +53,22 @@ const COUNTRY = /^[a-z]{2}$/;
 // A field's or a family's name, as a folder of the snapshots (`checkPack` holds a pack to it).
 const PATH_PART = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+/** What a publisher may be told. */
+export interface PublishOptions {
+  /**
+   * Publish the dev test route's boards too. Only where a test reads the files back and no
+   * person does: a personal or PR stack.
+   */
+  testBoards?: boolean;
+}
+
 /** Why a job is in no file, or `undefined` for a job that is published. */
 export function unpublished(
   job: CatalogJob,
+  options: PublishOptions = {},
 ): 'closed' | 'test' | 'no_country' | 'bad_name' | undefined {
   if (job.closedAt !== undefined) return 'closed';
-  if (job.boardKey.startsWith(TEST_BOARD_PREFIX)) return 'test';
+  if (!options.testBoards && job.boardKey.startsWith(TEST_BOARD_PREFIX)) return 'test';
   if (!PATH_PART.test(job.field) || !PATH_PART.test(job.family ?? NO_FAMILY)) return 'bad_name';
   if (countriesOf(job).length === 0) return 'no_country';
   return undefined;
@@ -74,8 +84,8 @@ function countriesOf(job: CatalogJob): string[] {
 }
 
 /** The file groups an open job is in: one per country. None for a job that is not published. */
-export function placements(job: CatalogJob): Placement[] {
-  if (unpublished(job) !== undefined) return [];
+export function placements(job: CatalogJob, options: PublishOptions = {}): Placement[] {
+  if (unpublished(job, options) !== undefined) return [];
   return countriesOf(job).map((country) => ({
     country,
     field: job.field,
@@ -182,6 +192,33 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     hasDescription: job.detail.state === 'fetched',
     source: job.source,
     seq,
+  };
+}
+
+/** Where a job's description is stored (#381 writes it; the publisher removes it). */
+export const descriptionKey = (boardKey: string, jobId: string) =>
+  `catalog/descriptions/${boardKey}/${jobId}.txt.gz`;
+
+export const ARCHIVE_PREFIX = 'catalog/archive/';
+
+/**
+ * Where a batch's expired jobs are archived: by the month and day the first of them was
+ * deleted, under the stream's own number of that record, so a batch that is retried writes
+ * the same file again.
+ */
+export function archiveKey(deletedAt: Date, sequence: string): string {
+  const day = deletedAt.toISOString().slice(0, 10);
+  if (!/^[0-9]+$/.test(sequence)) throw new Error(`Not a stream sequence number: ${sequence}`);
+  return `${ARCHIVE_PREFIX}${day.slice(0, 7)}/${day.slice(8)}/${sequence}.jsonl.gz`;
+}
+
+/** An expired job's summary, for statistics: what a reader's line held, and how it ended. */
+export function archiveLine(job: CatalogJob): Record<string, unknown> {
+  const { seq: _seq, ...summary } = lineOf(job, 0);
+  return {
+    ...summary,
+    ...(job.closedAt !== undefined ? { closedAt: job.closedAt } : {}),
+    ...(job.closedReason !== undefined ? { closedReason: job.closedReason } : {}),
   };
 }
 
@@ -335,7 +372,10 @@ const placementId = (p: Placement) => `${p.country}/${p.field}/${p.family}`;
  * A batch's records, in the stream's order, as changes per file group. Only a job's last
  * record counts: every group one of its records names gets that last state, or its removal.
  */
-export function groupChanges(records: readonly JobRecord[]): GroupChanges[] {
+export function groupChanges(
+  records: readonly JobRecord[],
+  options: PublishOptions = {},
+): GroupChanges[] {
   interface Touched {
     placement: Placement;
     dupKeys: Set<string>;
@@ -349,7 +389,7 @@ export function groupChanges(records: readonly JobRecord[]): GroupChanges[] {
     entry.last = record;
     for (const job of [record.old, record.new]) {
       if (job === undefined) continue;
-      for (const placement of placements(job)) {
+      for (const placement of placements(job, options)) {
         const key = placementId(placement);
         const touched = entry.touched.get(key) ?? { placement, dupKeys: new Set<string>() };
         touched.dupKeys.add(job.dupKey);
@@ -362,7 +402,7 @@ export function groupChanges(records: readonly JobRecord[]): GroupChanges[] {
   for (const { last, touched } of jobs.values()) {
     const now = last.new;
     const image = (now ?? last.old) as CatalogJob;
-    const stays = new Set(now ? placements(now).map(placementId) : []);
+    const stays = new Set(now ? placements(now, options).map(placementId) : []);
     for (const [key, { placement, dupKeys }] of touched) {
       const group = groups.get(key) ?? { placement, changes: [] };
       group.changes.push({

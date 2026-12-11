@@ -3,6 +3,9 @@ import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   applyToFamily,
+  archiveKey,
+  archiveLine,
+  descriptionKey,
   type GroupChanges,
   groupChanges,
   type Manifest,
@@ -101,6 +104,39 @@ const publish = (store: SnapshotStore, records: Parameters<typeof groupChanges>[
     }),
   );
 };
+
+describe('the archive and a description’s path', () => {
+  it('names a batch’s archive file by the day and the stream’s number of its first job', () => {
+    expect(archiveKey(new Date('2026-12-31T23:59:59.000Z'), '8800000000001')).toBe(
+      'catalog/archive/2026-12/31/8800000000001.jsonl.gz',
+    );
+    // Never a path of someone's making.
+    expect(() => archiveKey(NOW, '../x')).toThrow('Not a stream sequence number');
+  });
+
+  it('archives what a reader’s line held, and how the job ended', () => {
+    const line = archiveLine(
+      job('1', { rev: 4, closedAt: '2026-12-02T00:00:00.000Z', closedReason: 'gone', ttl: 1 }),
+    );
+    expect(line).toMatchObject({ jobId: job('1').jobId, rev: 4, closedReason: 'gone' });
+    expect(line).not.toHaveProperty('seq');
+    expect(line).not.toHaveProperty('ttl');
+    expect(archiveLine(job('2'))).not.toHaveProperty('closedAt');
+  });
+
+  it('keeps a description under its board and job', () => {
+    expect(descriptionKey('greenhouse:acme', 'ats:greenhouse:acme:1')).toBe(
+      'catalog/descriptions/greenhouse:acme/ats:greenhouse:acme:1.txt.gz',
+    );
+  });
+
+  it('publishes a test board only when told to', () => {
+    const mine = job('1', { boardKey: `${TEST_BOARD_PREFIX}x` });
+    expect(placements(mine)).toEqual([]);
+    expect(placements(mine, { testBoards: true })).toEqual([US]);
+    expect(groupChanges([{ new: mine }], { testBoards: true })).toHaveLength(1);
+  });
+});
 
 describe('where a job is published', () => {
   it('is in the file of every country it is in or open to', () => {

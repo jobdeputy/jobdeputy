@@ -1,0 +1,97 @@
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  type S3Client,
+} from '@aws-sdk/client-s3';
+
+const zip = promisify(gzip);
+const unzip = promisify(gunzip);
+
+const named = (error: unknown, ...names: string[]) =>
+  error instanceof Error && names.includes(error.name);
+const status = (error: unknown): number | undefined =>
+  (error as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata?.httpStatusCode;
+
+/** What a read gives: the object's text and the version a later write is conditional on. */
+export interface StoredSnapshot {
+  text: string;
+  version: string;
+}
+
+/**
+ * #382: the catalog's published files in S3 (`catalog/snapshots/`, `catalog/archive/`), for
+ * the publisher's rules (`SnapshotStore` of `@jobdeputy/catalog`). A key that ends in `.gz` is
+ * stored compressed. A version is the object's ETag, and a write is conditional on it (S3
+ * `If-Match`; `If-None-Match: *` for an object that must not be there yet), so of two writers
+ * of one object one is refused. The caller's role must be allowed to list these prefixes, or a
+ * missing object reads as "access denied".
+ */
+export class CatalogSnapshotStore {
+  constructor(
+    private readonly s3: Pick<S3Client, 'send'>,
+    private readonly bucket: string,
+  ) {}
+
+  /** The object, or `undefined` when there is none. */
+  async get(key: string): Promise<StoredSnapshot | undefined> {
+    try {
+      const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      const bytes = Buffer.from((await res.Body?.transformToByteArray()) ?? []);
+      if (res.ETag === undefined) throw new Error(`S3 gave no ETag for ${key}`);
+      const text = key.endsWith('.gz') ? (await unzip(bytes)).toString('utf8') : bytes.toString();
+      return { text, version: res.ETag };
+    } catch (error) {
+      if (named(error, 'NoSuchKey')) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * Writes the object if it is still at `version` (`undefined`: if there is none). `false`
+   * when it is not, or when another conditional write of it was under way: the caller reads
+   * again. Any other failure is thrown.
+   */
+  async put(key: string, text: string, version: string | undefined): Promise<boolean> {
+    const gz = key.endsWith('.gz');
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: gz ? await zip(Buffer.from(text, 'utf8')) : text,
+          ContentType: gz ? 'application/gzip' : 'application/json',
+          ...(version === undefined ? { IfNoneMatch: '*' } : { IfMatch: version }),
+        }),
+      );
+      return true;
+    } catch (error) {
+      // 412: the condition failed. 409: a conditional write of the same key was in flight.
+      // 404 with If-Match: the object was removed since it was read.
+      if (named(error, 'PreconditionFailed', 'ConditionalRequestConflict')) return false;
+      if (status(error) === 412 || status(error) === 409) return false;
+      if (version !== undefined && named(error, 'NoSuchKey')) return false;
+      throw error;
+    }
+  }
+
+  /** Writes an object whatever is there (the archive: a batch's retry writes the same again). */
+  async write(key: string, text: string): Promise<void> {
+    const gz = key.endsWith('.gz');
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: gz ? await zip(Buffer.from(text, 'utf8')) : text,
+        ContentType: gz ? 'application/gzip' : 'application/json',
+      }),
+    );
+  }
+
+  /** Removes an object; one that is not there is no failure. */
+  async remove(key: string): Promise<void> {
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+}
