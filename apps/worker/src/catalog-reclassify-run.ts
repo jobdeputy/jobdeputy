@@ -22,9 +22,9 @@ import { boardsToReclassify, reclassifyVersion } from './catalog-reclassify.js';
  * queued for this version come first, in key order; `--again` queues those queued for it
  * already, the one queued longest ago first (after a rollback, or a visit that ended without
  * running); `--adapter` keeps one adapter's boards. A dry run (the default) writes nothing and
- * says how many readable boards are not yet queued for this version (zero is the end of the
- * queueing), and how many of each group the limit leaves for the next run. Nothing in SSM is read
- * or changed; a reclassify visit checks the catalog's switch itself.
+ * says how many readable boards are not yet queued for this version, busy ones too (zero is the
+ * end of the queueing), and how many idle boards of each group the limit leaves for the next run.
+ * Nothing in SSM is read or changed; a reclassify visit checks the catalog's switch itself.
  */
 
 const USAGE =
@@ -70,7 +70,7 @@ async function main() {
     { limit, again: values.again, ...(adapter !== undefined ? { adapter } : {}) },
   );
   console.log(
-    `${table}, classifier version ${version}${adapter ? `, adapter ${adapter}` : ''}: ${pending} readable board(s) with open jobs not yet queued for it, ${queuedBefore} already queued for it, ${busy} busy with a visit (skipped, next run). ${due.length} to queue now; left for the next run: ${left.fresh} not yet queued${values.again ? `, ${left.again} to queue again` : ''}.`,
+    `${table}, classifier version ${version}${adapter ? `, adapter ${adapter}` : ''}: ${pending} readable board(s) with open jobs not yet queued for it, ${queuedBefore} already queued for it, ${busy} busy with a visit (skipped, next run). ${due.length} to queue now; left for the next run: ${left.fresh} idle, not yet queued${values.again ? `, ${left.again} to queue again` : ''}.`,
   );
   if (!values.write) {
     for (const board of due) console.log(`  would queue ${board.boardKey} (${board.open} open)`);

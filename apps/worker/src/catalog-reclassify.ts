@@ -23,12 +23,12 @@ import { carriesText, type VisitDeps, type VisitReport } from './catalog-visit.j
  * `lastChangeAt`, the tier, `failures`, a pending close or any job's close. Its end writes only
  * the visit back to `idle`: nothing on the board says it ran (the script keeps no "done" state;
  * it records only that it queued the visit). One exception: on a board whose list carries the
- * jobs' text (`carriesText`), a visit that rewrote a job (in this run, or perhaps an earlier one
- * of it) forgets the list's validator. Its jobs were read without the text, perhaps by other
- * readers than the validator was saved with (a visit queued before a rollback, run after it), so
- * the next list visit must read the list whole. A job whose values came partly from its list's
- * text (`asListed.text`) is read again only as far as it can be without the text; the board's
- * list visits, which have the text, do the rest.
+ * jobs' text (`carriesText`), a visit that read a job (in this run, or an earlier one of it)
+ * forgets the list's validator at its end, whatever ends it. Its jobs were read without the
+ * text, perhaps by other readers than the validator was saved with (a visit queued before a
+ * rollback, run after it), so the next list visit must read the list whole. A job whose values
+ * came partly from its list's text (`asListed.text`) is read again only as far as it can be
+ * without the text; the board's list visits, which have the text, do the rest.
  *
  * Bounded like a long list visit: after about 100 seconds it queues itself again (the same
  * `visitId`, the next `seq`) with its place in `visit.cursor`, the last job ID it went through
@@ -82,7 +82,14 @@ export async function reclassifyVisit(run: {
 }): Promise<VisitReport> {
   const { deps, board, own, report, started } = run;
   const { boardKey } = board;
-  const end = async (why: string, forget = false): Promise<VisitReport> => {
+  // #380: whether this visit read a job (an earlier run of it did, when it goes on from a cursor):
+  // then, on a board whose list carries text, every end forgets the list's validator, holds and
+  // a message delivered again included.
+  let readJobs = board.visit.cursor !== undefined;
+  const known = adapterById(board.adapter);
+  const textList = known !== undefined && carriesText(known);
+  const end = async (why: string): Promise<VisitReport> => {
+    const forget = textList && readJobs;
     const ended = await deps.visits.endVisit(boardKey, own, forget ? { validator: null } : {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
@@ -119,7 +126,6 @@ export async function reclassifyVisit(run: {
     // A row its adapter cannot read: not reviewed.
   }
   if (!reviewed) return held('not_reviewed');
-  const textList = carriesText(adapter);
 
   try {
     return await readAgain(run);
@@ -145,6 +151,7 @@ export async function reclassifyVisit(run: {
       .filter((job) => job.closedAt === undefined && !isExpired(job, now))
       .filter((job) => after === undefined || job.jobId > after)
       .sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+    if (open.length > 0) readJobs = true;
     const employer = (job: CatalogJob) =>
       jobEmployer(
         { boardKey, ...(board.name !== undefined ? { employer: board.name } : {}) },
@@ -199,9 +206,7 @@ export async function reclassifyVisit(run: {
       }
     }
     logUnreadable();
-    // A run before this one (`cursor`) may have rewritten jobs too.
-    const forget = textList && (report.reclassified > 0 || cursor !== undefined);
-    return end(carried || unreadable > 0 ? 'unreadable' : 'reclassify', forget);
+    return end(carried || unreadable > 0 ? 'unreadable' : 'reclassify');
   }
 }
 

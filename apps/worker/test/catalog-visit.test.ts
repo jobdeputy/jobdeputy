@@ -9,6 +9,7 @@ import { createJobReaders } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
 import {
   CATALOG_OFF,
+  CATALOG_READERS_STALLED_LOGGED,
   CATALOG_UNCLASSIFIED_LOGGED,
   CATALOG_VISIT_LOGGED,
   type CatalogSwitches,
@@ -26,6 +27,9 @@ import {
 } from '../src/catalog-visit.js';
 import { logVisit, visitRecord } from '../src/catalog-visit-worker.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
+
+/** A test's own copy of the adapter, in place of the shared one while it is set (`withAdapter`). */
+const swap = vi.hoisted(() => ({ adapter: undefined as unknown }));
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
 // JSON the test's fetcher answers, so a visit goes through the same fetch, robots.txt and gap
@@ -62,8 +66,23 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       return page;
     },
   };
-  return { ...real, adapterById: (id: string) => (id === 'greenhouse' ? adapter : undefined) };
+  return {
+    ...real,
+    adapterById: (id: string) => (id === 'greenhouse' ? (swap.adapter ?? adapter) : undefined),
+  };
 });
+
+/** Runs `test` with a copy of the test adapter changed by `over`. */
+async function withAdapter(over: Record<string, unknown>, test: () => Promise<void>) {
+  const shared = adapterById('greenhouse') as unknown as Record<string, unknown>;
+  swap.adapter = { ...shared, ...over };
+  try {
+    await test();
+  } finally {
+    swap.adapter = undefined;
+  }
+}
+const NO_TEXT = { supports: { descriptionInList: false, etag: false, postedAt: 'none' } };
 
 /** #380: the real classifier and country packs, made once for the file. */
 const READERS = createJobReaders();
@@ -1463,7 +1482,37 @@ describe('a reclassify visit (#380)', () => {
       outcome: 'ended',
       why: 'failed_last_try',
     });
-    expect(last.calls.ended).toEqual([{}]);
+    // It read a job: the text list's validator is forgotten on this end too.
+    expect(last.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('forgets a text list’s validator when a message comes again after its end failed', async () => {
+    const jobs = unread(await stored(['1', '2']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const end = w.deps.visits.endVisit;
+    let failOnce = true;
+    w.deps.visits.endVisit = async (key, own, write) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('DynamoDB is not answering');
+      }
+      return end(key, own, write);
+    };
+    await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+    // Delivered again: every job reads as stored, nothing is rewritten, and still it forgets.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 0 });
+    expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('forgets a text list’s validator when a continued run is held, as an earlier run read jobs', async () => {
+    const jobs = unread(await stored(['1']));
+    const w = world({
+      jobs,
+      board: { visit: { ...reclassify, cursor: 'job-0' } },
+      switches: CATALOG_OFF,
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'catalog_off' });
+    expect(w.calls.ended).toEqual([{ validator: null }]);
   });
 
   it('does not count a write that found a newer job stored', async () => {
@@ -1903,10 +1952,131 @@ describe('a list visit corrects what an older classifier read from the list’s 
     await expect(few.run()).resolves.toMatchObject({ outcome: 'read', unread: 4, closed: 1 });
   });
 
+  /** The board's next visit, with what the last one wrote of its failures and skips. */
+  const visitAgain = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended.at(-1) as VisitEndWrite;
+    const board = w.board as CatalogBoard & Record<string, unknown>;
+    for (const name of ['classifierSkips', 'failures', 'status'] as const) {
+      const value = (end as Record<string, unknown>)[name];
+      if (value === null) delete board[name];
+      else if (value !== undefined) (board as Record<string, unknown>)[name] = value;
+    }
+    nextVisit(w);
+  };
+
+  it('completes a run whose readers throw on every job of a last page of five, after a page of 100', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 105 }, (_, i) => String(i).padStart(3, '0'));
+    const w = world({
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 100)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(100)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => Number(job.externalId) >= 100);
+    // Five of the run's 105: not most of it.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 100, unread: 5 });
+  });
+
+  it('skips on a later page when most of the run so far is unread, and forgets the validator', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const ids = Array.from({ length: 13 }, (_, i) => String(i).padStart(2, '0'));
+    const w = world({
+      board: { listHash: 'r1|list:old' },
+      answers: {
+        [LIST]: { ...textList(ids.slice(0, 3)), complete: false, next: '2' },
+        [PAGE2]: textList(ids.slice(3)),
+      },
+    });
+    w.cache.set(HOST, '');
+    throwOn(w, (job) => Number(job.externalId) >= 3);
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'classifier_failed',
+      written: 3,
+      unread: 10,
+    });
+    expect(w.calls.ended[0]).toMatchObject({ validator: null, classifierSkips: 1 });
+  });
+
+  it('completes after three skips in a row, closing a job that left, and logs that the board stalled', async () => {
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    const stored = await storedFrom([...ids, '9']);
+    const w = world({
+      jobs: stored,
+      board: { counts: { open: stored.length, detailsWanted: 0 } },
+      answers: { [LIST]: textList(ids) },
+    });
+    throwOn(w, () => true);
+    for (let skip = 1; skip <= 3; skip++) {
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({
+        outcome: 'skipped',
+        why: 'classifier_failed',
+      });
+      expect(w.calls.ended.at(-1)).toMatchObject({ classifierSkips: skip });
+      visitAgain(w);
+    }
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 7, closed: 1 });
+    expect(w.jobs.get('job-9')).toMatchObject({ closedReason: 'not_listed' });
+    // The unread jobs are seen: none closed.
+    expect(ids.every((id) => w.jobs.get(`job-${id}`)?.closedAt === undefined)).toBe(true);
+    expect(w.calls.ended.at(-1)).toMatchObject({ classifierSkips: null });
+    expect(w.calls.logs).toContainEqual(['error', CATALOG_READERS_STALLED_LOGGED]);
+    // And the count starts again: the next visit skips.
+    visitAgain(w);
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'skipped', why: 'classifier_failed' });
+  });
+
+  it('forgets a sitemap board’s validator for a new or reopened job the readers throw on, not for one held open', async () => {
+    await withAdapter({ family: 'sitemap' }, async () => {
+      const stored = await storedFrom(['1', '2']);
+      const closed = stored.map((job) =>
+        job.jobId === 'job-2'
+          ? { ...job, closedAt: iso(NOW - DAY), closedReason: 'not_listed' as const }
+          : job,
+      );
+      // New (job 3), reopened (job 2), and held open (job 1, changed).
+      for (const [broken, validator] of [
+        ['3', null],
+        ['2', null],
+        ['1', 'sitemap:x'],
+      ] as const) {
+        const w = world({
+          jobs: closed,
+          board: { counts: { open: 1, detailsWanted: 0 } },
+          answers: {
+            [LIST]: {
+              ...textList([]),
+              jobs: ['1', '2', '3'].map((id) =>
+                listed(id, { description: 'x', jobUrl: `https://${HOST}/v2/${id}` }),
+              ),
+              validator: 'sitemap:x',
+            },
+          },
+        });
+        w.cache.set(HOST, '');
+        throwOn(w, (job) => job.externalId === broken);
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: 1 });
+        expect(w.calls.ended[0]?.validator).toBe(validator);
+        // Held open: its page is read again in its round (the adapter's own tests).
+        if (validator !== null) continue;
+        // Fixed: the next visit (which reads the pages before the mark again) writes it.
+        nextVisit(w);
+        w.deps.readers = READERS;
+        await w.run(2);
+        expect(w.jobs.get(`job-${broken}`)).toMatchObject({
+          jobUrl: `https://${HOST}/v2/${broken}`,
+        });
+      }
+    });
+  });
+
   it('keeps no validator on a list without text while a job is unread, so the first visit that can read it writes it', async () => {
-    const adapter = adapterById('greenhouse') as { supports: { descriptionInList: boolean } };
-    adapter.supports.descriptionInList = false;
-    try {
+    await withAdapter(NO_TEXT, async () => {
       const w = world({ answers: { [LIST]: page(['1', '2', '3'], { validator: 'etag-1' }) } });
       w.cache.set(HOST, '');
       throwOn(w, (job) => job.jobId === 'job-2');
@@ -1918,15 +2088,11 @@ describe('a list visit corrects what an older classifier read from the list’s 
       await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', written: 1, unread: 0 });
       expect(w.jobs.has('job-2')).toBe(true);
       expect(w.calls.ended[1]).toMatchObject({ validator: 'etag-1' });
-    } finally {
-      adapter.supports.descriptionInList = true;
-    }
+    });
   });
 
   it('keeps no validator on a list without text while rewrites are left over', async () => {
-    const adapter = adapterById('greenhouse') as { supports: { descriptionInList: boolean } };
-    adapter.supports.descriptionInList = false;
-    try {
+    await withAdapter(NO_TEXT, async () => {
       const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
         String(i).padStart(3, '0'),
       );
@@ -1948,9 +2114,7 @@ describe('a list visit corrects what an older classifier read from the list’s 
       nextVisit(w);
       await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
       expect(w.calls.ended[1]).toMatchObject({ validator: 'etag-1' });
-    } finally {
-      adapter.supports.descriptionInList = true;
-    }
+    });
   });
 
   it('counts a rewrite the store says it holds already as written', async () => {

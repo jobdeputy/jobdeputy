@@ -237,4 +237,43 @@ describe('the sitemap adapter’s validator (#380)', () => {
     expect(read.get(loc(0)) ?? 0).toBeGreaterThanOrEqual(3);
     expect(read.get(loc(1)) ?? 0).toBeGreaterThanOrEqual(3);
   });
+
+  it('reads again, once its validator is forgotten, a page whose job the catalog did not store', async () => {
+    const day = 86_400_000;
+    const first = new Date('2026-12-10T12:00:00Z');
+    const page = `https://${HOST}/jobs/6000/job-new/job`;
+    const dated: Record<string, string> = {
+      [`https://${HOST}/robots.txt`]: '',
+      [`https://${HOST}/sitemap.xml`]: `<urlset><url><loc>${page}</loc><lastmod>2026-12-09</lastmod></url></urlset>`,
+      [page]:
+        '<script type="application/ld+json">{"@type":"JobPosting","title":"New job","description":"Work."}</script>',
+    };
+    const visit = async (now: Date, validator: string | undefined) => {
+      const asked: string[] = [];
+      const fetch: AdapterFetch = async (url) => {
+        asked.push(url);
+        const text = dated[url];
+        if (text === undefined) throw new Error(`Unexpected request: ${url}`);
+        return { url, text };
+      };
+      // The readers threw on its job: the catalog holds nothing open.
+      const result = await adapter.listJobs(ref, validator !== undefined ? { validator } : {}, {
+        fetch,
+        now,
+        heldOpen: async () => new Set<string>(),
+        since: new Date(now.getTime() - day),
+      });
+      return { result, asked };
+    };
+    const one = await visit(first, undefined);
+    expect(one.asked).toContain(page);
+    if ('unchanged' in one.result) throw new Error('A first read is never unchanged');
+    const saved = one.result.validator;
+    // Kept, the validator moves its mark past the page: the next visit never asks for it.
+    const kept = await visit(new Date(first.getTime() + day), saved);
+    expect(kept.asked).not.toContain(page);
+    // Forgotten (the visit saves none), the page before the mark is read again.
+    const forgotten = await visit(new Date(first.getTime() + day), undefined);
+    expect(forgotten.asked).toContain(page);
+  });
 });

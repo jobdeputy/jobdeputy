@@ -56,6 +56,8 @@ export interface VisitEndWrite {
   failingSince?: string | null;
   failingFrom?: number | null;
   notNows?: number | null;
+  /** #380: the board's `classifier_failed` skips in a row; `null` removes the count. */
+  classifierSkips?: number | null;
   /** The mass-close guard holds a close back (its job IDs are in S3), or it is settled. */
   pendingClose?: NonNullable<CatalogBoard['pendingClose']> | null;
 }
@@ -345,6 +347,7 @@ export class CatalogVisitStore {
         .put('failingSince', end.failingSince)
         .put('failingFrom', end.failingFrom)
         .put('notNows', end.notNows)
+        .put('classifierSkips', end.classifierSkips)
         .put('pendingClose', end.pendingClose);
       // One validator at a time: a list hash in `listHash` (#380: also one a text list stores
       // with its readers' version, `r<N>|list:…`), anything else in `etag`.

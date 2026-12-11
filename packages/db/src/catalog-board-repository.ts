@@ -78,6 +78,11 @@ export interface CatalogBoard {
   failingFrom?: number;
   /** #372: visits in a row that ended "not now" (429, 503, robots.txt not reachable). */
   notNows?: number;
+  /**
+   * #380: visits in a row skipped because the readers threw on most of the list
+   * (`classifier_failed`); removed by a visit that completes its read.
+   */
+  classifierSkips?: number;
   counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
   /** The validator from the last complete read (one of the two). */
   etag?: string;

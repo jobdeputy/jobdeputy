@@ -49,6 +49,9 @@ import {
 import {
   CATALOG_ADAPTER_TRIPPED,
   CATALOG_OFF,
+  CATALOG_READERS_FAILED_LOGGED,
+  CATALOG_READERS_STALL_AFTER,
+  CATALOG_READERS_STALLED_LOGGED,
   type CatalogSwitches,
   type CostMode,
   TEST_BOARD_PREFIX,
@@ -340,6 +343,9 @@ export async function runVisit(
   // their text save a validator (`textValidator`). A place an older build saved has no
   // `readers`, so it is not.
   let steady = placed === undefined || placed.readers === deps.readers.version;
+  // #380: an earlier run of this visit was not steady (it may have left a job unread that the
+  // catalog does not hold open: see `lostUnread`).
+  const earlierUnsteady = !steady;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -437,6 +443,13 @@ export async function runVisit(
   ): Promise<VisitReport> => {
     const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
     if (options.nextVisitAt !== undefined) result.nextVisitAt = options.nextVisitAt;
+    // #380: the `classifier_failed` skips in a row, counted by such a skip and removed by a read.
+    const skips: VisitEndWrite['classifierSkips'] =
+      options.why === 'classifier_failed'
+        ? (board.classifierSkips ?? 0) + 1
+        : end.kind === 'read' && board.classifierSkips !== undefined
+          ? null
+          : undefined;
     let pending = options.pending;
     if (reason !== undefined) {
       await closeAll(reason);
@@ -446,6 +459,7 @@ export async function runVisit(
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
+      ...(skips !== undefined ? { classifierSkips: skips } : {}),
     });
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
@@ -780,7 +794,8 @@ export async function runVisit(
         isLaunched(switches, field, countries),
     };
     // Only a read from the list's start may answer "unchanged". #380: on a feed whose list
-    // carries the jobs' text, only a validator saved by a read with these readers (`textValidator`).
+    // carries the jobs' text, only a validator saved by a read with these readers
+    // (`textValidator`).
     const textList = carriesText(adapter);
     const saved = board.etag ?? board.listHash;
     let validator =
@@ -811,6 +826,13 @@ export async function runVisit(
     let listings = 0;
     let unreadable = 0;
     let keptCount = 0;
+    // #380: the jobs this run's pages named (kept ones too), against which the jobs the readers
+    // threw on are weighed; and whether one the catalog does not hold open was left unread.
+    let runJobs = 0;
+    let lostUnread = false;
+    // A board whose readers failed visit after visit reads on all the same (logged once a run).
+    const stalled = (board.classifierSkips ?? 0) >= CATALOG_READERS_STALL_AFTER;
+    let stallLogged = false;
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -859,14 +881,29 @@ export async function runVisit(
         });
       }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
-      // #380: readers that throw on most of a page (and on `UNREADABLE_AT_LEAST` jobs or more) are
-      // at fault, not the site: the visit stops before anything of the page is written, so no
-      // close follows a half-read board. Fewer are those jobs' own: left as stored, and seen.
+      // #380: readers that throw on most of the run's jobs so far (and on `UNREADABLE_AT_LEAST`
+      // or more) are at fault, not the site: the visit stops before anything of this page is
+      // written, so no close follows a half-read board. Fewer are those jobs' own: left as stored,
+      // and seen. Weighed over the run, so one bad stretch of a long list never stops it; and
+      // after `CATALOG_READERS_STALL_AFTER` such skips in a row the visit reads on, so the board
+      // never stalls (its unread jobs are seen: only the jobs truly gone close).
       report.unread += diff.unread;
-      if (diff.unread >= UNREADABLE_AT_LEAST && diff.unread * 2 > page.jobs.length) {
-        throw new ReadersFailedError(
-          `The classifier threw on ${diff.unread} of ${page.jobs.length} jobs`,
-        );
+      runJobs += page.jobs.length + kept.length;
+      if (diff.unreadNotOpen > 0) lostUnread = true;
+      if (report.unread >= UNREADABLE_AT_LEAST && report.unread * 2 > runJobs) {
+        if (!stalled) {
+          throw new ReadersFailedError(
+            `The classifier threw on ${report.unread} of ${runJobs} jobs`,
+          );
+        }
+        if (!stallLogged) {
+          stallLogged = true;
+          deps.log('error', CATALOG_READERS_STALLED_LOGGED, {
+            boardKey,
+            skips: board.classifierSkips,
+            detail: `The classifier threw on ${report.unread} of ${runJobs} jobs`,
+          });
+        }
       }
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
@@ -957,16 +994,23 @@ export async function runVisit(
         held: plan.hold.length,
         // #380: not with classifier rewrites left over: the next visit must read the list again
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
-        // Nor, but on a sitemap board (whose validator holds its round's place), after a job the
-        // readers threw on (`steady`): an "unchanged" answer would keep it unwritten.
+        // Nor after a job the readers threw on (`steady`): an "unchanged" answer would keep it
+        // unwritten. A sitemap board's validator holds its round's place, so it is kept unless
+        // that job is one the catalog does not hold open (or an earlier run may have left one):
+        // its page is read again only when its `lastmod` moves, and without the validator the
+        // next visit reads the pages before the mark again.
         ...(listed !== undefined && !leftOver
           ? textList
             ? steady
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
-            : steady || adapter.family === 'sitemap'
-              ? { validator: listed }
-              : {}
+            : adapter.family === 'sitemap'
+              ? lostUnread || earlierUnsteady
+                ? {}
+                : { validator: listed }
+              : steady
+                ? { validator: listed }
+                : {}
           : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
@@ -981,10 +1025,7 @@ export async function runVisit(
     // #380: the classifier's fault, neither the board's nor the site's: a skip, so the board's
     // failures, status and tier stay, no validator is saved, and the adapter is never counted.
     if (error instanceof ReadersFailedError) {
-      deps.log('error', 'The classifier threw on most of a catalog page; the visit is skipped', {
-        boardKey,
-        detail: error.message,
-      });
+      deps.log('error', CATALOG_READERS_FAILED_LOGGED, { boardKey, detail: error.message });
       return skip('classifier_failed');
     }
     const stopped = await stoppedBy(error);
@@ -1093,10 +1134,12 @@ function noteUnclassified(report: VisitReport, title: string) {
 /**
  * #380: a feed whose list carries the jobs' text (any adapter that `supports.descriptionInList`:
  * today Lever, Ashby, Gem, Teamtailor and Pinpoint, and the unregistered Personio, Zoho Recruit
- * and Keka): an "unchanged" answer there would leave what an older classifier read from the text as it read
- * it, so its validator is trusted only with the readers' version it was saved by. Not the sitemap adapter's: its validator
- * carries its own mark and its place in the round of pages it reads again (without it the round
- * never moves on), so it is always sent as it is, and those re-reads correct its jobs in turn.
+ * and Keka): an "unchanged" answer there would leave what an older classifier read from the text
+ * as it read it, so its validator is trusted only with the readers' version it was saved by. Not
+ * the sitemap adapter's: its validator carries its own mark and its place in the round of pages
+ * it reads again (without it the round never moves on), so it is sent as it is, and those re-reads
+ * correct its jobs in turn (it is forgotten only for a job the readers threw on that the catalog
+ * does not hold open).
  */
 export function carriesText(adapter: Pick<SourceAdapter, 'family' | 'supports'>): boolean {
   return adapter.family !== 'sitemap' && adapter.supports.descriptionInList;
@@ -1124,7 +1167,7 @@ export function trustedValidator(stored: string | undefined, version: number): s
   return (stored as string).slice(match[0].length);
 }
 
-/** #380: the classifier threw on most of a page: the visit is skipped, nobody blamed. */
+/** #380: the classifier threw on most of the run's jobs: the visit is skipped, nobody blamed. */
 class ReadersFailedError extends Error {}
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */

@@ -145,6 +145,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadNotOpen: 0,
     });
   });
 
@@ -171,6 +172,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadNotOpen: 0,
     });
     // Another place is a change.
     const moved = diffListed([listed('1', { locations: [berlin] })], byId(before), SOURCE, NOW);
@@ -2169,7 +2171,13 @@ describe('a job the readers throw on (#380)', () => {
       options,
     );
     expect(diff.writes.map((w) => w.job.jobId)).toEqual(['job-1']);
-    expect(diff).toMatchObject({ unread: 1, unchanged: 0, seen: ['job-1', 'job-2'] });
+    // Not held open: an adapter that skips unchanged pages must be told (`unreadNotOpen`).
+    expect(diff).toMatchObject({
+      unread: 1,
+      unreadNotOpen: 1,
+      unchanged: 0,
+      seen: ['job-1', 'job-2'],
+    });
   });
 
   it('is not written when changed, reopened or unchanged, and is seen, so never closed', () => {
@@ -2182,13 +2190,19 @@ describe('a job the readers throw on (#380)', () => {
       ?.job as CatalogJob;
     const moved = { ...job, jobUrl: `${job.jobUrl}-moved` };
     const closed = { ...stored, closedAt: ago(DAY), closedReason: 'not_listed' as const };
-    for (const [listing, old] of [
-      [moved, stored],
-      [job, closed],
-      [job, stored],
+    for (const [listing, old, notOpen] of [
+      [moved, stored, 0],
+      [job, closed, 1],
+      [job, stored, 0],
     ] as const) {
       const diff = diffListed([listing], byId(old), SOURCE, NOW, options);
-      expect(diff).toMatchObject({ writes: [], reclassified: [], unread: 1, seen: ['job-1'] });
+      expect(diff).toMatchObject({
+        writes: [],
+        reclassified: [],
+        unread: 1,
+        unreadNotOpen: notOpen,
+        seen: ['job-1'],
+      });
     }
   });
 

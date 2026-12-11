@@ -24,6 +24,21 @@ export const UNCLASSIFIED_REPORT_TITLES = 20;
 /** #380: a title reaches the report only when this many boards listed it that day. */
 export const UNCLASSIFIED_REPORT_MIN_BOARDS = 3;
 
+/**
+ * #380: the error line a list visit logs when the readers threw on most of the list so far
+ * (`classifier_failed`): the visit is skipped. A metric filter counts it.
+ */
+export const CATALOG_READERS_FAILED_LOGGED =
+  'The classifier threw on most of a catalog page; the visit is skipped';
+/**
+ * #380: the error line of a visit that reads on after `CATALOG_READERS_STALL_AFTER` such skips in
+ * a row, so the board does not stall: its unread jobs stay as stored. A metric filter counts it.
+ */
+export const CATALOG_READERS_STALLED_LOGGED =
+  'A catalog board’s readers failed visit after visit; the visit reads on with jobs unread';
+/** #380: `classifier_failed` skips in a row after which a visit reads on all the same. */
+export const CATALOG_READERS_STALL_AFTER = 3;
+
 /** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
 export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 
@@ -51,9 +66,20 @@ export const catalogQueries = {
   jobs: (byDay = false) =>
     [
       VISIT_LINES,
-      // #380: `reclassified`, the jobs rewritten for a new classifier only (not a change).
-      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob, coalesce(reclassified, 0) as reclassifiedJob',
-      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs, sum(reclassifiedJob) as reclassifiedJobs${per(byDay)}`,
+      // #380: `reclassified`, the jobs rewritten for a new classifier only (not a change), and
+      // `unread`, the listed jobs the readers threw on (not written).
+      'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob, coalesce(reclassified, 0) as reclassifiedJob, coalesce(unread, 0) as unreadJob',
+      `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs, sum(reclassifiedJob) as reclassifiedJobs, sum(unreadJob) as unreadJobs${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: list visits skipped because the readers threw on most of the list
+   * (`classifier_failed`), and the boards they were on. Its own query: the visits panel counts
+   * outcomes, where such a visit is one more `skipped`.
+   */
+  classifierFailed: (byDay = false) =>
+    [
+      `${VISIT_LINES} and why = "classifier_failed"`,
+      `stats count(*) as classifierSkips, count_distinct(boardKey) as classifierBoards${per(byDay)}`,
     ].join('\n| '),
   /**
    * #380: the most common titles left `unclassified`, from the visit worker's title lines (no

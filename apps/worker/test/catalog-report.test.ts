@@ -25,6 +25,29 @@ const input = (over: Partial<ReportInput> = {}): ReportInput => ({
 });
 
 describe('catalogReport (#383)', () => {
+  it('says how many jobs the readers threw on, and asks for a look at visits they made skip (#380)', () => {
+    const quiet = catalogReport(
+      input({
+        visits: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+        jobs: { newJobs: '3', unreadJobs: '0' },
+      }),
+    );
+    expect(quiet?.text).not.toContain('Readers:');
+    const report = catalogReport(
+      input({
+        visits: [{ adapter: 'lever', outcome: 'skipped', visits: '2' }],
+        jobs: { newJobs: '3', unreadJobs: '7' },
+        classifierFailed: { classifierSkips: '2', classifierBoards: '1' },
+      }),
+    );
+    const text = report?.text ?? '';
+    expect(text).toContain(
+      'Readers: 7 listed job(s) unread (not written); 2 visit(s) on 1 board(s) skipped (classifier_failed).',
+    );
+    expect(text).toContain('Needs a look:\n- The classifier threw on most of the list');
+    expect(report?.subject).toContain('needs a look');
+  });
+
   it('says nothing on a day with no visit and no adapter switched off', () => {
     expect(catalogReport(input())).toBeUndefined();
     // A row of zeros is no visit either.
@@ -167,6 +190,7 @@ describe('sendCatalogReport (#383)', () => {
       [['worker-logs'], catalogQueries.guard()],
       [['worker-logs', 'planner-logs'], catalogQueries.usage()],
       [['worker-logs'], catalogQueries.unclassifiedTitles()],
+      [['worker-logs'], catalogQueries.classifierFailed()],
     ]);
     for (const [, , start, end] of queries) {
       expect(end).toEqual(END);

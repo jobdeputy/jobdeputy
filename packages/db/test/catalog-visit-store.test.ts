@@ -204,6 +204,15 @@ describe('ending a visit (#372)', () => {
     );
   });
 
+  it('#380: counts the board’s `classifier_failed` skips in a row, and removes the count', async () => {
+    const counted = client();
+    await counted.store.endVisit(BOARD, OWN, { classifierSkips: 2 });
+    expect(update(counted.input())).toContain('classifierSkips = 2');
+    const removed = client();
+    await removed.store.endVisit(BOARD, OWN, { classifierSkips: null });
+    expect(update(removed.input())).toContain(' REMOVE classifierSkips');
+  });
+
   it('#387: removes a seeded board’s seed when told to, and only then', async () => {
     const seeded = client();
     await seeded.store.endVisit(BOARD, OWN, {
