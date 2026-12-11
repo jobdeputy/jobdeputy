@@ -547,6 +547,25 @@ describe('the catalog tables (#369)', () => {
         );
     expect(routeReads(pr)).toEqual(['/catalog/snapshots/v1/zz/*']);
     expect(routeReads(t)).toEqual([]);
+    // And, of the archive, the one object that says which day the repair's archive ahead
+    // of expiry got to: read only.
+    const routeArchive = (template: Template) =>
+      Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .flatMap(
+          ([, p]) =>
+            p.Properties.PolicyDocument.Statement as {
+              Action: string | string[];
+              Resource: unknown;
+            }[],
+        )
+        .filter((st) => JSON.stringify(st.Resource).includes('/catalog/archive/'))
+        .map((st) => [
+          [st.Action].flat().join(','),
+          ...(JSON.stringify(st.Resource).match(/\/catalog\/archive\/[a-z0-9/.*-]*/g) ?? []),
+        ]);
+    expect(routeArchive(pr)).toEqual([['s3:GetObject', '/catalog/archive/expiring-through.json']]);
+    expect(routeArchive(t)).toEqual([]);
 
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('CatalogPublisherFn'))
@@ -658,16 +677,39 @@ describe('the catalog tables (#369)', () => {
     );
     expect(JSON.stringify(tables.map((s) => s.Resource))).toContain(String(jobsId));
     expect(JSON.stringify(tables.map((s) => s.Resource))).not.toMatch(/Boards|Users|Jobs(?!Table)/);
-    // In the bucket that also holds people's files: the snapshots and nothing else.
-    const objects = statements.filter((s) =>
-      [s.Action].flat().some((a) => a.startsWith('s3:') && a !== 's3:ListBucket'),
-    );
-    expect(
-      objects.flatMap((s) => JSON.stringify(s.Resource).match(/\/[a-z/]*\*(?=")/g) ?? []),
-    ).toEqual(['/catalog/snapshots/*']);
+    // In the bucket that also holds people's files: the snapshots (read, written, removed);
+    // the archive, written only; and of the archive the one object read back, which says
+    // which day the archive ahead of expiry got to.
+    const keysOf = (action: string) =>
+      statements
+        .filter((s) => [s.Action].flat().includes(action))
+        // Any path in the bucket, not only the catalog's: a grant elsewhere shows here.
+        .flatMap((s) => JSON.stringify(s.Resource).match(/\/[A-Za-z0-9/.*_-]*(?=")/g) ?? []);
+    expect(keysOf('s3:PutObject')).toEqual([
+      '/catalog/snapshots/*',
+      // Its own files, not the publisher's of the same days.
+      '/catalog/archive/*/expiring-*.jsonl.gz',
+      '/catalog/archive/expiring-through.json',
+    ]);
+    expect(keysOf('s3:GetObject')).toEqual([
+      '/catalog/snapshots/*',
+      '/catalog/archive/expiring-through.json',
+    ]);
+    expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/snapshots/*']);
+    // And no other action on the bucket's objects.
+    expect(actions.filter((action) => action.startsWith('s3:'))).toEqual([
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
+    ]);
     const listing = statements.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
-      { StringLike: { 's3:prefix': ['catalog/snapshots/*'] } },
+      {
+        StringLike: {
+          's3:prefix': ['catalog/snapshots/*', 'catalog/archive/expiring-through.json'],
+        },
+      },
     ]);
 
     // Once a week, with no retry: a run that failed is recorded in a queue that is watched.

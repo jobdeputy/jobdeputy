@@ -43,6 +43,14 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import {
+  archiveExpiring,
+  EXPIRING_THROUGH_KEY,
+  expiringDays,
+  expiryDay,
+  type JobKey,
+  readThrough,
+} from './expiring.js';
+import {
   type FamilyChange,
   GONE_KEPT_MS,
   isWholeJob,
@@ -96,6 +104,8 @@ export const SCANNED_ATTRIBUTES = [
   'family',
   'countries',
   'remoteCountries',
+  // For the archive ahead of expiry (`expiring.ts`).
+  'ttl',
 ] as const;
 
 export type ScannedJob = Pick<CatalogJob, (typeof SCANNED_ATTRIBUTES)[number]>;
@@ -137,10 +147,15 @@ export class TableView {
   published = 0;
   /** Items that are no job the rules can read. */
   unreadable = 0;
+  /** Closed jobs by the day they expire, of the days asked for (`expiring.ts`). */
+  readonly expiring = new Map<string, JobKey[]>();
   // One string per board, not one per job.
   private readonly boards = new Map<string, string>();
 
-  constructor(private readonly options: PublishOptions = {}) {}
+  constructor(
+    private readonly options: PublishOptions = {},
+    private readonly expiringDays: ReadonlySet<string> = new Set(),
+  ) {}
 
   add(item: unknown): void {
     this.scanned += 1;
@@ -149,11 +164,17 @@ export class TableView {
       return;
     }
     if (item.closedAt === undefined) this.open += 1;
+    const boardKey = this.boards.get(item.boardKey) ?? item.boardKey;
+    this.boards.set(boardKey, boardKey);
+    const day = expiryDay(item);
+    if (day !== undefined && this.expiringDays.has(day)) {
+      const keys = this.expiring.get(day) ?? [];
+      keys.push({ boardKey, jobId: item.jobId });
+      this.expiring.set(day, keys);
+    }
     const places = placements(item, this.options);
     if (places.length === 0) return;
     this.published += 1;
-    const boardKey = this.boards.get(item.boardKey) ?? item.boardKey;
-    this.boards.set(boardKey, boardKey);
     const seen: SeenJob = { boardKey, rev: item.rev, dupKey: item.dupKey };
     for (const place of places) {
       const id = `${place.country}/${place.field}`;
@@ -389,13 +410,24 @@ export interface RepairReport {
   rebuiltJobs: number;
   /** Files removed whose new file could not be written: the next run writes them. */
   unbuilt: string[];
+  /**
+   * Closed jobs archived ahead of their expiry (`expiring.ts`), and the last day done, if
+   * this run did any. `archiveLate`: days that came before any run had covered them, today
+   * among them (jobs that expired on them and were deleted are not in the archive ahead).
+   * `archiveLeft`: days it did not get to, and `archiveNext` the first of them.
+   */
+  archived: number;
+  archivedThrough?: string;
+  archiveLate: number;
+  archiveLeft: number;
+  archiveNext?: string;
   /** Shard files written, and conditional writes lost to the publisher. */
   written: number;
   retries: number;
   /** Why the run stopped before every family was compared, and at which country and field. */
   partial?: 'time' | 'reads';
   stoppedAt?: string;
-  /** Countries and fields that could not be repaired, each with its reason. */
+  /** Countries and fields that could not be repaired (and `archive`), each with its reason. */
   failed: string[];
 }
 
@@ -428,13 +460,35 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     rebuilt: [],
     rebuiltJobs: 0,
     unbuilt: [],
+    archived: 0,
+    archiveLate: 0,
+    archiveLeft: 0,
     written: 0,
     retries: 0,
     failed: [],
   };
   const maxReads = deps.maxReads ?? REPAIR_READS;
 
-  const view = new TableView(options);
+  const failure = (what: string, error: unknown) =>
+    report.failed.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+
+  // The days whose closed jobs this run archives ahead of their expiry: the pass collects
+  // them. An archive that fails does not stop the repair of the files.
+  // A marker that cannot be read is reported, and the run does today's days all the same:
+  // the marker only says which earlier days no run covered.
+  const began = deps.now();
+  let days: string[];
+  try {
+    const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
+    const window = expiringDays(readThrough(marker?.text), began);
+    days = window.days;
+    report.archiveLate = window.late;
+  } catch (error) {
+    failure('archive', error);
+    days = expiringDays(undefined, began).days;
+  }
+
+  const view = new TableView(options, new Set(days));
   for await (const page of deps.jobs.scan()) {
     for (const item of page) view.add(item);
     if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');
@@ -443,6 +497,26 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
   report.open = view.open;
   report.published = view.published;
   report.unreadable = view.unreadable;
+  if (days.length > 0) {
+    const done = await archiveExpiring(
+      {
+        store: deps.store,
+        getJobs: (keys) => deps.jobs.getJobs(keys),
+        now: () => began,
+        ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
+      },
+      days,
+      view.expiring,
+    );
+    report.archived = done.archived;
+    report.unreadable += done.unreadable;
+    report.archiveLeft = done.left;
+    if (done.through !== undefined) report.archivedThrough = done.through;
+    if (done.next !== undefined) report.archiveNext = done.next;
+    if (done.failed !== undefined && !report.failed.includes(`archive: ${done.failed}`)) {
+      failure('archive', done.failed);
+    }
+  }
 
   // Every country and field that has jobs or a manifest: one whose jobs all closed while the
   // publisher was not looking has only the manifest.
@@ -679,7 +753,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         if (report.partial !== undefined) break run;
       }
     } catch (error) {
-      report.failed.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+      failure(id, error);
     }
   }
   return report;

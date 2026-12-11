@@ -94,9 +94,11 @@ const REMOVALS_AT_ONCE = 10;
  *    steps: a job that comes back between them loses its text, which the weekly repair's
  *    check of description files asks for again.
  *
- * The archive is for statistics, and a job can be in two of its files when the stream is
- * replayed from an older place in other batches: its readers keep one line per `jobId` and
- * `deletedAt`.
+ * The archive is for statistics, and a job can be in more than one of its files: when the
+ * stream is replayed from an older place in other batches, and because the weekly repair
+ * archives every closed job ahead of its expiry, in one or two runs' files (`expiring.ts` in
+ * `@jobdeputy/catalog`, a line with `expiresAt` and no `deletedAt`). Its readers keep one line per `jobId` and
+ * `closedAt`, the one with `deletedAt` if there is one.
  *
  * Everything here can run twice: `rev` makes a replayed change nothing, and the two other
  * steps write or remove the same objects again. A failure is thrown at the end.

@@ -25,6 +25,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { ARCHIVED_THROUGH } from './catalog-repair.js';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
 
@@ -431,11 +432,18 @@ export class CatalogVisits extends Construct {
             resources: [props.bucket.arnForObjects(checkFiles)],
           }),
         );
+        // And the day the repair's archive ahead of expiry got to: proof that it ran.
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
+          }),
+        );
         this.testRoute.fn.addToRolePolicy(
           new PolicyStatement({
             actions: ['s3:ListBucket'],
             resources: [props.bucket.bucketArn],
-            conditions: { StringLike: { 's3:prefix': [checkFiles] } },
+            conditions: { StringLike: { 's3:prefix': [checkFiles, ARCHIVED_THROUGH] } },
           }),
         );
       }

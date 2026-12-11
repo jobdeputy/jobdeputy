@@ -1,6 +1,7 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
+import { ARCHIVE_AHEAD_DAYS, EXPIRING_THROUGH_KEY, expiringKey } from '../src/expiring.js';
 import {
   applyToFamily,
   type FamilyChange,
@@ -31,6 +32,8 @@ import {
   TableView,
 } from '../src/repair.js';
 
+/** The days a run archives ahead: each asks whether the run's time is nearly up. */
+const ARCHIVE_DAYS = ARCHIVE_AHEAD_DAYS + 1;
 const NOW = new Date('2026-12-13T04:00:00.000Z');
 const OLD = '2026-12-01T00:00:00.000Z';
 const RECENT = '2026-12-13T03:30:00.000Z';
@@ -72,11 +75,20 @@ function memory() {
   const removed: string[] = [];
   /** Run once, before the next conditional write: another writer gets in first. */
   let before: (() => Promise<void>) | undefined;
+  let plain = 0;
   /** The same, before the next removal. */
   let beforeRemove: (() => Promise<void>) | undefined;
   const store: RepairStore = {
     get: async (key) => objects.get(key),
     put: async (key, text, version) => {
+      // The archive's files are not the snapshots': `writes` and the interruptions are
+      // about those.
+      if (key.startsWith('catalog/archive/')) {
+        if (objects.get(key)?.version !== version) return false;
+        plain += 1;
+        objects.set(key, { text, version: `w${plain}` });
+        return true;
+      }
       const first = before;
       before = undefined;
       await first?.();
@@ -980,7 +992,8 @@ describe('a run of the repair', () => {
     await streamed(m.store, [{ new: job('1') }]);
     m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
     const put = m.store.put;
-    m.store.put = async () => {
+    m.store.put = async (key, text, version) => {
+      if (key.startsWith('catalog/archive/')) return put(key, text, version);
       throw new Error('S3 is not answering');
     };
     const first = await run(m, table(job('1')));
@@ -1074,8 +1087,11 @@ describe('a run of the repair', () => {
     await streamed(m.store, [{ new: job('1') }]);
     m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
     let asked = 0;
-    // Asked after the pass's two pages, before the family, and before the removal.
-    const report = await run(m, table(job('1')), { outOfTime: () => ++asked > 3 });
+    // Asked after the pass's two pages, before each of the archive's days, before the
+    // family, and before the removal.
+    const report = await run(m, table(job('1')), {
+      outOfTime: () => ++asked > 3 + ARCHIVE_DAYS,
+    });
     expect(report).toMatchObject({ partial: 'time', stoppedAt: 'us/it', rebuilt: [], unbuilt: [] });
     expect(m.removed).toEqual([]);
   });
@@ -1093,6 +1109,106 @@ describe('a run of the repair', () => {
     expect(m.manifest()?.families.software).toMatchObject({ jobs: 5 });
     expect(report).toMatchObject({ reads: 5, rebuiltJobs: 5 });
     expect(report.partial).toBeUndefined();
+  });
+
+  it('archives the closed jobs that expire in the next eleven days, every run anew', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const expires = (iso: string) => ({
+      closedAt: new Date(Date.parse(iso) - 14 * 86_400_000).toISOString(),
+      ttl: Date.parse(iso) / 1000,
+    });
+    const soon = closed('2', expires('2026-12-15T10:00:00.000Z'));
+    const last = closed('3', expires('2026-12-24T23:00:00.000Z'));
+    const later = closed('4', expires('2026-12-25T00:30:00.000Z'));
+    const test = closed('5', {
+      ...expires('2026-12-15T10:00:00.000Z'),
+      boardKey: 'greenhouse:jd-test-1',
+    });
+    const t = table(job('1'), soon, last, later, test);
+    const first = await run(m, t);
+    expect(first).toMatchObject({
+      archived: 2,
+      archivedThrough: '2026-12-24',
+      archiveLate: 0,
+      archiveLeft: 0,
+      failed: [],
+    });
+    const lines = (day: string, runDay = '2026-12-13') =>
+      (m.objects.get(expiringKey(day, runDay))?.text ?? '')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { jobId: string; expiresAt: string });
+    expect(lines('2026-12-15')).toMatchObject([
+      { jobId: soon.jobId, expiresAt: '2026-12-15T10:00:00.000Z' },
+    ]);
+    expect(lines('2026-12-24').map((line) => line.jobId)).toEqual([last.jobId]);
+    expect([...m.objects.keys()].filter((key) => key.startsWith('catalog/archive/'))).toEqual([
+      expiringKey('2026-12-15', '2026-12-13'),
+      expiringKey('2026-12-24', '2026-12-13'),
+      EXPIRING_THROUGH_KEY,
+    ]);
+    expect(m.objects.get(EXPIRING_THROUGH_KEY)?.text).toBe('{"through":"2026-12-24"}\n');
+    // The files are as they were: the archive is beside the repair, not part of it.
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+    // The same day again: the days are done, and nothing more is written.
+    const again = await run(m, t);
+    expect(again).toMatchObject({ archived: 0, archivedThrough: '2026-12-24', archiveLate: 0 });
+    // A week later: the 20th to the 31st, in that run's own files. A job closed since the
+    // first run with a time before it (a long visit) is among them.
+    const since = closed('6', expires('2026-12-23T08:00:00.000Z'));
+    t.put(since);
+    const next = await repairSnapshots({
+      store: m.store,
+      jobs: t.jobs,
+      now: () => new Date(NOW.getTime() + 7 * 86_400_000),
+    });
+    expect(next).toMatchObject({ archived: 3, archivedThrough: '2026-12-31', archiveLate: 0 });
+    expect(lines('2026-12-23', '2026-12-20').map((line) => line.jobId)).toEqual([since.jobId]);
+    expect(lines('2026-12-24', '2026-12-20').map((line) => line.jobId)).toEqual([last.jobId]);
+    expect(lines('2026-12-25', '2026-12-20').map((line) => line.jobId)).toEqual([later.jobId]);
+    // Three weeks with no run: the days no run covered are done too, and counted.
+    const late = await repairSnapshots({
+      store: m.store,
+      jobs: t.jobs,
+      now: () => new Date(NOW.getTime() + 28 * 86_400_000),
+    });
+    // The 1st of January to the 10th, the run's own day.
+    expect(late).toMatchObject({ archiveLate: 10, archivedThrough: '2027-01-21' });
+  });
+
+  it('repairs the files when the archive fails, and says so', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      if (key.startsWith('catalog/archive/')) throw new Error('S3 is not answering');
+      return put(key, text, version);
+    };
+    const soon = closed('3', { closedAt: '2026-12-01T10:00:00.000Z', ttl: 1_797_328_800 });
+    const report = await run(m, table(job('1'), job('2'), soon));
+    expect(report.failed).toEqual(['archive: S3 is not answering']);
+    expect(report).toMatchObject({
+      archived: 0,
+      archiveLeft: ARCHIVE_DAYS - 2,
+      archiveNext: '2026-12-15',
+      written: 1,
+    });
+    expect(lineIds(m.shard())).toEqual([id('1'), id('2')]);
+    // A marker that cannot be read at all: the same.
+    const blind = memory();
+    const get = blind.store.get;
+    blind.store.get = async (key) => {
+      if (key === EXPIRING_THROUGH_KEY) throw new Error('Access Denied');
+      return get(key);
+    };
+    const other = await run(blind, table(job('1'), soon));
+    expect(other.failed).toEqual(['archive: Access Denied']);
+    expect(lineIds(blind.shard())).toEqual([id('1')]);
+    expect(blind.objects.has(EXPIRING_THROUGH_KEY)).toBe(false);
+    // The run's own days are done all the same: the marker only says what came before.
+    expect(other).toMatchObject({ archived: 1, archiveLate: 0, archiveLeft: 0 });
+    expect(blind.objects.has(expiringKey('2026-12-15', '2026-12-13'))).toBe(true);
   });
 
   it('throws when the pass over the table does not finish in time', async () => {
@@ -1158,10 +1274,11 @@ describe('a run of the repair', () => {
     const m = memory();
     let asked = 0;
     const report = await run(m, table(job('1'), job('2', { family: 'data' })), {
-      // Asked after each of the pass's two pages, then before each family.
+      // Asked after each of the pass's two pages, before each of the archive's days, then
+      // before each family.
       outOfTime: () => {
         asked += 1;
-        return asked > 3;
+        return asked > 3 + ARCHIVE_DAYS;
       },
     });
     expect(report).toMatchObject({
