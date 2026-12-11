@@ -389,7 +389,7 @@ function differs(stored: CatalogJob, listed: Posting, job: ExtractedJob): boolea
 
 /**
  * The posting was edited since it was stored, by its own revision. A job stored without one was
- * not: it is not rewritten for that alone, and records its revision at its next write.
+ * not: it records its revision at its next write (`unrecorded`).
  */
 const revised = (stored: Pick<CatalogJob, 'revisedAt'>, listed: Pick<CatalogJob, 'revisedAt'>) =>
   stored.revisedAt !== undefined &&
@@ -649,12 +649,19 @@ export function diffListed(
     const changed = differs(old, next, job);
     // Written only for a text that was or is to be fetched: a revision of a job nobody wants
     // the text of changes nothing stored.
+    // A job stored before revisions were kept (#381) records its revision once, so a later
+    // edit of its text is seen; nothing else about it changes.
+    const unrecorded =
+      old.revisedAt === undefined &&
+      next.revisedAt !== undefined &&
+      (old.detail.state === 'fetched' || old.detail.state === 'wanted');
     const revisedOnly =
       !reopened &&
       !changed &&
-      revised(old, next) &&
-      // A posting edited after it was found gone is asked for again (its `goneAt` goes).
-      (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted');
+      ((revised(old, next) &&
+        // A posting edited after it was found gone is asked for again (its `goneAt` goes).
+        (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted')) ||
+        unrecorded);
     if (!reopened && !changed && !revisedOnly) {
       if (options.classify !== undefined) {
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
@@ -695,8 +702,10 @@ export function diffListed(
     const waiting = old.detail.state === 'wanted';
     // #381: a job whose field changed keeps no facts of the old one.
     const moved = afterFieldChange(old, next.field);
+    // A fetched text read for another field is read again for a launched new one, so its
+    // facts are the new field's.
     const detail: CatalogJob['detail'] =
-      (had && !newText) || (waiting && revisedOnly)
+      (had && !newText && !(moved.dropFacets && wanted)) || (waiting && revisedOnly)
         ? old.detail
         : wanted || had || waiting
           ? { state: 'wanted' }
@@ -888,14 +897,16 @@ function withReading(
     facets,
     ...kept
   } = stored;
-  const wanted =
-    stored.detail.state === 'not_needed' &&
-    // #381: not a posting found gone, or given up after its tries.
-    stored.detail.goneAt === undefined &&
-    stored.detail.tries === undefined &&
-    wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
   // #381: a changed field's facts are the old field's: none are kept.
   const moved = afterFieldChange(stored, next.field ?? stored.field);
+  const wanted =
+    ((stored.detail.state === 'not_needed' &&
+      // #381: not a posting found gone, or given up after its tries.
+      stored.detail.goneAt === undefined &&
+      stored.detail.tries === undefined) ||
+      // #381: a text read for the old field is read again, for the new field's facts.
+      (stored.detail.state === 'fetched' && moved.dropFacets)) &&
+    wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
   return {
     ...kept,
     ...next,

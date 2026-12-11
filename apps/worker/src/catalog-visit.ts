@@ -1008,6 +1008,8 @@ export async function runVisit(
     let reads = 0;
     /** Postings in a row the host could not serve (a 5xx, unreachable): two stop the step. */
     let hostFaults = 0;
+    /** Postings refused in a row (a 403, a redirect to a host we never read). */
+    let refusals = 0;
     /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
     let progressed = 0;
     const listChanged = changed;
@@ -1083,10 +1085,13 @@ export async function runVisit(
             (stopped.kind === 'blocked' && stopped.code === 'never_read') ||
             (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
           await save([failedText(job, undefined, counted)], 'written');
-          // This one posting refused (or sent elsewhere): counted, and the rest go on.
+          // This one posting refused (or sent elsewhere): counted, and the rest go on; two
+          // refusals in a row are the host's block, and stop the step.
           if (counted) {
             report.texts.failed += 1;
+            refusals += 1;
             hostFaults = 0;
+            if (refusals >= 2) return done(false);
             continue;
           }
           return done(false);
@@ -1105,10 +1110,12 @@ export async function runVisit(
           jobId: job.jobId,
           code: stopped.code,
         });
+        refusals = 0;
         if (hostFaults >= 2) return done(false);
         continue;
       }
       hostFaults = 0;
+      refusals = 0;
       // A posting the adapter cannot name, or one without a text: none to wait for.
       if (read?.description === undefined) {
         await save([noText(job)], 'written');

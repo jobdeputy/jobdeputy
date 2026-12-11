@@ -462,11 +462,16 @@ describe('comparing the list with the stored jobs (#372)', () => {
     });
     expect(edited.writes[0]?.job?.descriptionHash).toBe(descriptionHash('The old text.'));
     expect(edited.writes[0]?.job?.facets).toEqual({ skills: ['Python'] });
-    // A job stored before revisions were read is not rewritten for that alone, and records its
-    // revision at its next write, without fetching its text again.
+    // A job stored before revisions were read records its revision once (a `revised` write),
+    // without fetching its text again, so a later edit is seen.
     const { revisedAt: _, ...older } = fetched;
     const first = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(older), SOURCE, NOW);
-    expect(first.writes).toEqual([]);
+    expect(first.writes[0]?.kind).toBe('revised');
+    expect(first.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'fetched' },
+      changedAt: fetched.changedAt,
+    });
     const next = diffListed(
       [listed('1', { revisedAt: ago(DAY), jobUrl: 'https://boards.greenhouse.io/acme/jobs/1?x' })],
       byId(older),

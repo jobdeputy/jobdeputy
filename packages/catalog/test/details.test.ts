@@ -136,7 +136,8 @@ describe('a job once its description is stored (#381)', () => {
   it('stores at most 32,000 characters, the cut’s mark included', () => {
     expect(storedText(`${'x'.repeat(32_000)}…`)).toHaveLength(32_000);
     expect(storedText('short')).toBe('short');
-  });
+    // A 32,000-character line through the scrubber: about a second alone, more under load.
+  }, 20_000);
 
   it('waits no more for a posting that is gone', () => {
     expect(goneTextJob(job('a'), NOW)).toMatchObject({

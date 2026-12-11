@@ -1845,6 +1845,28 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('stops after two postings in a row the host refused', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2', 'job-3'],
+          },
+          jobs: [waitingJob('1'), waitingJob('2'), waitingJob('3')],
+          answers: {
+            [posting('1')]: httpError('blocked', 403),
+            [posting('2')]: httpError('blocked', 403),
+            [posting('3')]: { description: TEXT },
+          },
+        });
+        await expect(w.run()).resolves.toMatchObject({ texts: { failed: 2 } });
+        expect(w.calls.requests).not.toContain(posting('3'));
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('counts a posting robots.txt refuses as a try, and goes on to the next', async () => {
       adapterMode.inList = false;
       try {
