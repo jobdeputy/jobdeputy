@@ -1,6 +1,8 @@
 import {
   CATALOG_ADAPTER_TRIPPED,
   CATALOG_PIPED_DISCOVERED_BY,
+  CATALOG_READERS_FAILED_LOGGED,
+  CATALOG_READERS_STALLED_LOGGED,
   TEST_BOARD_PREFIX,
   TEST_FIXTURES_PREFIX,
   TEST_LANE_PREFIX,
@@ -82,6 +84,8 @@ export class CatalogVisits extends Construct {
   readonly testRoute: AppFunction | undefined;
   /** Shared stacks only: adapters that switched themselves off, per 5 minutes (#383's dashboard). */
   readonly adapterTripped: IMetric | undefined;
+  /** #380: the readers' faults (`ReadersFailed`, `ReadersStalled`); none without an alarm topic. */
+  readonly readerFaults: IMetric[];
   /**
    * #373: whether this stack's visits of test boards go to the fake board (personal and PR
    * stacks, no alarm topic). The cell stack then gives the worker its test site's URL.
@@ -302,6 +306,7 @@ export class CatalogVisits extends Construct {
       }),
     );
     this.adapterTripped = undefined;
+    this.readerFaults = [];
     if (props.alarmTopic) {
       // Visits are not being made: the worker is stuck or failing slowly, or a lane is far
       // longer than a day of visits. A lane the host told to wait does not hold messages: such
@@ -328,6 +333,22 @@ export class CatalogVisits extends Construct {
         metricValue: '1',
       });
       this.adapterTripped = tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' });
+      // #380: the readers' faults, counted for the dashboard. No alarm of their own (a paid one
+      // each): the daily report asks for a look at any visit they made skip.
+      this.readerFaults = (
+        [
+          ['ReadersFailed', CATALOG_READERS_FAILED_LOGGED],
+          ['ReadersStalled', CATALOG_READERS_STALLED_LOGGED],
+        ] as const
+      ).map(([metricName, line]) =>
+        new MetricFilter(this, `${metricName}Filter`, {
+          logGroup: this.worker.fn.logGroup,
+          filterPattern: FilterPattern.stringValue('$.message', '=', line),
+          metricNamespace: 'JobDeputy/Catalog',
+          metricName,
+          metricValue: '1',
+        }).metric({ period: Duration.hours(1), statistic: 'Sum' }),
+      );
       new Alarm(this, 'AdapterTrippedAlarm', {
         alarmDescription:
           'A catalog adapter switched itself off: its feed no longer reads. See docs/runbooks/catalog.md.',

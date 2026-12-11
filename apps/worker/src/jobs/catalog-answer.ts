@@ -10,6 +10,7 @@ import {
   catalogOnlyRefusal,
   contentHash,
   type ExtractedJob,
+  listedValues,
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, CrawlCatalog, JobPosting } from '@jobdeputy/db';
 import {
@@ -196,6 +197,12 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
   return jobs.flatMap((job) => {
     if (job.externalId === undefined || job.closedAt !== undefined) return [];
     const dedupeKey = atsJobKey(companyKey, job.externalId);
+    // #380: the stored places, workplace, type and pay are the classifier's reading; a crawl's
+    // posting holds the feed's own (`asListed`, else the stored ones, which are then the feed's).
+    // Taking those keeps a person's posting from the catalog identical to a crawl's, and its hash
+    // unchanged when the job is classified again.
+    const { text: _text, ...feed } = listedValues(job);
+    const salary = feed.salary !== undefined ? salaryInOrder(feed.salary) : undefined;
     return [
       {
         jobId: createHash('sha256').update(dedupeKey).digest('hex').slice(0, 32),
@@ -203,22 +210,26 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         title: job.title,
         jobUrl: job.jobUrl,
         companyKey,
-        locations: job.locations,
-        // As a crawl hashes it (the places in the feed's order, as stored), not the catalog's own
+        locations: feed.locations,
+        // As a crawl hashes it (the places in the feed's order, as listed), not the catalog's own
         // hash (its places sorted): a job read both ways is never "changed", nor scored again.
         contentHash: contentHash({
-          ...job,
-          ...(job.salary !== undefined ? { salary: salaryInOrder(job.salary) } : {}),
-        } as unknown as ExtractedJob),
+          title: job.title,
+          jobUrl: job.jobUrl,
+          ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
+          ...(job.applyUrl !== undefined ? { applyUrl: job.applyUrl } : {}),
+          ...feed,
+          ...(salary !== undefined ? { salary } : {}),
+        } as ExtractedJob),
         ats: board.ats,
         externalId: job.externalId,
         ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
         ...(job.applyUrl !== undefined ? { applyUrl: job.applyUrl } : {}),
-        ...(job.workplace !== undefined ? { workplace: job.workplace } : {}),
-        ...(job.employmentType !== undefined ? { employmentType: job.employmentType } : {}),
+        ...(feed.workplace !== undefined ? { workplace: feed.workplace } : {}),
+        ...(feed.employmentType !== undefined ? { employmentType: feed.employmentType } : {}),
         // Rebuilt in the order a crawl builds it (`salaryFrom`): a map read back from DynamoDB
         // need not keep its keys' order, and the hash is over its JSON.
-        ...(job.salary !== undefined ? { salary: salaryInOrder(job.salary) } : {}),
+        ...(salary !== undefined ? { salary } : {}),
         ...(job.postedAt !== undefined ? { postedAt: job.postedAt } : {}),
         extraction: { method: 'catalog', version: EXTRACTION_VERSION },
         origin: 'catalog' as const,
@@ -228,7 +239,7 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
   });
 }
 
-type Salary = NonNullable<CatalogJob['salary']>;
+type Salary = NonNullable<ExtractedJob['salary']>;
 const salaryInOrder = (salary: Salary): Salary => ({
   ...(salary.min !== undefined ? { min: salary.min } : {}),
   ...(salary.max !== undefined ? { max: salary.max } : {}),

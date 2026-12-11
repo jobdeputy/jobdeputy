@@ -1334,11 +1334,13 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
   });
 
   it("queues a new board's first visit after the crawl is counted, never before", async () => {
-    const { d, repo, catalog } = withCatalog(board({ status: 'new' }));
+    // Never visited (#380: one visited in the last 12 hours waits, as a refresh does).
+    const { lastVisitAt: _, ...fresh } = board({ status: 'new' });
+    const { d, repo, catalog } = withCatalog(fresh);
     expect((await route(post(JOB), d)).statusCode).toBe(202);
     expect(sent(repo)?.catalog).toBeUndefined();
     expect(catalog.requestVisit).toHaveBeenCalledWith('greenhouse:acme', 'first', 4);
-    const { d: limited, repo: r2, catalog: c2 } = withCatalog(board({ status: 'new' }));
+    const { d: limited, repo: r2, catalog: c2 } = withCatalog(fresh);
     vi.mocked(r2.request).mockRejectedValue(new DailyLimitError());
     expect((await route(post(JOB), limited)).statusCode).toBe(429);
     expect(c2.requestVisit).not.toHaveBeenCalled();
