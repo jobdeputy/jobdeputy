@@ -35,9 +35,13 @@
  * `rev` is higher), so after the write those jobs are read once more and what the table has
  * since is applied by the plain rules.
  *
- * Not compared yet: shard files of a family that neither the manifest nor the table names,
- * and files of another shard count (they come with the change of a family's shard count).
- * And one run reads the table from end to end, one page after another: at the size decision
+ * After a country and field's families are compared, a family whose size asks for another
+ * shard count gets it (`reshardFamily`: the new files first, then the manifest), and shard
+ * files the manifest does not name are removed once they are old: files of the count before
+ * (kept `ORPHAN_KEPT_MS` after the change, for readers that hold the manifest before), files
+ * an attempt wrote and never committed, and files of a family no manifest names.
+ *
+ * One run reads the table from end to end, one page after another: at the size decision
  * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
  * over to the next.
  */
@@ -53,6 +57,7 @@ import {
 import {
   type FamilyChange,
   GONE_KEPT_MS,
+  isDamaged,
   isWholeJob,
   type Manifest,
   type ManifestFamily,
@@ -63,15 +68,16 @@ import {
   publishGroups,
   readManifest,
   readShard,
+  reshardFamily,
   type ShardFile,
   SNAPSHOT_PREFIX,
-  SnapshotDamagedError,
   type SnapshotStore,
   type Stored,
   shardKey,
   shardName,
   shardNames,
   shardOf,
+  shardsFor,
 } from './publish.js';
 
 /** A change of the table the publisher has had this long is one it should have brought. */
@@ -354,9 +360,23 @@ export interface RepairStore extends SnapshotStore {
    * throws for a damaged object carries that object's `version` on the error.
    */
   removeIf(key: string, version: string): Promise<boolean>;
-  /** Every key under the prefix. */
-  list(prefix: string): Promise<string[]>;
+  /** Every object under the prefix. */
+  list(prefix: string): Promise<ListedObject[]>;
 }
+
+/** An object as a listing has it: its `version` is what `removeIf` takes. */
+export interface ListedObject {
+  key: string;
+  version?: string;
+  modifiedAt?: Date;
+}
+
+/**
+ * How long a shard file the manifest does not name is kept: after its last write, and after
+ * the change of shard count that left it behind. Far longer than any reader or publisher
+ * holds a manifest.
+ */
+export const ORPHAN_KEPT_MS = 48 * 3_600_000;
 
 export interface RepairDeps {
   store: RepairStore;
@@ -383,6 +403,8 @@ export interface RepairDeps {
   maxReads?: number;
   /** A run by hand, after a person looked: `REPAIR_MASS` does not hold it back. */
   massRemovals?: boolean;
+  /** Instead of `shardsFor`: how many shards a family of so many jobs should have. */
+  shardsFor?: (jobs: number, shards: number) => number;
 }
 
 export interface RepairReport {
@@ -410,6 +432,10 @@ export interface RepairReport {
   rebuiltJobs: number;
   /** Files removed whose new file could not be written: the next run writes them. */
   unbuilt: string[];
+  /** Families whose shard count this run changed, as `us/it/software: 1 to 2`. */
+  resharded: string[];
+  /** Old shard files the manifest does not name, removed. */
+  orphans: number;
   /**
    * Closed jobs archived ahead of their expiry (`expiring.ts`), and the last day done, if
    * this run did any. `archiveLate`: days that came before any run had covered them, today
@@ -431,10 +457,8 @@ export interface RepairReport {
   failed: string[];
 }
 
-const isDamaged = (error: unknown) =>
-  error instanceof SnapshotDamagedError ||
-  // The store's own error for bytes that are not gzip has the same name.
-  (error instanceof Error && error.name === 'SnapshotDamagedError');
+/** A shard file's name in its family's folder: `<shard count>-<index>.jsonl.gz`. */
+const SHARD_FILE = /^(\d+-\d+)\.jsonl\.gz$/;
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -460,6 +484,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     rebuilt: [],
     rebuiltJobs: 0,
     unbuilt: [],
+    resharded: [],
+    orphans: 0,
     archived: 0,
     archiveLate: 0,
     archiveLeft: 0,
@@ -520,10 +546,19 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
 
   // Every country and field that has jobs or a manifest: one whose jobs all closed while the
   // publisher was not looking has only the manifest.
+  // Also one that has only shard files: they are looked at as files no manifest names.
   const ids = new Set(view.groups.keys());
-  for (const key of await deps.store.list(SNAPSHOT_PREFIX)) {
-    const parts = key.slice(SNAPSHOT_PREFIX.length).split('/');
-    if (parts.length === 3 && parts[2] === 'manifest.json') ids.add(`${parts[0]}/${parts[1]}`);
+  const shardFiles = new Map<string, { object: ListedObject; family: string; name: string }[]>();
+  for (const object of await deps.store.list(SNAPSHOT_PREFIX)) {
+    const parts = object.key.slice(SNAPSHOT_PREFIX.length).split('/');
+    const id = `${parts[0]}/${parts[1]}`;
+    if (parts.length === 3 && parts[2] === 'manifest.json') ids.add(id);
+    const shard = parts.length === 4 ? SHARD_FILE.exec(parts[3] as string) : null;
+    if (shard === null) continue;
+    ids.add(id);
+    const listed = shardFiles.get(id) ?? [];
+    listed.push({ object, family: parts[2] as string, name: shard[1] as string });
+    shardFiles.set(id, listed);
   }
 
   // In order; from where an earlier run stopped, if it says so, to the end.
@@ -751,6 +786,47 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           }
         }
         if (report.partial !== undefined) break run;
+      }
+
+      // The families are as the table has them now. A family whose size asks for another
+      // shard count gets it, from the manifest as it is by now.
+      const after = await deps.store.get(manifestKey(country, field));
+      const latest = after ? readManifest(after.text) : undefined;
+      const resharded = new Set<string>();
+      const wanted = deps.shardsFor ?? shardsFor;
+      for (const family of Object.keys(latest?.families ?? {}).sort()) {
+        const entry = own(latest?.families, family);
+        if (entry === undefined || wanted(entry.jobs, entry.shards) === entry.shards) continue;
+        if (deps.outOfTime?.()) {
+          stop('time');
+          break run;
+        }
+        const done = await reshardFamily(
+          deps.store,
+          { country, field, family },
+          deps.now(),
+          wanted,
+        );
+        if (done === undefined) continue;
+        resharded.add(family);
+        report.written += done.files;
+        report.retries += done.retries;
+        report.resharded.push(`${id}/${family}: ${done.from} to ${done.to}`);
+      }
+      // Shard files the manifest does not name, once they are old: nobody reads them by
+      // then, and no writer that held an older manifest is still at work.
+      const old = (at: number) => deps.now().getTime() - at >= ORPHAN_KEPT_MS;
+      for (const { object, family, name } of shardFiles.get(id) ?? []) {
+        if (object.version === undefined || object.modifiedAt === undefined) continue;
+        if (!old(object.modifiedAt.getTime()) || resharded.has(family)) continue;
+        const entry = own(latest?.families, family);
+        if (entry !== undefined) {
+          if (shardNames(entry.shards).includes(name)) continue;
+          // Files of the count before stay for a while after the change.
+          if (entry.shardsAt !== undefined && !old(Date.parse(entry.shardsAt))) continue;
+        }
+        // Only as the object that was listed: one written since is not old.
+        if (await deps.store.removeIf(object.key, object.version)) report.orphans += 1;
       }
     } catch (error) {
       failure(id, error);
