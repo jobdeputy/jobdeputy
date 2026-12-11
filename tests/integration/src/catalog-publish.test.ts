@@ -64,7 +64,7 @@ describe('the catalog publisher (deployed, #382)', () => {
             if (read.damaged !== true) return read;
             if (Date.now() - started > 90_000) {
               started = Date.now();
-              await step('repair');
+              await step('repair', boardKey);
             }
             return undefined;
           },
