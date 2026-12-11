@@ -70,7 +70,7 @@ const KEPT_STATUSES = ['opted_out', 'paused', 'removed'] as const;
 /** How often `endVisit` tries its writes again when the status changes under them. */
 const END_ROUNDS = 3;
 
-/** A host's lane, as `laneWaitMs` in `@jobdeputy/catalog` reads it. */
+/** A host's lane, as `laneSlot` in `@jobdeputy/catalog` reads it. */
 export interface StoredLane {
   lastRequestAt?: string;
   waitUntil?: string;
@@ -415,18 +415,34 @@ export class CatalogVisitStore {
   }
 
   /**
-   * Records a request to the host, so the next visit in the lane keeps the gap from it. Never
-   * moves the time back (a late write of an earlier request changes nothing).
+   * #452: claims the slot `at` for the next request to the host (`laneSlot` in
+   * `@jobdeputy/catalog` picks it from the lane as read). It holds only over the lane as it was
+   * read (`seen`: its `lastRequestAt`, or none, which also matches an item past its `ttl`, or
+   * with a `ttl` that is missing or not a number, as `lane` reads them) and
+   * while no back-off stops the lane, so of two runners that read the same lane only one gets
+   * the slot; the other reads again and takes the next. `false` when it did not hold. One write;
+   * a write the SDK sends twice (the first landed, its answer was lost) fails its condition and
+   * the runner only takes a later slot, which never shortens a gap.
    */
-  async noteRequest(host: string, at: Date): Promise<void> {
+  async claimRequest(host: string, seen: string | undefined, at: Date): Promise<boolean> {
+    const key = laneKey(host);
+    if (Number.isNaN(at.getTime())) throw new RangeError('A request slot needs a time');
+    const now = this.now();
     const update = new Update();
     update.set('lastRequestAt', at.toISOString());
     this.stamp(update, at);
-    await this.update(
-      laneKey(host),
-      update,
-      update.absentOrBelow('lastRequestAt', at.toISOString()),
-    );
+    const last = update.path('lastRequestAt');
+    const ttl = update.path('ttl');
+    const read =
+      seen === undefined
+        ? // `lane` reads an item whose `ttl` is missing or not a number as none too.
+          `(attribute_not_exists(${last}) OR NOT attribute_type(${ttl}, ${update.value('N')}) OR ${ttl} <= ${update.value(Math.floor(now.getTime() / 1000))})`
+        : `${last} = ${update.value(seen)}`;
+    // The back-off as `laneSlot` reads it: one longer than any we write is not obeyed.
+    const wait = update.path('waitUntil');
+    const longest = new Date(now.getTime() + LANE_MAX_WAIT_MS).toISOString();
+    const free = `(attribute_not_exists(${wait}) OR ${wait} <= ${update.value(now.toISOString())} OR ${wait} > ${update.value(longest)})`;
+    return (await this.update(key, update, `${read} AND ${free}`)) !== undefined;
   }
 
   /**

@@ -15,6 +15,7 @@ import {
   type CatalogSwitches,
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { LANE_CLAIM_TRIES } from '../src/catalog-lane.js';
 import {
   ADAPTER_TRIPPED,
   newVisitReport,
@@ -218,8 +219,12 @@ function world(given: World = {}) {
       clearTimeout: async () => {
         calls.timeouts.push('cleared');
       },
-      noteRequest: async (_host, at) => {
+      // A claim holds over the lane as read: this test's visit is alone on it (#452).
+      claimRequest: async (_host, _seen, at) => {
         calls.noted.push(at.toISOString());
+        const held = board as unknown as { laneItem?: Record<string, unknown> };
+        held.laneItem = { ...held.laneItem, lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
@@ -2427,6 +2432,103 @@ describe('the lane (#372)', () => {
       // Not a visit the adapter's hour counts: the site said nothing of its format.
       expect(w.calls.counted).toEqual([]);
     }
+  });
+});
+
+describe('a lane shared with other runners (#452)', () => {
+  /** What a lane skip leaves on the board: nothing counted against it, and it stays due. */
+  const countsNothing = (w: ReturnType<typeof world>) => {
+    const end = w.calls.ended[0];
+    expect(end).toBeDefined();
+    expect(end).not.toHaveProperty('notNows');
+    expect(end).not.toHaveProperty('failures');
+    expect(end).not.toHaveProperty('status');
+    expect(end).not.toHaveProperty('lastCompleteAt');
+    // No count for the adapter's hour, so no trip.
+    expect(w.calls.counted).toEqual([]);
+  };
+
+  it('skips, counting nothing, when another runner’s 429 makes the lane wait mid-visit', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    const reads = { n: 0 };
+    const lane = w.deps.visits.lane;
+    w.deps.visits.lane = async (host) =>
+      reads.n++ === 0 ? lane(host) : { waitUntil: iso(NOW + 60_000) };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_waiting',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+    // The other runner wrote the back-off: this visit writes none of its own.
+    expect(w.calls.backOff).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('skips, counting nothing, when other runners keep claiming the lane’s slots first', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    let claims = 0;
+    w.deps.visits.claimRequest = async () => {
+      claims += 1;
+      return false;
+    };
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 0,
+    });
+    expect(claims).toBe(LANE_CLAIM_TRIES);
+    expect(w.calls.requests).toEqual([]);
+    countsNothing(w);
+  });
+
+  it('never takes a list stopped mid-way for a whole read: nothing closed, the board due', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: page(['3']),
+      },
+    });
+    w.cache.set(HOST, '');
+    // The first page's slot is claimed; the second's never is.
+    let claims = 0;
+    const claim = w.deps.visits.claimRequest;
+    w.deps.visits.claimRequest = async (host, seen, at) =>
+      claims++ === 0 ? claim(host, seen, at) : false;
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_busy',
+      skippedBusy: 1,
+      requests: 1,
+      closed: 0,
+    });
+    expect(w.calls.requests).toEqual([LIST]);
+    // Job 8 was not on page 1, but the list was not read to its end: it stays open, and no
+    // close is held back for it either.
+    expect(w.jobs.get('job-8')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toBeUndefined();
+    expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
+    countsNothing(w);
+    // Due at the next wave, as any skip; the place goes, as for any visit that ends.
+    expect(w.calls.ended[0]?.nextVisitAt).toBeDefined();
+    expect(w.calls.deleted).toContain('place');
+    expect(w.board.visit.state).toBe('idle');
+  });
+
+  it('skips a lane that already waits before the first request, as before, unmarked', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.lane({ waitUntil: iso(NOW + 60_000) });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'skipped', why: 'lane_waiting' });
+    // A lane the host itself is backing off: the usual skip, not one of the runners' collisions.
+    expect(report).not.toHaveProperty('skippedBusy');
   });
 });
 

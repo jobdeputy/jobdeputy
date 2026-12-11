@@ -2,6 +2,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
+  adapterById,
   adapterGapMs,
   type BoardCandidate,
   type ListDrop,
@@ -22,7 +23,9 @@ import {
 import { CATALOG_ADAPTER_IDS, type CatalogAdapterId } from '@jobdeputy/shared';
 import { checkBoard } from './catalog-check.js';
 import {
-  catalogOnWarning,
+  type ClockSample,
+  checkClock,
+  clockLimitMs,
   HOSTS_AT_ONCE,
   ImportRefused,
   parseResults,
@@ -52,13 +55,14 @@ import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-wor
  *
  * A dry run unless `--write` (a prod stack also needs `--write-prod`); a dry run adds no board
  * but its checks write the stack's `LANE#` and `ROBOTS#` items. One run at a time (a lock file
- * next to the results), and not while the catalog is on unless `--while-visits-run`. AWS
- * credentials and Region come from the environment (`AWS_PROFILE=jobdeputy-dev-iad`).
+ * next to the results); beside the stack's visits too, as each request claims its slot on the
+ * host's lane (#452). AWS credentials and Region come from the environment
+ * (`AWS_PROFILE=jobdeputy-dev-iad`).
  */
 
 const USAGE = `Usage: catalog-import --stack <stack> --list <file.csv> [--list ...] --results <file.jsonl>
   [--platform <id> ...] [--sample <n per platform>] [--limit <boards>] [--hosts <1-5>]
-  [--recheck-days <days>] [--write [--write-prod]] [--while-visits-run]
+  [--recheck-days <days>] [--write [--write-prod]]
   [--workday-sites [--sites-hosts <hosts>]]  (with --workday-sites, --list is optional)`;
 
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
@@ -83,7 +87,6 @@ async function main() {
       'recheck-days': { type: 'string' },
       write: { type: 'boolean', default: false },
       'write-prod': { type: 'boolean', default: false },
-      'while-visits-run': { type: 'boolean', default: false },
       'workday-sites': { type: 'boolean', default: false },
       'sites-hosts': { type: 'string' },
     },
@@ -156,8 +159,31 @@ async function accountOf(parameter: string): Promise<string> {
   return Parameter?.ARN?.split(':')[4] ?? 'unknown';
 }
 
+/**
+ * #452: one AWS answer for the clock check: the switches' parameter read again (SSM, no
+ * charge), its `Date` header taken from the HTTP answer, with no retry (a retry's time would
+ * count as the round trip).
+ */
+async function ssmClockSample(parameter: string): Promise<ClockSample> {
+  const client = new SSMClient({ maxAttempts: 1 });
+  let serverDate = '';
+  client.middlewareStack.add(
+    (next) => async (args) => {
+      const result = await next(args);
+      const headers = (result.response as { headers?: Record<string, string> } | undefined)
+        ?.headers;
+      serverDate = headers?.date ?? '';
+      return result;
+    },
+    { step: 'deserialize', name: 'jobdeputyClockDate' },
+  );
+  const sentAt = Date.now();
+  await client.send(new GetParameterCommand({ Name: parameter }));
+  return { sentAt, receivedAt: Date.now(), serverDate };
+}
+
 async function run(
-  values: { write: boolean; 'while-visits-run': boolean },
+  values: { write: boolean },
   stack: string,
   candidates: BoardCandidate[],
   resultsPath: string,
@@ -182,8 +208,17 @@ async function run(
       (values.write ? 'adds boards, ' : 'a dry run (adds no board), ') +
       'writes the LANE# and ROBOTS# items of the hosts it reads.',
   );
-  const warning = catalogOnWarning(stack, switches.enabled, values['while-visits-run']);
-  if (warning !== undefined) console.log(warning);
+  // #452: the lanes' slots are times that the stack's visits read on AWS's clock: this
+  // machine's must be within 2 s of it (the shortest lane gap the run uses, if shorter).
+  const gaps = [...new Set(candidates.map((candidate) => candidate.adapter))].flatMap((id) => {
+    const adapter = adapterById(id);
+    return adapter ? [adapterGapMs(switches, adapter)] : [];
+  });
+  if (sitesHosts !== undefined) gaps.push(adapterGapMs(switches, workday));
+  const skew = await checkClock(() => ssmClockSample(parameter), clockLimitMs(gaps));
+  console.log(
+    `Clock: ${(skew / 1000).toFixed(1)} s from AWS's, checked once now (keep network time on).`,
+  );
   const visits = new CatalogVisitStore(client, table);
   const boards = new CatalogBoardRepository(client, table);
   const robots = new CatalogRobotsCache(client, table);

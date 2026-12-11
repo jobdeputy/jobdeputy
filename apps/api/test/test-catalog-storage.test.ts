@@ -27,7 +27,7 @@ function stores() {
       })),
       endVisit: vi.fn(async () => 'ended' as const),
       lane: vi.fn(async () => undefined),
-      noteRequest: vi.fn(async () => {}),
+      claimRequest: vi.fn(async () => true),
       noteTimeout: vi.fn(async () => {}),
       clearTimeout: vi.fn(async () => {}),
       backOff: vi.fn(async () => {}),
@@ -80,7 +80,7 @@ describe('POST /test/catalog-plan, the storage case (#372)', () => {
     for (const key of made) expect(key).toMatch(/^greenhouse:jd-test-[0-9a-f-]{36}$/);
     expect(d.boards.deleteTestBoard.mock.calls.map((call) => (call as unknown[])[0])).toEqual(made);
     // Its own lane and adapter, which the function's role is limited to.
-    const lanes = d.visits.noteRequest.mock.calls.map((call) => (call as unknown[])[0]);
+    const lanes = d.visits.claimRequest.mock.calls.map((call) => (call as unknown[])[0]);
     for (const lane of lanes) expect(lane).toMatch(/^jd-test-[0-9a-f-]{36}\.example\.test$/);
     const adapter = (d.visits.countVisit.mock.calls[0] as unknown[])[0];
     expect(adapter).toMatch(/^jd-test-[0-9a-f-]{36}$/);

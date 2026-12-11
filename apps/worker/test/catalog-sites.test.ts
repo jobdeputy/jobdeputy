@@ -70,14 +70,18 @@ function world(given: World = {}) {
   const cache = new Map<string, string>(Object.entries(given.cached ?? {}));
   const modes = [...(given.costModes ?? [])];
   const trips = Array.isArray(given.tripped) ? [...given.tripped] : [given.tripped ?? false];
+  const lanes = { ...given.lanes };
   const deps: SitesDeps = {
     lanes: {
       lane: async (host) => {
         calls.lanesRead.push(host);
-        return given.lanes?.[host];
+        return lanes[host];
       },
-      noteRequest: async (host, at) => {
+      // A claim holds over the lane as read: this test's step is alone on it (#452).
+      claimRequest: async (host, _seen, at) => {
         calls.noted.push(`${host} ${at.toISOString()}`);
+        lanes[host] = { ...lanes[host], lastRequestAt: at.toISOString() };
+        return true;
       },
       backOff: async (host, until) => {
         calls.backOff.push(`${host} ${until.toISOString()}`);
@@ -237,6 +241,17 @@ describe('finding a Workday company’s other sites (#388)', () => {
     expect(w.calls.requests).toEqual([]);
   });
 
+  it('asks nothing of a host whose lane other runners keep claiming (#452)', async () => {
+    const w = world({ robots: { [A]: { status: 200, text: ROBOTS_OF_A } } });
+    w.deps.lanes.claimRequest = async () => false;
+    const { sites, report } = await w.find([A]);
+    expect(sites).toEqual([]);
+    expect(report.notNow).toBe(1);
+    expect(w.calls.requests).toEqual([]);
+    // Not a refusal of the data centre's: nothing is remembered of the host.
+    expect(w.calls.backOff).toEqual([]);
+  });
+
   it('a timeout or no connection is "not now", and nothing is cached', async () => {
     const w = world({ robots: { [A]: new FetchError('timeout', true) } });
     const { report } = await w.find([A]);
@@ -338,7 +353,8 @@ describe('a Workday company’s sites join as any board (#388)', () => {
     });
     await w.find(seeds.hosts);
     expect(w.calls.requests).toEqual([`https://${B}/robots.txt`]);
-    expect(w.calls.lanesRead).toEqual([B]);
+    // A's lane is never read; B's once before the host, and once for its one slot (#452).
+    expect(w.calls.lanesRead).toEqual([B, B]);
   });
 
   it('adds each site once, through the import’s own check; a second run adds nothing', async () => {
