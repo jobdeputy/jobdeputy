@@ -547,8 +547,17 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           deps.now(),
           options,
         );
-        const leaving = changes.filter((change) => change.job === undefined).length;
-        const lines = [...files.values()].reduce((sum, file) => sum + (file?.lines.length ?? 0), 0);
+        // Counted: lines to take out whose job is gone or changed over an hour ago (one
+        // whose closing or move is still on its way through the stream is not the table's
+        // word against the publisher). Of: the family's lines, or, of a family cut short by
+        // the limit on reads, the lines that were judged.
+        const leaving = changes.filter(
+          (change, i) => change.job === undefined && differences[i]?.real === true,
+        ).length;
+        const lines =
+          candidates.length < compared.candidates.length
+            ? candidates.filter((candidate) => candidate.lines.length > 0).length
+            : [...files.values()].reduce((sum, file) => sum + (file?.lines.length ?? 0), 0);
         if (
           deps.massRemovals !== true &&
           leaving >= REPAIR_MASS.atLeast &&
@@ -561,16 +570,36 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         // Removed only if it is still the object that was read: another run of the repair
         // may have built the file again since, and the publisher written to it. Such a file
         // is left to the rules every change goes by, and this run counts nothing of it.
+        // Not with the run's time nearly up: a file removed and not written is worse than
+        // one that waits for the next run.
+        if (damaged.size > 0 && deps.outOfTime?.()) {
+          stop('time');
+          break run;
+        }
         const removed: string[] = [];
+        const gone: string[] = [];
         const changed = new Set<string>();
         for (const [name, version] of damaged) {
           const key = shardKey(placement, name);
           if (await deps.store.removeIf(key, version)) {
             removed.push(name);
             report.unbuilt.push(key);
-          } else changed.add(name);
+            continue;
+          }
+          // Refused: another object by now, or none (also this run's own removal, when its
+          // answer was lost and the request sent again). One that is not there is written
+          // again like any file that is missing.
+          const there = await deps.store.get(key).then(
+            (stored) => stored !== undefined,
+            (error) => {
+              if (isDamaged(error)) return true;
+              throw error;
+            },
+          );
+          if (there) changed.add(name);
+          else gone.push(name);
         }
-        const built = [...removed, ...absent];
+        const built = [...removed, ...absent, ...gone];
         const also = [...compared.uncommitted, ...built];
         if (changes.length === 0 && also.length === 0) continue;
         const done = await publishGroups(
@@ -582,6 +611,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         );
         report.written += done.files;
         report.retries += done.retries;
+        for (const name of built) report.rebuilt.push(shardKey(placement, name));
+        report.unbuilt = report.unbuilt.filter(
+          (key) => !removed.some((name) => key === shardKey(placement, name)),
+        );
         // A change as it is was judged from one read of the table. A later change of that
         // job may have reached the stream before the write above and been skipped there
         // against the earlier life's line (its `rev` is higher). The line is of this life
@@ -621,10 +654,6 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
             report.retries += more.retries;
           }
         }
-        for (const name of built) report.rebuilt.push(shardKey(placement, name));
-        report.unbuilt = report.unbuilt.filter(
-          (key) => !removed.some((name) => key === shardKey(placement, name)),
-        );
         // A job put back into a file that was built again was not missed by the publisher.
         const shardOfJob = new Map(
           changes.flatMap((change) =>

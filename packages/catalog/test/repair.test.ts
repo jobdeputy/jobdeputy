@@ -787,6 +787,23 @@ describe('a run of the repair', () => {
     const asked = await run(m, table(), { massRemovals: true });
     expect(asked.failed).toEqual([]);
     expect(m.shard()?.lines).toHaveLength(0);
+    // Jobs whose closing is still on its way through the stream are not counted: the
+    // table changed minutes ago, and the publisher is not behind.
+    const fresh = await published();
+    const justNow = new Date(NOW.getTime() - 60_000).toISOString();
+    const moving = await run(
+      fresh,
+      table(...all.map((j) => closed(j.jobId.split(':').at(-1) as string, { changedAt: justNow }))),
+    );
+    expect(moving.failed).toEqual([]);
+    expect(fresh.shard()?.lines).toHaveLength(0);
+    // A family cut short by the limit on reads is judged by the lines that were read.
+    const cut = await published();
+    const short = await run(cut, table(), { maxReads: 55 });
+    expect(short.failed).toEqual([
+      'us/it: 55 of the 55 lines of software would be taken out: more than a run removes unasked',
+    ]);
+    expect(cut.shard()?.lines).toHaveLength(60);
     // Under half is the repair's ordinary work.
     const some = await published();
     const part = await run(some, table(...all.slice(0, 35)));
@@ -1032,6 +1049,35 @@ describe('a run of the repair', () => {
     expect(report).toMatchObject({ rebuilt: [], rebuiltJobs: 0, unbuilt: [], real: 0, failed: [] });
     expect(report.mended.missing).toBe(0);
     expect(m.manifest()?.families.software).toMatchObject({ jobs: 3 });
+  });
+
+  it('writes a file again whose removal was refused because it is not there', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    // The removal went through and its answer was lost: asked again, it is refused.
+    m.interruptRemove(async () => {
+      m.objects.delete(shardKey(US, '1-0'));
+    });
+    const report = await run(m, table(job('1')));
+    expect(report).toMatchObject({
+      rebuilt: [shardKey(US, '1-0')],
+      rebuiltJobs: 1,
+      unbuilt: [],
+      failed: [],
+    });
+    expect(lineIds(m.shard())).toEqual([id('1')]);
+  });
+
+  it('does not remove a file with the run’s time nearly up', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
+    let asked = 0;
+    // Asked after the pass's two pages, before the family, and before the removal.
+    const report = await run(m, table(job('1')), { outOfTime: () => ++asked > 3 });
+    expect(report).toMatchObject({ partial: 'time', stoppedAt: 'us/it', rebuilt: [], unbuilt: [] });
+    expect(m.removed).toEqual([]);
   });
 
   it('reads every job of a file it builds again, past the limit on reads', async () => {

@@ -104,6 +104,7 @@ describe('the catalog publisher (deployed, #382)', () => {
         await step('remove', boardKey);
       }
     },
-    5 * PUBLISH_TIMEOUT_MS + 60_000,
+    // Six waits: the files whole (before, after the damage, at the end), and three reads.
+    6 * PUBLISH_TIMEOUT_MS + 60_000,
   );
 });
