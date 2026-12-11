@@ -23,10 +23,14 @@ import {
   workable,
   workday,
 } from '../src/index.js';
+// #397: built, not registered, so not exported: imported by path.
+import { keka } from '../src/keka.js';
 // #395: built, not registered, so not exported: imported by path.
 import { personio } from '../src/personio.js';
 // #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
+// #397: built, not registered, so not exported: imported by path.
+import { zohoRecruit } from '../src/zohorecruit.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
@@ -93,7 +97,10 @@ interface Case {
   host: string;
   /** A link on the board's public site. */
   link: string;
-  /** #392: built but not in the registry (Rippling, #395 Personio: terms not reviewed yet). */
+  /**
+   * #392: built but not in the registry (Rippling, #395 Personio, #397 Zoho Recruit and Keka:
+   * terms not reviewed yet).
+   */
   unregistered?: true;
 }
 
@@ -119,6 +126,8 @@ const teamtailorFull = (() => {
 const PINPOINT_API = 'https://acme.pinpointhq.com/postings.json';
 const PINPOINT_POSTING = '6fc547ee-7139-41eb-92c8-add28d890001';
 const PERSONIO_API = 'https://acme.jobs.personio.de/xml?language=en';
+const ZOHO_RSS = 'https://acme.zohorecruit.in/jobs/Careers/rss';
+const KEKA_API = 'https://acme.keka.com/careers/api/jobs/default/active';
 
 const CASES: Case[] = [
   {
@@ -365,6 +374,45 @@ const CASES: Case[] = [
     key: 'personio:acme',
     host: 'acme.jobs.personio.de',
     link: 'https://acme.jobs.personio.de/',
+  },
+  {
+    // #397: one RSS answer, every item with its description. Built and tested here, but not
+    // registered until the maintainer has reviewed Zoho's terms.
+    adapter: zohoRecruit,
+    unregistered: true,
+    ref: { ats: 'zohorecruit', slug: 'acme.zohorecruit.in' },
+    list: { url: ZOHO_RSS, body: fixture('zohorecruit-feed.xml') },
+    single: {
+      ref: { ats: 'zohorecruit', slug: 'acme.zohorecruit.in', job: '500100000000100002' },
+      url: ZOHO_RSS,
+      body: fixture('zohorecruit-feed.xml'),
+    },
+    empty:
+      "<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>Acme</title></channel></rss>",
+    changed: '<?xml version="1.0"?><feed><entry><title>A job</title></entry></feed>',
+    validates: true,
+    key: 'zohorecruit:acme.zohorecruit.in',
+    host: 'acme.zohorecruit.in',
+    link: 'https://acme.zohorecruit.in/jobs/Careers',
+  },
+  {
+    // #397: one JSON answer, every job with its description. Built and tested here, but not
+    // registered until the maintainer has reviewed Keka's terms.
+    adapter: keka,
+    unregistered: true,
+    ref: { ats: 'keka', slug: 'acme' },
+    list: { url: KEKA_API, body: fixture('keka-jobs.json') },
+    single: {
+      ref: { ats: 'keka', slug: 'acme', job: '900102' },
+      url: KEKA_API,
+      body: fixture('keka-jobs.json'),
+    },
+    empty: '[]',
+    changed: '{"jobs":[]}',
+    validates: true,
+    key: 'keka:acme',
+    host: 'acme.keka.com',
+    link: 'https://acme.keka.com/careers/',
   },
 ];
 
