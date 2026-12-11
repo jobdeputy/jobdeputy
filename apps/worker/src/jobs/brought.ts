@@ -106,6 +106,9 @@ async function look(
         }
         jobs = read.jobs;
       }
+      // Past its `ttl` (DynamoDB deletes late): gone, never a match.
+      const now = Date.now();
+      jobs = jobs.filter((j) => j.ttl === undefined || j.ttl * 1000 > now);
       // A board (its link's or its name's) is the employer's only when its name, or its jobs'
       // employer, is the one the person typed.
       if (board.jobId === undefined && !employers(paste.companyName, row, jobs)) continue;

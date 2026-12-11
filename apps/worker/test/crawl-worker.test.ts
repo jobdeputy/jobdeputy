@@ -1838,6 +1838,18 @@ describe('crawl worker: a job the person brought (#385)', () => {
     });
   });
 
+  it('never matches a catalog job past its ttl (#497)', async () => {
+    const acme = {
+      boardKey: 'greenhouse:acmerobotics',
+      adapter: 'greenhouse',
+      status: 'ok',
+      name: 'Acme Robotics',
+    } as CatalogBoard;
+    const { deps } = brought({ link: undefined }, { board: acme, jobs: [open('11', { ttl: 1 })] });
+    expect(await processRecord(record(), deps)).toBe('succeeded');
+    expect(saved(deps)?.catalogRef).toBeUndefined();
+  });
+
   it('treats a board too large to read within its pages as unchecked', async () => {
     const acme = {
       boardKey: 'greenhouse:acmerobotics',
