@@ -59,15 +59,24 @@ const spelled = (value: unknown): string =>
 export const MAX_LOCATIONS = JOB_LIMITS.maxLocations;
 
 /**
- * The places stored: each once, and at most `MAX_LOCATIONS`. Past the cap, the first by their
- * text, not in the feed's order, so a feed that lists the same places in another order keeps the
- * same ones and the job is not rewritten (#380).
+ * The places stored: each once, and at most `MAX_LOCATIONS`. Past the cap, the places with a
+ * country first, then the text no pack placed (#482), each by their text, not in the feed's
+ * order, so a feed that lists the same places in another order keeps the same ones and the job
+ * is not rewritten (#380), and a known place never gives way to unknown text.
  */
-function capped<T extends { text: string }>(locations: readonly T[]): T[] {
+function capped<T extends { text: string; country?: string | undefined }>(
+  locations: readonly T[],
+): T[] {
   const once = [...new Map(locations.map((place) => [JSON.stringify(place), place])).values()];
   if (once.length <= MAX_LOCATIONS) return once;
   return once
-    .map((place) => [`${place.text}\u0000${JSON.stringify(place)}`, place] as const)
+    .map(
+      (place) =>
+        [
+          `${place.country === undefined ? 1 : 0}\u0000${place.text}\u0000${JSON.stringify(place)}`,
+          place,
+        ] as const,
+    )
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, MAX_LOCATIONS)
     .map(([, place]) => place);
