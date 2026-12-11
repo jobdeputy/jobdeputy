@@ -1538,6 +1538,24 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('settles a job read again for its facts that gives no text, never to want it again', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          switches: IT_ON,
+          board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+          jobs: [
+            waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', kept: true } }),
+          ],
+          answers: { [posting('1')]: {} },
+        });
+        await w.run();
+        expect(w.jobs.get('job-1')).toMatchObject({ detail: { state: 'fetched' }, facets: {} });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('counts a broken secure connection as the host’s fault, not the posting’s', async () => {
       adapterMode.inList = false;
       try {

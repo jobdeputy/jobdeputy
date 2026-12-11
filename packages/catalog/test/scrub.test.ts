@@ -87,6 +87,12 @@ describe('scrubPersonalData (#381)', () => {
       /9876543210/,
     );
     expect(scrubPersonalData('Drop a message to 9876543210')).not.toMatch(/9876543210/);
+    expect(
+      scrubPersonalData('For any queries, please get in touch with Priya at 9876543210.'),
+    ).not.toMatch(/9876543210/);
+    expect(scrubPersonalData('Recruiter: Jane Doe\nSenior Talent Acquisition Partner\nGo')).toBe(
+      'Go',
+    );
     expect(scrubPersonalData('SKU 0012345678 ships')).toBe('SKU 0012345678 ships');
     expect(scrubPersonalData('Done.  Next')).toBe('Done.  Next');
     // A run of ten digits a word marks as one to call still goes.

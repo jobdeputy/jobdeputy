@@ -886,8 +886,14 @@ export async function runVisit(
     // A text stored before stays (a request asked for it again): only the request is settled.
     // Not when the posting is gone: its file may be the one missing, so the job says so.
     // So for one wanted again only for its facts (`kept`): it is settled as `fetched`.
+    // Its facts then stay unread: `{}`, so a launch does not want it again (`launchedTexts`).
     if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
-      return { ...job, detail: { state: 'fetched' }, rev: rev ?? job.rev + 1 };
+      return {
+        ...job,
+        ...(job.detail.kept === true && job.facets === undefined ? { facets: {} } : {}),
+        detail: { state: 'fetched' },
+        rev: rev ?? job.rev + 1,
+      };
     }
     report.texts.gone += 1;
     const marked = goneTextJob(job, at);

@@ -267,7 +267,9 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (/^\d+$/.test(match) && !marked) {
     return (
       UNMARKED_PHONE.test(match) &&
-      (CONTACT_NEAR.test(before) ||
+      // A mobile's shape (India's 6-9, a trunk 0) is one wherever it stands.
+      (/^(?:[6-9]\d{9}|0[1-9]\d{8,9})$/.test(match) ||
+        CONTACT_NEAR.test(before) ||
         /(?:^|[|:?!,;/(•·\u2013\u2014-]|\b(?:or|and|e-?mail))\s*$/iu.test(before) ||
         /\b(?:share|send|drop|dm|message|ping|cv|resume|résumé)\b/iu.test(before) ||
         /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ $/u.test(before))
@@ -407,9 +409,12 @@ export function scrubPersonalData(text: string): string {
       signature = 0;
     }
     if (original.length <= CONTACT_LINE_CHARS && namesContact(original)) {
-      // A line of one sentence goes; of more, only the sentences that name whom to contact.
-      const sentences = original.split(SENTENCE_END);
-      if (sentences.length === 1) return [];
+      // A line of one sentence goes, and a title right under it; of more, only the sentences
+      // that name whom to contact.
+      if (original.split(SENTENCE_END).length === 1) {
+        signature = 2;
+        return [];
+      }
     }
     // Its sentences that name whom to contact go ("Must have 5+ years. Contact Austin." keeps
     // the first).
