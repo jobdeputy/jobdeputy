@@ -26,7 +26,7 @@ import {
 type TeamtailorBoard = Extract<CatalogOnlyBoard, { ats: 'teamtailor' }>;
 
 /** Teamtailor's own subdomains, which are no company's career site. */
-const RESERVED = [
+export const TEAMTAILOR_RESERVED = [
   'www',
   'app',
   'api',
@@ -45,7 +45,7 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The only hosts it calls: a company's career site on Teamtailor's domain. */
 export const TEAMTAILOR_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.teamtailor\\.com$`,
+  `^(?!(?:${TEAMTAILOR_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.teamtailor\\.com$`,
 );
 
 /** Jobs a page: Teamtailor's documented default. */

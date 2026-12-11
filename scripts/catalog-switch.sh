@@ -43,7 +43,7 @@ case "$what" in
     # The pull request that added it: a build from before it does not know the id.
     case "$id" in
       teamtailor | pinpoint) since='#395' ;;
-      zohorecruit) since='the Zoho Recruit registration (#397)' ;;
+      zohorecruit) since='#512' ;;
       sitemap) since='#391' ;;
       *) since='#392' ;;
     esac

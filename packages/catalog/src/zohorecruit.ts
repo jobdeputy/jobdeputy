@@ -29,7 +29,16 @@ import { refuseDtd, startOf, wholeBlocks, withoutComments, xmlText } from './xml
 type ZohoBoard = Extract<CatalogOnlyBoard, { ats: 'zohorecruit' }>;
 
 /** Zoho's own subdomains of the career-site domains, which are no company's career site. */
-const RESERVED = ['www', 'recruit', 'accounts', 'api', 'help', 'support', 'static', 'download'];
+export const ZOHO_RECRUIT_RESERVED = [
+  'www',
+  'recruit',
+  'accounts',
+  'api',
+  'help',
+  'support',
+  'static',
+  'download',
+];
 
 /**
  * A career site's host: one label on a Zoho Recruit career-site domain (one per data centre:
@@ -37,7 +46,7 @@ const RESERVED = ['www', 'recruit', 'accounts', 'api', 'help', 'support', 'stati
  * data centres is two boards.
  */
 export const ZOHO_RECRUIT_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.zohorecruit\\.(?:com|eu|in|com\\.au)$`,
+  `^(?!(?:${ZOHO_RECRUIT_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.zohorecruit\\.(?:com|eu|in|com\\.au)$`,
 );
 
 /** The jobs page every career site has; another page name is not read. */
@@ -150,8 +159,8 @@ const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
  * description's CDATA may hold a `<link>`, a `<guid>` or a `<pubDate>` of its own, and is never
  * read for one; a field written as CDATA is read whole, a `<` in it included (#397 review: a
  * title "C++ <Lead>"). #397 review: the text read is the slice between the open and close tags
- * found on the blanked copy, with one CDATA wrapper taken off, so a closing tag inside the
- * field's own CDATA (`<![CDATA[A </title> B]]>`) never ends it early.
+ * found on the blanked copy (`fieldText`), so a closing tag inside the field's own CDATA
+ * (`<![CDATA[A </title> B]]>`) never ends it early.
  */
 function field(item: string, blank: string, name: string): string | undefined {
   const open = new RegExp(`<${name}(?:\\s[^<>]{0,200})?>`).exec(blank);
@@ -159,9 +168,26 @@ function field(item: string, blank: string, name: string): string | undefined {
   const from = open.index + open[0].length;
   const close = blank.indexOf(`</${name}`, from);
   if (close === -1) return undefined;
-  const inner = item.slice(from, close).trim();
-  const cdata = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner);
-  return cdata ? cdata[1]?.trim() : xmlText(inner)?.trim();
+  return fieldText(item.slice(from, close))?.trim();
+}
+
+/**
+ * A field's text. #512 review: one CDATA section that spans the whole field is unwrapped; any
+ * other mix (two sections, or text around one) keeps every section's content as written and reads
+ * the text between them as XML text. An entity no DTD defines, anywhere outside a section,
+ * refuses the field (`undefined`).
+ */
+function fieldText(inner: string): string | undefined {
+  let text = '';
+  let last = 0;
+  for (const section of inner.matchAll(CDATA)) {
+    const between = xmlText(inner.slice(last, section.index));
+    if (between === undefined) return undefined;
+    text += between + (section[1] ?? '');
+    last = section.index + section[0].length;
+  }
+  const tail = xmlText(inner.slice(last));
+  return tail === undefined ? undefined : text + tail;
 }
 
 function zohoItem(ref: ZohoBoard, item: string, now: Date): RawJob & { foreign: boolean } {

@@ -17,13 +17,23 @@ import { filled, isObject, type Json, list, overBytes, parseJson } from './json.
 type PinpointBoard = Extract<CatalogOnlyBoard, { ats: 'pinpoint' }>;
 
 /** Pinpoint's own subdomains, which are no company's career site. */
-const RESERVED = ['www', 'app', 'api', 'developers', 'support', 'help', 'status', 'docs', 'blog'];
+export const PINPOINT_RESERVED = [
+  'www',
+  'app',
+  'api',
+  'developers',
+  'support',
+  'help',
+  'status',
+  'docs',
+  'blog',
+];
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The only hosts it calls: a company's career site on Pinpoint's domain. */
 export const PINPOINT_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.pinpointhq\\.com$`,
+  `^(?!(?:${PINPOINT_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.pinpointhq\\.com$`,
 );
 
 const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/;

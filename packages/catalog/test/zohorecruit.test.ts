@@ -262,6 +262,26 @@ describe("Zoho Recruit's feed", () => {
     expect(plain?.title).toBe('Plain & simple');
   });
 
+  it('unwraps one CDATA section only when it spans the whole field, else reads every one', () => {
+    // #512 review: two sections (or text around one) are no single wrapper: each section's
+    // content is kept as written, and the text between them is read as XML text.
+    const [two, mixed] = read(
+      rss(
+        `<item><title><![CDATA[Senior]]> <![CDATA[Engineer]]></title><link>https://${HOST}/jobs/Careers/1/A</link><guid>1</guid></item><item><title>R&amp;D: <![CDATA[A & B]]> &amp; C</title><link>https://${HOST}/jobs/Careers/2/B</link><guid>2</guid></item>`,
+      ),
+    ).jobs;
+    expect(two?.title).toBe('Senior Engineer');
+    expect(mixed?.title).toBe('R&D: A & B & C');
+    // An entity no DTD defines, outside the sections, still refuses the field.
+    const page = read(
+      rss(
+        `<item><title><![CDATA[A]]> &bogus;</title><link>https://${HOST}/jobs/Careers/3/C</link><guid>3</guid></item>`,
+      ),
+    );
+    expect(page.jobs).toEqual([]);
+    expect(page.skipped).toBe(1);
+  });
+
   it('skips an item whose link and guid name two different jobs', () => {
     // #397: whether `<guid>` always equals the link's ID is for the first dev read; until then a
     // clash skips only that item, and the board's other jobs are read.

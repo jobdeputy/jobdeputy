@@ -3,9 +3,12 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PINPOINT_RESERVED } from '../src/pinpoint.js';
 import { ADAPTERS, adapterForUrl } from '../src/registry.js';
 import { sitemapHostKey } from '../src/resolve.js';
 import { DNS_NAME } from '../src/sitemap-adapter.js';
+import { TEAMTAILOR_RESERVED } from '../src/teamtailor.js';
+import { ZOHO_RECRUIT_RESERVED } from '../src/zohorecruit.js';
 
 /**
  * #384: the opt-out script (`scripts/catalog-opt-out.sh`), run against a stand-in `aws` that
@@ -260,6 +263,32 @@ describe('the opt-out script (#384)', () => {
     expect(tenant.stderr).toContain('root');
     // An employer's own host is still a sitemap board.
     expect(run(['jobdeputy-dev-iad', 'sitemap:careers.acme.com', '--new-board']).status).toBe(0);
+  });
+
+  it("takes a sitemap key on a platform's own subdomain, which no adapter claims (#512)", () => {
+    // Bash has no lookahead: the script leaves out the labels each adapter's host pattern refuses
+    // (`*_RESERVED`), so a sitemap row there, which a person's crawl reads, can still be written.
+    const script = readFileSync(SCRIPT, 'utf8');
+    const listed = (id: string) =>
+      new RegExp(`${id}\\) echo '([a-z -]+)'`).exec(script)?.[1]?.split(' ');
+    for (const [id, reserved, domain] of [
+      ['teamtailor', TEAMTAILOR_RESERVED, 'teamtailor.com'],
+      ['pinpoint', PINPOINT_RESERVED, 'pinpointhq.com'],
+      ['zohorecruit', ZOHO_RECRUIT_RESERVED, 'zohorecruit.in'],
+    ] as const) {
+      expect(listed(id)?.sort(), id).toEqual([...reserved].sort());
+      for (const label of reserved) {
+        const host = `${label}.${domain}`;
+        expect(adapterForUrl(new URL(`https://${host}/`)), host).toBeUndefined();
+        const result = run(['jobdeputy-dev-iad', `sitemap:${host}`, '--new-board']);
+        expect(result.stderr, host).not.toContain(`is ${id}'s`);
+        expect(result.status, host).toBe(0);
+      }
+      // A company's subdomain is still refused, with the adapter's key.
+      const company = run(['jobdeputy-dev-iad', `sitemap:acme.${domain}`, '--new-board']);
+      expect(company.status).toBe(1);
+      expect(company.stderr).toContain(`is ${id}'s`);
+    }
   });
 
   it("checks a sitemap host with the sitemap adapter's own pattern (DNS_NAME)", () => {
