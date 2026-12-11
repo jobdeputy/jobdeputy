@@ -41,8 +41,9 @@
  * for the next run, and is no failure), and shard files the manifest does not name are
  * removed once they are old: files of the count before (kept `ORPHAN_KEPT_MS` after the
  * change, for readers that hold the manifest before), files an attempt wrote and never
- * committed, and files of a family no manifest names. None where the manifest was not there
- * when the run read it: its files may be all that is left of one removed by mistake.
+ * committed, and files of a family no manifest names. No count is changed and no file removed
+ * where the manifest was not there when the run read it, or is not there afterwards: its
+ * files may be all that is left of one removed by mistake.
  *
  * One run reads the table from end to end, one page after another: at the size decision
  * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
@@ -82,7 +83,7 @@ import {
   shardNames,
   shardOf,
 } from './publish.js';
-import { type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
+import { ReshardContendedError, type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
 
 /** A change of the table the publisher has had this long is one it should have brought. */
 export const REPAIR_GRACE_MS = 3_600_000;
@@ -807,12 +808,18 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       // The families are as the table has them now. A family whose size (its jobs by the
       // manifest as it is now, and the duplicates its files held when they were compared)
       // asks for another shard count gets it; the change itself counts the lines again.
+      //
+      // Neither this nor the removal below where the manifest was not there when the country
+      // and field was read, or is not there now: its files may be all that is left of one
+      // that was removed, and a person has to look. (A change of the count writes over
+      // what is under the new names; the removal takes what no manifest names.)
       const after = await deps.store.get(manifestKey(country, field));
-      const latest = after ? readManifest(after.text) : undefined;
+      if (manifest === undefined || after === undefined) continue;
+      const latest = readManifest(after.text);
       const resharded = new Set<string>();
       const wanted = deps.shardsFor ?? shardsFor;
-      for (const family of Object.keys(latest?.families ?? {}).sort()) {
-        const entry = own(latest?.families, family);
+      for (const family of Object.keys(latest.families).sort()) {
+        const entry = own(latest.families, family);
         if (entry === undefined) continue;
         const size = entry.jobs + (hidden.get(family) ?? 0);
         if (wanted(size, entry.shards) === entry.shards) continue;
@@ -826,6 +833,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
             { country, field, family },
             deps.now(),
             wanted,
+            deps.outOfTime,
           );
           if (done === undefined) continue;
           resharded.add(family);
@@ -836,20 +844,28 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           // The publisher was writing throughout: the family is as it was, its files are
           // repaired, and the next run tries the count again. No failure of the repair.
           if (!(error instanceof PublishContendedError)) throw error;
+          if (error instanceof ReshardContendedError) {
+            report.written += error.files;
+            report.retries += error.retries;
+          }
           report.reshardLeft.push(`${id}/${family}`);
         }
       }
       // Shard files the manifest does not name, once they are old: nobody reads them by
-      // then, and no writer that held an older manifest is still at work. Not where there
-      // was no manifest when the country and field was read: its files may be all that is
-      // left of one that was removed, and a person has to look.
+      // then, and no writer that held an older manifest is still at work. Neither manifest
+      // may name the file, the one read at the start nor the one read now: a manifest that
+      // was replaced in between (removed, and written anew by a publisher with the one
+      // family of its batch) says nothing of the files of the others.
       const old = (at: number) => deps.now().getTime() - at >= ORPHAN_KEPT_MS;
-      for (const { object, family, name } of stored === undefined
-        ? []
-        : (shardFiles.get(id) ?? [])) {
+      const named = (families: Manifest['families'], family: string, name: string) => {
+        const entry = own(families, family);
+        return entry !== undefined && shardNames(entry.shards).includes(name);
+      };
+      for (const { object, family, name } of shardFiles.get(id) ?? []) {
         if (object.version === undefined || object.modifiedAt === undefined) continue;
         if (!old(object.modifiedAt.getTime()) || resharded.has(family)) continue;
-        const entry = own(latest?.families, family);
+        if (named(manifest.families, family, name)) continue;
+        const entry = own(latest.families, family);
         if (entry !== undefined) {
           if (shardNames(entry.shards).includes(name)) continue;
           // Files of the count before stay for a while after the change.

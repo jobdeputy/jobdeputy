@@ -24,6 +24,7 @@ import {
 } from '../src/publish.js';
 import {
   RESHARD_LOCK_MS,
+  ReshardContendedError,
   type ReshardStore,
   reshardFamily,
   reshardLockKey,
@@ -118,6 +119,10 @@ describe('how many shards a family has (#382)', () => {
     expect(shardsFor(SHARD_JOBS, 1)).toBe(1);
     expect(shardsFor(SHARD_JOBS + 1, 1)).toBe(2);
     expect(shardsFor(3 * SHARD_JOBS, 1)).toBe(5);
+    // Exactly two thirds full: no shard more for a division that does not come out even.
+    expect(shardsFor(2 * SHARD_JOBS, 1)).toBe(3);
+    expect(shardsFor(4 * SHARD_JOBS, 1)).toBe(6);
+    expect(shardsFor(6 * SHARD_JOBS, 1)).toBe(9);
   });
 
   it('grows and shrinks to two thirds full, and only past the limits', () => {
@@ -637,6 +642,26 @@ describe('changing a family’s shard count in the store', () => {
     };
     await expect(reshardFamily(never, US, LATER, to(3))).rejects.toThrow(PublishContendedError);
     expect(m.manifest()?.families.software?.shards).toBe(2);
+  });
+
+  it('gives up between two attempts when the run’s time is nearly up, and says its work', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const never: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) =>
+        key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
+    };
+    let asked = 0;
+    const error = await reshardFamily(never, US, NOW, to(2), () => ++asked >= 3).catch((e) => e);
+    // Asked before the second, third and fourth attempt; the fourth is not made.
+    expect(asked).toBe(3);
+    expect(error).toBeInstanceOf(ReshardContendedError);
+    expect(error).toBeInstanceOf(PublishContendedError);
+    expect(error).toMatchObject({ files: 6, retries: 2 });
+    const all = await reshardFamily(never, US, NOW, to(2)).catch((e) => e);
+    expect(all).toMatchObject({ files: 16, retries: 7 });
+    expect(m.manifest()?.families.software?.shards).toBe(1);
   });
 
   /**

@@ -60,7 +60,9 @@ export const SHARD_FILL = 2 / 3;
 export function shardsFor(lines: number, shards: number): number {
   const average = lines / Math.max(1, shards);
   if (average <= SHARD_JOBS && (shards <= 1 || average >= SHARD_JOBS / 4)) return shards;
-  return Math.max(1, Math.ceil(lines / (SHARD_JOBS * SHARD_FILL)));
+  // In whole numbers (`SHARD_FILL` is two thirds): 100,000 lines are three shards, not the
+  // four a division by 33,333.33 rounds up to.
+  return Math.max(1, Math.ceil((lines * 3) / (SHARD_JOBS * 2)));
 }
 
 /**
@@ -159,6 +161,17 @@ export interface ReshardReport {
   retries: number;
 }
 
+/** A change that gave up: what it had written and how often it had started again. */
+export class ReshardContendedError extends PublishContendedError {
+  constructor(
+    key: string,
+    readonly files: number,
+    readonly retries: number,
+  ) {
+    super(key);
+  }
+}
+
 /** Takes the family's lock, and gives its version; `undefined` when another change holds it. */
 async function takeLock(store: ReshardStore, key: string, now: Date): Promise<string | undefined> {
   const held = await store.get(key);
@@ -185,19 +198,21 @@ async function takeLock(store: ReshardStore, key: string, now: Date): Promise<st
  * Nothing is done, and `undefined` returned, when the count is right, when another change of
  * the family is at work, or when a file of the family is missing or cannot be read: the
  * repair mends that first, and the count waits. A change that keeps losing its writes to
- * publishers throws `PublishContendedError`; the family is as it was.
+ * publishers, or that lost one with the run's time nearly up (`outOfTime`), throws
+ * `ReshardContendedError`; the family is as it was.
  */
 export async function reshardFamily(
   store: ReshardStore,
   placement: Placement,
   now: Date,
   wanted: (lines: number, shards: number) => number = shardsFor,
+  outOfTime?: () => boolean,
 ): Promise<ReshardReport | undefined> {
   const lock = reshardLockKey(placement);
   const held = await takeLock(store, lock, now);
   if (held === undefined) return undefined;
   try {
-    return await changeCount(store, placement, now, wanted);
+    return await changeCount(store, placement, now, wanted, outOfTime);
   } finally {
     // A lock that cannot be removed runs out by itself.
     await store.removeIf(lock, held).catch(() => false);
@@ -209,11 +224,17 @@ async function changeCount(
   placement: Placement,
   now: Date,
   wanted: (lines: number, shards: number) => number,
+  outOfTime: (() => boolean) | undefined,
 ): Promise<ReshardReport | undefined> {
   const key = manifestKey(placement.country, placement.field);
   const report = { files: 0, retries: 0 };
   attempts: for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
-    if (attempt > 0) report.retries += 1;
+    if (attempt > 0) {
+      // An attempt reads and writes every file of the family: not one more with the run's
+      // time nearly up, or the run would end without its report.
+      if (outOfTime?.()) break;
+      report.retries += 1;
+    }
     const stored = await store.get(key);
     if (stored === undefined) return undefined;
     const manifest = readManifest(stored.text);
@@ -283,5 +304,5 @@ async function changeCount(
       return { from: family.shards, to, ...report };
     }
   }
-  throw new PublishContendedError(key);
+  throw new ReshardContendedError(key, report.files, report.retries);
 }

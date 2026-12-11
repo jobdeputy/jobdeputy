@@ -1505,11 +1505,100 @@ describe('the shard count and the files no manifest names (#382)', () => {
     const before = keys(m);
     expect(before).toHaveLength(3);
     m.at(NOW);
-    const report = await run(m, table(job('1'), job('2'), job('3')));
-    // The family is built as one of one shard (and said, as differences), and no file goes.
-    expect(report).toMatchObject({ orphans: 0, failed: [] });
+    const old = new Map(before.map((key) => [key, m.objects.get(`catalog/snapshots/v1/${key}`)]));
+    // The family is built as one of one shard (and said, as differences). No file goes,
+    // and none is written over: the count, which its size would change, is left too.
+    const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
+    expect(report).toMatchObject({ orphans: 0, resharded: [], reshardLeft: [], failed: [] });
     expect(m.removed).toEqual([]);
+    // (One lock was given back before, by the change to two shards.)
+    expect(m.locks).toHaveLength(1);
     expect(keys(m)).toEqual(before);
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    for (const key of ['us/it/software/2-0.jsonl.gz', 'us/it/software/2-1.jsonl.gz']) {
+      expect(m.objects.get(`catalog/snapshots/v1/${key}`)).toBe(old.get(key));
+    }
+  });
+
+  it('removes nothing where the manifest went, or was replaced, during the run', async () => {
+    const data = (n: string) => job(n, { family: 'data', jobId: `ats:greenhouse:acme:d${n}` });
+    const all = [job('1'), data('1')];
+    const start = async () => {
+      const m = memory();
+      m.at(new Date(NOW.getTime() - 5 * DAY));
+      await streamed(
+        m.store,
+        all.map((j) => ({ new: j })),
+      );
+      // Old, and named by no manifest: this one may go, when the manifests can be trusted.
+      m.set(shardKey(US, '2-0'), 'left behind\n');
+      m.at(NOW);
+      return m;
+    };
+    const plain = await start();
+    expect(await run(plain, table(...all))).toMatchObject({ orphans: 1, failed: [] });
+
+    // Gone by the time the families are compared.
+    const gone = await start();
+    const get = gone.store.get;
+    let reads = 0;
+    gone.store.get = async (key) => {
+      if (key === manifestKey('us', 'it') && ++reads === 2) gone.objects.delete(key);
+      return get(key);
+    };
+    expect(await run(gone, table(...all))).toMatchObject({ orphans: 0, failed: [] });
+    expect(gone.removed).toEqual([]);
+    expect(keys(gone)).toHaveLength(3);
+
+    // Replaced: a publisher found none and wrote one with the family of its batch alone.
+    const replaced = await start();
+    const read = replaced.store.get;
+    let count = 0;
+    replaced.store.get = async (key) => {
+      if (key === manifestKey('us', 'it') && ++count === 2) {
+        const whole = replaced.manifest() as Manifest;
+        const { data: _data, ...rest } = whole.families;
+        replaced.set(key, JSON.stringify({ ...whole, families: rest }));
+      }
+      return read(key);
+    };
+    const report = await run(replaced, table(...all));
+    // The file no manifest ever named goes; the family's file the first manifest named stays.
+    expect(report).toMatchObject({ orphans: 1, failed: [] });
+    expect(replaced.removed).toEqual([shardKey(US, '2-0')]);
+    expect(replaced.objects.has(shardKey({ ...US, family: 'data' }, '1-0'))).toBe(true);
+  });
+
+  it('gives up a change that lost a write with the run’s time nearly up, and counts its work', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    const changing = () => m.objects.has(reshardLockKey(US));
+    const put = m.store.put;
+    let refused = 0;
+    m.store.put = async (key, text, version) => {
+      if (changing() && key === manifestKey('us', 'it')) {
+        refused += 1;
+        return false;
+      }
+      return put(key, text, version);
+    };
+    const report = await run(m, table(job('1'), job('2'), job('3')), {
+      shardsFor: small,
+      // The time is nearly up once the change is at work: asked before its second attempt.
+      outOfTime: changing,
+    });
+    // One attempt, not eight; its two files are counted, and the run goes on to its end.
+    expect(refused).toBe(1);
+    expect(report).toMatchObject({
+      reshardLeft: ['us/it/software'],
+      resharded: [],
+      written: 2,
+      retries: 0,
+      failed: [],
+    });
+    expect(report.partial).toBeUndefined();
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    expect(m.locks).toEqual([reshardLockKey(US)]);
   });
 
   it('counts the duplicates too: a file’s size goes by its lines', async () => {
@@ -1558,7 +1647,9 @@ describe('the shard count and the files no manifest names (#382)', () => {
       failed: [],
       orphans: 1,
     });
-    expect(report.retries).toBe(0);
+    // What the change that gave up wrote and how often it started again are counted:
+    // eight attempts of two files for `data`, and the two files of `software`.
+    expect(report).toMatchObject({ retries: 7, written: 18 });
     expect(m.manifest()?.families.data?.shards).toBe(1);
     expect(m.manifest()?.families.software?.shards).toBe(2);
     expect(m.removed).toEqual([leftover]);
