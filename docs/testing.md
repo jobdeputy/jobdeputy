@@ -75,6 +75,8 @@ No AI, no crawl (layer 3, after launch), no write. **Deploy dev** runs it after 
 
 Every feature PR adds integration tests for its own feature, and the **whole** suite runs each time, so earlier features are re-checked by every change. The one exception is the account-deletion test: it makes a new login, so it runs only in Nightly (#232). A PR that changes the deletion path (the deletion worker, `DELETE /me`, the account repository or `user-files.ts`) runs it on its own stack too: Integration sets `JD_NIGHTLY=1` for it. Existing tests are only changed when behaviour is meant to change, and the PR says why.
 
+**Every fix adds its regression test** (2026-12-11). A fix for a bug, a failed check or a review comment comes with a test, at the lowest level that can show it (unit, then browser, then integration), that fails without the fix and passes with it. The PR names it under *How it was tested*. When the failure was in a test itself (a flaky or wrong test), the fix is to that test's cause, and a shared helper fixes every test that uses it.
+
 ## LLM tasks
 
 - Unit and integration tests use the stub model (`@jobdeputy/llm/testing`) and never call a paid model. Every task has prompt-injection cases ([0010](decisions/0010-platform-ai-model.md)).
