@@ -342,9 +342,35 @@ describe('the publisher’s handler (#382)', () => {
         error: [expect.stringContaining('S3 is down')],
       }),
     ]);
-    // A record that cannot be read fails the batch the same way.
-    const bad = { Records: [{ dynamodb: {} } as DynamoDBRecord] };
-    await expect(runBatch(bad, deps(m), wait)).rejects.toThrow('no sequence number');
-    expect(lines()[1]).toMatchObject({ level: 'ERROR', records: 1 });
+  });
+
+  it('leaves out a record that is no job, says so, and publishes the rest', async () => {
+    const lines = logLines();
+    const m = memory();
+    const bad = record(undefined, job('9'), '7003');
+    delete (bad.dynamodb as { NewImage: Record<string, unknown> }).NewImage.dupKey;
+    const event = { Records: [record(undefined, job('1')), bad] };
+    await runBatch(event, deps(m), async () => {});
+    expect(m.lines('us')).toEqual([job('1').jobId]);
+    expect(lines()).toEqual([
+      expect.objectContaining({ level: 'INFO', records: 2, unreadable: 1, jobs: 1 }),
+    ]);
+  });
+
+  it('does not wait before it throws a batch that only a damaged file failed', async () => {
+    logLines();
+    const m = memory();
+    m.objects.set(manifestKey('us', 'it'), { text: 'not a manifest', version: 'v0' });
+    const wait = vi.fn(async () => {});
+    const event = { Records: [record(undefined, job('1'))] };
+    const error = await runBatch(event, deps(m), wait).catch((e) => e);
+    expect(error).toBeInstanceOf(PublishBatchError);
+    expect(error.retryable).toBe(false);
+    expect(wait).not.toHaveBeenCalled();
+    // With another fault beside it, the wait is worth it.
+    m.fail.add('/gb/');
+    const both = { Records: [record(undefined, job('2', { countries: ['US', 'GB'] }), '7005')] };
+    await expect(runBatch(both, deps(m), wait)).rejects.toMatchObject({ retryable: true });
+    expect(wait).toHaveBeenCalledTimes(1);
   });
 });

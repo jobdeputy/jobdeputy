@@ -5,6 +5,7 @@ import {
   type GroupChanges,
   groupChanges,
   publishGroups,
+  SnapshotDamagedError,
   type SnapshotStore,
   unpublished,
 } from '@jobdeputy/catalog';
@@ -56,7 +57,10 @@ export interface PublishBatchReport {
   failed: string[];
 }
 
-/** Thrown after everything else in the batch was done, so the stream retries the batch. */
+/**
+ * Thrown after everything else in the batch was done, so the stream retries the batch.
+ * `retryable` is false when every cause is a damaged file, which no retry mends.
+ */
 export class PublishBatchError extends Error {
   constructor(
     readonly report: PublishBatchReport,
@@ -64,6 +68,10 @@ export class PublishBatchError extends Error {
   ) {
     super(`The publisher could not finish: ${report.failed.join(', ')}`);
     this.name = 'PublishBatchError';
+  }
+
+  get retryable(): boolean {
+    return this.causes.some((cause) => !(cause instanceof SnapshotDamagedError));
   }
 }
 
@@ -78,7 +86,13 @@ const REMOVALS_AT_ONCE = 10;
  * 2. The archive: the summary of every job the batch deleted (a closed job's time to live),
  *    in one file named by the first such record, so a retry writes the same file.
  * 3. Descriptions: a deleted job's stored text is removed, after the table is read and holds
- *    no such job (a posting listed again reuses the path).
+ *    no such job (a posting listed again reuses the path). The read and the delete are two
+ *    steps: a job that comes back between them loses its text, which the weekly repair's
+ *    check of description files asks for again.
+ *
+ * The archive is for statistics, and a job can be in two of its files when the stream is
+ * replayed from an older place in other batches: its readers keep one line per `jobId` and
+ * `deletedAt`.
  *
  * Everything here can run twice: `rev` makes a replayed change nothing, and the two other
  * steps write or remove the same objects again. A failure is thrown at the end.

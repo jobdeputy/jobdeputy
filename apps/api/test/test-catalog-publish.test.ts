@@ -98,8 +98,12 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
     expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toMatchObject({
       published: [{ externalId: '2', rev: 1 }],
     });
+    // Both, so a run that stopped before `close` leaves nothing open.
     await publishCheck({ step: 'remove', boardKey }, s.deps);
-    expect(s.table.at(-1)).toMatchObject({ externalId: '2', rev: 2 });
+    expect(s.table.slice(-2).map((j) => [j.externalId, j.rev, j.closedAt])).toEqual([
+      ['1', 2, NOW.toISOString()],
+      ['2', 2, NOW.toISOString()],
+    ]);
     await s.publish();
     expect(await publishCheck({ step: 'read', boardKey }, s.deps)).toMatchObject({ published: [] });
   });

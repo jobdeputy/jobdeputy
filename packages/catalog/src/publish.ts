@@ -49,6 +49,9 @@ export interface Placement {
   family: string;
 }
 
+/** The country code no country has: the only place a test board's job is ever published. */
+export const TEST_COUNTRY = 'zz';
+
 const COUNTRY = /^[a-z]{2}$/;
 // A field's or a family's name, as a folder of the snapshots (`checkPack` holds a pack to it).
 const PATH_PART = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -56,8 +59,8 @@ const PATH_PART = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** What a publisher may be told. */
 export interface PublishOptions {
   /**
-   * Publish the dev test route's boards too. Only where a test reads the files back and no
-   * person does: a personal or PR stack.
+   * Publish the dev test route's boards too, and only under `TEST_COUNTRY`. Only where a test
+   * reads the files back and no person does: a personal or PR stack.
    */
   testBoards?: boolean;
 }
@@ -68,11 +71,16 @@ export function unpublished(
   options: PublishOptions = {},
 ): 'closed' | 'test' | 'no_country' | 'bad_name' | undefined {
   if (job.closedAt !== undefined) return 'closed';
-  if (!options.testBoards && job.boardKey.startsWith(TEST_BOARD_PREFIX)) return 'test';
+  // A test board's job is never in a real country's file, whatever places it names.
+  if (job.boardKey.startsWith(TEST_BOARD_PREFIX)) {
+    if (!options.testBoards || !countriesOf(job).includes(TEST_COUNTRY)) return 'test';
+  }
   if (!PATH_PART.test(job.field) || !PATH_PART.test(job.family ?? NO_FAMILY)) return 'bad_name';
   if (countriesOf(job).length === 0) return 'no_country';
   return undefined;
 }
+
+const isTestBoard = (job: CatalogJob) => job.boardKey.startsWith(TEST_BOARD_PREFIX);
 
 /** Where the job is and where it is open as a remote job: lowercase, each once, in order. */
 function countriesOf(job: CatalogJob): string[] {
@@ -86,7 +94,8 @@ function countriesOf(job: CatalogJob): string[] {
 /** The file groups an open job is in: one per country. None for a job that is not published. */
 export function placements(job: CatalogJob, options: PublishOptions = {}): Placement[] {
   if (unpublished(job, options) !== undefined) return [];
-  return countriesOf(job).map((country) => ({
+  const countries = isTestBoard(job) ? [TEST_COUNTRY] : countriesOf(job);
+  return countries.map((country) => ({
     country,
     field: job.field,
     family: job.family ?? NO_FAMILY,
@@ -229,6 +238,17 @@ export interface GoneMark {
   at: string;
 }
 
+/**
+ * A published file or manifest that cannot be read as one. No retry mends it: the weekly
+ * repair rebuilds it.
+ */
+export class SnapshotDamagedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SnapshotDamagedError';
+  }
+}
+
 /** A shard as it is stored: its number, its lines, and the jobs that left it of late. */
 export interface ShardFile {
   seq: number;
@@ -244,34 +264,43 @@ export function shardText(file: ShardFile): string {
   return `${rows.join('\n')}\n`;
 }
 
+/** A row of a file or a manifest as JSON; text that is none is a damaged file. */
+function parsed(text: string, what: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new SnapshotDamagedError(`Not a snapshot ${what}: it is not JSON`);
+  }
+}
+
 /** Throws on a file that is not one of ours: the batch fails, and the weekly repair rebuilds. */
 export function readShard(text: string): ShardFile {
   const rows = text.split('\n').filter((row) => row !== '');
-  const header = JSON.parse(rows[0] ?? 'null') as {
+  const header = parsed(rows[0] ?? 'null', 'file') as {
     v?: unknown;
     seq?: unknown;
     jobs?: unknown;
   } | null;
   if (header?.v !== 1 || !Number.isSafeInteger(header.seq) || !Number.isSafeInteger(header.jobs)) {
-    throw new Error('Not a snapshot file: no header');
+    throw new SnapshotDamagedError('Not a snapshot file: no header');
   }
   const lines: SnapshotLine[] = [];
   const gone: GoneMark[] = [];
   const jobs = header.jobs;
   for (const [index, row] of rows.slice(1).entries()) {
     if (index >= (jobs as number)) {
-      const mark = JSON.parse(row) as GoneMark;
+      const mark = parsed(row, 'file') as GoneMark;
       if (
         typeof mark?.gone !== 'string' ||
         !Number.isSafeInteger(mark.rev) ||
         typeof mark.at !== 'string'
       ) {
-        throw new Error('Not a snapshot file: a line is not a job that left');
+        throw new SnapshotDamagedError('Not a snapshot file: a line is not a job that left');
       }
       gone.push(mark);
       continue;
     }
-    const line = JSON.parse(row) as SnapshotLine;
+    const line = parsed(row, 'file') as SnapshotLine;
     if (
       typeof line?.jobId !== 'string' ||
       typeof line.boardKey !== 'string' ||
@@ -279,11 +308,11 @@ export function readShard(text: string): ShardFile {
       !Number.isSafeInteger(line.rev) ||
       !Number.isSafeInteger(line.seq)
     ) {
-      throw new Error('Not a snapshot file: a line is not a job');
+      throw new SnapshotDamagedError('Not a snapshot file: a line is not a job');
     }
     lines.push(line);
   }
-  if (jobs !== lines.length) throw new Error('Not a snapshot file: it is cut short');
+  if (jobs !== lines.length) throw new SnapshotDamagedError('Not a snapshot file: it is cut short');
   return { seq: header.seq as number, lines, gone };
 }
 
@@ -307,9 +336,9 @@ export interface Manifest {
 }
 
 export function readManifest(text: string): Manifest {
-  const manifest = JSON.parse(text) as Manifest | null;
+  const manifest = parsed(text, 'manifest') as Manifest | null;
   if (manifest?.v !== 1 || typeof manifest.families !== 'object' || manifest.families === null) {
-    throw new Error('Not a snapshot manifest');
+    throw new SnapshotDamagedError('Not a snapshot manifest');
   }
   for (const family of Object.values(manifest.families)) {
     if (
@@ -319,7 +348,7 @@ export function readManifest(text: string): Manifest {
       typeof family.files !== 'object' ||
       family.files === null
     ) {
-      throw new Error('Not a snapshot manifest: a family is not readable');
+      throw new SnapshotDamagedError('Not a snapshot manifest: a family is not readable');
     }
   }
   return manifest;

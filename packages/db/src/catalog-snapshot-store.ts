@@ -3,6 +3,7 @@ import { gunzip, gzip } from 'node:zlib';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   type S3Client,
 } from '@aws-sdk/client-s3';
@@ -26,8 +27,11 @@ export interface StoredSnapshot {
  * the publisher's rules (`SnapshotStore` of `@jobdeputy/catalog`). A key that ends in `.gz` is
  * stored compressed. A version is the object's ETag, and a write is conditional on it (S3
  * `If-Match`; `If-None-Match: *` for an object that must not be there yet), so of two writers
- * of one object one is refused. The caller's role must be allowed to list these prefixes, or a
- * missing object reads as "access denied".
+ * of one object one is refused.
+ *
+ * A role that may list the bucket only under a prefix is told "access denied" for an object
+ * that is not there, not "no such key" (as `CatalogVisitFiles`): a listing of the key alone
+ * then tells the two apart.
  */
 export class CatalogSnapshotStore {
   constructor(
@@ -45,6 +49,23 @@ export class CatalogSnapshotStore {
       return { text, version: res.ETag };
     } catch (error) {
       if (named(error, 'NoSuchKey')) return undefined;
+      if (named(error, 'AccessDenied') && (await this.gone(key))) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * The key is not in the bucket, by a listing of that key alone. `false` if the role may not
+   * list (the caller then throws the first "access denied"); any other failure is thrown.
+   */
+  private async gone(key: string): Promise<boolean> {
+    try {
+      const listed = await this.s3.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: key, MaxKeys: 1 }),
+      );
+      return !(listed.Contents ?? []).some((object) => object.Key === key);
+    } catch (error) {
+      if (named(error, 'AccessDenied')) return false;
       throw error;
     }
   }
@@ -73,6 +94,9 @@ export class CatalogSnapshotStore {
       if (named(error, 'PreconditionFailed', 'ConditionalRequestConflict')) return false;
       if (status(error) === 412 || status(error) === 409) return false;
       if (version !== undefined && named(error, 'NoSuchKey')) return false;
+      if (version !== undefined && named(error, 'AccessDenied') && (await this.gone(key))) {
+        return false;
+      }
       throw error;
     }
   }

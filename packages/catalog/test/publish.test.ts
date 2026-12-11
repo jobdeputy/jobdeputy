@@ -18,6 +18,7 @@ import {
   readManifest,
   readShard,
   type ShardFile,
+  SnapshotDamagedError,
   type SnapshotLine,
   type SnapshotStore,
   type Stored,
@@ -105,6 +106,17 @@ const publish = (store: SnapshotStore, records: Parameters<typeof groupChanges>[
   );
 };
 
+describe('a damaged file', () => {
+  it('is told apart from any other failure, whatever is wrong with it', () => {
+    for (const text of ['', 'not json', '{"v":2}', '{"v":1,"seq":1,"jobs":1}\n']) {
+      expect(() => readShard(text)).toThrow(SnapshotDamagedError);
+    }
+    for (const text of ['', 'not json', '{"v":1}', '{"v":1,"families":{"a":{}}}']) {
+      expect(() => readManifest(text)).toThrow(SnapshotDamagedError);
+    }
+  });
+});
+
 describe('the archive and a description’s path', () => {
   it('names a batch’s archive file by the day and the stream’s number of its first job', () => {
     expect(archiveKey(new Date('2026-12-31T23:59:59.000Z'), '8800000000001')).toBe(
@@ -131,10 +143,14 @@ describe('the archive and a description’s path', () => {
   });
 
   it('publishes a test board only when told to', () => {
-    const mine = job('1', { boardKey: `${TEST_BOARD_PREFIX}x` });
+    const mine = job('1', { boardKey: `${TEST_BOARD_PREFIX}x`, countries: ['ZZ', 'IN'] });
     expect(placements(mine)).toEqual([]);
-    expect(placements(mine, { testBoards: true })).toEqual([US]);
+    // And then only under the code no country has, whatever places it names.
+    expect(placements(mine, { testBoards: true })).toEqual([{ ...US, country: 'zz' }]);
     expect(groupChanges([{ new: mine }], { testBoards: true })).toHaveLength(1);
+    const real = job('2', { boardKey: `${TEST_BOARD_PREFIX}x`, countries: ['IN', 'GB'] });
+    expect(unpublished(real, { testBoards: true })).toBe('test');
+    expect(placements(real, { testBoards: true })).toEqual([]);
   });
 });
 

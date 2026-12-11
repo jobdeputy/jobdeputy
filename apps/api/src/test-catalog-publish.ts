@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { manifestKey, readLines, readManifest, readShard, shardKey } from '@jobdeputy/catalog';
+import {
+  manifestKey,
+  readLines,
+  readManifest,
+  readShard,
+  shardKey,
+  TEST_COUNTRY,
+} from '@jobdeputy/catalog';
 import type { CatalogJob, CatalogJobRepository, CatalogSnapshotStore } from '@jobdeputy/db';
 import { createLogger, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 
@@ -10,7 +17,7 @@ const logger = createLogger('api-test-catalog-publish');
  * for these files. They are in every file a job with no field and no family is in.
  */
 export const PUBLISH_CHECK_PLACE = {
-  country: 'zz',
+  country: TEST_COUNTRY,
   field: 'unclassified',
   family: 'none',
 } as const;
@@ -63,7 +70,7 @@ const closed = (job: CatalogJob, now: Date): CatalogJob => ({
  *
  * - `put` writes two jobs on a board of its own.
  * - `read` answers which of them a reader of the files sees (committed lines only).
- * - `close` closes the first; `remove` closes the second. Closed jobs expire in an hour.
+ * - `close` closes the first; `remove` closes both. Closed jobs expire in an hour.
  */
 export async function publishCheck(
   input: { step: 'put' | 'read' | 'close' | 'remove'; boardKey?: string | undefined },
@@ -81,9 +88,16 @@ export async function publishCheck(
     logger.info('Test publish jobs written', { boardKey, written });
     return { boardKey, written };
   }
-  if (input.step === 'close' || input.step === 'remove') {
-    const job = input.step === 'close' ? first : second;
-    return { boardKey, written: [await deps.jobs.saveJob(closed(job, now))] };
+  if (input.step === 'close') {
+    return { boardKey, written: [await deps.jobs.saveJob(closed(first, now))] };
+  }
+  if (input.step === 'remove') {
+    // Both: a run that stopped before `close` leaves nothing open (`stale` for one closed).
+    const written = [
+      await deps.jobs.saveJob(closed(first, now)),
+      await deps.jobs.saveJob(closed(second, now)),
+    ];
+    return { boardKey, written };
   }
   const stored = await deps.store.get(
     manifestKey(PUBLISH_CHECK_PLACE.country, PUBLISH_CHECK_PLACE.field),

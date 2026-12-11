@@ -1,5 +1,10 @@
 import { gunzipSync } from 'node:zlib';
-import { DeleteObjectCommand, type GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  type GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
 import { CatalogSnapshotStore, catalogJobFromImage } from '../src/index.js';
 
@@ -103,6 +108,33 @@ describe('the snapshots’ store in S3 (#382)', () => {
       'B',
     );
     await expect(gone.put(MANIFEST, 'x', undefined)).rejects.toThrow('NoSuchKey');
+  });
+
+  it('reads "access denied" for a key a listing does not hold as no object', async () => {
+    // The role lists the bucket only under a prefix: S3 then says 403 for a missing object.
+    const denied = (listed: string[] | 'denied') =>
+      new CatalogSnapshotStore(
+        {
+          send: vi.fn(async (cmd: unknown) => {
+            if (cmd instanceof ListObjectsV2Command) {
+              if (listed === 'denied') throw failure('AccessDenied', 403);
+              expect(cmd.input).toMatchObject({ Prefix: MANIFEST, MaxKeys: 1 });
+              return { Contents: listed.map((Key) => ({ Key })) };
+            }
+            throw failure('AccessDenied', 403);
+          }),
+        } as never,
+        'B',
+      );
+    expect(await denied([]).get(MANIFEST)).toBeUndefined();
+    // A longer key is not this one.
+    expect(await denied([`${MANIFEST}.bak`]).get(MANIFEST)).toBeUndefined();
+    // It is there: the refusal is real. And so is one the role may not even list.
+    await expect(denied([MANIFEST]).get(MANIFEST)).rejects.toThrow('AccessDenied');
+    await expect(denied('denied').get(MANIFEST)).rejects.toThrow('AccessDenied');
+    // A conditional write of an object that has gone is refused, not thrown.
+    expect(await denied([]).put(MANIFEST, 'x', '"e1"')).toBe(false);
+    await expect(denied([]).put(MANIFEST, 'x', undefined)).rejects.toThrow('AccessDenied');
   });
 
   it('writes the archive whatever is there, and removes an object', async () => {

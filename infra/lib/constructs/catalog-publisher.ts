@@ -38,11 +38,10 @@ export const PUBLISH_WINDOW_TEST = Duration.seconds(5);
 /**
  * How often a failed batch is tried again. The handler waits 15 seconds before it fails
  * (`FAILED_BATCH_WAIT_MS`), so these outlast a fault of ten minutes; after them the event
- * source records where the batch stood in the failure queue and goes on.
+ * source records where the batch stood in the failure queue and goes on. (A damaged file
+ * fails without the wait: its 40 tries take seconds.)
  */
 export const PUBLISH_RETRIES = 40;
-/** A batch is given up at this age, whatever its retries. */
-export const PUBLISH_MAX_AGE = Duration.hours(1);
 
 /**
  * #382 (docs/flows/catalog.md, "Publishing"): the publisher, the one function that reads a
@@ -93,18 +92,25 @@ export class CatalogPublisher extends Construct {
         // One batch at a time per shard of the stream: a job's changes stay in order.
         parallelizationFactor: 1,
         bisectBatchOnError: false,
+        // No age limit: one would drop, unread, every record older than it (the stream itself
+        // keeps a record 24 hours). The retries alone bound a batch that keeps failing.
         retryAttempts: PUBLISH_RETRIES,
-        maxRecordAge: PUBLISH_MAX_AGE,
         onFailure: new SqsDlq(this.failureQueue),
       }),
     );
     // Asked whether an expired job is back, before its description is removed.
     props.jobs.grant(this.fn.fn, 'dynamodb:GetItem');
-    const published = ['catalog/snapshots/', 'catalog/archive/'].map((prefix) => `${prefix}*`);
     this.fn.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:GetObject', 's3:PutObject'],
-        resources: published.map((key) => props.bucket.arnForObjects(key)),
+        resources: [props.bucket.arnForObjects('catalog/snapshots/*')],
+      }),
+    );
+    // The archive is only written.
+    this.fn.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject'],
+        resources: [props.bucket.arnForObjects('catalog/archive/*')],
       }),
     );
     this.fn.fn.addToRolePolicy(
@@ -113,8 +119,8 @@ export class CatalogPublisher extends Construct {
         resources: [props.bucket.arnForObjects('catalog/descriptions/*')],
       }),
     );
-    // To list the snapshots only, so that a file that is not there yet reads as "no such
-    // key", not "access denied".
+    // To list the snapshots only: a file that is not there yet reads as "access denied", and
+    // a listing of its key tells that from a real refusal (`CatalogSnapshotStore`).
     this.fn.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:ListBucket'],

@@ -514,9 +514,10 @@ describe('the catalog tables (#369)', () => {
       BisectBatchOnFunctionError: false,
       // Bounded: a batch that keeps failing is recorded and the stream goes on.
       MaximumRetryAttempts: 40,
-      MaximumRecordAgeInSeconds: 3600,
       DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [failuresId, 'Arn'] } } },
     });
+    // No age limit, which would drop every record older than it without a try.
+    expect(sources[0]?.Properties).not.toHaveProperty('MaximumRecordAgeInSeconds');
     // A PR stack's test waits for the files: its batches are gathered for seconds.
     const pr = Template.fromStack(
       buildApp({ stage: 'dev', owner: 'pr123', env: {} }).node.findChild(
@@ -589,7 +590,7 @@ describe('the catalog tables (#369)', () => {
         .filter((s) => [s.Action].flat().includes(action))
         .flatMap((s) => JSON.stringify(s.Resource).match(/\/[a-z/]*\*(?=")/g) ?? []);
     expect(keysOf('s3:PutObject')).toEqual(['/catalog/snapshots/*', '/catalog/archive/*']);
-    expect(keysOf('s3:GetObject')).toEqual(['/catalog/snapshots/*', '/catalog/archive/*']);
+    expect(keysOf('s3:GetObject')).toEqual(['/catalog/snapshots/*']);
     expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/descriptions/*']);
     const listing = statements.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
