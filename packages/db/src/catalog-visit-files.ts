@@ -37,10 +37,11 @@ export interface VisitPlace {
   /** An earlier run wrote a job. */
   changed: boolean;
   /**
-   * #380: an earlier run left a listed job not read with this classifier, or a classifier
-   * rewrite over its cap: the board's `classifierVersion` is not written at the visit's end.
+   * #380: the readers' version every earlier run read every listed job with, throwing on none
+   * and leaving no classifier rewrite over its cap. Absent: not so (or a place saved before
+   * #380), and a list whose jobs carry their text then saves no validator at the visit's end.
    */
-  behind?: true;
+  readers?: number;
 }
 
 /** A close the mass-close guard holds back. */
@@ -79,7 +80,7 @@ function asPlace(value: unknown): VisitPlace | undefined {
     at: place.at,
     seen: place.seen,
     changed: place.changed,
-    ...(place.behind === true ? { behind: true as const } : {}),
+    ...(Number.isInteger(place.readers) ? { readers: place.readers as number } : {}),
   };
 }
 

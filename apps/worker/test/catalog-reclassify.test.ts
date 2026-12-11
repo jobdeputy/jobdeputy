@@ -7,34 +7,36 @@ import {
 } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
 import { boardsToReclassify, type ReclassifyCandidate } from '../src/catalog-reclassify.js';
-import { sendsValidator } from '../src/catalog-visit.js';
+import { carriesText, textValidator, trustedValidator } from '../src/catalog-visit.js';
 
 const idle = { state: 'idle', seq: 3 };
 const board = (key: string, over: Partial<ReclassifyCandidate> = {}): ReclassifyCandidate => ({
   boardKey: key,
   status: 'ok',
+  adapter: key.split(':')[0] as string,
   visit: idle,
   open: 5,
   ...over,
 });
+const keys = (boards: readonly ReclassifyCandidate[]) => boards.map((b) => b.boardKey);
 
 describe('which boards the reclassify script queues (#380)', () => {
-  it('queues the boards read with another classifier version, never read again, or after a rollback', () => {
-    const { due, busy, done } = boardsToReclassify(
+  it('queues the boards not yet queued for this version, in key order, and counts the rest', () => {
+    const { due, pending, queuedBefore, busy } = boardsToReclassify(
       [
-        board('greenhouse:c', { classifierVersion: 1 }),
+        board('greenhouse:c', { reclassifyQueuedFor: 1 }),
         board('greenhouse:a'),
-        board('greenhouse:b', { classifierVersion: 2 }),
-        board('greenhouse:d', { classifierVersion: 3 }),
+        board('greenhouse:b', { reclassifyQueuedFor: 2 }),
+        board('greenhouse:d', { reclassifyQueuedFor: 3 }),
       ],
       2,
     );
-    expect(due.map((b) => b.boardKey)).toEqual(['greenhouse:a', 'greenhouse:c', 'greenhouse:d']);
-    expect({ busy, done }).toEqual({ busy: 0, done: 1 });
+    expect(keys(due)).toEqual(['greenhouse:a', 'greenhouse:c', 'greenhouse:d']);
+    expect({ pending, queuedBefore, busy }).toEqual({ pending: 3, queuedBefore: 1, busy: 0 });
   });
 
   it('leaves boards with no open job, stopped or blocked boards, and boards busy with a visit', () => {
-    const { due, busy } = boardsToReclassify(
+    const { due, busy, pending } = boardsToReclassify(
       [
         board('greenhouse:empty', { open: 0 }),
         board('greenhouse:opted', { status: 'opted_out' }),
@@ -46,54 +48,83 @@ describe('which boards the reclassify script queues (#380)', () => {
       ],
       1,
     );
-    expect(due.map((b) => b.boardKey)).toEqual(['greenhouse:failing']);
-    expect(busy).toBe(1);
+    expect(keys(due)).toEqual(['greenhouse:failing']);
+    // The busy board is still not queued for this version: the end is not reached.
+    expect({ busy, pending }).toEqual({ busy: 1, pending: 2 });
   });
 
-  it('takes at most the limit, by key', () => {
-    const boards = ['greenhouse:z', 'greenhouse:y', 'greenhouse:x'].map((key) => board(key));
-    expect(boardsToReclassify(boards, 1, 2).due.map((b) => b.boardKey)).toEqual([
-      'greenhouse:x',
-      'greenhouse:y',
+  it('never stalls on boards whose visit ended without running', () => {
+    // Their visits end `adapter_off`, `cost_low` or `failed_last_try`: nothing on the board says
+    // so, and the script does not wait for it.
+    const boards = [
+      board('greenhouse:a'),
+      board('greenhouse:b'),
+      board('greenhouse:c'),
+      board('workday:d'),
+      board('workday:e'),
+    ];
+    const queue = () => {
+      const { due } = boardsToReclassify(boards, 2, { limit: 3 });
+      for (const one of due) Object.assign(one, { reclassifyQueuedFor: 2 });
+      return keys(due);
+    };
+    expect(queue()).toEqual(['greenhouse:a', 'greenhouse:b', 'greenhouse:c']);
+    expect(queue()).toEqual(['workday:d', 'workday:e']);
+    expect(queue()).toEqual([]);
+    expect(boardsToReclassify(boards, 2)).toMatchObject({ pending: 0, queuedBefore: 5 });
+    // `--again` queues them once more (after a rollback, or a visit that never ran).
+    expect(keys(boardsToReclassify(boards, 2, { again: true, limit: 2 }).due)).toEqual([
+      'greenhouse:a',
+      'greenhouse:b',
     ]);
   });
 
-  it('does not queue a board its reclassify visit ran for, marked or not, so each run makes progress', () => {
-    // More boards whose list carries text than the limit: a reclassify visit runs on each and
-    // leaves it unmarked (its list visit marks it).
-    const boards = Array.from({ length: 450 }, (_, i) =>
-      board(`ashby:${String(i).padStart(3, '0')}`),
-    );
-    const queued = new Set<string>();
-    for (let run = 0; run < 3; run++) {
-      const { due } = boardsToReclassify(boards, 2, 200);
-      for (const one of due) {
-        expect(queued.has(one.boardKey)).toBe(false);
-        queued.add(one.boardKey);
-        // Its visit ran for version 2 and did not mark it.
-        Object.assign(one, { reclassifyRanFor: 2 });
-      }
-    }
-    expect(queued.size).toBe(450);
-    expect(boardsToReclassify(boards, 2, 200)).toMatchObject({ due: [], ran: 450, done: 0 });
-  });
-
-  it('takes the boards never queued first, then those last run for another version', () => {
-    const { due } = boardsToReclassify(
-      [
-        board('greenhouse:a', { reclassifyRanFor: 1 }),
-        board('greenhouse:b'),
-        board('greenhouse:c', { reclassifyRanFor: 1, classifierVersion: 1 }),
-        board('greenhouse:d'),
-      ],
-      2,
-      3,
-    );
-    expect(due.map((b) => b.boardKey)).toEqual(['greenhouse:b', 'greenhouse:d', 'greenhouse:a']);
+  it('puts the boards not yet queued before those queued again, and keeps one adapter', () => {
+    const boards = [
+      board('greenhouse:a', { reclassifyQueuedFor: 2 }),
+      board('greenhouse:b'),
+      board('workday:c'),
+    ];
+    expect(keys(boardsToReclassify(boards, 2, { again: true }).due)).toEqual([
+      'greenhouse:b',
+      'workday:c',
+      'greenhouse:a',
+    ]);
+    expect(boardsToReclassify(boards, 2, { adapter: 'workday' })).toMatchObject({
+      due: [{ boardKey: 'workday:c' }],
+      pending: 1,
+      queuedBefore: 0,
+    });
   });
 });
 
-describe('the sitemap adapter’s validator while its board is not marked (#380)', () => {
+describe('a text list’s validator, tied to the readers’ version (#380)', () => {
+  it('is trusted only with the current readers’ version', () => {
+    expect(trustedValidator(textValidator('list:abc', 3), 3)).toBe('list:abc');
+    // Another version, or one stored before #380 or by an older build: not trusted.
+    expect(trustedValidator(textValidator('list:abc', 2), 3)).toBeUndefined();
+    expect(trustedValidator('list:abc', 3)).toBeUndefined();
+    expect(trustedValidator(undefined, 3)).toBeUndefined();
+    expect(trustedValidator('r3list:abc', 3)).toBeUndefined();
+    expect(trustedValidator('x|r3|list:abc', 3)).toBeUndefined();
+    expect(trustedValidator('r|list:abc', 3)).toBeUndefined();
+  });
+
+  it('splits at the first `|`, so an adapter’s own may hold one', () => {
+    expect(trustedValidator(textValidator('a|b|c', 1), 1)).toBe('a|b|c');
+    expect(trustedValidator(textValidator('r1|x', 1), 1)).toBe('r1|x');
+  });
+
+  it('applies to feeds whose list carries text, never to the sitemap or a list without text', () => {
+    const feed = (descriptionInList: boolean) =>
+      ({ family: 'feed', supports: { descriptionInList, etag: false, postedAt: 'none' } }) as const;
+    expect(carriesText(feed(true))).toBe(true);
+    expect(carriesText(feed(false))).toBe(false);
+    expect(carriesText({ ...feed(true), family: 'sitemap' })).toBe(false);
+  });
+});
+
+describe('the sitemap adapter’s validator (#380)', () => {
   const HOST = 'careers-acme.icims.com';
   const ref: SitemapBoard = {
     ats: 'sitemap',
@@ -117,9 +148,8 @@ describe('the sitemap adapter’s validator while its board is not marked (#380)
   it('is sent, so its round of re-reads moves on and reads every page it holds', async () => {
     const start = Date.parse('2026-12-10T12:00:00Z');
     const day = 86_400_000;
-    // A board whose list carries text, not marked with the deployed version.
-    const unmarked = { classifierVersion: 0 };
-    expect(sendsValidator(adapter, unmarked, 1)).toBe(true);
+    // Its list carries text, but its validator is kept as it is (no readers' version).
+    expect(carriesText(adapter)).toBe(false);
     let saved: string | undefined;
     const read = new Map<string, number>();
     for (let visit = 1; visit <= 56; visit++) {
@@ -130,7 +160,7 @@ describe('the sitemap adapter’s validator while its board is not marked (#380)
         if (text === undefined) throw new Error(`Unexpected request: ${url}`);
         return { url, text };
       };
-      const validator = sendsValidator(adapter, unmarked, 1) ? saved : undefined;
+      const validator = carriesText(adapter) ? trustedValidator(saved, 1) : saved;
       const result = await adapter.listJobs(ref, validator !== undefined ? { validator } : {}, {
         fetch,
         now,
@@ -142,14 +172,5 @@ describe('the sitemap adapter’s validator while its board is not marked (#380)
     // Each page is read again in its turn, about every two weeks.
     expect(read.get(loc(0)) ?? 0).toBeGreaterThanOrEqual(3);
     expect(read.get(loc(1)) ?? 0).toBeGreaterThanOrEqual(3);
-  });
-
-  it('is withheld only on a feed whose list carries text, while its board is not marked', () => {
-    const feed = (descriptionInList: boolean) =>
-      ({ family: 'feed', supports: { descriptionInList, etag: false, postedAt: 'none' } }) as const;
-    expect(sendsValidator(feed(true), { classifierVersion: 0 }, 1)).toBe(false);
-    expect(sendsValidator(feed(true), {}, 1)).toBe(false);
-    expect(sendsValidator(feed(true), { classifierVersion: 1 }, 1)).toBe(true);
-    expect(sendsValidator(feed(false), {}, 1)).toBe(true);
   });
 });

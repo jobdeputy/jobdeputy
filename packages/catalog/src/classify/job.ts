@@ -58,6 +58,21 @@ const spelled = (value: unknown): string =>
 /** Stored locations at most: the same cap `finalizeJob` puts on a feed's places. */
 export const MAX_LOCATIONS = JOB_LIMITS.maxLocations;
 
+/**
+ * The places stored: each once, and at most `MAX_LOCATIONS`. Past the cap, the first by their
+ * text, not in the feed's order, so a feed that lists the same places in another order keeps the
+ * same ones and the job is not rewritten (#380).
+ */
+function capped<T extends { text: string }>(locations: readonly T[]): T[] {
+  const once = [...new Map(locations.map((place) => [JSON.stringify(place), place])).values()];
+  if (once.length <= MAX_LOCATIONS) return once;
+  return once
+    .map((place) => [`${place.text}\u0000${JSON.stringify(place)}`, place] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, MAX_LOCATIONS)
+    .map(([, place]) => place);
+}
+
 const samePlaces = (a: JobPlaces, b: JobPlaces) =>
   spelled([a.locations, a.countries, a.remoteCountries, a.workplace ?? null]) ===
   spelled([b.locations, b.countries, b.remoteCountries, b.workplace ?? null]);
@@ -107,7 +122,7 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
       // The packs split a feed's place ("New York, NY; London, UK") into one entry each: at most
       // as many stored as a feed may give, so 20 feed places of 8 cities each are not 160. The
       // countries are still every place's (they decide where the job is published).
-      locations: places.locations.slice(0, MAX_LOCATIONS),
+      locations: capped(places.locations),
       countries: places.countries,
       remoteCountries: places.remoteCountries,
       ...(workplace !== undefined ? { workplace } : {}),

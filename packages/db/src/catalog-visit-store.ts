@@ -58,14 +58,6 @@ export interface VisitEndWrite {
   notNows?: number | null;
   /** The mass-close guard holds a close back (its job IDs are in S3), or it is settled. */
   pendingClose?: NonNullable<CatalogBoard['pendingClose']> | null;
-  /**
-   * #380: the board is marked with this classifier version: every open job was read with it.
-   * Written by a list visit (`marksBoard` in the worker) or, for a list without the jobs' text,
-   * by a `reclassify` visit that read every open job without a fault.
-   */
-  classifierVersion?: number;
-  /** #380: a `reclassify` visit ran to its end for this classifier version. */
-  reclassifyRanFor?: number;
 }
 
 /** `ended`; `status_kept` (ended, but a status set meanwhile stays); `lost` (no longer ours). */
@@ -353,13 +345,12 @@ export class CatalogVisitStore {
         .put('failingSince', end.failingSince)
         .put('failingFrom', end.failingFrom)
         .put('notNows', end.notNows)
-        .put('pendingClose', end.pendingClose)
-        .put('classifierVersion', end.classifierVersion)
-        .put('reclassifyRanFor', end.reclassifyRanFor);
-      // One validator at a time: a list hash in `listHash`, anything else in `etag`.
+        .put('pendingClose', end.pendingClose);
+      // One validator at a time: a list hash in `listHash` (#380: also one a text list stores
+      // with its readers' version, `r<N>|list:…`), anything else in `etag`.
       if (end.validator === null) update.remove('etag').remove('listHash');
       else if (end.validator !== undefined) {
-        const hash = end.validator.startsWith('list:');
+        const hash = /^(?:r\d+\|)?list:/.test(end.validator);
         update.set(hash ? 'listHash' : 'etag', end.validator).remove(hash ? 'etag' : 'listHash');
       }
       return this.update({ boardKey }, update, condition);

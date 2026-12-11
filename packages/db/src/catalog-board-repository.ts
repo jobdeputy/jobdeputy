@@ -93,16 +93,11 @@ export interface CatalogBoard {
   closeQueuedAt?: string;
   revivedAt?: string;
   /**
-   * #380: the classifier version every open job of the board was read with (its mark): written
-   * by a list visit that listed and read every open job with it, or, for a list without the
-   * jobs' text, by a `reclassify` visit that read every open job. Absent: never.
+   * #380: the classifier version the reclassify script last queued a `reclassify` visit for, and
+   * when. A record of the attempt only, written as it is queued: never that the visit ran.
    */
-  classifierVersion?: number;
-  /**
-   * #380: the classifier version a `reclassify` visit last ran to its end for. The script queues
-   * the boards where neither this nor `classifierVersion` is the deployed `CLASSIFIER_VERSION`.
-   */
-  reclassifyRanFor?: number;
+  reclassifyQueuedFor?: number;
+  reclassifyQueuedAt?: string;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
   discoveredBy: (typeof CATALOG_PIPED_DISCOVERED_BY)[number] | 'test';
@@ -131,10 +126,10 @@ export interface ReclassifyBoard {
   boardKey: string;
   status: BoardStatus;
   visit: BoardVisit;
+  adapter: string;
   /** Open jobs (`counts.open`). */
   open: number;
-  classifierVersion?: number;
-  reclassifyRanFor?: number;
+  reclassifyQueuedFor?: number;
 }
 
 /** The table's other item kinds (data-model section 19). */
@@ -485,9 +480,9 @@ export class CatalogBoardRepository {
 
   /**
    * #380: what the reclassify script reads of every board, in one scan of `catalog-boards` (the
-   * small table; `catalog-jobs` is never scanned): the status, the visit, the open jobs and the
-   * classifier version its jobs were last read with. The other item kinds and the dev test
-   * route's boards are skipped.
+   * small table; `catalog-jobs` is never scanned): the status, the adapter, the visit, the open
+   * jobs and the version it was last queued for. The other item kinds and the dev test route's
+   * boards are skipped.
    */
   async reclassifyScan(): Promise<ReclassifyBoard[]> {
     const boards: ReclassifyBoard[] = [];
@@ -496,8 +491,7 @@ export class CatalogBoardRepository {
       const page = await this.client.send(
         new ScanCommand({
           TableName: this.table,
-          ProjectionExpression:
-            'boardKey, #status, visit, counts, classifierVersion, reclassifyRanFor',
+          ProjectionExpression: 'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor',
           ExpressionAttributeNames: { '#status': 'status' },
           ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
         }),
@@ -510,13 +504,11 @@ export class CatalogBoardRepository {
         boards.push({
           boardKey: key,
           status: item.status as BoardStatus,
+          adapter: String(item.adapter),
           visit: item.visit as BoardVisit,
           open: typeof counts?.open === 'number' ? counts.open : 0,
-          ...(typeof item.classifierVersion === 'number'
-            ? { classifierVersion: item.classifierVersion }
-            : {}),
-          ...(typeof item.reclassifyRanFor === 'number'
-            ? { reclassifyRanFor: item.reclassifyRanFor }
+          ...(typeof item.reclassifyQueuedFor === 'number'
+            ? { reclassifyQueuedFor: item.reclassifyQueuedFor }
             : {}),
         });
       }
@@ -527,13 +519,18 @@ export class CatalogBoardRepository {
   /**
    * #380: queues a `reclassify` visit (a new `visitId`, the next `seq`), as the planner queues
    * one: only if the visit is still the idle one the script saw, and the board is `new`, `ok` or
-   * `failing` (never one a person stopped, nor a `blocked` one: its jobs are not read either). The visit makes no request to the site.
-   * `undefined` when anything changed: the script says so and leaves the board for its next run.
+   * `failing` (never one a person stopped, nor a `blocked` one: its jobs are not read either).
+   * The visit makes no request to the site. With it, `reclassifyQueuedFor` (`version`) and
+   * `reclassifyQueuedAt`: the attempt, never that it ran. `undefined` when anything changed: the
+   * script says so and leaves the board for its next run.
    */
   async requestReclassify(
     boardKey: string,
     seen: Pick<BoardVisit, 'seq'>,
+    version: number,
   ): Promise<BoardVisit | undefined> {
+    if (!Number.isInteger(version) || version < 0)
+      throw new RangeError(`Not a version: ${version}`);
     if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
     const visit: BoardVisit = {
       state: 'queued',
@@ -547,12 +544,15 @@ export class CatalogBoardRepository {
         new UpdateCommand({
           TableName: this.table,
           Key: { boardKey },
-          UpdateExpression: 'SET visit = :visit',
+          UpdateExpression:
+            'SET visit = :visit, reclassifyQueuedFor = :version, reclassifyQueuedAt = :at',
           ConditionExpression:
             'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
           ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state', '#status': 'status' },
           ExpressionAttributeValues: {
             ':visit': visit,
+            ':version': version,
+            ':at': visit.queuedAt,
             ':seq': seen.seq,
             ':idle': 'idle',
             ':s0': 'new',

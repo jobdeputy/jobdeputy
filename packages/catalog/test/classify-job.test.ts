@@ -79,14 +79,43 @@ describe('reading a listed job (#380)', () => {
     expect(reading.countries).toEqual(['GB', 'US']);
   });
 
+  const PAIRS = [
+    'London, UK; Manchester, UK',
+    'Edinburgh, UK; Bristol, UK',
+    'Leeds, UK; Glasgow, UK',
+    'New York, NY; Austin, TX',
+    'Seattle, WA; Boston, MA',
+    'Chicago, IL; Denver, CO',
+    'San Francisco, CA; Atlanta, GA',
+    'Dallas, TX; Miami, FL',
+    'Bangalore, India; Pune, India',
+    'Hyderabad, India; Chennai, India',
+    'Mumbai, India; Delhi, India',
+    'Noida, India; Kolkata, India',
+  ];
+
   it('stores at most as many places as a feed may give, once the packs split them', () => {
-    const many = Array.from({ length: MAX_LOCATIONS }, (_, i) => ({
-      text: `New York, NY; London, UK; Bangalore, India; Office ${i}`,
-    }));
+    // 12 feed places that the packs split into 24 cities.
+    const many = PAIRS.map((text) => ({ text }));
     const reading = readers.read({ title: 'Software Engineer', locations: many }, 'Acme');
     expect(reading.locations).toHaveLength(MAX_LOCATIONS);
+    expect(new Set(reading.locations.map((place) => place.text)).size).toBe(MAX_LOCATIONS);
+    // Past the cap, the first by their text, whatever the feed's order.
+    const reversed = readers.read(
+      { title: 'Software Engineer', locations: [...many].reverse() },
+      'Acme',
+    );
+    expect(reversed.locations).toEqual(reading.locations);
     // Where the job is still counts every place.
     expect(reading.countries).toEqual(['GB', 'IN', 'US']);
+  });
+
+  it('stores a place the feed lists twice once', () => {
+    const twice = readers.read(
+      { title: 'Software Engineer', locations: [{ text: 'London, UK' }, { text: 'London, UK' }] },
+      'Acme',
+    );
+    expect(twice.locations).toHaveLength(1);
   });
 
   it('keeps India’s CTC as the pay’s basis, read from the list’s own text', () => {
@@ -284,7 +313,7 @@ describe('reclassifiedJob (#380)', () => {
     const started = performance.now();
     const diff = diffListed(jobs, stored, SOURCE, NOW, options);
     const ms = performance.now() - started;
-    expect(diff).toMatchObject({ unchanged: 3000, reclassified: [], behind: 0 });
+    expect(diff).toMatchObject({ unchanged: 3000, reclassified: [], unread: 0 });
     // Reading each job (the classifier, which every visit runs anyway) and the compare: measured
     // at about the numbers in the PR; a wide bound, not a benchmark.
     expect(ms).toBeLessThan(30_000);

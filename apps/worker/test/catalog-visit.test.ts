@@ -1,9 +1,8 @@
 import {
-  adapterById,
   type ExtractedJob,
+  feedReading,
   fixtureAdapter,
   type ListResult,
-  type SourceAdapter,
 } from '@jobdeputy/catalog';
 import { createJobReaders } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
@@ -13,7 +12,7 @@ import {
   CATALOG_VISIT_LOGGED,
   type CatalogSwitches,
 } from '@jobdeputy/shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ADAPTER_TRIPPED,
   newVisitReport,
@@ -384,7 +383,8 @@ describe('reading a board’s list (#372)', () => {
         status: 'ok',
         failures: 0,
         open: 2,
-        validator: 'list:abc',
+        // #380: a list that carries the jobs' text keeps it with the readers' version.
+        validator: `r${READERS.version}|list:abc`,
         lastChangeAt: iso(NOW + 1000),
         lastCompleteAt: iso(NOW + 1000),
       }),
@@ -432,11 +432,9 @@ describe('reading a board’s list (#372)', () => {
     const w = world({
       jobs,
       board: {
-        listHash: 'list:abc',
+        // #380: saved by a read with these readers (else a list with text is read whole).
+        listHash: `r${READERS.version}|list:abc`,
         counts: { open: 2, detailsWanted: 0 },
-        // #380: its jobs were read with this classifier version (else a list with text is read
-        // whole, with no validator).
-        classifierVersion: READERS.version,
       },
       answers: { [LIST]: page(['1'], { validator: 'list:abc' }) },
     });
@@ -704,7 +702,7 @@ describe('jobs a list names without reading them (#391)', () => {
       expect(w.jobs.get(`job-${gone}`)?.closedReason).toBe('not_listed');
       for (const id of ['job-4', 'job-5']) expect(w.jobs.get(id)?.closedAt).toBeUndefined();
       // Sure: the validator is kept and the last complete read moves on.
-      expect(w.calls.ended[0]).toMatchObject({ validator: `v-${gone}` });
+      expect(w.calls.ended[0]).toMatchObject({ validator: `r${READERS.version}|v-${gone}` });
       expect(Date.parse(w.calls.ended[0]?.lastCompleteAt ?? '')).toBeGreaterThanOrEqual(at);
       expect(w.calls.logs).toContainEqual([
         'warn',
@@ -751,7 +749,12 @@ describe('a long board (#372)', () => {
     const report = await w.run();
     expect(report).toMatchObject({ outcome: 'continued', written: 2 });
     expect(w.calls.continued).toEqual(['2']);
-    expect(w.files.place).toEqual({ at: iso(NOW), seen: ['job-1', 'job-2'], changed: true });
+    expect(w.files.place).toEqual({
+      at: iso(NOW),
+      seen: ['job-1', 'job-2'],
+      changed: true,
+      readers: READERS.version,
+    });
     expect(w.board.visit).toMatchObject({ state: 'queued', seq: 2, cursor: '2' });
     // No result yet: only the run that reaches the end writes one, and may close jobs.
     expect(w.calls.ended).toEqual([]);
@@ -1219,8 +1222,8 @@ describe('classifying a listed job before the diff (#380)', () => {
     const w = world({ jobs: before, answers: { [LIST]: list } });
     w.cache.set(HOST, '');
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0 });
-    expect(w.calls.saved).toEqual([]);
+    // Read again as a reclassify visit would (the list has no text), not written as changed.
+    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0, reclassified: 2 });
     // No change of the board: its `lastChangeAt`, and so its tier, stay.
     expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
   });
@@ -1228,15 +1231,6 @@ describe('classifying a listed job before the diff (#380)', () => {
 
 describe('a reclassify visit (#380)', () => {
   const reclassify = { state: 'queued', seq: 1, visitId: VISIT, reason: 'reclassify' } as const;
-  // As the real Greenhouse adapter: its list carries no text, so what a reclassify visit reads
-  // again is all there is (the board's version is written). A list with text: its own test.
-  const supports = (adapterById('greenhouse') as SourceAdapter).supports;
-  beforeEach(() => {
-    supports.descriptionInList = false;
-  });
-  afterEach(() => {
-    supports.descriptionInList = true;
-  });
   /** Jobs as a classifier that knew nothing stored them, with a fetched description. */
   const unread = (jobs: CatalogJob[]): CatalogJob[] =>
     jobs.map((job) => {
@@ -1301,7 +1295,7 @@ describe('a reclassify visit (#380)', () => {
       facets: { skills: ['go'] },
     });
     // Only the visit's end and the version: no tier, dates, validator, failures or close.
-    expect(w.calls.ended).toEqual([{ reclassifyRanFor: 1, classifierVersion: 1 }]);
+    expect(w.calls.ended).toEqual([{}]);
   });
 
   it('is idempotent: a message delivered again after a failure writes each job once', async () => {
@@ -1321,7 +1315,7 @@ describe('a reclassify visit (#380)', () => {
     await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'reclassify' });
     expect([...w.jobs.values()].map((job) => job.rev)).toEqual(jobs.map((job) => job.rev + 1));
     expect(new Set(w.calls.saved.map((job) => job.jobId)).size).toBe(w.calls.saved.length);
-    expect(w.calls.ended).toEqual([{ reclassifyRanFor: 1, classifierVersion: 1 }]);
+    expect(w.calls.ended).toEqual([{}]);
     // And a second reclassify run of the same board finds nothing to write.
     w.board.visit = { ...reclassify, seq: 5 };
     await expect(w.run(5)).resolves.toMatchObject({ reclassified: 0 });
@@ -1341,7 +1335,7 @@ describe('a reclassify visit (#380)', () => {
     expect(w.calls.ended).toEqual([]);
     await expect(w.run(2)).resolves.toMatchObject({ outcome: 'ended', reclassified: 5 });
     expect(w.calls.saved.map((job) => job.jobId)).toEqual(ids.map((id) => `job-${id}`));
-    expect(w.calls.ended).toEqual([{ reclassifyRanFor: 1, classifierVersion: 1 }]);
+    expect(w.calls.ended).toEqual([{}]);
     expect(w.calls.requests).toEqual([]);
   });
 
@@ -1417,10 +1411,10 @@ describe('a reclassify visit (#380)', () => {
     });
     expect(w.calls.saved.map((job) => job.jobId)).toEqual(['job-1']);
     expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
-    expect(w.calls.ended).toEqual([{ reclassifyRanFor: 1 }]);
+    expect(w.calls.ended).toEqual([{}]);
   });
 
-  it('goes on past a job it cannot read on a long board, and withholds only the board’s version', async () => {
+  it('goes on past a job it cannot read on a long board, and still ends `unreadable`', async () => {
     const ids = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
     const jobs = unread(await stored(ids));
     const w = world({ jobs, board: { visit: reclassify } });
@@ -1445,7 +1439,7 @@ describe('a reclassify visit (#380)', () => {
     });
     // Every job but the one it could not read, and no version for the board.
     expect(w.calls.saved).toHaveLength(24);
-    expect(w.calls.ended).toEqual([{ reclassifyRanFor: 1 }]);
+    expect(w.calls.ended).toEqual([{}]);
   });
 
   it('ends the visit on its last delivery when a run fails, so the board’s list visits go on', async () => {
@@ -1486,27 +1480,6 @@ describe('a reclassify visit (#380)', () => {
     };
     await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 1 });
     expect(reads).toBe(0);
-  });
-});
-
-describe('the board’s classifier version from a list visit (#380)', () => {
-  it('is written by a whole, sure read with nothing left to read again', async () => {
-    const w = world({ answers: { [LIST]: page(['1', '2']) } });
-    w.cache.set(HOST, '');
-    await w.run();
-    expect(w.calls.ended[0]).toMatchObject({ classifierVersion: READERS.version });
-  });
-
-  it('is not written while a job listed without its text reads differently now', async () => {
-    const jobs = (await visitedOnce(['1'])).map((job) => ({
-      ...job,
-      field: 'unclassified' as const,
-      occ: { method: 'none' as const, confidence: 0 },
-    }));
-    const w = world({ jobs, answers: { [LIST]: page(['1']) } });
-    w.cache.set(HOST, '');
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
-    expect(w.calls.ended[0]).not.toHaveProperty('classifierVersion');
   });
 });
 
@@ -1579,45 +1552,65 @@ describe('a list visit corrects what an older classifier read from the list’s 
     const board = w.board as CatalogBoard & { listHash?: string };
     if (end.validator === null) delete board.listHash;
     else if (end.validator !== undefined) board.listHash = end.validator;
-    if (end.classifierVersion !== undefined) board.classifierVersion = end.classifierVersion;
     board.visit = { state: 'queued', seq: board.visit.seq + 1, visitId: VISIT, reason: 'schedule' };
     w.cache.set(HOST, '');
   };
 
-  it('on a list with a validator, rewrites past its bound at the next visits, then marks the board', async () => {
+  /** The validator a text list stores, with the readers' version (`textValidator`). */
+  const ours = (validator: string, version = READERS.version) => `r${version}|${validator}`;
+
+  it('reads a list whole while its validator was saved before #380, then keeps one with its readers’ version', async () => {
     const ids = Array.from({ length: RECLASSIFIED_PER_RUN + 5 }, (_, i) =>
       String(i).padStart(3, '0'),
     );
     const w = world({
       jobs: older(await storedFrom(ids)),
+      // As stored before this change: no readers' version.
       board: { listHash: 'list:abc', counts: { open: ids.length, detailsWanted: 0 } },
       answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
     });
     w.cache.set(HOST, '');
-    // The board's version is behind: the list is read whole, not answered "unchanged".
+    // Not trusted: the list is read whole, not answered "unchanged".
     await expect(w.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 100 });
-    // Rewrites were left over: no validator kept, and the board is not marked.
+    // Rewrites were left over: no validator kept.
     expect(w.calls.ended[0]).toMatchObject({ validator: null });
-    expect(w.calls.ended[0]).not.toHaveProperty('classifierVersion');
     // A complete read for all that: closes and dates as ever.
     expect(w.calls.ended[0]).toMatchObject({ lastCompleteAt: iso(NOW), open: ids.length });
     nextVisit(w);
     await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 5 });
-    expect(w.calls.ended[1]).toMatchObject({ validator: 'list:abc', classifierVersion: 1 });
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
     expect([...w.jobs.values()].every((job) => job.classifierVersion === 1)).toBe(true);
     // And then the list is "unchanged" again.
     nextVisit(w);
     await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
     expect(w.calls.ended[2]).not.toHaveProperty('validator');
+    expect(w.calls.requests.at(-1)).toBe(LIST);
   });
 
-  /** The board's next reclassify visit (the script queues one). */
-  const nextReclassify = (w: ReturnType<typeof world>) => {
-    nextVisit(w);
-    w.board.visit = { ...w.board.visit, reason: 'reclassify' };
-  };
+  it('corrects what a rolled-back build wrote: its own validator is not trusted', async () => {
+    const ids = ['1', '2'];
+    const current = await storedFrom(ids);
+    const w = world({
+      // An older build read the jobs as it knew how, and stored its own validator, unprefixed.
+      jobs: older(current),
+      board: { listHash: 'list:abc', counts: { open: 2, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 1, reclassified: 2 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'it', workplace: 'hybrid' });
+    expect(w.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    // One saved by another readers' version is not trusted either.
+    const other = world({
+      jobs: older(current),
+      board: { listHash: ours('list:abc', 0), counts: { open: 2, detailsWanted: 0 } },
+      answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
+    });
+    other.cache.set(HOST, '');
+    await expect(other.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 2 });
+  });
 
-  it('is the only visit that marks a board whose list carries text, however many reclassify visits ran', async () => {
+  it('reads whole after a reclassify visit, which leaves the validator as it is', async () => {
     const ids = ['1', '2'];
     // Stored before the packs: the feed's own values, with no note of what came from the text.
     const jobs = older(await storedFrom(ids)).map(
@@ -1635,35 +1628,57 @@ describe('a list visit corrects what an older classifier read from the list’s 
       },
       answers: { [LIST]: { ...textList(ids), validator: 'list:abc' } },
     });
-    // A reclassify visit has no text: it reads the titles again, and does not mark the board.
+    // A reclassify visit has no text: it reads the titles again, and writes nothing of the board.
     await expect(w.run()).resolves.toMatchObject({
       outcome: 'ended',
       why: 'reclassify',
       reclassified: 2,
     });
-    expect(w.calls.ended[0]).toEqual({ reclassifyRanFor: 1 });
-    // Nor does the next one, with nothing left to rewrite.
-    nextReclassify(w);
-    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'ended', reclassified: 0 });
-    expect(w.calls.ended[1]).toEqual({ reclassifyRanFor: 1 });
+    expect(w.calls.ended[0]).toEqual({});
     expect(w.calls.requests).toEqual([]);
     nextVisit(w);
     // The list is byte for byte the same; it is read whole all the same, and corrects the jobs.
-    const report = await w.run(3);
+    const report = await w.run(2);
     expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, reclassified: 2 });
     expect(w.jobs.get('job-1')).toMatchObject({ workplace: 'hybrid', salary: { basis: 'ctc' } });
-    expect(w.calls.ended[2]).toMatchObject({ classifierVersion: 1, validator: 'list:abc' });
-    // Marked: "unchanged" from then on.
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
+    // "Unchanged" from then on.
     nextVisit(w);
-    await expect(w.run(4)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
-    expect(w.calls.ended[3]).not.toHaveProperty('validator');
+    await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
+    expect(w.calls.ended[2]).not.toHaveProperty('validator');
   });
 
-  it('marks a board read over two pages, once every open job was listed and read', async () => {
+  it('keeps a validator after a whole read over two pages, or with a listing it cannot read', async () => {
     const PAGE2 = `https://${HOST}/list?page=2`;
-    const jobs = older(await storedFrom(['1', '2']));
+    const paged = world({
+      jobs: older(await storedFrom(['1', '2'])),
+      board: { counts: { open: 2, detailsWanted: 0 } },
+      answers: {
+        [LIST]: { ...textList(['1']), complete: false, next: '2' },
+        [PAGE2]: { ...textList(['2']), validator: 'list:abc' },
+      },
+    });
+    paged.cache.set(HOST, '');
+    await expect(paged.run()).resolves.toMatchObject({ requests: 2, reclassified: 2 });
+    expect(paged.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    const skipped = world({
+      jobs: older(await storedFrom(['1', '2'])),
+      // One listing with no title: skipped.
+      answers: { [LIST]: { ...textList(['1', '2']), skipped: 1, validator: 'list:abc' } },
+    });
+    skipped.cache.set(HOST, '');
+    await expect(skipped.run()).resolves.toMatchObject({ reclassified: 2 });
+    expect(skipped.calls.ended[0]).toMatchObject({ validator: ours('list:abc') });
+    nextVisit(skipped);
+    await skipped.run(2);
+    // "Unchanged": no stored job read.
+    expect(skipped.calls.ended[1]).not.toHaveProperty('validator');
+  });
+
+  it('saves no validator for a visit whose runs read with two readers’ versions, so the next reads whole', async () => {
+    const PAGE2 = `https://${HOST}/list?page=2`;
     const w = world({
-      jobs,
+      jobs: await storedFrom(['1', '2']),
       board: { counts: { open: 2, detailsWanted: 0 } },
       answers: {
         [LIST]: { ...textList(['1']), complete: false, next: '2' },
@@ -1671,74 +1686,94 @@ describe('a list visit corrects what an older classifier read from the list’s 
       },
     });
     w.cache.set(HOST, '');
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 2, reclassified: 2 });
-    expect(w.calls.ended[0]).toMatchObject({ classifierVersion: 1, validator: 'list:abc' });
-  });
-
-  it('marks a board with a listing it cannot read, then answers "unchanged" from its next visit', async () => {
-    const ids = ['1', '2'];
-    const w = world({
-      jobs: older(await storedFrom(ids)),
-      board: { listHash: 'list:abc', counts: { open: 2, detailsWanted: 0 } },
-      // One listing with no title: skipped.
-      answers: { [LIST]: { ...textList(ids), skipped: 1, validator: 'list:abc' } },
-    });
-    w.cache.set(HOST, '');
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', reclassified: 2 });
-    expect(w.calls.ended[0]).toMatchObject({ classifierVersion: 1, validator: 'list:abc' });
-    nextVisit(w);
-    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', reclassified: 0 });
-    // "Unchanged": no stored job read.
-    expect(w.calls.ended[1]).not.toHaveProperty('validator');
-    expect(w.calls.ended[1]).not.toHaveProperty('lastChangeAt');
-  });
-
-  it('marks a board over a visit of several runs, unless an earlier run left a job behind', async () => {
-    const PAGE2 = `https://${HOST}/list?page=2`;
-    const second = async (behind: boolean) => {
-      const w = world({
-        jobs: older(await storedFrom(['1', '2'])),
-        board: { counts: { open: 2, detailsWanted: 0 } },
-        answers: { [PAGE2]: textList(['2']) },
-      });
-      // The earlier run listed and read job 1.
-      w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
-      w.files.place = {
-        at: iso(NOW - 150_000),
-        seen: ['job-1'],
-        changed: false,
-        ...(behind ? { behind: true } : {}),
-      };
-      await w.run();
-      return w.calls.ended[0];
+    // Run 1, by the build before a deploy: readers that know less, and past its budget.
+    const load = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return load(key);
     };
-    expect(await second(false)).toMatchObject({ classifierVersion: 1 });
-    expect(await second(true)).not.toHaveProperty('classifierVersion');
+    w.deps.readers = { ...READERS, version: 0, read: (job) => feedReading(job) };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', reclassified: 1 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'unclassified' });
+    expect(w.files.place).toMatchObject({ readers: 0 });
+    // Run 2, by the new build.
+    w.deps.jobs.boardJobs = load;
+    w.deps.readers = READERS;
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'read', requests: 1 });
+    expect(w.calls.ended[0]).toMatchObject({ validator: null });
+    // The next visit reads the list whole, and reads job 1 again.
+    nextVisit(w);
+    await expect(w.run(3)).resolves.toMatchObject({ outcome: 'read', reclassified: 1 });
+    expect(w.jobs.get('job-1')).toMatchObject({ field: 'it' });
+    expect(w.calls.ended[1]).toMatchObject({ validator: ours('list:abc') });
   });
 
-  it('does not mark a board with an open job it did not list', async () => {
-    // Job 3 is held open by the close rules (an earlier paged read missed it too).
-    const PAGE2 = `https://${HOST}/list?page=2`;
-    const w = world({
-      jobs: older(await storedFrom(['1', '2', '3'])),
-      board: { counts: { open: 3, detailsWanted: 0 } },
-      answers: {
-        [LIST]: { ...textList(['1']), complete: false, next: '2' },
-        [PAGE2]: textList(['2']),
-      },
-    });
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', held: 1 });
-    expect(w.jobs.get('job-3')?.closedAt).toBeUndefined();
-    expect(w.calls.ended[0]).not.toHaveProperty('classifierVersion');
-  });
-
-  it('stores a job the readers throw on with the feed’s values, logs once, and does not mark the board', async () => {
+  it('keeps a stored job’s reading when the readers throw on it, logs once, and saves no validator', async () => {
     const ids = ['1', '2', '3'];
-    const w = world({
+    const listing = (id: string) =>
+      listed(id, { description: 'x', jobUrl: `https://${HOST}/v2/${id}` });
+    const first = world({
       answers: {
         [LIST]: { ...textList([]), jobs: ids.map((id) => listed(id, { description: 'x' })) },
       },
     });
+    first.tick(-3 * DAY);
+    await first.run();
+    const w = world({
+      jobs: [...first.jobs.values()],
+      // Job 1's link changed; job 4 is new.
+      answers: {
+        [LIST]: {
+          ...textList([]),
+          jobs: [
+            listing('1'),
+            listed('2', { description: 'x' }),
+            listed('3', { description: 'x' }),
+            listed('4', { description: 'x' }),
+          ],
+          validator: 'list:abc',
+        },
+      },
+    });
+    w.cache.set(HOST, '');
+    const read = READERS.read;
+    w.deps.readers = {
+      ...READERS,
+      read: (job, employer) => {
+        if (job.title === 'Engineer 1' || job.title === 'Engineer 4') {
+          throw new Error('a reader failed');
+        }
+        return read(job, employer);
+      },
+    };
+    const before = first.jobs.get('job-1') as CatalogJob;
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 2 });
+    // Changed: written with its new link, and the reading it had.
+    expect(w.jobs.get('job-1')).toMatchObject({
+      jobUrl: `https://${HOST}/v2/1`,
+      field: before.field,
+      occ: before.occ,
+      classifierVersion: before.classifierVersion,
+    });
+    // New: stored with the feed's values, unclassified.
+    expect(w.jobs.get('job-4')).toMatchObject({ field: 'unclassified', title: 'Engineer 4' });
+    expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
+    expect(w.calls.ended[0]?.validator).toBeNull();
+  });
+
+  it('fails the visit before writing anything when the readers throw on most of a page, and does not blame the adapter', async () => {
+    const stored = await storedFrom(['1', '2', '3', '9']);
+    const w = world({
+      jobs: stored,
+      // Job 9 is no longer listed: a complete read would close it.
+      answers: {
+        [LIST]: {
+          ...textList([]),
+          jobs: ['1', '2', '3'].map((id) => listed(id, { description: 'x' })),
+        },
+      },
+    });
+    w.cache.set(HOST, '');
     const read = READERS.read;
     w.deps.readers = {
       ...READERS,
@@ -1747,10 +1782,16 @@ describe('a list visit corrects what an older classifier read from the list’s 
         return read(job, employer);
       },
     };
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 3 });
-    expect(w.jobs.get('job-2')).toMatchObject({ field: 'unclassified', title: 'Engineer 2' });
-    expect(w.calls.logs.filter(([level]) => level === 'error')).toHaveLength(1);
-    expect(w.calls.ended[0]).not.toHaveProperty('classifierVersion');
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'classifier_failed',
+      written: 0,
+      closed: 0,
+    });
+    expect(w.calls.saved).toEqual([]);
+    expect(w.jobs.get('job-9')?.closedAt).toBeUndefined();
+    // Not counted toward the adapter's trip.
+    expect(w.calls.counted).toEqual([]);
   });
 
   it('counts a rewrite the store says it holds already as written', async () => {

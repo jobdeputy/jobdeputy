@@ -196,16 +196,11 @@ describe('ending a visit (#372)', () => {
     expect(said).not.toContain('status');
   });
 
-  it('#380: writes the board’s classifier version and the version a reclassify visit ran for, and nothing else', async () => {
-    const done = client();
-    await done.store.endVisit(BOARD, OWN, { classifierVersion: 2, reclassifyRanFor: 2 });
-    expect(update(done.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", classifierVersion = 2, reclassifyRanFor = 2',
-    );
-    const ran = client();
-    await ran.store.endVisit(BOARD, OWN, { reclassifyRanFor: 2 });
-    expect(update(ran.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", reclassifyRanFor = 2',
+  it('#380: keeps a text list’s hash with its readers’ version as a list hash', async () => {
+    const versioned = client();
+    await versioned.store.endVisit(BOARD, OWN, { validator: 'r3|list:abc' });
+    expect(update(versioned.input())).toBe(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", listHash = "r3|list:abc" REMOVE etag',
     );
   });
 

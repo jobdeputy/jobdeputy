@@ -326,9 +326,11 @@ export async function runVisit(
   let cursor = placed ? board.visit.cursor : undefined;
   const seen = new Set(placed?.seen ?? []);
   let changed = placed?.changed ?? false;
-  // #380: this visit (any of its runs) left a listed job not read with this classifier, or a
-  // classifier rewrite over its cap: see `marksBoard`.
-  let unmarked = placed?.behind === true;
+  // #380: every run of this visit so far read every listed job with these readers, threw on
+  // none and left no classifier rewrite over its cap: only then may a list whose jobs carry
+  // their text save a validator (`textValidator`). A place an older build saved has no
+  // `readers`, so it is not.
+  let steady = placed === undefined || placed.readers === deps.readers.version;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -385,7 +387,7 @@ export async function runVisit(
     const some = jobs.slice(0, Math.max(0, RECLASSIFIED_PER_RUN - rewrites));
     if (some.length < jobs.length) {
       leftOver = true;
-      unmarked = true;
+      steady = false;
     }
     rewrites += some.length;
     const when = deps.now().toISOString();
@@ -761,23 +763,30 @@ export async function runVisit(
       ...(board.name !== undefined ? { employer: board.name } : {}),
     };
     const options = {
-      // #380: each listed job is read before it is compared (see `diffListed`).
+      // #380: each listed job is read before it is compared (see `diffListed`), and one listed
+      // unchanged without its text again as a reclassify visit would.
       classify: deps.readers.read,
+      reread: deps.readers.reread,
       wantsDescription: (field: string, countries: readonly string[]) =>
         isLaunched(switches, field, countries),
     };
-    // Only a read from the list's start may answer "unchanged" (#380: see `sendsValidator`).
+    // Only a read from the list's start may answer "unchanged". #380: on a feed whose list
+    // carries the jobs' text, only a validator saved by a read with these readers (`textValidator`).
+    const textList = carriesText(adapter);
+    const saved = board.etag ?? board.listHash;
     let validator =
-      cursor === undefined && sendsValidator(adapter, board, deps.readers.version)
-        ? (board.etag ?? board.listHash)
-        : undefined;
-    // Jobs the readers threw on (stored with the feed's values): logged once a run.
+      cursor !== undefined
+        ? undefined
+        : textList
+          ? trustedValidator(saved, deps.readers.version)
+          : saved;
+    // Jobs the readers threw on: logged once a run.
     let unreadableByReader = 0;
     const logUnread = () => {
       if (unreadableByReader === 0) return;
       deps.log(
         'error',
-        'The classifier could not read some listed jobs; the feed’s values were kept',
+        'The classifier could not read some listed jobs: stored ones keep their reading, new ones are unclassified',
         {
           boardKey,
           jobs: unreadableByReader,
@@ -845,6 +854,13 @@ export async function runVisit(
         });
       }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
+      // #380: readers that throw on most of a page are at fault, not the site: the visit fails
+      // before anything of the page is written, so no close follows a half-read board.
+      if (diff.unread > 0 && diff.unread * 2 > page.jobs.length) {
+        throw new ReadersFailedError(
+          `The classifier threw on ${diff.unread} of ${page.jobs.length} jobs`,
+        );
+      }
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
       // ever.
@@ -864,10 +880,8 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of listedIds) named.add(id);
-      // #380: a listed job not read with this classifier (its list has no text and it reads
-      // differently, a page kept and not read again (#391), or one the readers threw on).
-      if (diff.behind > 0 || kept.length > 0) unmarked = true;
       unreadableByReader += diff.unread;
+      if (diff.unread > 0) steady = false;
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -936,9 +950,12 @@ export async function runVisit(
         held: plan.hold.length,
         // #380: not with classifier rewrites left over: the next visit must read the list again
         // to reach them (a capped rewrite is no incomplete list: closes and dates are as ever).
-        ...(listed !== undefined && !leftOver ? { validator: listed } : {}),
-        ...(marksBoard(unmarked, openJobs(all), seen)
-          ? { classifierVersion: deps.readers.version }
+        ...(listed !== undefined && !leftOver
+          ? textList
+            ? steady
+              ? { validator: textValidator(listed, deps.readers.version) }
+              : {}
+            : { validator: listed }
           : {}),
         // #387: a board added from a list takes its change date from its own read, too.
         ...(newest !== undefined ? { newestPostedAt: newest } : {}),
@@ -954,7 +971,7 @@ export async function runVisit(
     if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });
     return finish(
       { kind: stopped.kind, code: stopped.code, ...(await part()) },
-      { count: { adapter: adapter.id, failed: stopped.format === true } },
+      stopped.noCount ? {} : { count: { adapter: adapter.id, failed: stopped.format === true } },
     );
   }
   if (result === undefined) {
@@ -963,7 +980,7 @@ export async function runVisit(
       at: atIso,
       seen: [...seen],
       changed,
-      ...(unmarked ? { behind: true as const } : {}),
+      ...(steady ? { readers: deps.readers.version } : {}),
     });
     const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
@@ -977,7 +994,10 @@ export async function runVisit(
   /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */
   async function stoppedBy(
     error: unknown,
-  ): Promise<{ kind: 'not_now' } | { kind: 'failed' | 'blocked'; code: string; format?: true }> {
+  ): Promise<
+    | { kind: 'not_now' }
+    | { kind: 'failed' | 'blocked'; code: string; format?: true; noCount?: true }
+  > {
     if (error instanceof Stop) {
       return error.kind === 'not_now'
         ? { kind: 'not_now' }
@@ -992,6 +1012,14 @@ export async function runVisit(
     }
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };
+    }
+    // #380: the classifier's fault, not the feed's: never counted toward the adapter's trip.
+    if (error instanceof ReadersFailedError) {
+      deps.log('error', 'The classifier threw on most of a catalog page; the visit failed', {
+        boardKey,
+        detail: error.message,
+      });
+      return { kind: 'failed', code: 'classifier_failed', noCount: true };
     }
     // #391: robots.txt disallows every sitemap of the board, or every job page.
     if (error instanceof BlockedByRobotsError)
@@ -1054,39 +1082,40 @@ function noteUnclassified(report: VisitReport, title: string) {
 }
 
 /**
- * #380: whether a list visit sends the board's saved validator. Not on a feed whose list carries
- * the jobs' text (Ashby, Gem) while the board is not marked with this classifier version: an
- * "unchanged" answer would leave what was read from the text as an older classifier read it,
- * and only a read of the list can correct it (a reclassify visit has no text). Always on the
- * sitemap adapter's: its validator carries its own mark and its place in the round of pages it
- * reads again, so without it the round never moves on; those re-reads correct its jobs in turn.
+ * #380: a feed whose list carries the jobs' text (Ashby, Gem): an "unchanged" answer there would
+ * leave what an older classifier read from the text as it read it, so its validator is trusted
+ * only with the readers' version it was saved by. Not the sitemap adapter's: its validator
+ * carries its own mark and its place in the round of pages it reads again (without it the round
+ * never moves on), so it is always sent as it is, and those re-reads correct its jobs in turn.
  */
-export function sendsValidator(
-  adapter: Pick<SourceAdapter, 'family' | 'supports'>,
-  board: Pick<CatalogBoard, 'classifierVersion'>,
-  version: number,
-): boolean {
-  if (adapter.family === 'sitemap' || !adapter.supports.descriptionInList) return true;
-  return board.classifierVersion === version;
+export function carriesText(adapter: Pick<SourceAdapter, 'family' | 'supports'>): boolean {
+  return adapter.family !== 'sitemap' && adapter.supports.descriptionInList;
 }
 
 /**
- * #380, the one rule for a list visit marking its board with the classifier version (the
- * board's `classifierVersion`; docs/flows/catalog.md, "Improving it later"): after the close
- * pass of a complete read, every job still open was listed in this visit (any of its pages and
- * runs) and read with this version's readers, and no rewrite was left over the cap. A job not
- * listed (one a held-back close keeps open), a listing kept and not read again (#391), a job a
- * reader threw on, or one listed without its text whose reading differs (a reclassify visit's)
- * keeps the board unmarked. One unreadable listing or a second page does not, as long as every
- * open job was read.
+ * #380: a text list's validator as stored: `r<readers' version>|<the adapter's validator>`. Saved
+ * only by a visit that read the whole list with one readers' version from its first run to its
+ * last, threw on no job and left no classifier rewrite over its cap.
  */
-export function marksBoard(
-  unmarked: boolean,
-  open: readonly Pick<CatalogJob, 'jobId'>[],
-  seen: ReadonlySet<string>,
-): boolean {
-  return !unmarked && open.every((job) => seen.has(job.jobId));
+export function textValidator(validator: string, version: number): string {
+  return `r${version}|${validator}`;
 }
+
+/**
+ * #380: the adapter's validator inside a stored one, only if it names these readers' version.
+ * Anything else (one stored before #380 or by an older build, unprefixed; another version) is
+ * not trusted: no validator is sent, and the list is read whole. Split at the first `|`, so the
+ * adapter's own may hold one. Ashby's and Gem's are `list:<hash>`, which never starts with
+ * `r<digits>|`, so an older build's value cannot pass for a prefixed one.
+ */
+export function trustedValidator(stored: string | undefined, version: number): string | undefined {
+  const match = stored === undefined ? null : /^r(\d+)\|/.exec(stored);
+  if (match === null || Number(match[1]) !== version) return undefined;
+  return (stored as string).slice(match[0].length);
+}
+
+/** #380: the classifier threw on most of a page: the visit fails, the adapter is not blamed. */
+class ReadersFailedError extends Error {}
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */
 function visitTime(placed: string | undefined, startedAt: string | undefined, started: number) {

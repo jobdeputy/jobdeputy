@@ -67,7 +67,7 @@ describe('the planner pass over catalog-boards (#371)', () => {
 });
 
 describe('the reclassify script’s reads and writes (#380)', () => {
-  it('reads every board’s status, visit, open jobs and classifier versions, and skips the rest', async () => {
+  it('reads every board’s status, adapter, visit, open jobs and last queued version, and skips the rest', async () => {
     const visit = { state: 'idle', seq: 2 };
     const pages = [
       {
@@ -75,23 +75,28 @@ describe('the reclassify script’s reads and writes (#380)', () => {
           {
             boardKey: 'greenhouse:acme',
             status: 'ok',
+            adapter: 'greenhouse',
             visit,
             counts: { open: 4 },
-            classifierVersion: 1,
-            reclassifyRanFor: 2,
+            reclassifyQueuedFor: 2,
           },
           { boardKey: 'ADAPTER#workday', tripped: true },
           { boardKey: 'greenhouse:jd-test-1234', status: 'ok', visit, counts: { open: 1 } },
         ],
         LastEvaluatedKey: { boardKey: 'x' },
       },
-      { Items: [{ boardKey: 'lever:globex', status: 'new', visit }, { boardKey: 'META#boards' }] },
+      {
+        Items: [
+          { boardKey: 'lever:globex', status: 'new', adapter: 'lever', visit },
+          { boardKey: 'META#boards' },
+        ],
+      },
     ];
     const { send, client: c } = client(() => pages.shift());
     const boards = await new CatalogBoardRepository(c, 'boards').reclassifyScan();
     expect(send.mock.calls[0]?.[0].input).toEqual({
       TableName: 'boards',
-      ProjectionExpression: 'boardKey, #status, visit, counts, classifierVersion, reclassifyRanFor',
+      ProjectionExpression: 'boardKey, #status, adapter, visit, counts, reclassifyQueuedFor',
       ExpressionAttributeNames: { '#status': 'status' },
     });
     expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'x' });
@@ -99,19 +104,19 @@ describe('the reclassify script’s reads and writes (#380)', () => {
       {
         boardKey: 'greenhouse:acme',
         status: 'ok',
+        adapter: 'greenhouse',
         visit,
         open: 4,
-        classifierVersion: 1,
-        reclassifyRanFor: 2,
+        reclassifyQueuedFor: 2,
       },
-      { boardKey: 'lever:globex', status: 'new', visit, open: 0 },
+      { boardKey: 'lever:globex', status: 'new', adapter: 'lever', visit, open: 0 },
     ]);
   });
 
-  it('queues a reclassify visit on an idle board it may read, only if nothing changed', async () => {
+  it('queues a reclassify visit on an idle board it may read, only if nothing changed, and records the attempt', async () => {
     const { send, client: c } = client();
     const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
-    const visit = await repo.requestReclassify('greenhouse:acme', { seq: 3 });
+    const visit = await repo.requestReclassify('greenhouse:acme', { seq: 3 }, 2);
     expect(visit).toMatchObject({
       state: 'queued',
       seq: 4,
@@ -121,11 +126,14 @@ describe('the reclassify script’s reads and writes (#380)', () => {
     const input = send.mock.calls[0]?.[0].input;
     expect(input).toMatchObject({
       Key: { boardKey: 'greenhouse:acme' },
-      UpdateExpression: 'SET visit = :visit',
+      UpdateExpression:
+        'SET visit = :visit, reclassifyQueuedFor = :version, reclassifyQueuedAt = :at',
       ConditionExpression:
         'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2)',
     });
     expect(input.ExpressionAttributeValues).toMatchObject({
+      ':version': 2,
+      ':at': NOW.toISOString(),
       ':seq': 3,
       ':idle': 'idle',
       ':s0': 'new',
@@ -136,11 +144,18 @@ describe('the reclassify script’s reads and writes (#380)', () => {
       throw conditionFailed();
     });
     await expect(
-      new CatalogBoardRepository(busy.client, 'boards').requestReclassify('greenhouse:acme', {
-        seq: 3,
-      }),
+      new CatalogBoardRepository(busy.client, 'boards').requestReclassify(
+        'greenhouse:acme',
+        { seq: 3 },
+        2,
+      ),
     ).resolves.toBeUndefined();
-    await expect(repo.requestReclassify('ROBOTS#x', { seq: 1 })).rejects.toThrow('Not a board key');
+    await expect(repo.requestReclassify('ROBOTS#x', { seq: 1 }, 2)).rejects.toThrow(
+      'Not a board key',
+    );
+    await expect(repo.requestReclassify('greenhouse:acme', { seq: 1 }, 1.5)).rejects.toThrow(
+      'Not a version',
+    );
   });
 });
 
