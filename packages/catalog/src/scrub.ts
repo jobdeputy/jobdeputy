@@ -259,7 +259,7 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // A figure's words just before ("Revenue grew to 2000000000", "Ticket 4155550100"): unless a
   // label said otherwise (above), not a phone.
-  if (!marked && AMOUNT_NEAR.test(before)) return false;
+  if (!marked && /^\d+$/.test(match) && AMOUNT_NEAR.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
   // "1 000 000 000", "192.168.100.200") are not. A run of ten digits is one unless it starts
@@ -421,6 +421,11 @@ export function scrubPersonalData(text: string): string {
     );
     // Untouched, a line keeps its own spacing.
     let line = keptSentences.length === sentences.length ? original : keptSentences.join(' ');
+    // A contact sentence went: a title right under it goes too.
+    if (keptSentences.length < sentences.length) {
+      signature = 2;
+      named = true;
+    }
     // The whole line names one, though no sentence of it does alone ("Contact: Jane St. Clair"):
     // it goes.
     if (

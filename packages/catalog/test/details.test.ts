@@ -183,7 +183,7 @@ describe('a job once its description is stored (#381)', () => {
     expect(marked.map((j) => [j.jobId, j.detail, j.rev])).toEqual([
       ['yes', { state: 'wanted' }, 4],
       ['no-facts', { state: 'wanted', kept: true }, 4],
-      ['tried-once', { state: 'wanted', kept: true }, 4],
+      ['tried-once', { state: 'wanted', kept: true, tries: 1 }, 4],
     ]);
   });
 

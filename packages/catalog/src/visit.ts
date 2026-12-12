@@ -927,7 +927,11 @@ function withReading(
               ? { state: 'wanted' as const, kept: true as const }
               : { state: 'wanted' as const },
         }
-      : {}),
+      : stored.detail.kept === true &&
+          wantsDescription?.(next.field ?? stored.field, next.countries ?? []) !== true
+        ? // #381: wanted only for facts its new field no longer wants: its text served again.
+          { detail: { state: 'fetched' as const } }
+        : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,
   };

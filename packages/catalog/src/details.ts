@@ -157,7 +157,18 @@ export function launchedTexts(
       hasFacets(job.field) &&
       launched(job.field, job.countries ?? [])
     ) {
-      marked.push({ ...job, detail: { state: 'wanted', kept: true }, rev: job.rev + 1 });
+      // Its tries from a person's requests go with it: a posting that failed is not given more.
+      const { triedAt, tries } = job.detail;
+      marked.push({
+        ...job,
+        detail: {
+          state: 'wanted',
+          kept: true,
+          ...(triedAt !== undefined ? { triedAt } : {}),
+          ...(tries !== undefined ? { tries } : {}),
+        },
+        rev: job.rev + 1,
+      });
       continue;
     }
     if (job.detail.state !== 'not_needed') continue;

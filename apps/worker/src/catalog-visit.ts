@@ -1026,7 +1026,17 @@ export async function runVisit(
       await save(
         left
           .filter((job) => job.detail.state === 'wanted')
-          .map((job) => ({ ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 })),
+          .map((job) =>
+            // One wanted only for its facts (`kept`) keeps its text, served, its facts unread.
+            job.detail.kept === true
+              ? {
+                  ...job,
+                  ...(job.facets === undefined ? { facets: {} } : {}),
+                  detail: { state: 'fetched' as const },
+                  rev: job.rev + 1,
+                }
+              : { ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 },
+          ),
         'written',
       );
       return { more: false };
