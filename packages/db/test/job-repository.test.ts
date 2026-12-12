@@ -1189,8 +1189,13 @@ describe('JobRepository.setStage (#52)', () => {
       const tx = transactions(matched.send)[0];
       expect(tx?.input.TransactItems?.slice(2)).toEqual([guardItem, board]);
       const update = tx?.input.TransactItems?.[0]?.Update;
-      expect(update?.ConditionExpression).toContain('#catalogRef = :wasRef');
-      expect(update?.ExpressionAttributeValues?.[':wasRef']).toEqual(ref);
+      expect(update?.ConditionExpression).toContain(
+        '#catalogRef.#refBoard = :wasBoard AND #catalogRef.#refJob = :wasJob',
+      );
+      expect(update?.ExpressionAttributeValues).toMatchObject({
+        ':wasBoard': 'greenhouse:acme',
+        ':wasJob': 'catalog-1',
+      });
       // Not matched when read: it must still be unmatched.
       const bare = store([brought]);
       await repo(bare.c).setStage(

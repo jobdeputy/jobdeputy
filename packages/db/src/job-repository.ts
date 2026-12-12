@@ -6,6 +6,7 @@ import {
   JOB_SUMMARY_FIELDS,
   type JobStage,
 } from '@jobdeputy/shared';
+import { BROUGHT_COMPANY_PREFIX } from '@jobdeputy/shared/brought-job';
 import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
@@ -1062,16 +1063,23 @@ export class JobRepository {
     }
     // #518: a brought job's cooldown items follow its match as read: one matched or unmatched
     // meanwhile fails the write, and the change is tried again from a fresh read.
+    // Brought as the guard tells it (its `name:` key), or by its origin.
     if (
       'items' in checked &&
       checked.items?.length &&
-      (job.origin === 'pasted' || job.origin === 'agent')
+      (job.companyKey.startsWith(BROUGHT_COMPANY_PREFIX) ||
+        job.origin === 'pasted' ||
+        job.origin === 'agent')
     ) {
       names['#catalogRef'] = 'catalogRef';
       if (job.catalogRef === undefined) conditions.push('attribute_not_exists(#catalogRef)');
       else {
-        conditions.push('#catalogRef = :wasRef');
-        values[':wasRef'] = job.catalogRef;
+        // Its two values, each a scalar (as dropMatchedApply compares them).
+        names['#refBoard'] = 'boardKey';
+        names['#refJob'] = 'jobId';
+        conditions.push('#catalogRef.#refBoard = :wasBoard', '#catalogRef.#refJob = :wasJob');
+        values[':wasBoard'] = job.catalogRef.boardKey;
+        values[':wasJob'] = job.catalogRef.jobId;
       }
     }
     // #125: the versions this change records (applying) or lets go (undoing an apply).

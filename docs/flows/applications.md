@@ -93,6 +93,7 @@ A job brought in (#385, #386) is filed under its employer's name (`name:<employe
 - Matches counts a matched brought job's applications the same way, and so does the auto-apply check;
 - undoing the apply takes the entry out of each item that holds this apply's time. A re-apply keeps each item's own earlier time, and an item that never held one gets the new time. A match removed after the apply leaves the board's entry to age out;
 - a job found in both items is counted once, at its later time;
+- applies made before #518 were written to the employer's item only: a matched brought job still counts them (it reads both), but the board's crawled jobs don't;
 - applying to both the brought job and the crawled one counts as two applications. The two have different IDs until the employer table (catalog build step 3) makes them one job.
 
 ## Applications

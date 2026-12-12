@@ -587,6 +587,16 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
     expect(JSON.parse((await ask(d)).body).reasons).toEqual(['cooling_down', 'daily_cap']);
   });
 
+  it('the job’s own earlier entry never counts against it (#518: as Matches counts)', async () => {
+    const { d, companyApplied } = autoDeps();
+    companyApplied.getFor.mockResolvedValueOnce({
+      a: '2026-12-01T00:00:00.000Z',
+      b: '2026-12-02T00:00:00.000Z',
+      [JOB]: AT.toISOString(),
+    });
+    expect(JSON.parse((await ask(d)).body).reasons ?? []).not.toContain('cooling_down');
+  });
+
   it('the person’s lower cap applies; a slot taken meanwhile is the cap too', async () => {
     const { d, autoApply } = autoDeps();
     autoApply.usedToday.mockResolvedValueOnce(2);

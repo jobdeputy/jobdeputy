@@ -406,7 +406,14 @@ async function autoChecks(
       resume?.kind === 'resume'
         ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
         : undefined,
-    coolingDown: cooldownUntil(Object.values(applied), now, rule.limit, rule.days) !== undefined,
+    // As Matches and the stage change count: the job's own entry never counts against it.
+    coolingDown:
+      cooldownUntil(
+        Object.entries(applied).flatMap(([id, at]) => (id === job.jobId ? [] : [at])),
+        now,
+        rule.limit,
+        rule.days,
+      ) !== undefined,
     usedToday: used,
   });
   return refusals.length ? { refusals } : { dailyCap: rules.dailyCap, resumeId };
