@@ -239,6 +239,16 @@ export class NeverReadError extends ForeignHostError {
 }
 
 /**
+ * #392: the site answered, but says the board is not there (a removed or unknown board) in its
+ * body rather than by a 404, which the worker's fetcher reports itself. The visit ends it as a
+ * 404 ends: `failed`, `not_found`, not counted toward the adapter's trip. An adapter's reader
+ * throws it only when the answer plainly says so; any other odd body is a `FeedFormatError`.
+ */
+export class BoardGoneError extends Error {
+  override name = 'BoardGoneError';
+}
+
+/**
  * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
  * board row cannot point a request elsewhere. Where a declared host redirects is the safe
  * fetcher's to check (public addresses only, robots.txt), as for every crawl.
