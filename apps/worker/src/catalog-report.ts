@@ -10,6 +10,7 @@ import {
   CATALOG_ADAPTER_IDS,
   CATALOG_COST_PRICES,
   CATALOG_PUBLISH_LATE_MS,
+  CATALOG_PUBLISH_RETRIES,
   CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
   catalogQueries,
@@ -122,7 +123,7 @@ export function snapshotLines(
   const slowest = publish?.slowestMs === undefined ? undefined : num(publish, 'slowestMs');
   const tries =
     failed > 0
-      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is retried up to 40 times before the failure queue takes it)`
+      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is retried up to ${CATALOG_PUBLISH_RETRIES} times before the failure queue takes it)`
       : '';
   const lines: string[] = [];
   if (batches === 0) {
@@ -165,16 +166,31 @@ export function snapshotLines(
     lines.push(
       `Weekly repair: no run compared the files in the last ${CATALOG_REPAIR_LOOKBACK_DAYS} days.`,
     );
+    // The catalog is at work, and no repair ran: it was switched off, or it stopped running.
+    if (written > 0 || batches > 0) {
+      repaired.push(
+        `- No weekly repair logged a run in the last ${CATALOG_REPAIR_LOOKBACK_DAYS} days, though the publisher was at work. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      );
+    }
   } else {
     const real = num(repair, 'real');
+    const rebuilt = num(repair, 'rebuiltFiles');
+    const unbuilt = num(repair, 'unbuiltFiles');
     const failedRun = num(repair, 'repairFailed') > 0;
     const partial = repair.partial;
     lines.push(
-      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
+    // Files it could not write stay wrong until a run writes them: asked every day.
+    if (unbuilt > 0) {
+      repaired.push(
+        `- The weekly repair left ${unbuilt} file(s) unwritten on its last run: they stay as they were until a run writes them. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      );
+    }
     const said = [
       ...(failedRun ? ['failed in part'] : []),
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
+      ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
       ...(partial ? [`stopped early (${partial})`] : []),
     ];
     // The repair sent its own email when it ran: the report repeats it that day, not all
@@ -377,11 +393,13 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       : readerSkips > 0 || unreadBoards > 0
         ? // A stalled board is on both lines: counted once (it has unread jobs too).
           `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
-        : snapshot.publisher.length + snapshot.repair.length > 0
+        : snapshot.publisher.length > 0
           ? `[${input.stackName}] Catalog daily report: the snapshot needs a look`
-          : busySkips > 0
-            ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
-            : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
+          : snapshot.repair.length > 0
+            ? `[${input.stackName}] Catalog daily report: the catalog's repair needs a look`
+            : busySkips > 0
+              ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
+              : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }
 

@@ -291,7 +291,28 @@ describe('the snapshot’s lines (#382)', () => {
     expect(day({ repair: undefined })?.text).toContain(
       'Weekly repair: no run compared the files in the last 8 days.',
     );
-    expect(day({ repair: undefined })?.text).not.toContain('Needs a look');
+    // No run while the publisher was idle: nothing to look at. While it was at work: a look.
+    expect(day({ repair: undefined, publish: undefined, settled: undefined })?.text).not.toContain(
+      'Needs a look',
+    );
+    const missing = day({ repair: undefined });
+    expect(missing?.text).toContain(
+      '- No weekly repair logged a run in the last 8 days, though the publisher was at work.',
+    );
+    expect(missing?.subject).toContain("the catalog's repair needs a look");
+    expect(
+      day({ repair: undefined, publish: undefined, settled: { newJobs: '3' } })?.text,
+    ).toContain('- No weekly repair logged a run');
+    // Files rebuilt: said, asked on the day; files left unwritten: asked every day.
+    const rebuilt = day({ repair: { ...REPAIRED_TODAY, rebuiltFiles: '2' } });
+    expect(rebuilt?.text).toContain('wrote 0 file(s); it rebuilt 2 file(s).');
+    expect(rebuilt?.text).toContain('- The weekly repair rebuilt 2 file(s) on its last run.');
+    expect(day({ repair: { ...REPAIRED, rebuiltFiles: '2' } })?.text).not.toContain('Needs a look');
+    const unbuilt = day({ repair: { ...REPAIRED, unbuiltFiles: '4' } });
+    expect(unbuilt?.text).toContain('wrote 0 file(s); it left 4 file(s) unwritten.');
+    expect(unbuilt?.text).toContain(
+      '- The weekly repair left 4 file(s) unwritten on its last run: they stay as they were until a run writes them.',
+    );
     const differences = day({ repair: { ...REPAIRED_TODAY, real: '3', written: '2' } });
     expect(differences?.text).toContain('found 3 real difference(s) and wrote 2 file(s).');
     expect(differences?.text).toContain(
@@ -398,9 +419,9 @@ describe('the snapshot’s lines (#382)', () => {
     });
     expect(busy?.subject).toContain('the snapshot needs a look');
     expect(busy?.text).toContain('Skipped for a busy lane');
-    // The repair's alone gives the subject too, on a day with visits.
+    // The repair's alone gives its own subject, on a day with visits.
     expect(day({ repair: { ...REPAIRED_TODAY, real: '3' } })?.subject).toContain(
-      'the snapshot needs a look',
+      "the catalog's repair needs a look",
     );
   });
 });
@@ -688,9 +709,14 @@ describe('sendCatalogReport (#383)', () => {
     );
     // The jobs once more, for the snapshot (the eleventh query): the same.
     const third = deps(rows);
-    let asked = 0;
-    third.d.query = async (_groups, text) => {
-      if (text === catalogQueries.jobs() && ++asked === 2) throw new Error('throttled');
+    third.d.query = async (_groups, text, from) => {
+      // The settle window's read: the one that starts a quarter of an hour into the day.
+      if (
+        text === catalogQueries.jobs() &&
+        from.getTime() === END.getTime() - 24 * 60 * 60 * 1000 + CATALOG_PUBLISH_SETTLE_MS
+      ) {
+        throw new Error('throttled');
+      }
       return rows[text as keyof typeof rows] ?? [];
     };
     await expect(sendCatalogReport(third.d)).resolves.toEqual({ sent: true });
@@ -892,7 +918,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, strcontains(level, "ERROR") as repairFailed',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
       ].join('\n| '),
     );
   });

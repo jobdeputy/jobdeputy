@@ -54,6 +54,8 @@ export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
  * held the publisher up.
  */
 export const CATALOG_PUBLISH_LATE_MS = 30 * 60 * 1000;
+/** #382: how often the stream asks the publisher again for a batch that failed (`retryAttempts`). */
+export const CATALOG_PUBLISH_RETRIES = 40;
 /**
  * #382: the margin at both ends of the report's day inside which a visit's jobs are not
  * held against the publisher's log of that day. At the end: the five minutes a batch may
@@ -175,7 +177,7 @@ export const catalogQueries = {
       `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
       'sort @timestamp desc',
       'limit 1',
-      'fields @timestamp as repairAt, real, written, partial, strcontains(level, "ERROR") as repairFailed',
+      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
     ].join('\n| '),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's

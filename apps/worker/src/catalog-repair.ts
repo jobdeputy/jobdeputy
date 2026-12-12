@@ -172,6 +172,9 @@ export async function runRepair(
     real,
     written,
     ...(partial !== undefined ? { partial } : {}),
+    // The lists' lengths, for the daily report: the lists may be past its 200 fields.
+    rebuiltFiles: report.rebuilt.length,
+    unbuiltFiles: report.unbuilt.length,
     ...rest,
   });
   const email = repairEmail(stackName, report);

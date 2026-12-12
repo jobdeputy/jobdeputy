@@ -301,7 +301,8 @@ describe('a run of the weekly repair (#382)', () => {
     // The counts the daily report reads come before the report's lists: Logs Insights reads
     // only a line's first 200 fields.
     const keys = Object.keys(line ?? {});
-    for (const count of ['real', 'written']) {
+    expect(line).toMatchObject({ rebuiltFiles: 0, unbuiltFiles: 0 });
+    for (const count of ['real', 'written', 'rebuiltFiles', 'unbuiltFiles']) {
       for (const list of ['examples', 'rebuilt', 'unbuilt', 'failed']) {
         expect(keys.indexOf(count), `${count} before ${list}`).toBeLessThan(keys.indexOf(list));
         expect(keys.indexOf(count)).toBeGreaterThan(-1);
