@@ -296,7 +296,11 @@ export function repairEmail(
   } else if (report.partial !== undefined) {
     lines.push(
       report.partial === 'time'
-        ? `The run stopped before every file was compared: its time was up${
+        ? `${
+            report.stoppedIn === 'shards'
+              ? 'The run stopped before it had changed every shard count its families need (their files were compared)'
+              : 'The run stopped before every file was compared'
+          }: its time was up${
             leg.stoppedFor === 'reads'
               ? `, and it had read as many jobs one by one over its legs as a run may (${(leg.maxReads ?? REPAIR_READS).toLocaleString('en-US')}): look at why before going on`
               : leg.stoppedFor === 'nowhere'
@@ -425,7 +429,14 @@ export async function runRepair(
     // The description files checked (a first leg's): the next leg does not check them again.
     report.descriptions !== undefined ||
     // Past the country and field it was handed (all the families it was to go on at gone).
-    (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from);
+    (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from) ||
+    // Handed a family it never began at (gone since, none after it), and stopped at another
+    // place or step of the same country and field: the next leg goes on from there.
+    (report.startedAt === undefined &&
+      deps.from !== undefined &&
+      report.stoppedAt === deps.from &&
+      (report.stoppedFamily !== at.family ||
+        (report.stoppedIn === 'shards') !== (at.shards === true)));
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
   const stoppedFor =
     report.partial !== 'time'

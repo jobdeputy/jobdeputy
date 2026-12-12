@@ -1554,6 +1554,39 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(lines(m, '2-0', '2-1')).toEqual([id('1'), id('2'), id('3')]);
   });
 
+  it('goes on past a shrink the time cut short: a leg in the shard step would not make it', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
+    const week = new Date(NOW.getTime() + 7 * DAY);
+    m.at(week);
+    await streamed(
+      m.store,
+      [
+        { old: job('2'), new: closed('2') },
+        { old: job('3'), new: closed('3') },
+      ],
+      week,
+    );
+    const changing = () => m.objects.has(reshardLockKey(US));
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      if (changing() && key === manifestKey('us', 'it')) {
+        m.store.put = put;
+        return false;
+      }
+      return put(key, text, version);
+    };
+    const report = await run(m, table(job('1'), closed('2'), closed('3')), {
+      shardsFor: small,
+      now: () => week,
+      outOfTime: changing,
+    });
+    // Left for next week's run, as before: no stop here for a next leg that would skip it.
+    expect(report).toMatchObject({ reshardLeft: ['us/it/software: time'] });
+    expect(report.stoppedIn).toBeUndefined();
+  });
+
   it('shrinks a family, and compares the new files the week after', async () => {
     const m = memory();
     await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
@@ -1721,7 +1754,7 @@ describe('the shard count and the files no manifest names (#382)', () => {
       outOfTime: changing,
     });
     // One attempt, not eight; its files (the old one's mark, the two new ones, and the
-    // mark's removal) are counted, and the run goes on to its end.
+    // mark's removal) are counted, and the leg stops at this family, in the shard-count step.
     expect(refused).toBe(1);
     expect(report).toMatchObject({
       reshardLeft: ['us/it/software: time'],
@@ -1730,9 +1763,99 @@ describe('the shard count and the files no manifest names (#382)', () => {
       retries: 0,
       failed: [],
     });
-    expect(report.partial).toBeUndefined();
+    // Stopped there, in this step: the next leg goes on at this family, not past it.
+    expect(report).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'software',
+      stoppedIn: 'shards',
+    });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.locks).toEqual([reshardLockKey(US)]);
+  });
+
+  it('goes on at a change the time cut short, not at the next family to change', async () => {
+    const m = memory();
+    const data = (n: string) => job(n, { family: 'data' });
+    const all = [data('d1'), data('d2'), data('d3'), job('1'), job('2'), job('3')];
+    await streamed(
+      m.store,
+      all.map((j) => ({ new: j })),
+    );
+    const DATA = { ...US, family: 'data' };
+    const changingData = () => m.objects.has(reshardLockKey(DATA));
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      // Data's change loses its write once, with the time up: cut short.
+      if (changingData() && key === manifestKey('us', 'it')) {
+        m.store.put = put;
+        return false;
+      }
+      return put(key, text, version);
+    };
+    const report = await run(m, table(...all), { shardsFor: small, outOfTime: changingData });
+    expect(report).toMatchObject({
+      reshardLeft: ['us/it/data: time'],
+      stoppedFamily: 'data',
+      stoppedIn: 'shards',
+    });
+    // Software was not reached: its change is the next leg's, after data's.
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    // A leg handed data in this step, cut short there again: not a second stop there (the
+    // run would get nowhere); it goes on, and stops at the next change.
+    const again = memory();
+    await streamed(
+      again.store,
+      all.map((j) => ({ new: j })),
+    );
+    const againPut = again.store.put;
+    again.store.put = async (key, text, version) => {
+      if (again.objects.has(reshardLockKey(DATA)) && key === manifestKey('us', 'it')) {
+        again.store.put = againPut;
+        return false;
+      }
+      return againPut(key, text, version);
+    };
+    const second = await run(again, table(...all), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'data',
+      shardsOnly: true,
+      outOfTime: () => again.objects.has(reshardLockKey(DATA)) || again.locks.length > 0,
+    });
+    expect(second).toMatchObject({ reshardLeft: ['us/it/data: time'], stoppedFamily: 'software' });
+    // The same when the family it was handed is gone: data, the first it began at, is its own.
+    const gone = memory();
+    await streamed(
+      gone.store,
+      all.map((j) => ({ new: j })),
+    );
+    const gonePut = gone.store.put;
+    gone.store.put = async (key, text, version) => {
+      if (gone.objects.has(reshardLockKey(DATA)) && key === manifestKey('us', 'it')) {
+        gone.store.put = gonePut;
+        return false;
+      }
+      return gonePut(key, text, version);
+    };
+    const third = await run(gone, table(...all), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'banking',
+      shardsOnly: true,
+      outOfTime: () => gone.objects.has(reshardLockKey(DATA)) || gone.locks.length > 0,
+    });
+    expect(third).toMatchObject({ reshardLeft: ['us/it/data: time'], stoppedFamily: 'software' });
+    const next = await run(m, table(...all), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'data',
+      shardsOnly: true,
+    });
+    expect(next.resharded.map((line) => line.split(':')[0])).toEqual([
+      'us/it/data',
+      'us/it/software',
+    ]);
   });
 
   it('counts the duplicates too: a file’s size goes by its lines', async () => {

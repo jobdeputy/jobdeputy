@@ -1001,10 +1001,26 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           report.resharded.push(`${id}/${family}: ${result.from} to ${result.to}`);
         } else if (wrong && result.why !== 'right') {
           // Said with why (`ReshardLeft`): the publisher was writing throughout, another run
-          // holds the family's lock or the run's time is nearly up (the family is as it was,
-          // and the next run tries again); a file or the manifest could not be read; or the
-          // rule gave no count, which is a bug. No failure of the repair in any of them.
+          // holds the family's lock (the family is as it was, and the next run tries again);
+          // the run's time is nearly up (the same, and the leg stops here); a file or the
+          // manifest could not be read; or the rule gave no count, which is a bug. No failure
+          // of the repair in any of them.
           report.reshardLeft.push(`${id}/${family}: ${result.why}`);
+          // Cut short by the time: the next leg goes on at this family, in this step, not at
+          // the next wrong one (this one would wait a week). Only a change that leg makes
+          // again: it judges by the manifest's counts alone, so a shrink, or a grow only the
+          // duplicates ask for, waits for next week's run all the same; and not a second time
+          // at the family a leg began this step at, which goes on past it instead.
+          const again = wanted(entry.jobs, entry.shards) > entry.shards;
+          // (The family it began this step at: the one handed, or the first after it when
+          // that one is gone.)
+          const handedHere =
+            shardsOnly && report.startedAt === id && report.startedFamily === family;
+          if (result.why === 'time' && again && !handedHere) {
+            if (result.marked) report.markedLeft.push(`${id}/${family}`);
+            stop('time', family, true);
+            break run;
+          }
         }
         // The family's own file still says it is none: said, and tried again next run.
         if (result.marked) report.markedLeft.push(`${id}/${family}`);
