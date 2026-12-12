@@ -917,7 +917,7 @@ export async function runVisit(
       settled.add(job.jobId);
       unanswered.add(job.jobId);
     }
-    const tried = triedTextJob(job, at, counted);
+    const tried = triedTextJob(job, at, counted, ours);
     if (tried === undefined) {
       // Given up: waited for no more until its listing changes (not by a launch either: its
       // `tries` say so), and a request for it settled. Not `goneAt`, which is a posting's own
@@ -1081,14 +1081,16 @@ export async function runVisit(
     };
     const order = textsToFetch(all.values(), requested);
     /**
-     * A counted try of this visit (marked at its time). An uncounted one (a millisecond before:
-     * the host failing, our storage failing) is asked again by a delivery again, as it costs
-     * the posting nothing and its request is settled by the same rules as the first time.
+     * A try of this visit: counted (marked at its time) or the host's uncounted failure (a
+     * millisecond before). One our own storage failed (two milliseconds before) is not: a
+     * delivery again asks it again, as its request was kept open.
      */
-    const triedHere = (job: CatalogJob) => job.detail.triedAt === atIso;
+    const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
+    const triedHere = (job: CatalogJob) =>
+      job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt);
     for (const [index, job] of order.entries()) {
-      // Tried already in this visit (a delivery again of the same message): not asked again,
-      // and a request for it is settled as before, unanswered.
+      // Tried already in this visit (a delivery again of the same message), unless our own
+      // storage failed it: not asked again, and a request for it is settled as before.
       if (triedHere(job)) {
         if (requested.has(job.jobId)) {
           settled.add(job.jobId);
@@ -1161,7 +1163,6 @@ export async function runVisit(
           await save([failedText(job)], 'written');
           hostFaults = 0;
           sameFails = 0;
-          refusals = 0;
           continue;
         }
         if (stopped.kind !== 'failed') {

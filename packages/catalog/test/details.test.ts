@@ -207,5 +207,10 @@ describe('a job once its description is stored (#381)', () => {
     ).toBeDefined();
     const later = new Date(NOW.getTime() + 86_400_000);
     expect(once === undefined ? undefined : triedTextJob(once, later)?.detail.tries).toBe(2);
+    // The host's uncounted failure a millisecond before the visit's time, ours two.
+    expect(fault?.detail.triedAt).toBe(new Date(NOW.getTime() - 1).toISOString());
+    expect(triedTextJob(job('d'), NOW, false, true)?.detail.triedAt).toBe(
+      new Date(NOW.getTime() - 2).toISOString(),
+    );
   });
 });

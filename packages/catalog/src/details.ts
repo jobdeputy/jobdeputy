@@ -119,15 +119,22 @@ export const TEXT_TRIES = 3;
  * more). `counted`: false for a failure that is not the posting's (our own storage, the host
  * saying "not now"), which only moves it behind the others.
  */
-export function triedTextJob(job: CatalogJob, now: Date, counted = true): CatalogJob | undefined {
+export function triedTextJob(
+  job: CatalogJob,
+  now: Date,
+  counted = true,
+  ours = false,
+): CatalogJob | undefined {
   // A counted try is marked at this visit's time, an uncounted one a millisecond before it (it
   // sorts the same): a counted try already at this time (a delivery again of the same visit)
-  // is one try, not two, and an uncounted one before it never hides a counted one.
+  // is one try, not two, and an uncounted one before it never hides a counted one. One our own
+  // storage failed (`ours`, never counted) two milliseconds before, so a delivery again of the
+  // visit can tell it apart and ask it again.
   const again = job.detail.triedAt === now.toISOString();
   const tries = (job.detail.tries ?? 0) + (counted && !again ? 1 : 0);
   // Given up only by a try that counts: an outage never retires a job.
   if (tries >= TEXT_TRIES && counted) return undefined;
-  const triedAt = counted || again ? now : new Date(now.getTime() - 1);
+  const triedAt = counted || again ? now : new Date(now.getTime() - (ours ? 2 : 1));
   return {
     ...job,
     detail: { ...job.detail, triedAt: triedAt.toISOString(), ...(tries > 0 ? { tries } : {}) },

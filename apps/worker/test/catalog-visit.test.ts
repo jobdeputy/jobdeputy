@@ -1750,7 +1750,7 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
         // Our own storage failing is not the posting's: an outage must not retire jobs.
         expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
-        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW - 1) });
+        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW - 2) });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {
         adapterMode.inList = true;
@@ -2028,41 +2028,51 @@ describe('descriptions (#381)', () => {
       });
     }
 
-    it('asks no posting twice when a details message is delivered again', async () => {
-      adapterMode.inList = false;
-      try {
-        const w = world({
-          board: {
-            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
-            detailsRequested: ['job-1'],
-          },
-          jobs: [waitingJob('1'), waitingJob('2')],
-          answers: {
-            [posting('1')]: httpError('blocked', 403),
-            [posting('2')]: { description: TEXT },
-          },
-        });
-        // The first delivery read both postings, then failed before the board's result.
-        const end = w.deps.visits.endVisit;
-        w.deps.visits.endVisit = async () => {
-          throw new Error('DynamoDB is not answering');
-        };
-        await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
-        w.deps.visits.endVisit = end;
-        const asked = w.calls.requests.filter((url) => url.includes('/posting/')).length;
-        w.tick(60_000);
-        await runVisit(w.deps, w.message(1));
-        // Neither posting asked again; one try only, and the request settled.
-        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(asked);
-        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', tries: 1 });
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
-        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
-      } finally {
-        adapterMode.inList = true;
-      }
-    });
+    for (const [name, answer, tries] of [
+      ['refused', () => httpError('blocked', 403), 1],
+      [
+        'unreachable',
+        () => Object.assign(new FetchError('unreachable', true), { host: HOST }),
+        undefined,
+      ],
+    ] as const) {
+      it(`asks no posting twice when a details message is delivered again (${name})`, async () => {
+        adapterMode.inList = false;
+        try {
+          const w = world({
+            board: {
+              visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+              detailsRequested: ['job-1'],
+            },
+            jobs: [waitingJob('1'), waitingJob('2')],
+            answers: {
+              [posting('1')]: answer(),
+              [posting('2')]: { description: TEXT },
+            },
+          });
+          // The first delivery read both postings, then failed before the board's result.
+          const end = w.deps.visits.endVisit;
+          w.deps.visits.endVisit = async () => {
+            throw new Error('DynamoDB is not answering');
+          };
+          await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+          w.deps.visits.endVisit = end;
+          const asked = w.calls.requests.filter((url) => url.includes('/posting/')).length;
+          w.tick(60_000);
+          await runVisit(w.deps, w.message(1));
+          // Neither posting asked again; one try only, and the request settled.
+          expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(asked);
+          expect(w.jobs.get('job-1')?.detail.state).toBe('wanted');
+          expect(w.jobs.get('job-1')?.detail.tries).toBe(tries);
+          expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
+          expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+    }
 
-    it('asks again, on a delivery again, a posting our own storage failed for', async () => {
+    it('asks again, on a delivery again, only a posting our own storage failed for', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
