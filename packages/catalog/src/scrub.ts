@@ -642,12 +642,24 @@ const digitsIn = (text: string) => text.replace(/\D/g, '').length;
  * longer.
  */
 function normalise(text: string): string {
-  return text
-    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/gu, '')
-    .replace(/[\u00A0\u2007\u202F]/gu, ' ')
-    .replace(/\uFE6B/gu, '@')
-    .replace(/(?<=[A-Za-z0-9])\u3002(?=[A-Za-z]{2})/gu, '.')
-    .replace(/[\uFF01-\uFF5E]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+  return (
+    text
+      .replace(
+        /\u034F|[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu,
+        '',
+      )
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu, ' ')
+      // An address broken over two lines at its @ is one address: a line that is only its local
+      // part over `@example.com` (`jane.doe<br>@example.com`), or a line ending in its `@`. A line
+      // of words over an `@handle.co` keeps its words ("Follow us on Instagram").
+      .replace(
+        /(?<=(?:^|\n)[\p{L}\p{N}._%+-]{1,64})\n@(?=[\p{L}\p{N}-]{1,63}\.\p{L})|(?<=[\p{L}\p{N}._%+-])@\n(?=[\p{L}\p{N}-]{1,63}\.\p{L})/gu,
+        '@',
+      )
+      .replace(/\uFE6B/gu, '@')
+      .replace(/(?<=[A-Za-z0-9])\u3002(?=[A-Za-z]{2})/gu, '.')
+      .replace(/[\uFF01-\uFF5E]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+  );
 }
 
 /** Whether every word of a capitalised name is a name's ("Engineering Leadership" is not). */
