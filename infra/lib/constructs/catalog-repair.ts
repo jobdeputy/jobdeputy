@@ -116,10 +116,11 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
       }),
     );
-    // A leg's claim, written once (create-only): a twice-delivered event runs once.
+    // A leg's claim, written once (create-only) and read back when the write is refused: a
+    // leg started twice runs once.
     fn.addToRolePolicy(
       new PolicyStatement({
-        actions: ['s3:PutObject'],
+        actions: ['s3:PutObject', 's3:GetObject'],
         resources: [props.bucket.arnForObjects('catalog/repair/legs/*')],
       }),
     );
@@ -130,7 +131,9 @@ export class CatalogRepair extends Construct {
         actions: ['s3:ListBucket'],
         resources: [props.bucket.bucketArn],
         conditions: {
-          StringLike: { 's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH] },
+          StringLike: {
+            's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH, 'catalog/repair/legs/*'],
+          },
         },
       }),
     );
@@ -153,10 +156,11 @@ export class CatalogRepair extends Construct {
     // the failure queue, which emails, and is started by hand. No concurrency of its own is
     // reserved (the cost guard allows none; the account's few executions are shared): the
     // chain is bounded by `REPAIR_LEGS`, and a twice-delivered event runs once (`onceALeg`
-    // claims each leg by its request ID), so at most 2 copies run at once on the schedule.
+    // claims each leg by its run and number, or its event's ID), so at most 2 copies run at
+    // once on the schedule.
     //
-    // `retryAttempts` must stay 0: Lambda retries an event with the same request ID, which
-    // `onceALeg` takes for a twice-delivered one and runs nothing (a test holds it at 0).
+    // `retryAttempts` must stay 0: Lambda retries an event as the same leg, which `onceALeg`
+    // takes for one delivered twice and runs nothing (a test holds it at 0).
     const maxEventAge = Duration.minutes(15);
     if (!props.shared) {
       fn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge });

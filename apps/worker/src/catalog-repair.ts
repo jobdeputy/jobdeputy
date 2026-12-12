@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
@@ -616,25 +617,45 @@ export function skippedLegEmail(
 
 let lambda: LambdaClient | undefined;
 
-/** Where a leg's run is claimed, by its Lambda request ID (expired by the bucket's rules). */
+/** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
 
 /**
- * A leg runs once: Lambda may deliver an async event twice (with the same request ID), and
- * each copy would start its own next leg, so the copies would multiply over a run's legs. The
- * first to write the claim (a create-only put) runs; another logs and runs nothing.
+ * What names a leg, so its copies claim the same file: a later leg by its run and number (a
+ * leg started twice, an invoke retried after Lambda took the first, has another request ID);
+ * a scheduled first leg by EventBridge's event ID (the same in a twice-delivered event); any
+ * other by its Lambda request ID (the same when Lambda delivers an async event twice).
+ */
+export function legClaim(event: unknown, leg: Leg, requestId: string): string {
+  if (leg.leg > 1) return `run-${leg.run}/leg-${leg.leg}`;
+  const { id, source } = (event ?? {}) as { id?: unknown; source?: unknown };
+  if (source === 'aws.events' && typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id)) {
+    return `event-${id}`;
+  }
+  return `request-${requestId}`;
+}
+
+/**
+ * A leg runs once: each copy of it would start its own next leg, so copies would multiply
+ * over a run's legs. The first to write the claim (create-only, holding a value its own)
+ * runs; a copy that finds another's value there logs and runs nothing. A write that S3 took
+ * but whose answer was lost is retried by the SDK and refused: the claim read back is then
+ * this copy's own, and it runs.
  */
 export async function onceALeg<T>(
-  store: Pick<RepairStore, 'put'>,
-  requestId: string,
+  store: Pick<RepairStore, 'put' | 'get'>,
+  claim: string,
   leg: Leg,
   run: () => Promise<T>,
+  mine: string = randomUUID(),
 ): Promise<T | { skipped: 'delivered_twice' }> {
-  if (!(await store.put(`${REPAIR_LEGS_CLAIMED}${requestId}.json`, '', undefined))) {
+  const key = `${REPAIR_LEGS_CLAIMED}${claim}.json`;
+  const text = JSON.stringify({ claim: mine });
+  if (!(await store.put(key, text, undefined)) && (await store.get(key))?.text !== text) {
     logger.info('Catalog repair leg delivered twice: run once', {
       run: leg.run,
       leg: leg.leg,
-      requestId,
+      claim,
     });
     return { skipped: 'delivered_twice' };
   }
@@ -699,7 +720,7 @@ export async function handler(
       },
       handOver !== undefined,
     );
-  return onceALeg(files, context.awsRequestId, leg, () =>
+  return onceALeg(files, legClaim(event, leg, context.awsRequestId), leg, () =>
     whileSwitchedOn(
       switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
       run,

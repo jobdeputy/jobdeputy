@@ -6,6 +6,7 @@ import {
   atTheFiles,
   EMAIL_LISTED,
   handOverOf,
+  legClaim,
   legOf,
   massRemovalsOf,
   type NextLeg,
@@ -1046,18 +1047,57 @@ describe('the legs of a run (#382)', () => {
     expect(next.mock.calls[0]?.[0]).toMatchObject({ from: 'us/it', leg: 3 });
   });
 
-  it('runs a leg once when its event is delivered twice', async () => {
+  it('runs a leg once when it is started twice', async () => {
     logLines();
     const store = deps([]).store;
     const run = vi.fn(async () => 'ran');
     const leg = { run: RUN, leg: 2, reads: 0 };
-    expect(await onceALeg(store, 'req-1', leg, run)).toBe('ran');
-    // The same request again: nothing runs, and so no next leg either.
-    expect(await onceALeg(store, 'req-1', leg, run)).toEqual({ skipped: 'delivered_twice' });
+    expect(await onceALeg(store, 'run-x/leg-2', leg, run, 'a')).toBe('ran');
+    // Another copy of the same leg: nothing runs, and so no next leg either.
+    expect(await onceALeg(store, 'run-x/leg-2', leg, run, 'b')).toEqual({
+      skipped: 'delivered_twice',
+    });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(await store.get(`${REPAIR_LEGS_CLAIMED}req-1.json`)).toBeDefined();
-    // Another request is another leg.
-    expect(await onceALeg(store, 'req-2', leg, run)).toBe('ran');
+    expect(await store.get(`${REPAIR_LEGS_CLAIMED}run-x/leg-2.json`)).toBeDefined();
+    // Another leg is another claim.
+    expect(await onceALeg(store, 'run-x/leg-3', leg, run, 'a')).toBe('ran');
+  });
+
+  it('runs a leg whose claim S3 took though its answer was lost', async () => {
+    logLines();
+    const store = deps([]).store;
+    // The write lands, but the retried write is refused: the claim read back is its own.
+    const put = store.put;
+    const lost = {
+      ...store,
+      put: async (key: string, text: string, version: string | undefined) => {
+        await put(key, text, version);
+        return false;
+      },
+    };
+    const run = vi.fn(async () => 'ran');
+    expect(await onceALeg(lost, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'a')).toBe('ran');
+    // Another copy's claim read back: nothing runs.
+    expect(await onceALeg(lost, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'b')).toEqual({
+      skipped: 'delivered_twice',
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a leg so its copies claim the same file', () => {
+    // A later leg by its run and number, whatever its request.
+    expect(legClaim({}, { run: RUN, leg: 3 }, 'req-1')).toBe(`run-${RUN}/leg-3`);
+    expect(legClaim({}, { run: RUN, leg: 3 }, 'req-2')).toBe(`run-${RUN}/leg-3`);
+    // The weekly event by EventBridge's ID: the same in a twice-delivered event.
+    const weekly = { source: 'aws.events', id: '7bf73129-1428-4cd3-a780-95db273d1602' };
+    expect(legClaim(weekly, { run: RUN, leg: 1 }, 'req-1')).toBe(
+      'event-7bf73129-1428-4cd3-a780-95db273d1602',
+    );
+    // Anything else by its request ID; an ID that is no ID is not used.
+    expect(legClaim({ from: 'us/it' }, { run: RUN, leg: 1 }, 'req-1')).toBe('request-req-1');
+    expect(legClaim({ source: 'aws.events', id: '../x' }, { run: RUN, leg: 1 }, 'r')).toBe(
+      'request-r',
+    );
   });
 
   it('logs its line, saying it goes on, before it starts the next leg', async () => {

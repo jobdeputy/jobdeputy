@@ -738,6 +738,8 @@ describe('the catalog tables (#369)', () => {
     expect(keysOf('s3:GetObject')).toEqual([
       '/catalog/snapshots/*',
       '/catalog/archive/expiring-through.json',
+      // A leg's claim, read back when its write is refused.
+      '/catalog/repair/legs/*',
     ]);
     expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/snapshots/*']);
     // And no other action on the bucket's objects.
@@ -751,7 +753,11 @@ describe('the catalog tables (#369)', () => {
     expect(listing.map((s) => s.Condition)).toEqual([
       {
         StringLike: {
-          's3:prefix': ['catalog/snapshots/*', 'catalog/archive/expiring-through.json'],
+          's3:prefix': [
+            'catalog/snapshots/*',
+            'catalog/archive/expiring-through.json',
+            'catalog/repair/legs/*',
+          ],
         },
       },
     ]);
@@ -775,8 +781,8 @@ describe('the catalog tables (#369)', () => {
     const invoke = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')).filter(
       (config) => JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
     );
-    // Never retried: a retry keeps its request ID, which the leg's claim (`onceALeg`) would
-    // take for a twice-delivered event and run nothing.
+    // Never retried: a retry is the same leg, which the leg's claim (`onceALeg`) would take
+    // for one delivered twice and run nothing.
     expect(invoke.map((config) => config.Properties)).toMatchObject([
       {
         MaximumRetryAttempts: 0,
