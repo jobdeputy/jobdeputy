@@ -793,7 +793,6 @@ export const LEADERSHIP_CASES: readonly TitleCase[] = [
 export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ...it(
     'software',
-    'Engineering Manager, Marketing Technology',
     'Senior Staff Software Engineer, Marketing Technology',
     'Senior Engineer, Backend, Procurement',
     'BackendEngineer, Source Code: Repository Services (Ruby)',
@@ -871,6 +870,12 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Systems Administrator - Purchasing',
     'IT Specialist, Procurement',
     'Engineering Manager, Recruiting',
+    'Software Engineering Manager, Recruiting',
+    'Engineering Program Manager, Recruiting',
+    'Engineering Program Manager - Talent Acquisition',
+    'Engineering Product Manager, Marketing',
+    'Engineering Data Analyst - Talent',
+    'Developer Advocate, Marketing',
   ),
   ...not(
     'A chip’s, a car’s or a cabin’s design systems.',
@@ -955,6 +960,12 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  {
+    title: 'Engineering Manager, Marketing Technology',
+    field: 'it',
+    family: 'software',
+    why: '#515: a team’s word behind the role passes only a building role’s name (a part ending in engineer, developer, architect or programmer); a manager’s does not, so the marketing team’s engineering manager is refused with the hiring team’s.',
+  },
   {
     title: 'Web Designer, Marketing',
     field: 'unclassified',

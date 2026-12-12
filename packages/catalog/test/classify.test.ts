@@ -418,6 +418,16 @@ describe('classifying a job in code (#376)', () => {
     expect(() => createClassifier({ packs: [{ ...IT, never: ['two words'] }], table })).toThrow(
       'is not one word',
     );
+    // #515: a team's word is one of `never`; a builder is one word that cleaning keeps.
+    expect(() => createClassifier({ packs: [{ ...IT, teams: ['gardening'] }], table })).toThrow(
+      'is not one word of `never`',
+    );
+    expect(() => createClassifier({ packs: [{ ...IT, builders: ['senior'] }], table })).toThrow(
+      'is not one kept word',
+    );
+    expect(() => createClassifier({ packs: [{ ...IT, builders: ['two words'] }], table })).toThrow(
+      'is not one kept word',
+    );
   });
 
   it('lets the likeliest ISCO code say the field only where no O*NET code can', () => {

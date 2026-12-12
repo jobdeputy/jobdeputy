@@ -106,7 +106,7 @@ const TEAMS: ReadonlySet<string> = new Set([
  * part read: "AI Engineer, Marketing" is IT, while a product manager's, designer's, analyst's,
  * scientist's or administrator's team word is the job's own ("Data Analyst - Marketing").
  */
-const BUILDERS = ['engineer', 'engineering', 'developer', 'architect', 'programmer'] as const;
+const BUILDERS = ['engineer', 'developer', 'architect', 'programmer'] as const;
 
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
@@ -619,6 +619,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'developer relation' },
       // #515: any forward-deployed engineer ("Forward Deployed Reliability Engineer"). A field
       // service's is refused here, though the tables' exact name may still give it (a known limit).
+      // (Before the pack's name: a bare "Forward Deployed Engineer" is 0.9 sure, not 0.95.)
       { all: ['forward', 'deployed', 'engineer'], none: ['field', 'maintenance', 'aircraft'] },
       ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].flatMap((what) =>
         ['developer', 'engineer'].map((role) => ({ phrase: `${what} ${role}` })),

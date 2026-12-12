@@ -73,9 +73,10 @@ export interface FieldPack {
    */
   teams?: readonly string[];
   /**
-   * The words of a role that builds (#515). Behind the part a rule reads, a team's word
-   * refuses it too unless the title, up to that part, has one of these: "Product Manager,
-   * Marketing" and "Data Analyst - Marketing" are the team's own jobs.
+   * The names of a role that builds (#515), as a part's last word. Behind the part a rule
+   * reads, a team's word refuses it too unless a part up to that one ends in one of these:
+   * "Product Manager, Marketing", "Data Analyst - Marketing" and "Engineering Program
+   * Manager, Recruiting" are the team's own jobs.
    */
   builders?: readonly string[];
   /** Step 5: what a source's department or job family says ("Engineering", "IT"). */

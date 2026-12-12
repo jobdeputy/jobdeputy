@@ -247,7 +247,14 @@ export function createClassifier(
         }
         return read;
       }),
-      builders: (pack.builders ?? []).flatMap(words),
+      builders: (pack.builders ?? []).flatMap((word) => {
+        const read = words(word);
+        const kept = [`widget ${word}`].some((title) =>
+          has(cleanTitle(title, { joins, spellings }).words, read),
+        );
+        if (read.length !== 1 || !kept) throw wrong(`the builder "${word}" is not one kept word`);
+        return read;
+      }),
       hints: (pack.hints ?? []).map((hint) => ({
         phrase: words(hint.phrase),
         family: hint.family,
@@ -297,11 +304,13 @@ export function createClassifier(
     title: readonly string[],
     /** The title's words up to the end of the part read: where a team's word refuses. */
     upTo: readonly string[] = title,
+    /** The role each part up to the one read names: its last word. */
+    roles: readonly string[] = part.slice(-1),
   ): Found | undefined => {
     for (const pack of packs) {
       if (refuses(pack, part)) continue;
       // A team's word up to the part read refuses; behind it too, unless the role builds.
-      const builds = pack.builders.some((word) => says(upTo, word));
+      const builds = roles.some((role) => pack.builders.includes(role));
       if (pack.teams.some((word) => says(builds ? upTo : title, word))) continue;
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
@@ -424,8 +433,10 @@ export function createClassifier(
       // A part of the title as cleaned: its words and every part's before it. Any other words
       // (two parts read as one) are asked as the whole title.
       const at = (cleaned.parts as readonly (readonly string[])[]).indexOf(part);
-      const upTo = at < 0 ? cleaned.words : cleaned.parts.slice(0, at + 1).flat();
-      return byRule(part, sure, cleaned.words, upTo) ?? byAlias(part, sure);
+      const before = at < 0 ? [part] : cleaned.parts.slice(0, at + 1);
+      const upTo = at < 0 ? cleaned.words : before.flat();
+      const roles = before.flatMap((one) => one.slice(-1));
+      return byRule(part, sure, cleaned.words, upTo, roles) ?? byAlias(part, sure);
     };
     const known = (part: readonly string[], sure: number, tables: boolean): Found | undefined => {
       const found = own(part, sure);
