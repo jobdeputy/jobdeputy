@@ -62,24 +62,6 @@ export interface FieldPack {
    * engineer. One word each.
    */
   never?: readonly string[];
-  /**
-   * Of `never`, the words that name a team rather than a role (#515). A rule refuses them in
-   * the part it reads and in every part before it, but not behind it: "Data Engineer - Talent
-   * Acquisition" is a data engineer, "Talent Acquisition - Data Engineer" is not read as one.
-   * Every other word a rule refuses (`none`) counts wherever the title has it. Only a rule:
-   * the tables and the pack's names still ask only the part they read, as `never` has it.
-   * And only a part as cleaned: where two parts are read as one ("Security - Analyst"), a
-   * team's word anywhere in the title refuses.
-   */
-  teams?: readonly string[];
-  /**
-   * The names of a role that builds (#515). Behind the part a rule reads, a team's word
-   * refuses it too unless the role read (that part's last word) is one of these, and the
-   * later part names no role of its own: "Product Manager,
-   * Marketing", "Data Analyst - Marketing" and "Data Engineer - Recruiting Coordinator" are
-   * the team's own jobs; "Data Engineer - Talent Acquisition Operations" is a data engineer.
-   */
-  builders?: readonly string[];
   /** Step 5: what a source's department or job family says ("Engineering", "IT"). */
   hints?: readonly { phrase: string; family: string }[];
   levels?: readonly PackLevel[];

@@ -14,8 +14,8 @@ import { loadLabelledSet, measure, type Scored } from './labelled-set.js';
  * (2026-12-10) gave precision 99.0% (301/304) and recall 77.6% (301/388). After the
  * maintainer's two rulings (https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957) (engineering managers and team leads are IT; product managers of a
  * financial product are `unsure`), precision was 99.7% (327/328) and recall 84.3% (327/388).
- * After #515 (a team's name behind the role no longer refuses it, and rules for titles dev's
- * boards left), precision is 99.7% (331/332) and recall 85.3% (331/388): at the target, so
+ * After #515 (rules for titles dev's boards left), precision is 99.7% (330/331) and recall
+ * 85.1% (330/388): at the target, so
  * recall is gated at its target too. Never lower a threshold or change a label to make this
  * pass.
  *

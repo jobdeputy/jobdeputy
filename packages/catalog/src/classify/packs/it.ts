@@ -86,35 +86,9 @@ const NOT_IT = [
 
 type Rule = Omit<TitleRule, 'family' | 'none'> & { none?: readonly string[] };
 
-/**
- * #515: of `NOT_IT`, the words that name a team rather than a role or a kind of engineering
- * (the pack's `teams`). Behind the part a rule reads they say whose team it is ("Data
- * Engineer - Talent Acquisition Operations", "Software Engineer, Marketing Technology"); in
- * that part or before it they refuse it ("Marketing Data Scientist", "Talent Acquisition -
- * Data Engineer"). Not "sales", "account" or "legal": behind an engineering manager they are
- * pre-sales or a lawyer's work ("Engineering Manager, Sales Engineering"); nor
- * "transportation", which is engineering of its own.
- */
-const TEAMS: ReadonlySet<string> = new Set([
-  ...['recruiting', 'recruitment', 'talent', 'marketing', 'workforce', 'procurement'],
-  'purchasing',
-]);
-
-/**
- * #515: the words of a role that builds or runs software (the pack's `builders`). A team's
- * word behind the role is whose software it is only when the title has one of these up to the
- * part read: "AI Engineer, Marketing" is IT, while a product manager's, designer's, analyst's,
- * scientist's or administrator's team word is the job's own ("Data Analyst - Marketing").
- */
-const BUILDERS = ['engineer', 'developer', 'architect', 'programmer'] as const;
-
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
-  list.map((rule) => ({
-    ...rule,
-    family,
-    none: [...NOT_IT.filter((word) => !TEAMS.has(word)), ...(rule.none ?? [])],
-  }));
+  list.map((rule) => ({ ...rule, family, none: [...NOT_IT, ...(rule.none ?? [])] }));
 
 /** A technology before the role's name: "Java Developer", not "Java Barista". */
 const builds = (...techs: string[]): Rule[] =>
@@ -807,8 +781,6 @@ export const itPack: FieldPack = {
   },
   occupations: { onet: IT_ONET },
   never: NOT_IT,
-  teams: [...TEAMS],
-  builders: BUILDERS,
   hints: IT_HINTS,
   levels: IT_LEVELS,
 };

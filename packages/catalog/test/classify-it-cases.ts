@@ -788,13 +788,11 @@ export const LEADERSHIP_CASES: readonly TitleCase[] = [
 
 /**
  * #515: titles Check 1 of #500 found unclassified on dev's seed boards, and the labelled
- * set's own. A team's name behind the role is whose team it is, not another field's job.
+ * set's own. A team's word behind the role still refuses (see `TEAM_SUFFIX`, a known limit).
  */
 export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ...it(
     'software',
-    'Senior Staff Software Engineer, Marketing Technology',
-    'Senior Engineer, Backend, Procurement',
     'BackendEngineer, Source Code: Repository Services (Ruby)',
     'Forward Deployed Reliability Engineer',
     'Mixed Reality Developer',
@@ -806,7 +804,6 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ),
   ...it(
     'data',
-    'Data Engineer - Talent Acquisition Operations',
     'Database Reliability Engineer',
     'Manager Data Reliability Engineering',
     'Lead Data Systems Engineer',
@@ -904,13 +901,6 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ...it('software', 'Forward Deployed Engineer'),
   ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
   ...it('it-support', 'Endpoint Engineer - Mobile Device Management'),
-  ...it(
-    'data',
-    'AI Engineer, Marketing',
-    'Analytics Engineer, Marketing',
-    'Machine Learning Engineer, Marketing',
-    'BI Developer - Marketing',
-  ),
   ...it('design', 'Design Systems Engineer (IC)'),
   ...not(
     'A team’s own analyst or data scientist is the team’s job, behind the role too.',
@@ -972,32 +962,50 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * What the pack gets wrong today, with the reason; each is a failing test, so a fix shows.
  * None can be fixed in the pack alone: see the reasons.
  */
+/**
+ * #515: a team's word (marketing, talent, procurement) behind a building role is whose team it
+ * is, not another field's job. The pack refuses its `NOT_IT` words anywhere in the title, and a
+ * rule to tell a team's name from a team's own role was dropped after six reviews found new
+ * wrong answers in each (precision first).
+ */
+const TEAM_SUFFIX =
+  '#515: a team’s word behind the role is refused anywhere in the title; telling a team’s name from its own role was dropped for precision.';
+
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  ...[
+    'Senior Staff Software Engineer, Marketing Technology',
+    'Senior Engineer, Backend, Procurement',
+    'AI Engineer, Marketing',
+    'Analytics Engineer, Marketing',
+    'Machine Learning Engineer, Marketing',
+    'BI Developer - Marketing',
+  ].map((title): TitleCase => ({ title, field: 'it', why: TEAM_SUFFIX })),
+  {
+    title: 'Data Engineer - Talent Acquisition Operations',
+    field: 'it',
+    family: 'data',
+    why: TEAM_SUFFIX,
+  },
   {
     title: 'Software Engineer - Recruiting Coordinator',
     field: 'unclassified',
-    why: '#515: the rule is refused, but the tables’ exact "Software Engineer" for the first part still gives it, as before #515.',
-  },
-  {
-    title: 'Engineer - Data Analyst, Marketing',
-    field: 'unclassified',
-    why: '#515: cleaning moves the department "Engineer" behind the role ("data analyst engineer"), so the role read is an engineer’s.',
+    why: '#515: the rule refuses the team’s word anywhere, but the tables’ exact "Software Engineer" for the first part still gives it.',
   },
   {
     title: 'Engineering Manager, Marketing Technology',
     field: 'it',
     family: 'software',
-    why: '#515: a team’s word behind the role passes only a building role’s name (a part ending in engineer, developer, architect or programmer); a manager’s does not, so the marketing team’s engineering manager is refused with the hiring team’s.',
+    why: TEAM_SUFFIX,
   },
   {
     title: 'Web Designer, Marketing',
     field: 'unclassified',
-    why: '#515: a team’s word refuses only a rule; the pack’s names and the tables read just the part they ask, and "Web Designer" is a name.',
+    why: '#515: a rule refuses the team’s word anywhere, but the pack’s names and the tables read just the part they ask, and "Web Designer" is a name.',
   },
   {
     title: 'Marketing - Software Engineer',
     field: 'unclassified',
-    why: '#515: as above, the tables’ exact "Software Engineer" for the later part; a team’s word before it refuses only a rule.',
+    why: '#515: as above, the tables’ exact "Software Engineer" for the later part.',
   },
   {
     title: 'Privacy and Civil Liberties Software Engineer, Internship',
