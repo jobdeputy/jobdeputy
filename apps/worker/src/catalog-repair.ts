@@ -145,13 +145,32 @@ export interface NextLeg extends Leg {
 }
 
 /** The event a person starts a run with, to go on where one stopped. */
-const goOnEvent = (report: RepairReport, massRemovals = false) =>
+/**
+ * The event a person starts to go on from where a leg was to begin: its place and family,
+ * whether it was in the shard-count step, and what a person allowed the run (`{}` for a first
+ * leg handed no place: the run from the start).
+ */
+export const goOnOf = (
+  from: string | undefined,
+  leg: { family?: string; shards?: boolean },
+  massRemovals: boolean,
+): string =>
   JSON.stringify({
-    from: report.stoppedAt,
-    ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
-    ...(report.stoppedIn === 'shards' ? { shards: true } : {}),
+    ...(from !== undefined ? { from } : {}),
+    ...(leg.family !== undefined ? { family: leg.family } : {}),
+    ...(leg.shards ? { shards: true } : {}),
     ...(massRemovals ? { massRemovals: true } : {}),
   });
+
+const goOnEvent = (report: RepairReport, massRemovals = false) =>
+  goOnOf(
+    report.stoppedAt,
+    {
+      ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
+      ...(report.stoppedIn === 'shards' ? { shards: true } : {}),
+    },
+    massRemovals,
+  );
 
 /**
  * The email, or `undefined` when the run found nothing a person should know. Pure.
@@ -601,12 +620,7 @@ export function skippedLegEmail(
   from: string,
   massRemovals = false,
 ): { subject: string; text: string } {
-  const event = JSON.stringify({
-    from,
-    ...(leg.family !== undefined ? { family: leg.family } : {}),
-    ...(leg.shards ? { shards: true } : {}),
-    ...(massRemovals ? { massRemovals: true } : {}),
-  });
+  const event = goOnOf(from, leg, massRemovals);
   return {
     subject: `[${stackName}] Catalog repair: the run stopped early`.slice(0, 100),
     text: [
@@ -621,7 +635,8 @@ export function skippedLegEmail(
 let lambda: LambdaClient | undefined;
 
 /** How often a leg asks for its claim while another write of it is in flight, and how far apart. */
-const CLAIM_ATTEMPTS = 3;
+const CLAIM_ATTEMPTS = 6;
+/** The first wait; each after doubles (0.2 + 0.4 + … + 3.2 s: about 6 s in all). */
 const CLAIM_RETRY_MS = 200;
 
 /**
@@ -629,20 +644,14 @@ const CLAIM_RETRY_MS = 200;
  * redriven by hand within a day reads the same.
  */
 export const REPAIR_LEG_ALREADY_RUN =
-  'Catalog repair leg already claimed: not run again (to go on by hand, start a run with the event in "goOn", not this one)';
+  'Catalog repair leg already claimed: not run again (nothing to do if this leg has its own "Catalog repair" line; if not, start a run with the event in "goOn", not this one)';
 
 /**
- * The event a person starts to go on from where a leg was to begin: its place and family,
- * whether it was in the shard-count step, and what a person allowed the run (`{}` for a first
- * leg handed no place: the run from the start).
+ * Logged (ERROR) by a copy of a leg that could not take its claim and found no other's: another
+ * copy's write may still have been in flight (it then runs the leg), or none ran it.
  */
-export const goOnOf = (from: string | undefined, leg: Leg, massRemovals: boolean): string =>
-  JSON.stringify({
-    ...(from !== undefined ? { from } : {}),
-    ...(leg.family !== undefined ? { family: leg.family } : {}),
-    ...(leg.shards ? { shards: true } : {}),
-    ...(massRemovals ? { massRemovals: true } : {}),
-  });
+export const REPAIR_LEG_UNCLAIMED =
+  'Catalog repair leg could not take its claim, and found no other copy\'s: if this leg has no "Catalog repair" line within 20 minutes, start a run with the event in "goOn"';
 
 /** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
@@ -682,13 +691,22 @@ export async function onceALeg<T>(
   // yet fail. Asked again a few times, so a copy whose write failed leaves the leg to this one.
   let held: string | undefined;
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS && held === undefined; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS));
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS * 2 ** (attempt - 1)));
+    }
     held = (await store.put(key, text, undefined)) ? text : (await store.get(key))?.text;
   }
-  // No copy holds it (every write refused, nothing to read back): no leg runs, so it fails,
-  // into the failure queue, rather than passing for a copy skipped.
+  // Every write refused and nothing to read back, all that while: another copy's write was in
+  // flight that long (it runs the leg), or none took it. Said as an error, with the event to
+  // go on with; not thrown, which would send a copy that only lost the race to the queue.
   if (held === undefined) {
-    throw new Error(`The repair leg could not claim its run (${claim}): no copy of it ran`);
+    logger.error(REPAIR_LEG_UNCLAIMED, {
+      run: leg.run,
+      leg: leg.leg,
+      claim,
+      ...(leg.goOn !== undefined ? { goOn: leg.goOn } : {}),
+    });
+    return { skipped: 'delivered_twice' };
   }
   if (held !== text) {
     // A warning: a leg's event redriven by hand within a day (from the failure queue, say) is

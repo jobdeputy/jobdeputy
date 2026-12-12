@@ -13,6 +13,7 @@ import {
   type NextLeg,
   onceALeg,
   REPAIR_LEG_ALREADY_RUN,
+  REPAIR_LEG_UNCLAIMED,
   REPAIR_LEGS,
   REPAIR_LEGS_CLAIMED,
   REPAIR_SCAN_SEGMENTS,
@@ -920,12 +921,27 @@ describe('the legs of a run (#382)', () => {
     };
     const run = vi.fn(async () => 'ran');
     expect(await onceALeg(busy, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'a')).toBe('ran');
-    // Never taken, never read back: no copy runs it, so it fails (to the failure queue), after
-    // a few asks, rather than passing for a copy skipped.
+    // Never taken, never read back, for the whole wait (about 6 s): an error line with the
+    // event to go on with, and nothing run; not thrown (another copy may be running it).
     const never = { ...store, put: async () => false, get: async () => undefined };
-    await expect(onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3 }, run, 'a')).rejects.toThrow(
-      'could not claim its run (run-x/leg-3)',
-    );
+    vi.useFakeTimers();
+    try {
+      const unclaimed = onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3, goOn: '{}' }, run, 'a');
+      await vi.runAllTimersAsync();
+      expect(await unclaimed).toEqual({ skipped: 'delivered_twice' });
+    } finally {
+      vi.useRealTimers();
+    }
+    const errors = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+    ]
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('could not take its claim'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(errors).toMatchObject([
+      { level: 'ERROR', message: REPAIR_LEG_UNCLAIMED, leg: 3, claim: 'run-x/leg-3', goOn: '{}' },
+    ]);
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -1159,7 +1175,7 @@ describe('the legs of a run (#382)', () => {
       { level: 'WARN', message: REPAIR_LEG_ALREADY_RUN, run: RUN, leg: 2, claim: 'run-x/leg-2' },
     ]);
     // With the event to start instead, when it is given one.
-    const goOn = goOnOf('us/it', { run: RUN, leg: 2, family: 'software', shards: true }, true);
+    const goOn = goOnOf('us/it', { family: 'software', shards: true }, true);
     await onceALeg(store, 'run-x/leg-2', { ...leg, goOn }, run, 'c');
     const last = [
       ...vi.mocked(process.stdout.write).mock.calls,
@@ -1176,11 +1192,11 @@ describe('the legs of a run (#382)', () => {
   });
 
   it('gives the event to go on by hand from where a leg was to begin', () => {
-    expect(goOnOf(undefined, { run: RUN, leg: 1 }, false)).toBe('{}');
-    expect(goOnOf('us/it', { run: RUN, leg: 1, family: 'software' }, false)).toBe(
+    expect(goOnOf(undefined, {}, false)).toBe('{}');
+    expect(goOnOf('us/it', { family: 'software' }, false)).toBe(
       '{"from":"us/it","family":"software"}',
     );
-    expect(goOnOf('us/it', { run: RUN, leg: 3, family: 'data-ml', shards: true }, true)).toBe(
+    expect(goOnOf('us/it', { family: 'data-ml', shards: true }, true)).toBe(
       '{"from":"us/it","family":"data-ml","shards":true,"massRemovals":true}',
     );
   });
