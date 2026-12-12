@@ -10,12 +10,12 @@ import {
   CompanyLimitRepository,
   CrawlSettingsRepository,
   cooldownKeys,
+  cooldownTimes,
   documentClient,
   isHidden,
   type Job,
   JobRepository,
   type JobSummaryItem,
-  mergeApplied,
   type SentResult,
   ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
@@ -480,7 +480,9 @@ const MATCHES_PARALLEL = 4;
  * (open, shown jobs, at most the user's jobs per company), and a job applied to keeps its
  * place while its posting is open: it leaves a gap rather than letting the next job in. `truncated` says
  * more than `MATCHES_MAX` jobs qualified. #52 PR E: a company's jobs say `coolingDownUntil`
- * while it cools down (applying is refused until then), and `cooldown` is the rule.
+ * while it cools down, and `cooldown` is the rule. #531: Matches and auto-apply count holds; the
+ * stage change counts applications only (an "I applied" while only a hold stands in the way is
+ * recorded).
  */
 async function matches(userId: string, deps: JobsDeps) {
   const [shown, perCompany, applied, limits] = await Promise.all([
@@ -490,13 +492,16 @@ async function matches(userId: string, deps: JobsDeps) {
     deps.limits(),
   ]);
   const now = deps.now();
-  // As the stage change counts: a job's own entry (undone after a later stage) never counts
-  // against applying to it again.
+  // A job's own entry (undone after a later stage) never counts against applying to it again,
+  // as in the stage change. Unlike it, the other jobs' holds count here: auto-apply and Matches
+  // count holds; the stage change counts applications only.
   const cooling = (job: JobSummaryItem) => {
-    // #518: a matched brought job counts its board's applications too.
-    const byJob = mergeApplied(cooldownKeys(job).map((key) => applied.get(key) ?? {}));
-    const others = Object.entries(byJob).flatMap(([id, at]) => (id === job.jobId ? [] : [at]));
-    return cooldownUntil(others, now, limits.applyCompanyLimit, limits.applyCooldownDays);
+    // #518: a matched brought job counts its board's applications too. #531: and the other jobs'
+    // automatic packets still out (the job's own never: it may still be applied to by hand).
+    const items = cooldownKeys(job).map((key) => applied.get(key) ?? { applied: {}, held: {} });
+    const days = limits.applyCooldownDays;
+    const counted = cooldownTimes(items, job.jobId, now, days);
+    return cooldownUntil(counted, now, limits.applyCompanyLimit, days);
   };
   const companies = shown.map((c) => ({
     ranked: rankShown(c.shown),

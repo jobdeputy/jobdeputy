@@ -43,9 +43,13 @@ async function renderList(
   return api;
 }
 
+/** The query client of the last render: a test can read Matches again through it. */
+let lastQueries: QueryClient | undefined;
+
 /** Matches as `api` has it, at the address the test set. */
 function renderMatches(api: FakeApi) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  lastQueries = queries;
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
@@ -946,6 +950,41 @@ describe('the company cooldown (#52 PR E)', () => {
       'That wasn’t saved: you reached the limit of applications to this company for now.',
     );
     expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+  });
+
+  it('#531: keeps the question while the person is away, even if a cooldown starts meanwhile', async () => {
+    const api = await renderList();
+    const request = api.request.bind(api);
+    let cooling = false;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      // An assistant's automatic packet reserved meanwhile: Acme cools down on the next read.
+      return path === '/me/matches' && cooling
+        ? ({
+            ...(answer as object),
+            jobs: (answer as { jobs: object[] }).jobs.map((job) => ({
+              ...job,
+              coolingDownUntil: SOON,
+            })),
+          } as never)
+        : answer;
+    });
+    openJob('Senior Backend Engineer');
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    expect(preview().getByRole('group')).toBeTruthy();
+    // Matches read again while the person is on the employer's site (a crawl or a run ended):
+    // it now says Acme cools down.
+    cooling = true;
+    await act(() => lastQueries?.invalidateQueries());
+    await waitFor(() =>
+      expect(
+        preview().getByRole('link', { name: 'Manual apply' }).getAttribute('aria-disabled'),
+      ).toBe('true'),
+    );
+    // The question is still there, and I applied still records it.
+    expect(preview().getByRole('group')).toBeTruthy();
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    await screen.findByText(/^Marked as applied: Senior Backend Engineer at Acme/);
   });
 
   it('says the refusal in the question while the list has not caught up', async () => {

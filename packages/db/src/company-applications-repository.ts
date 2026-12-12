@@ -70,22 +70,48 @@ export function activeHolds(held: CompanyApplied['held'], now: Date): CompanyApp
 }
 
 /**
- * #529: the times that count against reserving `jobId`, as Matches and the stage change count:
- * the other jobs' applications in every item read (#518: a job in two counted once), and the
- * other jobs' holds still running, each at its `reservedAt` (a packet reserved is an application
- * about to be made). The job's own entry and hold never count against it.
+ * #529, #531: the other jobs' holds still running, as times the cooldown counts: each at
+ * `expiresAt` less the window (`days`), so it counts exactly while it runs and a cooldown it
+ * makes ends at its `expiresAt` (Matches says "Cooling down until" that). By job: one job held
+ * twice (or in two items) counts once, at its later end. The job's own holds never count.
  */
-export function cooldownTimes(reads: CooldownRead[], jobId: string, now: Date): string[] {
+export function heldTimes(
+  helds: CompanyApplied['held'][],
+  jobId: string,
+  now: Date,
+  days: number,
+): CompanyApplied['applied'] {
+  return mergeApplied(
+    helds.flatMap((held) =>
+      Object.values(activeHolds(held, now))
+        .filter((hold) => hold.jobId !== jobId)
+        .map((hold) => ({
+          [hold.jobId]: new Date(Date.parse(hold.expiresAt) - days * 86_400_000).toISOString(),
+        })),
+    ),
+  );
+}
+
+/**
+ * #529, #531: the times that count against `jobId` in one cooldown, the same for auto-apply,
+ * Matches and applying by hand: the other jobs' applications in every item (#518: a job in two
+ * counted once), and the other jobs' holds still running (`heldTimes`). The job's own entry and
+ * holds never count against it.
+ */
+export function cooldownTimes(
+  items: Pick<CompanyApplied, 'applied' | 'held'>[],
+  jobId: string,
+  now: Date,
+  days: number,
+): string[] {
   const others = (all: Record<string, string>) =>
     Object.fromEntries(Object.entries(all).filter(([id]) => id !== jobId));
-  const applied = mergeApplied(reads.map(({ current }) => others(current.applied)));
-  // By job: one job held twice (or in two items) counts once, at its later reservation.
-  const held = mergeApplied(
-    reads.flatMap(({ current }) =>
-      Object.values(activeHolds(current.held, now))
-        .filter((hold) => hold.jobId !== jobId)
-        .map((hold) => ({ [hold.jobId]: hold.reservedAt })),
-    ),
+  const applied = mergeApplied(items.map((item) => others(item.applied)));
+  const held = heldTimes(
+    items.map((item) => item.held),
+    jobId,
+    now,
+    days,
   );
   // A job both applied and held (its apply raced its own hold's end) counts once.
   return Object.values(mergeApplied([applied, held]));
@@ -301,8 +327,8 @@ export class CompanyApplicationsRepository {
    * small item per company applied to in the last 365 days, so this stays small; eventually
    * consistent is enough for a list (the stage change re-checks).
    */
-  async list(userId: string): Promise<Map<string, CompanyApplied['applied']>> {
-    const byCompany = new Map<string, CompanyApplied['applied']>();
+  async list(userId: string): Promise<Map<string, Pick<CompanyApplied, 'applied' | 'held'>>> {
+    const byCompany = new Map<string, Pick<CompanyApplied, 'applied' | 'held'>>();
     let start: Record<string, unknown> | undefined;
     do {
       const res = await this.client.send(
@@ -310,14 +336,16 @@ export class CompanyApplicationsRepository {
           TableName: this.table,
           KeyConditionExpression: 'userId = :u AND begins_with(sk, :p)',
           ExpressionAttributeValues: { ':u': userId, ':p': 'APPLIED#' },
-          ProjectionExpression: 'sk, applied',
+          // #531: and the holds of automatic packets still out.
+          ProjectionExpression: 'sk, applied, held',
           ...(start ? { ExclusiveStartKey: start } : {}),
         }),
       );
       for (const item of res.Items ?? []) {
         const applied = (item.applied as CompanyApplied['applied'] | undefined) ?? {};
-        if (Object.keys(applied).length > 0)
-          byCompany.set(String(item.sk).slice('APPLIED#'.length), applied);
+        const held = (item.held as CompanyApplied['held'] | undefined) ?? {};
+        if (Object.keys(applied).length > 0 || Object.keys(held).length > 0)
+          byCompany.set(String(item.sk).slice('APPLIED#'.length), { applied, held });
       }
       start = res.LastEvaluatedKey;
     } while (start);
@@ -357,6 +385,9 @@ export class CompanyApplicationsRepository {
         const each = read.map(({ key, current }) => ({ key, current, others: kept(current) }));
         if (counting) {
           const { limit, days } = counting;
+          // Applications only: a stage change records an application already made, and another
+          // job's automatic packet still out (a hold) never refuses that (#531, the maintainer's
+          // call). Holds count where a new submission starts: Matches and auto-apply.
           const counted = mergeApplied(each.map((one) => one.others));
           const until = cooldownUntil(Object.values(counted), now, limit, days);
           if (until !== undefined) return { refuse: { until, limit, days } };

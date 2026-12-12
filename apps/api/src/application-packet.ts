@@ -459,8 +459,9 @@ async function autoChecks(
       resume?.kind === 'resume'
         ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
         : undefined,
-    // As Matches and the stage change count: the job's own entry never counts against it. #529:
-    // another job's packet reserved and still running counts as an application.
+    // The job's own entry never counts against it. #529, #531: another job's packet still out
+    // counts as an application: auto-apply counts holds; the stage change counts applications
+    // only.
     coolingDown: coolingDown(applied, job.jobId, rule, now),
     // #529: and another packet for this very job still out (a call repeated after a timeout).
     alreadyReserved: heldForJob(applied, job.jobId, now),
@@ -476,7 +477,13 @@ const HOLD_TRIES = 3;
 
 /** #529: the company cools down for this job: applications and running holds of other jobs. */
 function coolingDown(reads: CooldownRead[], jobId: string, rule: CooldownRule, now: Date): boolean {
-  return cooldownUntil(cooldownTimes(reads, jobId, now), now, rule.limit, rule.days) !== undefined;
+  const times = cooldownTimes(
+    reads.map((read) => read.current),
+    jobId,
+    now,
+    rule.days,
+  );
+  return cooldownUntil(times, now, rule.limit, rule.days) !== undefined;
 }
 
 /** Its files exist: it has downloads. */
