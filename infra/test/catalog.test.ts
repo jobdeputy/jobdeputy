@@ -775,6 +775,8 @@ describe('the catalog tables (#369)', () => {
     const invoke = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')).filter(
       (config) => JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
     );
+    // Never retried: a retry keeps its request ID, which the leg's claim (`onceALeg`) would
+    // take for a twice-delivered event and run nothing.
     expect(invoke.map((config) => config.Properties)).toMatchObject([
       {
         MaximumRetryAttempts: 0,
@@ -791,7 +793,7 @@ describe('the catalog tables (#369)', () => {
       ) as never,
     );
     const [prFn] = fns(pr);
-    // Started by the test route, as an event: not retried there either.
+    // Started by the test route, as an event: not retried there either (the claim, above).
     expect(
       Object.values(pr.findResources('AWS::Lambda::EventInvokeConfig'))
         .filter((config) =>

@@ -151,8 +151,12 @@ export class CatalogRepair extends Construct {
     // here, 15 running, a margin: `REPAIR_LEG_LOGGED_MS`), and a leg held for hours would run
     // as one already told lost. The weekly run's own event too: held that long, it goes to
     // the failure queue, which emails, and is started by hand. No concurrency of its own is
-    // reserved (the account's few executions are shared): the chain is bounded by
-    // `REPAIR_LEGS`, and a twice-delivered event by its conditional writes.
+    // reserved (the cost guard allows none; the account's few executions are shared): the
+    // chain is bounded by `REPAIR_LEGS`, and a twice-delivered event runs once (`onceALeg`
+    // claims each leg by its request ID), so at most 2 copies run at once on the schedule.
+    //
+    // `retryAttempts` must stay 0: Lambda retries an event with the same request ID, which
+    // `onceALeg` takes for a twice-delivered one and runs nothing (a test holds it at 0).
     const maxEventAge = Duration.minutes(15);
     if (!props.shared) {
       fn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge });
