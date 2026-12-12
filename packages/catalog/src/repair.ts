@@ -421,6 +421,11 @@ export interface RepairDeps {
    * archive ahead of expiry: it is not done again.
    */
   continued?: boolean;
+  /**
+   * A later leg handed an archive the leg before did not finish: the first day it did not get
+   * to. The days before it are done, and not read again.
+   */
+  archiveFrom?: string;
   /** Instead of `REPAIR_READS`. */
   maxReads?: number;
   /** A run by hand, after a person looked: `REPAIR_MASS` does not hold it back. */
@@ -551,12 +556,14 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     try {
       const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
       const window = expiringDays(readThrough(marker?.text), began);
-      days = window.days;
+      days = window.days.filter((day) => deps.archiveFrom === undefined || day >= deps.archiveFrom);
       report.archiveLate = window.late;
       report.markerRead = true;
     } catch (error) {
       failure('archive', error);
-      days = expiringDays(undefined, began).days;
+      days = expiringDays(undefined, began).days.filter(
+        (day) => deps.archiveFrom === undefined || day >= deps.archiveFrom,
+      );
     }
   }
 

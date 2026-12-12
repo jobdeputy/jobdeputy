@@ -93,6 +93,8 @@ export interface Leg {
   archived?: true;
   /** A leg before this one read the archive's marker and told how late it was. */
   lateTold?: true;
+  /** The archive's first day the leg before did not get to (`archiveNext`), when not done. */
+  archiveFrom?: string;
   /** What the legs before this one found, summed: the daily report reads a run's last line. */
   totals?: RunTotals;
 }
@@ -273,6 +275,7 @@ export async function runRepair(
     ...deps,
     ...(at.archived ? { continued: true } : {}),
     ...(deps.from !== undefined && at.family !== undefined ? { fromFamily: at.family } : {}),
+    ...(!at.archived && at.archiveFrom !== undefined ? { archiveFrom: at.archiveFrom } : {}),
     maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
   // A late archive is told once: a later leg handed the archive reads the same marker, and
@@ -289,6 +292,11 @@ export async function runRepair(
   if (
     next !== undefined &&
     report.partial === 'time' &&
+    // A leg that got nowhere (the same place, no day of the archive done) would only hand
+    // the next the same: a person is asked instead.
+    (report.stoppedAt !== deps.from ||
+      report.stoppedFamily !== at.family ||
+      report.archiveNext !== at.archiveFrom) &&
     // A run whose reads are spent stops for a person, not in the next leg's first family.
     before + report.reads < (deps.maxReads ?? REPAIR_READS) &&
     report.stoppedAt !== undefined &&
@@ -303,6 +311,9 @@ export async function runRepair(
         reads: before + report.reads,
         ...(archived ? { archived: true } : {}),
         ...(lateTold ? { lateTold: true } : {}),
+        ...(!archived && report.archiveNext !== undefined
+          ? { archiveFrom: report.archiveNext }
+          : {}),
         totals: withLeg(at.totals, report),
         ...(deps.massRemovals ? { massRemovals: true } : {}),
       });
@@ -354,10 +365,8 @@ export async function runRepair(
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
  */
 export function legOf(event: unknown, now: Date): Leg {
-  const { leg, run, from, family, reads, archived, lateTold, totals } = (event ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const { leg, run, from, family, reads, archived, lateTold, archiveFrom, totals } = (event ??
+    {}) as Record<string, unknown>;
   // The family to go on at, with the place: a person's event may name one too.
   if (family !== undefined && (from === undefined || !isFamily(family))) {
     throw new Error('The event’s "family" is no family, or comes without "from"');
@@ -377,6 +386,8 @@ export function legOf(event: unknown, now: Date): Leg {
     reads >= 0 &&
     (archived === undefined || archived === true) &&
     (lateTold === undefined || lateTold === true) &&
+    (archiveFrom === undefined ||
+      (typeof archiveFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(archiveFrom))) &&
     (totals === undefined || isTotals(totals))
   ) {
     return {
@@ -386,6 +397,7 @@ export function legOf(event: unknown, now: Date): Leg {
       reads,
       ...(archived ? { archived: true } : {}),
       ...(lateTold ? { lateTold: true } : {}),
+      ...(typeof archiveFrom === 'string' ? { archiveFrom } : {}),
       ...(totals !== undefined ? { totals: totalsOf(totals) } : {}),
     };
   }

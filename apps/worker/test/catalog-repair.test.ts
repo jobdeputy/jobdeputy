@@ -510,7 +510,7 @@ describe('the legs of a run (#382)', () => {
       d,
       's',
       undefined,
-      { run: RUN, leg: 2, family: 'software', reads: 7, archived: true },
+      { run: RUN, leg: 2, family: 'analytics', reads: 7, archived: true },
       next,
     );
     expect(next.mock.calls).toEqual([
@@ -672,6 +672,68 @@ describe('the legs of a run (#382)', () => {
     expect(send.mock.calls[0]?.[0].text).toContain(
       'with the event {"from":"gb/it","family":"software","massRemovals":true}',
     );
+  });
+
+  it('starts no next leg when this one got nowhere, and asks a person', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    // Handed `gb/it` at `software`, and out of time there again, with the archive done.
+    const { d } = outOfTimeAtTheFiles(TWO, { from: 'gb/it' });
+    const done = await runRepair(
+      d,
+      's',
+      send,
+      { run: RUN, leg: 2, family: 'software', reads: 0, archived: true },
+      next,
+    );
+    expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
+    expect(next).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
+  });
+
+  it('goes on with the archive at the first day the leg before did not get to', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // One closed job expires today, the run's first day of the archive.
+    const closedToday = job('8', {
+      closedAt: '2026-12-01T10:00:00.000Z',
+      ttl: Date.parse('2026-12-13T20:00:00.000Z') / 1000,
+      rev: 2,
+    });
+    // The first leg: out of time after the archive's first day.
+    let asked = 0;
+    const first = await runRepair(
+      { ...deps([...TWO, closedToday, closedSoon]), outOfTime: () => ++asked > 2 },
+      's',
+      undefined,
+      undefined,
+      next,
+    );
+    expect(first.archiveLeft).toBeGreaterThan(0);
+    const handed = next.mock.calls[0]?.[0];
+    expect(handed?.archiveFrom).toBe(first.archiveNext);
+    expect((handed?.archiveFrom ?? '') > '2026-12-13').toBe(true);
+    expect(legOf(handed, NOW).archiveFrom).toBe(first.archiveNext);
+    // The next leg reads no day before it.
+    const d = deps([...TWO, closedToday, closedSoon]);
+    const days: string[] = [];
+    const put = d.store.put;
+    d.store.put = async (key, text, version) => {
+      if (key.startsWith('catalog/archive/') && key.includes('/expiring-')) days.push(key);
+      return put(key, text, version);
+    };
+    const second = await runRepair(d, 's', undefined, {
+      run: RUN,
+      leg: 2,
+      reads: 0,
+      ...(handed?.archiveFrom !== undefined ? { archiveFrom: handed.archiveFrom } : {}),
+    });
+    expect(second.archiveLeft).toBe(0);
+    const dayOf = (key: string) => key.split('/').slice(2, 4).join('-');
+    expect(days.filter((key) => dayOf(key) < (handed?.archiveFrom ?? ''))).toEqual([]);
+    expect(days.length).toBeGreaterThan(0);
+    expect(() =>
+      legOf({ from: 'us/it', run: RUN, leg: 2, reads: 0, archiveFrom: 'May 1' }, NOW),
+    ).toThrow('no later leg of a run');
   });
 
   it('starts no next leg once the run’s reads are spent', async () => {

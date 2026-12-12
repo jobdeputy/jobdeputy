@@ -140,8 +140,12 @@ export class CatalogRepair extends Construct {
     // No retry on any stack: a run that failed is a run to look at, and the next week's is
     // the retry (a personal or PR stack's runs are started by the dev test route). An event
     // Lambda cannot start within a quarter of an hour (the account's few executions all
-    // taken) fails into the queue: the daily report calls a leg lost after 20 minutes
-    // (`REPAIR_LEG_LOGGED_MS`), and a leg held for hours would run as one already told lost.
+    // taken) fails into the queue: the daily report calls a leg lost after 35 minutes (15
+    // here, 15 running, a margin: `REPAIR_LEG_LOGGED_MS`), and a leg held for hours would run
+    // as one already told lost. The weekly run's own event too: held that long, it goes to
+    // the failure queue, which emails, and is started by hand. No concurrency of its own is
+    // reserved (the account's few executions are shared): the chain is bounded by
+    // `REPAIR_LEGS`, and a twice-delivered event by its conditional writes.
     const maxEventAge = Duration.minutes(15);
     if (!props.shared) {
       fn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge });
