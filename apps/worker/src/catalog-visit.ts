@@ -875,8 +875,17 @@ export async function runVisit(
     }
     report.texts.stored += 1;
     settled.add(job.jobId);
-    return describedJob(job, description, text, rev);
+    return markAnswered(describedJob(job, description, text, rev));
   };
+  /**
+   * #517: a person's request this visit answered with a text (stored, or none while one stored
+   * before stays) is marked with the visit's time (`settledAt`), so a delivery again of the same
+   * message does not read its posting again. One found gone carries the time as `goneAt`.
+   */
+  const markAnswered = (job: CatalogJob): CatalogJob =>
+    requested.has(job.jobId) && job.detail.state === 'fetched' && job.detail.kept !== true
+      ? { ...job, detail: { ...job.detail, settledAt: atIso } }
+      : job;
   /**
    * A wanted job its source gives no text for (a posting that answered 404 or 410, a listing or
    * posting without one): not asked for again until its listing changes, and a request for it
@@ -890,14 +899,14 @@ export async function runVisit(
     // unread, marked given up (`tries`), so no launch asks its posting again until its listing
     // changes.
     if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
-      return {
+      return markAnswered({
         ...job,
         detail:
           job.detail.kept === true
             ? { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES }
             : { state: 'fetched' },
         rev: rev ?? job.rev + 1,
-      };
+      });
     }
     report.texts.gone += 1;
     const marked = goneTextJob(job, at);
@@ -1088,7 +1097,16 @@ export async function runVisit(
     const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
     const triedHere = (job: CatalogJob) =>
       job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt);
+    /** #517: a request this visit already answered: its text stored, or its posting gone. */
+    const answeredHere = (job: CatalogJob) =>
+      requested.has(job.jobId) && (job.detail.settledAt === atIso || job.detail.goneAt === atIso);
     for (const [index, job] of order.entries()) {
+      // Answered already in this visit (a delivery again of the same message): settled again,
+      // its posting not read twice.
+      if (answeredHere(job)) {
+        settled.add(job.jobId);
+        continue;
+      }
       // Tried already in this visit (a delivery again of the same message), unless our own
       // storage failed it: not asked again, and a request for it is settled as before.
       if (triedHere(job)) {
@@ -1105,7 +1123,7 @@ export async function runVisit(
         // somewhere (the `details` visit reads no list).
         const asked = order
           .slice(index)
-          .some((left) => requested.has(left.jobId) && !triedHere(left));
+          .some((left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left));
         return done((progressed > 0 || (reads === 0 && reason !== 'details')) && asked);
       }
       reads += 1;
@@ -1127,7 +1145,7 @@ export async function runVisit(
           // A person's request left goes straight on, as when the run's time runs out (above).
           const asked = order
             .slice(index)
-            .some((left) => requested.has(left.jobId) && !triedHere(left));
+            .some((left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left));
           // Only after progress: a lane that refuses refuses the next visit too. Marked for the
           // daily report, as a list read the lane refused is.
           report.skippedBusy = 1;
