@@ -981,6 +981,16 @@ describe('the legs of a run (#382)', () => {
     expect(alone.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
 
+  it('hands the dev test’s files to a second leg though it stopped where it began', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // No archive to do (as on a stack whose marker is up to date), out of time at the files.
+    const leg = { run: RUN, leg: 1, archived: true as const };
+    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, leg, next);
+    expect(next).not.toHaveBeenCalled();
+    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, leg, next, true);
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
+  });
+
   it('logs its line, saying it goes on, before it starts the next leg', async () => {
     const lines = logLines();
     const seen: unknown[] = [];

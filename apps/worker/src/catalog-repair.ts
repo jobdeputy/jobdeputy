@@ -288,6 +288,8 @@ export async function runRepair(
   send: ((email: { subject: string; text: string }) => Promise<void>) | undefined,
   leg?: Leg,
   next?: (event: NextLeg) => Promise<void>,
+  /** The dev test's first leg, stopped on purpose at the files: it goes on, having done none. */
+  handedOver = false,
 ): Promise<RepairReport> {
   const at: Leg = leg ?? { run: deps.now().toISOString(), leg: 1 };
   const before = at.reads ?? 0;
@@ -319,6 +321,7 @@ export async function runRepair(
   // in the shard-count step when it stopped there), stopped past where it began, or did days
   // of the archive.
   const moved =
+    handedOver ||
     report.families > 0 ||
     report.resharded.length > 0 ||
     (report.startedAt !== undefined &&
@@ -651,6 +654,7 @@ export async function handler(
           }),
         );
       },
+      handOver !== undefined,
     );
   return whileSwitchedOn(
     switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
