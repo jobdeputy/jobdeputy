@@ -928,7 +928,8 @@ describe('the legs of a run (#382)', () => {
     try {
       const unclaimed = onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3, goOn: '{}' }, run, 'a');
       await vi.runAllTimersAsync();
-      expect(await unclaimed).toEqual({ skipped: 'delivered_twice' });
+      // Told apart from a copy that found another's claim.
+      expect(await unclaimed).toEqual({ skipped: 'unclaimed' });
     } finally {
       vi.useRealTimers();
     }

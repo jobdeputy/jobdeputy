@@ -144,7 +144,6 @@ export interface NextLeg extends Leg {
   massRemovals?: true;
 }
 
-/** The event a person starts a run with, to go on where one stopped. */
 /**
  * The event a person starts to go on from where a leg was to begin: its place and family,
  * whether it was in the shard-count step, and what a person allowed the run (`{}` for a first
@@ -644,7 +643,7 @@ const CLAIM_RETRY_MS = 200;
  * redriven by hand within a day reads the same.
  */
 export const REPAIR_LEG_ALREADY_RUN =
-  'Catalog repair leg already claimed: not run again (nothing to do if this leg has its own "Catalog repair" line; if not, start a run with the event in "goOn", not this one)';
+  'Catalog repair leg already claimed: not run again (another copy runs it: nothing to do if this leg has its own "Catalog repair" line within 20 minutes; if not, start a run with the event in "goOn", not this one)';
 
 /**
  * Logged (ERROR) by a copy of a leg that could not take its claim and found no other's: another
@@ -684,7 +683,7 @@ export async function onceALeg<T>(
   leg: Leg & { goOn?: string },
   run: () => Promise<T>,
   mine: string = randomUUID(),
-): Promise<T | { skipped: 'delivered_twice' }> {
+): Promise<T | { skipped: 'delivered_twice' | 'unclaimed' }> {
   const key = `${REPAIR_LEGS_CLAIMED}${claim}.json`;
   const text = JSON.stringify({ claim: mine });
   // Refused with no claim to read back: another write of it is in flight (S3's 409), and may
@@ -706,7 +705,7 @@ export async function onceALeg<T>(
       claim,
       ...(leg.goOn !== undefined ? { goOn: leg.goOn } : {}),
     });
-    return { skipped: 'delivered_twice' };
+    return { skipped: 'unclaimed' };
   }
   if (held !== text) {
     // A warning: a leg's event redriven by hand within a day (from the failure queue, say) is
@@ -725,7 +724,7 @@ export async function onceALeg<T>(
 export async function handler(
   event: unknown,
   context: Context,
-): Promise<RepairReport | { skipped: 'switched_off' | 'delivered_twice' }> {
+): Promise<RepairReport | { skipped: 'switched_off' | 'delivered_twice' | 'unclaimed' }> {
   const {
     STACK_NAME: stackName,
     CATALOG_JOBS_TABLE_NAME: jobsTable,
