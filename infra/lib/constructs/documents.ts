@@ -78,6 +78,13 @@ export class Documents extends Construct {
         // #463: a sitemap board's page memory, written again by every complete read: one no read
         // has written for 60 days is a board no longer read (removed, opted out).
         { id: 'ExpireCatalogPages', prefix: 'catalog/pages/', expiration: Duration.days(60) },
+        // #382: a weekly repair leg's claim (by its request ID), so a twice-delivered event runs
+        // once: Lambda gives up on an async event after 15 minutes, so a day is plenty.
+        {
+          id: 'ExpireCatalogRepairLegs',
+          prefix: 'catalog/repair/legs/',
+          expiration: Duration.days(1),
+        },
         // #372, never prod: a pending-close file the dev test route left behind (it removes its
         // own; this is for a run that died first). Real ones stay until their close is settled.
         ...(isProd

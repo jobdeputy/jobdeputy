@@ -6,6 +6,9 @@ import {
   type CatalogJob,
   CatalogJobRepository,
   isUtcTime,
+  MAX_SCAN_SEGMENTS,
+  SCAN_ATTEMPTS,
+  SCAN_RETRY_MS,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -381,6 +384,123 @@ describe('CatalogJobRepository (#369)', () => {
       },
     });
     expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'a', jobId: 'a' });
+  });
+
+  it('reads the table in parts side by side, one request in flight a part (#382)', async () => {
+    // Three parts: part 0 has two pages, part 1 one, part 2 none. Each answer waits until
+    // the test lets it go, so the order of arrival is the test's.
+    const gates = new Map<string, () => void>();
+    let inFlight = 0;
+    let most = 0;
+    const { send, client: c } = client(async (cmd) => {
+      const { Segment: part, ExclusiveStartKey: start } = cmd.input;
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise<void>((go) => gates.set(`${part}${start ? '+' : ''}`, go));
+      inFlight -= 1;
+      if (part === 0 && !start) {
+        return { Items: [{ boardKey: 'a', jobId: '1' }], LastEvaluatedKey: { boardKey: 'a' } };
+      }
+      return part === 2 ? {} : { Items: [{ boardKey: `p${part}`, jobId: start ? '2' : '1' }] };
+    });
+    const repo = new CatalogJobRepository(c, 'jobs');
+    const pages: unknown[] = [];
+    const done = (async () => {
+      for await (const page of repo.scanJobs(['boardKey', 'jobId'], 3)) pages.push(page);
+    })();
+    const letGo = async (gate: string) => {
+      await vi.waitFor(() => expect(gates.has(gate)).toBe(true));
+      gates.get(gate)?.();
+      gates.delete(gate);
+    };
+    // Every part is asked at once; the slowest first page does not hold the others back.
+    await letGo('1');
+    await letGo('0');
+    await letGo('0+');
+    await letGo('2');
+    await done;
+    expect(pages).toEqual([
+      [{ boardKey: 'p1', jobId: '1' }],
+      [{ boardKey: 'a', jobId: '1' }],
+      [{ boardKey: 'p0', jobId: '2' }],
+      [],
+    ]);
+    expect(most).toBe(3);
+    const inputs = send.mock.calls.map(([cmd]) => cmd.input);
+    expect(inputs.map((i) => [i.Segment, i.TotalSegments, i.ExclusiveStartKey])).toEqual([
+      [0, 3, undefined],
+      [1, 3, undefined],
+      [2, 3, undefined],
+      [0, 3, { boardKey: 'a' }],
+    ]);
+  });
+
+  it('asks again for a page DynamoDB throttled, slower each time, and then gives up (#382)', async () => {
+    vi.useFakeTimers();
+    try {
+      const fail = (name: string) => Object.assign(new Error(name), { name });
+      // Part 1's first page is throttled twice, then read.
+      let throttles = 0;
+      const { send, client: c } = client(async (cmd) => {
+        if (cmd.input.Segment === 1 && throttles < 2) {
+          throttles += 1;
+          throw fail(
+            throttles === 1 ? 'ProvisionedThroughputExceededException' : 'ThrottlingException',
+          );
+        }
+        return { Items: [{ boardKey: `p${cmd.input.Segment}`, jobId: '1' }] };
+      });
+      const pages: unknown[] = [];
+      const done = (async () => {
+        for await (const page of new CatalogJobRepository(c, 'jobs').scanJobs(['boardKey'], 2)) {
+          pages.push(page);
+        }
+      })();
+      // Part 0's page and part 1's first try; the second try waits 0.2 s, the third 0.4 s.
+      await vi.advanceTimersByTimeAsync(SCAN_RETRY_MS - 1);
+      expect(send).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(2 * SCAN_RETRY_MS - 1);
+      expect(send).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(send).toHaveBeenCalledTimes(4);
+      expect(pages).toHaveLength(2);
+      // Always throttled: given up after the last try, and thrown.
+      const always = client(async () => {
+        throw fail('RequestLimitExceeded');
+      });
+      const lost = (async () => {
+        for await (const _ of new CatalogJobRepository(always.client, 'jobs').scanJobs(['a'])) {
+          // Until it throws.
+        }
+      })();
+      const caught = lost.catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await caught).toMatchObject({ name: 'RequestLimitExceeded' });
+      expect(always.send).toHaveBeenCalledTimes(SCAN_ATTEMPTS);
+      expect(SCAN_ATTEMPTS).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throws a part’s failure, and takes no number of parts DynamoDB would not (#382)', async () => {
+    const { client: c } = client(async (cmd) => {
+      if (cmd.input.Segment === 1) throw new Error('throttled');
+      return { Items: [{ boardKey: 'a', jobId: '1' }], LastEvaluatedKey: { boardKey: 'a' } };
+    });
+    const repo = new CatalogJobRepository(c, 'jobs');
+    const read = async (segments: number) => {
+      for await (const _ of repo.scanJobs(['boardKey'], segments)) {
+        // Until it throws.
+      }
+    };
+    await expect(read(2)).rejects.toThrow('throttled');
+    for (const segments of [0, -1, 1.5, MAX_SCAN_SEGMENTS + 1, Number.NaN]) {
+      await expect(read(segments)).rejects.toThrow('A scan is read in 1 to 16 parts');
+    }
   });
 
   it('reads many jobs as they are now, a hundred a request, and asks again for what was not read (#382)', async () => {

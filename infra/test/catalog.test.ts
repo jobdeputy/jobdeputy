@@ -732,10 +732,14 @@ describe('the catalog tables (#369)', () => {
       // Its own files, not the publisher's of the same days.
       '/catalog/archive/*/expiring-*.jsonl.gz',
       '/catalog/archive/expiring-through.json',
+      // A leg's claim, so a twice-delivered event runs once.
+      '/catalog/repair/legs/*',
     ]);
     expect(keysOf('s3:GetObject')).toEqual([
       '/catalog/snapshots/*',
       '/catalog/archive/expiring-through.json',
+      // A leg's claim, read back when its write is refused.
+      '/catalog/repair/legs/*',
     ]);
     expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/snapshots/*']);
     // And no other action on the bucket's objects.
@@ -749,7 +753,11 @@ describe('the catalog tables (#369)', () => {
     expect(listing.map((s) => s.Condition)).toEqual([
       {
         StringLike: {
-          's3:prefix': ['catalog/snapshots/*', 'catalog/archive/expiring-through.json'],
+          's3:prefix': [
+            'catalog/snapshots/*',
+            'catalog/archive/expiring-through.json',
+            'catalog/repair/legs/*',
+          ],
         },
       },
     ]);
@@ -773,9 +781,12 @@ describe('the catalog tables (#369)', () => {
     const invoke = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')).filter(
       (config) => JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
     );
+    // Never retried: a retry is the same leg, which the leg's claim (`onceALeg`) would take
+    // for one delivered twice and run nothing.
     expect(invoke.map((config) => config.Properties)).toMatchObject([
       {
         MaximumRetryAttempts: 0,
+        MaximumEventAgeInSeconds: 900,
         DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [failuresId, 'Arn'] } } },
       },
     ]);
@@ -788,14 +799,17 @@ describe('the catalog tables (#369)', () => {
       ) as never,
     );
     const [prFn] = fns(pr);
-    // Started by the test route, as an event: not retried there either.
+    // Started by the test route, as an event: not retried there either (the claim, above).
     expect(
       Object.values(pr.findResources('AWS::Lambda::EventInvokeConfig'))
         .filter((config) =>
           JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
         )
-        .map((config) => config.Properties.MaximumRetryAttempts),
-    ).toEqual([0]);
+        .map((config) => [
+          config.Properties.MaximumRetryAttempts,
+          config.Properties.MaximumEventAgeInSeconds,
+        ]),
+    ).toEqual([[0, 900]]);
     expect(prFn?.[1].Properties.Environment.Variables).toMatchObject({
       CATALOG_PUBLISH_TEST_BOARDS: '1',
     });
@@ -815,8 +829,35 @@ describe('the catalog tables (#369)', () => {
         )
         .filter(([, p]) => JSON.stringify(p).includes('CatalogRepairFn'))
         .map(([id]) => id.replace(/[0-9A-F]{8}$/, ''));
-    expect(invokers(pr)).toEqual(['CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy']);
-    expect(invokers(t)).toEqual([]);
+    // The dev test route, and the function itself (below).
+    expect(invokers(pr).sort()).toEqual([
+      'CatalogRepairNextLeg',
+      'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
+    ]);
+    expect(invokers(t)).toEqual(['CatalogRepairNextLeg']);
+    // A leg that ran out of time starts the next: the function may start itself and no
+    // other function, on a PR stack too (the policy is its own, not the role's default one,
+    // which the function waits for).
+    for (const template of [t, pr]) {
+      const [[fnId] = []] = fns(template);
+      const next = Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+        id.startsWith('CatalogRepairNextLeg'),
+      );
+      expect(next).toHaveLength(1);
+      expect(next[0]?.[1].Properties.PolicyDocument.Statement).toEqual([
+        {
+          Action: 'lambda:InvokeFunction',
+          Effect: 'Allow',
+          Resource: { 'Fn::GetAtt': [fnId, 'Arn'] },
+        },
+      ]);
+      const role = template.findResources('AWS::Lambda::Function')[String(fnId)]?.Properties.Role;
+      expect(next[0]?.[1].Properties.Roles).toEqual([{ Ref: role['Fn::GetAtt'][0] }]);
+      expect(
+        template.findResources('AWS::Lambda::Function')[String(fnId)]?.DependsOn,
+      ).not.toContain(next[0]?.[0]);
+    }
+
     const routeEnv = (template: Template) =>
       Object.entries(template.findResources('AWS::Lambda::Function'))
         .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))

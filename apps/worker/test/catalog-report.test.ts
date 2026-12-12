@@ -17,6 +17,7 @@ import {
   QUERIES_AT_ONCE,
   QUERY_WAIT_MS,
   queryWith,
+  REPAIR_LEG_LOGGED_MS,
   REPORT_TITLE_CHARS,
   type ReportDeps,
   type ReportInput,
@@ -343,6 +344,78 @@ describe('the snapshot’s lines (#382)', () => {
     expect(
       day({ repair: { ...REPAIRED, real: '3', repairAt: '2026-12-08 06:59:59.999' } })?.text,
     ).not.toContain('Needs a look');
+  });
+
+  it('tells a repair leg that went on, and asks for a look when its next leg never logged (#382)', () => {
+    // The report's day ends at END, 2026-12-09 07:00.
+    const going = {
+      ...REPAIRED_TODAY,
+      wentOn: '1',
+      partial: 'time',
+      repairAt: '2026-12-09 06:45:00.000',
+    };
+    const now = day({ repair: going });
+    expect(now?.text).toContain('wrote 0 file(s); it goes on in another leg.');
+    expect(day({ repair: { ...going, leg: '2' } })?.text).toContain(
+      'Weekly repair: the last run (leg 2 so far, at 2026-12-09 06:45:00.000 UTC)',
+    );
+    expect(now?.text).not.toContain('Needs a look');
+    expect(now?.text).not.toContain('stopped early');
+    expect(REPAIR_LEG_LOGGED_MS).toBe(35 * 60_000);
+    // A leg held in Lambda's queue and then running its time logs up to half an hour later.
+    const edge = day({ repair: { ...going, repairAt: '2026-12-09 06:26:00.000' } });
+    expect(edge?.text).not.toContain('Needs a look');
+    const past = day({ repair: { ...going, repairAt: '2026-12-09 06:24:00.000' } });
+    expect(past?.text).toContain('never logged a line');
+    // A time that cannot be read: asked.
+    expect(day({ repair: { ...going, repairAt: 'soon' } })?.text).toContain(
+      '- The weekly repair started another leg that never logged a line',
+    );
+    const died = day({ repair: { ...going, repairAt: '2026-12-08 14:33:00.000' } });
+    expect(
+      day({ repair: { ...going, leg: '2', repairAt: '2026-12-08 14:33:00.000' } })?.text,
+    ).toContain(
+      'the last run (2 legs and a lost one, the last logged at 2026-12-08 14:33:00.000 UTC)',
+    );
+    expect(died?.text).toContain(
+      'wrote 0 file(s); it started another leg, which never logged a line.',
+    );
+    expect(died?.text).toContain(
+      "- The weekly repair started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it; the archive days it was handed, if any, are not done either) on its last run.",
+    );
+    expect(died?.subject).toContain("the catalog's repair needs a look");
+    // A run of several legs: the last line's run totals are the run's, not the leg's.
+    const legs = day({
+      repair: {
+        ...REPAIRED_TODAY,
+        leg: '3',
+        real: '0',
+        runReal: '5',
+        runWritten: '4',
+        runRebuilt: '0',
+        runUnbuilt: '2',
+        runFailed: '1',
+      },
+    });
+    expect(legs?.text).toContain(
+      'Weekly repair: the last run (3 legs, the last at 2026-12-08 14:21:40.000 UTC) found 5 real difference(s) and wrote 4 file(s); it left 2 file(s) unwritten; part of it failed.',
+    );
+    expect(legs?.text).toContain('- The weekly repair left 2 file(s) unwritten on its last run');
+    expect(legs?.text).toContain('- The weekly repair failed in part, found 5 real difference(s)');
+    // A leg that went on in the day's last minutes and never logged: asked the day after.
+    const late = day({
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:40:00.000' },
+    });
+    expect(late?.text).toContain('started another leg that never logged a line (it died');
+    const older = day({
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:20:00.000' },
+    });
+    expect(older?.text).not.toContain('- The weekly repair started another leg');
+    expect(day({ repair: { ...REPAIRED_TODAY, leg: '1' } })?.text).toContain(
+      'Weekly repair: the last run (',
+    );
+    // A leg that did not go on: as before.
+    expect(day({ repair: { ...going, wentOn: '0' } })?.text).toContain('it stopped early (time)');
   });
 
   it('asks for a look at stream records the publisher left out as unreadable', () => {
@@ -918,7 +991,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
       ].join('\n| '),
     );
   });

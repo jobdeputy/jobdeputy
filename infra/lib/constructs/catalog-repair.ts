@@ -2,7 +2,7 @@ import { Duration, type RemovalPolicy } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { Topic } from 'aws-cdk-lib/aws-sns';
@@ -116,6 +116,14 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
       }),
     );
+    // A leg's claim, written once (create-only) and read back when the write is refused: a
+    // leg started twice runs once.
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject', 's3:GetObject'],
+        resources: [props.bucket.arnForObjects('catalog/repair/legs/*')],
+      }),
+    );
     // Which countries and fields have files; and a file that is not there reads as "access
     // denied" to a role that may not list (`CatalogSnapshotStore`).
     fn.addToRolePolicy(
@@ -123,15 +131,39 @@ export class CatalogRepair extends Construct {
         actions: ['s3:ListBucket'],
         resources: [props.bucket.bucketArn],
         conditions: {
-          StringLike: { 's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH] },
+          StringLike: {
+            's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH, 'catalog/repair/legs/*'],
+          },
         },
       }),
     );
 
+    // A leg that ran out of time starts the next: the function itself and nothing else
+    // (`REPAIR_LEGS`). In a policy of its own: one in the role's default policy would have
+    // the function wait for a policy that names the function.
+    new Policy(this, 'NextLeg', {
+      statements: [
+        new PolicyStatement({ actions: ['lambda:InvokeFunction'], resources: [fn.functionArn] }),
+      ],
+    }).attachToRole(fn.role as IRole);
+
     // No retry on any stack: a run that failed is a run to look at, and the next week's is
-    // the retry (a personal or PR stack's runs are started by the dev test route).
+    // the retry (a personal or PR stack's runs are started by the dev test route). An event
+    // Lambda cannot start within a quarter of an hour (the account's few executions all
+    // taken) fails into the queue: the daily report calls a leg lost after 35 minutes (15
+    // here, 15 running, a margin: `REPAIR_LEG_LOGGED_MS`), and a leg held for hours would run
+    // as one already told lost. The weekly run's own event too: held that long, it goes to
+    // the failure queue, which emails, and is started by hand. No concurrency of its own is
+    // reserved (the cost guard allows none; the account's few executions are shared): the
+    // chain is bounded by `REPAIR_LEGS`, and a twice-delivered event runs once (`onceALeg`
+    // claims each leg by its run and number, or its event's ID), so at most 2 copies run at
+    // once on the schedule.
+    //
+    // `retryAttempts` must stay 0: Lambda retries an event as the same leg, which `onceALeg`
+    // takes for one delivered twice and runs nothing (a test holds it at 0).
+    const maxEventAge = Duration.minutes(15);
     if (!props.shared) {
-      fn.configureAsyncInvoke({ retryAttempts: 0 });
+      fn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge });
       return;
     }
     const name = `${props.namePrefix}-catalog-repair`;
@@ -145,6 +177,7 @@ export class CatalogRepair extends Construct {
     });
     fn.configureAsyncInvoke({
       retryAttempts: 0,
+      maxEventAge,
       onFailure: new SqsDestination(this.failureQueue),
     });
     props.shared.health.watch(name, this.failureQueue, this.failureQueue);
