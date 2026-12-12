@@ -368,7 +368,14 @@ describe('the snapshot’s lines (#382)', () => {
     expect(died?.text).toContain(
       '- The weekly repair started another leg that never logged a line (it died: its failure queue has it) on its last run.',
     );
-    expect(died?.subject).toContain('the snapshot needs a look');
+    expect(died?.subject).toContain("the catalog's repair needs a look");
+    // The last leg of a run of several is named as such.
+    expect(day({ repair: { ...REPAIRED_TODAY, leg: '3' } })?.text).toContain(
+      'Weekly repair: the last leg (3) of the last run (2026-12-08 14:21:40.000 UTC) found',
+    );
+    expect(day({ repair: { ...REPAIRED_TODAY, leg: '1' } })?.text).toContain(
+      'Weekly repair: the last run (',
+    );
     // A leg that did not go on: as before.
     expect(day({ repair: { ...going, wentOn: '0' } })?.text).toContain('it stopped early (time)');
   });
@@ -946,7 +953,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg',
       ].join('\n| '),
     );
   });

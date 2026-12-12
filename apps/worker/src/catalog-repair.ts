@@ -116,12 +116,10 @@ export function repairEmail(
   report: RepairReport,
   leg: Leg & { goesOn?: boolean } = { run: '', leg: 1 },
 ): { subject: string; text: string } | undefined {
+  // Days of the archive left by a leg that goes on are the next leg's (`Leg.archived`).
+  const archiveLeft = leg.goesOn ? 0 : report.archiveLeft;
   const problems =
-    report.real +
-    report.rebuilt.length +
-    report.failed.length +
-    report.archiveLate +
-    report.archiveLeft;
+    report.real + report.rebuilt.length + report.failed.length + report.archiveLate + archiveLeft;
   const stopped = report.partial !== undefined && !leg.goesOn;
   if (problems === 0 && !stopped) return undefined;
   const lines = [
@@ -171,7 +169,7 @@ export function repairEmail(
       '',
     );
   }
-  if (report.archiveLeft > 0) {
+  if (archiveLeft > 0) {
     lines.push(
       `The archive of closed jobs ahead of their expiry has ${report.archiveLeft} day(s) left to do${report.archiveNext === undefined ? '' : `, from ${report.archiveNext}`}. Until a run does them, closed jobs that expire on those days are archived only if the publisher sees their delete: run it again by hand soon.`,
       '',
@@ -179,7 +177,7 @@ export function repairEmail(
   }
   if (leg.goesOn) {
     lines.push(
-      `Its time was up before every file was compared. It goes on by itself in another leg, from ${report.stoppedAt}, which sends its own email if it has anything to tell.`,
+      `Its time was up before every file was compared. It goes on by itself in another leg, from ${report.stoppedAt}${report.archiveLeft > 0 ? `, which also does the ${report.archiveLeft} day(s) of the archive of closed jobs left to do` : ''}, and sends its own email if it has anything to tell.`,
       '',
     );
   } else if (report.partial !== undefined) {
@@ -296,6 +294,10 @@ export async function runRepair(
 }
 
 /**
+ * (An event Lambda delivers twice runs its leg twice, and each copy may start the next. That
+ * is accepted: every write is conditional and a second compare changes nothing; the cost is
+ * reads and a second email.)
+ *
  * Which leg of which run an event starts. An event without `leg` (the schedule's, a
  * person's) starts a run; the function's own, for a later leg, names the run, the leg and
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
@@ -383,14 +385,30 @@ export async function whileSwitchedOn<T>(
   run: () => Promise<T>,
   /** A skipped later leg: the run stopped part-way, and the leg before it told nobody. */
   skipped?: () => Promise<void>,
+  /**
+   * What a skipped later leg logs besides: its run, leg and place, with counts, so the daily
+   * report reads it as the run's last line (stopped, not a leg that died).
+   */
+  line: Record<string, unknown> = {},
 ): Promise<T | { skipped: 'switched_off' }> {
   if (switches !== undefined && !(await switches()).enabled) {
-    logger.info(CATALOG_REPAIR_LOGGED, { skipped: 'switched_off' });
+    logger.info(CATALOG_REPAIR_LOGGED, { skipped: 'switched_off', ...line });
     await skipped?.();
     return { skipped: 'switched_off' };
   }
   return run();
 }
+
+/** What a later leg the switches stopped logs besides `skipped`. Pure. */
+export const skippedLegLine = (leg: Leg, from: string): Record<string, unknown> => ({
+  run: leg.run,
+  leg: leg.leg,
+  real: 0,
+  written: 0,
+  partial: 'switched_off',
+  stoppedAt: from,
+  ...(leg.family !== undefined ? { stoppedFamily: leg.family } : {}),
+});
 
 /** The email for a later leg the switches stopped. Pure. */
 export function skippedLegEmail(
@@ -481,5 +499,6 @@ export async function handler(
           await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
         }
       : undefined,
+    leg.leg > 1 && from !== undefined ? skippedLegLine(leg, from) : {},
   );
 }

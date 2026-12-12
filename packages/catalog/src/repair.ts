@@ -609,7 +609,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
 
   run: for (const id of order) {
     const [country, field] = id.split('/') as [string, string];
+    // The first stop is where the run stopped: a family the read limit cut short is gone
+    // on at, not the next family the loop reaches before it breaks.
     const stop = (why: 'time' | 'reads', family: string) => {
+      if (report.partial !== undefined) return;
       report.partial = why;
       report.stoppedAt = id;
       report.stoppedFamily = family;
@@ -862,8 +865,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const latest = readManifest(after.text);
       const resharded = new Set<string>();
       const wanted = deps.shardsFor ?? shardsFor;
-      // (Of a country and field gone on at part-way, only the families this run compared.)
-      for (const family of Object.keys(latest.families).sort().filter(reached)) {
+      // Of a country and field gone on at part-way, every family too: the run before
+      // compared the first ones and stopped before this step. (Their duplicates are not
+      // counted here, `hidden`; the change itself counts every line again.)
+      for (const family of Object.keys(latest.families).sort()) {
         const entry = own(latest.families, family);
         if (entry === undefined) continue;
         const size = entry.jobs + (hidden.get(family) ?? 0);

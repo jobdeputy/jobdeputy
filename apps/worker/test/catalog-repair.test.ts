@@ -15,6 +15,7 @@ import {
   repairEmail,
   runRepair,
   skippedLegEmail,
+  skippedLegLine,
   startOf,
   whileSwitchedOn,
 } from '../src/catalog-repair.js';
@@ -703,6 +704,49 @@ describe('the legs of a run (#382)', () => {
     );
     expect(skippedLegEmail('s', { run: RUN, leg: 2 }, 'in/it').text).toContain(
       'with the event {"from":"in/it"},',
+    );
+  });
+
+  it('logs a skipped later leg as its run’s last line, stopped where it was to start', async () => {
+    const lines = logLines();
+    const line = skippedLegLine({ run: RUN, leg: 3, family: 'software', reads: 2 }, 'in/it');
+    expect(line).toEqual({
+      run: RUN,
+      leg: 3,
+      real: 0,
+      written: 0,
+      partial: 'switched_off',
+      stoppedAt: 'in/it',
+      stoppedFamily: 'software',
+    });
+    expect(skippedLegLine({ run: RUN, leg: 2 }, 'in/it')).not.toHaveProperty('stoppedFamily');
+    await whileSwitchedOn(async () => ({ ...CATALOG_OFF }), vi.fn(), undefined, line);
+    expect(lines()).toEqual([
+      expect.objectContaining({
+        skipped: 'switched_off',
+        real: 0,
+        leg: 3,
+        partial: 'switched_off',
+      }),
+    ]);
+  });
+
+  it('leaves the archive’s days a leg hands on out of its email', () => {
+    const left = report({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      archiveLeft: 4,
+      archiveNext: '2026-12-20',
+    });
+    expect(repairEmail('s', left, { run: RUN, leg: 1, goesOn: true })).toBeUndefined();
+    const found = repairEmail('s', { ...left, real: 1 }, { run: RUN, leg: 1, goesOn: true });
+    expect(found?.text).toContain(
+      'from us/it, which also does the 4 day(s) of the archive of closed jobs left to do, and sends its own email',
+    );
+    expect(found?.text).not.toContain('run it again by hand soon');
+    // A leg that does not go on still asks.
+    expect(repairEmail('s', left, { run: RUN, leg: 4 })?.text).toContain(
+      'run it again by hand soon',
     );
   });
 

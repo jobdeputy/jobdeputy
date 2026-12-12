@@ -1085,6 +1085,28 @@ describe('a run of the repair', () => {
     expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(0);
   });
 
+  it('says the family the read limit cut short, not the next one the loop came to', async () => {
+    const m = memory();
+    // Two jobs of `analytics`, in step already in their file, and one of `data`.
+    const a = [job('1', { family: 'analytics' }), job('2', { family: 'analytics' })];
+    await streamed(
+      m.store,
+      a.map((j) => ({ new: j })),
+    );
+    // The pass saw both of `analytics` changed (rev 2), but a read now finds them as their
+    // lines are (rev 1): candidates that make no change.
+    const t = table(...a, job('3', { family: 'data' }));
+    const seen = [...a.map((j) => ({ ...j, rev: 2 })), job('3', { family: 'data' })];
+    t.passSaw(...seen);
+    const cut = await run(m, t, { maxReads: 0 });
+    expect(cut).toMatchObject({ partial: 'reads', stoppedAt: 'us/it', stoppedFamily: 'analytics' });
+    // One read left: `analytics` is cut short after one, makes no change, and the run
+    // stops there, not at `data`.
+    t.passSaw(...seen);
+    const one = await run(m, t, { maxReads: 1 });
+    expect(one).toMatchObject({ partial: 'reads', stoppedFamily: 'analytics', reads: 1 });
+  });
+
   it('goes on at the family where an earlier run stopped, not at the country’s first', async () => {
     const m = memory();
     const inFamily = (n: string, family: string) => job(n, { family });
@@ -1122,7 +1144,7 @@ describe('a run of the repair', () => {
     expect(m.manifest()?.families.analytics?.jobs).toBe(3);
   });
 
-  it('looks at the shard counts only of the families a run that goes on part-way compared', async () => {
+  it('looks at the shard count of every family of a country and field gone on at part-way', async () => {
     const small = (jobs: number) => (jobs >= 3 ? 2 : 1);
     const m = memory();
     const inFamily = (n: string, family: string) => job(n, { family });
@@ -1139,10 +1161,9 @@ describe('a run of the repair', () => {
       from: 'us/it',
       fromFamily: 'software',
     });
-    expect(part.resharded).toEqual(['us/it/software: 1 to 2']);
-    expect(m.manifest()?.families.analytics?.shards).toBe(1);
-    const whole = await run(m, table(...jobs), { shardsFor: small, from: 'us/it' });
-    expect(whole.resharded).toEqual(['us/it/analytics: 1 to 2']);
+    // The run before compared `analytics` and stopped before this step: it is done here.
+    expect(part.resharded).toEqual(['us/it/analytics: 1 to 2', 'us/it/software: 1 to 2']);
+    expect(part.families).toBe(1);
   });
 
   it('does not archive again in a later leg of a run', async () => {
