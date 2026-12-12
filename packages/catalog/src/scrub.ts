@@ -33,16 +33,16 @@ const PHONE =
   /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?|(?<=\))\d{1,12}){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|order|invoice|sku|part|version|users|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|invoice|sku|part|version|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
-  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+)?$/iu;
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+){0,2}$/iu;
 /** "Call Jane on", "Reach Priya at": a verb, a name, then the number. */
 const PHONE_NAMED_BEFORE =
   /(?<![\p{L}\p{N}])(?:[Cc]all|[Rr]ing|[Tt]ext|[Rr]each|[Pp]hone) \p{Lu}\p{Ll}+ (?:on|at) ?$/u;
 /** Near a number, words that say it is a figure or a code, not a phone. */
 const AMOUNT_NEAR =
-  /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|users|customers|employees|ticket|order|invoice|sku|budget|salary|worth)(?:[\s.:#-]+\p{L}+){0,2}[\s.:#-]*$/iu;
+  /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|employees|ticket|invoice|sku|budget|salary|worth)(?:\s+(?:stood|reached|hit|totals?|grew|is|was))?(?:\s+(?:to|of|at|by|over|about|nearly|around))?[\s.:#-]*$/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
@@ -433,6 +433,8 @@ export function scrubPersonalData(text: string): string {
       original.length <= CONTACT_LINE_CHARS &&
       namesContact(original)
     ) {
+      signature = 2;
+      named = true;
       return [];
     }
     if (line.trim() === '' && original.trim() !== '') return [];

@@ -706,7 +706,8 @@ export function diffListed(
     // facts are the new field's.
     const detail: CatalogJob['detail'] =
       (had && !newText && !(moved.dropFacets && wanted)) ||
-      (waiting && revisedOnly) ||
+      // A revision of one wanted only for its facts (`kept`): its text changed, no longer served.
+      (waiting && revisedOnly && old.detail.kept !== true) ||
       // Wanted again only for its facts (`kept`): still so, its text still served.
       (waiting && old.detail.kept === true && !newText && wanted)
         ? old.detail

@@ -91,6 +91,13 @@ describe('scrubPersonalData (#381)', () => {
       expect(scrubPersonalData(line)).not.toMatch(/555/);
     }
     expect(scrubPersonalData('Apply now. Contact Jane Doe.\nSenior Recruiter')).toBe('Apply now.');
+    for (const line of [
+      'Version 10 users 4155550100',
+      'Questions from customers: 4155550100',
+      'Call us at 555 0100.',
+    ]) {
+      expect(scrubPersonalData(line)).not.toMatch(/0100/);
+    }
     expect(scrubPersonalData('Interviews: call on 2026-12-31 to confirm.')).toBe(
       'Interviews: call on 2026-12-31 to confirm.',
     );
