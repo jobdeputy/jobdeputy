@@ -2818,13 +2818,15 @@ export const en = {
     soon: {
       title: 'Coming soon',
       label: 'Coming soon',
-      items: ['ATS score', 'Résumé maker', 'Cover letter maker'],
+      items: ['Résumé maker', 'Cover letter maker'],
     },
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
     /** #376: the data credits page. */
     credits: 'Credits',
+    /** #561: the free ATS checker, in the Product column. */
+    atsChecker: 'Free ATS checker',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
@@ -3001,6 +3003,102 @@ export const en = {
         ],
       },
     ],
+  },
+  /**
+   * #561: the free ATS checker (`/ats-checker`), public: paste a résumé and a job post, plain text.
+   * The check runs in the browser, with no AI and nothing sent anywhere.
+   */
+  atsPage: {
+    tabTitle: 'Free ATS résumé checker',
+    eyebrow: 'Free tool',
+    title: 'Check your résumé against a job',
+    intro:
+      'Upload your résumé and paste a job post. See your match score, the keywords you’re missing, and what an applicant tracking system needs to read your résumé.',
+    privacy:
+      'It runs in your browser. Your résumé is read on your device, never uploaded or stored.',
+    resumeLabel: 'Your résumé',
+    resumeHint: 'PDF or Word (DOCX), up to 5 MB.',
+    chooseFile: 'Choose your résumé',
+    changeFile: 'Choose another file',
+    reading: 'Reading your résumé…',
+    fileProblems: {
+      type: 'Choose a PDF or Word (DOCX) file.',
+      size: 'That file is too big: up to 5 MB and 20 pages.',
+      empty:
+        'We couldn’t find any text in that file. A scanned résumé can’t be read: try a PDF made from Word or Google Docs.',
+      unreadable: 'We couldn’t read that file. Try saving it again as a PDF.',
+    },
+    jobLabel: 'The job post (optional)',
+    jobHint: 'Paste a post to see your match score. Leave it empty to check your résumé alone.',
+    check: 'Check my résumé',
+    needBoth: 'Choose your résumé first.',
+    clear: 'Clear',
+    /** Signed out: after FREE_ATS_CHECKS checks, the next one asks for a free account. */
+    left: '{count} free checks left without an account.',
+    limitTitle: 'You’ve used your 3 free checks',
+    limitLine: 'Sign up free to keep checking, and to tailor your résumé for each job.',
+    resultTitle: 'Your result',
+    score: 'Match score',
+    outOf: '{score} out of 100',
+    passes: 'Good match: 80 or more is what we recommend before you apply.',
+    below: 'Below 80: add the missing keywords you really have.',
+    noScore:
+      'We found no skills to match in this post. The checker works best for tech roles today.',
+    missingTitle: 'Missing keywords',
+    missingNone: 'None: your résumé has every keyword we found.',
+    matchedTitle: 'Keywords you have',
+    required: 'Required',
+    preferred: 'Nice to have',
+    stuffedTitle: 'Used too often',
+    stuffedLine: 'Mentioned more than 4 times. An ATS may read this as keyword stuffing.',
+    health: 'Résumé health',
+    healthLine:
+      'How well an applicant tracking system can read your résumé, and how strong its writing is.',
+    layoutTitle: 'Layout',
+    layout: {
+      tables: 'Tables: many ATS readers lose or jumble text inside tables.',
+      textBoxes: 'Text boxes: their text is often skipped.',
+      images: 'Images or icons: an ATS can’t read them, so keep anything important as text.',
+      headerContact:
+        'Contact details in the page header or footer: many ATS readers skip those, so put them in the body.',
+      columns: 'Two or more columns: an ATS may read across the columns and mix up your lines.',
+    },
+    layoutOk: 'No tables, text boxes, images or columns found.',
+    layoutPdf:
+      'Layout can only be checked in Word files. If your PDF has columns or tables, check “What the ATS sees” below.',
+    writingTitle: 'Writing',
+    writing: {
+      verbs: [
+        'Bullets start with action verbs',
+        'Start most bullets with a verb such as “Built”, “Led” or “Reduced”.',
+      ],
+      numbers: [
+        'Results with numbers',
+        'Add numbers to more bullets: users, money, time or percentages.',
+      ],
+      firstPerson: ['No “I” or “my”', 'Drop “I”, “me” and “my”: résumés are written without them.'],
+      cliches: ['No clichés', 'Replace these with what you actually did:'],
+      longBullets: ['Short bullets', 'Keep bullets under about 35 words.'],
+    },
+    seesTitle: 'What the ATS sees',
+    seesLine:
+      'This is the text we read from your file, in order. If it’s jumbled or missing parts, a real ATS will have the same trouble.',
+    formatTitle: 'Format',
+    checks: {
+      headings: [
+        'Standard section headings',
+        'Use “Experience”, “Education” and “Skills” headings.',
+      ],
+      email: ['Email address', 'Add your email address.'],
+      phone: ['Phone number', 'Add your phone number.'],
+      length: ['Length', 'Aim for about 250 to 1,200 words.'],
+      dates: ['Dates on your jobs', 'Add the years for each job.'],
+    },
+    ok: 'Looks good',
+    tailorTitle: 'Tailor it in one click',
+    tailorLine:
+      'JobDeputy writes a version of your résumé for each company, with its ATS score, and you approve every change.',
+    tailor: 'Get started free',
   },
   /**
    * #376: the credits page (`/credits`), linked from the footer: the credits the job-title lists

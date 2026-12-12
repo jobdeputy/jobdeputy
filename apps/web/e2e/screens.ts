@@ -58,6 +58,8 @@ export const SCREENS: Screen[] = [
   { name: 'bot', path: '/bot', ready: '#bot-title' },
   // #376: the data credits, linked from the footer.
   { name: 'credits', path: '/credits', ready: '#credits-title' },
+  // #561: the free ATS checker, before a file is chosen.
+  { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
   // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
   // account in the US), then the set-up: the search status, the right to work there, when they
   // can start, and the profile check. Sign in goes straight to sign-in.

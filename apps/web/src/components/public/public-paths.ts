@@ -19,8 +19,17 @@ export const HELP_PATH = '/help';
 export const BOT_PATH = CRAWLER_PAGE_PATH;
 /** #376: the credits the job-title lists and place names require, linked from the footer. */
 export const CREDITS_PATH = '/credits';
+/** #561: the free ATS checker. */
+export const ATS_PATH = '/ats-checker';
 
-const PUBLIC_PATHS = [PRIVACY_PATH, TERMS_PATH, HELP_PATH, BOT_PATH, CREDITS_PATH] as const;
+const PUBLIC_PATHS = [
+  PRIVACY_PATH,
+  TERMS_PATH,
+  HELP_PATH,
+  BOT_PATH,
+  CREDITS_PATH,
+  ATS_PATH,
+] as const;
 type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */

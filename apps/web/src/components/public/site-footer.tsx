@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { backToTop } from '@/components/landing/site-header.tsx';
 import {
+  ATS_PATH,
   CREDITS_PATH,
   HELP_PATH,
   PRIVACY_PATH,
@@ -72,6 +73,9 @@ export function SiteFooter({
                   {link.name}
                 </FooterLink>
               ))}
+              <FooterLink href={ATS_PATH} compact>
+                {text.atsChecker}
+              </FooterLink>
             </FooterColumn>
           ) : null}
           {sections ? (

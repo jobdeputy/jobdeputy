@@ -276,8 +276,16 @@ describe('the crawler’s page (#384)', () => {
  * The quoted credits of a data README (`  > …` lines), as the page must show them: the text with
  * each Markdown link as its label, and the links in order. Markdown's `\*` is a plain `*`.
  */
+/** A README's text with LF line ends, whatever the checkout's (a Windows checkout has CRLF). */
+function readReadme(path: string): string {
+  return readFileSync(join(import.meta.dirname, '../../../', path), 'utf8').replaceAll(
+    '\r\n',
+    '\n',
+  );
+}
+
 function readmeCredits(path: string): { text: string; links: [string, string][] }[] {
-  const readme = readFileSync(join(import.meta.dirname, '../../../', path), 'utf8');
+  const readme = readReadme(path);
   return readme
     .split('\n')
     .filter((line) => line.startsWith('  > '))
@@ -342,10 +350,7 @@ describe('the credits page (#376)', () => {
 
   it('links a section of each README that exists', () => {
     for (const path of ['titles', 'places']) {
-      const readme = readFileSync(
-        join(import.meta.dirname, `../../../packages/catalog/data/${path}/README.md`),
-        'utf8',
-      );
+      const readme = readReadme(`packages/catalog/data/${path}/README.md`);
       expect(readme).toContain('\n## What we changed\n');
     }
   });
