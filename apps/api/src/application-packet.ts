@@ -476,7 +476,13 @@ const HOLD_TRIES = 3;
 
 /** #529: the company cools down for this job: applications and running holds of other jobs. */
 function coolingDown(reads: CooldownRead[], jobId: string, rule: CooldownRule, now: Date): boolean {
-  return cooldownUntil(cooldownTimes(reads, jobId, now), now, rule.limit, rule.days) !== undefined;
+  const times = cooldownTimes(
+    reads.map((read) => read.current),
+    jobId,
+    now,
+    rule.days,
+  );
+  return cooldownUntil(times, now, rule.limit, rule.days) !== undefined;
 }
 
 /** Its files exist: it has downloads. */
