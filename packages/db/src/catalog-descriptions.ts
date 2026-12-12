@@ -25,9 +25,17 @@ const JOB_ID = /^[0-9a-f]{32}$/;
 /** At most this many characters are stored (0008, `JOB_LIMITS.descriptionChars`). */
 export const DESCRIPTION_MAX_CHARS = 32_000;
 
+/**
+ * #517: a key our own rules refuse: a bug of ours, never the storage's (a reader stops on it,
+ * where a file that cannot be read, or unzipped, is an outage of the bucket).
+ */
+export class DescriptionKeyError extends RangeError {
+  override name = 'DescriptionKeyError';
+}
+
 export function descriptionKey(boardKey: string, jobId: string): string {
-  if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
-  if (!JOB_ID.test(jobId)) throw new RangeError(`Not a catalog job ID: ${jobId}`);
+  if (!isBoardKey(boardKey)) throw new DescriptionKeyError(`Not a board key: ${boardKey}`);
+  if (!JOB_ID.test(jobId)) throw new DescriptionKeyError(`Not a catalog job ID: ${jobId}`);
   return `${CATALOG_DESCRIPTIONS_PREFIX}${boardKey}/${jobId}.txt.gz`;
 }
 

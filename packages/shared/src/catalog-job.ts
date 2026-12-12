@@ -109,7 +109,8 @@ export interface CatalogJob {
    * posting; only a job whose file is missing has its posting read again (then as plain `wanted`).
    * `stale` (#517): with `wanted`, a revision of the posting (`revisedAt`) alone: the text stored
    * before is still the job's and still served, while the new one is waited for. Storing the new
-   * text clears it; a posting found gone stops serving it (`goneAt`).
+   * text clears it; a posting found gone stops serving it (`goneAt`). Its tries are carried, and
+   * a fetch given up leaves it `fetched`, still `stale` (the text served is an earlier one's).
    * `settledAt` (#517): with `fetched`, the visit's time when a person's request was answered
    * by it (its text stored, or none while one stored before stays), so a delivery again of the
    * same visit does not read the posting twice.

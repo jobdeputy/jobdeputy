@@ -1,7 +1,12 @@
 import { gunzipSync } from 'node:zlib';
 import { type GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
-import { CatalogDescriptions, DESCRIPTION_MAX_CHARS, descriptionKey } from '../src/index.js';
+import {
+  CatalogDescriptions,
+  DESCRIPTION_MAX_CHARS,
+  DescriptionKeyError,
+  descriptionKey,
+} from '../src/index.js';
 
 const BOARD = 'workday:acme.wd5.myworkdayjobs.com/careers';
 const JOB = '0123456789abcdef0123456789abcdef';
@@ -88,6 +93,9 @@ describe('a catalog job’s description in S3 (#381)', () => {
     expect(() => descriptionKey('LANE#host', JOB)).toThrow(RangeError);
     expect(() => descriptionKey(BOARD, '../other')).toThrow(RangeError);
     expect(() => descriptionKey(BOARD, `${JOB}0`)).toThrow(RangeError);
+    // #517: its own kind, so a reader tells our bug from the storage's failure.
+    expect(() => descriptionKey(BOARD, `${JOB}0`)).toThrow(DescriptionKeyError);
+    await expect(bucket().texts.read(BOARD, '../other')).rejects.toThrow(DescriptionKeyError);
     await expect(
       bucket().texts.save(BOARD, JOB, 'x'.repeat(DESCRIPTION_MAX_CHARS + 1)),
     ).rejects.toThrow(RangeError);

@@ -14,7 +14,12 @@ import {
   VISIT_BUDGET_MS,
 } from '@jobdeputy/catalog';
 import { createJobReaders } from '@jobdeputy/catalog/classify';
-import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
+import {
+  type CatalogBoard,
+  type CatalogJob,
+  DescriptionKeyError,
+  type VisitEndWrite,
+} from '@jobdeputy/db';
 import {
   CATALOG_OFF,
   CATALOG_READERS_STALLED_LOGGED,
@@ -1245,6 +1250,90 @@ describe('descriptions (#381)', () => {
     expect(w.texts.get('job-1')).toBe(STORED);
   });
 
+  // #517: a job wanted for a new field's facts whose stored file is missing waits for the list's
+  // text: on a list that carries the texts, no "unchanged" may pass it.
+  it('reads the list whole for a kept job whose file is found missing before the read', async () => {
+    const w = world({
+      switches: IT_ON,
+      board: {
+        listHash: `r${READERS.version}|list:same`,
+        counts: { open: 1, detailsWanted: 1 },
+      },
+      jobs: [waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', kept: true } })],
+      answers: {
+        [LIST]: {
+          ...page(['1']),
+          jobs: [listed('1', { description: TEXT })],
+          validator: 'list:same',
+        },
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
+    expect(w.calls.fileReads).toEqual(['job-1']);
+    expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+    expect(w.texts.get('job-1')).toBe(STORED);
+  });
+
+  it('serves nothing for a kept job whose file is missing and whose listing has no text', async () => {
+    const w = world({
+      switches: IT_ON,
+      board: { listHash: `r${READERS.version}|list:same`, counts: { open: 1, detailsWanted: 1 } },
+      jobs: [waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', kept: true } })],
+      answers: { [LIST]: { ...page(['1']), validator: 'list:same' } },
+    });
+    await w.run();
+    expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+  });
+
+  it('leaves a kept job whose file is missing as it was when the list cannot be read', async () => {
+    const kept = waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', kept: true } });
+    const w = world({
+      switches: IT_ON,
+      board: { listHash: `r${READERS.version}|list:same`, counts: { open: 1, detailsWanted: 1 } },
+      jobs: [kept],
+      answers: { [LIST]: { broken: true } },
+    });
+    await w.run();
+    // Not plain `wanted` behind a saved validator: the next visit finds it missing again, and
+    // reads the list whole for it.
+    expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', kept: true });
+  });
+
+  it('saves no validator after a read that left a kept job whose file is missing', async () => {
+    const engineer = listed('1', {
+      title: 'Senior Software Engineer',
+      description: 'We use Python on AWS.',
+    });
+    const answers = { [LIST]: { ...page([]), jobs: [engineer], validator: 'v1' } };
+    const first = world({ switches: IT_ON, answers });
+    await first.run();
+    const fetched = first.jobs.get('job-1') as CatalogJob;
+    expect(fetched).toMatchObject({ field: 'it', detail: { state: 'fetched' } });
+    // As stored while it was another field, and its file lost.
+    const { facets: _, ...other } = fetched;
+    const second = world({
+      switches: IT_ON,
+      jobs: [{ ...other, field: 'unclassified' }],
+      answers,
+    });
+    await second.run();
+    expect(second.calls.fileReads).toEqual(['job-1']);
+    expect(second.jobs.get('job-1')).toMatchObject({ field: 'it', detail: { state: 'wanted' } });
+    expect(second.calls.ended[0]).toMatchObject({ validator: null });
+    // The next visit reads the list whole, and takes its text from it.
+    const third = world({
+      switches: IT_ON,
+      jobs: [second.jobs.get('job-1') as CatalogJob],
+      answers,
+    });
+    await third.run();
+    expect(third.jobs.get('job-1')).toMatchObject({
+      detail: { state: 'fetched' },
+      facets: { skills: ['Python', 'AWS'] },
+    });
+    expect(third.texts.get('job-1')).toBe('We use Python on AWS.');
+  });
+
   it('settles a request for a job the list names without reading it (#391)', async () => {
     const w = world({
       board: { detailsRequested: ['job-2'] },
@@ -1546,7 +1635,11 @@ describe('descriptions (#381)', () => {
         });
         await w.run();
         // Its tries kept: a launch does not want it again.
-        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({
+          state: 'fetched',
+          stale: true,
+          tries: 3,
+        });
       } finally {
         adapterMode.inList = true;
       }
@@ -1564,7 +1657,11 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: {} },
         });
         await w.run();
-        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({
+          state: 'fetched',
+          stale: true,
+          tries: 3,
+        });
       } finally {
         adapterMode.inList = true;
       }
@@ -1742,6 +1839,46 @@ describe('descriptions (#381)', () => {
             detail: { state: 'fetched' },
             facets: { skills: ['Python', 'AWS'] },
           });
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('fails the message on a key our own rules refuse', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job } = await fetchedOnce();
+          const { facets: _, ...other } = job;
+          const w = later(
+            { ...other, field: 'unclassified' },
+            new DescriptionKeyError('Not a catalog job ID: job-1'),
+            {},
+            SAME,
+          );
+          await expect(w.run()).rejects.toThrow(DescriptionKeyError);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('takes a stored file that does not unzip as our storage failing, not a bug', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job } = await fetchedOnce();
+          const { facets: _, ...other } = job;
+          // `gunzipSync` past its cap throws a `RangeError`.
+          const w = later(
+            { ...other, field: 'unclassified' },
+            new RangeError('Cannot create a Buffer larger than the cap'),
+            {},
+            SAME,
+          );
+          await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+          expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', kept: true });
+          expect(w.calls.logs).toContainEqual([
+            'warn',
+            'A catalog job’s stored description could not be read',
+          ]);
         } finally {
           adapterMode.inList = true;
         }

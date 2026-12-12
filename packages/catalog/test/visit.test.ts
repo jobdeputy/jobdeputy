@@ -1,7 +1,7 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { createJobReaders } from '../src/classify/job.js';
-import { servesText } from '../src/details.js';
+import { servesText, TEXT_TRIES, triedTextJob } from '../src/details.js';
 import { contentHash, descriptionHash, type ExtractedJob } from '../src/job.js';
 import {
   adapterTrips,
@@ -523,8 +523,9 @@ describe('comparing the list with the stored jobs (#372)', () => {
       NOW,
       options,
     ).writes[0]?.job as CatalogJob;
-    // A new revision is a new text: no tries of the old one.
-    expect(revised.detail).toEqual({ state: 'wanted', stale: true });
+    // Its tries go with it, as a `kept` job's do.
+    const waiting = { state: 'wanted', stale: true, triedAt: ago(9 * DAY), tries: 1 };
+    expect(revised.detail).toEqual(waiting);
     expect(servesText(revised.detail)).toBe(true);
     // Revised again, or written for a new link: still served, still waited for.
     const again = diffListed(
@@ -534,7 +535,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       NOW,
       options,
     ).writes[0]?.job as CatalogJob;
-    expect(again.detail).toEqual({ state: 'wanted', stale: true });
+    expect(again.detail).toEqual(waiting);
     const relinked = diffListed(
       [
         listed('1', {
@@ -547,7 +548,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       NOW,
       options,
     ).writes[0]?.job as CatalogJob;
-    expect(relinked.detail).toEqual({ state: 'wanted', stale: true });
+    expect(relinked.detail).toEqual(waiting);
     expect(relinked.descriptionHash).toBe(descriptionHash('The old text.'));
     // A change a reader sees (its title): the old text is no longer the job's.
     const retitled = diffListed(
@@ -571,6 +572,24 @@ describe('comparing the list with the stored jobs (#372)', () => {
       options,
     ).writes[0]?.job as CatalogJob;
     expect(keptRevised.detail).toEqual({ state: 'wanted', stale: true });
+  });
+
+  it('gives a fetch given up no new tries at a revision, so feed churn cannot (#517)', () => {
+    const givenUp = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'fetched', triedAt: ago(3 * DAY), tries: TEXT_TRIES },
+      descriptionHash: descriptionHash('The old text.'),
+    });
+    const revised = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(givenUp), SOURCE, NOW, {
+      wantsDescription: () => true,
+    }).writes[0]?.job as CatalogJob;
+    expect(revised.detail).toEqual({
+      state: 'wanted',
+      stale: true,
+      triedAt: ago(3 * DAY),
+      tries: TEXT_TRIES,
+    });
+    // One try at the revision: a failure gives it up again at once.
+    expect(triedTextJob(revised, NOW)).toBeUndefined();
   });
 
   it('asks again for the text of a posting found gone once its revision moves (#381)', () => {

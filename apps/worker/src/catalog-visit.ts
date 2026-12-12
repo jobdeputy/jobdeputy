@@ -63,6 +63,7 @@ import {
   type CatalogJobRepository,
   type CatalogVisitFiles,
   type CatalogVisitStore,
+  DescriptionKeyError,
   isBoardKey,
   isVisitId,
   type VisitEndWrite,
@@ -898,6 +899,12 @@ export async function runVisit(
    * posting without one): not asked for again until its listing changes, and a request for it
    * is settled.
    */
+  /**
+   * #517: a text served that is an earlier revision's (`stale`) stays marked so once its fetch
+   * again is given up: what is served is not the posting as it is now.
+   */
+  const earlierText = (job: CatalogJob) =>
+    job.detail.stale === true ? { stale: true as const } : {};
   const noText = (job: CatalogJob, rev?: number, gone = false): CatalogJob => {
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
@@ -911,8 +918,8 @@ export async function runVisit(
         ...job,
         detail:
           job.detail.state === 'wanted'
-            ? { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES }
-            : { state: 'fetched' },
+            ? { state: 'fetched', ...earlierText(job), triedAt: atIso, tries: TEXT_TRIES }
+            : { state: 'fetched', ...earlierText(job) },
         rev: rev ?? job.rev + 1,
       });
     }
@@ -946,7 +953,7 @@ export async function runVisit(
       if (servesText(job.detail)) {
         return {
           ...job,
-          detail: { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES },
+          detail: { state: 'fetched', ...earlierText(job), triedAt: atIso, tries: TEXT_TRIES },
           rev: rev ?? job.rev + 1,
         };
       }
@@ -967,21 +974,29 @@ export async function runVisit(
    * within its time; the rest stay wanted for the next visit. Our own storage failing stops this
    * step and leaves the job as it was (it counts nothing): a delivery again, or the next visit,
    * reads it again. Reading a file twice is harmless, so a delivery again needs no mark.
+   * `missing`: jobs whose file was missing (now plain `wanted`); `left`: `kept` jobs this run
+   * did not reach. `beforeRead` (a list that carries the texts, before it is read): a job whose
+   * file is missing is not written yet, only noted (`fromList`), so the read stores the list's
+   * text for it; if the read fails, it is still `kept`, and the next visit does the same.
    */
-  const factsFromFiles = async () => {
+  const factsFromFiles = async (
+    beforeRead = false,
+  ): Promise<{ missing: number; left: boolean }> => {
     const all = await load();
     // Facts are no change of the list.
     const listChanged = changed;
+    const toRead = factsToRead(all.values());
     let reads = 0;
-    for (const job of factsToRead(all.values())) {
+    let missing = 0;
+    for (const job of toRead) {
       if (reads >= FACTS_PER_RUN || overBudget(started, deps.now().getTime())) break;
-      reads += 1;
       let text: string | undefined;
       try {
         text = await deps.descriptions.read(boardKey, job.jobId);
       } catch (error) {
-        // A key our own rules refuse is a bug: the message fails.
-        if (error instanceof RangeError) throw error;
+        // A key our own rules refuse is a bug: the message fails. Any other failure (S3, or a
+        // stored file that does not unzip, a `RangeError` too) is our storage's: the step stops.
+        if (error instanceof DescriptionKeyError) throw error;
         deps.log('warn', 'A catalog job’s stored description could not be read', {
           boardKey,
           jobId: job.jobId,
@@ -989,10 +1004,24 @@ export async function runVisit(
         });
         break;
       }
-      await save([factsFromFile(job, text)], 'written');
+      reads += 1;
+      if (text === undefined) missing += 1;
+      if (text === undefined && beforeRead) fromList.add(job.jobId);
+      else await save([factsFromFile(job, text)], 'written');
     }
     changed = listChanged;
+    return { missing, left: reads < toRead.length };
   };
+  /**
+   * #517: on a board whose list carries the texts (not a sitemap's, whose validator holds its
+   * round's place), a `kept` job whose file is missing waits for the list's text: found before
+   * the read, the list is read whole (`readsAgain`) and gives it (`fromList`); found after a read
+   * (its field moved in it), that read saves no validator, as for a text left unstored, so no
+   * later visit answers "unchanged" past it.
+   */
+  let listTextsWaiting = false;
+  /** #517: `kept` jobs whose file was found missing before this run's read of the list. */
+  const fromList = new Set<string>();
 
   /** A text could not be stored in this run: no other is tried. */
   let storageDown = false;
@@ -1026,7 +1055,13 @@ export async function runVisit(
     }
     for (const listedJob of listedJobs) {
       const written = out.get(listedJob.jobId);
-      const job = written ?? all.get(listedJob.jobId);
+      const found = written ?? all.get(listedJob.jobId);
+      // #517: a `kept` job whose file was found missing (`fromList`) has no text to serve: it is
+      // wanted as any other, so the list's text (or none) settles it. Its rev as it was given.
+      const job =
+        found !== undefined && fromList.has(found.jobId) && found.detail.kept === true
+          ? { ...factsFromFile(found, undefined), rev: found.rev }
+          : found;
       if (job === undefined || !wantsText(job, requested)) continue;
       // Not a job the readers threw on (#380): none of those is written. A request for one is
       // settled: no read of this list would give it.
@@ -1092,6 +1127,7 @@ export async function runVisit(
                   // Its tries kept: a posting that failed is not given more.
                   detail: {
                     state: 'fetched' as const,
+                    ...earlierText(job),
                     ...(job.detail.triedAt !== undefined ? { triedAt: job.detail.triedAt } : {}),
                     ...(job.detail.tries !== undefined ? { tries: job.detail.tries } : {}),
                   },
@@ -1393,8 +1429,11 @@ export async function runVisit(
     const saved = board.etag ?? board.listHash;
     // Only for a `details` visit or a person's request: a wanted job the list cannot settle
     // (one the readers throw on, one held open) must not keep every visit from "unchanged".
+    // #517: or a job whose stored file was found missing, before this read (`listTextsWaiting`).
     const readsAgain =
-      inList && (reason === 'details' || requested.size > 0) && adapter.id !== 'sitemap';
+      inList &&
+      (reason === 'details' || requested.size > 0 || listTextsWaiting) &&
+      adapter.id !== 'sitemap';
     let validator =
       cursor !== undefined || readsAgain
         ? undefined
@@ -1697,6 +1736,23 @@ export async function runVisit(
     }
   }
 
+  // #517: a list that carries the texts, with texts waiting: a new field's facts from the stored
+  // files before the read, so a job whose file is missing takes its text from this same read,
+  // read whole. Not for a row that does not fit its adapter: the read below fails it, and no
+  // job is written.
+  if (inList && adapter.id !== 'sitemap' && waiting) {
+    let fits = true;
+    try {
+      checkRow();
+    } catch (error) {
+      if (!(error instanceof BadRowError)) throw error;
+      fits = false;
+    }
+    if (fits) {
+      const { missing, left } = await factsFromFiles(true);
+      if (missing > 0 || left) listTextsWaiting = true;
+    }
+  }
   let result: Awaited<ReturnType<typeof readList>>;
   try {
     result = await readList();
@@ -1784,7 +1840,16 @@ export async function runVisit(
   // the read already did, or descriptions are known to be waiting. #517 (c): a new field's facts
   // are read from the stored files first, on any board (a list that carries the texts too: none
   // is waited for from it).
-  if (stored !== undefined || waiting) await factsFromFiles();
+  if (stored !== undefined || waiting) {
+    const { missing } = await factsFromFiles();
+    // A list that carries the texts: a job whose file was missing waits for the list's text,
+    // so this read saves no validator (`listTextsWaiting`, above). One whose `kept` this read
+    // wrote (its field moved) is only found missing here: the read was whole.
+    if (missing > 0 && inList && adapter.id !== 'sitemap' && result.end.kind === 'read') {
+      const { validator: _, ...end } = result.end;
+      result = { ...result, end };
+    }
+  }
   const { more } =
     !inList && (stored !== undefined || waiting)
       ? await fetchTexts()

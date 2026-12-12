@@ -751,9 +751,16 @@ export function diffListed(
                 ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
               }
             : // #517 (S2): a revision alone of a text the job has (fetched, or wanted again only
-              // for its facts): the new text is fetched, and the old one served meanwhile.
+              // for its facts): the new text is fetched, and the old one served meanwhile. Its
+              // tries go with it, as a `kept` job's do: a posting whose fetch was given up gets
+              // one try at a revision, not 3 more at every one (a feed's `updated_at` may churn).
               revisedOnly && (had || (waiting && old.detail.kept === true))
-              ? { state: 'wanted', stale: true }
+              ? {
+                  state: 'wanted',
+                  stale: true,
+                  ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+                  ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+                }
               : wanted || had || waiting
                 ? { state: 'wanted' }
                 : { state: 'not_needed' };
