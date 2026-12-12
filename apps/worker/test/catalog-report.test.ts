@@ -43,6 +43,8 @@ const REPAIRED = {
   written: '0',
   repairFailed: '0',
 };
+/** The same run, inside the report's day (the 24 hours before `END`). */
+const REPAIRED_TODAY = { ...REPAIRED, repairAt: '2026-12-08 14:21:40.000' };
 const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   stackName: 'jobdeputy-dev-iad',
   dashboardName: 'jobdeputy-dev-iad-catalog',
@@ -290,21 +292,67 @@ describe('the snapshot’s lines (#382)', () => {
       'Weekly repair: no run compared the files in the last 8 days.',
     );
     expect(day({ repair: undefined })?.text).not.toContain('Needs a look');
-    const differences = day({ repair: { ...REPAIRED, real: '3', written: '2' } });
+    const differences = day({ repair: { ...REPAIRED_TODAY, real: '3', written: '2' } });
     expect(differences?.text).toContain('found 3 real difference(s) and wrote 2 file(s).');
     expect(differences?.text).toContain(
       '- The weekly repair found 3 real difference(s) on its last run.',
     );
-    const failed = day({ repair: { ...REPAIRED, repairFailed: '1' } });
+    const failed = day({ repair: { ...REPAIRED_TODAY, repairFailed: '1' } });
     expect(failed?.text).toContain('wrote 0 file(s); part of it failed.');
     expect(failed?.text).toContain('- The weekly repair failed in part on its last run.');
-    const partial = day({ repair: { ...REPAIRED, partial: 'time' } });
+    const partial = day({ repair: { ...REPAIRED_TODAY, partial: 'time' } });
     expect(partial?.text).toContain('wrote 0 file(s); it stopped early (time).');
     expect(partial?.text).toContain('- The weekly repair stopped early (time) on its last run.');
-    const all = day({ repair: { ...REPAIRED, real: '1', repairFailed: '1', partial: 'reads' } });
+    const all = day({
+      repair: { ...REPAIRED_TODAY, real: '1', repairFailed: '1', partial: 'reads' },
+    });
     expect(all?.text).toContain(
       '- The weekly repair failed in part, found 1 real difference(s), stopped early (reads) on its last run.',
     );
+    // The repair emailed on the day it ran: on the days after, its line stays and the look
+    // is not asked for again. The edge of the day is in; a time that cannot be read counts.
+    const earlier = day({ repair: { ...REPAIRED, real: '3', repairFailed: '1', partial: 'time' } });
+    expect(earlier?.text).toContain('found 3 real difference(s)');
+    expect(earlier?.text).not.toContain('Needs a look');
+    expect(earlier?.subject).not.toContain('the snapshot needs a look');
+    for (const repairAt of ['2026-12-08 07:00:00.000', 'some time', undefined]) {
+      const row = { ...REPAIRED, real: '3', repairAt } as Record<string, string>;
+      expect(day({ repair: row })?.text, String(repairAt)).toContain('- The weekly repair found');
+    }
+    expect(
+      day({ repair: { ...REPAIRED, real: '3', repairAt: '2026-12-08 06:59:59.999' } })?.text,
+    ).not.toContain('Needs a look');
+  });
+
+  it('asks for a look at stream records the publisher left out as unreadable', () => {
+    const left = day({ publish: { ...PUBLISHED, unreadableRecords: '500' } });
+    expect(left?.text).toContain(
+      'Snapshot: the publisher left 500 stream record(s) out: the rules could not read the job.',
+    );
+    expect(left?.text).toContain(
+      '- The publisher left 500 stream record(s) out as unreadable: those jobs are in no file until the weekly repair',
+    );
+    expect(left?.subject).toContain('the snapshot needs a look');
+    expect(day({ publish: { ...PUBLISHED, unreadableRecords: '0' } })?.text).not.toContain(
+      'stream record(s) out',
+    );
+  });
+
+  it('says so when the snapshot’s logs could not be read, and still sends the day’s visits', () => {
+    const unread = day({ snapshotUnread: 'Logs Insights query ended Failed', publish: PUBLISHED });
+    expect(unread?.text).toContain(
+      'Snapshot: its logs could not be read (Logs Insights query ended Failed).',
+    );
+    expect(unread?.text).toContain(
+      '- The publisher’s and the weekly repair’s logs could not be read (Logs Insights query ended Failed), so this report does not say how the snapshot is.'.replaceAll(
+        '’',
+        "'",
+      ),
+    );
+    expect(unread?.text).not.toContain('publisher batch(es)');
+    expect(unread?.text).not.toContain('Weekly repair:');
+    expect(unread?.text).toContain('Visit runs: 2');
+    expect(unread?.subject).toContain('the snapshot needs a look');
   });
 
   it('emails on a day without visits when the publisher needs a look, and not for the repair alone', () => {
@@ -321,7 +369,7 @@ describe('the snapshot’s lines (#382)', () => {
       'the snapshot needs a look',
     );
     // The repair sent its own email that day; its line would repeat for a week.
-    expect(idle({ repair: { ...REPAIRED, real: '3' } })).toBeUndefined();
+    expect(idle({ repair: { ...REPAIRED_TODAY, real: '3' } })).toBeUndefined();
   });
 
   it('keeps the classifier’s subject first, and a busy lane’s after the snapshot’s', () => {
@@ -338,7 +386,7 @@ describe('the snapshot’s lines (#382)', () => {
     expect(busy?.subject).toContain('the snapshot needs a look');
     expect(busy?.text).toContain('Skipped for a busy lane');
     // The repair's alone gives the subject too, on a day with visits.
-    expect(day({ repair: { ...REPAIRED, real: '3' } })?.subject).toContain(
+    expect(day({ repair: { ...REPAIRED_TODAY, real: '3' } })?.subject).toContain(
       'the snapshot needs a look',
     );
   });
@@ -523,6 +571,43 @@ describe('sendCatalogReport (#383)', () => {
     expect(QUERY_WAIT_MS).toBeLessThanOrEqual(300_000 - 60_000);
   });
 
+  it('sends the day’s report though a query of the snapshot’s failed, and fails for any other', async () => {
+    const rows = {
+      [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      [catalogQueries.publish()]: [PUBLISHED],
+    };
+    for (const broken of [catalogQueries.publish(), catalogQueries.repair()]) {
+      const { d, published } = deps(rows);
+      const query = d.query;
+      d.query = async (groups, text, start, end, deadline) => {
+        if (text === broken) throw new Error('Logs Insights query ended Failed');
+        return query(groups, text, start, end, deadline);
+      };
+      await expect(sendCatalogReport(d)).resolves.toEqual({ sent: true });
+      expect(published[0]?.[1]).toContain('Visit runs: 2');
+      expect(published[0]?.[1]).toContain(
+        'Snapshot: its logs could not be read (Logs Insights query ended Failed).',
+      );
+    }
+    // The jobs once more, for the snapshot (the eleventh query): the same.
+    const third = deps(rows);
+    let asked = 0;
+    third.d.query = async (_groups, text) => {
+      if (text === catalogQueries.jobs() && ++asked === 2) throw new Error('throttled');
+      return rows[text as keyof typeof rows] ?? [];
+    };
+    await expect(sendCatalogReport(third.d)).resolves.toEqual({ sent: true });
+    expect(third.published[0]?.[1]).toContain('its logs could not be read (throttled)');
+    // A query of the visits': no report, and the run fails.
+    const lost = deps(rows);
+    lost.d.query = async (_groups, text) => {
+      if (text === catalogQueries.guard()) throw new Error('throttled');
+      return [];
+    };
+    await expect(sendCatalogReport(lost.d)).rejects.toThrow('throttled');
+    expect(lost.published).toEqual([]);
+  });
+
   it('sends nothing while the catalog is idle', async () => {
     const { d, published } = deps({});
     await expect(sendCatalogReport(d)).resolves.toEqual({ sent: false });
@@ -636,6 +721,27 @@ describe('runInsightsQuery (#383)', () => {
     expect(stopped?.input).toEqual({ queryId: 'q-1' });
     // One that ended, or was never started, is not stopped.
     expect(stops(late)).toHaveLength(0);
+    // Given up because asking for its rows failed: stopped too. One that ended by itself
+    // (Failed, Complete) is not.
+    const throttled = logs([]);
+    const ask = throttled.send.getMockImplementation() as typeof throttled.send;
+    let polls = 0;
+    throttled.send.mockImplementation(async (command: unknown) => {
+      if (command instanceof GetQueryResultsCommand && ++polls === 2) throw new Error('throttled');
+      return ask(command);
+    });
+    await expect(
+      runInsightsQuery(throttled as never, ['g'], 'q', END, END, fakeTime().sleep),
+    ).rejects.toThrow('throttled');
+    expect(stops(throttled)).toHaveLength(1);
+    const ended = logs(['Failed']);
+    await expect(
+      runInsightsQuery(ended as never, ['g'], 'q', END, END, fakeTime().sleep),
+    ).rejects.toThrow('ended Failed');
+    expect(stops(ended)).toHaveLength(0);
+    const complete = logs(['Running', 'Complete']);
+    await runInsightsQuery(complete as never, ['g'], 'q', END, END, fakeTime().sleep);
+    expect(stops(complete)).toHaveLength(0);
     const refused = logs([], true);
     const again = fakeTime();
     await expect(
@@ -673,7 +779,7 @@ describe('catalogQueries (#383)', () => {
       [
         'filter message = "Catalog publish" or @message like "Task timed out" or @message like "Runtime exited"',
         'fields strcontains(level, "INFO") as doneTry, strcontains(level, "ERROR") as thrownTry, strcontains(@message, "Task timed out") + strcontains(@message, "Runtime exited") as killedTry',
-        'stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish',
+        'stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish',
       ].join('\n| '),
     );
     expect(catalogQueries.publish(true)).toMatch(/as lastPublish by bin\(1d\)$/);

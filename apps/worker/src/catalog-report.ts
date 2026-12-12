@@ -72,6 +72,8 @@ export interface ReportInput {
   publish?: Row | undefined;
   /** #382: the weekly repair's last run in the days before (one row, or none). */
   repair?: Row | undefined;
+  /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
+  snapshotUnread?: string | undefined;
   /**
    * #382: the jobs totals (`catalogQueries.jobs`) of the day less its first and last
    * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log of the day must show a batch for.
@@ -91,12 +93,15 @@ export function span(ms: number): string {
  * try of a batch that failed (it threw, timed out, or its runtime died), a batch more than
  * `CATALOG_PUBLISH_LATE_MS` behind the table, and jobs written with no batch done (`written`:
  * the jobs written long enough before the report's end for their batch to be in the logs).
- * `repair`: a weekly repair that found differences, failed or stopped early.
+ * `repair`: a weekly repair that found differences, failed or stopped early, on the day it
+ * ran (its line stays all week).
  */
 export function snapshotLines(
   publish: Row | undefined,
   repair: Row | undefined,
   written: number,
+  /** When the report's day began: only a repair that ran since asks for a look. */
+  since: Date = new Date(0),
 ): { lines: string[]; publisher: string[]; repair: string[] } {
   const look = 'See docs/runbooks/alarms.md (The catalog daily report).';
   const publisher: string[] = [];
@@ -131,6 +136,15 @@ export function snapshotLines(
       `- ${tries}; a batch that keeps failing goes to the failure queue, which emails. ${look}`,
     );
   }
+  const unreadable = num(publish, 'unreadableRecords');
+  if (unreadable > 0) {
+    lines.push(
+      `Snapshot: the publisher left ${unreadable} stream record(s) out: the rules could not read the job.`,
+    );
+    publisher.push(
+      `- The publisher left ${unreadable} stream record(s) out as unreadable: those jobs are in no file until the weekly repair, and not then if the table's item is what cannot be read. ${look}`,
+    );
+  }
   if (slowest !== undefined && slowest > CATALOG_PUBLISH_LATE_MS) {
     publisher.push(
       `- The snapshot was ${span(slowest)} behind the table at its slowest batch (a look is asked for past ${span(CATALOG_PUBLISH_LATE_MS)}). ${look}`,
@@ -153,7 +167,10 @@ export function snapshotLines(
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
       ...(partial ? [`stopped early (${partial})`] : []),
     ];
-    if (said.length > 0) {
+    // The repair sent its own email when it ran: the report repeats it that day, not all
+    // week. A time that cannot be read counts as today.
+    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
+    if (said.length > 0 && !(ranAt < since.getTime())) {
       repaired.push(
         `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
       );
@@ -207,7 +224,21 @@ const writtenJobs = (jobs: Row | undefined) =>
  */
 export function catalogReport(input: ReportInput): { subject: string; text: string } | undefined {
   const visits = input.visits.filter((row) => num(row, 'visits') > 0);
-  const snapshot = snapshotLines(input.publish, input.repair, writtenJobs(input.settled));
+  const snapshot =
+    input.snapshotUnread === undefined
+      ? snapshotLines(
+          input.publish,
+          input.repair,
+          writtenJobs(input.settled),
+          new Date(input.end.getTime() - DAY_MS),
+        )
+      : {
+          lines: [`Snapshot: its logs could not be read (${input.snapshotUnread}).`],
+          publisher: [
+            `- The publisher's and the weekly repair's logs could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
+          ],
+          repair: [],
+        };
   if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
     return undefined;
   }
@@ -362,6 +393,14 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     (groups: string[], query: string, from = start, to = end) =>
     () =>
       deps.query(groups, query, from, to, deadline);
+  // The snapshot's three: one that fails is said in the report, and does not cost the day
+  // its visit totals.
+  let snapshotUnread: string | undefined;
+  const soft = (task: () => Promise<Row[]>) => () =>
+    task().catch((error: unknown): Row[] => {
+      snapshotUnread ??= error instanceof Error ? error.message : String(error);
+      return [];
+    });
   const [
     visits,
     jobs,
@@ -383,21 +422,25 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     read(visit, catalogQueries.classifierFailed()),
     read(visit, catalogQueries.unreadBoards()),
     read(visit, catalogQueries.skippedBusy()),
-    read([deps.publishLogGroup], catalogQueries.publish()),
-    read(
-      [deps.repairLogGroup],
-      catalogQueries.repair(),
-      new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
+    soft(read([deps.publishLogGroup], catalogQueries.publish())),
+    soft(
+      read(
+        [deps.repairLogGroup],
+        catalogQueries.repair(),
+        new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
+      ),
     ),
     // What the publisher's log must show a batch for in this day: the jobs of visits
     // logged from a quarter of an hour after its start (a visit logs its line at its end,
     // so one logged earlier may have had its batch before the day began) to a quarter of
     // an hour before its end.
-    read(
-      visit,
-      catalogQueries.jobs(),
-      new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
-      new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
+    soft(
+      read(
+        visit,
+        catalogQueries.jobs(),
+        new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
+        new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
+      ),
     ),
   ]);
   const tripped = (
@@ -419,6 +462,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     publish: publish?.[0],
     repair: repair?.[0],
     settled: settled?.[0],
+    snapshotUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {
@@ -486,24 +530,31 @@ export async function runInsightsQuery(
     }),
   );
   if (!queryId) throw new Error('Logs Insights returned no query ID');
-  while (clock() <= deadline) {
-    const res = await logs.send(new GetQueryResultsCommand({ queryId }));
-    if (res.status === 'Complete') {
-      return (res.results ?? []).map((fields) =>
-        Object.fromEntries(
-          fields.flatMap((f) => (f.field && f.value !== undefined ? [[f.field, f.value]] : [])),
-        ),
-      );
+  let ended = false;
+  try {
+    while (clock() <= deadline) {
+      const res = await logs.send(new GetQueryResultsCommand({ queryId }));
+      if (res.status === 'Complete') {
+        ended = true;
+        return (res.results ?? []).map((fields) =>
+          Object.fromEntries(
+            fields.flatMap((f) => (f.field && f.value !== undefined ? [[f.field, f.value]] : [])),
+          ),
+        );
+      }
+      if (res.status !== 'Running' && res.status !== 'Scheduled') {
+        ended = true;
+        throw new Error(`Logs Insights query ended ${res.status}`);
+      }
+      await sleep(POLL_MS);
     }
-    if (res.status !== 'Running' && res.status !== 'Scheduled') {
-      throw new Error(`Logs Insights query ended ${res.status}`);
-    }
-    await sleep(POLL_MS);
+    throw late();
+  } finally {
+    // Given up, for time or because asking for it failed: stopped, so it does not go on
+    // scanning (and being paid for) with nobody to read it. A stop that fails changes
+    // nothing: the query ends by itself.
+    if (!ended) await logs.send(new StopQueryCommand({ queryId })).catch(() => {});
   }
-  // Given up: stopped, so it does not go on scanning (and being paid for) with nobody to
-  // read it. A stop that fails changes nothing: the query ends by itself.
-  await logs.send(new StopQueryCommand({ queryId })).catch(() => {});
-  throw late();
 }
 
 let deps: ReportDeps | undefined;

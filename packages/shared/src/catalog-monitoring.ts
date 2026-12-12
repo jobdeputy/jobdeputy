@@ -2,7 +2,9 @@
  * #383 (docs/flows/catalog.md, "Tests and monitoring"): what the catalog's dashboard and its
  * daily report read. Both read the visit worker's logs with Logs Insights (paid per gigabyte a
  * query scans, so nothing while the catalog is idle), from the one line the worker writes per
- * message. The worker, the dashboard and the report share these words, so they cannot drift.
+ * message; and (#382) the publisher's and the weekly repair's logs, each its own log group,
+ * for the snapshot's lines. The workers, the dashboard and the report share these words, so
+ * they cannot drift.
  */
 
 import { TEST_BOARD_PREFIX } from './auth.js';
@@ -69,7 +71,10 @@ const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not
 const per = (byDay: boolean, keys = '') =>
   byDay ? ` by bin(1d)${keys ? `, ${keys}` : ''}` : keys ? ` by ${keys}` : '';
 
-/** Logs Insights queries over the visit worker's log group. */
+/**
+ * Logs Insights queries: over the visit worker's log group, but for `publish` (the
+ * publisher's) and `repair` (the weekly repair's), which find nothing anywhere else.
+ */
 export const catalogQueries = {
   /** Visits per adapter (the board key's prefix) and outcome: read, failed, blocked, and so on. */
   visits: (byDay = false) =>
@@ -146,7 +151,8 @@ export const catalogQueries = {
    * `INFO` when the try was done and at `ERROR` when it threw; a try that timed out or whose
    * runtime died logs no such line, only Lambda's own. So: the batches done, the tries that
    * threw, the tries Lambda ended, the jobs of the batches done (a try that failed says its
-   * jobs again at every try), the files written, and the snapshot's age: how long the
+   * jobs again at every try), the stream records those batches left out because the rules
+   * could not read them (`unreadable`: in no file until the weekly repair), the files written, and the snapshot's age: how long the
    * slowest try's oldest record had waited since the table wrote it (`lagMs`; a line written
    * before it was logged has none). `lastPublish` comes back as a date and time (checked on
    * dev), not as a number. A try that threw late may be counted twice: it logs its error,
@@ -156,7 +162,7 @@ export const catalogQueries = {
     [
       `filter message = "${CATALOG_PUBLISH_LOGGED}" or @message like "Task timed out" or @message like "Runtime exited"`,
       'fields strcontains(level, "INFO") as doneTry, strcontains(level, "ERROR") as thrownTry, strcontains(@message, "Task timed out") + strcontains(@message, "Runtime exited") as killedTry',
-      `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
+      `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
     ].join('\n| '),
   /**
    * #382, over the weekly repair's log group: its last run that compared the files (a run
