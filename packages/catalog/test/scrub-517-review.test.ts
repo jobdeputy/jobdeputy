@@ -68,6 +68,15 @@ describe('scrubPersonalData, the second review of #517', () => {
     ]);
   });
 
+  it('6: a no-break space (U+00A0) between phone digit groups hides nothing', () => {
+    const nbsp = String.fromCharCode(0xa0);
+    gone([
+      [`Phone: 415${nbsp}555${nbsp}0100`, /555/],
+      [`Mobile: 98765${nbsp}43210`, /43210/],
+      [`Call 415${nbsp}555${nbsp}0100 today.`, /555/],
+    ]);
+  });
+
   it('5, 6: invisible characters, no-break spaces and look-alike signs hide nothing', () => {
     gone([
       ['Email: jane​@example.com', /jane|example\.com/],
@@ -157,6 +166,15 @@ describe('scrubPersonalData, the second review of #517', () => {
     // "Call", "Text" and "Ping" start nouns too; a label may address no one.
     stays([
       ['Supervisor: Night Shift', /Night Shift/],
+      ['Attention: Recent Graduates', /Recent Graduates/],
+      ['Attention: Veterans', /Veterans/],
+      ['Manager: Field Service', /Field Service/],
+      ['Manager: Inventory Control', /Inventory Control/],
+      ['Manager: Quality Assurance', /Quality Assurance/],
+      ['Skills: Text Analytics.', /Text Analytics/],
+      ['Experience: Call Routing.', /Call Routing/],
+      ['Get in touch with Nature on our retreats.', /Nature/],
+      ['Please call Reception.', /Reception/],
       ['Attention: All Applicants', /All Applicants/],
       ['Speak to Customers daily.', /Customers/],
       ['Ping Identity experience', /Identity/],
