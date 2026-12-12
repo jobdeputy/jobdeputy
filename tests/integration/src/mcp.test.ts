@@ -79,6 +79,7 @@ describe('the MCP server (#122, deployed)', () => {
     // get_ai_key_link only where the stack has a web app (the shared stacks; checked below).
     expect(names.filter((n) => n !== 'get_ai_key_link').sort()).toEqual([
       'application_packet',
+      'bring_job',
       'find_jobs',
       'get_cover_letter',
       'get_overview',
@@ -466,5 +467,26 @@ describe('the MCP server (#122, deployed)', () => {
       },
       { timeoutMs: 120_000 },
     );
+    // #386: a job his assistant hands over (made-up text) is a search of one job, with no
+    // AI either, though his default is his key; it is saved to his Matches.
+    const brought = (
+      await mcp(bob.accessToken, 'tools/call', {
+        name: 'bring_job',
+        arguments: {
+          title: 'Integration Parcel Sorter Engineer',
+          companyName: 'Example Parcel Works',
+          description:
+            'Build the software that sorts parcels in an example warehouse. TypeScript and queues.',
+        },
+      })
+    ).body.result;
+    expect(brought.isError, brought.content?.[0]?.text).toBeFalsy();
+    const bring = JSON.parse(brought.content[0].text);
+    const broughtDone = await ended(bring.crawlId);
+    expect(broughtDone).toMatchObject({ status: 'succeeded', aiSource: 'none' });
+    expect(broughtDone.relevance).toBeUndefined();
+    const job = await callApi(api, 'GET', `me/jobs/${bring.paste.jobId}`, bob.accessToken);
+    expect(job.status).toBe(200);
+    expect(job.body.title).toBe('Integration Parcel Sorter Engineer');
   }, 480_000);
 });

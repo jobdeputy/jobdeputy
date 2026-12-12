@@ -218,9 +218,13 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
     expect(res.statusCode).toBe(202);
     expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
       grantGuard: guard,
+      // #240: an assistant's hand-over uses no AI, whatever the person's own choice.
+      aiSource: 'none',
       paste: { origin: 'agent' },
       audit: { detail: { origin: 'agent', client: 'mcp', platform: 'claude', grantId: 'g1' } },
     });
+    // Its AI choice is never read.
+    expect(d.aiDefault).not.toHaveBeenCalled();
     vi.mocked(d.isBeingDeleted).mockResolvedValue(true);
     const gone = await bringJob(
       { userId: 'user-a', tier: 'free' as const },
@@ -231,5 +235,20 @@ describe('POST /me/jobs: a job the person brings (#385)', () => {
       'agent',
     );
     expect(gone.statusCode).toBe(410);
+  });
+
+  it('anything over MCP uses no AI, whatever its origin (#386)', async () => {
+    const { d, repo } = deps();
+    const res = await bringJob(
+      { userId: 'user-a', tier: 'free' as const },
+      { ...JOB, link: undefined, location: undefined },
+      'mcp',
+      d,
+      'req',
+      'pasted',
+    );
+    expect(res.statusCode).toBe(202);
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({ aiSource: 'none' });
+    expect(d.aiDefault).not.toHaveBeenCalled();
   });
 });
