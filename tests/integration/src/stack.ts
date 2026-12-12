@@ -233,7 +233,16 @@ const THROTTLE_TRIES = 5;
 
 export async function waitFor<T>(
   check: () => Promise<T | undefined>,
-  { timeoutMs, intervalMs = 2_000 }: { timeoutMs: number; intervalMs?: number },
+  {
+    timeoutMs,
+    intervalMs = 2_000,
+    describe,
+  }: {
+    timeoutMs: number;
+    intervalMs?: number;
+    /** What was last seen, added to the timeout's message (so a CI failure says where it stood). */
+    describe?: () => string;
+  },
 ): Promise<T> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -241,7 +250,7 @@ export async function waitFor<T>(
     if (value !== undefined) return value;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
-  throw new Error(`Timed out after ${timeoutMs} ms`);
+  throw new Error(`Timed out after ${timeoutMs} ms${describe ? `: last seen ${describe()}` : ''}`);
 }
 
 /** #122: one JSON-RPC call to the MCP server's /mcp, as Claude sends it (JSON, and it takes an event stream too). */

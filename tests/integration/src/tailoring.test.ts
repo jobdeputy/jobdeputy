@@ -92,12 +92,16 @@ describe('tailored résumés (deployed)', () => {
     // #479: the upload is read once it is ready (with the stub key: no paid call). Tailoring
     // reuses that copy, so wait for it: a Tailor click before it is done reads the résumé
     // itself, and the calls below would count a structure-resume.
+    // The last answer, so a timeout says where the reading stopped (reading, none, or another
+    // résumé's details) instead of only "timed out".
+    let lastSuggestion: unknown;
     await waitFor(
       async () => {
         const res = await callApi(api, 'GET', 'me/profile/suggestions', token);
+        lastSuggestion = { status: res.body.status, documentId: res.body.documentId, baseId };
         return res.body.status === 'ready' && res.body.documentId === baseId ? true : undefined;
       },
-      { timeoutMs: 180_000, intervalMs: 2_000 },
+      { timeoutMs: 180_000, intervalMs: 2_000, describe: () => JSON.stringify(lastSuggestion) },
     );
     await waitFor(
       async () => {
