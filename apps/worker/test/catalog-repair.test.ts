@@ -1115,6 +1115,40 @@ describe('the legs of a run (#382)', () => {
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
   });
 
+  it('goes on from a leg handed a family gone since, stopped in the shard step before it', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const d = deps(TWO);
+    // Files as the run before wrote them, then this leg: handed `zz-gone` (no such family
+    // now, none after it), its time up once the pass is over, a shard change wanted.
+    await runRepair(d, 's', undefined);
+    let passed = false;
+    const scan = d.jobs.scan;
+    d.jobs.scan = async function* () {
+      yield* scan();
+      passed = true;
+    };
+    await runRepair(
+      {
+        ...d,
+        from: 'us/it',
+        fromFamily: 'zz-gone',
+        outOfTime: () => passed,
+        shardsFor: () => 2,
+      },
+      's',
+      undefined,
+      { run: RUN, leg: 2, archived: true },
+      next,
+    );
+    // It stopped at `software`, in the shard step: a place of its own, so the run goes on.
+    expect(next.mock.calls[0]?.[0]).toMatchObject({
+      leg: 3,
+      from: 'us/it',
+      family: 'software',
+      shards: true,
+    });
+  });
+
   it('starts no next leg its own leg would refuse: tells, and fails', async () => {
     const lines = logLines();
     const next = vi.fn(async (_event: NextLeg) => {});

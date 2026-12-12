@@ -363,6 +363,14 @@ describe('the snapshot’s lines (#382)', () => {
     );
     expect(now?.text).not.toContain('Needs a look');
     expect(now?.text).not.toContain('stopped early');
+    // Its differences so far are asked about from its last line (the next report's, when its
+    // legs cross the report's time), not on both days.
+    const differing = { ...going, real: '3', runReal: '3' };
+    expect(day({ repair: differing })?.text).toContain('found 3 real difference(s)');
+    expect(day({ repair: differing })?.text).not.toContain('- The weekly repair found 3 real');
+    expect(day({ repair: { ...differing, wentOn: '0', partial: '' } })?.text).toContain(
+      '- The weekly repair found 3 real difference(s) on its last run.',
+    );
     expect(REPAIR_LEG_LOGGED_MS).toBe(35 * 60_000);
     // A leg held in Lambda's queue and then running its time logs up to half an hour later.
     const edge = day({ repair: { ...going, repairAt: '2026-12-09 06:26:00.000' } });

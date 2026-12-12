@@ -237,7 +237,10 @@ export function snapshotLines(
     // A leg that went on in the report day's last minutes and never logged is asked the
     // day after too: it was not yet late enough on its own day.
     const lateLeg = lost && ranAt >= since.getTime() - REPAIR_LEG_LOGGED_MS;
-    if (said.length > 0 && (!(ranAt < since.getTime()) || lateLeg)) {
+    // A run still going on in another leg is asked about from its last line, the day that
+    // line is logged: not on both days when its legs cross the report's time.
+    const goingOn = wentOn && !lost;
+    if (said.length > 0 && !goingOn && (!(ranAt < since.getTime()) || lateLeg)) {
       repaired.push(
         `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
       );

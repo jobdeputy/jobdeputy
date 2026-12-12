@@ -1730,9 +1730,54 @@ describe('the shard count and the files no manifest names (#382)', () => {
       retries: 0,
       failed: [],
     });
-    expect(report.partial).toBeUndefined();
+    // Stopped there, in this step: the next leg goes on at this family, not past it.
+    expect(report).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'software',
+      stoppedIn: 'shards',
+    });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.locks).toEqual([reshardLockKey(US)]);
+  });
+
+  it('goes on at a change the time cut short, not at the next family to change', async () => {
+    const m = memory();
+    const data = (n: string) => job(n, { family: 'data' });
+    const all = [data('d1'), data('d2'), data('d3'), job('1'), job('2'), job('3')];
+    await streamed(
+      m.store,
+      all.map((j) => ({ new: j })),
+    );
+    const DATA = { ...US, family: 'data' };
+    const changingData = () => m.objects.has(reshardLockKey(DATA));
+    const put = m.store.put;
+    m.store.put = async (key, text, version) => {
+      // Data's change loses its write once, with the time up: cut short.
+      if (changingData() && key === manifestKey('us', 'it')) {
+        m.store.put = put;
+        return false;
+      }
+      return put(key, text, version);
+    };
+    const report = await run(m, table(...all), { shardsFor: small, outOfTime: changingData });
+    expect(report).toMatchObject({
+      reshardLeft: ['us/it/data: time'],
+      stoppedFamily: 'data',
+      stoppedIn: 'shards',
+    });
+    // Software was not reached: its change is the next leg's, after data's.
+    expect(m.manifest()?.families.software?.shards).toBe(1);
+    const next = await run(m, table(...all), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'data',
+      shardsOnly: true,
+    });
+    expect(next.resharded.map((line) => line.split(':')[0])).toEqual([
+      'us/it/data',
+      'us/it/software',
+    ]);
   });
 
   it('counts the duplicates too: a file’s size goes by its lines', async () => {

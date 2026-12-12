@@ -425,7 +425,14 @@ export async function runRepair(
     // The description files checked (a first leg's): the next leg does not check them again.
     report.descriptions !== undefined ||
     // Past the country and field it was handed (all the families it was to go on at gone).
-    (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from);
+    (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from) ||
+    // Handed a family it never began at (gone since, none after it), and stopped at another
+    // place or step of the same country and field: the next leg goes on from there.
+    (report.startedAt === undefined &&
+      deps.from !== undefined &&
+      report.stoppedAt === deps.from &&
+      (report.stoppedFamily !== deps.fromFamily ||
+        (report.stoppedIn === 'shards') !== (deps.shardsOnly === true)));
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
   const stoppedFor =
     report.partial !== 'time'
