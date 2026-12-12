@@ -101,6 +101,9 @@ export const PACKET_INSTRUCTIONS =
   'The person reviews the filled form and clicks Submit themselves: never submit it for them, and JobDeputy never does. ' +
   'Once the person says they submitted it, call record_application with this jobId and packetId: it records the application with this résumé and cover letter, and keeps the packet with it.';
 
+/** #385: how a brought job reached the person (its matched apply page is the deputy's guess). */
+const BROUGHT: ReadonlySet<string> = new Set(['pasted', 'agent']);
+
 /** The parts of a packet beyond the job, and the scope each needs (its own read tool's). */
 const PART_SCOPES = {
   documents: 'documents:read',
@@ -275,8 +278,13 @@ export async function applicationPacket(
       title: job.title,
       company,
       locations: job.locations,
-      jobUrl: job.jobUrl,
-      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
+      // #385: absent on a job the person brought without a link.
+      ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),
+      // #385: an automatic packet for a brought job goes only to the person's own link (the one
+      // the checks saw), never to the deputy's matched apply page.
+      ...(job.applyUrl && !(checked && job.origin !== undefined && BROUGHT.has(job.origin))
+        ? { applyUrl: job.applyUrl }
+        : {}),
     },
     ...(resumeView ? { resume: resumeView } : {}),
     ...(letterView ? { coverLetter: letterView } : {}),
@@ -378,8 +386,12 @@ async function autoChecks(
       companyKey: job.companyKey,
       ...(job.companyName ? { companyName: job.companyName } : {}),
       locations: job.locations,
-      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
-      jobUrl: job.jobUrl,
+      // #385: a brought job's matched apply page is the deputy's match, not the person's choice:
+      // auto apply goes only to the link they gave (a matched one needs them to apply).
+      ...(job.applyUrl && !(job.origin !== undefined && BROUGHT.has(job.origin))
+        ? { applyUrl: job.applyUrl }
+        : {}),
+      ...(job.jobUrl ? { jobUrl: job.jobUrl } : {}),
       ...(job.agentRating ? { agentScore: job.agentRating.score } : {}),
       // The ATS match of the résumé the job applies with, only while it is that one's.
       ...(job.match && job.match.resumeDocumentId === resumeId

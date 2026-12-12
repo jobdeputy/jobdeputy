@@ -152,11 +152,14 @@ describe('the catalog tables (#369)', () => {
       'visit',
     ].sort();
     const BOARD_COUNT = ['boardKey', 'count', 'schemaVersion', 'updatedAt'].sort();
+    // #385: a brought job that matched nothing counts its site (`MISSING#<site>`), and nothing else.
+    const MISSING_COUNT = ['boardKey', 'count', 'updatedAt'].sort();
     type Pinned = {
       actions: string[];
       table: string | undefined;
       attributes?: string[];
       keys?: string[];
+      keyPatterns?: string[];
     };
     const CROSSING: Record<string, Pinned[]> = {
       CrawlsApiFnServiceRoleDefaultPolicy: [
@@ -186,9 +189,29 @@ describe('the catalog tables (#369)', () => {
           attributes: BOARD_COUNT,
           keys: ['META#boards'],
         },
+        {
+          actions: ['dynamodb:UpdateItem'],
+          table: catalogTable('CatalogBoards'),
+          attributes: MISSING_COUNT,
+          keyPatterns: ['MISSING#*'],
+        },
         { actions: ['dynamodb:GetItem', 'dynamodb:Query'], table: catalogTable('CatalogJobs') },
       ],
+      // #385: a brought job's match, read when the job is opened (one catalog job, nothing else).
+      JobsApiFnServiceRoleDefaultPolicy: [
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
+        // And its board's status and adapter alone (a board giving nothing out is withheld).
+        {
+          actions: ['dynamodb:GetItem'],
+          table: catalogTable('CatalogBoards'),
+          attributes: ['adapter', 'boardKey', 'status'],
+        },
+      ],
     };
+    const order = (a: Pinned, b: Pinned) =>
+      String(a.table).localeCompare(String(b.table)) ||
+      a.actions.join().localeCompare(b.actions.join()) ||
+      String(a.attributes).localeCompare(String(b.attributes));
     for (const d of touching) {
       const pinned = CROSSING[name(d.id)];
       if (pinned) {
@@ -205,23 +228,17 @@ describe('the catalog tables (#369)', () => {
             const all = st.Condition?.['ForAllValues:StringEquals'];
             const attributes = all?.['dynamodb:Attributes'];
             const keys = all?.['dynamodb:LeadingKeys'];
+            const keyPatterns = st.Condition?.['ForAllValues:StringLike']?.['dynamodb:LeadingKeys'];
             return {
               actions: [st.Action].flat().sort() as string[],
               table: catalogIds.find((id) => JSON.stringify(st.Resource).includes(id)),
               ...(attributes ? { attributes: [...attributes].sort() } : {}),
               ...(keys ? { keys: [...keys].sort() } : {}),
+              ...(keyPatterns ? { keyPatterns: [...keyPatterns].sort() } : {}),
             };
           })
-          .sort(
-            (a, b) =>
-              String(a.table).localeCompare(String(b.table)) ||
-              a.actions.join().localeCompare(b.actions.join()),
-          );
-        const expected = [...pinned].sort(
-          (a, b) =>
-            String(a.table).localeCompare(String(b.table)) ||
-            a.actions.join().localeCompare(b.actions.join()),
-        );
+          .sort(order);
+        const expected = [...pinned].sort(order);
         expect(onCatalog, d.id).toEqual(expected);
         // Every catalog write is limited to the attributes pinned above.
         for (const st of onCatalog) {
@@ -903,6 +920,8 @@ describe('the catalog tables (#369)', () => {
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',
       'CrawlsApiFnServiceRoleDefaultPolicy',
+      // #385: whether a brought job's match may be shown.
+      'JobsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',
     ]);
     for (const [, reader] of readers) {

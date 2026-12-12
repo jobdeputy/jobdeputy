@@ -8,6 +8,7 @@ export * from './adapters.js';
 export * from './board-check.js';
 export * from './board-list.js';
 export * from './boards.js';
+export * from './brought.js';
 export * from './details.js';
 export * from './expiring.js';
 export * from './facets.js';

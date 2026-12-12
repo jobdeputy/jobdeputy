@@ -178,8 +178,9 @@ export function MatchesList({
   const shown = open ?? lastOpen;
   // The address names a job the list doesn't have: it left without this page's doing (another
   // tab, a crawl), and the pane closes and says why; or a link to a job not in Matches, which
-  // just shows Matches.
-  const left = openId !== null && rows !== undefined && !open;
+  // just shows Matches. A list being read again is waited for first: a link to a job just saved
+  // (#385, Open the job) lands while the cached list is still the one from before it.
+  const left = openId !== null && rows !== undefined && !open && !(matches.isStale && isFetching);
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);

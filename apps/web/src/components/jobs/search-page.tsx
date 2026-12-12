@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { DeputyWorking } from '@/components/deputy/deputy-working.tsx';
-import { LinkIcon } from '@/components/icons.tsx';
+import { ClipboardIcon, LinkIcon } from '@/components/icons.tsx';
+import { BringJob } from '@/components/jobs/bring-job.tsx';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { RunHistory } from '@/components/jobs/run-history.tsx';
 import { HOME_TAB } from '@/components/jobs/tabs.ts';
@@ -23,6 +24,7 @@ import {
   listProgress,
   startCrawl,
   useLatestCrawl,
+  useRuns,
 } from '@/lib/api/crawls.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -39,7 +41,13 @@ const searchText = copy.searchPage;
 export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
   const crawl = latest.data ?? null;
-  useRenderAtDeadline(crawl);
+  // #385: a brought job's run is followed in Bring a job; the link form shows the newest search
+  // of a link, from the runs the history below has read (no read of its own).
+  const runs = useRuns(crawl?.crawlId);
+  const search =
+    crawl?.kind === 'paste' ? (runs.data?.find((run) => run.kind !== 'paste') ?? null) : crawl;
+  // Drawn again when the shown run's time is up (a brought one has its own, in Bring a job).
+  useRenderAtDeadline(search);
   // #121: the large header welcomes a first search only. Compact until a fresh read says no run
   // was made (a list read elsewhere may be behind; a failed read says nothing), then decided
   // once for the visit: no jump on the first Find jobs. A return visit (the usual case) draws
@@ -70,8 +78,19 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
               onRetry={() => latest.refetch()}
             />
           ) : (
-            <CrawlProgress crawl={crawl} />
+            <CrawlProgress crawl={search} />
           )}
+        </div>
+      </Section>
+      {/* #385: a job the deputy can't read, brought as its text. */}
+      <Section
+        id="bring-job"
+        icon={<ClipboardIcon className="size-[22px]" />}
+        title={searchText.bring.title}
+        line={searchText.bring.intro}
+      >
+        <div className="mt-6">
+          <BringJob {...(checkEvery === undefined ? {} : { checkEvery })} />
         </div>
       </Section>
       <RunHistory latest={latest.data} />

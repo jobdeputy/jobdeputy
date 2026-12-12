@@ -3,6 +3,9 @@ import {
   type AppliedCursor,
   type AppliedPacket,
   AutoApplyRepository,
+  CatalogBoardRepository,
+  type CatalogJob,
+  CatalogJobRepository,
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
@@ -12,14 +15,18 @@ import {
   JobRepository,
   type JobSummaryItem,
   type SentResult,
+  ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
   applicationsCursor,
   applicationsPageQuery,
+  BROUGHT_WINDOW_DAYS,
+  type CatalogSwitches,
   type CrawlLimitsConfig,
   callerFromEvent,
   companiesPageQuery,
+  companyLimitFor,
   compareRank,
   cooldownUntil,
   createLogger,
@@ -58,8 +65,26 @@ const logger = createLogger('api-jobs');
 export interface JobsDeps {
   repo: Pick<
     JobRepository,
-    'list' | 'get' | 'getSummaries' | 'setStage' | 'listApplied' | 'setSentWith'
+    | 'list'
+    | 'get'
+    | 'getSummaries'
+    | 'setStage'
+    | 'listApplied'
+    | 'setSentWith'
+    | 'removeCatalogRef'
+    | 'dropMatchedApply'
   >;
+  /**
+   * #385: one catalog job (`catalog-jobs` `GetItem`), for a brought job's match; absent where the
+   * catalog's tables are not granted.
+   */
+  catalogJob?: (boardKey: string, jobId: string) => Promise<CatalogJob | undefined>;
+  /** #385: a catalog board's status and adapter (a match is shown only while it gives out). */
+  catalogBoardStatus?: (
+    boardKey: string,
+  ) => Promise<{ status: string; adapter?: string } | undefined>;
+  /** #385: the catalog's switches (a match is shown only while the catalog answers people). */
+  catalogSwitches?: () => Promise<CatalogSwitches>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -95,6 +120,9 @@ export function defaultDeps(): JobsDeps {
     USERS_TABLE_NAME,
     AUDIT_TABLE_NAME,
     DOCUMENTS_TABLE_NAME,
+    CATALOG_JOBS_TABLE_NAME,
+    CATALOG_BOARDS_TABLE_NAME,
+    CATALOG_SWITCHES_PARAMETER,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -124,6 +152,21 @@ export function defaultDeps(): JobsDeps {
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
     autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
+    ...(CATALOG_JOBS_TABLE_NAME
+      ? {
+          catalogJob: (boardKey: string, jobId: string) =>
+            new CatalogJobRepository(client, CATALOG_JOBS_TABLE_NAME).getJob(boardKey, jobId),
+        }
+      : {}),
+    ...(CATALOG_BOARDS_TABLE_NAME
+      ? {
+          catalogBoardStatus: (boardKey: string) =>
+            new CatalogBoardRepository(client, CATALOG_BOARDS_TABLE_NAME).boardStatus(boardKey),
+        }
+      : {}),
+    ...(CATALOG_SWITCHES_PARAMETER
+      ? { catalogSwitches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER) }
+      : {}),
   };
 }
 
@@ -154,8 +197,13 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.workplace ? { workplace: j.workplace } : {}),
     ...(j.employmentType ? { employmentType: j.employmentType } : {}),
     ...(j.salary ? { salary: j.salary } : {}),
-    jobUrl: j.jobUrl,
+    // #385: a brought job has a link only when the person gave one.
+    ...(j.jobUrl ? { jobUrl: j.jobUrl } : {}),
     ...(j.applyUrl ? { applyUrl: j.applyUrl } : {}),
+    // #385, #386: how it reached the person (absent: a crawl), and whether a brought job is
+    // matched to the catalog's (the match's details are the job's own read, `catalogMatch`).
+    ...(j.origin ? { origin: j.origin } : {}),
+    ...(isBrought(j) && j.catalogRef ? { matched: true } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
@@ -217,6 +265,89 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.ttl !== undefined ? { expiresAt: new Date(j.ttl * 1000).toISOString() } : {}),
   };
 }
+
+/** #385: a brought job without the apply page its (now gone) match gave it. */
+function withoutApply(job: Job): Job {
+  const { applyUrl: _gone, ...rest } = job;
+  return rest as Job;
+}
+
+/**
+ * #385: the catalog job a brought job is matched to, read now: its title and employer, so the
+ * person can tell a wrong match, and when the employer closed it. Nothing when the job is not
+ * brought or not matched; `gone` when the posting left, or its board gives nothing out;
+ * `unread` (logged) when the catalog cannot be read now.
+ */
+async function catalogMatch(
+  job: Job,
+  deps: JobsDeps,
+): Promise<{
+  catalogMatch?:
+    | { title: string; companyName?: string; closedAt?: string }
+    | { gone: true }
+    | { unread: true };
+  /** Gone for good (the posting left or its ttl passed, or its board opted out): never sent. */
+  final?: true;
+}> {
+  if (!isBrought(job) || !job.catalogRef) return {};
+  // A stack without the catalog: the match is there (and can be removed), never shown.
+  if (!deps.catalogJob || !deps.catalogBoardStatus) return { catalogMatch: { unread: true } };
+  try {
+    const { boardKey, jobId } = job.catalogRef;
+    // As the worker's `lookUp`: nothing is given out while the catalog is off, not answering
+    // people, cost-paused, or the board's adapter is off. The match is said to be there (and can
+    // be removed), never shown.
+    const [switches, limits, board] = await Promise.all([
+      deps.catalogSwitches?.(),
+      deps.limits(),
+      deps.catalogBoardStatus(boardKey),
+    ]);
+    const adapters = (switches?.adapters ?? {}) as Record<
+      string,
+      { enabled?: boolean } | undefined
+    >;
+    const answering =
+      switches !== undefined &&
+      switches.enabled &&
+      switches.answers &&
+      limits.costMode !== 'paused' &&
+      // Without a board row the adapter is unknown: the row's absence decides, below.
+      (board === undefined ||
+        (board.adapter !== undefined && adapters[board.adapter]?.enabled === true));
+    if (!answering) return { catalogMatch: { unread: true } };
+    // An employer who opted out, a board paused or removed: nothing of theirs is shown.
+    // No such board any more, or one that gives nothing out: gone.
+    // Opted out: for good. Removed (a board may be added back): withheld, never removed.
+    if (board?.status === 'opted_out') return { catalogMatch: { gone: true }, final: true };
+    if (board?.status === 'removed') return { catalogMatch: { gone: true } };
+    // No board row read (a miss, or one re-imported): withheld for now, never removed.
+    if (board === undefined) return { catalogMatch: { gone: true } };
+    // Paused, or not read yet: withheld for now.
+    if (board.status === 'paused' || board.status === 'new')
+      return { catalogMatch: { gone: true } };
+    const found = await deps.catalogJob(boardKey, jobId);
+    // Past its `ttl` (DynamoDB deletes late): gone, as if deleted.
+    const expired = found?.ttl !== undefined && found.ttl * 1000 <= deps.now().getTime();
+    if (!found || expired || found.closedReason === 'board_opted_out') {
+      return { catalogMatch: { gone: true }, final: true };
+    }
+    return {
+      catalogMatch: {
+        title: found.title,
+        ...(found.companyName !== undefined ? { companyName: found.companyName } : {}),
+        ...(found.closedAt !== undefined ? { closedAt: found.closedAt } : {}),
+      },
+    };
+  } catch (error) {
+    logger.warn('Catalog match not read', { error: error as Error });
+    // Still a match the person can see is there, and remove.
+    return { catalogMatch: { unread: true } };
+  }
+}
+
+/** #385, #386: a job the person (or their assistant) brought. */
+const isBrought = (j: Pick<JobSummaryItem, 'origin'>) =>
+  j.origin === 'pasted' || j.origin === 'agent';
 
 /** One job in full. Descriptions are plain text; clients must still render them as text. */
 export function jobView(j: Job) {
@@ -316,7 +447,7 @@ async function companiesPage(
         .sort((a, b) => compareRank(a.rank, b.rank))
         .map(({ job }) => jobSummary(job))
         .filter((j) => !j.hidden)
-        .slice(0, perCompany);
+        .slice(0, companyLimitFor(c.companyKey, perCompany));
       if (jobs.length === 0) continue;
       const companyName = jobs.find((j) => j.companyName)?.companyName;
       companies.push({ companyKey: c.companyKey, ...(companyName ? { companyName } : {}), jobs });
@@ -365,8 +496,11 @@ async function matches(userId: string, deps: JobsDeps) {
     const others = Object.entries(byJob).flatMap(([id, at]) => (id === job.jobId ? [] : [at]));
     return cooldownUntil(others, now, limits.applyCompanyLimit, limits.applyCooldownDays);
   };
-  const companies = shown.map((c) => rankShown(c.shown));
-  const ids = companies.flat().map((r) => r.jobId);
+  const companies = shown.map((c) => ({
+    ranked: rankShown(c.shown),
+    cap: companyLimitFor(c.companyKey, perCompany),
+  }));
+  const ids = companies.flatMap((c) => c.ranked).map((r) => r.jobId);
   const batches: string[][] = [];
   for (let i = 0; i < ids.length; i += MATCHES_READ) batches.push(ids.slice(i, i + MATCHES_READ));
   const found = new Map<string, JobSummaryItem>();
@@ -377,11 +511,12 @@ async function matches(userId: string, deps: JobsDeps) {
     for (const j of read.flat()) found.set(j.jobId, j);
   }
   const since = now.getTime() - MATCHES_WINDOW_DAYS * 86_400_000;
+  const broughtSince = now.getTime() - BROUGHT_WINDOW_DAYS * 86_400_000;
   const rows: {
     rank: RankedJob;
     view: ReturnType<typeof jobSummary> & { coolingDownUntil?: string };
   }[] = [];
-  for (const ranked of companies) {
+  for (const { ranked, cap } of companies) {
     const places = ranked
       .map((rank) => ({ rank, job: found.get(rank.jobId) }))
       // A job applied to keeps its place while its posting is open, even if a later crawl hid
@@ -394,9 +529,13 @@ async function matches(userId: string, deps: JobsDeps) {
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
-      .slice(0, perCompany);
+      .slice(0, cap);
     for (const { rank, job } of places) {
-      if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
+      // #385: a brought job is never seen again by a crawl: its own, longer window.
+      if (
+        job.status === 'new' &&
+        Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
+      ) {
         const until = cooling(job);
         const letter = job.materials?.coverLetterDocumentId;
         const view = {
@@ -475,7 +614,44 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const job = await deps.repo.get(caller.userId, id.data);
       if (!job) return problem(404, 'Not found', { requestId });
-      return json(200, toView(job));
+      // The extension's view has no apply page: no catalog reads, never a write.
+      if (!caller.webScope) return json(200, toView(job));
+      // #385: a brought job whose match is gone carries no apply page from it: hidden now, and,
+      // when the posting itself is gone for good (not a board paused for now), removed from the
+      // job so every list shows it without (best effort; no sweep).
+      const { final, ...match } = await catalogMatch(job, deps);
+      const gone = match.catalogMatch !== undefined && 'gone' in match.catalogMatch;
+      // Not checkable now (catalog off or unreadable): its apply page is hidden too, kept.
+      const unread = match.catalogMatch !== undefined && 'unread' in match.catalogMatch;
+      if (gone && final && job.applyUrl !== undefined && job.catalogRef) {
+        await deps.repo
+          .dropMatchedApply(caller.userId, job.jobId, job.catalogRef)
+          .catch((error) => {
+            logger.warn('Gone match apply page not removed', { error: error as Error });
+          });
+      }
+      return json(200, { ...jobView(gone || unread ? withoutApply(job) : job), ...match });
+    }
+    case 'DELETE /me/jobs/{jobId}/catalog-ref': {
+      // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
+      if (!caller.webScope) return problem(403, 'Forbidden', { requestId });
+      const id = jobIdSchema.safeParse(event.pathParameters?.jobId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const result = await deps.repo.removeCatalogRef(
+        caller.userId,
+        id.data,
+        deps.audit('job.match_removed', { type: 'job', id: id.data }, 'Catalog match removed'),
+      );
+      if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+      if (result.kind === 'no-match') {
+        return problem(409, 'No match', {
+          detail: 'This job is not matched to another posting.',
+          code: 'no-match',
+          requestId,
+          job: jobView(result.job),
+        });
+      }
+      return json(200, jobView(result.job));
     }
     case 'GET /me/matches': {
       if (Object.keys(event.queryStringParameters ?? {}).length > 0) {
