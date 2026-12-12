@@ -332,6 +332,14 @@ describe('reclassifiedJob (#380)', () => {
       state: 'fetched',
       tries: 3,
     });
+    // A kept job moved out of a launched field goes back to fetched with its tries.
+    const keptTried = {
+      ...fetched,
+      detail: { state: 'wanted' as const, kept: true as const, tries: 2 },
+    };
+    expect(
+      reclassifiedJob(keptTried, readers.reread(plain, 'Acme'), NOW, () => false)?.detail,
+    ).toEqual({ state: 'fetched', tries: 2 });
     // Into a field not launched: it stays fetched, without the old facts.
     const kept = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, () => false);
     expect(kept?.detail).toEqual({ state: 'fetched' });

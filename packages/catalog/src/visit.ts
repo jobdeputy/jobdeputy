@@ -718,7 +718,12 @@ export function diffListed(
         ? old.detail
         : waiting && old.detail.kept === true && !newText
           ? // Its new field no longer wants facts: its text is the job's still, served.
-            { state: 'fetched' }
+            {
+              state: 'fetched',
+              // Its tries kept: a posting that failed is not given more.
+              ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+              ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+            }
           : had && !newText
             ? // Read again for the new field's facts; the text it has is still served.
               {
@@ -953,7 +958,14 @@ function withReading(
       : stored.detail.kept === true &&
           wantsDescription?.(next.field ?? stored.field, next.countries ?? []) !== true
         ? // #381: wanted only for facts its new field no longer wants: its text served again.
-          { detail: { state: 'fetched' as const } }
+          {
+            detail: {
+              state: 'fetched' as const,
+              // Its tries kept: a posting that failed is not given more.
+              ...(stored.detail.triedAt !== undefined ? { triedAt: stored.detail.triedAt } : {}),
+              ...(stored.detail.tries !== undefined ? { tries: stored.detail.tries } : {}),
+            },
+          }
         : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,
