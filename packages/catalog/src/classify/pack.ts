@@ -68,6 +68,8 @@ export interface FieldPack {
    * Acquisition" is a data engineer, "Talent Acquisition - Data Engineer" is not read as one.
    * Every other word a rule refuses (`none`) counts wherever the title has it. Only a rule:
    * the tables and the pack's names still ask only the part they read, as `never` has it.
+   * And only a part as cleaned: where two parts are read as one ("Security - Analyst"), a
+   * team's word anywhere in the title refuses.
    */
   teams?: readonly string[];
   /** Step 5: what a source's department or job family says ("Engineering", "IT"). */

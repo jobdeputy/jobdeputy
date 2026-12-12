@@ -885,6 +885,15 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ),
   ...it('software', 'Forward Deployed Engineer'),
   ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
+  ...it('it-support', 'Endpoint Engineer - Mobile Device Management'),
+  ...not(
+    'A team’s own analyst or data scientist is the team’s job, behind the role too.',
+    'Data Analyst - Marketing',
+    'Data Analyst, Workforce Planning',
+    'Business Intelligence Analyst, Talent Acquisition',
+    'Data Analyst - Procurement',
+    'Data Scientist, Marketing',
+  ),
   ...not('A clinical trial’s endpoints.', 'Endpoint Engineer, Clinical Trials'),
   ...not(
     'Engineering that is not software keeps its word anywhere in the title.',

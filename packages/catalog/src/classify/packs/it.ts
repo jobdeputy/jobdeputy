@@ -107,13 +107,34 @@ const TEAMS: ReadonlySet<string> = new Set([
  */
 const BUILDERS: ReadonlySet<ItFamily> = new Set(['software', 'data', 'cloud', 'security', 'qa']);
 
+/**
+ * A rule's words that name analysis, not building: a marketing or hiring team's own analyst
+ * or data scientist ("Data Analyst - Marketing") is that team's job.
+ */
+const ANALYSIS: ReadonlySet<string> = new Set([
+  'analyst',
+  'analytics',
+  'analysis',
+  'intelligence',
+  'scientist',
+  'science',
+  'mining',
+]);
+
+/** Whether a rule takes a team's word behind the role: a builder's family, and no analyst. */
+const takesTeams = (family: ItFamily, rule: Rule): boolean =>
+  BUILDERS.has(family) &&
+  ![rule.phrase ?? '', ...(rule.all ?? [])]
+    .flatMap((words) => words.toLowerCase().split(/\s+/))
+    .some((word) => ANALYSIS.has(word));
+
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
   list.map((rule) => ({
     ...rule,
     family,
     none: [
-      ...NOT_IT.filter((word) => !(TEAMS.has(word) && BUILDERS.has(family))),
+      ...NOT_IT.filter((word) => !(TEAMS.has(word) && takesTeams(family, rule))),
       ...(rule.none ?? []),
     ],
   }));
@@ -571,10 +592,7 @@ const IT_RULES: readonly TitleRule[] = [
       // Not a clinical trial's endpoints ("Endpoint Adjudication Specialist").
       ...['engineer', 'administrator'].map((role) => ({
         all: ['endpoint', role],
-        none: [
-          ...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy', 'medical'],
-          'device',
-        ],
+        none: [...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy', 'medical']],
       })),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
