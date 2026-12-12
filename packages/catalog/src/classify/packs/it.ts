@@ -150,14 +150,12 @@ const NOT_COMPANY_SYSTEMS = [
   ...NOT_COMPUTERS,
   ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle'],
   ...['automotive', 'ship', 'vessel', 'marine', 'maritime', 'satellite', 'spacecraft', 'space'],
-  ...['railway', 'railroad'],
+  ...['railway', 'railroad', 'spaceflight', 'rocket', 'locomotive', 'rolling', 'train'],
+  ...['nuclear', 'building', 'process'],
 ];
 
-/** #515: a clinical trial's or a medical device's endpoints, not a company's laptops. */
-const NOT_IT_ENDPOINTS = [
-  ...['clinical', 'trial', 'medical', 'device', 'oncology', 'adjudication', 'study'],
-  ...['biomarker', 'pharmacovigilance', 'diagnostic', 'patient'],
-];
+/** #515: print and graphic design, not a website's. */
+const NOT_WEB = ['print', 'printing', 'graphic', 'graphics', 'packaging'];
 
 /** A front desk that is not IT's. */
 const NOT_IT_DESKS = [
@@ -406,7 +404,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data migration' },
       // #515 and the labelled set: a database's reliability engineer.
       { phrase: 'database reliability engineer' },
-      { phrase: 'database reliability engineering' },
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -430,8 +427,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'platform engineer', none: NOT_COMPUTERS },
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
-      // #515: ITIL's incident management, as an engineer's job.
-      { phrase: 'incident management engineer', none: [...NOT_COMPUTERS, 'traffic'] },
       { phrase: 'build engineer', none: ['tool'] },
       // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
       // the title names what is built.
@@ -470,8 +465,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
       // #515: what the "Web Designer" name misses; a bare one is the name's (0.95 sure).
-      { phrase: 'staff web designer', none: ['print', 'graphic', 'packaging'] },
-      { phrase: 'web design engineer' },
+      ...['staff web designer', 'web design engineer'].map((phrase) => ({ phrase, none: NOT_WEB })),
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
       {
@@ -531,10 +525,6 @@ const IT_RULES: readonly TitleRule[] = [
         all: [tech, 'administrator'],
       })),
       { phrase: 'active directory' },
-      // #515: the laptops and phones a company manages; not a clinical trial's endpoints.
-      ...['endpoint system engineer', 'endpoint system administrator', 'endpoint management'].map(
-        (phrase) => ({ phrase, none: NOT_IT_ENDPOINTS }),
-      ),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
         phrase: `data center ${role}`,
@@ -584,7 +574,10 @@ const IT_RULES: readonly TitleRule[] = [
       // #515: a developer builds software; an AR or VR engineer may build optics or displays.
       ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].map((what) => ({
         phrase: `${what} developer`,
-        none: ['optic', 'optics', 'optical', 'display', 'waveguide', 'photonics', 'firmware'],
+        none: [
+          ...['optic', 'optics', 'optical', 'display', 'displays', 'waveguide', 'photonic'],
+          ...['photonics', 'firmware'],
+        ],
       })),
       // A company's own business applications, built and run by its IT team.
       ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
@@ -754,6 +747,7 @@ export const itPack: FieldPack = {
     swe: 'software engineer',
     // #515: a feed's own spelling.
     backendengineer: 'backend engineer',
+    backendengineers: 'backend engineers',
     sde: 'software development engineer',
     sdet: 'software development engineer in test',
     sre: 'site reliability engineer',
