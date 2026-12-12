@@ -188,6 +188,10 @@ export function snapshotLines(
     const rebuilt = total('runRebuilt', 'rebuiltFiles');
     const unbuilt = total('runUnbuilt', 'unbuiltFiles');
     const failedRun = total('runFailed', 'repairFailed') > 0;
+    // The description files, checked by a run's first leg (#382): a line before them has none.
+    const missing = num(repair, 'runDescriptionsMissing');
+    const removedFiles = num(repair, 'runDescriptionsRemoved');
+    const unchecked = num(repair, 'runDescriptionsUnchecked') > 0;
     const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
     // A leg that ran out of time and started the next (#382): the next leg logs its own
     // line. If this is still the last, long after, the next leg died before it could.
@@ -198,7 +202,7 @@ export function snapshotLines(
     const partial = wentOn ? undefined : repair.partial;
     const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${missing > 0 ? `; ${missing} job(s) serve a description whose file is missing` : ''}${removedFiles > 0 ? `; it removed ${removedFiles} description file(s) no job owned` : ''}${unchecked ? '; its time was up before it had checked the description files' : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -210,6 +214,12 @@ export function snapshotLines(
       ...(failedRun ? ['failed in part'] : []),
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
       ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
+      ...(missing > 0 ? [`found ${missing} job(s) whose description file is missing`] : []),
+      ...(unchecked
+        ? [
+            'ran out of time before it had checked the description files (a run with a smaller table first, or more time, does)',
+          ]
+        : []),
       ...(partial ? [`stopped early (${partial})`] : []),
       ...(lost
         ? [

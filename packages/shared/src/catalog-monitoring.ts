@@ -178,7 +178,7 @@ export const catalogQueries = {
       `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
       'sort @timestamp desc',
       'limit 1',
-      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
+      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed, runDescriptionsMissing, runDescriptionsRemoved, runDescriptionsUnchecked',
     ].join('\n| '),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's

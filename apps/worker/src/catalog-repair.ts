@@ -115,6 +115,14 @@ export interface RunTotals {
   unbuilt: number;
   /** Legs that failed in part. */
   failed: number;
+  /**
+   * The description files (its first leg checks them): jobs that serve their text with no file,
+   * and files no job owned, removed. Only once there are any.
+   */
+  missing?: number;
+  removed?: number;
+  /** 1 when the first leg's time was up before it had checked them all. */
+  unchecked?: number;
 }
 
 const NO_TOTALS: RunTotals = { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 };
@@ -126,7 +134,16 @@ const withLeg = (so: RunTotals = NO_TOTALS, report: RepairReport): RunTotals => 
   rebuilt: so.rebuilt + report.rebuilt.length,
   unbuilt: so.unbuilt + report.unbuilt.length,
   failed: so.failed + (report.failed.length > 0 ? 1 : 0),
+  ...counted('missing', (so.missing ?? 0) + (report.descriptions?.missing ?? 0)),
+  ...counted('removed', (so.removed ?? 0) + (report.descriptions?.removed ?? 0)),
+  ...counted(
+    'unchecked',
+    so.unchecked ?? (report.descriptionsUnchecked || report.descriptions?.unlisted ? 1 : 0),
+  ),
 });
+
+const counted = (key: 'missing' | 'removed' | 'unchecked', n: number) =>
+  n > 0 ? { [key]: n } : {};
 
 /** A run's totals as a log line's fields, read by the daily report. */
 const totalsLine = (t: RunTotals) => ({
@@ -135,6 +152,9 @@ const totalsLine = (t: RunTotals) => ({
   runRebuilt: t.rebuilt,
   runUnbuilt: t.unbuilt,
   runFailed: t.failed,
+  runDescriptionsMissing: t.missing ?? 0,
+  runDescriptionsRemoved: t.removed ?? 0,
+  runDescriptionsUnchecked: t.unchecked ?? 0,
 });
 
 /** What starts the next leg: the place, the run, and what a person allowed the run. */
@@ -192,8 +212,15 @@ export function repairEmail(
 ): { subject: string; text: string } | undefined {
   // Days of the archive left by a leg that goes on are the next leg's (`Leg.archived`).
   const archiveLeft = leg.archiveHandedOn ? 0 : report.archiveLeft;
+  const missing = report.descriptions?.missing ?? 0;
   const problems =
-    report.real + report.rebuilt.length + report.failed.length + report.archiveLate + archiveLeft;
+    report.real +
+    report.rebuilt.length +
+    report.failed.length +
+    report.archiveLate +
+    archiveLeft +
+    missing +
+    (report.descriptionsUnchecked || report.descriptions?.unlisted ? 1 : 0);
   const stopped = report.partial !== undefined && !leg.goesOn;
   if (problems === 0 && !stopped) return undefined;
   const lines = [
@@ -225,7 +252,7 @@ export function repairEmail(
   }
   if (report.failed.length > 0) {
     lines.push(
-      'These could not be repaired (a country and field, or `archive`: the summaries of closed jobs, written ahead of their expiry). What the run had put right in them before it failed stays; the rest is as it was:',
+      'These could not be repaired (a country and field; `archive`: the summaries of closed jobs, written ahead of their expiry; or `descriptions`: the description files). What the run had put right in them before it failed stays; the rest is as it was:',
       ...listed(report.failed),
       '',
     );
@@ -234,6 +261,13 @@ export function repairEmail(
     lines.push(
       'These files could not be read and were removed, and the new file could not be written. Their list names a file that is not there, and readers get none of its jobs, until a run writes it again: start one by hand now.',
       ...listed(report.unbuilt),
+      '',
+    );
+  }
+  if (missing > 0) {
+    lines.push(
+      `${missing} job(s) serve their description, but its file is not there: readers get no text for them. The repair does not ask for it again (it writes no table); a visit fetches it again only once the job is wanted. The first of them:`,
+      ...listed(report.descriptions?.examples ?? []),
       '',
     );
   }
@@ -276,7 +310,21 @@ export function repairEmail(
     );
   }
   lines.push(
-    `Compared: ${report.manifests} countries and fields, ${report.families} families, ${report.files} files, against ${report.published} published jobs of ${report.scanned} in the table.`,
+    `Compared: ${report.manifests} countries and fields, ${report.families} families, ${report.files} files, against ${report.published} published jobs of ${report.scanned} in the table.${
+      report.descriptions !== undefined
+        ? report.descriptions.unlisted
+          ? ' The description files were not all listed: the time was up first (next week’s run tries again; see the runbook if this comes every week).'
+          : ` Description files: ${report.descriptions.files}, of them ${report.descriptions.removed} no job owned removed${
+              report.descriptions.left > 0
+                ? report.descriptions.removalsFailed
+                  ? ` (${report.descriptions.left} not removed: see above)`
+                  : ` (${report.descriptions.left} left for the next run)`
+                : ''
+            }.`
+        : report.descriptionsUnchecked
+          ? ' The description files were not checked: the time was up first (next week’s run tries again; see the runbook if this comes every week).'
+          : ''
+    }`,
     'What to do: docs/runbooks/alarms.md, "The catalog’s weekly repair".',
   );
   const what =
@@ -286,11 +334,13 @@ export function repairEmail(
         ? `${report.real} jobs were not in step with the table`
         : report.rebuilt.length > 0
           ? `${report.rebuilt.length} files were built again`
-          : stopped
-            ? 'the run stopped early'
-            : report.archiveLate > 0
-              ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
-              : 'the archive of closed jobs has days left to do';
+          : missing > 0
+            ? `${missing} description file(s) are missing`
+            : stopped
+              ? 'the run stopped early'
+              : report.archiveLate > 0
+                ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
+                : 'the archive of closed jobs has days left to do';
   return {
     subject: `[${stackName}] Catalog repair: ${what}`.slice(0, 100),
     text: lines.join('\n'),
@@ -329,6 +379,9 @@ export async function runRepair(
       ? { shardsOnly: true }
       : {}),
     ...(!at.archived && at.archiveFrom !== undefined ? { archiveFrom: at.archiveFrom } : {}),
+    // The description files: once a run, in its first leg (the whole table, all its time).
+    // Not in a run a person starts to go on (`from`): its first leg checked them.
+    ...(at.leg === 1 && deps.from === undefined ? { checkDescriptions: true } : {}),
     maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
   // A late archive is told once: a later leg handed the archive reads the same marker, and
@@ -358,6 +411,8 @@ export async function runRepair(
     (report.startedAt !== undefined &&
       (report.stoppedAt !== report.startedAt || report.stoppedFamily !== report.startedFamily)) ||
     report.archivedThrough !== undefined ||
+    // The description files checked (a first leg's): the next leg does not check them again.
+    report.descriptions !== undefined ||
     // Past the country and field it was handed (all the families it was to go on at gone).
     (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from);
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
@@ -514,7 +569,7 @@ const isTotals = (value: unknown): boolean =>
   typeof value === 'object' &&
   value !== null &&
   !Array.isArray(value) &&
-  Object.keys(NO_TOTALS).every((key) => {
+  [...Object.keys(NO_TOTALS), 'missing', 'removed', 'unchecked'].every((key) => {
     const n = (value as Record<string, unknown>)[key];
     return n === undefined || (typeof n === 'number' && Number.isInteger(n) && n >= 0);
   });
@@ -527,6 +582,9 @@ const totalsOf = (value: unknown): RunTotals => {
     rebuilt: known.rebuilt ?? 0,
     unbuilt: known.unbuilt ?? 0,
     failed: known.failed ?? 0,
+    ...counted('missing', known.missing ?? 0),
+    ...counted('removed', known.removed ?? 0),
+    ...counted('unchecked', known.unchecked ?? 0),
   };
 };
 
@@ -559,10 +617,12 @@ export function atTheFiles(store: RepairStore): { store: RepairStore; reached: (
       get: (key) => store.get(key),
       put: (key, text, version) => store.put(key, text, version),
       removeIf: (key, version) => store.removeIf(key, version),
+      // The snapshot's listing, not the description files' (listed before, in a first leg).
       list: (prefix) => {
-        reached = true;
+        if (prefix.startsWith('catalog/snapshots/')) reached = true;
         return store.list(prefix);
       },
+      ...(store.listPages ? { listPages: store.listPages.bind(store) } : {}),
     },
     reached: () => reached,
   };
@@ -575,6 +635,15 @@ export const handOverOf = (event: unknown): boolean =>
 /** A run by hand, after a person looked: `{"massRemovals": true}` (`REPAIR_MASS`). */
 export const massRemovalsOf = (event: unknown): boolean =>
   (event as { massRemovals?: unknown } | null | undefined)?.massRemovals === true;
+
+/**
+ * A run by hand that may remove many description files (`REPAIR_MASS`): asked for on its own,
+ * apart from `massRemovals`. A first leg's alone (the only one that checks them), so not
+ * handed on.
+ */
+export const massDescriptionRemovalsOf = (event: unknown): boolean =>
+  (event as { massDescriptionRemovals?: unknown } | null | undefined)?.massDescriptionRemovals ===
+  true;
 
 /**
  * Runs only while the catalog is on. `switches` is there on the shared stacks; a personal or
@@ -759,6 +828,7 @@ export async function handler(
           context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS || handOver?.reached() === true,
         ...(from !== undefined ? { from } : {}),
         ...(massRemovalsOf(event) ? { massRemovals: true } : {}),
+        ...(massDescriptionRemovalsOf(event) ? { massDescriptionRemovals: true } : {}),
       },
       stackName,
       sns &&

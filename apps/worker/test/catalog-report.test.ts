@@ -402,6 +402,37 @@ describe('the snapshot’s lines (#382)', () => {
     );
     expect(legs?.text).toContain('- The weekly repair left 2 file(s) unwritten on its last run');
     expect(legs?.text).toContain('- The weekly repair failed in part, found 5 real difference(s)');
+    // The description files (its first leg checks them): missing ones asked about, removals said.
+    const described = day({
+      repair: {
+        ...REPAIRED_TODAY,
+        real: '0',
+        runReal: '0',
+        runWritten: '0',
+        runDescriptionsMissing: '3',
+        runDescriptionsRemoved: '7',
+      },
+    });
+    expect(described?.text).toContain(
+      'wrote 0 file(s); 3 job(s) serve a description whose file is missing; it removed 7 description file(s) no job owned.',
+    );
+    expect(described?.text).toContain(
+      '- The weekly repair found 3 job(s) whose description file is missing on its last run.',
+    );
+    const removedOnly = day({
+      repair: { ...REPAIRED_TODAY, real: '0', runReal: '0', runDescriptionsRemoved: '7' },
+    });
+    expect(removedOnly?.text).not.toContain('- The weekly repair found');
+    // Its first leg's time was up before the check: said, and asked about.
+    const unchecked = day({
+      repair: { ...REPAIRED_TODAY, real: '0', runReal: '0', runDescriptionsUnchecked: '1' },
+    });
+    expect(unchecked?.text).toContain(
+      '; its time was up before it had checked the description files.',
+    );
+    expect(unchecked?.text).toContain(
+      '- The weekly repair ran out of time before it had checked the description files',
+    );
     // A leg that went on in the day's last minutes and never logged: asked the day after.
     const late = day({
       repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:40:00.000' },
@@ -991,7 +1022,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed, runDescriptionsMissing, runDescriptionsRemoved, runDescriptionsUnchecked',
       ].join('\n| '),
     );
   });
