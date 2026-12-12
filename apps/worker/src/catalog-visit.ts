@@ -253,6 +253,8 @@ export interface VisitReport {
    * job's own failure: it stays wanted for a later visit).
    */
   texts: { stored: number; gone: number; failed: number };
+  /** #381: of `written`, the writes of a posting's revision alone (Greenhouse's `updated_at`). */
+  revised?: number;
   /** #380: jobs a `reclassify` visit rewrote (never counted in `written`). */
   reclassified: number;
   /**
@@ -1056,6 +1058,9 @@ export async function runVisit(
     let hostFaults = 0;
     /** Postings refused in a row (a 403, a redirect to a host we never read). */
     let refusals = 0;
+    /** Failed postings in a row with the same code (`failCode`). */
+    let sameFails = 0;
+    let failCode: string | undefined;
     /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
     let progressed = 0;
     const listChanged = changed;
@@ -1075,7 +1080,18 @@ export async function runVisit(
       return { more };
     };
     const order = textsToFetch(all.values(), requested);
+    /** A try of this visit (counted at its time, uncounted a millisecond before). */
+    const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
     for (const [index, job] of order.entries()) {
+      // Tried already in this visit (a delivery again of the same message): not asked again,
+      // and a request for it is settled as before, unanswered.
+      if (job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt)) {
+        if (requested.has(job.jobId)) {
+          settled.add(job.jobId);
+          unanswered.add(job.jobId);
+        }
+        continue;
+      }
       if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
         // Only a run that got somewhere goes straight on, for a person's request left:
         // requests whose postings keep failing would otherwise queue visit after visit. A list
@@ -1102,7 +1118,9 @@ export async function runVisit(
         if (error instanceof LaneRefusedError) {
           // A person's request left goes straight on, as when the run's time runs out (above).
           const asked = order.slice(index).some((left) => requested.has(left.jobId));
-          // Only after progress: a lane that refuses refuses the next visit too.
+          // Only after progress: a lane that refuses refuses the next visit too. Marked for the
+          // daily report, as a list read the lane refused is.
+          report.skippedBusy = 1;
           return done(progressed > 0 && asked);
         }
         if (error instanceof FetchError && error.code === 'not_found') {
@@ -1112,18 +1130,17 @@ export async function runVisit(
           hostFaults = 0;
           continue;
         }
-        // A body that is not JSON (`SyntaxError`), or one of a shape its reader cannot take (a
-        // `TypeError`, a `RangeError` on a null or odd body), is that job's failure too, logged
-        // with its code: the list's result is still written, and one odd posting never fails
-        // the board's every message. Any other fault (our own storage) fails the message, as
-        // anywhere else in the visit, so it is seen.
-        const stopped = await stoppedBy(error).catch((fault: unknown) => {
-          if (
-            fault instanceof SyntaxError ||
-            fault instanceof TypeError ||
-            fault instanceof RangeError
-          ) {
-            return { kind: 'failed' as const, code: fault.name };
+        // A body that is not JSON (`SyntaxError`) is that job's failure too. A `TypeError` or
+        // `RangeError` is our reader's bug (design answer e): logged as an error, counted
+        // against no posting. Either way the list's result is still written, and one odd
+        // posting never fails the board's every message. Any other fault (our own storage)
+        // fails the message, as anywhere else in the visit, so it is seen.
+        const stopped: Awaited<ReturnType<typeof stoppedBy>> & { ours?: true } = await stoppedBy(
+          error,
+        ).catch((fault: unknown) => {
+          if (fault instanceof SyntaxError) return { kind: 'failed' as const, code: fault.name };
+          if (fault instanceof TypeError || fault instanceof RangeError) {
+            return { kind: 'failed' as const, code: fault.name, ours: true as const };
           }
           throw fault;
         });
@@ -1158,25 +1175,33 @@ export async function runVisit(
           return done(false);
         }
         report.texts.failed += 1;
-        // The host itself failing (unreachable, a 5xx), not this posting: it counts nothing
-        // toward giving up (an outage must not retire jobs), and a struggling host is not
-        // asked 50 times.
+        // The host itself failing (unreachable, TLS, a 5xx, an address we never call, the
+        // fetcher's own limit), or our reader's bug, not this posting: it counts nothing toward
+        // giving up (an outage, or a bug of ours, must not retire jobs).
         const hostFault =
-          error instanceof FetchError &&
-          (['unreachable', 'tls_error'].includes(error.code) || (error.http?.status ?? 0) >= 500);
+          stopped.ours === true ||
+          (error instanceof FetchError &&
+            (['unreachable', 'tls_error', 'blocked_address', 'internal'].includes(error.code) ||
+              (error.http?.status ?? 0) >= 500));
         await save([failedText(job, undefined, !hostFault)], 'written');
-        hostFaults = hostFault ? hostFaults + 1 : 0;
-        deps.log('warn', 'A catalog job’s description could not be read', {
-          boardKey,
-          jobId: job.jobId,
-          code: stopped.code,
-        });
+        deps.log(
+          stopped.ours === true ? 'error' : 'warn',
+          'A catalog job’s description could not be read',
+          { boardKey, jobId: job.jobId, code: stopped.code },
+        );
         refusals = 0;
-        if (hostFaults >= 2) return done(false);
+        // Two in a row with the same code (a fault of the host's or ours, or a format the reader
+        // does not know) say it is no one posting's: the step stops, and no more jobs are tried
+        // into it.
+        sameFails = stopped.code === failCode ? sameFails + 1 : 1;
+        failCode = stopped.code;
+        hostFaults = hostFault ? hostFaults + 1 : 0;
+        if (hostFaults >= 2 || sameFails >= 2) return done(false);
         continue;
       }
       hostFaults = 0;
       refusals = 0;
+      sameFails = 0;
       // A posting the adapter cannot name, or one without a text: none to wait for.
       if (read?.description === undefined) {
         await save([noText(job)], 'written');
@@ -1410,6 +1435,9 @@ export async function runVisit(
         ),
       );
       if (diff.writes.every((write) => write.kind === 'revised')) changed = listChanged;
+      // #381 (design answer d): revision-only writes, apart, so a host's churn is seen.
+      const revisedWrites = diff.writes.filter((write) => write.kind === 'revised').length;
+      if (revisedWrites > 0) report.revised = (report.revised ?? 0) + revisedWrites;
       await saveReclassified(diff.reclassified);
       for (const id of listedIds) seen.add(id);
       if (page.complete) {

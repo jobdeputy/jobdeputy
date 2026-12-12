@@ -25,6 +25,7 @@ import {
   repostedJob,
   takeDecision,
   UNCLASSIFIED,
+  UNRECORDED_PER_READ,
   VISIT_BUDGET_MS,
   type VisitedBoard,
 } from '../src/visit.js';
@@ -468,6 +469,23 @@ describe('comparing the list with the stored jobs (#372)', () => {
     const { revisedAt: _, ...older } = fetched;
     const first = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(older), SOURCE, NOW);
     expect(first.writes[0]?.kind).toBe('revised');
+    // At most `UNRECORDED_PER_READ` such writes in one read: a big board's are spread out.
+    const ids = Array.from({ length: UNRECORDED_PER_READ + 1 }, (_, i) => String(i + 10));
+    const made = diffListed(
+      ids.map((id) => listed(id)),
+      new Map(),
+      SOURCE,
+      NOW,
+    ).writes.map((write) => ({ ...write.job, detail: { state: 'fetched' } }) as CatalogJob);
+    const many = diffListed(
+      ids.map((id) => listed(id, { revisedAt: ago(DAY) })),
+      byId(...made),
+      SOURCE,
+      NOW,
+    );
+    expect(many.writes.filter((write) => write.kind === 'revised')).toHaveLength(
+      UNRECORDED_PER_READ,
+    );
     expect(first.writes[0]?.job).toMatchObject({
       revisedAt: ago(DAY),
       detail: { state: 'fetched' },

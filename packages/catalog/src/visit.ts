@@ -585,6 +585,9 @@ export interface ListDiff {
   unreadNotOpen: number;
 }
 
+/** #381: jobs stored before revisions were kept that one read records the revision of. */
+export const UNRECORDED_PER_READ = 100;
+
 /**
  * Compares a page of the board's list with its stored jobs (steps 3 and 4 of a visit).
  * `stored` holds every job of the board, open and closed, as read in this same visit: a write is
@@ -613,6 +616,7 @@ export function diffListed(
     unreadNotOpen: 0,
   };
   const done = new Set<string>();
+  let unrecordedLeft = UNRECORDED_PER_READ;
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
     done.add(job.jobId);
@@ -652,10 +656,14 @@ export function diffListed(
     // the text of changes nothing stored.
     // A job stored before revisions were kept (#381) records its revision once, so a later
     // edit of its text is seen; nothing else about it changes.
+    // At most `UNRECORDED_PER_READ` of them in one read of a page, so the one-time write of a
+    // big board's revisions is spread over its visits.
     const unrecorded =
       old.revisedAt === undefined &&
       next.revisedAt !== undefined &&
-      (old.detail.state === 'fetched' || old.detail.state === 'wanted');
+      (old.detail.state === 'fetched' || old.detail.state === 'wanted') &&
+      unrecordedLeft > 0;
+    if (unrecorded) unrecordedLeft -= 1;
     const revisedOnly =
       !reopened &&
       !changed &&

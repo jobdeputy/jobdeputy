@@ -1510,7 +1510,7 @@ describe('descriptions (#381)', () => {
         });
         w.cache.set(HOST, '');
         w.deps.visits.claimRequest = async () => false;
-        await expect(w.run()).resolves.toMatchObject({ outcome: 'described' });
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'described', skippedBusy: 1 });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted' });
       } finally {
         adapterMode.inList = true;
@@ -1551,6 +1551,32 @@ describe('descriptions (#381)', () => {
         });
         await w.run();
         expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('writes a list visit’s result when the lane refuses a posting’s slot', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          switches: IT_ON,
+          board: { counts: { open: 1, detailsWanted: 1 }, listHash: 'list:same' },
+          jobs: [waitingJob('1')],
+          answers: { [LIST]: { unchanged: true }, [posting('1')]: { description: TEXT } },
+        });
+        w.cache.set(HOST, '');
+        // The list's slot is given; every slot after it is refused.
+        const claim = w.deps.visits.claimRequest;
+        let claims = 0;
+        w.deps.visits.claimRequest = async (...args) => {
+          claims += 1;
+          return claims === 1 ? claim(...args) : false;
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', skippedBusy: 1 });
+        expect(w.calls.ended).toHaveLength(1);
+        expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted' });
       } finally {
         adapterMode.inList = true;
       }
@@ -1943,7 +1969,7 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('counts a posting its reader throws a TypeError on as that job’s failure', async () => {
+    it('counts no try for a posting its reader throws a TypeError on, and logs an error', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
@@ -1955,7 +1981,72 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: { odd: true }, [posting('2')]: { description: TEXT } },
         });
         await expect(w.run()).resolves.toMatchObject({ texts: { stored: 1, failed: 1 } });
+        // Our reader's bug (design answer e): no try counted against the posting.
+        expect(w.jobs.get('job-1')?.detail.tries).toBeUndefined();
+        expect(w.calls.logs).toContainEqual([
+          'error',
+          'A catalog job’s description could not be read',
+        ]);
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    // M1 of the final review: a failure that hits every posting retires none, and stops.
+    for (const [name, answer, counted] of [
+      ['an address we never call', () => new FetchError('blocked_address', false), false],
+      ['a reader’s TypeError', () => ({ odd: true }), false],
+      ['a format the reader does not know', () => null, true],
+    ] as const) {
+      it(`stops after two postings in a row failing with ${name}`, async () => {
+        adapterMode.inList = false;
+        try {
+          const ids = ['1', '2', '3', '4', '5'];
+          const w = world({
+            board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+            jobs: ids.map((id) => waitingJob(id)),
+            answers: Object.fromEntries(ids.map((id) => [posting(id), answer()])),
+          });
+          await expect(w.run()).resolves.toMatchObject({ texts: { failed: 2 } });
+          expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(2);
+          const tried = [...w.jobs.values()].filter((job) => job.detail.triedAt !== undefined);
+          expect(tried).toHaveLength(2);
+          for (const job of tried) expect(job.detail.tries).toBe(counted ? 1 : undefined);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+    }
+
+    it('asks no posting twice when a details message is delivered again', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1'), waitingJob('2')],
+          answers: {
+            [posting('1')]: httpError('blocked', 403),
+            [posting('2')]: { description: TEXT },
+          },
+        });
+        // The first delivery read both postings, then failed before the board's result.
+        const end = w.deps.visits.endVisit;
+        w.deps.visits.endVisit = async () => {
+          throw new Error('DynamoDB is not answering');
+        };
+        await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+        w.deps.visits.endVisit = end;
+        const asked = w.calls.requests.filter((url) => url.includes('/posting/')).length;
+        w.tick(60_000);
+        await runVisit(w.deps, w.message(1));
+        // Neither posting asked again; one try only, and the request settled.
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(asked);
         expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', tries: 1 });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
       } finally {
         adapterMode.inList = true;
       }

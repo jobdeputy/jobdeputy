@@ -4,16 +4,20 @@
  * employer. Removed:
  *
  * - email addresses, also written as `name [at] host [dot] com`;
- * - phone numbers: 10 to 15 digits with the usual separators, or 8 and more after a `+` or a
- *   bracketed area code. Fewer digits, a currency sign or an ID's label before (`Req ID
- *   2026-104233`), or digits joined to a word or a link's path are not phone numbers: pay,
- *   years, codes and requisition numbers stay;
+ * - phone numbers: 10 to 15 digits with the usual separators, 8 and more after a `+`, a `00`
+ *   prefix or a bracketed area code, and 7 and more after a phone's label ("Tel:", "Call Jane
+ *   on"). Fewer digits, a currency sign, an ID's label or a figure's word before (`Req ID
+ *   2026-104233`, "revenue grew to"), a date, or digits joined to a word or a link's path are
+ *   not phone numbers: pay, years, codes and requisition numbers stay;
  * - links to a person's profile (LinkedIn's `/in/`) and `mailto:` or `tel:` links;
- * - a short line that says whom to contact by name ("contact Jane Doe", "Recruiter: Jane Doe",
- *   "reach out to Priya"): the whole line. A team's name ("contact Human Resources") stays.
+ * - a sentence that names a person in a contact or reporting role ("contact Jane Doe",
+ *   "Recruiter: Jane Doe", "reach out to Priya", "your recruiter is Jane Doe"), and a
+ *   signature's name and recruiter's title under a contact line. A name anywhere else stays,
+ *   as does a team's name ("contact Human Resources").
  *
- * A line left with nothing but a label ("Email:") goes too. Plain text in, plain text out,
- * never longer than what came in. No AI and no network.
+ * Office addresses are kept: they are the employer's business data, not a person's. A line
+ * left with nothing but a label ("Email:") goes too. Plain text in, plain text out, never
+ * longer than what came in. No AI and no network.
  */
 
 /** The last label is letters, so `react@18.2` (a package at a version) is no address. */
