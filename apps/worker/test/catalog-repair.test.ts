@@ -11,6 +11,7 @@ import {
   massRemovalsOf,
   type NextLeg,
   onceALeg,
+  REPAIR_LEG_ALREADY_RUN,
   REPAIR_LEGS,
   REPAIR_LEGS_CLAIMED,
   REPAIR_SCAN_SEGMENTS,
@@ -1127,6 +1128,7 @@ describe('the legs of a run (#382)', () => {
 
   it('runs a leg once when it is started twice', async () => {
     logLines();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = deps([]).store;
     const run = vi.fn(async () => 'ran');
     const leg = { run: RUN, leg: 2, reads: 0 };
@@ -1137,6 +1139,24 @@ describe('the legs of a run (#382)', () => {
     });
     expect(run).toHaveBeenCalledTimes(1);
     expect(await store.get(`${REPAIR_LEGS_CLAIMED}run-x/leg-2.json`)).toBeDefined();
+    // Said as a warning, with what a person does instead: a redriven raw event reads the same.
+    const warned = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+      ...warn.mock.calls,
+    ]
+      .map(([line]) => {
+        try {
+          return JSON.parse(String(line)) as Record<string, unknown>;
+        } catch {
+          return {};
+        }
+      })
+      .filter((line) => line.message === REPAIR_LEG_ALREADY_RUN);
+    expect(warned).toMatchObject([
+      { level: 'WARN', message: REPAIR_LEG_ALREADY_RUN, run: RUN, leg: 2, claim: 'run-x/leg-2' },
+    ]);
+    expect(REPAIR_LEG_ALREADY_RUN).toContain('start a run with "from" and "family"');
     // Another leg is another claim.
     expect(await onceALeg(store, 'run-x/leg-3', leg, run, 'a')).toBe('ran');
   });

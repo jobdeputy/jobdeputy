@@ -624,6 +624,13 @@ let lambda: LambdaClient | undefined;
 const CLAIM_ATTEMPTS = 3;
 const CLAIM_RETRY_MS = 200;
 
+/**
+ * Logged (WARN) by a copy of a leg that runs nothing: another holds its claim. A raw event
+ * redriven by hand within a day reads the same.
+ */
+export const REPAIR_LEG_ALREADY_RUN =
+  'Catalog repair leg already claimed: not run again (to go on by hand, start a run with "from" and "family", not this event)';
+
 /** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
 
@@ -666,10 +673,13 @@ export async function onceALeg<T>(
     held = (await store.put(key, text, undefined)) ? text : (await store.get(key))?.text;
   }
   if (held !== text) {
-    logger.info('Catalog repair leg delivered twice: run once', {
+    // A warning: a leg's event redriven by hand within a day (from the failure queue, say) is
+    // the same leg, and runs nothing either. A person starts it with `from` and `family`.
+    logger.warn(REPAIR_LEG_ALREADY_RUN, {
       run: leg.run,
       leg: leg.leg,
       claim,
+      ...(leg.leg > 1 && leg.family !== undefined ? { family: leg.family } : {}),
     });
     return { skipped: 'delivered_twice' };
   }
