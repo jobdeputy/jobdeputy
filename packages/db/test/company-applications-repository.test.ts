@@ -260,23 +260,44 @@ describe('a brought job matched to a catalog posting shares its cooldown (#518)'
       b1: daysAgo(2),
       crawled: NOW.toISOString(),
     });
-    expect(mergeApplied([{ a: daysAgo(1) }, { a: daysAgo(3), b: NOW.toISOString() }])).toEqual({
-      a: daysAgo(3),
+    // At its later time: the one still in the window longest.
+    expect(mergeApplied([{ a: daysAgo(3) }, { a: daysAgo(1), b: NOW.toISOString() }])).toEqual({
+      a: daysAgo(1),
       b: NOW.toISOString(),
     });
   });
 
-  it('keys: the board’s per-person key, a Workday tenant left out on the shared host', () => {
+  it('a re-apply keeps each item’s own earlier time; an item that never held it gets the new one', async () => {
+    const { t, guard, write, stored } = setup();
+    // Applied before its match, at its employer only, then moved on and set back.
+    t.items.set(`${USER}|APPLIED#${BROUGHT}`, {
+      userId: USER,
+      sk: `APPLIED#${BROUGHT}`,
+      applied: { b1: daysAgo(5) },
+      version: 1,
+    });
+    await write(await guard.check(brought('b1'), apply, NOW));
+    expect(t.items.get(`${USER}|APPLIED#${BROUGHT}`)?.applied).toEqual({ b1: daysAgo(5) });
+    expect(stored()?.applied).toEqual({ b1: NOW.toISOString() });
+    // Undone at once: the board's entry (this apply's) goes; the employer's earlier one stays.
+    const undone = { ...brought('b1'), appliedAt: NOW.toISOString(), stageAt: NOW.toISOString() };
+    await write(await guard.check(undone, undo, NOW));
+    expect(stored()?.applied).toEqual({});
+    expect(t.items.get(`${USER}|APPLIED#${BROUGHT}`)?.applied).toEqual({ b1: daysAgo(5) });
+  });
+
+  it('keys: the board’s own key; none on Workday’s shared host (#400)', () => {
     expect(cooldownKeys(brought('b1'))).toEqual([BROUGHT, ACME]);
     expect(cooldownKeys(job('crawled'))).toEqual([ACME]);
     // A crawled job's own catalogRef adds nothing: only a brought job's match does.
     expect(cooldownKeys({ ...job('c'), catalogRef: { boardKey: 'lever:acme' } })).toEqual([ACME]);
+    // A crawl's key there leaves out the tenant, so it could be another employer's too.
     expect(
       cooldownKeys({
         companyKey: BROUGHT,
         catalogRef: { boardKey: 'workday:wd1.myworkdaysite.com/acme/careers' },
       }),
-    ).toEqual([BROUGHT, 'workday:wd1.myworkdaysite.com/careers']);
+    ).toEqual([BROUGHT]);
     expect(
       cooldownKeys({
         companyKey: BROUGHT,

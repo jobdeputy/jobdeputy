@@ -1163,6 +1163,47 @@ describe('JobRepository.setStage (#52)', () => {
         'Put',
       ]);
       expect(tx.input.TransactItems?.[2]).toBe(guardItem);
+      // A crawled job's match is not part of the condition.
+      const update = tx.input.TransactItems?.[0]?.Update;
+      expect(update?.ConditionExpression).not.toContain('#catalogRef');
+    });
+
+    it('#518: a brought job’s two items, written while its match is as read', async () => {
+      const transactions = (send: ReturnType<typeof client>['send']) =>
+        send.mock.calls
+          .map((x) => x[0])
+          .filter((x): x is TransactWriteCommand => x instanceof TransactWriteCommand);
+      const ref = { boardKey: 'greenhouse:acme', jobId: 'catalog-1' };
+      const brought = { jobId: J, status: 'new', companyKey: 'name:acme', origin: 'pasted' };
+      const board = { Put: { TableName: 'Usage', Item: { sk: 'APPLIED#name:acme' } } };
+      const apply = { stage: 'applied', from: 'new' } as const;
+      const matched = store([{ ...brought, catalogRef: ref }]);
+      await repo(matched.c).setStage(
+        USER,
+        J,
+        apply,
+        audit,
+        async () => 9,
+        guard([{ items: [guardItem, board] }]),
+      );
+      const tx = transactions(matched.send)[0];
+      expect(tx?.input.TransactItems?.slice(2)).toEqual([guardItem, board]);
+      const update = tx?.input.TransactItems?.[0]?.Update;
+      expect(update?.ConditionExpression).toContain('#catalogRef = :wasRef');
+      expect(update?.ExpressionAttributeValues?.[':wasRef']).toEqual(ref);
+      // Not matched when read: it must still be unmatched.
+      const bare = store([brought]);
+      await repo(bare.c).setStage(
+        USER,
+        J,
+        apply,
+        audit,
+        async () => 9,
+        guard([{ items: [guardItem] }]),
+      );
+      expect(
+        transactions(bare.send)[0]?.input.TransactItems?.[0]?.Update?.ConditionExpression,
+      ).toContain('attribute_not_exists(#catalogRef)');
     });
 
     it('a cooling-down company: refused with when it ends, and nothing written', async () => {

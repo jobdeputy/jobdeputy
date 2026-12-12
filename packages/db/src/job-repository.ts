@@ -1060,6 +1060,20 @@ export class JobRepository {
         values[key] = was;
       }
     }
+    // #518: a brought job's cooldown items follow its match as read: one matched or unmatched
+    // meanwhile fails the write, and the change is tried again from a fresh read.
+    if (
+      'items' in checked &&
+      checked.items?.length &&
+      (job.origin === 'pasted' || job.origin === 'agent')
+    ) {
+      names['#catalogRef'] = 'catalogRef';
+      if (job.catalogRef === undefined) conditions.push('attribute_not_exists(#catalogRef)');
+      else {
+        conditions.push('#catalogRef = :wasRef');
+        values[':wasRef'] = job.catalogRef;
+      }
+    }
     // #125: the versions this change records (applying) or lets go (undoing an apply).
     let versions: string[] = [];
     if (change.stage === 'new') {

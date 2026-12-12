@@ -87,10 +87,12 @@ Applying (`new` → `applied`) to a company the user applied to 3 times in the l
 A job brought in (#385, #386) is filed under its employer's name (`name:<employer>`), not under a board. When it is matched to a catalog posting (`catalogRef`), its cooldown is shared with that posting's board (#518), so the same job reached two ways doesn't cool down twice as slowly:
 
 - applying to it reads both `APPLIED#name:<employer>` and the board's `APPLIED#<companyKey>`, counts their applications together (one job in both counted once), and writes its entry to both in the same transaction, each at its own version;
-- the board's key is the one a crawl of it uses: the catalog's board key, except on Workday's shared host, where the catalog's key also names the tenant and a crawl's doesn't (0034);
+- the board's key is the catalog's board key, the same one a crawl of that board uses (0034). A match on Workday's shared host shares nothing: a crawl's key there leaves out the tenant, so it can stand for more than one employer (#400);
+- the job's write needs its match as read (`catalogRef` unchanged, or still absent). A match set or removed meanwhile fails it, and the apply is tried again from a fresh read;
 - a crawled job applied to writes only its board's item, and a brought job matched to that board counts it when applied to. So applying to either cools down the other, in both orders;
 - Matches counts a matched brought job's applications the same way, and so does the auto-apply check;
-- undoing the apply takes the entry out of each item that holds this apply's time. A match removed after the apply leaves the board's entry to age out;
+- undoing the apply takes the entry out of each item that holds this apply's time. A re-apply keeps each item's own earlier time, and an item that never held one gets the new time. A match removed after the apply leaves the board's entry to age out;
+- a job found in both items is counted once, at its later time;
 - applying to both the brought job and the crawled one counts as two applications. The two have different IDs until the employer table (catalog build step 3) makes them one job.
 
 ## Applications

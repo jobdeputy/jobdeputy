@@ -77,13 +77,16 @@ export function cooldownKeys(job: {
     : [job.companyKey];
 }
 
-/** #518: the applications of several companies as one (a job counted in two is counted once). */
+/**
+ * #518: the applications of several companies as one (a job counted in two is counted once, at
+ * its later time: the one still in the window longest).
+ */
 export function mergeApplied(all: CompanyApplied['applied'][]): CompanyApplied['applied'] {
   const merged: CompanyApplied['applied'] = {};
   for (const applied of all) {
     for (const [jobId, at] of Object.entries(applied)) {
-      const earlier = merged[jobId];
-      merged[jobId] = earlier !== undefined && earlier < at ? earlier : at;
+      const seen = merged[jobId];
+      merged[jobId] = seen !== undefined && seen > at ? seen : at;
     }
   }
   return merged;
@@ -184,14 +187,17 @@ export class CompanyApplicationsRepository {
           if (until !== undefined) return { refuse: { until, limit, days } };
           // Its own earlier entry (applied, undone after a later stage, applied again) keeps its
           // time: the company saw that application, and an undo of this one never removes it.
-          const earlier = mergeApplied(each.map((one) => one.current.applied))[job.jobId];
-          const at =
-            earlier !== undefined && Date.parse(earlier) + keep > now.getTime()
+          // Each item keeps only the time it holds (#518: one that never held it gets this apply's,
+          // which an undo takes out again).
+          const at = (current: CompanyApplied) => {
+            const earlier = current.applied[job.jobId];
+            return earlier !== undefined && Date.parse(earlier) + keep > now.getTime()
               ? earlier
               : now.toISOString();
+          };
           return {
             items: each.map(({ key, current, others }) =>
-              this.put(userId, key, { ...others, [job.jobId]: at }, current.version, now),
+              this.put(userId, key, { ...others, [job.jobId]: at(current) }, current.version, now),
             ),
           };
         }
