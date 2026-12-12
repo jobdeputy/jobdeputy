@@ -165,7 +165,15 @@ export async function runRepair(
 ): Promise<RepairReport> {
   const report = await repairSnapshots(deps);
   const failed = report.failed.length > 0;
-  logger[failed ? 'error' : 'info'](CATALOG_REPAIR_LOGGED, { ...report });
+  // The counts the daily report reads come first: Logs Insights reads at most 200 fields of
+  // a JSON line, and the report's lists (one field an entry) may be long.
+  const { real, written, partial, ...rest } = report;
+  logger[failed ? 'error' : 'info'](CATALOG_REPAIR_LOGGED, {
+    real,
+    written,
+    ...(partial !== undefined ? { partial } : {}),
+    ...rest,
+  });
   const email = repairEmail(stackName, report);
   if (email && send) await send(email);
   if (failed) throw new RepairFailedError(report);

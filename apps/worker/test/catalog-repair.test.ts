@@ -296,7 +296,17 @@ describe('a run of the weekly repair (#382)', () => {
     expect(send.mock.calls[0]?.[0].subject).toBe(
       '[jobdeputy-dev-iad] Catalog repair: 2 jobs were not in step with the table',
     );
-    expect(lines()).toMatchObject([{ level: 'INFO', real: 2, published: 2 }]);
+    const [line] = lines();
+    expect(line).toMatchObject({ level: 'INFO', real: 2, published: 2, written: 1 });
+    // The counts the daily report reads come before the report's lists: Logs Insights reads
+    // only a line's first 200 fields.
+    const keys = Object.keys(line ?? {});
+    for (const count of ['real', 'written']) {
+      for (const list of ['examples', 'rebuilt', 'unbuilt', 'failed']) {
+        expect(keys.indexOf(count), `${count} before ${list}`).toBeLessThan(keys.indexOf(list));
+        expect(keys.indexOf(count)).toBeGreaterThan(-1);
+      }
+    }
   });
 
   it('sends no email where there is no topic, and still repairs', async () => {

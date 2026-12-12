@@ -46,11 +46,18 @@ export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
 /**
- * #382: how far behind the table a batch may be before the daily report asks for a look. The
- * publisher waits up to five minutes for a batch to fill, and a failed batch is tried again
- * for about an hour before it goes to the failure queue.
+ * #382: how far behind the table a batch may be before the daily report asks for a look. Five
+ * minutes is usual (the publisher waits that long for a batch to fill), and a batch that
+ * fails is given up after its 40 tries, ten minutes or so: half an hour means something
+ * held the publisher up.
  */
-export const CATALOG_PUBLISH_LATE_MS = 60 * 60 * 1000;
+export const CATALOG_PUBLISH_LATE_MS = 30 * 60 * 1000;
+/**
+ * #382: how long before the report's end a job must have been written for the report to
+ * expect its batch in the publisher's log: the five minutes a batch may wait to fill, its
+ * run, and the time its line takes to reach the logs.
+ */
+export const CATALOG_PUBLISH_SETTLE_MS = 15 * 60 * 1000;
 /** #382: how far back the daily report looks for the weekly repair's last run. */
 export const CATALOG_REPAIR_LOOKBACK_DAYS = 8;
 
@@ -134,28 +141,32 @@ export const catalogQueries = {
       `stats count(*) as guardHits, sum(held) as heldJobs${per(byDay)}`,
     ].join('\n| '),
   /**
-   * #382, over the publisher's log group: its batches (one line each), the ones that failed
-   * (logged as errors, and tried again), the jobs they changed and the files they wrote, and
-   * the snapshot's age: how long the slowest batch's oldest record had waited since the table
-   * wrote it (`lagMs`; a line written before it was logged has none).
+   * #382, over the publisher's log group. The publisher logs one line per try of a batch, at
+   * `INFO` when the try was done and at `ERROR` when it threw; a try that timed out or whose
+   * runtime died logs no such line, only Lambda's own. So: the batches done, the tries that
+   * threw, the tries Lambda ended, the jobs of the batches done (a try that failed says its
+   * jobs again at every try), the files written, and the snapshot's age: how long the
+   * slowest try's oldest record had waited since the table wrote it (`lagMs`; a line written
+   * before it was logged has none).
    */
   publish: (byDay = false) =>
     [
-      `filter message = "${CATALOG_PUBLISH_LOGGED}"`,
-      'fields strcontains(level, "ERROR") as failedBatch',
-      `stats count(*) as batches, sum(failedBatch) as failedBatches, sum(jobs) as publishedJobs, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
+      `filter message = "${CATALOG_PUBLISH_LOGGED}" or @message like "Task timed out" or @message like "Runtime exited"`,
+      'fields strcontains(level, "INFO") as doneTry, strcontains(level, "ERROR") as thrownTry, strcontains(@message, "Task timed out") + strcontains(@message, "Runtime exited") as killedTry',
+      `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
     ].join('\n| '),
   /**
    * #382, over the weekly repair's log group: its last run that compared the files (a run
    * while the catalog is switched off logs no counts), with the differences it found
-   * (`real`). The report's alone.
+   * (`real`). The report's alone. (Logs Insights reads at most 200 fields of a JSON line, and
+   * the repair's line has lists: it logs the fields read here before them.)
    */
   repair: () =>
     [
       `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
       'sort @timestamp desc',
       'limit 1',
-      'fields @timestamp as repairAt, real, written, rebuiltJobs, partial, strcontains(level, "ERROR") as repairFailed',
+      'fields @timestamp as repairAt, real, written, partial, strcontains(level, "ERROR") as repairFailed',
     ].join('\n| '),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's

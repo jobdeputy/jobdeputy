@@ -9,6 +9,7 @@ import {
   CATALOG_ADAPTER_IDS,
   CATALOG_COST_PRICES,
   CATALOG_PUBLISH_LATE_MS,
+  CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
   catalogQueries,
   createLogger,
@@ -24,8 +25,8 @@ import type { Context } from 'aws-lambda';
  * off sends nothing: a catalog that is off costs one short run a day and no email.
  *
  * #382: it also reads the publisher's log group for the snapshot's age (how far behind the
- * table the slowest batch of the day was, and whether any batch failed or none ran though
- * jobs were written), and the weekly repair's for its last run's differences. What is not
+ * table the slowest batch of the day was, and whether a try of a batch failed or none was
+ * done though jobs were written), and the weekly repair's for its last run's differences. What is not
  * measured: the time from a job's posting on its board to the snapshot, most of which is the
  * wait for the board's next wave (the oldest-waiting-visit alarm watches the rest).
  */
@@ -67,6 +68,11 @@ export interface ReportInput {
   publish?: Row | undefined;
   /** #382: the weekly repair's last run in the days before (one row, or none). */
   repair?: Row | undefined;
+  /**
+   * #382: the jobs totals (`catalogQueries.jobs`) of the day less its last
+   * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log must show a batch for by now.
+   */
+  settled?: Row | undefined;
 }
 
 /** A time span in the largest unit that keeps it a small number: `45 s`, `7 min`, `3.5 h`. */
@@ -77,46 +83,56 @@ export function span(ms: number): string {
 }
 
 /**
- * #382: the report's lines on the snapshot, and what in them needs a look: a batch that
- * failed, a batch more than `CATALOG_PUBLISH_LATE_MS` behind the table, jobs written with
- * no batch at all, and a weekly repair that found differences, failed or stopped early.
+ * #382: the report's lines on the snapshot, and what in them needs a look. `publisher`: a
+ * try of a batch that failed (it threw, timed out, or its runtime died), a batch more than
+ * `CATALOG_PUBLISH_LATE_MS` behind the table, and jobs written with no batch done (`written`:
+ * the jobs written long enough before the report's end for their batch to be in the logs).
+ * `repair`: a weekly repair that found differences, failed or stopped early.
  */
 export function snapshotLines(
   publish: Row | undefined,
   repair: Row | undefined,
-  jobsWritten: number,
-): { lines: string[]; attention: string[] } {
-  const attention: string[] = [];
+  written: number,
+): { lines: string[]; publisher: string[]; repair: string[] } {
+  const look = 'See docs/runbooks/alarms.md (The catalog daily report).';
+  const publisher: string[] = [];
   const batches = num(publish, 'batches');
-  const failed = num(publish, 'failedBatches');
+  const thrown = num(publish, 'thrownTries');
+  const killed = num(publish, 'killedTries');
+  const failed = thrown + killed;
   const slowest = publish?.slowestMs === undefined ? undefined : num(publish, 'slowestMs');
+  const tries =
+    failed > 0
+      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) and ${failed === 1 ? 'was' : 'were'} tried again`
+      : '';
   const lines: string[] = [];
   if (batches === 0) {
-    lines.push('Snapshot: the publisher logged no batch.');
-    if (jobsWritten > 0) {
-      attention.push(
-        `- The visits wrote ${jobsWritten} job(s) and the publisher logged no batch: the snapshot is behind the table. See docs/runbooks/alarms.md (The catalog daily report).`,
+    lines.push(`Snapshot: the publisher finished no batch${tries ? `; ${tries}` : ''}.`);
+    if (written > 0) {
+      publisher.push(
+        `- The visits wrote ${written} job(s) and the publisher finished no batch: the snapshot is behind the table. ${look}`,
       );
     }
   } else {
     lines.push(
-      `Snapshot: ${batches} publisher batch(es) took ${num(publish, 'publishedJobs')} job change(s) and wrote ${num(publish, 'fileWrites')} file(s)${failed > 0 ? `; ${failed} failed and were tried again` : ''}. ${
+      `Snapshot: ${batches} publisher batch(es) took ${num(publish, 'publishedJobs')} job change(s); ${num(publish, 'fileWrites')} file write(s)${tries ? `; ${tries}` : ''}. ${
         slowest === undefined
           ? 'Its age was not logged.'
           : `Age: the slowest batch was ${span(slowest)} behind the table.`
-      } Last batch: ${publish?.lastPublish ?? 'unknown'} UTC.`,
+      } Last line: ${publish?.lastPublish ?? 'unknown'} UTC.`,
     );
-    if (failed > 0) {
-      attention.push(
-        `- ${failed} publisher batch(es) failed and were tried again; one that keeps failing goes to the failure queue, which emails. See docs/runbooks/alarms.md (The catalog daily report).`,
-      );
-    }
-    if (slowest !== undefined && slowest > CATALOG_PUBLISH_LATE_MS) {
-      attention.push(
-        `- The snapshot was ${span(slowest)} behind the table at its slowest batch (a look is asked for past ${span(CATALOG_PUBLISH_LATE_MS)}). See docs/runbooks/alarms.md (The catalog daily report).`,
-      );
-    }
   }
+  if (failed > 0) {
+    publisher.push(
+      `- ${tries}; a batch that keeps failing goes to the failure queue, which emails. ${look}`,
+    );
+  }
+  if (slowest !== undefined && slowest > CATALOG_PUBLISH_LATE_MS) {
+    publisher.push(
+      `- The snapshot was ${span(slowest)} behind the table at its slowest batch (a look is asked for past ${span(CATALOG_PUBLISH_LATE_MS)}). ${look}`,
+    );
+  }
+  const repaired: string[] = [];
   if (repair === undefined) {
     lines.push(
       `Weekly repair: no run compared the files in the last ${CATALOG_REPAIR_LOOKBACK_DAYS} days.`,
@@ -128,13 +144,18 @@ export function snapshotLines(
     lines.push(
       `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
-    if (real > 0 || failedRun) {
-      attention.push(
-        `- The weekly repair ${failedRun ? 'failed in part' : `found ${real} real difference(s)`} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+    const said = [
+      ...(failedRun ? ['failed in part'] : []),
+      ...(real > 0 ? [`found ${real} real difference(s)`] : []),
+      ...(partial ? [`stopped early (${partial})`] : []),
+    ];
+    if (said.length > 0) {
+      repaired.push(
+        `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
       );
     }
   }
-  return { lines, attention };
+  return { lines, publisher, repair: repaired };
 }
 
 /** #380: the longest title the report shows. */
@@ -167,13 +188,25 @@ const usd = (value: number) => `$${value.toFixed(value < 1 ? 4 : 2)}`;
 const percent = (part: number, whole: number) =>
   whole === 0 ? 'none new' : `${Math.round((part / whole) * 100)}%`;
 
+/** The jobs a day's visits wrote: new, changed, closed, and classified again. */
+const writtenJobs = (jobs: Row | undefined) =>
+  num(jobs, 'newJobs') +
+  num(jobs, 'changedJobs') +
+  num(jobs, 'closedJobs') +
+  num(jobs, 'reclassifiedJobs');
+
 /**
- * The email, or `undefined` when there is nothing to say (no visit logged, no adapter off).
- * Pure: the handler does the reads.
+ * The email, or `undefined` when there is nothing to say: no visit logged, no adapter off,
+ * and nothing the publisher needs a look for (it works on days without visits too: expired
+ * jobs leave the snapshot then). The weekly repair's last run alone sends nothing: it sent
+ * its own email. Pure: the handler does the reads.
  */
 export function catalogReport(input: ReportInput): { subject: string; text: string } | undefined {
   const visits = input.visits.filter((row) => num(row, 'visits') > 0);
-  if (visits.length === 0 && input.tripped.length === 0) return undefined;
+  const snapshot = snapshotLines(input.publish, input.repair, writtenJobs(input.settled));
+  if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
+    return undefined;
+  }
 
   const byAdapter = new Map<string, Map<string, number>>();
   for (const row of visits) {
@@ -219,11 +252,6 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   // is only ever skipped so is seen.
   const busySkips = num(input.skippedBusy, 'skippedBusy');
   const busyBoards = num(input.skippedBusy, 'skippedBusyBoards');
-  const snapshot = snapshotLines(
-    input.publish,
-    input.repair,
-    newJobs + changedJobs + closedJobs + reclassified,
-  );
   const attention = [
     ...input.tripped.map(
       (adapter) =>
@@ -239,7 +267,8 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
           `- ${unreadBoards} board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated). See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
         ]
       : []),
-    ...snapshot.attention,
+    ...snapshot.publisher,
+    ...snapshot.repair,
     ...(busySkips > 0
       ? [
           `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way, or stopped reading descriptions (#381), because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due, and so do their descriptions; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
@@ -287,7 +316,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       : readerSkips > 0 || unreadBoards > 0
         ? // A stalled board is on both lines: counted once (it has unread jobs too).
           `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
-        : snapshot.attention.length > 0
+        : snapshot.publisher.length + snapshot.repair.length > 0
           ? `[${input.stackName}] Catalog daily report: the snapshot needs a look`
           : busySkips > 0
             ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
@@ -314,6 +343,10 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
+  const read =
+    (groups: string[], query: string, from = start, to = end) =>
+    () =>
+      deps.query(groups, query, from, to);
   const [
     visits,
     jobs,
@@ -325,50 +358,71 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     skippedBusy,
     publish,
     repair,
-    tripped,
-  ] = await Promise.all([
-    deps.query(visit, catalogQueries.visits(), start, end),
-    deps.query(visit, catalogQueries.jobs(), start, end),
-    deps.query(visit, catalogQueries.guard(), start, end),
-    deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
-    deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
-    deps.query(visit, catalogQueries.classifierFailed(), start, end),
-    deps.query(visit, catalogQueries.unreadBoards(), start, end),
-    deps.query(visit, catalogQueries.skippedBusy(), start, end),
-    deps.query([deps.publishLogGroup], catalogQueries.publish(), start, end),
-    deps.query(
+    settled,
+  ] = await inGroups(QUERIES_AT_ONCE, [
+    read(visit, catalogQueries.visits()),
+    read(visit, catalogQueries.jobs()),
+    read(visit, catalogQueries.guard()),
+    read(deps.costLogGroups, catalogQueries.usage()),
+    read(visit, catalogQueries.unclassifiedTitles()),
+    read(visit, catalogQueries.classifierFailed()),
+    read(visit, catalogQueries.unreadBoards()),
+    read(visit, catalogQueries.skippedBusy()),
+    read([deps.publishLogGroup], catalogQueries.publish()),
+    read(
       [deps.repairLogGroup],
       catalogQueries.repair(),
       new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
-      end,
     ),
-    Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : []))).then(
-      (ids) => ids.flat(),
-    ),
+    // What the publisher's log must show a batch for by now.
+    read(visit, catalogQueries.jobs(), start, new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS)),
   ]);
+  const tripped = (
+    await Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])))
+  ).flat();
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
     end,
-    visits,
-    jobs: jobs[0],
-    guard: guard[0],
-    usage: usage[0],
+    visits: visits ?? [],
+    jobs: jobs?.[0],
+    guard: guard?.[0],
+    usage: usage?.[0],
     tripped,
-    titles,
-    classifierFailed: classifierFailed[0],
-    unreadBoards: unreadBoards[0],
-    skippedBusy: skippedBusy[0],
-    publish: publish[0],
-    repair: repair[0],
+    titles: titles ?? [],
+    classifierFailed: classifierFailed?.[0],
+    unreadBoards: unreadBoards?.[0],
+    skippedBusy: skippedBusy?.[0],
+    publish: publish?.[0],
+    repair: repair?.[0],
+    settled: settled?.[0],
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {
     sent: report !== undefined,
-    rows: visits.length,
+    rows: visits?.length ?? 0,
     tripped: tripped.length,
   });
   return { sent: report !== undefined };
+}
+
+/**
+ * How many Logs Insights queries the report runs side by side. The account may start 10 a
+ * second and ask for results 10 times a second (CloudWatch Logs quotas); each query asks
+ * once a second, so this many stay well inside both.
+ */
+export const QUERIES_AT_ONCE = 5;
+
+/** Runs the tasks in their order, at most `size` at a time, and returns their results in order. */
+export async function inGroups<T>(
+  size: number,
+  tasks: readonly (() => Promise<T>)[],
+): Promise<T[]> {
+  const results: T[] = [];
+  for (let i = 0; i < tasks.length; i += size) {
+    results.push(...(await Promise.all(tasks.slice(i, i + size).map((task) => task()))));
+  }
+  return results;
 }
 
 /** Starts a query and waits for its rows. A query that fails or outlasts the wait throws. */

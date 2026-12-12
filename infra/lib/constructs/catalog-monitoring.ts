@@ -138,7 +138,7 @@ export class CatalogMonitoring extends Construct {
         width: 12,
       }),
       query(
-        'Snapshot: publisher batches, the ones that failed, jobs and files, and its age at the slowest batch (ms behind the table), per day',
+        'Snapshot: publisher batches done, tries that threw or that Lambda ended, jobs and files, and its age at the slowest batch (ms behind the table), per day',
         publishLogs,
         catalogQueries.publish(true),
       ),

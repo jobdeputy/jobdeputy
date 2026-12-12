@@ -122,8 +122,8 @@ export async function runBatch(
       });
     }
   }
-  // Measured when the batch's work ends, done or failed: a batch that is tried again for an
-  // hour says so.
+  // Measured when the batch's work ends, done or failed: a batch that is tried again and
+  // again says how far behind it has fallen.
   const lag = () => {
     const ms = lagMs(changes, deps.now());
     return ms === undefined ? {} : { lagMs: ms };
