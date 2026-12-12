@@ -247,22 +247,22 @@ describe('the snapshot’s lines (#382)', () => {
     // One batch that threw 3 times and timed out once before it was done, and 3 others.
     const failed = day({ publish: { ...PUBLISHED, thrownTries: '3', killedTries: '1' } });
     expect(failed?.text).toContain(
-      'Snapshot: 4 publisher batch(es) took 29 job change(s); 6 file write(s); 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it). Age:',
+      'Snapshot: 4 publisher batch(es) took 29 job change(s); 6 file write(s); 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is retried up to 40 times before the failure queue takes it). Age:',
     );
     expect(failed?.text).toContain(
-      '- 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it); a batch that keeps failing goes to the failure queue, which emails.',
+      '- 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is retried up to 40 times before the failure queue takes it); a batch that keeps failing goes to the failure queue, which emails.',
     );
     expect(failed?.subject).toContain('the snapshot needs a look');
     // A timeout alone: no line of the publisher's own says it.
     const killed = day({ publish: { ...PUBLISHED, killedTries: '1' } });
     expect(killed?.text).toContain(
-      '1 try of a batch failed (0 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it)',
+      '1 try of a batch failed (0 threw, 1 timed out or died) (a batch is retried up to 40 times before the failure queue takes it)',
     );
     expect(killed?.subject).toContain('the snapshot needs a look');
     // No batch done at all, and tries that failed.
     const none = day({ publish: { batches: '0', thrownTries: '40', killedTries: '0' } });
     expect(none?.text).toContain(
-      'Snapshot: the publisher finished no batch; 40 tries of a batch failed (40 threw, 0 timed out or died) (a batch is tried up to 40 times before the failure queue takes it).',
+      'Snapshot: the publisher finished no batch; 40 tries of a batch failed (40 threw, 0 timed out or died) (a batch is retried up to 40 times before the failure queue takes it).',
     );
     expect(none?.text).toContain('- The visits wrote 5 job(s) and the publisher finished no batch');
     expect(none?.text).toContain('- 40 tries of a batch failed');
@@ -350,9 +350,22 @@ describe('the snapshot’s lines (#382)', () => {
       ),
     );
     expect(unread?.text).not.toContain('publisher batch(es)');
-    expect(unread?.text).not.toContain('Weekly repair:');
     expect(unread?.text).toContain('Visit runs: 2');
     expect(unread?.subject).toContain('the snapshot needs a look');
+    // The repair's own read stays, with its look.
+    const repaired = day({
+      snapshotUnread: 'Logs Insights query ended Failed',
+      repair: { ...REPAIRED_TODAY, real: '3' },
+    });
+    expect(repaired?.text).toContain(
+      'Weekly repair: the last run (2026-12-08 14:21:40.000 UTC) found 3',
+    );
+    expect(repaired?.text).toContain(
+      '- The weekly repair found 3 real difference(s) on its last run.',
+    );
+    // And a failed settled read is not said twice beside a failed publisher read.
+    const both = day({ snapshotUnread: 'x', settledUnread: 'y' });
+    expect(both?.text).not.toContain('was not checked');
   });
 
   it('emails on a day without visits when the publisher needs a look, and not for the repair alone', () => {
@@ -569,6 +582,58 @@ describe('sendCatalogReport (#383)', () => {
     await sendCatalogReport(d);
     expect(new Set(deadlines)).toEqual(new Set([END.getTime() + QUERY_WAIT_MS]));
     expect(QUERY_WAIT_MS).toBeLessThanOrEqual(300_000 - 60_000);
+  });
+
+  it('logs a read of the snapshot’s that failed, though no email goes', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const { d, published } = deps({});
+      d.query = async (_groups, text) => {
+        if (text === catalogQueries.repair()) throw new Error('throttled');
+        return [];
+      };
+      await expect(sendCatalogReport(d)).resolves.toEqual({ sent: false });
+      expect(published).toEqual([]);
+      const lines = [...info.mock.calls, ...out.mock.calls]
+        .map(([line]) => {
+          try {
+            return JSON.parse(String(line)) as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        })
+        .filter((line) => line.message === 'Catalog daily report');
+      expect(lines).toMatchObject([{ sent: false, repairUnread: 'throttled' }]);
+      expect(lines[0]).not.toHaveProperty('snapshotUnread');
+    } finally {
+      info.mockRestore();
+      out.mockRestore();
+    }
+  });
+
+  it('throws a failed switch read only after the queries, never as an unhandled rejection', async () => {
+    const { d } = deps({});
+    let running = 0;
+    const query = d.query;
+    d.query = async (...args) => {
+      running += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return query(...args);
+    };
+    d.tripped = async () => {
+      throw new Error('DynamoDB is not answering');
+    };
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await expect(sendCatalogReport(d)).rejects.toThrow('DynamoDB is not answering');
+      expect(running).toBe(11);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('reads the adapters’ switches beside the queries, not after them', async () => {

@@ -122,7 +122,7 @@ export function snapshotLines(
   const slowest = publish?.slowestMs === undefined ? undefined : num(publish, 'slowestMs');
   const tries =
     failed > 0
-      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is tried up to 40 times before the failure queue takes it)`
+      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is retried up to 40 times before the failure queue takes it)`
       : '';
   const lines: string[] = [];
   if (batches === 0) {
@@ -234,39 +234,37 @@ const writtenJobs = (jobs: Row | undefined) =>
  */
 export function catalogReport(input: ReportInput): { subject: string; text: string } | undefined {
   const visits = input.visits.filter((row) => num(row, 'visits') > 0);
-  const snapshot =
-    input.snapshotUnread === undefined
-      ? (() => {
-          const lines = snapshotLines(
-            input.publish,
-            input.repair,
-            // (A failed read of them has no rows: nothing is held against the publisher.)
-            writtenJobs(input.settled),
-            new Date(input.end.getTime() - DAY_MS),
-          );
-          if (input.settledUnread !== undefined) {
-            lines.lines.push(
-              `Snapshot: whether every job the visits wrote has a batch was not checked (${input.settledUnread}).`,
-            );
-          }
-          if (input.repairUnread !== undefined) {
-            lines.lines = [
-              ...lines.lines.filter((line) => !line.startsWith('Weekly repair:')),
-              `Weekly repair: its log could not be read (${input.repairUnread}).`,
-            ];
-            lines.repair = [
-              `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
-            ];
-          }
-          return lines;
-        })()
-      : {
-          lines: [`Snapshot: the publisher's log could not be read (${input.snapshotUnread}).`],
-          publisher: [
-            `- The publisher's log could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
-          ],
-          repair: [],
-        };
+  // Each read that failed leaves out only what it reads, and says so.
+  const snapshot = snapshotLines(
+    input.publish,
+    input.repair,
+    // (A failed read of them has no rows: nothing is held against the publisher.)
+    writtenJobs(input.settled),
+    new Date(input.end.getTime() - DAY_MS),
+  );
+  const isRepairLine = (line: string) => line.startsWith('Weekly repair:');
+  if (input.snapshotUnread !== undefined) {
+    snapshot.lines = [
+      `Snapshot: the publisher's log could not be read (${input.snapshotUnread}).`,
+      ...snapshot.lines.filter(isRepairLine),
+    ];
+    snapshot.publisher = [
+      `- The publisher's log could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
+    ];
+  } else if (input.settledUnread !== undefined) {
+    snapshot.lines.push(
+      `Snapshot: whether every job the visits wrote has a batch was not checked (${input.settledUnread}).`,
+    );
+  }
+  if (input.repairUnread !== undefined) {
+    snapshot.lines = [
+      ...snapshot.lines.filter((line) => !isRepairLine(line)),
+      `Weekly repair: its log could not be read (${input.repairUnread}).`,
+    ];
+    snapshot.repair = [
+      `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
+    ];
+  }
   if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
     return undefined;
   }
@@ -437,8 +435,12 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     });
   // The adapters' switch-off reads run beside the queries, not after them: the queries
   // may take most of the function's time.
+  // (Settled at once, so a failure is not left unhandled while the queries run; thrown after.)
   const trippedReads = Promise.all(
     CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
+  ).then(
+    (found) => ({ found }),
+    (error: unknown) => ({ error }),
   );
   const [
     visits,
@@ -484,7 +486,9 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       'settled',
     ),
   ]);
-  const tripped = (await trippedReads).flat();
+  const trippedRead = await trippedReads;
+  if ('error' in trippedRead) throw trippedRead.error;
+  const tripped = trippedRead.found.flat();
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
@@ -510,6 +514,10 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     sent: report !== undefined,
     rows: visits?.length ?? 0,
     tripped: tripped.length,
+    // A read of the snapshot's that failed: on a day without visits it may send nothing.
+    ...(snapshotUnread !== undefined ? { snapshotUnread } : {}),
+    ...(settledUnread !== undefined ? { settledUnread } : {}),
+    ...(repairUnread !== undefined ? { repairUnread } : {}),
   });
   return { sent: report !== undefined };
 }

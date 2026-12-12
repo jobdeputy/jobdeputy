@@ -50,7 +50,7 @@ export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 /**
  * #382: how far behind the table a batch may be before the daily report asks for a look. Five
  * minutes is usual (the publisher waits that long for a batch to fill), and a batch that
- * fails is given up after its 40 tries, ten minutes or so: half an hour means something
+ * fails is given up after its 40 retries, ten minutes or so: half an hour means something
  * held the publisher up.
  */
 export const CATALOG_PUBLISH_LATE_MS = 30 * 60 * 1000;
