@@ -17,19 +17,26 @@ test('reads a résumé file in the browser, sends and keeps nothing, and stops a
   page,
 }) => {
   await page.goto('/ats-checker');
+  // Until the boot loader hands over, the page is inert under it (focus and keys do nothing): a
+  // fill then types nowhere, which left CI's iPad with an empty job post (as openHome waits).
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const sent: string[] = [];
   page.on('request', (r) => {
     if (['fetch', 'xhr'].includes(r.resourceType())) sent.push(r.url());
   });
+  // The box must really hold the post, before and after a file is chosen.
+  const post = page.getByLabel('The job post (optional)');
+  await post.fill(JOB);
+  await expect(post).toHaveValue(JOB);
   await page.locator('input[type=file]').setInputFiles(FILE);
   await expect(page.getByText(FILE.name)).toBeVisible();
-  await page.getByLabel('The job post (optional)').fill(JOB);
+  await expect(post).toHaveValue(JOB);
   for (let i = 0; i < 3; i++) {
     await page.getByRole('button', { name: 'Check my résumé' }).click();
     await expect(page.getByRole('heading', { name: 'Your result' })).toBeVisible();
   }
-  await expect(page.getByText('Kubernetes').first()).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
   await expect(page.getByText(/^Tables:/)).toBeVisible();
   // Privacy: nothing pasted or read leaves the page, or stays in the browser.
   expect(sent).toEqual([]);
