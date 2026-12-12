@@ -178,6 +178,29 @@ function knownCountry(value: unknown): Country | undefined {
  * #408: the country picked first on the name screen: the profile's when it has one, else a guess
  * from the browser (its language's region, then its time zone), else the US.
  */
+/** #417: a phone number's country code: +1 the US, +44 the UK, +91 India (00 for +). */
+export function phoneCountry(phone: string | undefined): Country | undefined {
+  const digits = phone?.replace(/[\s().-]/g, '').replace(/^00/, '+');
+  if (digits?.startsWith('+1')) return 'US';
+  if (digits?.startsWith('+44')) return 'GB';
+  if (digits?.startsWith('+91')) return 'IN';
+  return undefined;
+}
+
+/**
+ * #417: the one country the set-up asks about: where the person lives. Their saved location
+ * first, then the résumé's location, then its phone number's country code, then the browser.
+ */
+export function homeCountry(
+  profile: Profile,
+  resume?: { country?: string; phone?: string },
+): Country {
+  const saved = knownCountry((profile.location as { country?: unknown } | undefined)?.country);
+  return (
+    saved ?? knownCountry(resume?.country) ?? phoneCountry(resume?.phone) ?? firstCountry(profile)
+  );
+}
+
 function firstCountry(profile: Profile): Country {
   const saved = knownCountry((profile.location as { country?: unknown } | undefined)?.country);
   if (saved) return saved;
@@ -320,7 +343,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
   }, []);
   const back = () => setIndex((current) => Math.max(current - 1, 0));
-  const [country] = useState<Country>(() => firstCountry(profile));
+  // #417: the résumé is read while the questions are answered: its location or phone number
+  // names the country by the right-to-work screen.
+  const read = useResumeSuggestions({ enabled: index > 0 });
+  const country = homeCountry(profile, read.data?.profile);
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'

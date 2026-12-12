@@ -291,7 +291,11 @@ describe('the signed-in app', () => {
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
     expect(screen.getByLabelText('Last name').getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(screen.getByLabelText('First name'));
-    expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
+    // What this screen saves (an earlier screen's save may still be finishing behind it).
+    const mine = save.mock.calls.filter(
+      ([method, path]) => method !== 'GET' && (path === '/me/profile' || path === '/me/applicant'),
+    );
+    expect(mine).toHaveLength(0);
   });
 
   it('sends back only what a save may carry, keeping the saved region', async () => {

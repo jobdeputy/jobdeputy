@@ -52,10 +52,11 @@ export const RESUME_SUGGESTIONS_PATH = '/me/profile/suggestions';
  * #473: the résumé's suggestions, asked again every 2 s while it is being read. An API without
  * the route yet (404) is read as `none`, so the set-up asks for what it needs.
  */
-export function useResumeSuggestions() {
+export function useResumeSuggestions({ enabled = true }: { enabled?: boolean } = {}) {
   const api = useApi();
   return useQuery({
     queryKey: ['resume-suggestions'],
+    enabled,
     queryFn: async (): Promise<ResumeSuggestions> => {
       try {
         return await api.request<ResumeSuggestions>('GET', RESUME_SUGGESTIONS_PATH);
