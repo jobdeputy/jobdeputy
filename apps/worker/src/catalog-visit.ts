@@ -7,6 +7,7 @@ import {
   adapterTrips,
   BACKOFF,
   BlockedByRobotsError,
+  BoardGoneError,
   type BoardRef,
   backoffUntil,
   boardResult,
@@ -1886,6 +1887,11 @@ export async function runVisit(
     // that refuses us: tried weekly, its jobs closed after 30 days, and monthly from then.
     if (error instanceof NeverReadError || error instanceof RefusedHostError) {
       return { kind: 'blocked', code: 'never_read' };
+    }
+    // #392: the host answered that the board is not there, in a body (Gem's list): ended as a
+    // 404 is, never counted toward the adapter's trip. The answer has marked the host already.
+    if (error instanceof BoardGoneError) {
+      return { kind: 'failed', code: 'not_found' };
     }
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };

@@ -102,6 +102,8 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       if (page.robotsBlocked) throw new real.BlockedByRobotsError('robots.txt disallows it all');
       // #395: every listing links to another host (Teamtailor's and Pinpoint's refusal).
       if (page.offHost) throw new real.NeverReadError('Every job links to another host');
+      // #392: a 200 whose body says the board is not there (Gem's list).
+      if (page.gone) throw new real.BoardGoneError('The site says the board is not there');
       if (page.validator !== undefined && page.validator === from.validator) {
         return { unchanged: true };
       }
@@ -4525,6 +4527,21 @@ describe('a site that refuses or fails (#372)', () => {
     await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'never_read' });
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
     expect(w.calls.tripped).toEqual([]);
+  });
+
+  it('fails a board whose answer says it is gone as a 404, never counted toward the trip (#392)', async () => {
+    const gone = world({ answers: { [LIST]: { gone: true } } });
+    await expect(gone.run()).resolves.toMatchObject({ outcome: 'failed', why: 'not_found' });
+    expect(gone.calls.ended[0]).toMatchObject({ failures: 1, lastError: 'not_found' });
+    expect(gone.calls.saved).toEqual([]);
+    // Not a format failure: the hour's count the trip rule reads is not raised by it.
+    expect(gone.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    expect(gone.calls.tripped).toEqual([]);
+    // The same as a 404's end.
+    const missing = world({ answers: { [LIST]: new FetchError('not_found', false) } });
+    await expect(missing.run()).resolves.toMatchObject({ outcome: 'failed', why: 'not_found' });
+    expect(missing.calls.ended[0]).toMatchObject({ failures: 1, lastError: 'not_found' });
+    expect(missing.calls.counted).toEqual(gone.calls.counted);
   });
 
   it('counts a failed visit with the fetcher’s code', async () => {

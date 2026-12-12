@@ -1,4 +1,4 @@
-import type { CatalogOnlyBoard } from './adapter.js';
+import { BoardGoneError, type CatalogOnlyBoard } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { SLUG, segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -88,6 +88,51 @@ function gemPost(post: Json, now: Date): RawJob {
   };
 }
 
+/**
+ * Text that reads as "not found". Only these words make an error field a board gone: a rate
+ * limit, an internal error or a refusal on every board must still trip the adapter.
+ */
+const NOT_FOUND =
+  /\b(not[ _-]?found|does ?n[o']t exist|no such|unknown (job )?board|(board|page) (was )?(removed|deleted))\b/i;
+
+/** An error field's text: a string, or an object's (in a list, each item's) code and message. */
+function errorTexts(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(errorTexts);
+  if (isObject(value)) {
+    return [value.code, value.message].filter((v): v is string => typeof v === 'string');
+  }
+  return [];
+}
+
+/**
+ * #392: a list's answer that says the board is not there. Defensive: Gem's API reference does
+ * not say what `job_posts/` answers for a board that was removed or never existed, and no such
+ * answer has been seen (no request was made to find out). A 404 is the fetcher's, as for every
+ * adapter; this covers a 200 with an error object in place of the array, which would otherwise
+ * be a changed format and count toward switching Gem off. A board gone is an object with no list
+ * that could hold posts (any array but `errors`) and either `status` 404 or `not_found`, or an
+ * `error`, `errors`, `message` or `detail` whose text reads as not found (`NOT_FOUND`). Anything
+ * else, a rate limit or an internal error included, is still a changed format, so an outage of
+ * Gem's on every board still trips the adapter. Replace with Gem's real answer once one is read
+ * on dev.
+ */
+export function saysBoardGone(data: unknown): boolean {
+  if (!isObject(data)) return false;
+  // A list anywhere but `errors` may be the posts under a new name (`{message: "ok", data: […]}`).
+  if (Object.entries(data).some(([key, value]) => key !== 'errors' && Array.isArray(value))) {
+    return false;
+  }
+  const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : data.status;
+  if (status === 404 || status === '404' || status === 'not_found') return true;
+  return (
+    [data.error, data.errors, data.message, data.detail]
+      .flatMap(errorTexts)
+      // A code's underscores are spaces, so `board_not_found` reads as words.
+      .some((text) => NOT_FOUND.test(text.replaceAll('_', ' ')))
+  );
+}
+
 /** A list (an array of posts) or one post (an object). Gem's feed has no pay and no company. */
 export function parseGem(
   ref: GemBoard,
@@ -106,7 +151,10 @@ export function parseGem(
     if (!isObject(data) || data.id === undefined) throw new FeedFormatError('No job post');
     return finalizeJobs([gemPost(data, now)], context);
   }
-  if (!Array.isArray(data)) throw new FeedFormatError('No job posts list');
+  if (!Array.isArray(data)) {
+    if (saysBoardGone(data)) throw new BoardGoneError(`Gem says board ${ref.slug} is not there`);
+    throw new FeedFormatError('No job posts list');
+  }
   return finalizeJobs(
     data.filter(isObject).map((post) => gemPost(post, now)),
     context,

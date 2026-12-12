@@ -3,6 +3,7 @@ import { CATALOG_OFF, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   type AdapterFetch,
+  BoardGoneError,
   boardFromHtml,
   boardFromUrl,
   boardRefusal,
@@ -13,6 +14,7 @@ import {
   linkTarget,
   parseGem,
   resolveLink,
+  saysBoardGone,
 } from '../src/index.js';
 
 /**
@@ -229,5 +231,50 @@ describe("Gem's posts", () => {
     expect(() => read('{"job_posts":[]}')).toThrow(FeedFormatError);
     expect(() => read('[]', 'x1')).toThrow(FeedFormatError);
     expect(() => read('{"error":"Not Found"}', 'x1')).toThrow(FeedFormatError);
+  });
+
+  // Defensive: Gem's answer for a removed or unknown board has not been seen (no request made).
+  it.each([
+    ['an error', '{"error":"Not Found"}'],
+    ['a list of errors', '{"errors":[{"code":"not_found"}]}'],
+    ['a message', '{"message":"Job board not found"}'],
+    ['a detail', '{"detail":"Not found."}'],
+    ['status 404', '{"status":404}'],
+    ['status "404"', '{"status":"404"}'],
+    ['status not_found', '{"status":"NOT_FOUND"}'],
+    ['an error object', '{"error":{"code":"board_not_found","message":"x"}}'],
+    ['a message that it does not exist', '{"message":"This job board doesn\'t exist"}'],
+    ['a removed board', '{"error":"The board was removed"}'],
+    ['an unknown board', '{"errors":[{"message":"Unknown job board acme"}]}'],
+  ])("reads a list's error object (%s) as a board gone, not a changed format", (_, body) => {
+    expect(() => read(body)).toThrow(BoardGoneError);
+    expect(saysBoardGone(JSON.parse(body))).toBe(true);
+  });
+
+  it.each([
+    ['another shape', '{"job_posts":[]}'],
+    ['no error field', '{"data":{"posts":1}}'],
+    ['an empty object', '{}'],
+    ['an empty error', '{"error":"","errors":[],"message":"  "}'],
+    ['another status', '{"status":500}'],
+    ['an ok status', '{"status":"ok"}'],
+    ['a not-found error beside a job list', '{"error":"Not Found","jobs":[]}'],
+    // An outage or a refusal on every board must still trip the adapter.
+    ['an internal error', '{"message":"Internal server error"}'],
+    ['a rate limit', '{"error":"Too many requests"}'],
+    ['a rate limit code', '{"errors":[{"code":"rate_limited"}]}'],
+    ['a refusal', '{"detail":"Unauthorized"}'],
+    ['an error that is no text', '{"error":true,"errors":[{"code":404}]}'],
+    ['a message beside posts under a new name', '{"message":"ok","data":[{"id":"x1"}]}'],
+    ['a string', '"Not Found"'],
+    ['null', 'null'],
+  ])('still fails a list of %s as a changed format', (_, body) => {
+    expect(() => read(body)).toThrow(FeedFormatError);
+  });
+
+  it('reads an empty list as an empty board', () => {
+    const page = read('[]');
+    expect(page.jobs).toEqual([]);
+    expect(page.skipped).toBe(0);
   });
 });
