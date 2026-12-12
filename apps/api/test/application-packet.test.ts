@@ -859,6 +859,75 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       expect(await reasons(ask2(other.d, JOB))).toEqual(['cooling_down']);
     });
 
+    it('the same job twice (a call repeated after a timeout): already_reserved, one packet out', async () => {
+      const { d, usage, issue, repo } = autoDeps(at({ [JOB]: ACME }));
+      const first = await ask2(d, JOB);
+      expect(first.statusCode).toBe(200);
+      const again = await ask2(d, JOB);
+      expect(again.statusCode).toBe(409);
+      expect(JSON.parse(again.body).reasons).toEqual(['already_reserved']);
+      expect(issue).toHaveBeenCalledTimes(1);
+      expect(Object.keys(usage.items.get('APPLIED#greenhouse:acme').held)).toHaveLength(1);
+      // Its failure reported, the job may be tried again.
+      await repo.releaseHold('u1', ['greenhouse:acme'], JSON.parse(first.body).autoApplyId, AT);
+      expect((await ask2(d, JOB)).statusCode).toBe(200);
+    });
+
+    it('the same job twice at once: the second reads again and is already_reserved', async () => {
+      const { d, usage, issue } = autoDeps(at({ [JOB]: ACME }));
+      const both = await Promise.all([ask2(d, JOB), ask2(d, JOB)]);
+      expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+      const refused = both.find((r) => r.statusCode === 409);
+      expect(JSON.parse(refused?.body ?? '{}').reasons).toEqual(['already_reserved']);
+      expect(issue).toHaveBeenCalledTimes(2);
+      expect(Object.keys(usage.items.get('APPLIED#greenhouse:acme').held)).toHaveLength(1);
+    });
+
+    it('past the hour with the record still pending: the sweep pauses auto-apply, so the next is refused', async () => {
+      let now = AT;
+      let paused: string | undefined;
+      const { d, issue, autoApply } = autoDeps({
+        ...at({ [JOB]: ACME, [JOB2]: ACME }),
+        now: () => now,
+      });
+      // As AutoApplyRepository does: a reservation past its hour, still reserved, is marked
+      // expired and pauses auto-apply (it ran out after the person turned it on).
+      const reservedAt: string[] = [];
+      autoApply.reserveItems.mockImplementation((input) => {
+        reservedAt.push(input.at.toISOString());
+        return {
+          items: [...RESERVE] as never,
+          reservation: {
+            autoApplyId: input.autoApplyId,
+            reservedAt: input.at.toISOString(),
+            expiresAt: new Date(input.at.getTime() + 3600_000).toISOString(),
+          } as never,
+        };
+      });
+      autoApply.sweepExpired.mockImplementation(async () => {
+        const due = reservedAt.filter((at) => Date.parse(at) + 3600_000 <= now.getTime());
+        if (due.length) paused = now.toISOString();
+        return due.length;
+      });
+      autoApply.read.mockImplementation(async () =>
+        paused
+          ? ({
+              progress: {
+                streak: [],
+                pausedAt: paused,
+                pausedReason: 'reservation_expired',
+                version: 1,
+              },
+            } as never)
+          : {},
+      );
+      expect((await ask2(d, JOB)).statusCode).toBe(200);
+      // 61 minutes on: the first packet's hold has ended, its record not made yet.
+      now = new Date(AT.getTime() + 61 * 60_000);
+      expect(await reasons(ask2(d, JOB2))).toEqual(['not_on']);
+      expect(issue).toHaveBeenCalledTimes(1);
+    });
+
     it('the day’s cap still refuses, writing no hold', async () => {
       const { d, usage, autoApply } = autoDeps(at({ [JOB]: ACME }));
       autoApply.usedToday.mockResolvedValueOnce(5);

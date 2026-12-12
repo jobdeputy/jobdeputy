@@ -281,6 +281,11 @@ export const AUTO_APPLY_REFUSALS = [
   'resume_not_approved',
   /** 0013's company cooldown. */
   'cooling_down',
+  /**
+   * #529: another automatic packet for this same job is still out (its hour not over): the form
+   * may be being submitted already.
+   */
+  'already_reserved',
   /** The day's automatic applications are used up. */
   'daily_cap',
 ] as const;
@@ -317,6 +322,8 @@ export function autoApplyRefusals(input: {
   sites: readonly string[];
   resume: { ready: boolean; approved: boolean } | undefined;
   coolingDown: boolean;
+  /** #529: another reservation's hold on this job is still running. */
+  alreadyReserved?: boolean;
   usedToday: number;
 }): AutoApplyRefusal[] {
   const { rules, job } = input;
@@ -353,6 +360,7 @@ export function autoApplyRefusals(input: {
   if (!autoSubmitSite(job.applyUrl ?? job.jobUrl, input.sites)) out.push('site_not_supported');
   if (!input.resume?.ready || !input.resume.approved) out.push('resume_not_approved');
   if (input.coolingDown) out.push('cooling_down');
+  if (input.alreadyReserved) out.push('already_reserved');
   if (input.usedToday >= rules.dailyCap) out.push('daily_cap');
   return out;
 }

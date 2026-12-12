@@ -1,5 +1,6 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { createLogger } from '@jobdeputy/shared';
 import {
   AUTO_APPLY_RESERVATION_SECONDS,
   type AutoApplyPauseReason,
@@ -16,6 +17,8 @@ import { CompanyApplicationsRepository } from './company-applications-repository
 import { transactWrite } from './transact.js';
 
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+
+const logger = createLogger('auto-apply');
 
 /**
  * #248 (decision 0028): what agent calls change about auto-apply, in `usage` (the MCP function
@@ -486,7 +489,14 @@ export class AutoApplyRepository {
     if (reservation.companyKeys?.length) {
       await new CompanyApplicationsRepository(this.client, this.table)
         .releaseHold(reservation.userId, reservation.companyKeys, reservation.autoApplyId, at)
-        .catch(() => 0);
+        .catch((error: unknown) => {
+          // IDs only: no person's data. The hold then ends at its expiresAt.
+          logger.warn('Could not free an automatic packet’s cooldown hold; it ends at its hour', {
+            autoApplyId: reservation.autoApplyId,
+            error: error as Error,
+          });
+          return 0;
+        });
     }
     return true;
   }

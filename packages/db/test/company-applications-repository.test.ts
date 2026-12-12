@@ -361,6 +361,23 @@ describe('a reserved packet holds the cooldown (#529)', () => {
     expect(stored()).toMatchObject({ applied: {}, held: { A2: hold('j2') } });
   });
 
+  it('an undo keeps the other jobs’ running holds, and takes out only its own entry', async () => {
+    const { t, repo, guard, write, stored } = setup();
+    await write(await guard.check(job('j1'), apply, NOW));
+    const read = await repo.readFor(USER, job('j2'));
+    await t.client.send(
+      new TransactWriteCommand({
+        TransactItems: repo.holdItems(USER, read, 'A2', hold('j2'), NOW),
+      }),
+    );
+    await write(await guard.check(justApplied('j1'), undo, LATER));
+    expect(stored()).toMatchObject({ applied: {}, held: { A2: hold('j2') }, version: 3 });
+    // The hold still counts against another job of the company.
+    expect(cooldownTimes(await repo.readFor(USER, job('j3')), 'j3', LATER)).toEqual([
+      NOW.toISOString(),
+    ]);
+  });
+
   it('the stage change doesn’t count holds: an application already made is still recorded', async () => {
     const { t, repo, guard } = setup({ limit: 1, days: 30 });
     const read = await repo.readFor(USER, job('j1'));

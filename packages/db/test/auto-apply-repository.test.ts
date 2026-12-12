@@ -364,5 +364,32 @@ describe('auto-apply progress (#248, usage items)', () => {
       expect(await since.repo.sweepExpired(USER, GRANT, '2026-12-04T09:45:00.000Z')).toBe(1);
       expect(since.writes().some((c) => c instanceof PutCommand)).toBe(false);
     });
+
+    it('#529: the sweep’s expired reservation frees its company’s hold too', async () => {
+      const r = reservation({ companyKeys: ['greenhouse:acme'] });
+      const item = {
+        userId: USER,
+        sk: 'APPLIED#greenhouse:acme',
+        type: 'company_applied',
+        companyKey: 'greenhouse:acme',
+        applied: {},
+        held: { A1: { jobId: 'J1', reservedAt: r.reservedAt, expiresAt: r.expiresAt } },
+        version: 2,
+      };
+      const sent: TransactWriteCommand[] = [];
+      const { repo } = setup({ 'APPLIED#greenhouse:acme': item }, (cmd) => {
+        if (cmd instanceof QueryCommand) return { Items: [r] };
+        if (cmd instanceof TransactWriteCommand) sent.push(cmd);
+        return {};
+      });
+      // Turned on after it ran out: no pause, but still marked expired and its hold taken out.
+      expect(await repo.sweepExpired(USER, GRANT, '2026-12-04T09:45:00.000Z')).toBe(1);
+      expect(sent[0]?.input.TransactItems?.[0]?.Update?.ExpressionAttributeValues?.[':to']).toBe(
+        'expired',
+      );
+      const put = sent[1]?.input.TransactItems?.[0]?.Put;
+      expect(put?.Item).toMatchObject({ sk: 'APPLIED#greenhouse:acme', version: 3 });
+      expect(put?.Item).not.toHaveProperty('held');
+    });
   });
 });

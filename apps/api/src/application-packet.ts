@@ -14,6 +14,7 @@ import {
   cooldownTimes,
   type GeneratedDocument,
   type Grant,
+  heldForJob,
   type IssueAgentPacket,
   type Job,
   type JobRepository,
@@ -271,9 +272,15 @@ export async function applicationPacket(
       if (!(error instanceof CooldownChangedError) || !deps.auto || !checked) throw error;
       if (tries >= HOLD_TRIES) return confirmRequired(['cooling_down'], requestId);
       cooldownRead = await deps.auto.companyApplied.readFor(userId, job);
-      if (coolingDown(cooldownRead, job.jobId, checked.rule, at)) {
-        return confirmRequired(['cooling_down'], requestId);
-      }
+      // The same checks as autoChecks' on the items read again: another packet for this job that
+      // won the race is already_reserved; another job's, the cooldown.
+      const again: AutoApplyRefusal[] = [
+        ...(coolingDown(cooldownRead, job.jobId, checked.rule, at)
+          ? ['cooling_down' as const]
+          : []),
+        ...(heldForJob(cooldownRead, job.jobId, at) ? ['already_reserved' as const] : []),
+      ];
+      if (again.length) return confirmRequired(again, requestId);
     }
   }
   async function issue(hold: IssueAgentPacket['hold']) {
@@ -455,6 +462,8 @@ async function autoChecks(
     // As Matches and the stage change count: the job's own entry never counts against it. #529:
     // another job's packet reserved and still running counts as an application.
     coolingDown: coolingDown(applied, job.jobId, rule, now),
+    // #529: and another packet for this very job still out (a call repeated after a timeout).
+    alreadyReserved: heldForJob(applied, job.jobId, now),
     usedToday: used,
   });
   return refusals.length

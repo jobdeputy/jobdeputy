@@ -91,6 +91,17 @@ export function cooldownTimes(reads: CooldownRead[], jobId: string, now: Date): 
   return Object.values(mergeApplied([applied, held]));
 }
 
+/**
+ * #529: another reservation for this same job is still running (a hold of `jobId` not yet past
+ * its `expiresAt`, in any item read): a second automatic packet for it would let the same form be
+ * submitted twice.
+ */
+export function heldForJob(reads: CooldownRead[], jobId: string, now: Date): boolean {
+  return reads.some(({ current }) =>
+    Object.values(activeHolds(current.held, now)).some((hold) => hold.jobId === jobId),
+  );
+}
+
 export interface CooldownRule {
   /** Applications to one company… */
   limit: number;
