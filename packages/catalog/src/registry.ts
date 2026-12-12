@@ -4,6 +4,7 @@ import { gem } from './gem.js';
 import { pinpoint } from './pinpoint.js';
 import { sitemap } from './sitemap-adapter.js';
 import { teamtailor } from './teamtailor.js';
+import { zohoRecruit } from './zohorecruit.js';
 
 /** Every source adapter. A new platform is added here, with its contract tests. */
 export const ADAPTERS: readonly SourceAdapter[] = [
@@ -16,11 +17,14 @@ export const ADAPTERS: readonly SourceAdapter[] = [
   // built but not registered: its terms have not been reviewed.)
   gem,
   // #395: off until switched on; read by the catalog only. (`personio.ts` is built but not
-  // registered: its terms have not been reviewed.)
-  // (#397: `zohorecruit.ts` and `keka.ts` are built but not registered, for the same reason.
-  // #392: `recruitee.ts` too: its careers API needs each company's token from February 2027.)
+  // registered: its terms have not been reviewed.) Teamtailor's and Pinpoint's registration was
+  // confirmed by the maintainer on 2026-12-11.
   teamtailor,
   pinpoint,
+  // #397: off until switched on; read by the catalog only. Registered on the maintainer's review
+  // of Zoho's terms (2026-12-11). (`keka.ts`, and #396's `oracle.ts`, are built but not
+  // registered: they wait on a permission request.)
+  zohoRecruit,
   // #391: sites read through their sitemaps.
   sitemap,
 ];

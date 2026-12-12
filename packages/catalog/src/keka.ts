@@ -20,7 +20,8 @@ import { filled, isObject, type Json, list, overBytes, parseJson } from './json.
  * career page answered 403; a third party's description and the real answer are what this is
  * built from), and its terms, which say they bind whoever accesses its website, have not been
  * reviewed by the maintainer. Nothing runs it: it is in no registry, switch, script or nightly
- * check, and is only unit-tested. Registering it is a separate PR after the maintainer's review.
+ * check, and is only unit-tested. It is waiting on a permission request (the maintainer's
+ * decision, 2026-12-11); registering it is a separate PR after that.
  */
 
 type KekaBoard = Extract<CatalogOnlyBoard, { ats: 'keka' }>;
@@ -200,7 +201,7 @@ export const keka = feedAdapter<'keka'>({
   // Keka's terms of service; read 2026-12-10 by the agent who built this, not yet by the
   // maintainer.
   termsUrl: 'https://www.keka.com/terms-of-services',
-  // Not reviewed: set on the maintainer's review, in the PR that registers it.
+  // Not reviewed: waiting on a permission request (2026-12-11); set in the PR that registers it.
   reviewedOn: '',
   // Every job has its description and publication time.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },

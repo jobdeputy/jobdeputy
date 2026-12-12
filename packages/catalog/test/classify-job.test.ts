@@ -382,6 +382,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   1: 'd62113ef2995baec',
   // #482: every part of a field that names several places; known places first past the cap.
   2: 'd32f7e0e2e227100',
+  // #379: engineering managers and engineering team leads are IT (the maintainer's ruling).
+  3: 'dd585c887e8e3d05',
 };
 
 /**
