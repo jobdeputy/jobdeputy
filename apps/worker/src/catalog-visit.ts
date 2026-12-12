@@ -1033,7 +1033,16 @@ export async function runVisit(
             // One wanted only for its facts (`kept`) keeps its text, served, its facts unread (a
             // launch asks again once the adapter can read a posting).
             job.detail.kept === true
-              ? { ...job, detail: { state: 'fetched' as const }, rev: job.rev + 1 }
+              ? {
+                  ...job,
+                  // Its tries kept: a posting that failed is not given more.
+                  detail: {
+                    state: 'fetched' as const,
+                    ...(job.detail.triedAt !== undefined ? { triedAt: job.detail.triedAt } : {}),
+                    ...(job.detail.tries !== undefined ? { tries: job.detail.tries } : {}),
+                  },
+                  rev: job.rev + 1,
+                }
               : { ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 },
           ),
         'written',

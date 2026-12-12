@@ -125,7 +125,8 @@ export function triedTextJob(job: CatalogJob, now: Date, counted = true): Catalo
   // is one try, not two, and an uncounted one before it never hides a counted one.
   const again = job.detail.triedAt === now.toISOString();
   const tries = (job.detail.tries ?? 0) + (counted && !again ? 1 : 0);
-  if (tries >= TEXT_TRIES) return undefined;
+  // Given up only by a try that counts: an outage never retires a job.
+  if (tries >= TEXT_TRIES && counted) return undefined;
   const triedAt = counted || again ? now : new Date(now.getTime() - 1);
   return {
     ...job,

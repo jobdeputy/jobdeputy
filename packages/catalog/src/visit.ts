@@ -1,4 +1,5 @@
 import type { CatalogJob } from '@jobdeputy/shared';
+import { TEXT_TRIES } from './details.js';
 import { afterFieldChange } from './facets.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { type BoardTier, boardTier, FAILING_AFTER, nextVisitAt, nextWave } from './plan.js';
@@ -705,7 +706,11 @@ export function diffListed(
     // A fetched text read for another field is read again for a launched new one, so its
     // facts are the new field's.
     const detail: CatalogJob['detail'] =
-      (had && !newText && !(moved.dropFacets && wanted)) ||
+      // A fetched job given up after its tries (`tries`) is not asked again until its listing
+      // changes, even for a new field's facts.
+      (had &&
+        !newText &&
+        (!(moved.dropFacets && wanted) || (old.detail.tries ?? 0) >= TEXT_TRIES)) ||
       // A revision of one wanted only for its facts (`kept`): its text changed, no longer served.
       (waiting && revisedOnly && old.detail.kept !== true) ||
       // Wanted again only for its facts (`kept`): still so, its text still served.
@@ -920,8 +925,11 @@ function withReading(
       // #381: not a posting found gone, or given up after its tries.
       stored.detail.goneAt === undefined &&
       stored.detail.tries === undefined) ||
-      // #381: a text read for the old field is read again, for the new field's facts.
-      (stored.detail.state === 'fetched' && moved.dropFacets)) &&
+      // #381: a text read for the old field is read again, for the new field's facts (not one
+      // given up after its tries, until its listing changes).
+      (stored.detail.state === 'fetched' &&
+        moved.dropFacets &&
+        (stored.detail.tries ?? 0) < TEXT_TRIES)) &&
     wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
   return {
     ...kept,

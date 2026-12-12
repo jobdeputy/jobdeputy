@@ -320,6 +320,18 @@ describe('reclassifiedJob (#380)', () => {
     // Its text still served meanwhile (`kept`).
     expect(refetched?.detail).toEqual({ state: 'wanted', kept: true });
     expect(refetched).not.toHaveProperty('facets');
+    // A try count goes with it; one given up is not asked again.
+    const tried = { ...fetched, detail: { state: 'fetched' as const, tries: 1 } };
+    expect(reclassifiedJob(tried, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'wanted',
+      kept: true,
+      tries: 1,
+    });
+    const givenUp = { ...fetched, detail: { state: 'fetched' as const, tries: 3 } };
+    expect(reclassifiedJob(givenUp, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'fetched',
+      tries: 3,
+    });
     // Into a field not launched: it stays fetched, without the old facts.
     const kept = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, () => false);
     expect(kept?.detail).toEqual({ state: 'fetched' });
