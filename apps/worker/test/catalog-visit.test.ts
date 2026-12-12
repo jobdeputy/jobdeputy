@@ -1366,7 +1366,10 @@ describe('descriptions (#381)', () => {
     });
     await w.run();
     expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
+    expect(w.jobs.get('job-2')?.detail).toEqual({
+      state: 'fetched',
+      settledAt: expect.any(String),
+    });
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
   });
 
@@ -1829,7 +1832,10 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: {} },
         });
         await w.run();
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
+        expect(w.jobs.get('job-1')?.detail).toEqual({
+          state: 'fetched',
+          settledAt: expect.any(String),
+        });
         expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
       } finally {
         adapterMode.inList = true;
@@ -2141,7 +2147,10 @@ describe('descriptions (#381)', () => {
         w.tick(60_000);
         await runVisit(w.deps, w.message(1));
         // Its try was uncounted (ours): asked again, stored, and its request settled.
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
+        expect(w.jobs.get('job-1')?.detail).toEqual({
+          state: 'fetched',
+          settledAt: expect.any(String),
+        });
         expect(w.calls.ended[0]?.detailsDone).toContain('job-1');
       } finally {
         adapterMode.inList = true;

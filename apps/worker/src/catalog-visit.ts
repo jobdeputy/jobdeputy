@@ -1145,9 +1145,7 @@ export async function runVisit(
           // A person's request left goes straight on, as when the run's time runs out (above).
           const asked = order
             .slice(index)
-            .some(
-              (left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left),
-            );
+            .some((left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left));
           // Only after progress: a lane that refuses refuses the next visit too. Marked for the
           // daily report, as a list read the lane refused is.
           report.skippedBusy = 1;
