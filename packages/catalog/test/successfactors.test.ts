@@ -261,40 +261,40 @@ describe("Career Site Builder's job page (microdata)", () => {
     }
   });
 
-  it('reads a hostile page of long tags in about the time of a plain page (review rounds 1, 2)', () => {
+  it('reads a hostile page of long tags in under 25 times a plain page’s time (review rounds 1, 2)', () => {
     // No wall-clock bound (a shared runner is many times slower): ratios to a plain page of the
-    // same size, each the best of three runs, so both sides slow down together. Pages of 1 MiB:
-    // the old code cost about 120 times as much per character at any size.
-    const MIB = 1024 * 1024;
+    // same size. The runs take turns (plain, hostile, items, plain, …), so a burst of load slows
+    // every kind alike, and each kind keeps its best of five. Pages of 5 MiB (the adapter's
+    // limit), so a bound of 25 times the plain page's time (25 ms at least) still fails the old
+    // code: its lookahead from every `<` took 1.86 s on the hostile page against 14 ms for the
+    // plain one (625 ms allowed); at 1 MiB it took 366 ms and would pass. The old check of every
+    // item found so far ran for minutes on the page of items (over the 60 s timeout).
+    const SIZE = 5 * 1024 * 1024;
     const sized = (unit: string) =>
       page.replace(
         '<div class="jobDisplay">',
-        `<div class="jobDisplay">${unit.repeat(Math.floor(MIB / unit.length) - 10)}`,
+        `<div class="jobDisplay">${unit.repeat(Math.floor(SIZE / unit.length) - 10)}`,
       );
-    const best = (html: string) =>
-      Math.min(
-        ...[0, 1, 2].map(() => {
-          const started = performance.now();
-          successFactorsPosting(html, NOW);
-          return performance.now() - started;
-        }),
-      );
-    // Long tags against plain ones: about 1x now; over 100x with the old lookahead from every
-    // `<`.
-    const hostile = sized(`<${'a'.repeat(30)}${' x'.repeat(980)}`);
-    const plain = sized(`<p>${' x'.repeat(990)}</p>`);
-    expect(hostile.length).toBeLessThanOrEqual(MIB + page.length);
-    const plainTime = Math.max(best(plain), 5);
-    expect(best(hostile)).toBeLessThan(10 * plainTime);
-    // Many small items, 1 MiB of them, against the plain page too (the old check of every item
-    // found so far grew with the square).
-    const items = page.replace(
-      '<div class="jobDisplay">',
-      `<div class="jobDisplay">${'<i itemscope></i>'.repeat(Math.floor(MIB / 17))}`,
-    );
-    expect(best(items)).toBeLessThan(10 * plainTime);
+    const pages = {
+      plain: sized(`<p>${' x'.repeat(990)}</p>`),
+      hostile: sized(`<${'a'.repeat(30)}${' x'.repeat(980)}`),
+      // Many small items (the old check of every item found so far grew with the square).
+      items: sized('<i itemscope></i>'),
+    };
+    expect(pages.hostile.length).toBeLessThanOrEqual(SIZE + page.length);
+    const best = { plain: Infinity, hostile: Infinity, items: Infinity };
+    for (let run = 0; run < 5; run += 1) {
+      for (const kind of ['plain', 'hostile', 'items'] as const) {
+        const started = performance.now();
+        successFactorsPosting(pages[kind], NOW);
+        best[kind] = Math.min(best[kind], performance.now() - started);
+      }
+    }
+    const plainTime = Math.max(best.plain, 25);
+    expect(best.hostile).toBeLessThan(25 * plainTime);
+    expect(best.items).toBeLessThan(25 * plainTime);
     // Thousands of items are not a job page.
-    expect(successFactorsPosting(items, NOW)).toBeUndefined();
+    expect(successFactorsPosting(pages.items, NOW)).toBeUndefined();
   }, 60_000);
 
   it('takes comments, scripts and styles out whatever their case', () => {

@@ -24,8 +24,8 @@ export * from './reshard.js';
 export * from './resolve.js';
 // #392: `rippling.ts` is built but not registered, and not exported until the PR that registers
 // it (after the maintainer's review of its terms); only its own tests import it, by path. #395:
-// `personio.ts` the same; #397: `zohorecruit.ts` and `keka.ts` the same; #392: `recruitee.ts` the
-// same (its careers API needs each company's token from 10 February 2027).
+// `personio.ts` the same. #396 and #397: `oracle.ts` and `keka.ts` the same, waiting on a
+// permission request (the maintainer's decision, 2026-12-11).
 export * from './robots.js';
 export * from './schema-org.js';
 export * from './sitemap.js';
@@ -35,3 +35,5 @@ export * from './text.js';
 export * from './visit.js';
 export * from './visit-gate.js';
 export * from './workday-sites.js';
+// #397: registered on the maintainer's review of Zoho's terms (2026-12-11).
+export * from './zohorecruit.js';

@@ -26,7 +26,7 @@ import {
 type TeamtailorBoard = Extract<CatalogOnlyBoard, { ats: 'teamtailor' }>;
 
 /** Teamtailor's own subdomains, which are no company's career site. */
-const RESERVED = [
+export const TEAMTAILOR_RESERVED = [
   'www',
   'app',
   'api',
@@ -45,7 +45,7 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The only hosts it calls: a company's career site on Teamtailor's domain. */
 export const TEAMTAILOR_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.teamtailor\\.com$`,
+  `^(?!(?:${TEAMTAILOR_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.teamtailor\\.com$`,
 );
 
 /** Jobs a page: Teamtailor's documented default. */
@@ -232,7 +232,8 @@ export const teamtailor = feedAdapter<'teamtailor'>({
   termsUrl: 'https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide',
   // The RSS guide (public, no key, paged), Teamtailor's terms (they bind its customers; no clause
   // about reading a career site), and a career site's robots.txt (`/jobs.rss` not disallowed for
-  // `*`; `Content-Signal: search=yes, ai-train=no`), read on this date. Off until switched on.
+  // `*`; `Content-Signal: search=yes, ai-train=no`), read on this date. The maintainer confirmed
+  // the registration on 2026-12-11 (#395). Off until switched on.
   reviewedOn: '2026-12-10',
   // Every item has its description and publication time; no endpoint for one job.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },
