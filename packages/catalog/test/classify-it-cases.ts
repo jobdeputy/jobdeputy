@@ -1060,6 +1060,7 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'Solutions Architect - Go To Market',
     'Solutions Architect - Commercial',
     'Partner Solutions Architect',
+    'SMB Solutions Architect',
   ),
   // "WI" is a state's code, not Wi-Fi.
   ...it('software', 'Solutions Architect - Milwaukee, WI'),

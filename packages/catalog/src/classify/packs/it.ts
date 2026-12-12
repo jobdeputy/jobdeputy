@@ -177,7 +177,7 @@ const NOT_SOFTWARE_SOLUTIONS = [
   ...['printing', 'printer', 'printed', 'warehousing', 'robotic', 'facility', 'facilities'],
   ...['manager', 'management', 'director', 'head', 'lead', 'vp', 'president', 'chief'],
   // Pre-sales by its segment.
-  ...['gtm', 'commercial', 'market', 'partner', 'alliance', 'channel'],
+  ...['gtm', 'commercial', 'market', 'smb', 'partner', 'alliance', 'channel'],
 ];
 
 /**
