@@ -306,7 +306,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           ) : page === ADMIN_PAGE ? (
             <AdminPage />
           ) : (
-            <ProfilePage profile={data} />
+            <ProfilePage profile={data} onSignedOut={signedOut} />
           )
         }
       </QueryRegion>

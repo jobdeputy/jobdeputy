@@ -357,6 +357,19 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileQuestions,
   },
+  // #535: Delete account's drawer, the words typed (the red button ready).
+  {
+    name: 'profile-delete-account',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toSignedIn(page);
+      await page.getByRole('button', { name: 'Delete account' }).click();
+      await page.getByLabel('Type “delete my account” to confirm').fill('delete my account');
+      await page.getByRole('button', { name: 'Keep my account' }).waitFor();
+    },
+  },
   // #122: the Connect page (the test build's example server and client ID).
   { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
   // #238: an assistant's consent link (the account it was made for); one made for another

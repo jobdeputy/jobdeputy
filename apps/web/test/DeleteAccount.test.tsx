@@ -1,0 +1,89 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DeleteAccount } from '../src/components/profile/delete-account.tsx';
+import { ApiError } from '../src/lib/api/client.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { ApiContext } from '../src/lib/api/index.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
+
+afterEach(cleanup);
+
+function setup({ api = createFakeApi({ delay: 0 }), auth = createFakeAuth() } = {}) {
+  const onSignedOut = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AuthContext.Provider value={auth as Auth}>
+        <ApiContext.Provider value={api}>
+          <DeleteAccount onSignedOut={onSignedOut} />
+        </ApiContext.Provider>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+  return { api, auth, onSignedOut };
+}
+
+const confirmButton = () => screen.getByRole('button', { name: 'Delete my account' });
+const typeIt = (words: string) =>
+  fireEvent.change(screen.getByLabelText('Type “delete my account” to confirm'), {
+    target: { value: words },
+  });
+
+describe('DeleteAccount (#535)', () => {
+  it('asks first, and waits for the words typed exactly', async () => {
+    const { api } = setup();
+    const request = vi.spyOn(api, 'request');
+    expect(await screen.findByRole('alertdialog', { name: 'Delete your account?' })).toBeTruthy();
+    expect(screen.getByText('Your résumés and tailored versions')).toBeTruthy();
+    expect(confirmButton().getAttribute('aria-disabled')).toBe('true');
+    typeIt('delete my acount');
+    fireEvent.click(confirmButton());
+    expect(request).not.toHaveBeenCalled();
+    typeIt('Delete my account');
+    expect(confirmButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('deletes, says so, then signs out', async () => {
+    const auth = createFakeAuth();
+    const signOut = vi.spyOn(auth, 'signOut');
+    const { api, onSignedOut } = setup({ auth });
+    const request = vi.spyOn(api, 'request');
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Your account is being deleted' }),
+    ).toBeTruthy();
+    expect(request).toHaveBeenCalledWith('DELETE', '/me', { confirm: 'delete my account' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it('asks for a new sign-in when the last one is too old', async () => {
+    const auth = createFakeAuth();
+    const signInAgain = vi.spyOn(auth, 'signInAgain').mockResolvedValue();
+    const { onSignedOut } = setup({
+      api: createFakeApi({ delay: 0, reauthRequired: () => true }),
+      auth,
+    });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await waitFor(() => expect(signInAgain).toHaveBeenCalledOnce());
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('says when it failed, and keeps the account', async () => {
+    const api = createFakeApi({ delay: 0 });
+    vi.spyOn(api, 'request').mockRejectedValue(new ApiError('server', { status: 500 }));
+    const { onSignedOut } = setup({ api });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    expect(
+      await screen.findByText('Your account couldn’t be deleted. Try again in a moment.'),
+    ).toBeTruthy();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});

@@ -2528,6 +2528,34 @@ export const en = {
   },
   /** The Profile page: what the deputy knows about the person (#33). */
   profilePage: {
+    /** #535: deleting the account, at the end of the page. */
+    deleteAccount: {
+      title: 'Delete account',
+      line: 'Remove your account and everything your deputy keeps for you. This can’t be undone.',
+      open: 'Delete account',
+      eyebrow: 'Delete account',
+      sheetTitle: 'Delete your account?',
+      sheetLine: 'Your account and everything in it is removed for good. You can’t undo this.',
+      removes: [
+        'Your profile, job preferences and application answers',
+        'Your résumés and tailored versions',
+        'Your jobs, applications and history',
+        'Your AI keys and connected assistants',
+      ],
+      typeLabel: 'Type “delete my account” to confirm',
+      typeHint: 'Exactly as written, so it can’t happen by accident.',
+      typeIt: 'Type “delete my account” to confirm.',
+      confirm: 'Delete my account',
+      deleting: 'Deleting',
+      keep: 'Keep my account',
+      failed: 'Your account couldn’t be deleted. Try again in a moment.',
+      reauth: 'For your security, sign in again, then delete your account.',
+      signInAgain: 'Sign in again',
+      deletedTitle: 'Your account is being deleted',
+      deletedLine:
+        'You’re signed out on every device now. Your data is removed right away, and a final check runs within 15 minutes.',
+      signOut: 'Done',
+    },
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
     intro: 'Everything your deputy uses to apply. Nothing reaches an employer without you.',
