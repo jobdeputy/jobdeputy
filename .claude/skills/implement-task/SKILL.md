@@ -8,7 +8,7 @@ description: Implement a JobDeputy task whose Decision is agreed on its GitHub i
 Argument: the task's issue number, such as `#71`.
 
 1. Confirm the issue has a **Decision** comment. If it has none, stop and run the research step instead.
-2. Branch from an up-to-date `main`: `git switch main && git pull && git switch -c NN-short-slug`. Swap the issue's label for `in-progress`.
+2. Check `gh pr list --author @me`: at most 2 open PRs at a time (CLAUDE.md), so merge or close one first if there are already 2. Branch from an up-to-date `main`: `git switch main && git pull && git switch -c NN-short-slug`, then run `pnpm check` (lint) before the first change and note any failure already on `main`. Swap the issue's label for `in-progress`.
 3. Implement in small commits. For every change:
    - Write tests for the success path **and** the failure paths.
    - Make long-running work asynchronous (queue plus worker), with clear final states and retries that are safe to repeat.

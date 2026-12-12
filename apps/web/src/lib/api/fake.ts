@@ -170,6 +170,8 @@ export function createFakeApi({
   const answers = new Map<string, Record<string, unknown>>();
   const roles = new Map<string, Record<string, unknown>[]>();
   const documents = new Map<string, FakeDocument[]>();
+  /** #479: résumés read on upload (their suggestions asked for), so they have a copy. */
+  const readOnUpload = new Set<string>();
   const crawls = new Map<string, FakeCrawl[]>();
   /** #385: each person's brought jobs, newest first (saved once their crawl's stage passes). */
   const brought = new Map<string, FakeBrought[]>();
@@ -538,8 +540,12 @@ export function createFakeApi({
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
         // No résumé uploaded (Skip in dev): still reading, so the set-up shows its other last screen.
-        if ((documents.get(me) ?? []).length === 0) return { status: 'reading' } as T;
+        const read = (documents.get(me) ?? [])[0];
+        if (!read) return { status: 'reading' } as T;
+        // #479: read on upload, as the worker does: its structured copy now exists.
+        readOnUpload.add(read.view.documentId);
         return {
+          documentId: read.view.documentId,
           status: 'ready',
           profile: {
             firstName: 'Alex',
@@ -1228,7 +1234,10 @@ export function createFakeApi({
         const found = myDocuments.find((d) => d.view.documentId === structuredOf);
         if (!found) throw new ApiError('not-found', { status: 404 });
         // Tailoring reads (and makes the sections of) the default only, once it has run.
-        if ((tailorings.get(me) ?? []).length === 0 || found.view.isDefault !== true) {
+        const made =
+          readOnUpload.has(structuredOf) ||
+          ((tailorings.get(me) ?? []).length > 0 && found.view.isDefault === true);
+        if (!made) {
           throw new ApiError('conflict', { status: 409, code: 'not_structured' });
         }
         const copyOf = () =>

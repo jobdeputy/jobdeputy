@@ -170,6 +170,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'DELETE /me': PERSON,
   'GET /me/profile': read('profile:read'),
   'PUT /me/profile': PERSON,
+  // #479: the set-up's suggestions from the résumé: the person's own screen only.
+  'GET /me/profile/suggestions': PERSON,
   'POST /me/profile/fill-ins': PERSON,
   'POST /me/profile/skills': { scope: 'skills:write' },
   'GET /me/applicant': read('profile:read'),
