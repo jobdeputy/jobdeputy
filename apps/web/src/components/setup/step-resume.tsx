@@ -81,7 +81,7 @@ export function StepResume({
           placeholder of another height made the set-up jump just after sign-up. */}
       {documents.isPending && !documents.isPaused ? (
         <div className="invisible" aria-hidden inert>
-          <ResumeForm saved={[]} onState={ignoreState} checkEvery={checkEvery} />
+          <ResumeForm saved={[]} onState={ignoreState} checkEvery={checkEvery} placeholder />
         </div>
       ) : null}
       <QueryRegion
@@ -169,7 +169,13 @@ function ResumeForm({
   saved,
   onState,
   checkEvery,
+  placeholder = false,
 }: {
+  /**
+   * #496: the unseen copy that holds the place while the résumés load: no file input, so a file
+   * picked or dropped then can only reach the real form.
+   */
+  placeholder?: boolean;
   /** The person's résumés, newest first; the step starts from `startingDocument`'s pick. */
   saved: Document[];
   onState: (state: FormState | null) => void;
@@ -379,20 +385,22 @@ function ResumeForm({
           >
             {text.choose}
           </Button>
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="hidden"
-            onChange={(event) => {
-              const [file] = event.target.files ?? [];
-              // Cleared, so choosing the same file again (after removing it) still counts.
-              event.target.value = '';
-              if (file) void add(file);
-            }}
-          />
+          {!placeholder && (
+            <input
+              ref={picker}
+              type="file"
+              accept={ACCEPT}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="hidden"
+              onChange={(event) => {
+                const [file] = event.target.files ?? [];
+                // Cleared, so choosing the same file again (after removing it) still counts.
+                event.target.value = '';
+                if (file) void add(file);
+              }}
+            />
+          )}
         </div>
       ) : (
         <ol

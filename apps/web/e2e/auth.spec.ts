@@ -290,7 +290,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
 test('the set-up’s terms must be agreed to before it moves on (#408, #473)', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await clickWayIn(page, 'Get started free');
-  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
+  // As long as the other sign-up walks wait: a busy machine once took over 5 s.
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.locator('input[type="file"]').setInputFiles({
     name: 'Alex_Morgan_Resume.pdf',
     mimeType: 'application/pdf',
