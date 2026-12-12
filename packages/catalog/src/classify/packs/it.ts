@@ -151,11 +151,12 @@ const NOT_COMPANY_SYSTEMS = [
   ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle'],
   ...['automotive', 'ship', 'vessel', 'marine', 'maritime', 'satellite', 'spacecraft', 'space'],
   ...['railway', 'railroad', 'spaceflight', 'rocket', 'locomotive', 'rolling', 'train'],
-  ...['nuclear', 'building', 'process'],
+  ...['nuclear', 'building', 'process', 'controls', 'scada', 'plc', 'industrial'],
+  ...['instrumentation', 'dcs'],
 ];
 
 /** #515: print and graphic design, not a website's. */
-const NOT_WEB = ['print', 'printing', 'graphic', 'graphics', 'packaging'];
+const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
 /** A front desk that is not IT's. */
 const NOT_IT_DESKS = [
@@ -576,7 +577,7 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: `${what} developer`,
         none: [
           ...['optic', 'optics', 'optical', 'display', 'displays', 'waveguide', 'photonic'],
-          ...['photonics', 'firmware'],
+          'photonics',
         ],
       })),
       // A company's own business applications, built and run by its IT team.
@@ -712,6 +713,9 @@ const STAFF_BEFORE = [
   ...['software', 'data', 'machine learning', 'ml', 'security', 'backend', 'frontend'],
   ...['full stack', 'platform', 'infrastructure', 'cloud', 'site reliability', 'product'],
   ...['research', 'applied', 'mobile', 'ios', 'android', 'qa', 'test', 'network'],
+  // #515.
+  ...['web', 'database', 'xr', 'mixed reality', 'augmented reality', 'virtual reality'],
+  ...['business system', 'enterprise application', 'people system'],
 ];
 
 /**

@@ -791,6 +791,15 @@ export const LEADERSHIP_CASES: readonly TitleCase[] = [
  * set's own. A team's word behind the role still refuses (see `TEAM_SUFFIX`, a known limit).
  */
 export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
+  { title: 'Staff Web Designer', field: 'it', family: 'design', level: 'lead' },
+  { title: 'Senior Staff Web Designer', field: 'it', family: 'design', level: 'principal' },
+  { title: 'Staff XR Developer', field: 'it', family: 'software', level: 'lead' },
+  {
+    title: 'Senior Staff Database Reliability Engineer',
+    field: 'it',
+    family: 'data',
+    level: 'principal',
+  },
   ...it(
     'software',
     'BackendEngineer, Source Code: Repository Services (Ruby)',
@@ -885,6 +894,7 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Staff Web Designer - Graphics',
     'Staff Web Designer, Printing',
     'Web Design Engineer, Print',
+    'Web Design Engineer - Printed Materials',
   ),
   ...not(
     'A railway’s, a rocket’s or a plant’s systems.',
@@ -893,6 +903,9 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Business Systems Engineer, Rolling Stock',
     'Business Systems Engineer, Building Automation',
     'Enterprise Application Engineer, Nuclear',
+    'Business Systems Engineer - Controls',
+    'Business Systems Engineer, SCADA',
+    'Business Systems Engineer, Industrial',
   ),
   ...not(
     'Lighting’s, a medical device’s or a building’s design systems.',
