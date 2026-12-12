@@ -1,4 +1,5 @@
 import type {
+  ApplicantRepository,
   CrawlSettingsRepository,
   JobPosting,
   PreferencesRepository,
@@ -34,14 +35,17 @@ export interface FitInputs {
 export function fitInputsLoader(repos: {
   preferences: Pick<PreferencesRepository, 'listRoles' | 'getSearch'>;
   profiles: Pick<ProfileRepository, 'get'>;
+  /** #417: the right-to-work answers (where the person needs sponsorship). */
+  applicants: Pick<ApplicantRepository, 'get'>;
   crawlSettings: Pick<CrawlSettingsRepository, 'get'>;
   limits: () => Promise<CrawlLimitsConfig>;
 }): (userId: string) => Promise<FitInputs> {
   return async (userId) => {
-    const [roles, search, profile, settings, config] = await Promise.all([
+    const [roles, search, profile, applicant, settings, config] = await Promise.all([
       repos.preferences.listRoles(userId),
       repos.preferences.getSearch(userId),
       repos.profiles.get(userId),
+      repos.applicants.get(userId),
       repos.crawlSettings.get(userId),
       repos.limits(),
     ]);
@@ -51,6 +55,9 @@ export function fitInputsLoader(repos: {
         ...(search ? { search } : {}),
         ...(profile?.headline ? { headline: profile.headline } : {}),
         skills: profile?.skills ?? [],
+        needsSponsorshipIn: (applicant?.workAuthorization ?? [])
+          .filter((w) => w.needsSponsorship)
+          .map((w) => w.country),
       },
       companyLimit: effectiveCompanyJobsLimit(config, settings?.companyJobsLimit),
       expiryDays: config.jobExpiryDays,

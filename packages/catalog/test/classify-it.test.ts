@@ -178,6 +178,18 @@ describe('the IT facts read from a description (#377)', () => {
     ['No issue with visas: we will sponsor.', 'offered'],
     ['We sponsor hackathons and meetups.', undefined],
     ['Relocation support for the right candidate.', undefined],
+    // #417: the role needs someone already allowed to work there.
+    ['You must be authorized to work in the United States.', 'not_offered'],
+    ['Applicants must be legally authorized to work in India.', 'not_offered'],
+    ['You must have the right to work in the UK.', 'not_offered'],
+    ['Must hold valid work authorization for the US.', 'not_offered'],
+    ['You must be a US citizen.', 'not_offered'],
+    ['Candidates must be a permanent resident.', 'not_offered'],
+    ['US citizens and green card holders only.', 'not_offered'],
+    ['This role requires US citizenship.', 'not_offered'],
+    // Said of something else.
+    ['You must be a good corporate citizen and care about the team.', undefined],
+    ['We welcome citizens of every country; we sponsor visas.', 'offered'],
     ['Visa: you will travel to client sites.', undefined],
   ])('sponsorship: %s', (text, want) => {
     expect(facts(text).sponsorship).toBe(want);

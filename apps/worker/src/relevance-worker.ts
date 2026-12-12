@@ -4,6 +4,7 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   AccountRepository,
   AiKeyRepository,
+  ApplicantRepository,
   CompanyLimitRepository,
   type Crawl,
   type CrawlLlm,
@@ -454,6 +455,7 @@ function defaultDeps(): RelevanceWorkerDeps {
     fitInputs: fitInputsLoader({
       preferences: new PreferencesRepository(client, PREFERENCES_TABLE_NAME),
       profiles: new ProfileRepository(client, USERS_TABLE_NAME),
+      applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
       crawlSettings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
       limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     }),
