@@ -101,9 +101,10 @@ export function span(ms: number): string {
 
 /**
  * #382: how long after a leg of the weekly repair that went on its next leg must have logged
- * its line: the next leg's 15 minutes, and its start.
+ * its line: up to 15 minutes in Lambda's queue (`maxEventAge`), its own 15 minutes, and a
+ * margin.
  */
-export const REPAIR_LEG_LOGGED_MS = 20 * 60_000;
+export const REPAIR_LEG_LOGGED_MS = 35 * 60_000;
 
 /**
  * #382: the report's lines on the snapshot, and what in them needs a look. `publisher`: a
@@ -191,7 +192,9 @@ export function snapshotLines(
     // A leg that ran out of time and started the next (#382): the next leg logs its own
     // line. If this is still the last, long after, the next leg died before it could.
     const wentOn = num(repair, 'wentOn') > 0;
-    const lost = wentOn && ranAt < since.getTime() + DAY_MS - REPAIR_LEG_LOGGED_MS;
+    // (A time that cannot be read counts as long ago here: a look is asked.)
+    const lost =
+      wentOn && (Number.isNaN(ranAt) || ranAt < since.getTime() + DAY_MS - REPAIR_LEG_LOGGED_MS);
     const partial = wentOn ? undefined : repair.partial;
     const legNo = num(repair, 'leg');
     lines.push(

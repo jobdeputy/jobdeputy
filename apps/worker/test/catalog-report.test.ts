@@ -358,9 +358,16 @@ describe('the snapshot’s lines (#382)', () => {
     expect(now?.text).toContain('wrote 0 file(s); it goes on in another leg.');
     expect(now?.text).not.toContain('Needs a look');
     expect(now?.text).not.toContain('stopped early');
-    expect(REPAIR_LEG_LOGGED_MS).toBe(20 * 60_000);
-    const edge = day({ repair: { ...going, repairAt: '2026-12-09 06:40:00.000' } });
+    expect(REPAIR_LEG_LOGGED_MS).toBe(35 * 60_000);
+    // A leg held in Lambda's queue and then running its time logs up to half an hour later.
+    const edge = day({ repair: { ...going, repairAt: '2026-12-09 06:26:00.000' } });
     expect(edge?.text).not.toContain('Needs a look');
+    const past = day({ repair: { ...going, repairAt: '2026-12-09 06:24:00.000' } });
+    expect(past?.text).toContain('never logged a line');
+    // A time that cannot be read: asked.
+    expect(day({ repair: { ...going, repairAt: 'soon' } })?.text).toContain(
+      '- The weekly repair started another leg that never logged a line',
+    );
     const died = day({ repair: { ...going, repairAt: '2026-12-08 14:33:00.000' } });
     expect(died?.text).toContain(
       'wrote 0 file(s); it started another leg, which never logged a line.',
@@ -389,11 +396,11 @@ describe('the snapshot’s lines (#382)', () => {
     expect(legs?.text).toContain('- The weekly repair failed in part, found 5 real difference(s)');
     // A leg that went on in the day's last minutes and never logged: asked the day after.
     const late = day({
-      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:58:00.000' },
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:40:00.000' },
     });
     expect(late?.text).toContain('started another leg that never logged a line (it died');
     const older = day({
-      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:30:00.000' },
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:20:00.000' },
     });
     expect(older?.text).not.toContain('- The weekly repair started another leg');
     expect(day({ repair: { ...REPAIRED_TODAY, leg: '1' } })?.text).toContain(

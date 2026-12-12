@@ -167,8 +167,9 @@ export const catalogQueries = {
       `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files * doneTry) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
     ].join('\n| '),
   /**
-   * #382, over the weekly repair's log group: its last run that compared the files (a run
-   * while the catalog is switched off logs no counts), with the differences it found
+   * #382, over the weekly repair's log group: its last run's last line (a first leg
+   * while the catalog is switched off logs no counts; a later leg skipped then logs the run's
+   * totals so far, `partial: switched_off`, and is that line), with the differences it found
    * (`real`). The report's alone. (Logs Insights reads at most 200 fields of a JSON line, and
    * the repair's line has lists: it logs the fields read here before them.)
    */

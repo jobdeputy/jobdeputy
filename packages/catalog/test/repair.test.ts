@@ -1964,6 +1964,42 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(next.partial).toBeUndefined();
   });
 
+  it('never hands on a family before the one it began to compare at', async () => {
+    const small = (jobs: number) => (jobs >= 3 ? 2 : 1);
+    const m = memory();
+    const jobs = ['1', '2', '3'].flatMap((n) => [
+      job(`a${n}`, { family: 'analytics' }),
+      job(`s${n}`, { family: 'software' }),
+    ]);
+    await streamed(
+      m.store,
+      jobs.map((j) => ({ new: j })),
+    );
+    // Out of time in the shard-count step, at `analytics`, before `software` where it began.
+    // Its time is up once it has read `software`'s file to compare it: the next ask is the
+    // shard-count step's, at `analytics`.
+    let counting = false;
+    const get = m.store.get;
+    m.store.get = async (key) => {
+      if (key.includes('/software/')) counting = true;
+      return get(key);
+    };
+    const report = await run(m, table(...jobs), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'software',
+      outOfTime: () => counting,
+    });
+    expect(report).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'software',
+      families: 1,
+      markerRead: true,
+      resharded: [],
+    });
+  });
+
   it('changes no count of a country whose repair failed or was cut short', async () => {
     const m = memory();
     await streamed(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);

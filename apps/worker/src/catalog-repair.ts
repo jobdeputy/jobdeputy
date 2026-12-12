@@ -278,9 +278,7 @@ export async function runRepair(
   // A late archive is told once: a later leg handed the archive reads the same marker, and
   // tells it only if no leg before could read it (`lateTold`).
   if (at.lateTold) report.archiveLate = 0;
-  const lateTold =
-    at.lateTold === true ||
-    (!at.archived && !report.failed.some((why) => why.startsWith('archive:')));
+  const lateTold = at.lateTold === true || report.markerRead === true;
   // The archive is done once a leg that did it left no day and did not fail at it.
   const archived =
     at.archived === true ||

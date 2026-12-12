@@ -568,6 +568,8 @@ describe('the legs of a run (#382)', () => {
     ).rejects.toThrow(RepairFailedError);
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
     expect(next.mock.calls[0]?.[0]).not.toHaveProperty('archived');
+    // Its marker was read, so how late the archive was is told: not by the next leg again.
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ lateTold: true });
   });
 
   it('hands on an archive whose time ran out, or whose marker could not be read', async () => {

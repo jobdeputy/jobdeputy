@@ -482,6 +482,8 @@ export interface RepairReport {
   archived: number;
   archivedThrough?: string;
   archiveLate: number;
+  /** The archive's marker was read (so `archiveLate` is known, and told by this run). */
+  markerRead?: true;
   archiveLeft: number;
   archiveNext?: string;
   /** Shard files written, and conditional writes lost to the publisher. */
@@ -551,6 +553,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const window = expiringDays(readThrough(marker?.text), began);
       days = window.days;
       report.archiveLate = window.late;
+      report.markerRead = true;
     } catch (error) {
       failure('archive', error);
       days = expiringDays(undefined, began).days;
@@ -615,7 +618,12 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       if (report.partial !== undefined) return;
       report.partial = why;
       report.stoppedAt = id;
-      report.stoppedFamily = family;
+      // The shard-count step goes over every family, those before where this run began to
+      // compare too: the place to go on at is never before that.
+      report.stoppedFamily =
+        id === deps.from && deps.fromFamily !== undefined && family < deps.fromFamily
+          ? deps.fromFamily
+          : family;
     };
     // Where an earlier run stopped inside this country and field: its families from there.
     const reached = (family: string) =>
