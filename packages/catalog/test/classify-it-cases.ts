@@ -783,7 +783,82 @@ export const LEADERSHIP_CASES: readonly TitleCase[] = [
     'Sells or markets: pre-sales engineering is a sales job.',
     'Sales Engineering Manager',
     'Solutions Engineering Manager',
+  ),
+];
+
+/**
+ * #515: titles Check 1 of #500 found unclassified on dev's seed boards, and the labelled
+ * set's own. A team's name behind the role is whose team it is, not another field's job.
+ */
+export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
     'Engineering Manager, Marketing Technology',
+    'Senior Staff Software Engineer, Marketing Technology',
+    'Senior Engineer, Backend, Procurement',
+    'BackendEngineer, Source Code: Repository Services (Ruby)',
+    'Forward Deployed Reliability Engineer',
+    'Mixed Reality Developer',
+    'Augmented Reality Engineer',
+    'XR Developer',
+    'People Systems Engineer',
+    'Senior Business Systems Engineer, Quote-to-Cash',
+    'Enterprise Applications Engineer, Zendesk',
+  ),
+  ...it(
+    'data',
+    'Data Engineer - Talent Acquisition Operations',
+    'Database Reliability Engineer',
+    'Manager Data Reliability Engineering',
+    'Lead Data Systems Engineer',
+  ),
+  ...it('product', 'Staff Product Manager, Growth Automation & Sales Effectiveness'),
+  ...it('cloud', 'Incident Management Engineer'),
+  ...it('it-support', 'Endpoint Systems Engineer', 'Endpoint Administrator'),
+  ...it(
+    'security',
+    'Threat Research Engineer',
+    'Senior Threat Research Engineer, Security Factory: Threat Research',
+  ),
+  ...it('design', 'Senior Design Systems Engineer', 'Web Design Engineer', 'Staff Web Designer'),
+  ...not(
+    'A team’s word in the part that names the role is another field’s job.',
+    'Marketing Data Scientist',
+    'Sales Engineer, Data Platform',
+    'Talent Acquisition Partner, Engineering',
+    'Legal Counsel - Software',
+  ),
+  ...not('A clinical trial’s endpoints.', 'Endpoint Engineer, Clinical Trials'),
+  ...not(
+    'Engineering that is not software keeps its word anywhere in the title.',
+    'Infrastructure Engineer - Civil',
+    'Forward Deployed Field Engineer',
+    'Systems Engineer, Electrical',
+  ),
+  ...not(
+    'Rightly outside the pack (#515): the title names no field, and the part that would is a team’s or a product’s ("Research Engineer, Agentic Systems"), or the words are a plant’s as often as software’s ("Production Engineer", "Security Systems Engineer" for cameras and alarms).',
+    'Research Engineer, Agentic Systems',
+    'Research Engineer, Benchmarks & Evaluation',
+    'Production Engineer - Database Operations',
+    'Security Systems Engineer',
+    'Platform Intelligence Engineer',
+    'Migration Engineer - GitLab Dedicated',
+    'Applied Scientist Intern',
+  ),
+  ...not(
+    'Rightly outside the pack (#515, #379’s ruling): a bare principal engineer or director of engineering says nothing of software.',
+    'Principal Engineer, Monetization Engineering',
+    'Director of Engineering, Database Excellence',
+    'Senior Manager, Enterprise Application Development Engineering',
+  ),
+  ...not(
+    'Rightly outside the pack (#515): pre-sales, support and customer success, until the maintainer decides; and governance or compliance that is legal work.',
+    'AI Solutions Engineer',
+    'Support Engineer',
+    'Solutions Architect - Federal',
+    'Customer Success Engineer',
+    'Professional Services Technical Architect - West',
+    'Principal Security GRC Manager, Legal Assurance (USA)',
   ),
 ];
 
@@ -796,6 +871,7 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...NEGATIVE_CASES,
   ...REVIEW_CASES,
   ...LEADERSHIP_CASES,
+  ...UNCLASSIFIED_515_CASES,
 ];
 
 /**
@@ -803,6 +879,12 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  {
+    title: 'Privacy and Civil Liberties Software Engineer, Internship',
+    field: 'it',
+    family: 'software',
+    why: '#515: "civil" is one of the pack’s `never` words, which are single words, and it is in the part that names the role; "civil liberties" is no civil engineering, but the core has no phrase to tell them apart.',
+  },
   {
     title: 'Software Engineering - Product Manager',
     field: 'it',

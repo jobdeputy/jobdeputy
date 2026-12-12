@@ -86,9 +86,25 @@ const NOT_IT = [
 
 type Rule = Omit<TitleRule, 'family' | 'none'> & { none?: readonly string[] };
 
+/**
+ * #515: of `NOT_IT`, the words that name a team rather than a role or a kind of engineering.
+ * Behind the role, in a later part, they say whose team it is ("Data Engineer - Talent
+ * Acquisition Operations", "Software Engineer, Marketing Technology"), so a rule does not
+ * refuse them there. As the pack's `never` they still refuse the part a rule reads
+ * ("Marketing Data Scientist", "Sales Engineer").
+ */
+const TEAMS: ReadonlySet<string> = new Set([
+  ...['recruiting', 'recruitment', 'talent', 'sales', 'account', 'marketing', 'legal'],
+  ...['workforce', 'procurement', 'purchasing', 'transportation'],
+]);
+
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
-  list.map((rule) => ({ ...rule, family, none: [...NOT_IT, ...(rule.none ?? [])] }));
+  list.map((rule) => ({
+    ...rule,
+    family,
+    none: [...NOT_IT.filter((word) => !TEAMS.has(word)), ...(rule.none ?? [])],
+  }));
 
 /** A technology before the role's name: "Java Developer", not "Java Barista". */
 const builds = (...techs: string[]): Rule[] =>
@@ -319,6 +335,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'soc analyst' },
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
+      // #515.
+      { phrase: 'threat research' },
       { phrase: 'threat hunter' },
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
@@ -387,6 +405,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data warehousing' },
       { all: ['datawarehouse'] },
       { phrase: 'data migration' },
+      // #515 and the labelled set: a database's or a data platform's reliability engineer.
+      { phrase: 'database reliability' },
+      { phrase: 'data reliability' },
+      { phrase: 'data system engineer' },
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -410,6 +432,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'platform engineer', none: NOT_COMPUTERS },
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
+      // #515: ITIL's incident management, as an engineer's job.
+      { phrase: 'incident management engineer' },
       { phrase: 'build engineer', none: ['tool'] },
       // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
       // the title names what is built.
@@ -447,6 +471,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interaction designer' },
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
+      // #515: "Staff Web Designer", "Web Design Engineer", "Design Systems Engineer".
+      { phrase: 'web designer' },
+      { phrase: 'web design engineer' },
+      ...['engineer', 'designer', 'developer'].map((role) => ({ phrase: `design system ${role}` })),
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
       {
@@ -506,6 +534,11 @@ const IT_RULES: readonly TitleRule[] = [
         all: [tech, 'administrator'],
       })),
       { phrase: 'active directory' },
+      // #515: the laptops and phones a company manages.
+      ...['engineer', 'administrator', 'specialist', 'analyst'].map((role) => ({
+        all: ['endpoint', role],
+        none: ['clinical', 'trial'],
+      })),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
         phrase: `data center ${role}`,
@@ -552,6 +585,15 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'tech lead' },
       { phrase: 'developer advocate' },
       { phrase: 'developer relation' },
+      // #515: "Forward Deployed Reliability Engineer"; "Forward Deployed Engineer" alone is a name.
+      { all: ['forward', 'deployed', 'engineer'], none: ['field', 'maintenance', 'aircraft'] },
+      ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].flatMap((what) =>
+        ['developer', 'engineer'].map((role) => ({ phrase: `${what} ${role}` })),
+      ),
+      // A company's own business applications, built and run by its IT team.
+      ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
+        ['engineer', 'developer'].map((role) => ({ phrase: `${what} ${role}` })),
+      ),
       { all: ['software', 'solution', 'architect'] },
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
@@ -711,6 +753,8 @@ export const itPack: FieldPack = {
   aliases: IT_ALIASES,
   spellings: {
     swe: 'software engineer',
+    // #515: a feed's own spelling.
+    backendengineer: 'backend engineer',
     sde: 'software development engineer',
     sdet: 'software development engineer in test',
     sre: 'site reliability engineer',
