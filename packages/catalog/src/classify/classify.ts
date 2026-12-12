@@ -130,6 +130,8 @@ interface Pack {
   never: string[];
   /** Of `never`, a team's words: a rule refuses them only up to the part it reads. */
   teams: string[];
+  /** A building role's words: without one up to the part read, a team's word refuses anywhere. */
+  builders: string[];
 }
 
 function has(words: readonly string[], phrase: readonly string[]): boolean {
@@ -245,6 +247,7 @@ export function createClassifier(
         }
         return read;
       }),
+      builders: (pack.builders ?? []).flatMap(words),
       hints: (pack.hints ?? []).map((hint) => ({
         phrase: words(hint.phrase),
         family: hint.family,
@@ -297,7 +300,9 @@ export function createClassifier(
   ): Found | undefined => {
     for (const pack of packs) {
       if (refuses(pack, part)) continue;
-      if (pack.teams.some((word) => says(upTo, word))) continue;
+      // A team's word up to the part read refuses; behind it too, unless the role builds.
+      const builds = pack.builders.some((word) => says(upTo, word));
+      if (pack.teams.some((word) => says(builds ? upTo : title, word))) continue;
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
         if (!rule.all.every((word) => says(part, word))) continue;

@@ -874,7 +874,7 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ),
   ...not(
     'A chip’s, a car’s or a cabin’s design systems.',
-    'IC Design Systems Engineer',
+    'ASIC Design Systems Engineer',
     'Design Systems Engineer - Automotive',
     'Design Systems Engineer, Aircraft Interiors',
   ),
@@ -886,6 +886,14 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ...it('software', 'Forward Deployed Engineer'),
   ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
   ...it('it-support', 'Endpoint Engineer - Mobile Device Management'),
+  ...it(
+    'data',
+    'AI Engineer, Marketing',
+    'Analytics Engineer, Marketing',
+    'Machine Learning Engineer, Marketing',
+    'BI Developer - Marketing',
+  ),
+  ...it('design', 'Design Systems Engineer (IC)'),
   ...not(
     'A team’s own analyst or data scientist is the team’s job, behind the role too.',
     'Data Analyst - Marketing',
@@ -893,6 +901,8 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Business Intelligence Analyst, Talent Acquisition',
     'Data Analyst - Procurement',
     'Data Scientist, Marketing',
+    'Machine Learning Scientist, Marketing',
+    'Security Analyst, Marketing',
   ),
   ...not('A clinical trial’s endpoints.', 'Endpoint Engineer, Clinical Trials'),
   ...not(
@@ -945,6 +955,16 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  {
+    title: 'Web Designer, Marketing',
+    field: 'unclassified',
+    why: '#515: a team’s word refuses only a rule; the pack’s names and the tables read just the part they ask, and "Web Designer" is a name.',
+  },
+  {
+    title: 'Marketing - Software Engineer',
+    field: 'unclassified',
+    why: '#515: as above, the tables’ exact "Software Engineer" for the later part; a team’s word before it refuses only a rule.',
+  },
   {
     title: 'Privacy and Civil Liberties Software Engineer, Internship',
     field: 'it',

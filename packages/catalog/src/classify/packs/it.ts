@@ -101,42 +101,19 @@ const TEAMS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The families whose roles build or run software, where a team's word behind the role is
- * whose software it is. A product manager's, designer's, programme manager's or IT
- * administrator's team word is the job's own ("Product Manager, Marketing"), so theirs refuse.
+ * #515: the words of a role that builds or runs software (the pack's `builders`). A team's
+ * word behind the role is whose software it is only when the title has one of these up to the
+ * part read: "AI Engineer, Marketing" is IT, while a product manager's, designer's, analyst's,
+ * scientist's or administrator's team word is the job's own ("Data Analyst - Marketing").
  */
-const BUILDERS: ReadonlySet<ItFamily> = new Set(['software', 'data', 'cloud', 'security', 'qa']);
-
-/**
- * A rule's words that name analysis, not building: a marketing or hiring team's own analyst
- * or data scientist ("Data Analyst - Marketing") is that team's job.
- */
-const ANALYSIS: ReadonlySet<string> = new Set([
-  'analyst',
-  'analytics',
-  'analysis',
-  'intelligence',
-  'scientist',
-  'science',
-  'mining',
-]);
-
-/** Whether a rule takes a team's word behind the role: a builder's family, and no analyst. */
-const takesTeams = (family: ItFamily, rule: Rule): boolean =>
-  BUILDERS.has(family) &&
-  ![rule.phrase ?? '', ...(rule.all ?? [])]
-    .flatMap((words) => words.toLowerCase().split(/\s+/))
-    .some((word) => ANALYSIS.has(word));
+const BUILDERS = ['engineer', 'engineering', 'developer', 'architect', 'programmer'] as const;
 
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
   list.map((rule) => ({
     ...rule,
     family,
-    none: [
-      ...NOT_IT.filter((word) => !(TEAMS.has(word) && takesTeams(family, rule))),
-      ...(rule.none ?? []),
-    ],
+    none: [...NOT_IT.filter((word) => !TEAMS.has(word)), ...(rule.none ?? [])],
   }));
 
 /** A technology before the role's name: "Java Developer", not "Java Barista". */
@@ -200,7 +177,7 @@ const NOT_PLANT_DATA = [
 /** #515: a chip's, a car's or a cabin's design systems, not a user interface's. */
 const NOT_UI_DESIGN = [
   ...NOT_PLANT_DATA,
-  ...['ic', 'asic', 'chip', 'semiconductor', 'silicon', 'pcb', 'electronic', 'electronics'],
+  ...['asic', 'chip', 'semiconductor', 'silicon', 'pcb', 'electronic', 'electronics'],
   ...['automotive', 'vehicle', 'interior', 'interiors', 'cabin'],
 ];
 
@@ -834,6 +811,7 @@ export const itPack: FieldPack = {
   occupations: { onet: IT_ONET },
   never: NOT_IT,
   teams: [...TEAMS],
+  builders: BUILDERS,
   hints: IT_HINTS,
   levels: IT_LEVELS,
 };
