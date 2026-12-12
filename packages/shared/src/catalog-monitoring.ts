@@ -2,7 +2,9 @@
  * #383 (docs/flows/catalog.md, "Tests and monitoring"): what the catalog's dashboard and its
  * daily report read. Both read the visit worker's logs with Logs Insights (paid per gigabyte a
  * query scans, so nothing while the catalog is idle), from the one line the worker writes per
- * message. The worker, the dashboard and the report share these words, so they cannot drift.
+ * message; and (#382) the publisher's and the weekly repair's logs, each its own log group,
+ * for the snapshot's lines. The workers, the dashboard and the report share these words, so
+ * they cannot drift.
  */
 
 import { TEST_BOARD_PREFIX } from './auth.js';
@@ -45,6 +47,25 @@ export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 /** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
+/**
+ * #382: how far behind the table a batch may be before the daily report asks for a look. Five
+ * minutes is usual (the publisher waits that long for a batch to fill), and a batch that
+ * fails is given up after its 40 retries, ten minutes or so: half an hour means something
+ * held the publisher up.
+ */
+export const CATALOG_PUBLISH_LATE_MS = 30 * 60 * 1000;
+/** #382: how often the stream asks the publisher again for a batch that failed (`retryAttempts`). */
+export const CATALOG_PUBLISH_RETRIES = 40;
+/**
+ * #382: the margin at both ends of the report's day inside which a visit's jobs are not
+ * held against the publisher's log of that day. At the end: the five minutes a batch may
+ * wait to fill, its run, and the time its line takes to reach the logs. At the start: a
+ * visit logs its line when it ends, so its jobs' batch may be in the day before.
+ */
+export const CATALOG_PUBLISH_SETTLE_MS = 15 * 60 * 1000;
+/** #382: how far back the daily report looks for the weekly repair's last run. */
+export const CATALOG_REPAIR_LOOKBACK_DAYS = 8;
+
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 
@@ -52,7 +73,10 @@ const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not
 const per = (byDay: boolean, keys = '') =>
   byDay ? ` by bin(1d)${keys ? `, ${keys}` : ''}` : keys ? ` by ${keys}` : '';
 
-/** Logs Insights queries over the visit worker's log group. */
+/**
+ * Logs Insights queries: over the visit worker's log group, but for `publish` (the
+ * publisher's) and `repair` (the weekly repair's), which find nothing anywhere else.
+ */
 export const catalogQueries = {
   /** Visits per adapter (the board key's prefix) and outcome: read, failed, blocked, and so on. */
   visits: (byDay = false) =>
@@ -125,10 +149,42 @@ export const catalogQueries = {
       `stats count(*) as guardHits, sum(held) as heldJobs${per(byDay)}`,
     ].join('\n| '),
   /**
+   * #382, over the publisher's log group. The publisher logs one line per try of a batch, at
+   * `INFO` when the try was done and at `ERROR` when it threw; a try that timed out or whose
+   * runtime died logs no such line, only Lambda's own. So: the batches done, the tries that
+   * threw, the tries Lambda ended, the jobs of the batches done (a try that failed says its
+   * jobs again at every try), the stream records those batches left out because the rules
+   * could not read them (`unreadable`: in no file until the weekly repair), the files written, and the snapshot's age: how long the
+   * slowest try's oldest record had waited since the table wrote it (`lagMs`; a line written
+   * before it was logged has none). `lastPublish` comes back as a date and time (checked on
+   * dev), not as a number. A try that threw late may be counted twice: it logs its error,
+   * waits before it throws, and Lambda may end it in that wait.
+   */
+  publish: (byDay = false) =>
+    [
+      `filter message = "${CATALOG_PUBLISH_LOGGED}" or @message like "Task timed out" or @message like "Runtime exited"`,
+      'fields strcontains(level, "INFO") as doneTry, strcontains(level, "ERROR") as thrownTry, strcontains(@message, "Task timed out") + strcontains(@message, "Runtime exited") as killedTry',
+      `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files * doneTry) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #382, over the weekly repair's log group: its last run that compared the files (a run
+   * while the catalog is switched off logs no counts), with the differences it found
+   * (`real`). The report's alone. (Logs Insights reads at most 200 fields of a JSON line, and
+   * the repair's line has lists: it logs the fields read here before them.)
+   */
+  repair: () =>
+    [
+      `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
+      'sort @timestamp desc',
+      'limit 1',
+      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
+    ].join('\n| '),
+  /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's
    * log groups): GB-seconds billed and runs. Logs Insights gives `@memorySize` in bytes (512 MB is
    * 512000000), and refuses a `stats` result named as a field the query made (`gbs`).
-   * (All four queries were checked against dev's log groups with StartQuery.)
+   * (These queries, `publish` and `repair` too, were checked against dev's log groups with
+   * StartQuery.)
    */
   usage: (byDay = false) =>
     [
