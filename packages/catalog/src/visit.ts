@@ -578,6 +578,8 @@ export interface ListDiff {
   unread: number;
   /** #381: the IDs of `unread` (the description step writes none of them either). */
   unreadIds: string[];
+  /** #381: jobs past `UNRECORDED_PER_READ` left without their revision (read the list again). */
+  revisionsLeft?: true;
   /**
    * #380: of `unread`, the jobs the catalog does not hold open (new, closed or expired): an
    * adapter that reads a page only when it changed (the sitemap's) would not name them again.
@@ -658,12 +660,14 @@ export function diffListed(
     // edit of its text is seen; nothing else about it changes.
     // At most `UNRECORDED_PER_READ` of them in one read of a page, so the one-time write of a
     // big board's revisions is spread over its visits.
-    const unrecorded =
+    // The ones past it flag the diff, so the list is read again rather than answered "unchanged".
+    const toRecord =
       old.revisedAt === undefined &&
       next.revisedAt !== undefined &&
-      (old.detail.state === 'fetched' || old.detail.state === 'wanted') &&
-      unrecordedLeft > 0;
+      (old.detail.state === 'fetched' || old.detail.state === 'wanted');
+    const unrecorded = toRecord && unrecordedLeft > 0;
     if (unrecorded) unrecordedLeft -= 1;
+    else if (toRecord) diff.revisionsLeft = true;
     const revisedOnly =
       !reopened &&
       !changed &&

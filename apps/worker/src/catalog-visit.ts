@@ -1082,11 +1082,15 @@ export async function runVisit(
     const order = textsToFetch(all.values(), requested);
     /** A try of this visit (counted at its time, uncounted a millisecond before). */
     const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
+    const triedHere = (job: CatalogJob) =>
+      job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt);
     for (const [index, job] of order.entries()) {
       // Tried already in this visit (a delivery again of the same message): not asked again,
       // and a request for it is settled as before, unanswered.
-      if (job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt)) {
-        if (requested.has(job.jobId)) {
+      if (triedHere(job)) {
+        // Settled only after a counted try (the first delivery settled it too); an uncounted
+        // one, such as our own storage failing, kept its request open.
+        if (requested.has(job.jobId) && job.detail.triedAt === atIso) {
           settled.add(job.jobId);
           unanswered.add(job.jobId);
         }
@@ -1097,7 +1101,9 @@ export async function runVisit(
         // requests whose postings keep failing would otherwise queue visit after visit. A list
         // visit whose read took the run's time before any posting was tried counts as getting
         // somewhere (the `details` visit reads no list).
-        const asked = order.slice(index).some((left) => requested.has(left.jobId));
+        const asked = order
+          .slice(index)
+          .some((left) => requested.has(left.jobId) && !triedHere(left));
         return done((progressed > 0 || (reads === 0 && reason !== 'details')) && asked);
       }
       reads += 1;
@@ -1117,7 +1123,9 @@ export async function runVisit(
         // result is still written.
         if (error instanceof LaneRefusedError) {
           // A person's request left goes straight on, as when the run's time runs out (above).
-          const asked = order.slice(index).some((left) => requested.has(left.jobId));
+          const asked = order
+            .slice(index)
+            .some((left) => requested.has(left.jobId) && !triedHere(left));
           // Only after progress: a lane that refuses refuses the next visit too. Marked for the
           // daily report, as a list read the lane refused is.
           report.skippedBusy = 1;
@@ -1128,6 +1136,7 @@ export async function runVisit(
           await save([noText(job, undefined, true)], 'written');
           progressed += 1;
           hostFaults = 0;
+          sameFails = 0;
           continue;
         }
         // A body that is not JSON (`SyntaxError`) is that job's failure too. A `TypeError` or
@@ -1150,6 +1159,7 @@ export async function runVisit(
           report.texts.failed += 1;
           await save([failedText(job)], 'written');
           hostFaults = 0;
+          sameFails = 0;
           continue;
         }
         if (stopped.kind !== 'failed') {
@@ -1169,6 +1179,7 @@ export async function runVisit(
             report.texts.failed += 1;
             refusals += 1;
             hostFaults = 0;
+            sameFails = 0;
             if (refusals >= 2) return done(false);
             continue;
           }
@@ -1181,7 +1192,10 @@ export async function runVisit(
         const hostFault =
           stopped.ours === true ||
           (error instanceof FetchError &&
-            (['unreachable', 'tls_error', 'blocked_address', 'internal'].includes(error.code) ||
+            (['unreachable', 'tls_error', 'internal'].includes(error.code) ||
+              // An address we never call is the host's (its robots.txt, its own name) only on
+              // the lane's host; a posting sent elsewhere is that posting's failure.
+              (error.code === 'blocked_address' && error.host === host) ||
               (error.http?.status ?? 0) >= 500));
         await save([failedText(job, undefined, !hostFault)], 'written');
         deps.log(
@@ -1438,6 +1452,12 @@ export async function runVisit(
       // #381 (design answer d): revision-only writes, apart, so a host's churn is seen.
       const revisedWrites = diff.writes.filter((write) => write.kind === 'revised').length;
       if (revisedWrites > 0) report.revised = (report.revised ?? 0) + revisedWrites;
+      // Revisions left to record (`UNRECORDED_PER_READ`): no validator, so the list is read
+      // again, not answered "unchanged", until every job has its own.
+      if (diff.revisionsLeft === true) {
+        steady = false;
+        textsLeft = true;
+      }
       await saveReclassified(diff.reclassified);
       for (const id of listedIds) seen.add(id);
       if (page.complete) {

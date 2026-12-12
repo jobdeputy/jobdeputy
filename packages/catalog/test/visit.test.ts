@@ -486,6 +486,9 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(many.writes.filter((write) => write.kind === 'revised')).toHaveLength(
       UNRECORDED_PER_READ,
     );
+    // The one left flags the read, so the list is read again, not answered "unchanged".
+    expect(many.revisionsLeft).toBe(true);
+    expect(first.revisionsLeft).toBeUndefined();
     expect(first.writes[0]?.job).toMatchObject({
       revisedAt: ago(DAY),
       detail: { state: 'fetched' },

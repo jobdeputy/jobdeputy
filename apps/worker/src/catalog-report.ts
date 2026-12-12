@@ -159,7 +159,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       : []),
     ...(busySkips > 0
       ? [
-          `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
+          `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way, or stopped reading descriptions (#381), because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due, and so do their descriptions; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
         ]
       : []),
   ];

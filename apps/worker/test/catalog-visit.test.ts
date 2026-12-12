@@ -1994,7 +1994,17 @@ describe('descriptions (#381)', () => {
 
     // M1 of the final review: a failure that hits every posting retires none, and stops.
     for (const [name, answer, counted] of [
-      ['an address we never call', () => new FetchError('blocked_address', false), false],
+      [
+        'the lane’s host at an address we never call',
+        () => Object.assign(new FetchError('blocked_address', false), { host: HOST }),
+        false,
+      ],
+      // A posting sent to an address we never call is that posting's own failure.
+      [
+        'a posting sent to an address we never call',
+        () => new FetchError('blocked_address', false),
+        true,
+      ],
       ['a reader’s TypeError', () => ({ odd: true }), false],
       ['a format the reader does not know', () => null, true],
     ] as const) {
@@ -2047,6 +2057,38 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', tries: 1 });
         expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('keeps a request our own storage failed for when the message is delivered again', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1')],
+          answers: { [posting('1')]: { description: TEXT } },
+        });
+        const save = w.deps.descriptions.save;
+        w.deps.descriptions.save = async () => {
+          throw new Error('SlowDown');
+        };
+        const end = w.deps.visits.endVisit;
+        w.deps.visits.endVisit = async () => {
+          throw new Error('DynamoDB is not answering');
+        };
+        await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+        w.deps.visits.endVisit = end;
+        w.deps.descriptions.save = save;
+        w.tick(60_000);
+        await runVisit(w.deps, w.message(1));
+        // Its try was uncounted (ours), so the request stays open for the next visit.
+        expect(w.jobs.get('job-1')?.detail.tries).toBeUndefined();
+        expect(w.calls.ended[0]?.detailsDone ?? []).not.toContain('job-1');
       } finally {
         adapterMode.inList = true;
       }
