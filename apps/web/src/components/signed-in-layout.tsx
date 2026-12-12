@@ -62,12 +62,11 @@ export function SignedInLayout({
         )}
       >
         <span className="inline-flex min-h-11 min-w-0 items-center gap-2 py-0.5 pe-2.5">
-          {/* Phones: Premium under the wordmark, where the tagline is hidden (one header row). */}
-          <BrandMark below={<PremiumBadge email={email} className="min-h-5 px-2" />} />
+          <BrandMark />
         </span>
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-x-4 gap-y-1">
           <span ref={setAside} className="contents" />
-          <PremiumBadge email={email} className="hidden md:inline-flex" />
+          <PremiumBadge email={email} />
           {/* #164: reachable on every page of the app (not in the set-up, #408). */}
           {report && <ReportProblem />}
           <SignOutButton onSignedOut={onSignedOut} messageClassName="basis-full text-end" />

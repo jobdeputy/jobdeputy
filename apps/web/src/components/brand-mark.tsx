@@ -1,12 +1,10 @@
-import type { ReactNode } from 'react';
 import { copy } from '@/copy/index.ts';
 
 /**
- * The logo mark and wordmark, with the tagline from `md` up: the left of the landing header and of
- * the set-up header. The caller wraps it (a link home, or plain). `below` (#153) takes the
- * tagline's line where the tagline is hidden (phones), so the header keeps one row.
+ * The logo mark, wordmark and tagline, the same on every screen size and page: the left of the
+ * landing header, the app's header and the footer. The caller wraps it (a link home, or plain).
  */
-export function BrandMark({ below }: { below?: ReactNode } = {}) {
+export function BrandMark() {
   return (
     <>
       <img
@@ -21,10 +19,9 @@ export function BrandMark({ below }: { below?: ReactNode } = {}) {
           <span className="font-[620]">{copy.shell.wordmark[0]}</span>
           <span className="font-[720]">{copy.shell.wordmark[1]}</span>
         </span>
-        <span className="hidden text-[0.53125rem] font-[680] tracking-[0.075em] text-muted-foreground uppercase md:block">
+        <span className="block text-[0.53125rem] font-[680] tracking-[0.075em] text-muted-foreground uppercase">
           {copy.shell.tagline}
         </span>
-        {below && <span className="flex empty:hidden md:hidden">{below}</span>}
       </span>
     </>
   );
