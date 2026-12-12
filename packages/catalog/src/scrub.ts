@@ -253,6 +253,8 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (/[\p{L}\p{N}_/=&?]$/u.test(before)) return false;
   if (/^[\p{L}\p{N}_/]/u.test(after) && !/^(?:x|ext\.?) ?\d/iu.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
+  // A date, even after a label ("call on 2026-12-31"): not a phone.
+  if (/^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{4})$/.test(match)) return false;
   if (labelled) return true;
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // A figure's words just before ("Revenue grew to 2000000000", "Ticket 4155550100"): unless a

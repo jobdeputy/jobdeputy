@@ -515,14 +515,12 @@ export async function runVisit(
       : {
           detailsWanted: textsWanted(stored.values()),
           detailsDone: requestsDone(requested, stored, settled),
-          // A launch's marking left jobs: on, only from a run that got somewhere (a list read,
-          // or a text stored or settled), as for a request left.
-          ...(more || (launchLeft && textsProgressed && queueOk) ? { queueDetails: true } : {}),
+          // A launch's marking left jobs: on, whatever this run fetched, or they are never
+          // marked (each run marks at most `LAUNCHED_PER_RUN`, so the chain ends).
+          ...(more || (launchLeft && queueOk) ? { queueDetails: true } : {}),
         };
   /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
   let launchLeft = false;
-  /** #381: step 6 stored or settled a text in this run. */
-  let textsProgressed = false;
 
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
@@ -1001,7 +999,6 @@ export async function runVisit(
       // the bucket must not retire jobs (the next visit stores it).
       const described = await storeText(job, listedJob.description, written?.rev);
       if (described === undefined) storageDown = true;
-      else textsProgressed = true;
       out.set(job.jobId, described ?? failedText(job, written?.rev, false, true));
     }
     return [...out.values()];
@@ -1045,7 +1042,6 @@ export async function runVisit(
     let progressed = 0;
     const listChanged = changed;
     const done = async (more: boolean) => {
-      textsProgressed = progressed > 0;
       // A posting's first text may make it a repost of a closed job (#372's rule). Linked
       // after the list's result, it keeps when each job last changed: a run delivered again
       // must not take it for a change of the list.
@@ -1088,7 +1084,8 @@ export async function runVisit(
         if (error instanceof LaneRefusedError) {
           // A person's request left goes straight on, as when the run's time runs out (above).
           const asked = order.slice(index).some((left) => requested.has(left.jobId));
-          return done((progressed > 0 || (reads === 1 && reason !== 'details')) && asked);
+          // Only after progress: a lane that refuses refuses the next visit too.
+          return done(progressed > 0 && asked);
         }
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
@@ -1571,8 +1568,6 @@ export async function runVisit(
   let result: Awaited<ReturnType<typeof readList>>;
   try {
     result = await readList();
-    // #381: a list read counts as getting somewhere, for a launch's marking left.
-    textsProgressed = true;
   } catch (error) {
     // #380: the classifier's fault, neither the board's nor the site's: a skip, so the board's
     // failures, status and tier stay, no validator is saved, and the adapter is never counted.

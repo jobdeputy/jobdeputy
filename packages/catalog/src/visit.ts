@@ -710,12 +710,15 @@ export function diffListed(
       // Wanted again only for its facts (`kept`): still so, its text still served.
       (waiting && old.detail.kept === true && !newText && wanted)
         ? old.detail
-        : had && !newText
-          ? // Read again for the new field's facts; the text it has is still served.
-            { state: 'wanted', kept: true }
-          : wanted || had || waiting
-            ? { state: 'wanted' }
-            : { state: 'not_needed' };
+        : waiting && old.detail.kept === true && !newText
+          ? // Its new field no longer wants facts: its text is the job's still, served.
+            { state: 'fetched' }
+          : had && !newText
+            ? // Read again for the new field's facts; the text it has is still served.
+              { state: 'wanted', kept: true }
+            : wanted || had || waiting
+              ? { state: 'wanted' }
+              : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
