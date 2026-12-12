@@ -7,7 +7,6 @@ import {
   type Manifest,
   type ManifestFamily,
   manifestKey,
-  PublishContendedError,
   publishGroups,
   readLines,
   readManifest,
@@ -24,7 +23,6 @@ import {
 } from '../src/publish.js';
 import {
   RESHARD_LOCK_MS,
-  ReshardContendedError,
   type ReshardStore,
   reshardFamily,
   reshardLockKey,
@@ -425,9 +423,10 @@ describe('changing a family’s shard count in the store', () => {
   it('writes the new files, then names them, and leaves the old ones', async () => {
     const m = memory();
     await publish(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
-    const old = m.objects.get(shardKey(US, '1-0'));
+    const old = m.shard('1-0') as ShardFile;
     const report = await reshardFamily(m.store, US, LATER, to(2));
-    expect(report).toEqual({ from: 1, to: 2, files: 2, retries: 0 });
+    // The old file's mark, and the two new files.
+    expect(report).toEqual({ done: true, from: 1, to: 2, files: 3, retries: 0, marked: false });
     expect(m.manifest()?.families.software).toMatchObject({
       shards: 2,
       jobs: 3,
@@ -439,8 +438,8 @@ describe('changing a family’s shard count in the store', () => {
         .map((line) => line.jobId)
         .sort(),
     ).toEqual(['1', '2', '3'].map(id));
-    // For a reader that holds the manifest before.
-    expect(m.objects.get(shardKey(US, '1-0'))).toBe(old);
+    // For a reader that holds the manifest before: as it was, but for its mark.
+    expect(m.shard('1-0')).toEqual({ ...old, old: true });
     // The publisher goes on in the new files, and keeps the time of the change.
     await publish(m.store, [{ new: job('4') }], LATER);
     expect(allLines(m)).toHaveLength(4);
@@ -449,19 +448,129 @@ describe('changing a family’s shard count in the store', () => {
       jobs: 4,
       shardsAt: LATER.toISOString(),
     });
-    expect(m.objects.get(shardKey(US, '1-0'))).toBe(old);
+    // The old file is not written again by a publisher that has the new manifest.
+    expect(m.shard('1-0')).toEqual({ ...old, old: true });
+  });
+
+  it('marks the only file of a one-shard family before it writes a new one', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }, { new: job('2') }]);
+    const marked: (boolean | undefined)[] = [];
+    const watching: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        if (key === shardKey(US, '2-0') || key === manifestKey('us', 'it')) {
+          marked.push(m.shard('1-0')?.old);
+        }
+        return m.store.put(key, text, version);
+      },
+    };
+    await reshardFamily(watching, US, NOW, to(2));
+    expect(marked).toEqual([true, true]);
+    // The files of a count of more than one are never taken for a family's without a
+    // manifest, and are left as they are.
+    const two = [m.objects.get(shardKey(US, '2-0')), m.objects.get(shardKey(US, '2-1'))];
+    expect(await reshardFamily(m.store, US, NOW, to(3))).toMatchObject({ from: 2, files: 3 });
+    expect([m.objects.get(shardKey(US, '2-0')), m.objects.get(shardKey(US, '2-1'))]).toEqual(two);
+    // Back to one shard: the file is written marked until the manifest names it, and is
+    // the family's own once it does (two writes).
+    const seen: (boolean | undefined)[] = [];
+    const back: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        const done = await m.store.put(key, text, version);
+        if (key !== reshardLockKey(US)) seen.push(m.shard('1-0')?.old);
+        return done;
+      },
+    };
+    expect(await reshardFamily(back, US, NOW, to(1))).toMatchObject({ from: 3, files: 2 });
+    // After the file's write, after the manifest's, after the mark's removal.
+    expect(seen).toEqual([true, true, undefined]);
+    expect(m.shard('1-0')?.old).toBeUndefined();
+    expect(m.shard('1-0')?.lines).toHaveLength(2);
+    // And marked again at the next change, once.
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toMatchObject({ files: 3 });
+    expect(m.shard('1-0')?.old).toBe(true);
+  });
+
+  it('starts again when a publisher wrote the old file before it was marked', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    let first = true;
+    const crossed: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        if (first && key === shardKey(US, '1-0')) {
+          first = false;
+          await publish(m.store, [{ new: job('2') }]);
+        }
+        return m.store.put(key, text, version);
+      },
+    };
+    const report = await reshardFamily(crossed, US, NOW, to(2));
+    expect(report).toMatchObject({ from: 1, to: 2, retries: 1, files: 3 });
+    expect(
+      allLines(m)
+        .map((line) => line.jobId)
+        .sort(),
+    ).toEqual([id('1'), id('2')]);
+  });
+
+  it('keeps a publisher that finds no manifest from publishing the old file', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }, { new: job('2') }, { new: job('3') }]);
+    await reshardFamily(m.store, US, NOW, to(2));
+    // Job 2 closes, and leaves the new files; the old file still has its line.
+    await publish(m.store, [{ old: job('2'), new: job('2', { rev: 2, closedAt: 'x' }) }]);
+    expect(allLines(m).map((line) => line.jobId)).not.toContain(id('2'));
+    expect(m.shard('1-0')?.lines.map((line) => line.jobId)).toContain(id('2'));
+    const header = m.shard('1-0')?.seq as number;
+    // The manifest is lost, and the next batch finds none: the family is one of one shard
+    // to it. It does not take the old file up: the closed job is not published as open.
+    m.objects.delete(manifestKey('us', 'it'));
+    await publish(m.store, [{ old: job('1'), new: job('1', { rev: 2, title: 'Engineer one' }) }]);
+    expect(m.manifest()?.families.software).toMatchObject({ shards: 1, jobs: 1 });
+    expect(m.shard('1-0')?.lines.map((line) => [line.jobId, line.rev])).toEqual([[id('1'), 2]]);
+    expect(m.shard('1-0')?.old).toBeUndefined();
+    // Its numbers go on above the old file's.
+    expect(m.shard('1-0')?.seq).toBeGreaterThan(header);
+    // While the manifest names the family, a publisher writes a marked file as any other,
+    // and keeps the mark: here between the change's mark and its commit.
+    const again = memory();
+    await publish(again.store, [{ new: job('1') }]);
+    let first = true;
+    let between: ShardFile | undefined;
+    const crossed: ReshardStore = {
+      ...again.store,
+      put: async (key, text, version) => {
+        if (first && key === shardKey(US, '2-0')) {
+          first = false;
+          await publish(again.store, [{ new: job('2') }]);
+          between = again.shard('1-0');
+        }
+        return again.store.put(key, text, version);
+      },
+    };
+    expect(await reshardFamily(crossed, US, NOW, to(2))).toMatchObject({ done: true, retries: 1 });
+    expect(between).toMatchObject({ old: true });
+    expect(between?.lines).toHaveLength(2);
+    expect(allLines(again)).toHaveLength(2);
   });
 
   it('does nothing when the count is right, or there is no such family', async () => {
     const m = memory();
-    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    const left = (why: string) => ({ done: false, why, files: 0, retries: 0, marked: false });
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toEqual(left('unreadable'));
     await publish(m.store, [{ new: job('1') }]);
     const before = new Map(m.objects);
-    expect(await reshardFamily(m.store, US, NOW)).toBeUndefined();
-    expect(await reshardFamily(m.store, US, NOW, to(1))).toBeUndefined();
-    expect(await reshardFamily(m.store, { ...US, family: 'data' }, NOW, to(2))).toBeUndefined();
-    expect(await reshardFamily(m.store, US, NOW, to(0))).toBeUndefined();
-    expect(await reshardFamily(m.store, US, NOW, to(1.5))).toBeUndefined();
+    expect(await reshardFamily(m.store, US, NOW)).toEqual(left('right'));
+    expect(await reshardFamily(m.store, US, NOW, to(1))).toEqual(left('right'));
+    expect(await reshardFamily(m.store, { ...US, family: 'data' }, NOW, to(2))).toEqual(
+      left('unreadable'),
+    );
+    expect(await reshardFamily(m.store, US, NOW, to(0))).toEqual(left('invalid'));
+    expect(await reshardFamily(m.store, US, NOW, to(1.5))).toEqual(left('invalid'));
+    expect(await reshardFamily(m.store, US, NOW, to(Number.NaN))).toEqual(left('invalid'));
     expect(new Map(m.objects)).toEqual(before);
   });
 
@@ -508,9 +617,9 @@ describe('changing a family’s shard count in the store', () => {
       put: async (key, text, version) =>
         key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
     };
-    await expect(reshardFamily(never, US, NOW, to(3))).rejects.toThrow(PublishContendedError);
+    expect(await reshardFamily(never, US, NOW, to(3))).toMatchObject({ why: 'contended' });
     expect(m.objects.has(lock)).toBe(false);
-    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toMatchObject({ why: 'right' });
     expect(m.objects.has(lock)).toBe(false);
   });
 
@@ -521,10 +630,31 @@ describe('changing a family’s shard count in the store', () => {
     const until = new Date(NOW.getTime() + 60_000).toISOString();
     m.set(lock, `${JSON.stringify({ until })}\n`);
     const before = new Map(m.objects);
-    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'busy',
+      files: 0,
+      retries: 0,
+      marked: false,
+    });
     expect(new Map(m.objects)).toEqual(before);
+    // A mark on the family's file is not this call's to take off, and is said.
+    const file = m.shard('1-0') as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    const marked = new Map(m.objects);
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'busy',
+      files: 0,
+      retries: 0,
+      marked: true,
+    });
+    expect(new Map(m.objects)).toEqual(marked);
+    m.set(shardKey(US, '1-0'), shardText(file));
     // Another family's lock is not this one's.
-    expect(await reshardFamily(m.store, { ...US, family: 'data' }, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(m.store, { ...US, family: 'data' }, NOW, to(2))).toMatchObject({
+      why: 'unreadable',
+    });
     // Once it has run out (its run is dead), it is taken over; so is one that says nothing.
     const later = new Date(NOW.getTime() + 60_000);
     expect(await reshardFamily(m.store, US, later, to(2))).toMatchObject({ from: 1, to: 2 });
@@ -549,7 +679,7 @@ describe('changing a family’s shard count in the store', () => {
         return m.store.put(key, text, version);
       },
     };
-    expect(await reshardFamily(beaten, US, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(beaten, US, NOW, to(2))).toMatchObject({ why: 'busy' });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     // The other's lock is not removed.
     expect(m.objects.has(lock)).toBe(true);
@@ -560,9 +690,9 @@ describe('changing a family’s shard count in the store', () => {
     await publish(m.store, [{ new: job('1') }]);
     const file = m.objects.get(shardKey(US, '1-0')) as Stored;
     m.objects.delete(shardKey(US, '1-0'));
-    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toMatchObject({ why: 'unreadable' });
     m.set(shardKey(US, '1-0'), 'not a snapshot file\n');
-    expect(await reshardFamily(m.store, US, NOW, to(2))).toBeUndefined();
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toMatchObject({ why: 'unreadable' });
     expect(m.objects.has(shardKey(US, '2-0'))).toBe(false);
     expect(m.manifest()?.families.software?.shards).toBe(1);
     m.set(shardKey(US, '1-0'), file.text);
@@ -576,7 +706,7 @@ describe('changing a family’s shard count in the store', () => {
     m.set(shardKey(US, '2-0'), shardText({ seq: 40, lines: [], gone: [] }));
     m.set(shardKey(US, '2-1'), 'not a snapshot file\n');
     const report = await reshardFamily(m.store, US, LATER, to(2));
-    expect(report).toMatchObject({ from: 1, to: 2, files: 2 });
+    expect(report).toMatchObject({ from: 1, to: 2, files: 3 });
     expect(m.manifest()?.families.software).toMatchObject({ seq: 41, shards: 2, jobs: 2 });
     expect(m.shard('2-0')?.seq).toBe(41);
     expect(m.shard('2-1')?.seq).toBe(41);
@@ -640,8 +770,244 @@ describe('changing a family’s shard count in the store', () => {
       put: async (key, text, version) =>
         key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
     };
-    await expect(reshardFamily(never, US, LATER, to(3))).rejects.toThrow(PublishContendedError);
+    expect(await reshardFamily(never, US, LATER, to(3))).toMatchObject({
+      done: false,
+      why: 'contended',
+      retries: 7,
+      files: 24,
+    });
     expect(m.manifest()?.families.software?.shards).toBe(2);
+  });
+
+  it('says a mark it could not take off the family’s own file, and takes it off the next time', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    // A publisher that writes throughout: the manifest's writes are lost, and so are the
+    // writes that would take the mark off again.
+    let marked = false;
+    const never: ReshardStore = {
+      ...m.store,
+      put: async (key, text, version) => {
+        if (key === manifestKey('us', 'it')) return false;
+        if (key === shardKey(US, '1-0')) {
+          if (marked) return false;
+          marked = true;
+        }
+        return m.store.put(key, text, version);
+      },
+    };
+    // The mark, and the two new files at each of eight attempts.
+    expect(await reshardFamily(never, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'contended',
+      files: 17,
+      retries: 7,
+      marked: true,
+    });
+    expect(m.shard('1-0')?.old).toBe(true);
+    expect(await reshardFamily(m.store, US, NOW)).toEqual({
+      done: false,
+      why: 'right',
+      files: 1,
+      retries: 0,
+      marked: false,
+    });
+    expect(m.shard('1-0')?.old).toBeUndefined();
+  });
+
+  it.each([
+    ['is gone', false],
+    ['no longer names the family', true],
+  ])('takes its own mark off when the manifest %s before it could commit', async (_, named) => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0');
+    const key = manifestKey('us', 'it');
+    const lost: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at !== key) return m.store.put(at, text, version);
+        if (named) m.set(key, `${JSON.stringify({ ...m.manifest(), families: {} })}\n`);
+        else m.objects.delete(key);
+        return false;
+      },
+    };
+    // The mark, the two new files, and the mark's removal.
+    expect(await reshardFamily(lost, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 4,
+      retries: 1,
+      marked: false,
+    });
+    // The family's file as it was: a publisher that finds no entry takes it up.
+    expect(m.shard('1-0')).toEqual(file);
+    await publish(m.store, [{ new: job('2') }]);
+    expect(m.shard('1-0')?.lines).toHaveLength(2);
+  });
+
+  it('knows its own mark when the answer to its write was lost', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0');
+    const key = manifestKey('us', 'it');
+    let first = true;
+    const lossy: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at === key) {
+          m.objects.delete(key);
+          return false;
+        }
+        const done = await m.store.put(at, text, version);
+        if (at !== shardKey(US, '1-0') || !first) return done;
+        // Written, and said as refused: the answer was lost and the retry lost to itself.
+        first = false;
+        return false;
+      },
+    };
+    // Counted: the two new files and the mark's removal (not the write said as refused).
+    expect(await reshardFamily(lossy, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 3,
+      retries: 2,
+      marked: false,
+    });
+    expect(m.shard('1-0')).toEqual(file);
+  });
+
+  it('does not say a mark for a family of several shards when the store fails', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    await reshardFamily(m.store, US, NOW, to(2));
+    const key = manifestKey('us', 'it');
+    let refused = false;
+    const broken: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at !== key) return m.store.put(at, text, version);
+        refused = true;
+        return false;
+      },
+      get: async (at) => {
+        if (refused && at === key) throw new Error('the store is down');
+        return m.store.get(at);
+      },
+    };
+    // The change of two shards to three stops at the second attempt's read: thrown, as
+    // any failure of the store.
+    await expect(reshardFamily(broken, US, LATER, to(3))).rejects.toThrow('the store is down');
+    // With its time up instead, it ends as left, and the mark cannot be looked at: none is
+    // said, because the family has two shards.
+    refused = false;
+    expect(await reshardFamily(broken, US, LATER, to(3), () => true)).toEqual({
+      done: false,
+      why: 'time',
+      files: 3,
+      retries: 0,
+      marked: false,
+    });
+  });
+
+  it('takes off a mark it found on the family’s own file when the manifest is gone before it could commit', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0') as ShardFile;
+    // Left by a change that died.
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    const key = manifestKey('us', 'it');
+    const lost: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        if (at !== key) return m.store.put(at, text, version);
+        m.objects.delete(key);
+        return false;
+      },
+    };
+    expect(await reshardFamily(lost, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 3,
+      retries: 1,
+      marked: false,
+    });
+    expect(m.shard('1-0')).toEqual(file);
+  });
+
+  it('leaves a mark that is not its own when no manifest names the family', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const file = m.shard('1-0') as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    m.objects.delete(manifestKey('us', 'it'));
+    // Not known to be the family's own: a file of a count before says the same.
+    expect(await reshardFamily(m.store, US, NOW, to(2))).toEqual({
+      done: false,
+      why: 'unreadable',
+      files: 0,
+      retries: 0,
+      marked: false,
+    });
+    expect(m.shard('1-0')?.old).toBe(true);
+  });
+
+  it('leaves the mark on the old file when the manifest is lost right after the commit', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const key = manifestKey('us', 'it');
+    const lost: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        const done = await m.store.put(at, text, version);
+        if (at === key && done) m.objects.delete(key);
+        return done;
+      },
+    };
+    expect(await reshardFamily(lost, US, NOW, to(2))).toMatchObject({ done: true, files: 3 });
+    // The file is one of a count the family has left: it stays what it says.
+    expect(m.shard('1-0')?.old).toBe(true);
+  });
+
+  it('says a change that committed when the mark cannot be looked at after it', async () => {
+    const m = memory();
+    await publish(m.store, [{ new: job('1') }]);
+    const key = manifestKey('us', 'it');
+    let committed = false;
+    const broken: ReshardStore = {
+      ...m.store,
+      put: async (at, text, version) => {
+        const done = await m.store.put(at, text, version);
+        if (at === key && done) committed = true;
+        return done;
+      },
+      get: async (at) => {
+        if (committed && at === key) throw new Error('the store is down');
+        return m.store.get(at);
+      },
+    };
+    expect(await reshardFamily(broken, US, NOW, to(2))).toEqual({
+      done: true,
+      from: 1,
+      to: 2,
+      files: 3,
+      retries: 0,
+      marked: false,
+    });
+    expect(m.objects.has(reshardLockKey(US))).toBe(false);
+    // To one shard: the new file's mark stays, and is said; the next call takes it off.
+    committed = false;
+    expect(await reshardFamily(broken, US, LATER, to(1))).toEqual({
+      done: true,
+      from: 2,
+      to: 1,
+      files: 1,
+      retries: 0,
+      marked: true,
+    });
+    expect(m.shard('1-0')?.old).toBe(true);
+    expect(await reshardFamily(m.store, US, LATER)).toMatchObject({ files: 1, marked: false });
+    expect(m.shard('1-0')?.old).toBeUndefined();
   });
 
   it('gives up between two attempts when the run’s time is nearly up, and says its work', async () => {
@@ -653,14 +1019,18 @@ describe('changing a family’s shard count in the store', () => {
         key === manifestKey('us', 'it') ? false : m.store.put(key, text, version),
     };
     let asked = 0;
-    const error = await reshardFamily(never, US, NOW, to(2), () => ++asked >= 3).catch((e) => e);
-    // Asked before the second, third and fourth attempt; the fourth is not made.
+    const cut = await reshardFamily(never, US, NOW, to(2), () => ++asked >= 3);
+    // Asked before the second, third and fourth attempt; the fourth is not made. Written:
+    // the old file's mark, the two new files at each of three attempts, and the mark's
+    // removal at the end.
     expect(asked).toBe(3);
-    expect(error).toBeInstanceOf(ReshardContendedError);
-    expect(error).toBeInstanceOf(PublishContendedError);
-    expect(error).toMatchObject({ files: 6, retries: 2 });
-    const all = await reshardFamily(never, US, NOW, to(2)).catch((e) => e);
-    expect(all).toMatchObject({ files: 16, retries: 7 });
+    expect(cut).toEqual({ done: false, why: 'time', files: 8, retries: 2, marked: false });
+    // The family's only file is its file still, and says nothing else.
+    expect(m.shard('1-0')?.old).toBeUndefined();
+    expect(m.shard('1-0')?.lines).toHaveLength(1);
+    const all = await reshardFamily(never, US, NOW, to(2));
+    expect(all).toEqual({ done: false, why: 'contended', files: 18, retries: 7, marked: false });
+    expect(m.shard('1-0')?.old).toBeUndefined();
     expect(m.manifest()?.families.software?.shards).toBe(1);
   });
 
@@ -840,11 +1210,11 @@ describe('changing a family’s shard count in the store', () => {
       done.add('a');
       queueMicrotask(next);
     };
-    const changes: (Awaited<ReturnType<typeof reshardFamily>> | undefined)[] = [];
+    const changes: Awaited<ReturnType<typeof reshardFamily>>[] = [];
     const change = async (who: string) => {
       const report = await reshardFamily(gated(who), US, NOW, () => count);
       changes.push(report);
-      retried += report?.retries ?? 0;
+      retried += report.retries;
       done.add(who);
       queueMicrotask(next);
     };
@@ -856,11 +1226,11 @@ describe('changing a family’s shard count in the store', () => {
 
     // One change did it; a second one gave way, or found the count right.
     expect(
-      changes.filter((report) => report !== undefined),
+      changes.filter((report) => report.done),
       label,
     ).toHaveLength(1);
     expect(
-      changes.find((report) => report !== undefined),
+      changes.find((report) => report.done),
       label,
     ).toMatchObject({
       from,
@@ -884,6 +1254,8 @@ describe('changing a family’s shard count in the store', () => {
     expect(lines.every((line) => line.seq <= family.seq)).toBe(true);
     expect(family.jobs, label).toBe(3);
     expect(m.objects.has(reshardLockKey(US))).toBe(false);
+    // The only file of a family of one shard is its own, and says nothing else.
+    if (count === 1) expect(m.shard('1-0')?.old, label).toBeUndefined();
     return { retried };
   }
 

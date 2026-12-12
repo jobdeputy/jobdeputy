@@ -23,8 +23,9 @@ import { filled, isObject, type Json, list, overBytes, parseJson } from './json.
  * **Built, not registered:** Oracle's reference marks the list's `requisitionList` child (and its
  * other children) "only for Oracle internal use", and does not say the resource may be read
  * without signing in; Oracle's terms of use answered 403 and were not read. Nothing runs it: it
- * is in no registry, switch, script or nightly check, and is only unit-tested. Registering it is
- * a separate PR after the maintainer's review.
+ * is in no registry, switch, script or nightly check, and is only unit-tested. It is waiting on a
+ * permission request (the maintainer's decision, 2026-12-11); registering it is a separate PR
+ * after that.
  *
  * A board is a host and a site (`CX_1`), written as the `slug` `<host>/<site>`. A career site on
  * the employer's own domain is not read: its host names no platform.
@@ -298,7 +299,7 @@ export const oracle = feedAdapter<'oracle'>({
   hosts: [ORACLE_HOST],
   // Oracle's terms of use; they answered 403 when this adapter was built.
   termsUrl: 'https://www.oracle.com/legal/terms.html',
-  // Not reviewed: set on the maintainer's review, in the PR that registers it.
+  // Not reviewed: waiting on a permission request (2026-12-11); set in the PR that registers it.
   reviewedOn: '',
   // The list has the posting date only; one job has its description and posting time.
   supports: { descriptionInList: false, etag: false, postedAt: 'date' },

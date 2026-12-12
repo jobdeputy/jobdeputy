@@ -1377,8 +1377,8 @@ describe('the shard count and the files no manifest names (#382)', () => {
       resharded: ['us/it/software: 1 to 2'],
       orphans: 0,
       real: 1,
-      // The repair's own write, and the two new files.
-      written: 3,
+      // The repair's own write, the old file's mark, and the two new files.
+      written: 4,
       failed: [],
     });
     expect(m.manifest()?.families.software).toMatchObject({
@@ -1506,8 +1506,9 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(before).toHaveLength(3);
     m.at(NOW);
     const old = new Map(before.map((key) => [key, m.objects.get(`catalog/snapshots/v1/${key}`)]));
-    // The family is built as one of one shard (and said, as differences). No file goes,
-    // and none is written over: the count, which its size would change, is left too.
+    // The family is built as one of one shard (and said, as differences): its marked `1-0`
+    // is built anew from the table. No file goes, the files of two shards are left as they
+    // were, and the count, which its size would change, is left too.
     const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
     expect(report).toMatchObject({ orphans: 0, resharded: [], reshardLeft: [], failed: [] });
     expect(m.removed).toEqual([]);
@@ -1515,6 +1516,11 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(m.locks).toHaveLength(1);
     expect(keys(m)).toEqual(before);
     expect(m.manifest()?.families.software?.shards).toBe(1);
+    // The file of the count before the change was marked: not taken up, but built anew
+    // from the table, and the family's own now.
+    expect(lineIds(m.shard('1-0')).sort()).toEqual([id('1'), id('2'), id('3')]);
+    expect(m.shard('1-0')?.old).toBeUndefined();
+    expect(report.mended.missing).toBe(3);
     for (const key of ['us/it/software/2-0.jsonl.gz', 'us/it/software/2-1.jsonl.gz']) {
       expect(m.objects.get(`catalog/snapshots/v1/${key}`)).toBe(old.get(key));
     }
@@ -1587,12 +1593,13 @@ describe('the shard count and the files no manifest names (#382)', () => {
       // The time is nearly up once the change is at work: asked before its second attempt.
       outOfTime: changing,
     });
-    // One attempt, not eight; its two files are counted, and the run goes on to its end.
+    // One attempt, not eight; its files (the old one's mark, the two new ones, and the
+    // mark's removal) are counted, and the run goes on to its end.
     expect(refused).toBe(1);
     expect(report).toMatchObject({
-      reshardLeft: ['us/it/software'],
+      reshardLeft: ['us/it/software: time'],
       resharded: [],
-      written: 2,
+      written: 4,
       retries: 0,
       failed: [],
     });
@@ -1642,14 +1649,17 @@ describe('the shard count and the files no manifest names (#382)', () => {
     };
     const report = await run(m, table(...all), { shardsFor: small });
     expect(report).toMatchObject({
-      reshardLeft: ['us/it/data'],
+      reshardLeft: ['us/it/data: contended'],
       resharded: ['us/it/software: 1 to 2'],
       failed: [],
       orphans: 1,
     });
     // What the change that gave up wrote and how often it started again are counted:
-    // eight attempts of two files for `data`, and the two files of `software`.
-    expect(report).toMatchObject({ retries: 7, written: 18 });
+    // for `data` the old file's mark, eight attempts of two files and the mark's removal,
+    // for `software` the mark and its two files.
+    expect(report).toMatchObject({ retries: 7, written: 21 });
+    expect(m.shard('1-0', { ...US, family: 'data' })?.old).toBeUndefined();
+    expect(m.shard('1-0')?.old).toBe(true);
     expect(m.manifest()?.families.data?.shards).toBe(1);
     expect(m.manifest()?.families.software?.shards).toBe(2);
     expect(m.removed).toEqual([leftover]);
@@ -1664,9 +1674,62 @@ describe('the shard count and the files no manifest names (#382)', () => {
     const text = `${JSON.stringify({ until: new Date(NOW.getTime() + 60_000).toISOString() })}\n`;
     m.objects.set(lock, { text, version: 'theirs' });
     const report = await run(m, table(job('1'), job('2'), job('3')), { shardsFor: small });
-    expect(report).toMatchObject({ resharded: [], reshardLeft: [], failed: [], written: 0 });
+    // Said as left: the log does not read as if the count were right.
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: ['us/it/software: busy'],
+      markedLeft: [],
+      failed: [],
+      written: 0,
+    });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     expect(m.objects.get(lock)).toEqual({ text, version: 'theirs' });
+  });
+
+  it('says a one-shard family whose file stays marked, apart from the counts left', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const file = m.shard() as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    const lock = reshardLockKey(US);
+    const text = `${JSON.stringify({ until: new Date(NOW.getTime() + 60_000).toISOString() })}\n`;
+    m.objects.set(lock, { text, version: 'theirs' });
+    // The count is right: nothing is left of the counts, and the mark is said.
+    const report = await run(m, table(job('1')));
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: [],
+      markedLeft: ['us/it/software'],
+      failed: [],
+      written: 0,
+    });
+    expect(m.shard()?.old).toBe(true);
+    // Without the lock the next run takes it off, and says nothing.
+    m.objects.delete(lock);
+    expect(await run(m, table(job('1')))).toMatchObject({ markedLeft: [], written: 1 });
+    expect(m.shard()).toEqual(file);
+  });
+
+  it('takes the mark off a one-shard family’s file that a run left there when it died', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const file = m.shard() as ShardFile;
+    m.set(shardKey(US, '1-0'), shardText({ ...file, old: true }));
+    // The count is right (the tests' default keeps it), and the file is the family's.
+    const report = await run(m, table(job('1')));
+    expect(report).toMatchObject({
+      resharded: [],
+      reshardLeft: [],
+      markedLeft: [],
+      written: 1,
+      real: 0,
+      failed: [],
+    });
+    expect(m.shard()).toEqual(file);
+    expect(m.locks).toEqual([reshardLockKey(US)]);
+    // Nothing the second time.
+    expect(await run(m, table(job('1')))).toMatchObject({ written: 0 });
+    expect(m.locks).toHaveLength(1);
   });
 
   it('puts back a job that a change of its key left in no file', async () => {

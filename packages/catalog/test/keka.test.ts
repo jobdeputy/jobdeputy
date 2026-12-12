@@ -15,7 +15,7 @@ import { KEKA_HOST, keka, kekaBoardFromUrl, kekaRequest, parseKeka } from '../sr
  * #397: Keka's links, and what a career page's JSON list becomes. The fixture keeps the shape of
  * a real answer (2026-12-10), with three jobs written for it under the name `acme`; the contract
  * suite (adapters.contract.test.ts) checks the rest. Built, not registered: nothing that runs
- * reaches it until the maintainer has reviewed Keka's terms.
+ * reaches it while it waits on a permission request (the maintainer's decision, 2026-12-11).
  */
 
 const NOW = new Date('2026-12-10T12:00:00Z');

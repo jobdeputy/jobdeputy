@@ -1216,11 +1216,14 @@ describe('crawl worker: the catalog (#374)', () => {
   });
 
   // #395: the same for Teamtailor and Pinpoint, whose every page on the company's host names
-  // the board, the site's root included.
+  // the board, the site's root included; #512: and Zoho Recruit, on its own host or on Zoho's
+  // own career site, the one employer domain it accepts.
   describe.each([
     ['teamtailor', 'https://acme.teamtailor.com/', 'teamtailor:acme'],
     ['pinpoint', 'https://acme.pinpointhq.com/', 'pinpoint:acme'],
-  ] as const)('a %s board, which only the catalog reads (#395)', (id, site, key) => {
+    ['zohorecruit', 'https://acme.zohorecruit.in/', 'zohorecruit:acme.zohorecruit.in'],
+    ['zohorecruit', 'https://careers.zohocorp.com/', 'zohorecruit:careers.zohocorp.com'],
+  ] as const)('a %s board, which only the catalog reads (#395, #512)', (id, site, key) => {
     const boardRow = (status: CatalogBoard['status']) => row({ boardKey: key, status });
     function siteHops(ctx: ReturnType<typeof withCatalog>) {
       const requested: string[] = [];
