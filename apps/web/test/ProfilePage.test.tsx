@@ -51,7 +51,7 @@ describe('ProfilePage', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
-          <ProfilePage profile={saved} />
+          <ProfilePage profile={saved} onSignedOut={() => undefined} />
         </ApiContext.Provider>
       </QueryClientProvider>,
     );

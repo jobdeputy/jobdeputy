@@ -26,6 +26,8 @@ export function ConfirmSheet({
   onConfirm,
   onCloseAutoFocus,
   children,
+  danger = false,
+  confirmDisabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -42,6 +44,10 @@ export function ConfirmSheet({
   onCloseAutoFocus?: (event: Event) => void;
   /** #248: more to read before answering, under the description (a list). */
   children?: ReactNode;
+  /** #535: the answer can't be undone and loses data (deleting the account): in the danger colour. */
+  danger?: boolean;
+  /** #535: the answer waits for something in `children` (a typed confirmation). */
+  confirmDisabled?: boolean;
 }) {
   return (
     <AlertDialog.Root
@@ -77,7 +83,13 @@ export function ConfirmSheet({
             {error}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <Button pending={pending} pendingLabel={pendingLabel} onClick={onConfirm}>
+            <Button
+              pending={pending}
+              pendingLabel={pendingLabel}
+              aria-disabled={(confirmDisabled && !pending) || undefined}
+              className={cn(danger && 'bg-destructive text-white data-pending:bg-destructive')}
+              onClick={onConfirm}
+            >
               {confirm}
             </Button>
             <AlertDialog.Cancel asChild>

@@ -10,6 +10,7 @@ import { copy, fill } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { type Role, useRoles } from '@/lib/api/roles.ts';
 import { ApplicationAnswers } from './answers-section.tsx';
+import { DeleteAccount } from './delete-account.tsx';
 import {
   cityField,
   linkFields,
@@ -41,7 +42,14 @@ import { RolesForm } from './roles-form.tsx';
  * edited with the set-up's editor. The prototype's readiness overview waits for the sections it
  * counts.
  */
-export function ProfilePage({ profile }: { profile: Profile }) {
+export function ProfilePage({
+  profile,
+  onSignedOut,
+}: {
+  profile: Profile;
+  /** #535: after the account's deletion has started. */
+  onSignedOut: () => void;
+}) {
   const text = copy.profilePage;
   // "Name and headline saved.": said once a group's form closes (focus is back on its Edit).
   const { spoken, say } = useSaying();
@@ -51,6 +59,7 @@ export function ProfilePage({ profile }: { profile: Profile }) {
       <AboutYou profile={profile} say={say} />
       <JobPreferences say={say} />
       <ApplicationAnswers say={say} />
+      <DeleteAccount onSignedOut={onSignedOut} />
       <p role="status" className="sr-only">
         {spoken}
       </p>

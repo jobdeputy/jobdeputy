@@ -6,6 +6,7 @@ import {
   DEFAULT_APPLY_COMPANY_LIMIT,
   DEFAULT_APPLY_COOLDOWN_DAYS,
 } from '@jobdeputy/shared/applications';
+import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import {
   AUTO_APPLY_ERRORS,
   type AutoApplySetting,
@@ -687,6 +688,16 @@ export function createFakeApi({
       // #324: the private beta's invites, as apps/api/src/admin-invites.ts answers them (the
       // fake auth decides who sees the page; the fake API lets anyone in). An address with
       // "no-email" in it comes back invited but not emailed.
+      // #535: deleting the account, as `DELETE /me` checks it (the typed words, a recent sign-in).
+      if (path === '/me' && method === 'DELETE') {
+        if ((body as { confirm?: unknown } | undefined)?.confirm !== DELETE_CONFIRMATION) {
+          throw new ApiError('invalid', { status: 400, code: 'confirmation-required' });
+        }
+        if (reauthRequired()) {
+          throw new ApiError('forbidden', { status: 403, code: AUTO_APPLY_ERRORS.reauth });
+        }
+        return { status: 'deleting', requestedAt: new Date().toISOString() } as T;
+      }
       if (path === ADMIN_INVITES_PATH && method === 'GET') return { invites: [...invites] } as T;
       if (path === ADMIN_INVITES_PATH && method === 'POST') {
         const checked = inviteInput.safeParse(body);
