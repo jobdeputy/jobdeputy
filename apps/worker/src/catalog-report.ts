@@ -75,6 +75,11 @@ export interface ReportInput {
   /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
   snapshotUnread?: string | undefined;
   /**
+   * #382: why the visits' jobs for the publisher's check (`settled`) could not be read: the
+   * check is left out, and said; the rest of the snapshot's lines stay.
+   */
+  settledUnread?: string | undefined;
+  /**
    * #382: the jobs totals (`catalogQueries.jobs`) of the day less its first and last
    * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log of the day must show a batch for.
    */
@@ -226,12 +231,21 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const visits = input.visits.filter((row) => num(row, 'visits') > 0);
   const snapshot =
     input.snapshotUnread === undefined
-      ? snapshotLines(
-          input.publish,
-          input.repair,
-          writtenJobs(input.settled),
-          new Date(input.end.getTime() - DAY_MS),
-        )
+      ? (() => {
+          const lines = snapshotLines(
+            input.publish,
+            input.repair,
+            // (A failed read of them has no rows: nothing is held against the publisher.)
+            writtenJobs(input.settled),
+            new Date(input.end.getTime() - DAY_MS),
+          );
+          if (input.settledUnread !== undefined) {
+            lines.lines.push(
+              `Snapshot: whether every job the visits wrote has a batch was not checked (${input.settledUnread}).`,
+            );
+          }
+          return lines;
+        })()
       : {
           lines: [`Snapshot: its logs could not be read (${input.snapshotUnread}).`],
           publisher: [
@@ -396,11 +410,16 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   // The snapshot's three: one that fails is said in the report, and does not cost the day
   // its visit totals.
   let snapshotUnread: string | undefined;
-  const soft = (task: () => Promise<Row[]>) => () =>
-    task().catch((error: unknown): Row[] => {
-      snapshotUnread ??= error instanceof Error ? error.message : String(error);
-      return [];
-    });
+  let settledUnread: string | undefined;
+  const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  const soft =
+    (task: () => Promise<Row[]>, settledOnly = false) =>
+    () =>
+      task().catch((error: unknown): Row[] => {
+        if (settledOnly) settledUnread ??= why(error);
+        else snapshotUnread ??= why(error);
+        return [];
+      });
   const [
     visits,
     jobs,
@@ -441,6 +460,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
         new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
         new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
       ),
+      true,
     ),
   ]);
   const tripped = (
@@ -463,6 +483,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     repair: repair?.[0],
     settled: settled?.[0],
     snapshotUnread,
+    settledUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

@@ -597,7 +597,13 @@ describe('sendCatalogReport (#383)', () => {
       return rows[text as keyof typeof rows] ?? [];
     };
     await expect(sendCatalogReport(third.d)).resolves.toEqual({ sent: true });
-    expect(third.published[0]?.[1]).toContain('its logs could not be read (throttled)');
+    // Only the check against the visits is left out, and said; the publisher's lines stay.
+    const text = third.published[0]?.[1] ?? '';
+    expect(text).toContain(
+      'Snapshot: whether every job the visits wrote has a batch was not checked (throttled).',
+    );
+    expect(text).not.toContain('its logs could not be read');
+    expect(text).toContain('Snapshot: 4 publisher batch(es)');
     // A query of the visits': no report, and the run fails.
     const lost = deps(rows);
     lost.d.query = async (_groups, text) => {
