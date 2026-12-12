@@ -62,6 +62,9 @@ describe('scrubPersonalData, the gaps of #517', () => {
     expect(scrubPersonalData('Jane Doe, 415.555.0100')).toBe('');
     // A heading above stays.
     expect(scrubPersonalData('Our Mission\nPhone: +1 415 555 0100')).toBe('Our Mission');
+    for (const heading of ['Get In Touch', 'Privacy Notice', 'Next Steps', 'Hiring Process']) {
+      expect(scrubPersonalData(`${heading}\nEmail: jobs@example.com`)).toBe(heading);
+    }
     expect(scrubPersonalData('About Acme\nWe build tools.\nEmail: jobs@example.com')).toBe(
       'About Acme\nWe build tools.',
     );
