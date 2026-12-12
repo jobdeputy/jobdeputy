@@ -708,7 +708,7 @@ export function diffListed(
       (had && !newText && !(moved.dropFacets && wanted)) ||
       (waiting && revisedOnly) ||
       // Wanted again only for its facts (`kept`): still so, its text still served.
-      (waiting && old.detail.kept === true && !newText)
+      (waiting && old.detail.kept === true && !newText && wanted)
         ? old.detail
         : had && !newText
           ? // Read again for the new field's facts; the text it has is still served.

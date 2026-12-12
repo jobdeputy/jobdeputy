@@ -152,7 +152,7 @@ export function launchedTexts(
     if (
       job.detail.state === 'fetched' &&
       // Not one given up on a fetch again (it keeps its text, and its tries).
-      job.detail.tries === undefined &&
+      (job.detail.tries ?? 0) < TEXT_TRIES &&
       job.facets === undefined &&
       hasFacets(job.field) &&
       launched(job.field, job.countries ?? [])

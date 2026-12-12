@@ -42,7 +42,7 @@ const PHONE_NAMED_BEFORE =
   /(?<![\p{L}\p{N}])(?:[Cc]all|[Rr]ing|[Tt]ext|[Rr]each|[Pp]hone) \p{Lu}\p{Ll}+ (?:on|at) ?$/u;
 /** Near a number, words that say it is a figure or a code, not a phone. */
 const AMOUNT_NEAR =
-  /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|users|customers|employees|ticket|order|invoice|sku|budget|salary|worth)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|users|customers|employees|ticket|order|invoice|sku|budget|salary|worth)(?:[\s.:#-]+\p{L}+){0,2}[\s.:#-]*$/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
@@ -257,7 +257,7 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
   // A figure's words just before ("Revenue grew to 2000000000", "Ticket 4155550100"): unless a
   // label said otherwise (above), not a phone.
-  if (AMOUNT_NEAR.test(before)) return false;
+  if (!marked && AMOUNT_NEAR.test(before)) return false;
   // With no "+", area code or label, only the usual national shapes are phones: dates, times,
   // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
   // "1 000 000 000", "192.168.100.200") are not. A run of ten digits is one unless it starts
@@ -374,13 +374,15 @@ function namesContact(line: string): boolean {
 const LABEL_ONLY =
   /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|contact|reach|write|text|at|or|and|on|us|me|to)[\s\p{P}]*)*$/iu;
 
-/** Where a sentence ends: not after a title or an initial ("Dr. Priya Sharma", "St. Clair"). */
-const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr|\p{Lu}))[.!?])\s+/u;
+/** Where a sentence ends: not after a title ("Dr. Priya Sharma", "St. Clair"). */
+const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr))[.!?])\s+/u;
 
 /** The description with recruiters' personal data removed. */
 export function scrubPersonalData(text: string): string {
   /** Lines (by index) whose contact data went: a name or title right under them goes too. */
   let signature = 0;
+  /** A name stood just above (a dropped contact line, or a name line): a title may follow. */
+  let named = false;
   const all = text.split('\n');
   const lines = all.flatMap((original, index) => {
     // Under a line whose contact data went, a recruiter's title, or a name with one right under
@@ -388,11 +390,14 @@ export function scrubPersonalData(text: string): string {
     if (signature > 0) {
       const trimmed = original.trim();
       const titled = (line: string | undefined) => TITLE_LINE.test(line?.trim() ?? '');
-      if (
-        titled(trimmed) ||
-        (NAME_LINE.test(trimmed) && isPersonName(trimmed) && titled(all[index + 1]))
-      ) {
+      if (named && titled(trimmed)) {
         signature -= 1;
+        named = false;
+        return [];
+      }
+      if (NAME_LINE.test(trimmed) && isPersonName(trimmed) && titled(all[index + 1])) {
+        signature -= 1;
+        named = true;
         return [];
       }
       signature = 0;
@@ -402,6 +407,7 @@ export function scrubPersonalData(text: string): string {
       // that name whom to contact.
       if (original.split(SENTENCE_END).length === 1) {
         signature = 2;
+        named = true;
         return [];
       }
     }
@@ -440,6 +446,7 @@ export function scrubPersonalData(text: string): string {
     }
     if (!personal) return [line];
     signature = 2;
+    named = false;
     const left = line
       .replace(/\(\s*\)|\[\s*\]/g, '')
       .replace(/ {2,}/g, ' ')

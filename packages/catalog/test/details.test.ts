@@ -174,12 +174,16 @@ describe('a job once its description is stored (#381)', () => {
         job('has-text', { detail: { state: 'fetched' }, countries: ['US'], facets: {} }),
         // Fetched with no facts read for its field (it moved in while IT was not launched).
         job('no-facts', { detail: { state: 'fetched' }, countries: ['US'] }),
+        // A failed request's try alone does not keep it out; a given-up one does.
+        job('tried-once', { detail: { state: 'fetched', tries: 1 }, countries: ['US'] }),
+        job('given-up-fetched', { detail: { state: 'fetched', tries: 3 }, countries: ['US'] }),
       ],
       launched,
     );
     expect(marked.map((j) => [j.jobId, j.detail, j.rev])).toEqual([
       ['yes', { state: 'wanted' }, 4],
       ['no-facts', { state: 'wanted', kept: true }, 4],
+      ['tried-once', { state: 'wanted', kept: true }, 4],
     ]);
   });
 

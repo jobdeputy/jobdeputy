@@ -81,6 +81,13 @@ describe('scrubPersonalData (#381)', () => {
       expect(scrubPersonalData(line)).toBe(line);
     }
     expect(scrubPersonalData('Speak with our recruiter at 4155550100.')).not.toMatch(/4155550100/);
+    // A marked phone after a figure's word is still one; a heading under a contact line stays.
+    expect(scrubPersonalData('In order to reach Jane, +44 20 7946 0958')).not.toMatch(/7946/);
+    expect(
+      scrubPersonalData('Questions: careers@acme.com\nHiring Manager\nYou will report.'),
+    ).toMatch(/\nHiring Manager\nYou will report\.$/);
+    const long = `${'Work on payments for teams. '.repeat(12)}Roles across the U.S. Contact Jane Doe for details.`;
+    expect(scrubPersonalData(long)).not.toMatch(/Jane/);
     for (const line of [
       'Hiring Manager Interview: Technical Deep Dive',
       'Recruiter Screen: Thirty Minutes',

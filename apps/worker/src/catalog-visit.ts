@@ -920,10 +920,10 @@ export async function runVisit(
       // `tries` say so), and a request for it settled. Not `goneAt`, which is a posting's own
       // "no text". A text stored before stays.
       settled.add(job.jobId);
-      if (job.detail.state === 'fetched') return noText(job, rev);
       // Wanted again with its text kept (`kept`): that text stays served, its tries kept, so a
       // launch does not want it again (`launchedTexts`).
-      if (job.detail.kept === true) {
+      // So too a fetched job whose fetch again was given up (a person's request).
+      if (job.detail.state === 'fetched' || job.detail.kept === true) {
         return {
           ...job,
           detail: { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES },
@@ -1571,6 +1571,8 @@ export async function runVisit(
   let result: Awaited<ReturnType<typeof readList>>;
   try {
     result = await readList();
+    // #381: a list read counts as getting somewhere, for a launch's marking left.
+    textsProgressed = true;
   } catch (error) {
     // #380: the classifier's fault, neither the board's nor the site's: a skip, so the board's
     // failures, status and tier stay, no validator is saved, and the adapter is never counted.
