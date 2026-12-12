@@ -1010,9 +1010,12 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           // the next wrong one (this one would wait a week). Only a change that leg makes
           // again: it judges by the manifest's counts alone, so a shrink, or a grow only the
           // duplicates ask for, waits for next week's run all the same; and not a second time
-          // at the family a leg was handed in this step, which goes on past it instead.
+          // at the family a leg began this step at, which goes on past it instead.
           const again = wanted(entry.jobs, entry.shards) > entry.shards;
-          const handedHere = shardsOnly && family === deps.fromFamily;
+          // (The family it began this step at: the one handed, or the first after it when
+          // that one is gone.)
+          const handedHere =
+            shardsOnly && report.startedAt === id && report.startedFamily === family;
           if (result.why === 'time' && again && !handedHere) {
             if (result.marked) report.markedLeft.push(`${id}/${family}`);
             stop('time', family, true);

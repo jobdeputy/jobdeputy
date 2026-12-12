@@ -1824,6 +1824,28 @@ describe('the shard count and the files no manifest names (#382)', () => {
       outOfTime: () => again.objects.has(reshardLockKey(DATA)) || again.locks.length > 0,
     });
     expect(second).toMatchObject({ reshardLeft: ['us/it/data: time'], stoppedFamily: 'software' });
+    // The same when the family it was handed is gone: data, the first it began at, is its own.
+    const gone = memory();
+    await streamed(
+      gone.store,
+      all.map((j) => ({ new: j })),
+    );
+    const gonePut = gone.store.put;
+    gone.store.put = async (key, text, version) => {
+      if (gone.objects.has(reshardLockKey(DATA)) && key === manifestKey('us', 'it')) {
+        gone.store.put = gonePut;
+        return false;
+      }
+      return gonePut(key, text, version);
+    };
+    const third = await run(gone, table(...all), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'banking',
+      shardsOnly: true,
+      outOfTime: () => gone.objects.has(reshardLockKey(DATA)) || gone.locks.length > 0,
+    });
+    expect(third).toMatchObject({ reshardLeft: ['us/it/data: time'], stoppedFamily: 'software' });
     const next = await run(m, table(...all), {
       shardsFor: small,
       from: 'us/it',
