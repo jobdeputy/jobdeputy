@@ -22,7 +22,7 @@ import {
  * #396: Oracle Recruiting Cloud's links, and what its career site's list and job resources
  * become. The fixtures keep the shapes of real answers (2026-12-10), trimmed and written for the
  * tests under the name `acme`; the contract suite (adapters.contract.test.ts) checks the rest.
- * Built, not registered: nothing that runs reaches it until the maintainer's review.
+ * Built, not registered: nothing that runs reaches it while it waits on a permission request.
  */
 
 const NOW = new Date('2026-12-10T12:00:00Z');

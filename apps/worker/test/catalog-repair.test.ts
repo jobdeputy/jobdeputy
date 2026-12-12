@@ -31,6 +31,7 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   unbuilt: [],
   resharded: [],
   reshardLeft: [],
+  markedLeft: [],
   orphans: 0,
   archived: 0,
   archiveLate: 0,

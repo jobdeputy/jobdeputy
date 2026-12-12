@@ -24,6 +24,7 @@ import {
   teamtailor,
   workable,
   workday,
+  zohoRecruit,
 } from '../src/index.js';
 // #396 and #397: built, not registered, so not exported: imported by path.
 import { keka } from '../src/keka.js';
@@ -31,11 +32,7 @@ import { ORACLE_PAGE, oracle, oracleRequest } from '../src/oracle.js';
 // #395: built, not registered, so not exported: imported by path.
 import { personio } from '../src/personio.js';
 // #392: built, not registered, so not exported: imported by path.
-import { recruitee } from '../src/recruitee.js';
-// #392: built, not registered, so not exported: imported by path.
 import { rippling } from '../src/rippling.js';
-// #397: built, not registered, so not exported: imported by path.
-import { zohoRecruit } from '../src/zohorecruit.js';
 import { expectSameDiffs } from './diff-parity.js';
 
 /**
@@ -104,8 +101,8 @@ interface Case {
   /** A link on the board's public site. */
   link: string;
   /**
-   * #392: built but not in the registry (Rippling, #395 Personio, #396 Oracle, #397 Zoho Recruit
-   * and Keka: terms not reviewed yet; #392 Recruitee: its API needs a token from February 2027).
+   * #392: built but not in the registry (Rippling, #395 Personio: terms not reviewed yet; #396
+   * Oracle and #397 Keka: waiting on a permission request).
    */
   unregistered?: true;
 }
@@ -146,7 +143,6 @@ const oracleFull = (() => {
 })();
 const ZOHO_RSS = 'https://acme.zohorecruit.in/jobs/Careers/rss';
 const KEKA_API = 'https://acme.keka.com/careers/api/jobs/default/active';
-const RECRUITEE_API = 'https://acme.recruitee.com/api/offers/';
 
 const CASES: Case[] = [
   {
@@ -396,7 +392,7 @@ const CASES: Case[] = [
   },
   {
     // #396: 25 jobs a page without descriptions, and one job with its description. Built and
-    // tested here, but not registered until the maintainer has reviewed it.
+    // tested here, but not registered: waiting on a permission request (2026-12-11).
     adapter: oracle,
     unregistered: true,
     ref: ORACLE_REF,
@@ -432,10 +428,9 @@ const CASES: Case[] = [
     link: 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions',
   },
   {
-    // #397: one RSS answer, every item with its description. Built and tested here, but not
-    // registered until the maintainer has reviewed Zoho's terms.
+    // #397: one RSS answer, every item with its description. Registered on the maintainer's
+    // review of Zoho's terms (2026-12-11); off until switched on.
     adapter: zohoRecruit,
-    unregistered: true,
     ref: { ats: 'zohorecruit', slug: 'acme.zohorecruit.in' },
     list: { url: ZOHO_RSS, body: fixture('zohorecruit-feed.xml') },
     single: {
@@ -453,7 +448,7 @@ const CASES: Case[] = [
   },
   {
     // #397: one JSON answer, every job with its description. Built and tested here, but not
-    // registered until the maintainer has reviewed Keka's terms.
+    // registered: waiting on a permission request (2026-12-11).
     adapter: keka,
     unregistered: true,
     ref: { ats: 'keka', slug: 'acme' },
@@ -469,25 +464,6 @@ const CASES: Case[] = [
     key: 'keka:acme',
     host: 'acme.keka.com',
     link: 'https://acme.keka.com/careers/',
-  },
-  {
-    // #392: one JSON answer, every offer with its description. Built and tested here, but not
-    // registered: its careers API needs each company's own token from 10 February 2027.
-    adapter: recruitee,
-    unregistered: true,
-    ref: { ats: 'recruitee', slug: 'acme' },
-    list: { url: RECRUITEE_API, body: fixture('recruitee-offers.json') },
-    single: {
-      ref: { ats: 'recruitee', slug: 'acme', job: 'product-designer' },
-      url: RECRUITEE_API,
-      body: fixture('recruitee-offers.json'),
-    },
-    empty: '{"offers":[]}',
-    changed: '{"jobs":[]}',
-    validates: true,
-    key: 'recruitee:acme',
-    host: 'acme.recruitee.com',
-    link: 'https://acme.recruitee.com/',
   },
 ];
 
@@ -765,7 +741,7 @@ describe('#397 review: a departed Keka tenant, and validators from the parsed jo
 
   it("leaves every other adapter's validator a hash of its whole answer", async () => {
     for (const c of CASES.filter(
-      (c) => c.validates && !['zohorecruit', 'keka', 'recruitee'].includes(c.adapter.id),
+      (c) => c.validates && !['zohorecruit', 'keka'].includes(c.adapter.id),
     )) {
       const result = await c.adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.list.body })));
       if ('unchanged' in result) throw new Error('A first read is never unchanged');

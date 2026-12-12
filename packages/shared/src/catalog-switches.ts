@@ -16,6 +16,8 @@ export const CATALOG_ADAPTER_IDS = [
   // #395: read by the catalog only. Personio is built but not registered.
   'teamtailor',
   'pinpoint',
+  // #397: read by the catalog only. Keka is built but not registered.
+  'zohorecruit',
   // #391: sites read through their sitemaps.
   'sitemap',
 ] as const;

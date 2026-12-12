@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   type AdapterFetch,
+  adapterById,
   adapterForUrl,
   boardFromHtml,
   boardFromUrl,
@@ -22,8 +23,8 @@ import {
 /**
  * #397: Zoho Recruit's links, and what a career site's RSS feed becomes. The fixture keeps the
  * shape of a real feed (2026-12-10), with three jobs written for it under the name `acme`; the
- * contract suite (adapters.contract.test.ts) checks the rest. Built, not registered: nothing that
- * runs reaches it until the maintainer has reviewed Zoho's terms.
+ * contract suite (adapters.contract.test.ts) checks the rest. Registered on the maintainer's
+ * review of Zoho's terms (2026-12-11), off until switched on.
  */
 
 const NOW = new Date('2026-12-10T12:00:00Z');
@@ -78,6 +79,26 @@ describe("Zoho Recruit's links", () => {
     expect(zohoRecruitBoardFromUrl(new URL(url))).toBeUndefined();
   });
 
+  it("reads Zoho's own career site, the one employer domain reviewed (the nightly board)", () => {
+    const link = new URL('https://careers.zohocorp.com/jobs/Careers');
+    const ref = { ats: 'zohorecruit' as const, slug: 'careers.zohocorp.com' };
+    expect(zohoRecruitBoardFromUrl(link)).toEqual(ref);
+    expect(zohoRecruitRequest(ref).url).toBe('https://careers.zohocorp.com/jobs/Careers/rss');
+    expect(zohoRecruit.host(ref)).toBe('careers.zohocorp.com');
+    expect(zohoRecruit.hosts.some((h) => h.test('careers.zohocorp.com'))).toBe(true);
+    // No other host of Zoho's or any employer's own domain.
+    for (const host of ['zohocorp.com', 'www.zohocorp.com', 'careers.zohocorp.com.evil.example']) {
+      expect(
+        zohoRecruitBoardFromUrl(new URL(`https://${host}/jobs/Careers`)),
+        host,
+      ).toBeUndefined();
+      expect(
+        zohoRecruit.hosts.some((h) => h.test(host)),
+        host,
+      ).toBe(false);
+    }
+  });
+
   it('calls only the career site on its own host, over HTTPS', () => {
     const ref = { ats: 'zohorecruit' as const, slug: HOST };
     expect(zohoRecruit.host(ref)).toBe(HOST);
@@ -106,10 +127,21 @@ describe("Zoho Recruit's links", () => {
     );
   });
 
-  it('is reached by nothing that runs: not the registry, not a person’s crawl', () => {
+  it('is registered for the catalog (off until switched on), not read by a person’s crawl', () => {
     const link = new URL('https://acme.zohorecruit.in/jobs/Careers/500100000000100001/A');
-    expect(adapterForUrl(link)).toBeUndefined();
-    expect(linkTarget(link)).toBeUndefined();
+    // Registered on the maintainer's review of its terms (2026-12-11).
+    expect(adapterById('zohorecruit')).toBe(zohoRecruit);
+    expect(adapterForUrl(link)).toEqual({
+      adapter: zohoRecruit,
+      ref: { ats: 'zohorecruit', slug: HOST, job: '500100000000100001' },
+    });
+    expect(zohoRecruit.policy.reviewedOn).toBe('2026-12-11');
+    expect(zohoRecruit.policy.termsUrl).toBe('https://www.zoho.com/terms.html');
+    // The catalog knows the link's board (an opt-out or a pause refuses it); the per-person
+    // crawl does not read it.
+    const target = linkTarget(link);
+    if (target === undefined || target === 'never_read') throw new Error('No target');
+    expect(target.boardKey).toBe(`zohorecruit:${HOST}`);
     expect(boardFromUrl(link)).toBeUndefined();
     expect(boardFromHtml(`<a href="${link}">Jobs</a>`)).toBeUndefined();
   });
@@ -172,7 +204,87 @@ describe("Zoho Recruit's feed", () => {
     expect(read(rss(item('112', 'Own domain', '', 'careers.acme.example'))).jobs).toHaveLength(1);
   });
 
+  it('takes no job from any other host with a `zohorecruit` label, as the pattern would not', () => {
+    // #397 review: hosts outside ZOHO_RECRUIT_HOST (Zoho's own subdomains, two labels deep,
+    // another data centre's domain, a look-alike) were taken as the company's own domain and
+    // rebuilt on the board's host, so they could take one of its IDs.
+    for (const host of [
+      'www.zohorecruit.com',
+      'a.b.zohorecruit.com',
+      'rival.zohorecruit.jp',
+      'zohorecruit.in',
+      'acme.zohorecruit.in.evil.example',
+      // The same portal on another data centre is another board.
+      'acme.zohorecruit.com',
+    ]) {
+      const page = read(rss(`${item('111', 'Ours')}${item('111', 'Theirs', '', host)}`));
+      expect(
+        page.jobs.map((j) => j.title),
+        host,
+      ).toEqual(['Ours']);
+      expect(page.skipped, host).toBe(1);
+      expect(() => read(rss(item('111', 'Theirs', '', host))), host).toThrow(NeverReadError);
+    }
+    // The board's own host, in any case, and an employer's own domain are still the board's.
+    for (const host of [
+      'ACME.zohorecruit.in',
+      'careers.acme.example',
+      'zohorecruit-fans.example',
+    ]) {
+      expect(read(rss(item('112', 'Ours', '', host))).jobs, host).toHaveLength(1);
+    }
+  });
+
+  it('reads a field to its own closing tag, not one inside its CDATA', () => {
+    // #397 review: a closing tag inside the field's own CDATA ended the field early.
+    const [job] = read(
+      rss(
+        `<item><title><![CDATA[Lead </title> Engineer]]></title><link><![CDATA[https://${HOST}/jobs/Careers/7/Lead]]></link><description><![CDATA[<p>One</description> two</p>]]></description><guid><![CDATA[7]]></guid></item>`,
+      ),
+    ).jobs;
+    expect(job?.externalId).toBe('7');
+    expect(job?.title).toContain('Engineer');
+    expect(job?.description).toContain('two');
+    // A link whose CDATA holds `</link>` is no job page: that item is skipped, never cut short.
+    const cut = read(
+      rss(
+        `<item><title>Cut</title><link><![CDATA[https://${HOST}/jobs/Careers/8/Cut</link>x]]></link><guid>8</guid></item>${item('9', 'Fine')}`,
+      ),
+    );
+    expect(cut.jobs.map((j) => j.externalId)).toEqual(['9']);
+    expect(cut.skipped).toBe(1);
+    // Only one wrapper is taken off, and a field without one is read as text.
+    const [plain] = read(
+      rss(
+        `<item><title>Plain &amp; simple</title><link>https://${HOST}/jobs/Careers/10/P</link><guid>10</guid></item>`,
+      ),
+    ).jobs;
+    expect(plain?.title).toBe('Plain & simple');
+  });
+
+  it('unwraps one CDATA section only when it spans the whole field, else reads every one', () => {
+    // #512 review: two sections (or text around one) are no single wrapper: each section's
+    // content is kept as written, and the text between them is read as XML text.
+    const [two, mixed] = read(
+      rss(
+        `<item><title><![CDATA[Senior]]> <![CDATA[Engineer]]></title><link>https://${HOST}/jobs/Careers/1/A</link><guid>1</guid></item><item><title>R&amp;D: <![CDATA[A & B]]> &amp; C</title><link>https://${HOST}/jobs/Careers/2/B</link><guid>2</guid></item>`,
+      ),
+    ).jobs;
+    expect(two?.title).toBe('Senior Engineer');
+    expect(mixed?.title).toBe('R&D: A & B & C');
+    // An entity no DTD defines, outside the sections, still refuses the field.
+    const page = read(
+      rss(
+        `<item><title><![CDATA[A]]> &bogus;</title><link>https://${HOST}/jobs/Careers/3/C</link><guid>3</guid></item>`,
+      ),
+    );
+    expect(page.jobs).toEqual([]);
+    expect(page.skipped).toBe(1);
+  });
+
   it('skips an item whose link and guid name two different jobs', () => {
+    // #397: whether `<guid>` always equals the link's ID is for the first dev read; until then a
+    // clash skips only that item, and the board's other jobs are read.
     const clash = `<item><title>Clash</title><link>https://${HOST}/jobs/Careers/111/Clash</link><guid>222</guid></item>`;
     const page = read(rss(`${clash}${item('333', 'Fine')}`));
     expect(page.jobs.map((j) => j.externalId)).toEqual(['333']);

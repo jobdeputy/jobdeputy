@@ -42,8 +42,8 @@
  * removed once they are old: files of the count before (kept `ORPHAN_KEPT_MS` after the
  * change, for readers that hold the manifest before), files an attempt wrote and never
  * committed, and files of a family no manifest names. No count is changed and no file removed
- * where the manifest was not there when the run read it, or is not there afterwards: its
- * files may be all that is left of one removed by mistake.
+ * where the manifest was not there when the run read it, or is not there afterwards: a
+ * missing manifest says nothing of which files are a family's.
  *
  * One run reads the table from end to end, one page after another: at the size decision
  * 0034 plans for (about 1.5 million jobs) that will need a parallel pass, or a run that hands
@@ -59,6 +59,7 @@ import {
   readThrough,
 } from './expiring.js';
 import {
+  adoptable,
   type FamilyChange,
   GONE_KEPT_MS,
   type GoneMark,
@@ -69,7 +70,6 @@ import {
   type ManifestFamily,
   manifestKey,
   type Placement,
-  PublishContendedError,
   type PublishOptions,
   placements,
   publishGroups,
@@ -83,7 +83,7 @@ import {
   shardNames,
   shardOf,
 } from './publish.js';
-import { ReshardContendedError, type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
+import { type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
 
 /** A change of the table the publisher has had this long is one it should have brought. */
 export const REPAIR_GRACE_MS = 3_600_000;
@@ -439,8 +439,21 @@ export interface RepairReport {
   unbuilt: string[];
   /** Families whose shard count this run changed, as `us/it/software: 1 to 2`. */
   resharded: string[];
-  /** Families whose count should change and could not this run: the publisher kept writing. */
+  /**
+   * Families whose count should change and did not this run, each with why, as
+   * `us/it/software: contended` (the publisher kept writing), `busy` (another run held the
+   * family's lock), `time` (the run's time was nearly up), `unreadable` (the manifest, the
+   * family's entry or one of its files was missing or damaged when the change read it) or
+   * `invalid` (the rule gave no count).
+   */
   reshardLeft: string[];
+  /**
+   * One-shard families whose own file still says `old` after this run, as `us/it/software`
+   * (`ReshardResult.marked`): the mark could not be taken off, or another run held the
+   * family's lock. Such a file is not taken up if the manifest is lost; the next run tries
+   * again.
+   */
+  markedLeft: string[];
   /** Old shard files the manifest does not name, removed. */
   orphans: number;
   /**
@@ -493,6 +506,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     unbuilt: [],
     resharded: [],
     reshardLeft: [],
+    markedLeft: [],
     orphans: 0,
     archived: 0,
     archiveLate: 0,
@@ -585,6 +599,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const seen = view.groups.get(id) ?? new Map<string, Map<string, SeenJob>>();
       const families = new Set([...Object.keys(manifest?.families ?? {}), ...seen.keys()]);
       const hidden = new Map<string, number>();
+      const marked = new Set<string>();
       for (const family of [...families].sort()) {
         if (deps.outOfTime?.()) {
           stop('time');
@@ -609,7 +624,11 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           let stored: Stored | undefined;
           try {
             stored = await deps.store.get(shardKey(placement, name));
-            files.set(name, stored === undefined ? undefined : readShard(stored.text));
+            const file = stored === undefined ? undefined : readShard(stored.text);
+            // A file of a count the family has left is not the family's without a manifest
+            // entry (`ShardFile.old`): taken as not there, as the publisher takes it.
+            files.set(name, adoptable(entry, file) ? file : undefined);
+            if (entry?.shards === 1 && file?.old === true) marked.add(family);
             if (stored !== undefined) report.files += 1;
             else if (own(entry?.files, name) !== undefined) absent.push(name);
           } catch (error) {
@@ -810,9 +829,9 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       // asks for another shard count gets it; the change itself counts the lines again.
       //
       // Neither this nor the removal below where the manifest was not there when the country
-      // and field was read, or is not there now: its files may be all that is left of one
-      // that was removed, and a person has to look. (A change of the count writes over
-      // what is under the new names; the removal takes what no manifest names.)
+      // and field was read, or is not there now: a missing manifest says nothing of which
+      // files are a family's. (A change of the count writes over what is under the new
+      // names; the removal takes what no manifest names.)
       const after = await deps.store.get(manifestKey(country, field));
       if (manifest === undefined || after === undefined) continue;
       const latest = readManifest(after.text);
@@ -822,34 +841,35 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const entry = own(latest.families, family);
         if (entry === undefined) continue;
         const size = entry.jobs + (hidden.get(family) ?? 0);
-        if (wanted(size, entry.shards) === entry.shards) continue;
+        // Also a one-shard family whose file says it is of a count the family has left (a
+        // change that died before it could say otherwise): the call puts the mark right.
+        const wrong = wanted(size, entry.shards) !== entry.shards;
+        if (!wrong && !marked.has(family)) continue;
         if (deps.outOfTime?.()) {
           stop('time');
           break run;
         }
-        try {
-          const done = await reshardFamily(
-            deps.store,
-            { country, field, family },
-            deps.now(),
-            wanted,
-            deps.outOfTime,
-          );
-          if (done === undefined) continue;
+        const result = await reshardFamily(
+          deps.store,
+          { country, field, family },
+          deps.now(),
+          wanted,
+          deps.outOfTime,
+        );
+        report.written += result.files;
+        report.retries += result.retries;
+        if (result.done) {
           resharded.add(family);
-          report.written += done.files;
-          report.retries += done.retries;
-          report.resharded.push(`${id}/${family}: ${done.from} to ${done.to}`);
-        } catch (error) {
-          // The publisher was writing throughout: the family is as it was, its files are
-          // repaired, and the next run tries the count again. No failure of the repair.
-          if (!(error instanceof PublishContendedError)) throw error;
-          if (error instanceof ReshardContendedError) {
-            report.written += error.files;
-            report.retries += error.retries;
-          }
-          report.reshardLeft.push(`${id}/${family}`);
+          report.resharded.push(`${id}/${family}: ${result.from} to ${result.to}`);
+        } else if (wrong && result.why !== 'right') {
+          // Said with why (`ReshardLeft`): the publisher was writing throughout, another run
+          // holds the family's lock or the run's time is nearly up (the family is as it was,
+          // and the next run tries again); a file or the manifest could not be read; or the
+          // rule gave no count, which is a bug. No failure of the repair in any of them.
+          report.reshardLeft.push(`${id}/${family}: ${result.why}`);
         }
+        // The family's own file still says it is none: said, and tried again next run.
+        if (result.marked) report.markedLeft.push(`${id}/${family}`);
       }
       // Shard files the manifest does not name, once they are old: nobody reads them by
       // then, and no writer that held an older manifest is still at work. Neither manifest
