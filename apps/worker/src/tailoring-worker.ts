@@ -45,6 +45,7 @@ import { modelLoader } from './ai-source.js';
 import { writeAnswers } from './tailoring/answers.js';
 import { isWrittenDraft, renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
+import { isReadingRecord, readResume } from './tailoring/read-resume.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
 import { renderLetterPdf, renderResumePdf } from './tailoring/render-pdf.js';
 import {
@@ -510,7 +511,9 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
   const current = deps;
   return processPartialResponse(
     event,
-    (record: SQSRecord) => processRecord(record, current),
+    // #479: a just-ready upload, read once for the set-up; else a tailoring run.
+    (record: SQSRecord) =>
+      isReadingRecord(record) ? readResume(record, current) : processRecord(record, current),
     processor,
     { context },
   );

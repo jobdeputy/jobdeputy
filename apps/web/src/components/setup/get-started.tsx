@@ -1,5 +1,6 @@
 import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
+import type { StructuredResume } from '@jobdeputy/shared/resume';
 import { fill } from '@jobdeputy/shared/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
@@ -28,6 +29,7 @@ import {
   useResumeSuggestions,
 } from '@/lib/api/resume-suggestions.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { withHistory } from '@/lib/resume-history.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
@@ -98,6 +100,8 @@ export type GetStartedAnswers = {
   skills?: string[] | undefined;
   experience?: SuggestedJob[] | undefined;
   education?: SuggestedSchool[] | undefined;
+  /** #479: the résumé whose experience and education were changed (only when they were). */
+  historyOf?: string | undefined;
   alerts?: boolean | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
@@ -150,7 +154,7 @@ const FLOW = [
 ] as const;
 type FlowStep = (typeof FLOW)[number];
 /** What a save writes: a screen's own, or (#473) the name and level saved from another screen. */
-type AnswerStep = FlowStep | 'name' | 'level' | 'work' | 'place' | 'terms';
+type AnswerStep = FlowStep | 'name' | 'level' | 'work' | 'place' | 'terms' | 'history';
 
 /** #473: how soon they can start, in days (`noticePeriodDays` in the applicant answers). */
 const STARTS = ['0', '15', '30', '60'] as const;
@@ -299,6 +303,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     // #473: the name first (a profile save needs it), then the profile's other answers.
     saveBehind('name', snapshot);
     saveBehind('profile', snapshot);
+    saveBehind('history', snapshot);
     saveBehind('status', snapshot);
     saveBehind('terms', snapshot);
     await queue.current;
@@ -502,10 +507,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           {step === 'resume' && (
             <>
               <Heading titleRef={title} title={text.resume.title} line={text.resume.line} />
-              {/* #473: required; a dev build may skip it, to see every screen. */}
+              {/* #473: required, in every build: no Skip. */}
               <StepResume
                 intro={false}
-                required={!import.meta.env.DEV}
+                required
                 onDone={() => {
                   // #473: the terms are agreed on this first screen.
                   if (answers.agreedAt === undefined) {
@@ -1081,6 +1086,9 @@ function ProfileStep({
   };
   // One job open for editing at a time (its index), or none.
   const [editingJob, setEditingJob] = useState<number | undefined>(undefined);
+  const historyChanged =
+    JSON.stringify(jobs) !== JSON.stringify(found.experience ?? []) ||
+    JSON.stringify(schools) !== JSON.stringify(found.education ?? []);
   const changeSchool = (at: number, change: Partial<SuggestedSchool>) =>
     setSchools((now) => now.map((kept, i) => (i === at ? { ...kept, ...change } : kept)));
   const changeJob = (at: number, change: Partial<SuggestedJob>) =>
@@ -1111,8 +1119,14 @@ function ProfileStep({
       ...(Number.isFinite(years) ? { yearsExperience: years } : {}),
       ...(skills.length > 0 ? { skills } : {}),
       ...(answers.city === undefined && from.city ? { city: from.city } : {}),
-      experience: jobs.filter((job) => job.title.trim() || job.company.trim()),
-      education: schools.filter((school) => school.school.trim()),
+      // #479: saved back to the résumé (its structured copy) only when changed here.
+      ...(found.documentId && historyChanged
+        ? {
+            historyOf: found.documentId,
+            experience: jobs.filter((job) => job.title.trim() || job.company.trim()),
+            education: schools.filter((school) => school.school.trim()),
+          }
+        : {}),
     });
   };
   const place = [answers.city ?? from.city, copy.getStarted.name.countries[country]]
@@ -1696,6 +1710,19 @@ function useSaveAnswers() {
           if (answers.yearsExperience !== undefined) body.yearsExperience = answers.yearsExperience;
           if (answers.skills) body.skills = answers.skills;
         });
+      case 'history': {
+        // #479 (option A): the résumé's structured copy is where experience and education live;
+        // its edit route saves them, refusing a copy changed since it was read.
+        const documentId = answers.historyOf;
+        if (!documentId) return;
+        const path = `/me/documents/${encodeURIComponent(documentId)}/structured` as const;
+        const read = await api.request<{ resume: StructuredResume; savedAt: string }>('GET', path);
+        await api.request('PUT', path, {
+          resume: withHistory(read.resume, answers.experience ?? [], answers.education ?? []),
+          savedAt: read.savedAt,
+        });
+        return;
+      }
       case 'terms':
         return put('/me/profile', ['profile'], profileKeys, (body) => {
           body.termsVersion = TERMS_VERSION;

@@ -136,7 +136,8 @@ export function StepResume({
                 }
                 onDone();
               }}
-              aria-disabled={form?.busy || (required && !canContinue) || undefined}
+              // Not disabled for a missing résumé: the press says what is needed (#479).
+              aria-disabled={form?.busy || undefined}
             >
               {canContinue || required ? copy.setUp.continue : text.skip}
             </Button>
