@@ -5,53 +5,78 @@
  *
  * The level (#517, pending maintainer confirmation): a name goes when the text gives it a
  * contact or reporting role (whom to write to, the recruiter, the hiring manager, the person
- * the role reports to, whoever posted the job, a sign-off's name), never every name. Company,
- * product and place names stay (`Contact: New York, NY`, "Reach out to Jordan Valley Medical"),
- * and so do office and business addresses: they are the employer's data, not a person's.
+ * the role reports to, whoever posted the job, a sign-off's or a signature's name), never every
+ * name. Company, product and place names stay (`Contact: New York, NY`, "Reach out to Jordan
+ * Valley Medical"), and so do office and business addresses: they are the employer's data, not
+ * a person's.
  *
  * Removed:
  *
- * - email addresses, also spelled out (`jane [at] example [dot] com`, `jane at example dot com`,
- *   `jane {at} example.com`, `jane @ example . com`, `jane%40example.com`, `jane&#64;…`), and
- *   `jane at example.com` after a word that asks the reader to write ("Write to", "Email:");
+ * - email addresses, also spelled out or bracketed (`jane [at] example [dot] com`, `jane at
+ *   example dot com`, `jane{at}example.com`, `jane[@]example.com`, `jane@example[.]com`, `(ät)`,
+ *   `[arobase]`, `jane @ example . com`, `jane%40example.com`, `jane&#64;…`), and `jane at
+ *   example.com` after a word that asks the reader to write ("Write to", "Email:");
  * - phone numbers: 10 to 15 digits with the usual separators (any Unicode hyphen), 8 and more
  *   after a `+`, a `00` prefix or a bracketed area code, and 7 and more after a phone's label
- *   ("Tel:", "Ruf an:", "Call Jane on"); `415/555/0100`, and a toll-free number in letters
- *   after a label (`1-800-FLOWERS`). Fewer digits, a currency sign, an ID's or a place's label
- *   or a figure's word before (`Req ID 2026-104233`, "Room", "revenue grew to"), a unit after
- *   ("units"), a date, an IBAN, or digits joined to a word or a link's path are not phone
- *   numbers: pay, years, codes and requisition numbers stay;
- * - links to a person's profile (LinkedIn's `/in/`, `lnkd.in`), `mailto:` or `tel:` links, and a
- *   social `@handle` after a social or contact word ("Twitter: @jane", "follow our recruiter");
+ *   ("Tel:", "Ruf an:", "Mobil:", "Appelez le", "Llámanos al", "電話:", "Call Jane on");
+ *   `415/555/0100`, and a toll-free number in letters after a label (`1-800-FLOWERS`). Fewer
+ *   digits, a currency sign, an ID's or a place's label or a figure's word before (`Req ID
+ *   2026-104233`, "Room", "revenue grew to"), a unit after ("units"), a date, an IBAN, or digits
+ *   joined to a word or a link's path are not phone numbers: pay, years, codes and requisition
+ *   numbers stay;
+ * - links to a person's profile or chat (LinkedIn's `/in/` and `/pub/`, `lnkd.in`, Calendly,
+ *   `t.me`, `wa.me`), `mailto:` or `tel:` links, and a social `@handle` next to a social or
+ *   contact word ("Twitter: @jane", "follow our recruiter", "@jane.doe on Instagram");
  * - a sentence that names a person in a contact or reporting role: "contact Jane Doe",
- *   "Recruiter: Jane Doe" (also lowercase, `recruiter: jane doe`, and in German, Spanish, French
- *   and Italian: "Ansprechpartner:", "Contacto:", "Personne à contacter :", "Referente:"),
- *   "reach out to Priya", "email / message / ask / write to Jane Doe", "can be sent to Jane Doe",
- *   "your recruiter is Jane Doe", "your recruiter, Jane Doe,", "Jane Doe is the recruiter",
- *   "you will report to Jane Doe", "Posted by Jane Doe". In a sentence of more than 300
- *   characters only the words and the name go;
+ *   "Recruiter: Jane Doe" (also lowercase, `recruiter: jane doe`; with particles, "Jane van der
+ *   Berg"; and in German, Spanish, French, Italian, Portuguese and Dutch: "Ansprechpartner:",
+ *   "Contacto:", "Personne à contacter :", "Referente:", "Contato:", "Contactpersoon:"), "Attn:",
+ *   "Supervisor:", "Manager:", "reach out to Priya", "email / message / ask / write to / get in
+ *   touch with / speak to Jane Doe", "Questions? Call Jane Doe.", "can be sent / addressed to
+ *   Jane Doe", "your recruiter is Jane Doe", "your manager will be Jane Doe", "your recruiter,
+ *   Jane Doe,", "Jane Doe, our recruiter,", "Jane Doe (Recruiter)", "you will report (directly)
+ *   to Jane Doe", "reports to the CEO, Jane Doe", "Posted by Jane Doe". In a sentence of more
+ *   than 300 characters only the words and the name go;
  * - a label on its own line and the name on the next ("Recruiter:" then "Jane Doe"), a
- *   sign-off's name and title ("Regards," then "Jane Doe"), up to two name, title or sign-off
- *   lines above a line that lost an email or phone, a name or title under one, and what is left
- *   of such a line when it holds only names and titles (`Jane Doe | Recruiter |`).
+ *   sign-off's name and title ("Best," then "Jane Doe"), a signature with no contact data ("Jane
+ *   Doe" over "Senior Recruiter", `Jane Doe | Senior Recruiter`), up to two title or sign-off
+ *   lines above a line that lost an email or phone (and a name there when a title stood between
+ *   or the line held a person's own email, link or handle: over a bare phone it may be the
+ *   company's), a name or title under one, and what is left of such a line when it holds only
+ *   names and titles (`Jane Doe | Recruiter |`).
  *
- * A team's or a role's name ("contact Human Resources", "report to the VP of Engineering")
- * stays. A line left with nothing but a label ("Email:") goes too. Fullwidth forms (U+FF01 to
- * U+FF5E) are read as their ASCII letters, digits and signs, and stored so. Plain text in, plain
- * text out, never longer than what came in. No AI and no network. Every pattern is bounded, so
- * a hostile text cannot make it slow.
+ * A team's or a role's name ("contact Human Resources", "report to the VP of Engineering",
+ * "Reports to: Controller") stays. A line left with nothing but a label ("Email:") goes too.
+ * Fullwidth forms (U+FF01 to U+FF5E) are read as their ASCII letters, digits and signs, `﹫` as
+ * `@`, no-break spaces as spaces, and soft hyphens and zero-width characters are dropped; the
+ * text is stored so. Plain text in, plain text out, never longer than what came in. No AI and no
+ * network. Every pattern is bounded, so a hostile text cannot make it slow.
+ *
+ * Known gaps (#517, tests pin them; their scope is the maintainer's call): a name in capitals
+ * (`JANE DOE`) or with initials (`J. Doe`), names and labels in other scripts (Cyrillic,
+ * Japanese), digits of other scripts (`٠١٢…`), and `&commat;` or `&shy;` left by `htmlToText`. A
+ * company named like a person ("Reach out to Morgan Stanley") and one word after "you will
+ * report to" ("Boston") are taken as people.
  */
 
 /** Top-level domains a spelled-out address ends in ("dot com"). */
 const TLDS =
   '(?:com|org|net|io|co|ai|dev|edu|gov|uk|in|de|fr|es|it|nl|ca|au|us|eu|app|tech|jobs|info|biz|me|careers|ie|ch|se|dk|fi|pl|jp|sg|br|mx|at|be|nz|za)';
-/** The last label is letters, so `react@18.2` (a package at a version) is no address. */
-const EMAIL =
-  /[\p{L}\p{N}._%+-]{1,200}(?:@|%40|&#0{0,3}64;|&#[xX]0{0,3}40;)[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,7}\.\p{L}{2,63}(?![\p{L}\p{N}-])/gu;
+/**
+ * The last label is letters, so `react@18.2` (a package at a version) is no address. A dot may
+ * be bracketed (`jane@example[.]com`, `(dot)`). It starts where a word starts, so a long run of
+ * letters is not tried from each of its characters.
+ */
+const DOT = '(?:\\.|[[({<](?:\\.|dot)[\\])}>])';
+const EMAIL = new RegExp(
+  `(?<![\\p{L}\\p{N}._%+-])[\\p{L}\\p{N}._%+-]{1,200}(?:@|%40|&#0{0,3}64;|&#[xX]0{0,3}40;)[\\p{L}\\p{N}-]{1,63}(?:${DOT}[\\p{L}\\p{N}-]{1,63}){0,7}${DOT}\\p{L}{2,63}(?![\\p{L}\\p{N}-])`,
+  'giu',
+);
 /** `jane [at] example [dot] com`, `jane{at}example.com`: the brackets make it an address. */
 // Spaced out, the dots must be spelled too ("experience (at) Amazon.com" is a sentence).
+// `[@]`, `(ät)` (German) and `[arobase]` (French) are at signs too.
 const SPELLED_EMAIL =
-  /[\p{L}\p{N}._%+-]{1,200}(?: ?[[({<] ?at ?[\])}>] ?[\p{L}\p{N}-]{1,63}(?: ?[[({<] ?dot ?[\])}>] ?[\p{L}\p{N}-]{1,63}){1,8}|[[({<]at[\])}>][\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8})/giu;
+  /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,200}(?: ?[[({<] ?(?:at|ät|@|arobase) ?[\])}>] ?[\p{L}\p{N}-]{1,63}(?: ?[[({<] ?dot ?[\])}>] ?[\p{L}\p{N}-]{1,63}){1,8}|[[({<](?:at|ät|@|arobase)[\])}>][\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8})/giu;
 /** `jane dot doe at example dot com`: words only, ending in a domain's own ending. */
 const WORDS_EMAIL = new RegExp(
   `(?<![\\p{L}\\p{N}._%+-])[\\p{L}\\p{N}_%+-]{1,64}(?: dot [\\p{L}\\p{N}_%+-]{1,64}){0,3} at [\\p{L}\\p{N}-]{1,63}(?: dot [\\p{L}\\p{N}-]{1,63}){0,3} dot ${TLDS}(?![\\p{L}\\p{N}])`,
@@ -64,17 +89,20 @@ const SPACED_EMAIL = new RegExp(
 );
 /** "Write to jane at example.com": a bare "at" is an address's only after a word asking to write. */
 const ASKED_AT_EMAIL = new RegExp(
-  `(?<=\\b(?:write to|e-?mail(?: to)?|mail to|contact|reach(?: out to)?|message|(?:cv|resume|résumé|application)s? to)[:\\s]{1,3})(?!(?:us|me|our|the|them|him|her|you|team|hr|jobs|careers)\\b)[\\p{L}\\p{N}._%+-]{1,64} at [\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){0,3}\\.${TLDS}(?![\\p{L}\\p{N}-])`,
+  `(?<=\\b(?:write to|e-?mail(?: to)?|mail(?: to)?|courriel|contact|reach(?: out to)?|message|applications?|(?:cv|resume|résumé|application)s? to)[:\\s]{1,3})(?!(?:us|me|our|the|them|him|her|you|team|hr|jobs|careers)\\b)[\\p{L}\\p{N}._%+-]{1,64} (?:at|[[({<] ?(?:at|ät|@|arobase) ?[\\])}>]) [\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){0,3}\\.${TLDS}(?![\\p{L}\\p{N}-])`,
   'giu',
 );
 const PROFILE =
-  /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?(?:linkedin\.com\/in\/|lnkd\.in\/)[^\s)\]]{1,200}/giu;
+  /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?(?:linkedin\.com\/(?:in|pub)\/|lnkd\.in\/|calendly\.com\/|t\.me\/|wa\.me\/)[^\s)\]]{1,200}/giu;
 const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
 /** A social `@handle` (not `@angular/core`, `react@18`): only after a social or contact word. */
 const HANDLE =
   /(?<![\p{L}\p{N}_.@/+&-])@[A-Za-z0-9_](?:[A-Za-z0-9_.]{0,28}[A-Za-z0-9_])?(?![\p{L}\p{N}_@/-])/gu;
 const SOCIAL_BEFORE =
   /(?:\b(?:twitter|instagram|insta|tiktok|threads|telegram|github|follow|dm|handle|ig|mastodon|bluesky|bsky|recruiter|reach|contact|ping|tweet|message)\b|\bx\s?:)[^\n]{0,40}$/iu;
+/** After a handle: the network it is on ("@jane.doe on Instagram"). */
+const SOCIAL_AFTER =
+  /^\s?(?:on|via|at)?\s?(?:instagram|twitter|tiktok|threads|telegram|github|mastodon|bluesky|x)\b/iu;
 /** Every hyphen and dash a number may be written with, as a character class's inside. */
 const DASHES = '\\u2010-\\u2015\\u2212\\uFE58\\uFE63-';
 /**
@@ -97,7 +125,7 @@ const NOT_A_PHONE_BEFORE =
   /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|invoice|sku|part|version|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn|room|suite|floor|unit|building|apt|iban|account|acct|swift|bic|routing|order|tracking|model|serial)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
-  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|teléfono|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact|ruf(?:e|en)?(?: (?:uns|mich))?(?: an)?)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+){0,2}$/iu;
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|teléfono|telefon|telefono|telefone|celular|mobile|mobil|handy|mob|cell|ph|call|ring|whatsapp|fax|contact|ruf(?:e|en)?(?: (?:uns|mich|sie))?(?: an)?|appelez(?:-nous)?(?: le)?|ll[áa]m(?:a|e)nos(?: al)?|llamar al|電話|携帯)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+){0,2}$/iu;
 /** "Call Jane on", "Reach Priya at": a verb, a name, then the number. */
 const PHONE_NAMED_BEFORE =
   /(?<![\p{L}\p{N}])(?:[Cc]all|[Rr]ing|[Tt]ext|[Rr]each|[Pp]hone) \p{Lu}\p{Ll}+ (?:on|at) ?$/u;
@@ -106,11 +134,12 @@ const AMOUNT_NEAR =
   /(?<![\p{L}\p{N}])(?:revenue|funding|raised|valuation|volume|arr|grew|growth|employees|ticket|invoice|sku|budget|salary|worth)(?:\s+(?:stood|reached|hit|totals?|grew|is|was))?(?:\s+(?:to|of|at|by|over|about|nearly|around))?[\s.:#-]*$/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
- * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
+ * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958,
+ * France 01 23 45 67 89, Japan 03-1234-5678).
  * Its dashes are read as `-` first (`415‑555‑0100` with non-breaking hyphens is one).
  */
 const UNMARKED_PHONE =
-  /^(?:[02-9]\d{9}|0\d{10}|\d{3}[-. ]\d{3}[-. ]\d{4}|1[-. ]\d{3}[-. ]\d{3}[-. ]\d{4}|[06-9]\d{4}[-. ]\d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4})$/u;
+  /^(?:[02-9]\d{9}|0\d{10}|\d{3}[-. ]\d{3}[-. ]\d{4}|1[-. ]\d{3}[-. ]\d{3}[-. ]\d{4}|[06-9]\d{4}[-. ]\d{5,6}|0\d{3} \d{3} \d{3,4}|0\d{2} \d{4} \d{4}|0[1-9](?: \d{2}){4}|0\d{1,3}-\d{2,4}-\d{4})$/u;
 const ANY_DASH = /[‐-―−﹘﹣]/gu;
 /** After a number that is not a phone's: a currency, an amount's unit, or what it counts. */
 const NOT_A_PHONE_AFTER =
@@ -121,13 +150,15 @@ const RANGE = new RegExp(`^\\d+ [${DASHES}] \\d+$`, 'u');
 /** Before a name: a title of address, in English, German, Spanish, French or Italian. */
 const HONORIFIC =
   '(?:(?:Dr|Mr|Mrs|Ms|Mx|Prof|Frau|Herr|Sra|Srta|Sr|Mme|Mlle|M|Sig(?:\\.ra)?|Dott(?:\\.ssa)?)\\.? )?';
+/** Lowercase words inside a name ("Jane van der Berg", "Jan de Vries"). */
+const PARTICLES = '(?: (?:van|von|der|den|de|da|del|della|di|du|la|le|bin|ibn|al|el|ter|ten)){0,3}';
 /** A capitalised name of one to four words (the first with a lowercase letter: not "CTO"). */
-const NAME = "\\p{Lu}\\p{Ll}[\\p{L}'’-]{0,30}(?: \\p{Lu}[\\p{L}'’-]{1,30}){0,3}";
-/** Contact labels in German, Spanish, French and Italian (#517). */
+const NAME = `\\p{Lu}\\p{Ll}[\\p{L}'’-]{0,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’-]{1,30}){0,3}`;
+/** Contact labels in German, Spanish, French, Italian, Portuguese and Dutch (#517). */
 const FOREIGN_LABELS =
-  'ansprechpartner(?:in)?|ansprechperson|kontaktperson|kontakt|contacto|persona de contacto|reclutador(?:a)?|personne à contacter|interlocut(?:eur|rice)|recrut(?:eur|euse)|contatto|referente|persona di riferimento|selezionat(?:ore|rice)';
+  'ansprechpartner(?:in)?|ansprechperson|kontaktperson|kontakt|contacto|contato|persona de contacto|reclutador(?:a)?|recrutador(?:a)?|personne à contacter|interlocut(?:eur|rice)|recrut(?:eur|euse)|contatto|referente|persona di riferimento|selezionat(?:ore|rice)|contactpersoon';
 /** The words of a contact label (no name): a heading, or a label whose name is on the next line. */
-const ROLE_WORDS = `contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|${FOREIGN_LABELS}`;
+const ROLE_WORDS = `contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|line manager|manager|supervisor|point of contact|spoc|attn|attention|reporting line|${FOREIGN_LABELS}`;
 
 /**
  * Words that introduce whom to contact or report to; the name, if any, comes right after.
@@ -135,7 +166,7 @@ const ROLE_WORDS = `contact(?: person)?|recruiter|recruiting contact|talent part
  * labels, and do.
  */
 const CONTACT = new RegExp(
-  `\\b(?:${ROLE_WORDS}|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to|e-?mail|message|ask|write to|dm|(?:be|are|is) sent to|report(?:s|ing)? (?:in)?to|posted by)(?![\\p{L}\\p{N}])`,
+  `\\b(?:${ROLE_WORDS}|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to|e-?mail|message|ask|write to|dm|call|text|ping|get in touch with|(?:speak|talk) (?:to|with)|direct (?:all |any |your )?(?:inquiries|enquiries|questions|queries|applications|resumes|cvs) to|(?:be|are|is) (?:sent|addressed) to|report(?:s|ing)? (?:directly |in)?to|posted by)(?![\\p{L}\\p{N}])`,
   'giu',
 );
 /**
@@ -143,21 +174,29 @@ const CONTACT = new RegExp(
  * dash ("Recruiter – Jane Doe"), and before punctuation or a separator ("Jane Doe | jane@…").
  */
 const NAME_AFTER = new RegExp(
-  `^ ?((?: ?:| [\\u2013\\u2014-]) ?)?${HONORIFIC}(\\p{Lu}(?=[\\p{L}'’-]*\\p{Ll})[\\p{L}'’-]{1,30}(?: \\p{Lu}[\\p{L}'’.-]{0,30}){0,3})(?=$|[\\s,.;!?()<]*$|\\s?[,.;!?(<]| [|/\\u2013\\u2014-](?: |$)| (?:for|about|regarding|with|at|on|via|if|or)\\b| (?=\\p{Ll}))`,
+  `^ ?((?: ?:| [|\\u2013\\u2014-]) ?)?${HONORIFIC}(\\p{Lu}(?=[\\p{L}'’-]*\\p{Ll})[\\p{L}'’-]{1,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’.-]{0,30}){0,3})(?=$|[\\s,.;!?()<]*$|\\s?[,.;!?(<]| [|/\\u2013\\u2014-](?: |$)| (?:for|about|regarding|with|at|on|via|if|or|in)\\b| (?=\\p{Ll}))`,
   'u',
 );
 /** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
 const ASKING_BEFORE =
   /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
-const ASKS = /^(?:contact|reach out to|questions to|send|(?:be|are|is) sent to)/i;
+const ASKS = /^(?:contact|reach out to|questions to|send|(?:be|are|is) (?:sent|addressed) to)/i;
 /** Verbs that ask only as a sentence's request ("Questions? Email Jane Doe."), never inside one. */
-const IMPERATIVE = /^(?:e-?mail|message|ask|write to|dm)$/i;
+const IMPERATIVE =
+  /^(?:e-?mail|message|ask|write to|dm|call|text|ping|get in touch with|(?:speak|talk) (?:to|with)|direct .+ to)$/i;
+/** Of those, verbs that are often a noun's first word ("Call Routing", "Text Mining"). */
+const NOUNLIKE = /^(?:call|text|ping)$/i;
 /** Whom the role reports to, or who posted it: a name after these needs no request. */
 const REPORTS = /^(?:report|posted by)/i;
+/** Before "report to" and one name word: a subject ("you will", "this role") makes it a person. */
+const REPORT_SUBJECT = /\b(?:you|you'll|will|role|position|who|which)\b[^.!?]{0,40}$/iu;
+/** After a name, a street's word: the name is a street's ("Martin Luther King Jr. Blvd"). */
+const STREET_AFTER =
+  /^\.? ?(?:Blvd|Boulevard|Street|St|Ave|Avenue|Road|Rd|Drive|Way|Lane|Ln|Parkway|Pkwy)\b/u;
 /** "Your recruiter for this role is Jane Doe": a contact named as who it is. */
 const CONTACT_IS = new RegExp(
-  `\\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) ${HONORIFIC}(\\p{Lu}\\p{Ll}[\\p{L}'’]{0,30}(?: \\p{Lu}[\\p{L}'’-]{1,30}){1,3})(?=\\s*(?:$|[,.;!?(<]))`,
+  `\\b(?:[Rr]ecruiter|[Hh]iring [Mm]anager|[Mm]anager|[Pp]oint of [Cc]ontact|[Cc]ontact(?: person)?)(?: for this (?:role|position|job|opening))? (?:is|will be) ${HONORIFIC}(\\p{Lu}\\p{Ll}[\\p{L}'’]{0,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’-]{1,30}){1,3})(?=\\s*(?:$|[,.;!?(<]))`,
   'gu',
 );
 /** "Your recruiter, Jane Doe, will…": a contact named after a comma. */
@@ -165,14 +204,22 @@ const CONTACT_COMMA = new RegExp(
   `\\b(?:[Yy]our|[Oo]ur|[Tt]he) (?:recruiter|hiring manager|talent partner|point of contact|contact person)(?: for this (?:role|position|job|opening))?,? ${HONORIFIC}(${NAME})(?=\\s?[,(.;!?]|$| (?:will|is|can|at|who)\\b)`,
   'gu',
 );
-/** "Jane Doe is the recruiter": a name, then its contact role. */
+/**
+ * "Jane Doe is the recruiter", "Jane Doe, our recruiter,", "Jane Doe (Recruiter)": a name, then
+ * its contact role.
+ */
 const IS_CONTACT = new RegExp(
-  `(?<![\\p{L}'’-])${HONORIFIC}(${NAME}) (?:is|will be) (?:your|the|our) (?:main |primary )?(recruiter|hiring manager|talent partner|point of contact|contact(?: person)?)(?![\\p{L}])`,
+  `(?<![\\p{L}'’-])${HONORIFIC}(${NAME})(?: (?:is|will be) (?:your|the|our) |, (?:our|your|the) | \\()(?:main |primary )?([Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact|[Cc]ontact(?: [Pp]erson)?)(?![\\p{L}])`,
+  'gu',
+);
+/** "This role reports directly to the CEO, Jane Doe": whom it reports to, by title then name. */
+const REPORTS_TO_TITLED = new RegExp(
+  `\\breport(?:s|ing)? (?:directly )?to (?:the|our|your) (?:[\\p{L}&-]{1,30} ){0,3}[\\p{L}&-]{1,30}, ${HONORIFIC}(${NAME})(?=[\\s,.;!?(]|$)`,
   'gu',
 );
 /** "Contact the hiring team: Jane Doe (Talent)": a contact label, then two or more name words. */
 const CONTACT_LABEL = new RegExp(
-  `^[\\s\\p{P}]*(?:(?:[Pp]lease|[Ff]or questions,?|[Yy]our|[Oo]ur|[Ii]hr|[Ii]hre) )?(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact|[Aa]nsprechpartner(?:in)?|[Kk]ontakt(?:person)?|[Cc]ontacto|[Pp]ersona de contacto|[Pp]ersonne à contacter|[Cc]ontatto|[Rr]eferente)(?: (?:the|our|your|hiring|recruiting|talent|team|person|for|this|role|position|job|us))* ?: ?${HONORIFIC}(\\p{Lu}\\p{Ll}[\\p{L}'’-]{0,30}(?: \\p{Lu}[\\p{L}'’-]{1,30}){1,3})(?=$|[\\s,.;!?()<|/])`,
+  `^[\\s\\p{P}]*(?:(?:[Pp]lease|[Ff]or questions,?|[Yy]our|[Oo]ur|[Ii]hr|[Ii]hre) )?(?:[Cc]ontact|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact|[Aa]nsprechpartner(?:in)?|[Kk]ontakt(?:person)?|[Cc]ontacto|[Cc]ontato|[Pp]ersona de contacto|[Pp]ersonne à contacter|[Cc]ontatto|[Rr]eferente|[Cc]ontactpersoon)(?: (?:the|our|your|hiring|recruiting|talent|team|person|for|this|role|position|job|us))* ?: ?${HONORIFIC}(\\p{Lu}\\p{Ll}[\\p{L}'’-]{0,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’-]{1,30}){1,3})(?=$|[\\s,.;!?()<|/])`,
   'u',
 );
 /** "Recruiter: jane doe": a lowercase name of two or three words, alone after a label (#517). */
@@ -185,15 +232,16 @@ const LABEL_LINE = new RegExp(
 );
 /** A letter's sign-off, its writer's name on the next line. */
 const SIGN_OFF =
-  /^(?:(?:best|kind|warm|warmest|many) (?:regards|wishes|thanks)|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|mit freundlichen grüßen|saludos|cordialement|cordiali saluti)[\s,.!]*$/iu;
+  /^(?:(?:best|kind|warm|warmest|many) (?:regards|wishes|thanks)|best|warmly|greetings|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|talk soon|speak soon|mit freundlichen grüßen|mfg|viele grüße|saludos|un saludo|cordialement|bien à vous|cordiali saluti)[\s,.!]*$/iu;
 /** "(she/her)": a person's pronouns, read past when looking for a name. */
 const PRONOUNS = /\((?:she|he|they|ze|xe)\/[a-z]{2,5}\)/giu;
 /**
- * After a name, a US state or a country code ending the line (a ZIP may follow): a place
- * ("Contact: Boston, MA"), not a person ("Jane Doe, NY office" is one).
+ * After a name, a US state, a country code or a country ending the line (a ZIP may follow): a
+ * place ("Contact: Boston, MA", "Buenos Aires, Argentina"), not a person ("Jane Doe, NY office"
+ * is one).
  */
 const PLACE_AFTER =
-  /^\s?,\s?(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]|UK|USA?)(?![\p{L}\p{N}])(?=[\s\d.;)-]*$)/u;
+  /^\s?,\s?(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]|UK|USA?|Argentina|Australia|Austria|Belgium|Brazil|Canada|Chile|China|Colombia|Denmark|Egypt|England|Finland|France|Germany|Greece|India|Indonesia|Ireland|Israel|Italy|Japan|Kenya|Korea|Malaysia|Mexico|Netherlands|Nigeria|Norway|Pakistan|Peru|Philippines|Poland|Portugal|Romania|Scotland|Singapore|Spain|Sweden|Switzerland|Taiwan|Thailand|Turkey|Ukraine|Vietnam|Wales)(?![\p{L}\p{N}])(?=[\s\d.;)-]*$)/u;
 /** Capitalised words that name a team, a title, a page, an organisation or a place, never a person. */
 const NOT_NAMES = new Set([
   'us',
@@ -386,6 +434,40 @@ const NOT_NAMES = new Set([
   'designer',
   'researcher',
   'general',
+  'controller',
+  'superintendent',
+  'chef',
+  'nurse',
+  'nursing',
+  'pastor',
+  'treasurer',
+  'foreman',
+  'executive',
+  'plant',
+  'charge',
+  'store',
+  'regional',
+  'area',
+  'practice',
+  'managing',
+  'board',
+  'directors',
+  // A tool one reports to, or a skill ("report to Power BI", "Email Automation").
+  'bi',
+  'tableau',
+  'looker',
+  'power',
+  'automation',
+  'deliverability',
+  'outreach',
+  'controls',
+  // Whom a label addresses that is no one ("Attention: All Applicants", "Supervisor: Night Shift").
+  'all',
+  'applicants',
+  'applicant',
+  'night',
+  'day',
+  'shift',
   // A product or a skill named after "Contact" ("Contact Center AI", "Contact Management").
   'ai',
   'system',
@@ -456,6 +538,15 @@ const NOT_NAMES = new Set([
   'springs',
   'heights',
   'tel',
+  'hong',
+  'kong',
+  'buenos',
+  'aires',
+  'aviv',
+  'abu',
+  'dhabi',
+  'kuala',
+  'lumpur',
   'medical',
   'health',
   'healthcare',
@@ -530,9 +621,20 @@ const NAME_WINDOW = 300;
 
 const digitsIn = (text: string) => text.replace(/\D/g, '').length;
 
-/** Fullwidth ASCII (U+FF01 to U+FF5E) as ASCII: `ｊａｎｅ＠…`, `４１５`. The same length. */
-function foldFullwidth(text: string): string {
-  return text.replace(/[！-～]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+/**
+ * The text as the scrubber reads it, and stores it: fullwidth ASCII (U+FF01 to U+FF5E) as ASCII
+ * (`ｊａｎｅ＠…`, `４１５`), the small at sign `﹫` as `@`, an ideographic full stop between Latin
+ * letters as `.` (`acme。com`), and no-break and narrow spaces as spaces (`415 555 0100`). Soft
+ * hyphens and zero-width characters, which only hide what they split (`jane​@…`), go. Never
+ * longer.
+ */
+function normalise(text: string): string {
+  return text
+    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/gu, '')
+    .replace(/[\u00A0\u2007\u202F]/gu, ' ')
+    .replace(/\uFE6B/gu, '@')
+    .replace(/(?<=[A-Za-z0-9])\u3002(?=[A-Za-z]{2})/gu, '.')
+    .replace(/[\uFF01-\uFF5E]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 }
 
 /** Whether every word of a capitalised name is a name's ("Engineering Leadership" is not). */
@@ -549,7 +651,10 @@ function isPersonName(name: string): boolean {
 }
 
 /** A line that is only a name, or a recruiter's title, as under a signature's contact line. */
-const NAME_LINE = /^\p{Lu}\p{Ll}[\p{L}'’.-]{0,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){1,3}$/u;
+const NAME_LINE = new RegExp(
+  `^\\p{Lu}\\p{Ll}[\\p{L}'’.-]{0,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’.-]{0,30}){1,3}$`,
+  'u',
+);
 const ONE_NAME = /^\p{Lu}\p{Ll}[\p{L}'’-]{1,30}$/u;
 const TITLE_LINE =
   /^(?:(?:Senior|Lead|Principal|Technical|Tech|Executive|Global|Campus|University|IT|HR|Talent|Acquisition|Recruiting|People|Hiring|Corporate)[ ,&/-]+){0,4}(?:Recruiter|Recruiting Partner|Talent Partner|Acquisition Partner|Acquisition Specialist|Acquisition Manager|Acquisition|Sourcer|HR Business Partner|People Partner|Recruiting Coordinator|Hiring Manager)(?:(?:,| at| [|–—-]) [\p{L}\p{N}&.' -]{1,40})?$/u;
@@ -567,19 +672,31 @@ function isNameLine(line: string | undefined, oneWord = false): boolean {
  * What is left of a contact line once its data went, when it holds only a person's name and
  * titles (`Jane Doe | Recruiter |`, `Jane Doe,`): the name goes with it.
  */
-function namesAndTitlesOnly(text: string): boolean {
+function namesAndTitlesOnly(text: string, titled = false): boolean {
   const parts = text
+    .replace(/^[\s\p{P}]+/u, '')
     .split(/\s*(?:[|·•,;/]|\s[–—-]\s)\s*/u)
     .map((part) => part.trim())
     .filter((part) => part !== '' && !LABEL_ONLY.test(part));
   if (parts.length === 0) return false;
   let name = false;
+  let title = false;
   for (const part of parts) {
-    if (TITLE_LINE.test(part)) continue;
+    if (TITLE_LINE.test(part)) {
+      title = true;
+      continue;
+    }
     // One word alone is no one's name ("Remote,"); beside a title it is ("Jane | Recruiter").
     if (!(NAME_LINE.test(part) || (ONE_NAME.test(part) && parts.length > 1))) return false;
     if (!isPersonName(part)) return false;
     name = true;
+  }
+  // With no contact data on the line (`titled`), a signature puts its full name first ("Jane
+  // Doe | Senior Recruiter"); a job's own title puts its place after ("Senior Recruiter,
+  // Austin").
+  if (titled) {
+    const first = parts[0] ?? '';
+    return title && NAME_LINE.test(first) && isPersonName(first);
   }
   return name;
 }
@@ -620,12 +737,24 @@ const LAST_GROUP = new RegExp(`[ .${DASHES}]{1,3}\\(?\\d{1,12}\\)?$`, 'u');
 const FIRST_GROUP = new RegExp(`^\\(?\\d{1,12}\\)?[ .${DASHES}]{1,3}`, 'u');
 
 function removePhones(line: string): { text: string; found: boolean } {
+  // An IBAN's digits are no phone's: it is left alone, and the text on either side of it is read
+  // apart ("IBAN DE89 3704 0044 0532 0130 00, phone 415-555-0100" loses the phone).
   let found = false;
-  // An IBAN's digits are no phone's: its spans are left alone.
-  const ibans = [...line.matchAll(IBAN)].map((m) => [m.index, m.index + m[0].length] as const);
-  const inIban = (at: number) => ibans.some(([start, end]) => at >= start && at < end);
+  let text = '';
+  let from = 0;
+  for (const iban of line.matchAll(IBAN)) {
+    const part = phonesIn(line.slice(from, iban.index));
+    found ||= part.found;
+    text += part.text + iban[0];
+    from = iban.index + iban[0].length;
+  }
+  const last = phonesIn(line.slice(from));
+  return { text: text + last.text, found: found || last.found };
+}
+
+function phonesIn(line: string): { text: string; found: boolean } {
+  let found = false;
   let text = line.replace(PHONE, (match: string, offset: number) => {
-    if (inIban(offset)) return match;
     // Keep a space the match took at either end: only the number goes.
     let head = match.trim();
     let start = offset + match.indexOf(head);
@@ -688,7 +817,7 @@ function* contactSpans(original: string): Generator<[number, number]> {
   const line = original.replace(PRONOUNS, (pronouns) => ' '.repeat(pronouns.length));
   // Named as who the contact is, after a label that names one ("Contact the hiring team:"), or
   // the other way round ("Jane Doe is the recruiter").
-  for (const pattern of [CONTACT_IS, CONTACT_LABEL, CONTACT_COMMA]) {
+  for (const pattern of [CONTACT_IS, CONTACT_LABEL, CONTACT_COMMA, REPORTS_TO_TITLED]) {
     for (const found of pattern.global ? line.matchAll(pattern) : [pattern.exec(line)]) {
       const name = found?.[1];
       if (found == null || name === undefined || !isPersonName(name)) continue;
@@ -724,8 +853,9 @@ function* contactSpans(original: string): Generator<[number, number]> {
     const words = name.split(' ');
     const rest = after.slice(found[0].length);
     const span: [number, number] = [at, end + found[0].length];
-    // Every word of a name is a name's: "Engineering Leadership" is a team's, "New York" a place.
-    if (!isPersonName(name) || placeFollows(rest)) continue;
+    // Every word of a name is a name's: "Engineering Leadership" is a team's, "New York" a place,
+    // "Martin Luther King Jr. Blvd" a street.
+    if (!isPersonName(name) || placeFollows(rest) || STREET_AFTER.test(rest)) continue;
     const before = line.slice(Math.max(0, at - 80), at);
     // A name stands after a colon ("Recruiter: Jane Doe"), or after words that ask the reader
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
@@ -755,13 +885,23 @@ function* contactSpans(original: string): Generator<[number, number]> {
       continue;
     }
     // An imperative asks only as a sentence's request ("Questions? Email Jane Doe."): "Experience
-    // with Message Bus Architecture" names nobody.
+    // with Message Bus Architecture" names nobody. "Call", "text" and "ping" start nouns too
+    // ("Text Classification Models"), so they ask only after words ("Questions? Call Jane Doe.").
     if (imperative && !ASKING_BEFORE.test(before)) continue;
+    if (NOUNLIKE.test(keyword[0]) && before.trim() === '') continue;
+    // Whom one reports to: at a sentence's start, or after its subject ("You will report to",
+    // "This role reports to"); "Automate weekly pulls and report to Power BI" names nobody.
+    if (reports && !ASKING_BEFORE.test(before) && !REPORT_SUBJECT.test(before)) continue;
+    // Posted by one word: a company's name as often as a person's ("Posted by Acme.").
+    if (/^posted/i.test(keyword[0]) && words.length === 1) continue;
     // Inside a name of its own ("Salesforce Contact Management"): no one is asked to write.
     if (/^\p{Lu}/u.test(keyword[0]) && /\p{Lu}\p{L}* $/u.test(before)) continue;
     // Words of the sentence go on (" via LinkedIn"): only a labelled line's name runs into them
     // ("Hiring Manager: Jane Doe will review…").
-    if (/^ \p{Ll}/u.test(rest) && !/^ (?:for|about|regarding|with|at|on|via|if|or)\b/u.test(rest)) {
+    if (
+      /^ \p{Ll}/u.test(rest) &&
+      !/^ (?:for|about|regarding|with|at|on|via|if|or|in)\b/u.test(rest)
+    ) {
       continue;
     }
     if (words.length > 1) {
@@ -822,13 +962,28 @@ const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr))[.!?])\s+/u;
  */
 function namedAcrossLines(lines: readonly string[]): Set<number> {
   const drop = new Set<number>();
+  const nextFilled = (index: number) => {
+    let next = index + 1;
+    while (next < lines.length && next <= index + 2 && lines[next]?.trim() === '') next += 1;
+    return next;
+  };
   for (const [index, line] of lines.entries()) {
     const trimmed = line.trim();
     if (trimmed.length > 60) continue;
+    // A signature with no contact data: a name over a recruiter's title ("Jane Doe" / "Senior
+    // Recruiter"), or a name and a title on one line ("Jane Doe | Senior Recruiter").
+    if (namesAndTitlesOnly(trimmed, true)) {
+      drop.add(index);
+      continue;
+    }
+    const titleBelow = TITLE_LINE.test(lines[nextFilled(index)]?.trim() ?? '');
+    if (titleBelow && isNameLine(trimmed)) {
+      drop.add(index);
+      continue;
+    }
     const labelled = LABEL_LINE.test(trimmed);
     if (!labelled && !SIGN_OFF.test(trimmed)) continue;
-    let next = index + 1;
-    while (next < lines.length && next <= index + 2 && lines[next]?.trim() === '') next += 1;
+    const next = nextFilled(index);
     if (next >= lines.length || !isNameLine(lines[next], !labelled)) continue;
     drop.add(next);
     if (labelled) drop.add(index);
@@ -836,13 +991,18 @@ function namedAcrossLines(lines: readonly string[]): Set<number> {
   return drop;
 }
 
-/** A line above a contact line that is its writer's: a name, a title, or a sign-off. */
-const signsAbove = (line: string | undefined) => {
+/** A line above a contact line that is its writer's: a title or a sign-off, or a name. */
+const titleAbove = (line: string | undefined) => {
   const trimmed = line?.trim() ?? '';
-  return (
-    trimmed !== '' && (isNameLine(trimmed) || TITLE_LINE.test(trimmed) || SIGN_OFF.test(trimmed))
-  );
+  return trimmed !== '' && (TITLE_LINE.test(trimmed) || SIGN_OFF.test(trimmed));
 };
+const nameAbove = (line: string | undefined) => {
+  const trimmed = line?.trim() ?? '';
+  return trimmed !== '' && isNameLine(trimmed);
+};
+/** An email whose local part is a team's, not a person's (`jobs@`, `careers@`). */
+const TEAM_MAILBOX =
+  /^(?:jobs?|careers?|hr|hiring|recruit(?:ing|ment)?|talent|info|hello|contact|apply|applications?|people|team|support|admin|office|work|join(?:us)?)$/iu;
 
 /** The description with recruiters' personal data removed. */
 export function scrubPersonalData(text: string): string {
@@ -850,12 +1010,21 @@ export function scrubPersonalData(text: string): string {
   let signature = 0;
   /** A name stood just above (a dropped contact line, or a name line): a title may follow. */
   let named = false;
-  const all = foldFullwidth(text).split('\n');
+  const all = normalise(text).split('\n');
   const across = namedAcrossLines(all);
   const out: string[] = [];
-  /** A line lost an email or phone: up to two name, title or sign-off lines above it go. */
-  const dropAbove = () => {
-    for (let count = 0; count < 2 && signsAbove(out.at(-1)); count += 1) out.pop();
+  /**
+   * A line lost an email or phone: up to two name, title or sign-off lines above it go. A name
+   * goes only when the line held a person's data (a person's email, a profile, a handle) or a
+   * title stood between: over a bare phone it may be the company's ("Acme Robotics").
+   */
+  const dropAbove = (person: boolean) => {
+    let titled = false;
+    for (let count = 0; count < 2; count += 1) {
+      if (titleAbove(out.at(-1))) titled = true;
+      else if (!((person || titled) && nameAbove(out.at(-1)))) break;
+      out.pop();
+    }
   };
   for (const [index, original] of all.entries()) {
     if (across.has(index)) {
@@ -929,8 +1098,14 @@ export function scrubPersonalData(text: string): string {
     }
     if (line.trim() === '' && original.trim() !== '') continue;
     let personal = false;
+    /** The line held a person's own data: a person's email, a profile link, a handle. */
+    let person = false;
     const strip = (pattern: RegExp) => {
-      const next = line.replace(pattern, '');
+      const next = line.replace(pattern, (data: string) => {
+        const local = /^(?:mailto:)?([^@\s]+)@/iu.exec(data)?.[1];
+        if (local === undefined || !TEAM_MAILBOX.test(local)) person = true;
+        return '';
+      });
       if (next !== line) personal = true;
       line = next;
     };
@@ -942,10 +1117,14 @@ export function scrubPersonalData(text: string): string {
     strip(SPACED_EMAIL);
     strip(ASKED_AT_EMAIL);
     const handles = line.replace(HANDLE, (handle: string, offset: number, whole: string) =>
-      SOCIAL_BEFORE.test(whole.slice(Math.max(0, offset - 60), offset)) ? '' : handle,
+      SOCIAL_BEFORE.test(whole.slice(Math.max(0, offset - 60), offset)) ||
+      SOCIAL_AFTER.test(whole.slice(offset + handle.length, offset + handle.length + 30))
+        ? ''
+        : handle,
     );
     if (handles !== line) {
       personal = true;
+      person = true;
       line = handles;
     }
     const phones = removePhones(line);
@@ -964,7 +1143,7 @@ export function scrubPersonalData(text: string): string {
       .replace(/ {2,}/g, ' ')
       .replace(/ +([,.;:!?)])/g, '$1')
       .trim();
-    dropAbove();
+    dropAbove(person);
     // A name its contact data stood after ("Recruiter: Jane Doe (jane@example.com)"), or only
     // names and titles ("Jane Doe | Recruiter |"), are seen once the data is gone.
     if (left.length <= CONTACT_LINE_CHARS && namesContact(left)) continue;
