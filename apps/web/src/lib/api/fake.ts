@@ -1,5 +1,4 @@
 import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
-import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import { KEY_CHECKS_PER_DAY, saveAiKeyInput, updateAiSettingsInput } from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
@@ -7,6 +6,7 @@ import {
   DEFAULT_APPLY_COMPANY_LIMIT,
   DEFAULT_APPLY_COOLDOWN_DAYS,
 } from '@jobdeputy/shared/applications';
+import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import {
   AUTO_APPLY_ERRORS,
   type AutoApplySetting,
