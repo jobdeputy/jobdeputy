@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   atTheFiles,
   EMAIL_LISTED,
+  goOnOf,
   handOverOf,
   legClaim,
   legOf,
@@ -919,11 +920,12 @@ describe('the legs of a run (#382)', () => {
     };
     const run = vi.fn(async () => 'ran');
     expect(await onceALeg(busy, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'a')).toBe('ran');
-    // Never taken, never read back: run nothing, after a few asks.
+    // Never taken, never read back: no copy runs it, so it fails (to the failure queue), after
+    // a few asks, rather than passing for a copy skipped.
     const never = { ...store, put: async () => false, get: async () => undefined };
-    expect(await onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3 }, run, 'a')).toEqual({
-      skipped: 'delivered_twice',
-    });
+    await expect(onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3 }, run, 'a')).rejects.toThrow(
+      'could not claim its run (run-x/leg-3)',
+    );
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -1156,9 +1158,31 @@ describe('the legs of a run (#382)', () => {
     expect(warned).toMatchObject([
       { level: 'WARN', message: REPAIR_LEG_ALREADY_RUN, run: RUN, leg: 2, claim: 'run-x/leg-2' },
     ]);
-    expect(REPAIR_LEG_ALREADY_RUN).toContain('start a run with "from" and "family"');
+    // With the event to start instead, when it is given one.
+    const goOn = goOnOf('us/it', { run: RUN, leg: 2, family: 'software', shards: true }, true);
+    await onceALeg(store, 'run-x/leg-2', { ...leg, goOn }, run, 'c');
+    const last = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+      ...warn.mock.calls,
+    ]
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('already claimed'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .at(-1);
+    expect(last).toMatchObject({ goOn });
     // Another leg is another claim.
     expect(await onceALeg(store, 'run-x/leg-3', leg, run, 'a')).toBe('ran');
+  });
+
+  it('gives the event to go on by hand from where a leg was to begin', () => {
+    expect(goOnOf(undefined, { run: RUN, leg: 1 }, false)).toBe('{}');
+    expect(goOnOf('us/it', { run: RUN, leg: 1, family: 'software' }, false)).toBe(
+      '{"from":"us/it","family":"software"}',
+    );
+    expect(goOnOf('us/it', { run: RUN, leg: 3, family: 'data-ml', shards: true }, true)).toBe(
+      '{"from":"us/it","family":"data-ml","shards":true,"massRemovals":true}',
+    );
   });
 
   it('runs a leg whose claim S3 took though its answer was lost', async () => {

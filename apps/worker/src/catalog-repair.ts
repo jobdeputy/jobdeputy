@@ -629,7 +629,20 @@ const CLAIM_RETRY_MS = 200;
  * redriven by hand within a day reads the same.
  */
 export const REPAIR_LEG_ALREADY_RUN =
-  'Catalog repair leg already claimed: not run again (to go on by hand, start a run with "from" and "family", not this event)';
+  'Catalog repair leg already claimed: not run again (to go on by hand, start a run with the event in "goOn", not this one)';
+
+/**
+ * The event a person starts to go on from where a leg was to begin: its place and family,
+ * whether it was in the shard-count step, and what a person allowed the run (`{}` for a first
+ * leg handed no place: the run from the start).
+ */
+export const goOnOf = (from: string | undefined, leg: Leg, massRemovals: boolean): string =>
+  JSON.stringify({
+    ...(from !== undefined ? { from } : {}),
+    ...(leg.family !== undefined ? { family: leg.family } : {}),
+    ...(leg.shards ? { shards: true } : {}),
+    ...(massRemovals ? { massRemovals: true } : {}),
+  });
 
 /** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
@@ -659,7 +672,7 @@ export function legClaim(event: unknown, leg: Leg, requestId: string): string {
 export async function onceALeg<T>(
   store: Pick<RepairStore, 'put' | 'get'>,
   claim: string,
-  leg: Leg,
+  leg: Leg & { goOn?: string },
   run: () => Promise<T>,
   mine: string = randomUUID(),
 ): Promise<T | { skipped: 'delivered_twice' }> {
@@ -672,14 +685,19 @@ export async function onceALeg<T>(
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS));
     held = (await store.put(key, text, undefined)) ? text : (await store.get(key))?.text;
   }
+  // No copy holds it (every write refused, nothing to read back): no leg runs, so it fails,
+  // into the failure queue, rather than passing for a copy skipped.
+  if (held === undefined) {
+    throw new Error(`The repair leg could not claim its run (${claim}): no copy of it ran`);
+  }
   if (held !== text) {
     // A warning: a leg's event redriven by hand within a day (from the failure queue, say) is
-    // the same leg, and runs nothing either. A person starts it with `from` and `family`.
+    // the same leg, and runs nothing either. A person starts a run with the event `goOn`.
     logger.warn(REPAIR_LEG_ALREADY_RUN, {
       run: leg.run,
       leg: leg.leg,
       claim,
-      ...(leg.leg > 1 && leg.family !== undefined ? { family: leg.family } : {}),
+      ...(leg.goOn !== undefined ? { goOn: leg.goOn } : {}),
     });
     return { skipped: 'delivered_twice' };
   }
@@ -744,7 +762,8 @@ export async function handler(
       },
       handOver !== undefined,
     );
-  return onceALeg(files, legClaim(event, leg, context.awsRequestId), leg, () =>
+  const claimed = { ...leg, goOn: goOnOf(from, leg, massRemovalsOf(event)) };
+  return onceALeg(files, legClaim(event, leg, context.awsRequestId), claimed, () =>
     whileSwitchedOn(
       switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
       run,
