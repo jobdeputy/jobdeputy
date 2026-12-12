@@ -442,13 +442,23 @@ describe('the legs of a run (#382)', () => {
       { ...later, reads: '3' },
       { ...later, archived: false },
       { ...later, archived: 'yes' },
-      { ...later, totals: { real: 1 } },
       { ...later, totals: { real: -1, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 } },
-      { ...later, totals: { real: 1, written: 0, rebuilt: 0, unbuilt: 0, failed: 0, x: 1 } },
+      { ...later, totals: { real: 1.5 } },
+      { ...later, totals: [1, 2] },
       { ...later, totals: 'all' },
+      { ...later, lateTold: false },
     ]) {
       expect(() => legOf(event, NOW), JSON.stringify(event)).toThrow('no later leg of a run');
     }
+    // Totals a deploy between two legs changed: a count missing is none, one unknown is let be.
+    expect(legOf({ ...later, totals: { real: 1, orphans: 4 } }, NOW).totals).toEqual({
+      real: 1,
+      written: 0,
+      rebuilt: 0,
+      unbuilt: 0,
+      failed: 0,
+    });
+    expect(legOf({ ...later, lateTold: true }, NOW).lateTold).toBe(true);
     for (const event of [
       { family: 'software' },
       { from: 'us/it', family: 'Software' },
@@ -478,6 +488,7 @@ describe('the legs of a run (#382)', () => {
           leg: 2,
           reads: 0,
           archived: true,
+          lateTold: true,
           totals: { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 },
         },
       ],
@@ -652,7 +663,33 @@ describe('the legs of a run (#382)', () => {
     expect(lines()[1]).toMatchObject({ runReal: 2, runFailed: 0 });
   });
 
-  it('tells a late archive in the first leg only', async () => {
+  it('gives the event to go on by hand with what a person allowed the run', async () => {
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    const { d } = outOfTimeAtTheFiles(TWO, { from: 'gb/it', massRemovals: true });
+    await runRepair(d, 's', send, { run: RUN, leg: REPAIR_LEGS, reads: 0, archived: true });
+    expect(send.mock.calls[0]?.[0].text).toContain(
+      'with the event {"from":"gb/it","family":"software","massRemovals":true}',
+    );
+  });
+
+  it('starts no next leg once the run’s reads are spent', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    const { d } = outOfTimeAtTheFiles(TWO, { from: 'gb/it' });
+    // Out of time, but the reads it was handed are the run's all.
+    const done = await runRepair(
+      { ...d, maxReads: 3 },
+      's',
+      send,
+      { run: RUN, leg: 2, reads: 3, archived: true },
+      next,
+    );
+    expect(done.partial).toBe('time');
+    expect(next).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
+  });
+
+  it('tells a late archive once: in the first leg that could read its marker', async () => {
     const late = () => {
       const d = deps(TWO);
       // The last day any run covered: three days before the run.
@@ -662,8 +699,35 @@ describe('the legs of a run (#382)', () => {
     };
     const first = await runRepair(await late(), 's', undefined, { run: RUN, leg: 1 });
     expect(first.archiveLate).toBe(3);
-    const second = await runRepair(await late(), 's', undefined, { run: RUN, leg: 2, reads: 0 });
-    expect(second.archiveLate).toBe(0);
+    // A later leg told it already: not again.
+    const told = await runRepair(await late(), 's', undefined, {
+      run: RUN,
+      leg: 2,
+      reads: 0,
+      lateTold: true,
+    });
+    expect(told.archiveLate).toBe(0);
+    // A later leg whose leg before could not read the marker: it tells it.
+    const untold = await runRepair(await late(), 's', undefined, { run: RUN, leg: 2, reads: 0 });
+    expect(untold.archiveLate).toBe(3);
+    // And a leg that could not read it hands on no `lateTold`.
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const d = await late();
+    const get = d.store.get;
+    d.store.get = async (key) => {
+      if (key === 'catalog/archive/expiring-through.json') throw new Error('S3 is not answering');
+      return get(key);
+    };
+    let atFiles = false;
+    const list = d.store.list;
+    d.store.list = async (prefix) => {
+      atFiles = true;
+      return list(prefix);
+    };
+    await expect(
+      runRepair({ ...d, outOfTime: () => atFiles }, 's', undefined, undefined, next),
+    ).rejects.toThrow(RepairFailedError);
+    expect(next.mock.calls[0]?.[0]).not.toHaveProperty('lateTold');
   });
 
   it('counts the jobs read one by one over the whole run, not each leg', async () => {
@@ -766,6 +830,10 @@ describe('the legs of a run (#382)', () => {
     expect(skippedLegEmail('s', { run: RUN, leg: 2 }, 'in/it').text).toContain(
       'with the event {"from":"in/it"},',
     );
+    // What a person allowed the run goes on in the event; the earlier legs' emails are not denied.
+    const allowed = skippedLegEmail('s', { run: RUN, leg: 2 }, 'in/it', true).text;
+    expect(allowed).toContain('with the event {"from":"in/it","massRemovals":true},');
+    expect(allowed).toContain('each with its own email if it had anything to tell');
   });
 
   it('logs a skipped later leg as its run’s last line, stopped where it was to start', async () => {

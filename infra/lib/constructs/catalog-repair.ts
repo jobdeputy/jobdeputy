@@ -138,9 +138,13 @@ export class CatalogRepair extends Construct {
     }).attachToRole(fn.role as IRole);
 
     // No retry on any stack: a run that failed is a run to look at, and the next week's is
-    // the retry (a personal or PR stack's runs are started by the dev test route).
+    // the retry (a personal or PR stack's runs are started by the dev test route). An event
+    // Lambda cannot start within a quarter of an hour (the account's few executions all
+    // taken) fails into the queue: the daily report calls a leg lost after 20 minutes
+    // (`REPAIR_LEG_LOGGED_MS`), and a leg held for hours would run as one already told lost.
+    const maxEventAge = Duration.minutes(15);
     if (!props.shared) {
-      fn.configureAsyncInvoke({ retryAttempts: 0 });
+      fn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge });
       return;
     }
     const name = `${props.namePrefix}-catalog-repair`;
@@ -154,6 +158,7 @@ export class CatalogRepair extends Construct {
     });
     fn.configureAsyncInvoke({
       retryAttempts: 0,
+      maxEventAge,
       onFailure: new SqsDestination(this.failureQueue),
     });
     props.shared.health.watch(name, this.failureQueue, this.failureQueue);

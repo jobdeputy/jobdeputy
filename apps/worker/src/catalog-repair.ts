@@ -91,6 +91,8 @@ export interface Leg {
   family?: string;
   reads?: number;
   archived?: true;
+  /** A leg before this one read the archive's marker and told how late it was. */
+  lateTold?: true;
   /** What the legs before this one found, summed: the daily report reads a run's last line. */
   totals?: RunTotals;
 }
@@ -133,10 +135,11 @@ export interface NextLeg extends Leg {
 }
 
 /** The event a person starts a run with, to go on where one stopped. */
-const goOnEvent = (report: RepairReport) =>
+const goOnEvent = (report: RepairReport, massRemovals = false) =>
   JSON.stringify({
     from: report.stoppedAt,
     ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
+    ...(massRemovals ? { massRemovals: true } : {}),
   });
 
 /**
@@ -147,7 +150,7 @@ const goOnEvent = (report: RepairReport) =>
 export function repairEmail(
   stackName: string,
   report: RepairReport,
-  leg: Leg & { goesOn?: boolean } = { run: '', leg: 1 },
+  leg: Leg & { goesOn?: boolean; massRemovals?: boolean } = { run: '', leg: 1 },
 ): { subject: string; text: string } | undefined {
   // Days of the archive left by a leg that goes on are the next leg's (`Leg.archived`).
   const archiveLeft = leg.goesOn ? 0 : report.archiveLeft;
@@ -218,7 +221,7 @@ export function repairEmail(
       report.partial === 'time'
         ? `The run stopped before every file was compared: its time was up${leg.leg >= REPAIR_LEGS ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself` : ''}.`
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
-      `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report)} (what it put right is not done twice).`,
+      `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report, leg.massRemovals)} (what it put right is not done twice).`,
       '',
     );
   }
@@ -272,9 +275,12 @@ export async function runRepair(
     ...(deps.from !== undefined && at.family !== undefined ? { fromFamily: at.family } : {}),
     maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
-  // A late archive is the first leg's to tell: a later leg handed the archive reads the same
-  // marker and would tell it again.
-  if (at.leg > 1) report.archiveLate = 0;
+  // A late archive is told once: a later leg handed the archive reads the same marker, and
+  // tells it only if no leg before could read it (`lateTold`).
+  if (at.lateTold) report.archiveLate = 0;
+  const lateTold =
+    at.lateTold === true ||
+    (!at.archived && !report.failed.some((why) => why.startsWith('archive:')));
   // The archive is done once a leg that did it left no day and did not fail at it.
   const archived =
     at.archived === true ||
@@ -285,6 +291,8 @@ export async function runRepair(
   if (
     next !== undefined &&
     report.partial === 'time' &&
+    // A run whose reads are spent stops for a person, not in the next leg's first family.
+    before + report.reads < (deps.maxReads ?? REPAIR_READS) &&
     report.stoppedAt !== undefined &&
     at.leg < REPAIR_LEGS
   ) {
@@ -296,6 +304,7 @@ export async function runRepair(
         leg: at.leg + 1,
         reads: before + report.reads,
         ...(archived ? { archived: true } : {}),
+        ...(lateTold ? { lateTold: true } : {}),
         totals: withLeg(at.totals, report),
         ...(deps.massRemovals ? { massRemovals: true } : {}),
       });
@@ -327,7 +336,11 @@ export async function runRepair(
     ...totalsLine(totals),
     ...rest,
   });
-  const email = repairEmail(stackName, report, { ...at, goesOn });
+  const email = repairEmail(stackName, report, {
+    ...at,
+    goesOn,
+    ...(deps.massRemovals ? { massRemovals: true } : {}),
+  });
   if (email && send) await send(email);
   if (failed) throw new RepairFailedError(report);
   return report;
@@ -343,7 +356,7 @@ export async function runRepair(
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
  */
 export function legOf(event: unknown, now: Date): Leg {
-  const { leg, run, from, family, reads, archived, totals } = (event ?? {}) as Record<
+  const { leg, run, from, family, reads, archived, lateTold, totals } = (event ?? {}) as Record<
     string,
     unknown
   >;
@@ -365,6 +378,7 @@ export function legOf(event: unknown, now: Date): Leg {
     Number.isInteger(reads) &&
     reads >= 0 &&
     (archived === undefined || archived === true) &&
+    (lateTold === undefined || lateTold === true) &&
     (totals === undefined || isTotals(totals))
   ) {
     return {
@@ -373,7 +387,8 @@ export function legOf(event: unknown, now: Date): Leg {
       ...at,
       reads,
       ...(archived ? { archived: true } : {}),
-      ...(totals !== undefined ? { totals: totals as RunTotals } : {}),
+      ...(lateTold ? { lateTold: true } : {}),
+      ...(totals !== undefined ? { totals: totalsOf(totals) } : {}),
     };
   }
   throw new Error(
@@ -381,14 +396,29 @@ export function legOf(event: unknown, now: Date): Leg {
   );
 }
 
+/**
+ * Totals handed on: an object whose known counts are whole numbers. A count missing, or one
+ * it does not know, is let be (a deploy between two legs may add or drop one).
+ */
 const isTotals = (value: unknown): boolean =>
   typeof value === 'object' &&
   value !== null &&
-  Object.keys(value).length === Object.keys(NO_TOTALS).length &&
+  !Array.isArray(value) &&
   Object.keys(NO_TOTALS).every((key) => {
     const n = (value as Record<string, unknown>)[key];
-    return typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    return n === undefined || (typeof n === 'number' && Number.isInteger(n) && n >= 0);
   });
+
+const totalsOf = (value: unknown): RunTotals => {
+  const known = value as Partial<RunTotals>;
+  return {
+    real: known.real ?? 0,
+    written: known.written ?? 0,
+    rebuilt: known.rebuilt ?? 0,
+    unbuilt: known.unbuilt ?? 0,
+    failed: known.failed ?? 0,
+  };
+};
 
 /** A family's name as the classifier gives them (`software`, `data-ml`, `none`). */
 const isFamily = (value: unknown): value is string =>
@@ -476,15 +506,17 @@ export function skippedLegEmail(
   stackName: string,
   leg: Leg,
   from: string,
+  massRemovals = false,
 ): { subject: string; text: string } {
   const event = JSON.stringify({
     from,
     ...(leg.family !== undefined ? { family: leg.family } : {}),
+    ...(massRemovals ? { massRemovals: true } : {}),
   });
   return {
     subject: `[${stackName}] Catalog repair: the run stopped early`.slice(0, 100),
     text: [
-      `The weekly repair of the catalog's published job files on ${stackName}, the run that began ${leg.run}, stopped at leg ${leg.leg}: the catalog was switched off when the leg was to start. The legs before it ran out of time and went on without an email.`,
+      `The weekly repair of the catalog's published job files on ${stackName}, the run that began ${leg.run}, stopped at leg ${leg.leg}: the catalog was switched off when the leg was to start. The legs before it ran out of time and went on, each with its own email if it had anything to tell.`,
       '',
       `The files from ${from} on were not compared. Once the catalog is on again, start it by hand with the event ${event}, or leave it to next week's run.`,
       'What to do: docs/runbooks/alarms.md, "The catalog’s weekly repair".',
@@ -556,7 +588,7 @@ export async function handler(
     run,
     sns && leg.leg > 1 && from !== undefined
       ? async () => {
-          const { subject, text } = skippedLegEmail(stackName, leg, from);
+          const { subject, text } = skippedLegEmail(stackName, leg, from, massRemovalsOf(event));
           await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
         }
       : undefined,

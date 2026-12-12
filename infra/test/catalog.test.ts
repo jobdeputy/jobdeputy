@@ -776,6 +776,7 @@ describe('the catalog tables (#369)', () => {
     expect(invoke.map((config) => config.Properties)).toMatchObject([
       {
         MaximumRetryAttempts: 0,
+        MaximumEventAgeInSeconds: 900,
         DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [failuresId, 'Arn'] } } },
       },
     ]);
@@ -794,8 +795,11 @@ describe('the catalog tables (#369)', () => {
         .filter((config) =>
           JSON.stringify(config.Properties.FunctionName).includes('CatalogRepairFn'),
         )
-        .map((config) => config.Properties.MaximumRetryAttempts),
-    ).toEqual([0]);
+        .map((config) => [
+          config.Properties.MaximumRetryAttempts,
+          config.Properties.MaximumEventAgeInSeconds,
+        ]),
+    ).toEqual([[0, 900]]);
     expect(prFn?.[1].Properties.Environment.Variables).toMatchObject({
       CATALOG_PUBLISH_TEST_BOARDS: '1',
     });
