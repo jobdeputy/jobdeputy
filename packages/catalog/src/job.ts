@@ -89,6 +89,8 @@ export interface RawJob {
   jobUrl?: unknown;
   applyUrl?: unknown;
   postedAt?: string | undefined;
+  /** #381: the posting's own revision, when its feed gives one (Greenhouse's `updated_at`). */
+  revisedAt?: string | undefined;
   /** Several jobs share this link (one page listing them all): it cannot tell them apart. */
   sharedUrl?: boolean;
 }
@@ -114,6 +116,11 @@ export interface ExtractedJob {
   applyUrl?: string;
   /** ISO 8601. */
   postedAt?: string;
+  /**
+   * #381, ISO 8601: when the posting was last edited, from a feed that says (Greenhouse). The
+   * catalog fetches the description again when it moves; a person's `jobs` item never has it.
+   */
+  revisedAt?: string;
   method: ExtractionMethod;
 }
 
@@ -332,6 +339,7 @@ export function finalizeJob(raw: RawJob, context: JobContext): ExtractedJob | un
     jobUrl,
     ...(applyUrl && applyUrl !== jobUrl ? { applyUrl } : {}),
     ...(raw.postedAt ? { postedAt: raw.postedAt } : {}),
+    ...(raw.revisedAt ? { revisedAt: raw.revisedAt } : {}),
     method: context.method,
   };
 }

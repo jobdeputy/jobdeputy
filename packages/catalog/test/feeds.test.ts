@@ -37,6 +37,8 @@ describe('Greenhouse', () => {
         locations: [{ text: 'Dublin' }],
         jobUrl: 'https://job-boards.greenhouse.io/acme/jobs/4001001',
         postedAt: '2026-09-03T17:30:34.000Z',
+        // #381: the posting's own revision, which moves when its description is edited.
+        revisedAt: '2026-09-25T20:45:00.000Z',
         method: 'ats_feed',
       },
       expect.objectContaining({
@@ -44,6 +46,7 @@ describe('Greenhouse', () => {
         jobUrl: 'https://acme.example/careers?gh_jid=4001002',
         // No first_published: the last update stands in.
         postedAt: '2026-09-20T14:00:00.000Z',
+        revisedAt: '2026-09-20T14:00:00.000Z',
       }),
     ]);
     expect(page.jobs[1]).not.toHaveProperty('description');

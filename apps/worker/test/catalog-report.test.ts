@@ -89,7 +89,7 @@ describe('catalogReport (#383)', () => {
     );
     const text = report?.text ?? '';
     expect(text).toContain(
-      'Needs a look:\n- 5 visit(s) on 2 board(s) were skipped mid-way because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452).',
+      'Needs a look:\n- 5 visit(s) on 2 board(s) were skipped mid-way, or stopped reading descriptions (#381), because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452).',
     );
     expect(text).toContain('Skipped for a busy lane (skipped_busy): 5 visit(s) on 2 board(s).');
     expect(report?.subject).toBe(

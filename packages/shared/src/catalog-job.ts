@@ -68,6 +68,8 @@ export interface CatalogJob {
   employmentType?: string;
   salary?: CatalogSalary;
   postedAt?: string;
+  /** #381: the posting's own revision, from a feed that gives one (Greenhouse's `updated_at`). */
+  revisedAt?: string;
   contentHash: string;
   locations: CatalogPlace[];
   /** #380: the feed's own values, where the packs changed them (see the type). */
@@ -98,7 +100,20 @@ export interface CatalogJob {
   repostSeenAt?: string;
   dupKey: string;
   descriptionHash?: string;
-  detail: { state: 'wanted' | 'fetched' | 'not_needed' };
+  /**
+   * `goneAt` (#381): when its posting answered 404 or 410 though the board still lists it.
+   * `triedAt`, `tries` (#381): when a wanted text last failed, so the next visit tries the
+   * others first, and how many visits it failed in (at `TEXT_TRIES` it is waited for no more).
+   * `kept` (#381): wanted again only to read its facts for a new field, its stored text still
+   * the job's and still served.
+   */
+  detail: {
+    state: 'wanted' | 'fetched' | 'not_needed';
+    kept?: true;
+    goneAt?: string;
+    triedAt?: string;
+    tries?: number;
+  };
   source: { adapter: string; credit?: string };
   schemaVersion: 1;
 }

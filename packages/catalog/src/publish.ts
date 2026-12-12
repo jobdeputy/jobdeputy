@@ -234,7 +234,10 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     occ: job.occ,
     ...(job.level !== undefined ? { level: job.level } : {}),
     ...(job.grade !== undefined ? { grade: job.grade } : {}),
-    ...(job.facets !== undefined ? { facets: job.facets } : {}),
+    // `{}`: read, and none stated (#381); nothing to publish.
+    ...(job.facets !== undefined && Object.keys(job.facets).length > 0
+      ? { facets: job.facets }
+      : {}),
     classifierVersion: job.classifierVersion,
     firstSeenAt: job.firstSeenAt,
     changedAt: job.changedAt,
@@ -242,7 +245,8 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     ...(job.repostOf !== undefined ? { repostOf: job.repostOf } : {}),
     dupKey: job.dupKey,
     ...(job.descriptionHash !== undefined ? { descriptionHash: job.descriptionHash } : {}),
-    hasDescription: job.detail.state === 'fetched',
+    // A text read again for a new field's facts (`kept`) is still served meanwhile.
+    hasDescription: job.detail.state === 'fetched' || job.detail.kept === true,
     source: job.source,
     seq,
   };

@@ -9,7 +9,9 @@ export * from './board-check.js';
 export * from './board-list.js';
 export * from './boards.js';
 export * from './brought.js';
+export * from './details.js';
 export * from './expiring.js';
+export * from './facets.js';
 export * from './feeds.js';
 export * from './fixture.js';
 export * from './gem.js';
@@ -28,6 +30,7 @@ export * from './resolve.js';
 // permission request (the maintainer's decision, 2026-12-11).
 export * from './robots.js';
 export * from './schema-org.js';
+export * from './scrub.js';
 export * from './sitemap.js';
 export * from './sitemap-adapter.js';
 export * from './teamtailor.js';

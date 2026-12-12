@@ -25,6 +25,7 @@ import {
   repostedJob,
   takeDecision,
   UNCLASSIFIED,
+  UNRECORDED_PER_READ,
   VISIT_BUDGET_MS,
   type VisitedBoard,
 } from '../src/visit.js';
@@ -146,6 +147,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadIds: [],
       unreadNotOpen: 0,
     });
   });
@@ -173,6 +175,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       seen: ['job-1'],
       reclassified: [],
       unread: 0,
+      unreadIds: [],
       unreadNotOpen: 0,
     });
     // Another place is a change.
@@ -430,6 +433,90 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(reopened.writes[0]).toMatchObject({
       kind: 'reopened',
       job: { detail: { state: 'fetched' } },
+    });
+  });
+
+  it('fetches a text again when the posting’s own revision moves (#381)', () => {
+    const options = { wantsDescription: () => false };
+    const fetched = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'fetched' },
+      descriptionHash: descriptionHash('The old text.'),
+      facets: { skills: ['Python'] },
+    });
+    // The same revision: nothing to write.
+    const same = diffListed([listed('1', { revisedAt: ago(5 * DAY) })], byId(fetched), SOURCE, NOW);
+    expect(same.writes).toEqual([]);
+    // Edited (its description alone, as far as the list shows): its text is wanted again; its
+    // hash and facts stay until the text read again replaces them.
+    const edited = diffListed(
+      [listed('1', { revisedAt: ago(DAY) })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      options,
+    );
+    // A revision alone is no change of the listing: it keeps when the job last changed.
+    expect(edited.writes[0]?.kind).toBe('revised');
+    expect(edited.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'wanted' },
+      changedAt: fetched.changedAt,
+    });
+    expect(edited.writes[0]?.job?.descriptionHash).toBe(descriptionHash('The old text.'));
+    expect(edited.writes[0]?.job?.facets).toEqual({ skills: ['Python'] });
+    // A job stored before revisions were read records its revision once (a `revised` write),
+    // without fetching its text again, so a later edit is seen.
+    const { revisedAt: _, ...older } = fetched;
+    const first = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(older), SOURCE, NOW);
+    expect(first.writes[0]?.kind).toBe('revised');
+    // At most `UNRECORDED_PER_READ` such writes in one read: a big board's are spread out.
+    const ids = Array.from({ length: UNRECORDED_PER_READ + 1 }, (_, i) => String(i + 10));
+    const made = diffListed(
+      ids.map((id) => listed(id)),
+      new Map(),
+      SOURCE,
+      NOW,
+    ).writes.map((write) => ({ ...write.job, detail: { state: 'fetched' } }) as CatalogJob);
+    const many = diffListed(
+      ids.map((id) => listed(id, { revisedAt: ago(DAY) })),
+      byId(...made),
+      SOURCE,
+      NOW,
+    );
+    expect(many.writes.filter((write) => write.kind === 'revised')).toHaveLength(
+      UNRECORDED_PER_READ,
+    );
+    // The one left flags the read, so the list is read again, not answered "unchanged".
+    expect(many.revisionsLeft).toBe(true);
+    expect(first.revisionsLeft).toBeUndefined();
+    expect(first.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'fetched' },
+      changedAt: fetched.changedAt,
+    });
+    const next = diffListed(
+      [listed('1', { revisedAt: ago(DAY), jobUrl: 'https://boards.greenhouse.io/acme/jobs/1?x' })],
+      byId(older),
+      SOURCE,
+      NOW,
+    );
+    expect(next.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'fetched' },
+      facets: { skills: ['Python'] },
+    });
+  });
+
+  it('asks again for the text of a posting found gone once its revision moves (#381)', () => {
+    const gone = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'not_needed', goneAt: ago(2 * DAY) },
+    });
+    const edited = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(gone), SOURCE, NOW, {
+      wantsDescription: () => true,
+    });
+    expect(edited.writes[0]).toMatchObject({
+      kind: 'revised',
+      job: { detail: { state: 'wanted' } },
     });
   });
 
@@ -2322,5 +2409,28 @@ describe('a job listed without the text its stored values came from (#380)', () 
       salary: { basis: 'ctc' },
       rev: stored.rev + 1,
     });
+  });
+});
+
+describe('a job whose field a listing write changes (#381, after #380)', () => {
+  it('keeps no facts of the field it had', () => {
+    // The list carries the text, the same both times: only the field moves the facts.
+    const text = 'Build services in Go.';
+    const [write] = diffListed([listed('1', { description: text })], new Map(), SOURCE, NOW).writes;
+    const stored = {
+      ...(write?.job as CatalogJob),
+      field: 'it',
+      detail: { state: 'fetched' },
+      facets: { skills: ['go'] },
+    } as CatalogJob;
+    // Read with no classifier: the changed listing is `unclassified` now.
+    const [changed] = diffListed(
+      [listed('1', { title: 'Barista', description: text })],
+      byId(stored),
+      SOURCE,
+      NOW,
+    ).writes;
+    expect(changed?.job.field).toBe('unclassified');
+    expect(changed?.job).not.toHaveProperty('facets');
   });
 });

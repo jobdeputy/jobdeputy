@@ -486,13 +486,26 @@ describe('the catalog tables (#369)', () => {
       's3:PutObject',
     ]);
     // In the bucket that also holds people's files: the catalog's three prefixes only, to read,
-    // write, delete and list (#463: a sitemap board's page memory, `catalog/pages/`).
+    // write, delete and list (#463: a sitemap board's page memory, `catalog/pages/`); and (#381) its descriptions, to write only.
     const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
     const objects = s3.filter((s) => ![s.Action].flat().includes('s3:ListBucket'));
-    expect(objects).toHaveLength(1);
-    const keys = JSON.stringify(objects[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g);
+    expect(objects).toHaveLength(2);
+    const files = objects.filter((s) => [s.Action].flat().length > 1);
+    expect(files).toHaveLength(1);
+    expect([files[0]?.Action].flat().sort()).toEqual([
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:PutObject',
+    ]);
+    const keys = JSON.stringify(files[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g);
     expect(keys).toEqual(['/catalog/visits/*', '/catalog/pending/*', '/catalog/pages/*']);
-    expect(JSON.stringify(objects[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(3);
+    expect(JSON.stringify(files[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(3);
+    const texts = objects.filter((s) => [s.Action].flat().length === 1);
+    expect(texts.map((s) => s.Action)).toEqual(['s3:PutObject']);
+    expect(JSON.stringify(texts[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g)).toEqual([
+      '/catalog/descriptions/*',
+    ]);
+    expect(JSON.stringify(texts[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(1);
     const listing = s3.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
       {

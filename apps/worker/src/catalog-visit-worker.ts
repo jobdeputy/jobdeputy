@@ -4,6 +4,7 @@ import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
 import { createJobReaders } from '@jobdeputy/catalog/classify';
 import {
   CatalogBoardRepository,
+  CatalogDescriptions,
   CatalogJobRepository,
   CatalogRobotsCache,
   CatalogVisitFiles,
@@ -156,11 +157,13 @@ function visitDeps(): VisitDeps {
     );
   }
   const client = documentClient();
+  const s3 = new S3Client({});
   cached = {
     boards: new CatalogBoardRepository(client, boardsTable),
     visits: new CatalogVisitStore(client, boardsTable),
     jobs: new CatalogJobRepository(client, jobsTable),
-    files: new CatalogVisitFiles(new S3Client({}), bucket),
+    files: new CatalogVisitFiles(s3, bucket),
+    descriptions: new CatalogDescriptions(s3, bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
     // #373, personal and PR stacks only (infra tests keep it off the shared stacks and prod): the end-to-end test's fake
     // board, on the stack's own test site.
