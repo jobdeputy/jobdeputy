@@ -876,6 +876,19 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Engineering Product Manager, Marketing',
     'Engineering Data Analyst - Talent',
     'Developer Advocate, Marketing',
+    'Engineering Manager - Marketing',
+  ),
+  ...not(
+    'A later part that names a team’s role of its own is that role’s job, behind an engineer too.',
+    'Data Engineer / Recruiting Coordinator',
+    'Data Engineer - Talent Acquisition Partner',
+    'Data Engineer - Talent Acquisition Specialist',
+    'Data Engineer, Marketing Manager',
+  ),
+  ...not(
+    'Lighting’s, a medical device’s or a building’s design systems.',
+    'Lighting Design Systems Engineer',
+    'Design Systems Engineer, Medical Devices',
   ),
   ...not(
     'A chip’s, a car’s or a cabin’s design systems.',
@@ -960,6 +973,16 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  {
+    title: 'Software Engineer - Recruiting Coordinator',
+    field: 'unclassified',
+    why: '#515: the rule is refused, but the tables’ exact "Software Engineer" for the first part still gives it, as before #515.',
+  },
+  {
+    title: 'Engineer - Data Analyst, Marketing',
+    field: 'unclassified',
+    why: '#515: cleaning moves the department "Engineer" behind the role ("data analyst engineer"), so the role read is an engineer’s.',
+  },
   {
     title: 'Engineering Manager, Marketing Technology',
     field: 'it',

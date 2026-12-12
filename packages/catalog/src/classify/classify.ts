@@ -83,6 +83,10 @@ const ROLE_ENDS = new Set(
     ' ',
   ),
 );
+/** Whether a word is a role's name: a bare role, or a role's last word. */
+const isRole = (word: string | undefined): word is string =>
+  word !== undefined && (BARE_ROLES.has(word) || ROLE_ENDS.has(word));
+
 /** A guess: a team's own entry beside an unread part, a bare role's name alone. */
 const UNREAD_PART = 0.5;
 /** One word before a role that names the team, though the tables know some as titles too. */
@@ -304,14 +308,21 @@ export function createClassifier(
     title: readonly string[],
     /** The title's words up to the end of the part read: where a team's word refuses. */
     upTo: readonly string[] = title,
-    /** The role each part up to the one read names: its last word. */
-    roles: readonly string[] = part.slice(-1),
+    /** The role read: the last word of the part read (cleaning puts the role's name last). */
+    role: string | undefined = part[part.length - 1],
+    /** The parts behind the one read. */
+    behind: readonly (readonly string[])[] = [],
   ): Found | undefined => {
     for (const pack of packs) {
       if (refuses(pack, part)) continue;
-      // A team's word up to the part read refuses; behind it too, unless the role builds.
-      const builds = roles.some((role) => pack.builders.includes(role));
-      if (pack.teams.some((word) => says(builds ? upTo : title, word))) continue;
+      // #515: a team's word up to the part read refuses. Behind it, it says whose team a
+      // building role is on, unless the part it is in names a role of its own ("Data Engineer -
+      // Recruiting Coordinator"); behind any other role it is the job's own.
+      const builds = role !== undefined && pack.builders.includes(role);
+      const teamIn = (words: readonly string[]) => pack.teams.some((word) => says(words, word));
+      if (teamIn(upTo)) continue;
+      if (!builds && teamIn(title)) continue;
+      if (behind.some((later) => teamIn(later) && isRole(later[later.length - 1]))) continue;
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
         if (!rule.all.every((word) => says(part, word))) continue;
@@ -435,8 +446,11 @@ export function createClassifier(
       const at = (cleaned.parts as readonly (readonly string[])[]).indexOf(part);
       const before = at < 0 ? [part] : cleaned.parts.slice(0, at + 1);
       const upTo = at < 0 ? cleaned.words : before.flat();
-      const roles = before.flatMap((one) => one.slice(-1));
-      return byRule(part, sure, cleaned.words, upTo, roles) ?? byAlias(part, sure);
+      const behind = at < 0 ? [] : cleaned.parts.slice(at + 1);
+      return (
+        byRule(part, sure, cleaned.words, upTo, part[part.length - 1], behind) ??
+        byAlias(part, sure)
+      );
     };
     const known = (part: readonly string[], sure: number, tables: boolean): Found | undefined => {
       const found = own(part, sure);

@@ -179,6 +179,7 @@ const NOT_UI_DESIGN = [
   ...NOT_PLANT_DATA,
   ...['asic', 'chip', 'semiconductor', 'silicon', 'pcb', 'electronic', 'electronics'],
   ...['automotive', 'vehicle', 'interior', 'interiors', 'cabin'],
+  ...['lighting', 'medical', 'device', 'mechanical', 'optical', 'hvac', 'electrical', 'piping'],
 ];
 
 /** A front desk that is not IT's. */
@@ -671,12 +672,7 @@ const IT_RULES: readonly TitleRule[] = [
     ...coded(
       IT_MANAGER,
       ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        // #515: the marketing team's engineers build software; a hiring or buying team's
-        // engineering manager is as often its head.
-        (phrase) => ({
-          phrase,
-          none: [...NOT_SOFTWARE_ENGINEERING, ...[...TEAMS].filter((word) => word !== 'marketing')],
-        }),
+        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING }),
       ),
     ),
   ),
