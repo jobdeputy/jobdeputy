@@ -132,10 +132,21 @@ describe('htmlToText decodes the entities that can hide contact data (#517 item 
   });
 
   it.each([
-    ['<p>Write to jane.doe<br>@example.com today.</p>'],
+    ['<p>Write to:<br>jane.doe<br>@example.com</p>'],
     ['<p>Write to jane.doe@<br>example.com today.</p>'],
   ])('an email broken over two lines: %s', (html) => {
     expect(stored(html)).not.toMatch(/jane|doe|example/i);
+  });
+
+  it.each([
+    ['Follow us on Instagram\n@acme.co for updates', ['Follow us on Instagram', 'for updates']],
+    ['We love Python\n@scale.ai is our partner', ['We love Python', 'is our partner']],
+    ['Tech: React\n@vercel.app', ['Tech: React']],
+    ['Line one ends.\n@acme.com', ['Line one ends.']],
+    ['Item 3\n@home.office', ['Item 3']],
+  ])('a line of words over an @ line keeps its words: %j', (text, kept) => {
+    const out = scrubPersonalData(text);
+    for (const words of kept) expect(out).toContain(words);
   });
 
   it.each([

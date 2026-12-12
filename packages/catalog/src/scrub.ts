@@ -649,8 +649,13 @@ function normalise(text: string): string {
         '',
       )
       .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu, ' ')
-      // An address broken over two lines at its @ (`jane.doe<br>@example.com`) is one address.
-      .replace(/(?<=[\p{L}\p{N}._%+-])(?:\n@|@\n)(?=[\p{L}\p{N}-]+\.\p{L})/gu, '@')
+      // An address broken over two lines at its @ is one address: a line that is only its local
+      // part over `@example.com` (`jane.doe<br>@example.com`), or a line ending in its `@`. A line
+      // of words over an `@handle.co` keeps its words ("Follow us on Instagram").
+      .replace(
+        /(?<=(?:^|\n)[\p{L}\p{N}._%+-]{1,64})\n@(?=[\p{L}\p{N}-]{1,63}\.\p{L})|(?<=[\p{L}\p{N}._%+-])@\n(?=[\p{L}\p{N}-]{1,63}\.\p{L})/gu,
+        '@',
+      )
       .replace(/\uFE6B/gu, '@')
       .replace(/(?<=[A-Za-z0-9])\u3002(?=[A-Za-z]{2})/gu, '.')
       .replace(/[\uFF01-\uFF5E]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
