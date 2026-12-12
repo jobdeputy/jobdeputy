@@ -184,7 +184,8 @@ export class CatalogMonitoring extends Construct {
     });
     this.report = new AppFunction(this, 'Report', {
       entry: 'apps/worker/src/catalog-report.ts',
-      timeout: Duration.minutes(2),
+      // The queries' one time limit (`QUERY_WAIT_MS`, four minutes) and the email.
+      timeout: Duration.minutes(5),
       removalPolicy: props.removalPolicy,
       environment: {
         STACK_NAME: props.namePrefix,
@@ -227,7 +228,11 @@ export class CatalogMonitoring extends Construct {
       }),
     );
     fn.addToRolePolicy(
-      new PolicyStatement({ actions: ['logs:GetQueryResults'], resources: ['*'] }),
+      // Neither takes a resource. `StopQuery`: a query the report gave up is stopped.
+      new PolicyStatement({
+        actions: ['logs:GetQueryResults', 'logs:StopQuery'],
+        resources: ['*'],
+      }),
     );
     // The adapters' trip marks only: no board, lane or robots.txt item.
     fn.addToRolePolicy(

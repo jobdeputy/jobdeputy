@@ -1,4 +1,8 @@
-import { GetQueryResultsCommand, StartQueryCommand } from '@aws-sdk/client-cloudwatch-logs';
+import {
+  GetQueryResultsCommand,
+  StartQueryCommand,
+  StopQueryCommand,
+} from '@aws-sdk/client-cloudwatch-logs';
 import {
   CATALOG_PUBLISH_LATE_MS,
   CATALOG_PUBLISH_SETTLE_MS,
@@ -442,9 +446,9 @@ describe('sendCatalogReport (#383)', () => {
       expect(end.getTime() - start.getTime()).toBe(days * DAY);
     }
     // The jobs once more, for what the publisher must have a batch for: the same day less
-    // its last quarter of an hour.
+    // its first and its last quarter of an hour.
     const [, , from, to] = queries[10] ?? [];
-    expect(from).toEqual(new Date(END.getTime() - DAY));
+    expect(from).toEqual(new Date(END.getTime() - DAY + CATALOG_PUBLISH_SETTLE_MS));
     expect(to).toEqual(new Date(END.getTime() - CATALOG_PUBLISH_SETTLE_MS));
     expect(CATALOG_PUBLISH_SETTLE_MS).toBe(15 * 60_000);
     expect(published).toHaveLength(1);
@@ -472,24 +476,42 @@ describe('sendCatalogReport (#383)', () => {
     expect(QUERIES_AT_ONCE).toBe(5);
     expect(started[0]).toBe(catalogQueries.visits());
     expect(started[10]).toBe(catalogQueries.jobs());
-    // The helper keeps the results in the tasks' order, whatever order they end in, and
-    // starts the next task as one ends (no waiting for a whole round).
-    const order: string[] = [];
-    const slow = (value: number, ms: number) => async () => {
-      order.push(`start ${value}`);
-      await new Promise((done) => setTimeout(done, ms));
-      order.push(`end ${value}`);
-      return value;
-    };
-    await expect(atMost(2, [slow(1, 30), slow(2, 1), slow(3, 1)])).resolves.toEqual([1, 2, 3]);
-    expect(order).toEqual(['start 1', 'start 2', 'end 2', 'start 3', 'end 3', 'end 1']);
-    await expect(atMost(2, [])).resolves.toEqual([]);
-    await expect(atMost(2, [slow(1, 1), () => Promise.reject(new Error('no'))])).rejects.toThrow(
-      'no',
-    );
   });
 
-  it('gives all its queries one time limit, inside the function’s two minutes', async () => {
+  it('starts the next task as one ends, keeps the tasks’ order, and starts none after a failure', async () => {
+    // Each task ends when the test says so: no timer decides the order.
+    const order: string[] = [];
+    const ends = new Map<number, { done: (value: number) => void; fail: (error: Error) => void }>();
+    const task = (value: number) => () => {
+      order.push(`start ${value}`);
+      return new Promise<number>((done, fail) => ends.set(value, { done, fail }));
+    };
+    const started = (value: number) => vi.waitFor(() => expect(ends.has(value)).toBe(true));
+    const all = atMost(2, [task(1), task(2), task(3)]);
+    await started(2);
+    expect(order).toEqual(['start 1', 'start 2']);
+    // The second ends first: the third starts at once, without waiting for the first.
+    ends.get(2)?.done(2);
+    await started(3);
+    ends.get(3)?.done(3);
+    ends.get(1)?.done(1);
+    await expect(all).resolves.toEqual([1, 2, 3]);
+    expect(order).toEqual(['start 1', 'start 2', 'start 3']);
+    await expect(atMost(2, [])).resolves.toEqual([]);
+
+    // One fails: the caller has the failure, and the tasks not yet started never are.
+    order.length = 0;
+    ends.clear();
+    const lost = atMost(2, [task(1), task(2), task(3), task(4)]);
+    await started(2);
+    ends.get(1)?.fail(new Error('no'));
+    await expect(lost).rejects.toThrow('no');
+    ends.get(2)?.done(2);
+    await new Promise((turn) => setImmediate(turn));
+    expect(order).toEqual(['start 1', 'start 2']);
+  });
+
+  it('gives all its queries one time limit, inside the function’s five minutes', async () => {
     const { d } = deps({});
     const deadlines: (number | undefined)[] = [];
     d.query = async (_groups, _query, _start, _end, deadline) => {
@@ -498,7 +520,7 @@ describe('sendCatalogReport (#383)', () => {
     };
     await sendCatalogReport(d);
     expect(new Set(deadlines)).toEqual(new Set([END.getTime() + QUERY_WAIT_MS]));
-    expect(QUERY_WAIT_MS).toBeLessThan(120_000);
+    expect(QUERY_WAIT_MS).toBeLessThanOrEqual(300_000 - 60_000);
   });
 
   it('sends nothing while the catalog is idle', async () => {
@@ -523,9 +545,13 @@ describe('sendCatalogReport (#383)', () => {
 });
 
 describe('runInsightsQuery (#383)', () => {
-  const logs = (statuses: string[]) => {
+  const logs = (statuses: string[], stopFails = false) => {
     const send = vi.fn(async (command: unknown) => {
       if (command instanceof StartQueryCommand) return { queryId: 'q-1' };
+      if (command instanceof StopQueryCommand) {
+        if (stopFails) throw new Error('not allowed to stop');
+        return {};
+      }
       if (command instanceof GetQueryResultsCommand) {
         const status = statuses.shift() ?? 'Running';
         return status === 'Complete'
@@ -599,9 +625,23 @@ describe('runInsightsQuery (#383)', () => {
     await expect(viaReport(['g'], 'q', END, END, 9_000)).resolves.toEqual([
       { adapter: 'lever', visits: '2' },
     ]);
-    // It gave up after 90 seconds by the clock.
-    expect(slow.clock()).toBeGreaterThan(90_000);
-    expect(slow.clock()).toBeLessThanOrEqual(92_000);
+    // It gave up after four minutes by the clock, and stopped the query it left behind
+    // (a stop that fails changes nothing).
+    expect(slow.clock()).toBeGreaterThan(QUERY_WAIT_MS);
+    expect(slow.clock()).toBeLessThanOrEqual(QUERY_WAIT_MS + 2_000);
+    const stops = (client: { send: { mock: { calls: unknown[][] } } }) =>
+      client.send.mock.calls.filter(([command]) => command instanceof StopQueryCommand);
+    expect(stops(asked)).toHaveLength(1);
+    const stopped = stops(asked)[0]?.[0] as StopQueryCommand | undefined;
+    expect(stopped?.input).toEqual({ queryId: 'q-1' });
+    // One that ended, or was never started, is not stopped.
+    expect(stops(late)).toHaveLength(0);
+    const refused = logs([], true);
+    const again = fakeTime();
+    await expect(
+      runInsightsQuery(refused as never, ['g'], 'q', END, END, again.sleep, again.clock, 2_000),
+    ).rejects.toThrow('did not finish in time');
+    expect(stops(refused)).toHaveLength(1);
   });
 });
 

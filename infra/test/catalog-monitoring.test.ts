@@ -76,7 +76,7 @@ describe('the catalog daily report (#383)', () => {
       const [fn] = reportFunction(t);
       expect(fn, stage).toBeDefined();
       const [id, props] = fn as [string, { Properties: Record<string, never> }];
-      expect(props.Properties).toMatchObject({ Timeout: 120 });
+      expect(props.Properties).toMatchObject({ Timeout: 300 });
       t.hasResourceProperties('AWS::Events::Rule', {
         ScheduleExpression: 'cron(15 7 * * ? *)',
         Targets: [
@@ -130,6 +130,7 @@ describe('the catalog daily report (#383)', () => {
       'dynamodb:GetItem',
       'logs:GetQueryResults',
       'logs:StartQuery',
+      'logs:StopQuery',
       'sns:Publish',
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',

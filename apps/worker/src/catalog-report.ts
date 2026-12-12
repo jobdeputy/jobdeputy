@@ -2,6 +2,7 @@ import {
   CloudWatchLogsClient,
   GetQueryResultsCommand,
   StartQueryCommand,
+  StopQueryCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import { CatalogBoardRepository, documentClient } from '@jobdeputy/db';
@@ -37,10 +38,11 @@ const logger = createLogger('catalog-report');
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * How long the report's Logs Insights queries may take, all together and by the clock,
- * before the report gives up: the Lambda has 2 minutes. One time for all of them, because
- * they run a few at a time (`QUERIES_AT_ONCE`) and a wait each would add up past it.
+ * before the report gives up: the Lambda has 5 minutes. One time for all of them, because
+ * they run a few at a time (`QUERIES_AT_ONCE`) and a wait each would add up past it. (On dev
+ * a query ends within seconds; the wait is for a day Logs Insights is slow.)
  */
-export const QUERY_WAIT_MS = 90_000;
+export const QUERY_WAIT_MS = 240_000;
 const POLL_MS = 1_000;
 
 type Row = Record<string, string>;
@@ -71,8 +73,8 @@ export interface ReportInput {
   /** #382: the weekly repair's last run in the days before (one row, or none). */
   repair?: Row | undefined;
   /**
-   * #382: the jobs totals (`catalogQueries.jobs`) of the day less its last
-   * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log must show a batch for by now.
+   * #382: the jobs totals (`catalogQueries.jobs`) of the day less its first and last
+   * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log of the day must show a batch for.
    */
   settled?: Row | undefined;
 }
@@ -387,8 +389,16 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       catalogQueries.repair(),
       new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
     ),
-    // What the publisher's log must show a batch for by now.
-    read(visit, catalogQueries.jobs(), start, new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS)),
+    // What the publisher's log must show a batch for in this day: the jobs of visits
+    // logged from a quarter of an hour after its start (a visit logs its line at its end,
+    // so one logged earlier may have had its batch before the day began) to a quarter of
+    // an hour before its end.
+    read(
+      visit,
+      catalogQueries.jobs(),
+      new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
+      new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
+    ),
   ]);
   const tripped = (
     await Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])))
@@ -428,16 +438,23 @@ export const QUERIES_AT_ONCE = 5;
 
 /**
  * Starts the tasks in their order, at most `size` running at a time (the next starts as one
- * ends), and returns their results in the tasks' order.
+ * ends), and returns their results in the tasks' order. After one fails no other is started:
+ * the caller has its failure by then.
  */
 export async function atMost<T>(size: number, tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
   const results = new Array<T>(tasks.length);
   let next = 0;
+  let failed = false;
   const run = async () => {
-    while (next < tasks.length) {
+    while (!failed && next < tasks.length) {
       const index = next;
       next += 1;
-      results[index] = await (tasks[index] as () => Promise<T>)();
+      try {
+        results[index] = await (tasks[index] as () => Promise<T>)();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(size, tasks.length) }, run));
@@ -457,7 +474,8 @@ export async function runInsightsQuery(
   deadline: number = clock() + QUERY_WAIT_MS,
 ): Promise<Row[]> {
   // A query whose turn comes after the time is up is not started (nor paid for).
-  if (clock() > deadline) throw new Error('Logs Insights query did not finish in time');
+  const late = () => new Error('Logs Insights query did not finish in time');
+  if (clock() > deadline) throw late();
   const { queryId } = await logs.send(
     new StartQueryCommand({
       logGroupNames: logGroups,
@@ -482,7 +500,10 @@ export async function runInsightsQuery(
     }
     await sleep(POLL_MS);
   }
-  throw new Error('Logs Insights query did not finish in time');
+  // Given up: stopped, so it does not go on scanning (and being paid for) with nobody to
+  // read it. A stop that fails changes nothing: the query ends by itself.
+  await logs.send(new StopQueryCommand({ queryId })).catch(() => {});
+  throw late();
 }
 
 let deps: ReportDeps | undefined;

@@ -53,9 +53,10 @@ export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
  */
 export const CATALOG_PUBLISH_LATE_MS = 30 * 60 * 1000;
 /**
- * #382: how long before the report's end a job must have been written for the report to
- * expect its batch in the publisher's log: the five minutes a batch may wait to fill, its
- * run, and the time its line takes to reach the logs.
+ * #382: the margin at both ends of the report's day inside which a visit's jobs are not
+ * held against the publisher's log of that day. At the end: the five minutes a batch may
+ * wait to fill, its run, and the time its line takes to reach the logs. At the start: a
+ * visit logs its line when it ends, so its jobs' batch may be in the day before.
  */
 export const CATALOG_PUBLISH_SETTLE_MS = 15 * 60 * 1000;
 /** #382: how far back the daily report looks for the weekly repair's last run. */
