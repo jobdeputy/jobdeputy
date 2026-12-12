@@ -848,6 +848,84 @@ describe('the legs of a run (#382)', () => {
     expect(after.resharded).toEqual(['gb/it/analytics: 1 to 2']);
   });
 
+  it('starts no next leg after one stopped inside the family it began at', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const d = deps(TWO);
+    await runRepair(d, 's', undefined);
+    // gb/it's file damaged: the leg reads it, and its time is up before it removes it.
+    const shard = (await d.store.list('catalog/snapshots/v1/gb/it/'))
+      .map((object) => object.key)
+      .find((key) => key.endsWith('.jsonl.gz'));
+    const was = await d.store.get(String(shard));
+    await d.store.put(String(shard), 'not a snapshot file\n', was?.version);
+    let read = false;
+    const get = d.store.get;
+    d.store.get = async (key) => {
+      if (key === shard) read = true;
+      return get(key);
+    };
+    const done = await runRepair(
+      { ...d, from: 'gb/it', outOfTime: () => read },
+      's',
+      undefined,
+      { run: RUN, leg: 2, family: 'software', reads: 0, archived: true },
+      next,
+    );
+    expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
+    expect(done.families).toBe(1);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('goes on after one that compared the family it began at and stopped counting it', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // gb/it: `software` alone, which needs a second shard once its three jobs are counted.
+    const gb = (n: string) => job(n, { countries: ['GB'], family: 'software' });
+    const d = deps([gb('s1'), gb('s2'), gb('s3')]);
+    await runRepair(d, 's', undefined);
+    let compared = false;
+    const get = d.store.get;
+    d.store.get = async (key) => {
+      if (key.includes('/gb/it/software')) compared = true;
+      return get(key);
+    };
+    const done = await runRepair(
+      {
+        ...d,
+        from: 'gb/it',
+        shardsFor: (n: number) => (n >= 3 ? 2 : 1),
+        outOfTime: () => compared,
+      },
+      's',
+      undefined,
+      { run: RUN, leg: 2, family: 'software', reads: 0, archived: true },
+      next,
+    );
+    // Where it began, but in the shard-count step: the next leg counts, and compares nothing.
+    expect(done).toMatchObject({ stoppedFamily: 'software', stoppedIn: 'shards', families: 1 });
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ family: 'software', shards: true, leg: 3 });
+  });
+
+  it('asks again for a claim refused while another write of it was in flight', async () => {
+    logLines();
+    const store = deps([]).store;
+    // Refused twice with nothing to read back (the other write failed), then taken.
+    let refused = 0;
+    const put = store.put;
+    const busy = {
+      ...store,
+      put: async (key: string, text: string, version: string | undefined) =>
+        ++refused <= 2 ? false : put(key, text, version),
+    };
+    const run = vi.fn(async () => 'ran');
+    expect(await onceALeg(busy, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'a')).toBe('ran');
+    // Never taken, never read back: run nothing, after a few asks.
+    const never = { ...store, put: async () => false, get: async () => undefined };
+    expect(await onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3 }, run, 'a')).toEqual({
+      skipped: 'delivered_twice',
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('starts no next leg after a first leg that stopped at the first family it came to', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     // The archive is done (a later leg's), and its time is up at the first family.

@@ -332,7 +332,10 @@ export async function runRepair(
   // of the archive.
   const moved =
     handedOver ||
-    report.families > 0 ||
+    // Families compared count when it stopped in the shard-count step after them (the next
+    // goes on in that step); one stopped inside the family it began at (a damaged file and
+    // its time up) did not move, though it counted that family.
+    (report.families > 0 && report.stoppedIn === 'shards') ||
     report.resharded.length > 0 ||
     (report.startedAt !== undefined &&
       (report.stoppedAt !== report.startedAt || report.stoppedFamily !== report.startedFamily)) ||
@@ -617,6 +620,10 @@ export function skippedLegEmail(
 
 let lambda: LambdaClient | undefined;
 
+/** How often a leg asks for its claim while another write of it is in flight, and how far apart. */
+const CLAIM_ATTEMPTS = 3;
+const CLAIM_RETRY_MS = 200;
+
 /** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
 
@@ -651,7 +658,14 @@ export async function onceALeg<T>(
 ): Promise<T | { skipped: 'delivered_twice' }> {
   const key = `${REPAIR_LEGS_CLAIMED}${claim}.json`;
   const text = JSON.stringify({ claim: mine });
-  if (!(await store.put(key, text, undefined)) && (await store.get(key))?.text !== text) {
+  // Refused with no claim to read back: another write of it is in flight (S3's 409), and may
+  // yet fail. Asked again a few times, so a copy whose write failed leaves the leg to this one.
+  let held: string | undefined;
+  for (let attempt = 0; attempt < CLAIM_ATTEMPTS && held === undefined; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS));
+    held = (await store.put(key, text, undefined)) ? text : (await store.get(key))?.text;
+  }
+  if (held !== text) {
     logger.info('Catalog repair leg delivered twice: run once', {
       run: leg.run,
       leg: leg.leg,
