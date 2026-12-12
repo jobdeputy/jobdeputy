@@ -9,7 +9,9 @@ import {
   legOf,
   massRemovalsOf,
   type NextLeg,
+  onceALeg,
   REPAIR_LEGS,
+  REPAIR_LEGS_CLAIMED,
   REPAIR_SCAN_SEGMENTS,
   RepairFailedError,
   repairEmail,
@@ -728,8 +730,15 @@ describe('the legs of a run (#382)', () => {
     expect(repairEmail('s', counting, { run: RUN, leg: REPAIR_LEGS })?.text).toContain(
       'with the event {"from":"gb/it","family":"analytics","shards":true}',
     );
-    // A leg that had the archive to do says it did none of it.
-    const stuck = report({ partial: 'time', stoppedAt: 'gb/it' });
+    // A leg that had the archive to do says it did none of it; one with none to do does not.
+    expect(
+      repairEmail('s', report({ partial: 'time', stoppedAt: 'gb/it' }), {
+        run: RUN,
+        leg: 1,
+        stoppedFor: 'nowhere',
+      })?.text,
+    ).not.toContain('no day of the archive');
+    const stuck = report({ partial: 'time', stoppedAt: 'gb/it', archiveLeft: 2 });
     expect(repairEmail('s', stuck, { run: RUN, leg: 1, stoppedFor: 'nowhere' })?.text).toContain(
       'this leg stopped where it began, with no day of the archive done: the next',
     );
@@ -991,6 +1000,66 @@ describe('the legs of a run (#382)', () => {
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
   });
 
+  it('starts no next leg its own leg would refuse: tells, and fails', async () => {
+    const lines = logLines();
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // A manifest naming a family no event may name (written by hand, say): the next leg
+    // would throw on it.
+    const d = deps(TWO);
+    await d.store.put(
+      'catalog/snapshots/v1/gb/it/manifest.json',
+      JSON.stringify({
+        v: 1,
+        country: 'GB',
+        field: 'it',
+        updatedAt: NOW.toISOString(),
+        families: { 'Bad Family': { seq: 1, shards: 1, jobs: 0, files: {} } },
+      }),
+      undefined,
+    );
+    let asked = 0;
+    const run = runRepair(
+      // Past the pass over the table: out of time at the first family.
+      { ...d, outOfTime: () => ++asked > 1 },
+      's',
+      undefined,
+      { run: RUN, leg: 1, archived: true },
+      next,
+      true,
+    );
+    await expect(run).rejects.toThrow('the next leg could not be started');
+    expect(next).not.toHaveBeenCalled();
+    expect(lines().at(-1)).not.toHaveProperty('goesOn');
+  });
+
+  it('goes on after passing the place it was handed, its families there all gone', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // Handed gb/it at a family it no longer has: out of time at the next place's first family.
+    const { d } = outOfTimeAtUs(TWO);
+    await runRepair(
+      d,
+      's',
+      undefined,
+      { run: RUN, leg: 2, family: 'zzz', reads: 0, archived: true },
+      next,
+    );
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ from: 'us/it', leg: 3 });
+  });
+
+  it('runs a leg once when its event is delivered twice', async () => {
+    logLines();
+    const store = deps([]).store;
+    const run = vi.fn(async () => 'ran');
+    const leg = { run: RUN, leg: 2, reads: 0 };
+    expect(await onceALeg(store, 'req-1', leg, run)).toBe('ran');
+    // The same request again: nothing runs, and so no next leg either.
+    expect(await onceALeg(store, 'req-1', leg, run)).toEqual({ skipped: 'delivered_twice' });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await store.get(`${REPAIR_LEGS_CLAIMED}req-1.json`)).toBeDefined();
+    // Another request is another leg.
+    expect(await onceALeg(store, 'req-2', leg, run)).toBe('ran');
+  });
+
   it('logs its line, saying it goes on, before it starts the next leg', async () => {
     const lines = logLines();
     const seen: unknown[] = [];
@@ -1005,7 +1074,9 @@ describe('the legs of a run (#382)', () => {
   it('tells, and fails, when the next leg could not be started', async () => {
     const lines = logLines();
     const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    let failedAt = 0;
     const next = vi.fn(async (_event: NextLeg) => {
+      failedAt = Date.now();
       throw new Error('not allowed to start it');
     });
     const run = runRepair(outOfTimeAtTheFiles(TWO).d, 's', send, undefined, next);
@@ -1022,6 +1093,10 @@ describe('the legs of a run (#382)', () => {
     expect(lines()[1]).not.toHaveProperty('goesOn');
     // The run's totals count it as failed: the daily report reads them.
     expect(lines()[1]).toMatchObject({ runFailed: 1 });
+    // Its two lines are at least a few milliseconds apart: the report reads the newest.
+    expect(Date.now() - failedAt).toBeGreaterThanOrEqual(5);
+    // A person is told to look for the next leg first: a start may fail on its answer alone.
+    expect(text).toContain(`First look in the log for a line of leg 2 of run `);
   });
 
   it('emails when a later leg is not started because the catalog was switched off', async () => {

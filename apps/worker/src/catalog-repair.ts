@@ -78,6 +78,11 @@ export const REPAIR_SCAN_SEGMENTS = 4;
  */
 export const REPAIR_LEGS = 4;
 
+/** How a leg says the next could not be started (in `failed`). */
+const NEXT_LEG_FAILED = 'the next leg could not be started';
+/** The wait between a leg's two lines when the next could not be started. */
+const LINE_GAP_MS = 5;
+
 /**
  * Which leg of which run this is; `run` is when its first leg began. What a later leg is
  * handed from the one before: the family it stopped at (`family`, with the event's `from`),
@@ -237,13 +242,17 @@ export function repairEmail(
             leg.stoppedFor === 'reads'
               ? `, and it had read as many jobs one by one over its legs as a run may (${(leg.maxReads ?? REPAIR_READS).toLocaleString('en-US')}): look at why before going on`
               : leg.stoppedFor === 'nowhere'
-                ? `, and this leg stopped where it began${leg.archived ? '' : ', with no day of the archive done'}: the next would do the same. Look at why before going on`
+                ? `, and this leg stopped where it began${report.archiveLeft > 0 && report.archivedThrough === undefined ? ', with no day of the archive done' : ''}: the next would do the same. Look at why before going on`
                 : leg.leg >= REPAIR_LEGS
                   ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself`
                   : ''
           }.`
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
-      `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report, leg.massRemovals)} (what it put right is not done twice).`,
+      `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report, leg.massRemovals)} (what it put right is not done twice).${
+        report.failed.some((why) => why.startsWith(NEXT_LEG_FAILED))
+          ? ` First look in the log for a line of leg ${leg.leg + 1} of run ${leg.run}: a start that failed on its answer may have started it all the same.`
+          : ''
+      }`,
       '',
     );
   }
@@ -326,7 +335,9 @@ export async function runRepair(
     report.resharded.length > 0 ||
     (report.startedAt !== undefined &&
       (report.stoppedAt !== report.startedAt || report.stoppedFamily !== report.startedFamily)) ||
-    report.archivedThrough !== undefined;
+    report.archivedThrough !== undefined ||
+    // Past the country and field it was handed (all the families it was to go on at gone).
+    (deps.from !== undefined && report.stoppedAt !== undefined && report.stoppedAt !== deps.from);
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
   const stoppedFor =
     report.partial !== 'time'
@@ -370,7 +381,7 @@ export async function runRepair(
   let goesOn = false;
   if (going && next !== undefined && report.stoppedAt !== undefined) {
     try {
-      await next({
+      const event: NextLeg = {
         from: report.stoppedAt,
         ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
         ...(report.stoppedIn === 'shards' ? { shards: true } : {}),
@@ -384,14 +395,21 @@ export async function runRepair(
           : {}),
         totals: withLeg(at.totals, report),
         ...(deps.massRemovals ? { massRemovals: true } : {}),
-      });
+      };
+      // The event as the next leg reads it: one it would refuse is no leg started.
+      startOf(event);
+      legOf(event, deps.now());
+      await next(event);
       goesOn = true;
     } catch (error) {
       // Told with the rest: the email then asks a person to go on from where it stopped, and
       // the line logged again says the run goes on no more.
       report.failed.push(
-        `the next leg could not be started: ${error instanceof Error ? error.message : String(error)}`,
+        `${NEXT_LEG_FAILED}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      // The line said it goes on: the one that says it does not comes later, never at the
+      // same millisecond (the daily report reads the newest).
+      await new Promise((resolve) => setTimeout(resolve, LINE_GAP_MS));
     }
   }
   if (!goesOn) log(false);
@@ -598,10 +616,35 @@ export function skippedLegEmail(
 
 let lambda: LambdaClient | undefined;
 
+/** Where a leg's run is claimed, by its Lambda request ID (expired by the bucket's rules). */
+export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
+
+/**
+ * A leg runs once: Lambda may deliver an async event twice (with the same request ID), and
+ * each copy would start its own next leg, so the copies would multiply over a run's legs. The
+ * first to write the claim (a create-only put) runs; another logs and runs nothing.
+ */
+export async function onceALeg<T>(
+  store: Pick<RepairStore, 'put'>,
+  requestId: string,
+  leg: Leg,
+  run: () => Promise<T>,
+): Promise<T | { skipped: 'delivered_twice' }> {
+  if (!(await store.put(`${REPAIR_LEGS_CLAIMED}${requestId}.json`, '', undefined))) {
+    logger.info('Catalog repair leg delivered twice: run once', {
+      run: leg.run,
+      leg: leg.leg,
+      requestId,
+    });
+    return { skipped: 'delivered_twice' };
+  }
+  return run();
+}
+
 export async function handler(
   event: unknown,
   context: Context,
-): Promise<RepairReport | { skipped: 'switched_off' }> {
+): Promise<RepairReport | { skipped: 'switched_off' | 'delivered_twice' }> {
   const {
     STACK_NAME: stackName,
     CATALOG_JOBS_TABLE_NAME: jobsTable,
@@ -656,15 +699,19 @@ export async function handler(
       },
       handOver !== undefined,
     );
-  return whileSwitchedOn(
-    switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
-    run,
-    sns && leg.leg > 1 && from !== undefined
-      ? async () => {
-          const { subject, text } = skippedLegEmail(stackName, leg, from, massRemovalsOf(event));
-          await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
-        }
-      : undefined,
-    leg.leg > 1 && from !== undefined ? skippedLegLine(leg, from) : {},
+  return onceALeg(files, context.awsRequestId, leg, () =>
+    whileSwitchedOn(
+      switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
+      run,
+      sns && leg.leg > 1 && from !== undefined
+        ? async () => {
+            const { subject, text } = skippedLegEmail(stackName, leg, from, massRemovalsOf(event));
+            await sns.send(
+              new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }),
+            );
+          }
+        : undefined,
+      leg.leg > 1 && from !== undefined ? skippedLegLine(leg, from) : {},
+    ),
   );
 }

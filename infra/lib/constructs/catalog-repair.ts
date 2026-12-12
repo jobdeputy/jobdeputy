@@ -116,6 +116,13 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
       }),
     );
+    // A leg's claim, written once (create-only): a twice-delivered event runs once.
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject'],
+        resources: [props.bucket.arnForObjects('catalog/repair/legs/*')],
+      }),
+    );
     // Which countries and fields have files; and a file that is not there reads as "access
     // denied" to a role that may not list (`CatalogSnapshotStore`).
     fn.addToRolePolicy(

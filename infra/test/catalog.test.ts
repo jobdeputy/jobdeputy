@@ -732,6 +732,8 @@ describe('the catalog tables (#369)', () => {
       // Its own files, not the publisher's of the same days.
       '/catalog/archive/*/expiring-*.jsonl.gz',
       '/catalog/archive/expiring-through.json',
+      // A leg's claim, so a twice-delivered event runs once.
+      '/catalog/repair/legs/*',
     ]);
     expect(keysOf('s3:GetObject')).toEqual([
       '/catalog/snapshots/*',
