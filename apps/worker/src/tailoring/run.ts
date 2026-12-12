@@ -84,8 +84,14 @@ export interface TailoringWorkerDeps {
   documents: Pick<DocumentRepository, 'get' | 'saveStructured'>;
   jobs: Pick<JobRepository, 'getMany' | 'getSummaries'>;
   /** The profile's name (the résumé's fallback) and skills (evidence the user confirmed). */
-  profile: (userId: string) => Promise<{ name: string; skills: string[] }>;
+  /** `email`: #479, to know a test account (`isTestAccount`). */
+  profile: (userId: string) => Promise<{ name: string; skills: string[]; email?: string }>;
   model: (userId: string, source: AiSource) => Promise<ModelSource | ModelProblem>;
+  /**
+   * #479: a dev or PR stack, where the test stub is allowed (`ALLOW_TEST_AI_PROVIDER`): its test
+   * accounts never reach the paid model to read an upload. Never true in prod.
+   */
+  allowTestProvider?: boolean;
   files: TailoringFiles;
   render: {
     pdf: typeof renderResumePdf;

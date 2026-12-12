@@ -28,6 +28,8 @@ flowchart LR
 
 An uploaded résumé is read once as soon as it is ready, so the set-up can show what it says before any Tailor click. It is the same structured copy as step 1 above, cached per file version: tailoring then finds it and makes no call.
 
+On a dev or PR stack (where the test stub is allowed), a test account (`@example.com`) without the stub key isn't read at all, so test runs never pay for the platform model; one with the stub key reads with the stub. Prod reads every upload.
+
 ```mermaid
 sequenceDiagram
   participant DW as Document worker
