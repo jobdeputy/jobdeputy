@@ -100,12 +100,22 @@ const TEAMS: ReadonlySet<string> = new Set([
   'purchasing',
 ]);
 
+/**
+ * The families whose roles build or run software, where a team's word behind the role is
+ * whose software it is. A product manager's, designer's, programme manager's or IT
+ * administrator's team word is the job's own ("Product Manager, Marketing"), so theirs refuse.
+ */
+const BUILDERS: ReadonlySet<ItFamily> = new Set(['software', 'data', 'cloud', 'security', 'qa']);
+
 /** One family's rules, each with the words that make a title another field's. */
 const rules = (family: ItFamily, ...list: Rule[]): TitleRule[] =>
   list.map((rule) => ({
     ...rule,
     family,
-    none: [...NOT_IT.filter((word) => !TEAMS.has(word)), ...(rule.none ?? [])],
+    none: [
+      ...NOT_IT.filter((word) => !(TEAMS.has(word) && BUILDERS.has(family))),
+      ...(rule.none ?? []),
+    ],
   }));
 
 /** A technology before the role's name: "Java Developer", not "Java Barista". */
@@ -163,7 +173,14 @@ const NOT_SOFTWARE_QUALITY = [
 /** #515: the data systems of a plant, a grid or a test flight, not a company's computers. */
 const NOT_PLANT_DATA = [
   ...NOT_COMPUTERS,
-  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle', 'test'],
+  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft'],
+];
+
+/** #515: a chip's, a car's or a cabin's design systems, not a user interface's. */
+const NOT_UI_DESIGN = [
+  ...NOT_PLANT_DATA,
+  ...['ic', 'asic', 'chip', 'semiconductor', 'silicon', 'pcb', 'electronic', 'electronics'],
+  ...['automotive', 'vehicle', 'interior', 'interiors', 'cabin'],
 ];
 
 /** A front desk that is not IT's. */
@@ -344,7 +361,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
       // #515.
-      { phrase: 'threat research' },
+      ...['engineer', 'analyst', 'researcher'].map((role) => ({
+        phrase: `threat research ${role}`,
+        none: ['bio', 'biodefense', 'chemical', 'nuclear', 'counterterrorism', 'physical'],
+      })),
       { phrase: 'threat hunter' },
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
@@ -481,9 +501,13 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
       // #515: "Staff Web Designer", "Web Design Engineer", "Design Systems Engineer".
+      // (A rule comes before the tables: a bare "Web Designer" is 0.9 sure, not the alias's 0.95.)
       { phrase: 'web designer' },
       { phrase: 'web design engineer' },
-      ...['engineer', 'designer', 'developer'].map((role) => ({ phrase: `design system ${role}` })),
+      ...['engineer', 'designer', 'developer'].map((role) => ({
+        phrase: `design system ${role}`,
+        none: NOT_UI_DESIGN,
+      })),
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
       {
@@ -547,7 +571,10 @@ const IT_RULES: readonly TitleRule[] = [
       // Not a clinical trial's endpoints ("Endpoint Adjudication Specialist").
       ...['engineer', 'administrator'].map((role) => ({
         all: ['endpoint', role],
-        none: [...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy']],
+        none: [
+          ...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy', 'medical'],
+          'device',
+        ],
       })),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
@@ -595,7 +622,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'tech lead' },
       { phrase: 'developer advocate' },
       { phrase: 'developer relation' },
-      // #515: "Forward Deployed Reliability Engineer"; "Forward Deployed Engineer" alone is a name.
+      // #515: any forward-deployed engineer ("Forward Deployed Reliability Engineer"). A field
+      // service's is refused here, though the tables' exact name may still give it (a known limit).
       { all: ['forward', 'deployed', 'engineer'], none: ['field', 'maintenance', 'aircraft'] },
       ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].flatMap((what) =>
         ['developer', 'engineer'].map((role) => ({ phrase: `${what} ${role}` })),
@@ -647,7 +675,12 @@ const IT_RULES: readonly TitleRule[] = [
     ...coded(
       IT_MANAGER,
       ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING }),
+        // #515: the marketing team's engineers build software; a hiring or buying team's
+        // engineering manager is as often its head.
+        (phrase) => ({
+          phrase,
+          none: [...NOT_SOFTWARE_ENGINEERING, ...[...TEAMS].filter((word) => word !== 'marketing')],
+        }),
       ),
     ),
   ),
