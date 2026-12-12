@@ -884,13 +884,16 @@ export async function runVisit(
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
     // Not when the posting is gone: its file may be the one missing, so the job says so.
-    // So for one wanted again only for its facts (`kept`): it is settled as `fetched`.
-    // Its facts then stay unread: `{}`, so a launch does not want it again (`launchedTexts`).
+    // So for one wanted again only for its facts (`kept`): it is settled as `fetched`, its facts
+    // unread, marked given up (`tries`), so no launch asks its posting again until its listing
+    // changes.
     if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
       return {
         ...job,
-        ...(job.detail.kept === true && job.facets === undefined ? { facets: {} } : {}),
-        detail: { state: 'fetched' },
+        detail:
+          job.detail.kept === true
+            ? { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES }
+            : { state: 'fetched' },
         rev: rev ?? job.rev + 1,
       };
     }
@@ -1027,14 +1030,10 @@ export async function runVisit(
         left
           .filter((job) => job.detail.state === 'wanted')
           .map((job) =>
-            // One wanted only for its facts (`kept`) keeps its text, served, its facts unread.
+            // One wanted only for its facts (`kept`) keeps its text, served, its facts unread (a
+            // launch asks again once the adapter can read a posting).
             job.detail.kept === true
-              ? {
-                  ...job,
-                  ...(job.facets === undefined ? { facets: {} } : {}),
-                  detail: { state: 'fetched' as const },
-                  rev: job.rev + 1,
-                }
+              ? { ...job, detail: { state: 'fetched' as const }, rev: job.rev + 1 }
               : { ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 },
           ),
         'written',

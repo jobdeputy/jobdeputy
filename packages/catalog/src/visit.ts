@@ -716,7 +716,13 @@ export function diffListed(
             { state: 'fetched' }
           : had && !newText
             ? // Read again for the new field's facts; the text it has is still served.
-              { state: 'wanted', kept: true }
+              {
+                state: 'wanted',
+                kept: true,
+                // A posting that failed is not given more tries.
+                ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+                ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+              }
             : wanted || had || waiting
               ? { state: 'wanted' }
               : { state: 'not_needed' };
@@ -925,7 +931,15 @@ function withReading(
       ? {
           detail:
             stored.detail.state === 'fetched'
-              ? { state: 'wanted' as const, kept: true as const }
+              ? {
+                  state: 'wanted' as const,
+                  kept: true as const,
+                  // A posting that failed is not given more tries.
+                  ...(stored.detail.triedAt !== undefined
+                    ? { triedAt: stored.detail.triedAt }
+                    : {}),
+                  ...(stored.detail.tries !== undefined ? { tries: stored.detail.tries } : {}),
+                }
               : { state: 'wanted' as const },
         }
       : stored.detail.kept === true &&

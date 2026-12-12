@@ -1550,7 +1550,7 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: {} },
         });
         await w.run();
-        expect(w.jobs.get('job-1')).toMatchObject({ detail: { state: 'fetched' }, facets: {} });
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
       } finally {
         adapterMode.inList = true;
       }
