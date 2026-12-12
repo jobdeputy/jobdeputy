@@ -386,6 +386,18 @@ describe('the legs of a run (#382)', () => {
     return { d: { ...d, store: files.store, outOfTime: files.reached, ...over }, archive };
   }
   const TWO = [job('1', { countries: ['GB'] }), job('2')];
+  /** A later leg from `gb/it` that compares it, and whose time is up when it comes to `us/it`. */
+  function outOfTimeAtUs(jobs: CatalogJob[], over: Partial<RepairDeps> = {}) {
+    const d = deps(jobs);
+    const archive = () => d.store.list('catalog/archive/');
+    let atUs = false;
+    const get = d.store.get;
+    d.store.get = async (key) => {
+      if (key.includes('/us/')) atUs = true;
+      return get(key);
+    };
+    return { d: { ...d, from: 'gb/it', outOfTime: () => atUs, ...over }, archive };
+  }
 
   it('lets the deployed test hand its files to a second leg, only when its event says so', async () => {
     expect(handOverOf({ from: 'zz/unclassified', handOver: true })).toBe(true);
@@ -502,10 +514,7 @@ describe('the legs of a run (#382)', () => {
   it('goes on as a later leg: the run’s name and what a person allowed it are kept, the archive is not done again', async () => {
     const lines = logLines();
     const next = vi.fn(async (_event: NextLeg) => {});
-    const { d, archive } = outOfTimeAtTheFiles([...TWO, closedSoon], {
-      from: 'gb/it',
-      massRemovals: true,
-    });
+    const { d, archive } = outOfTimeAtUs([...TWO, closedSoon], { massRemovals: true });
     await runRepair(
       d,
       's',
@@ -516,13 +525,14 @@ describe('the legs of a run (#382)', () => {
     expect(next.mock.calls).toEqual([
       [
         {
-          from: 'gb/it',
+          from: 'us/it',
           family: 'software',
           run: RUN,
           leg: 3,
-          reads: 7,
+          // It compared gb/it: one job read, and its file written.
+          reads: 8,
           archived: true,
-          totals: { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 },
+          totals: { real: 1, written: 1, rebuilt: 0, unbuilt: 0, failed: 0 },
           massRemovals: true,
         },
       ],
@@ -541,7 +551,7 @@ describe('the legs of a run (#382)', () => {
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 3, archived: true });
   });
 
-  it('hands an archive it did not finish to the next leg', async () => {
+  it('hands a failed archive on as done for the run, told once', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     // The archive's days fail to be written: the leg goes on, and the next one archives.
     const d = deps(TWO, {
@@ -566,13 +576,13 @@ describe('the legs of a run (#382)', () => {
         next,
       ),
     ).rejects.toThrow(RepairFailedError);
-    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
-    expect(next.mock.calls[0]?.[0]).not.toHaveProperty('archived');
+    // A failed archive is told by this leg, and not tried again by every leg after it.
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it', archived: true });
     // Its marker was read, so how late the archive was is told: not by the next leg again.
     expect(next.mock.calls[0]?.[0]).toMatchObject({ lateTold: true });
   });
 
-  it('hands on an archive whose time ran out, or whose marker could not be read', async () => {
+  it('hands on an archive whose time ran out; one whose marker could not be read is done', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     // Out of time at the archive's first day, with no failure: days are left.
     let asked = 0;
@@ -602,8 +612,8 @@ describe('the legs of a run (#382)', () => {
     };
     const unread = runRepair({ ...d, outOfTime: () => atFiles }, 's', undefined, undefined, next);
     await expect(unread).rejects.toThrow('archive: S3 is not answering');
-    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2 });
-    expect(next.mock.calls[0]?.[0]).not.toHaveProperty('archived');
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, archived: true });
+    expect(next.mock.calls[0]?.[0]).not.toHaveProperty('lateTold');
   });
 
   it('goes on at the family it is handed, in the place it is handed', async () => {
@@ -637,7 +647,7 @@ describe('the legs of a run (#382)', () => {
     const lines = logLines();
     const next = vi.fn(async (_event: NextLeg) => {});
     const so = { real: 3, written: 2, rebuilt: 1, unbuilt: 1, failed: 1 };
-    const { d } = outOfTimeAtTheFiles(TWO, { from: 'gb/it' });
+    const { d } = outOfTimeAtUs(TWO);
     const done = await runRepair(
       d,
       's',
@@ -688,6 +698,9 @@ describe('the legs of a run (#382)', () => {
     );
     expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
     expect(next).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]?.[0].text).toContain(
+      'this leg got no further than where it began (no family compared, no day of the archive done)',
+    );
     expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
 
@@ -750,6 +763,9 @@ describe('the legs of a run (#382)', () => {
     );
     expect(done.partial).toBe('time');
     expect(next).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]?.[0].text).toContain(
+      'it had read as many jobs one by one over its legs as a run may (100,000)',
+    );
     expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
 

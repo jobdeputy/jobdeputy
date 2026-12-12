@@ -152,7 +152,12 @@ const goOnEvent = (report: RepairReport, massRemovals = false) =>
 export function repairEmail(
   stackName: string,
   report: RepairReport,
-  leg: Leg & { goesOn?: boolean; massRemovals?: boolean } = { run: '', leg: 1 },
+  leg: Leg & {
+    goesOn?: boolean;
+    massRemovals?: boolean;
+    /** Why a leg whose time was up started no next one. */
+    stoppedFor?: 'reads' | 'nowhere' | 'last';
+  } = { run: '', leg: 1 },
 ): { subject: string; text: string } | undefined {
   // Days of the archive left by a leg that goes on are the next leg's (`Leg.archived`).
   const archiveLeft = leg.goesOn ? 0 : report.archiveLeft;
@@ -221,7 +226,15 @@ export function repairEmail(
   } else if (report.partial !== undefined) {
     lines.push(
       report.partial === 'time'
-        ? `The run stopped before every file was compared: its time was up${leg.leg >= REPAIR_LEGS ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself` : ''}.`
+        ? `The run stopped before every file was compared: its time was up${
+            leg.stoppedFor === 'reads'
+              ? `, and it had read as many jobs one by one over its legs as a run may (${REPAIR_READS.toLocaleString('en-US')}): look at why before going on`
+              : leg.stoppedFor === 'nowhere'
+                ? ', and this leg got no further than where it began (no family compared, no day of the archive done): look at why before going on'
+                : leg.leg >= REPAIR_LEGS
+                  ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself`
+                  : ''
+          }.`
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
       `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report, leg.massRemovals)} (what it put right is not done twice).`,
       '',
@@ -282,25 +295,38 @@ export async function runRepair(
   // tells it only if no leg before could read it (`lateTold`).
   if (at.lateTold) report.archiveLate = 0;
   const lateTold = at.lateTold === true || report.markerRead === true;
-  // The archive is done once a leg that did it left no day and did not fail at it.
+  // The archive is done for this run once a leg left no day of it, or failed at it: a
+  // failure is told by that leg, and not tried again by every leg after (next week's run
+  // covers what the marker says no run did).
   const archived =
     at.archived === true ||
-    (report.archiveLeft === 0 && !report.failed.some((why) => why.startsWith('archive:')));
+    report.archiveLeft === 0 ||
+    report.failed.some((why) => why.startsWith('archive:'));
   // Only a leg whose time was up goes on by itself: one that read too many jobs one by one
-  // stops for a person to look, as does the last leg.
+  // stops for a person to look, as does the last leg, and one that got nowhere (it compared
+  // no family, changed no count and did no day of the archive): the next would do the same.
+  const moved =
+    report.families > 0 ||
+    report.resharded.length > 0 ||
+    // (A leg that did the archive did days of it: all, or up to a later first day left.)
+    (!at.archived && (report.archiveLeft === 0 || report.archiveNext !== at.archiveFrom));
+  const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
+  const stoppedFor =
+    report.partial !== 'time'
+      ? undefined
+      : !readsLeft
+        ? ('reads' as const)
+        : !moved
+          ? ('nowhere' as const)
+          : at.leg >= REPAIR_LEGS
+            ? ('last' as const)
+            : undefined;
   let goesOn = false;
   if (
     next !== undefined &&
     report.partial === 'time' &&
-    // A leg that got nowhere (the same place, no day of the archive done) would only hand
-    // the next the same: a person is asked instead.
-    (report.stoppedAt !== deps.from ||
-      report.stoppedFamily !== at.family ||
-      report.archiveNext !== at.archiveFrom) &&
-    // A run whose reads are spent stops for a person, not in the next leg's first family.
-    before + report.reads < (deps.maxReads ?? REPAIR_READS) &&
-    report.stoppedAt !== undefined &&
-    at.leg < REPAIR_LEGS
+    stoppedFor === undefined &&
+    report.stoppedAt !== undefined
   ) {
     try {
       await next({
@@ -348,6 +374,7 @@ export async function runRepair(
   const email = repairEmail(stackName, report, {
     ...at,
     goesOn,
+    ...(next !== undefined && stoppedFor !== undefined ? { stoppedFor } : {}),
     ...(deps.massRemovals ? { massRemovals: true } : {}),
   });
   if (email && send) await send(email);
