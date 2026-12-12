@@ -124,6 +124,14 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects('catalog/repair/legs/*')],
       }),
     );
+    // The description files (`repair-descriptions.ts`): listed, and one no job owns removed.
+    // Never written or read: the visit worker writes them, the API serves them.
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:DeleteObject'],
+        resources: [props.bucket.arnForObjects('catalog/descriptions/*')],
+      }),
+    );
     // Which countries and fields have files; and a file that is not there reads as "access
     // denied" to a role that may not list (`CatalogSnapshotStore`).
     fn.addToRolePolicy(
@@ -132,7 +140,12 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.bucketArn],
         conditions: {
           StringLike: {
-            's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH, 'catalog/repair/legs/*'],
+            's3:prefix': [
+              'catalog/snapshots/*',
+              ARCHIVED_THROUGH,
+              'catalog/repair/legs/*',
+              'catalog/descriptions/*',
+            ],
           },
         },
       }),

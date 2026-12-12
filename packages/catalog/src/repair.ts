@@ -83,6 +83,11 @@ import {
   shardNames,
   shardOf,
 } from './publish.js';
+import {
+  checkDescriptions,
+  type DescriptionCheck,
+  DescriptionOwners,
+} from './repair-descriptions.js';
 import { type ReshardStore, reshardFamily, shardsFor } from './reshard.js';
 
 /** A change of the table the publisher has had this long is one it should have brought. */
@@ -117,6 +122,8 @@ export const SCANNED_ATTRIBUTES = [
   'remoteCountries',
   // For the archive ahead of expiry (`expiring.ts`).
   'ttl',
+  // For the description files (`repair-descriptions.ts`): whether a job serves its text.
+  'detail',
 ] as const;
 
 export type ScannedJob = Pick<CatalogJob, (typeof SCANNED_ATTRIBUTES)[number]>;
@@ -171,10 +178,20 @@ export class TableView {
     private readonly options: PublishOptions = {},
     private readonly expiringDays: ReadonlySet<string> = new Set(),
     private readonly from?: string,
+    /** When the run checks the description files: every item, whether it serves its text. */
+    readonly owners?: DescriptionOwners,
   ) {}
 
   add(item: unknown): void {
     this.scanned += 1;
+    // An item the pass cannot read still owns its description file.
+    if (this.owners !== undefined && !isScanned(item)) {
+      const { boardKey, jobId } = (item ?? {}) as Record<string, unknown>;
+      if (typeof boardKey === 'string' && typeof jobId === 'string') {
+        // Owned only: what it serves cannot be told.
+        this.owners.add(boardKey, jobId, undefined, false);
+      }
+    }
     if (!isScanned(item)) {
       this.unreadable += 1;
       return;
@@ -182,6 +199,7 @@ export class TableView {
     if (item.closedAt === undefined) this.open += 1;
     const boardKey = this.boards.get(item.boardKey) ?? item.boardKey;
     this.boards.set(boardKey, boardKey);
+    this.owners?.add(boardKey, item.jobId, item.detail, item.closedAt === undefined);
     const day = expiryDay(item);
     if (day !== undefined && this.expiringDays.has(day)) {
       const keys = this.expiring.get(day) ?? [];
@@ -373,6 +391,8 @@ export interface RepairStore extends ReshardStore {
   removeIf(key: string, version: string): Promise<boolean>;
   /** Every object under the prefix. */
   list(prefix: string): Promise<ListedObject[]>;
+  /** The same, a page at a time (a long listing stops when the time is up). */
+  listPages?(prefix: string): AsyncIterable<ListedObject[]>;
 }
 
 /** An object as a listing has it: its `version` is what `removeIf` takes. */
@@ -428,6 +448,11 @@ export interface RepairDeps {
    */
   continued?: boolean;
   /**
+   * Check the description files (`repair-descriptions.ts`): once a run, in its first leg, which
+   * reads the whole table with its time all ahead of it.
+   */
+  checkDescriptions?: boolean;
+  /**
    * A later leg handed an archive the leg before did not finish: the first day it did not get
    * to. The days before it are done, and not read again.
    */
@@ -436,6 +461,8 @@ export interface RepairDeps {
   maxReads?: number;
   /** A run by hand, after a person looked: `REPAIR_MASS` does not hold it back. */
   massRemovals?: boolean;
+  /** The same for the description files (`repair-descriptions.ts`), asked for on its own. */
+  massDescriptionRemovals?: boolean;
   /** Instead of `shardsFor`: how many shards a family of so many jobs should have. */
   shardsFor?: (jobs: number, shards: number) => number;
 }
@@ -495,6 +522,10 @@ export interface RepairReport {
   archiveLate: number;
   /** The archive's marker was read (so `archiveLate` is known, and told by this run). */
   markerRead?: true;
+  /** The description files, when this leg checked them (`checkDescriptions`). */
+  descriptions?: DescriptionCheck;
+  /** Asked to check them, its time was up first: left to next week's run. */
+  descriptionsUnchecked?: true;
   archiveLeft: number;
   archiveNext?: string;
   /** Shard files written, and conditional writes lost to the publisher. */
@@ -582,7 +613,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     }
   }
 
-  const view = new TableView(options, new Set(days), deps.from);
+  const owners = deps.checkDescriptions ? new DescriptionOwners() : undefined;
+  const view = new TableView(options, new Set(days), deps.from, owners);
   for await (const page of deps.jobs.scan()) {
     for (const item of page) view.add(item);
     if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');
@@ -609,6 +641,32 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     if (done.next !== undefined) report.archiveNext = done.next;
     if (done.failed !== undefined && !report.failed.includes(`archive: ${done.failed}`)) {
       failure('archive', done.failed);
+    }
+  }
+
+  // The description files, once a run (its first leg): with the run's time nearly up, left to
+  // next week's run, and said.
+  if (owners !== undefined) {
+    if (deps.outOfTime?.()) {
+      report.descriptionsUnchecked = true;
+    } else {
+      try {
+        const check = await checkDescriptions(
+          {
+            store: deps.store,
+            jobs: deps.jobs,
+            now: deps.now,
+            ...(deps.outOfTime ? { outOfTime: deps.outOfTime } : {}),
+            ...(deps.massDescriptionRemovals ? { massRemovals: true } : {}),
+          },
+          owners,
+        );
+        report.descriptions = check;
+        report.reads += check.reads;
+        if (check.failed !== undefined) failure('descriptions', check.failed);
+      } catch (error) {
+        failure('descriptions', error);
+      }
     }
   }
 

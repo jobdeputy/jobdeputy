@@ -8,7 +8,10 @@
  * properly. A job is dropped only on evidence.
  */
 
-export const FILTER_VERSION = 1;
+import { readItFacts } from '@jobdeputy/catalog/facts';
+
+/** #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. */
+export const FILTER_VERSION = 2;
 
 export type Seniority =
   | 'intern'
@@ -53,6 +56,11 @@ export interface FilterProfile {
   /** Used only when there are no active roles. */
   headline?: string | undefined;
   skills: string[];
+  /**
+   * #417: countries (two letters) where the person needs visa sponsorship, from their
+   * right-to-work answers. A job there whose listing says outright it won't sponsor is hidden.
+   */
+  needsSponsorshipIn?: string[] | undefined;
 }
 
 export interface FilterJob {
@@ -65,6 +73,8 @@ export interface FilterJob {
   }[];
   workplace?: string | undefined;
   employmentType?: string | undefined;
+  /** #417: read only for the right to work (`no_sponsorship`). */
+  description?: string | undefined;
   salary?:
     | { min?: number | undefined; max?: number | undefined; currency: string; period: string }
     | undefined;
@@ -82,6 +92,8 @@ export type FilterReason =
   | 'workplace'
   | 'employment_type'
   | 'salary_below'
+  /** #417: needs sponsorship in the job's country, and the listing says it won't sponsor. */
+  | 'no_sponsorship'
   /** #385: a job the person brought: always kept (relevance/fit.ts). */
   | 'brought'
   | `excluded_word:${string}`;
@@ -444,6 +456,19 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   return out;
 }
 
+/**
+ * #417: hidden only when the listing says so outright (no sponsorship, or the person must
+ * already be a citizen, resident or authorized to work there) and the person needs sponsorship
+ * in one of the job's countries. Most listings say nothing: those stay. A job with no country
+ * stays too.
+ */
+export function refusesSponsorship(job: FilterJob, needsSponsorshipIn?: string[]): boolean {
+  if (!needsSponsorshipIn?.length || !job.description) return false;
+  const countries = job.locations.flatMap((l) => (l.country ? [l.country.toUpperCase()] : []));
+  if (!countries.some((c) => needsSponsorshipIn.includes(c))) return false;
+  return readItFacts(job.description).sponsorship === 'not_offered';
+}
+
 export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   const search = profile.search;
   const jobWords = tokens(job.title);
@@ -476,6 +501,7 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
     global.push('employment_type');
   }
   if (salaryBelow(job, search?.minSalary)) global.push('salary_below');
+  if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');
 
   const candidates = candidatesFrom(profile);
   if (candidates.length === 0) {

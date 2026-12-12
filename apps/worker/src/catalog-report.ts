@@ -13,6 +13,7 @@ import {
   CATALOG_PUBLISH_RETRIES,
   CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
+  CATALOG_REPAIR_UNCLAIMED,
   catalogQueries,
   createLogger,
   UNCLASSIFIED_REPORT_TITLES,
@@ -73,6 +74,10 @@ export interface ReportInput {
   publish?: Row | undefined;
   /** #382: the weekly repair's last run in the days before (one row, or none). */
   repair?: Row | undefined;
+  /** #382: the repair's legs that could not take their claim in the day (`unclaimed`). */
+  repairUnclaimed?: Row | undefined;
+  /** #382: why that count could not be read: said, the run's line kept. */
+  unclaimedUnread?: string | undefined;
   /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
   snapshotUnread?: string | undefined;
   /**
@@ -188,6 +193,10 @@ export function snapshotLines(
     const rebuilt = total('runRebuilt', 'rebuiltFiles');
     const unbuilt = total('runUnbuilt', 'unbuiltFiles');
     const failedRun = total('runFailed', 'repairFailed') > 0;
+    // The description files, checked by a run's first leg (#382): a line before them has none.
+    const missing = num(repair, 'runDescriptionsMissing');
+    const removedFiles = num(repair, 'runDescriptionsRemoved');
+    const unchecked = num(repair, 'runDescriptionsUnchecked') > 0;
     const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
     // A leg that ran out of time and started the next (#382): the next leg logs its own
     // line. If this is still the last, long after, the next leg died before it could.
@@ -198,7 +207,7 @@ export function snapshotLines(
     const partial = wentOn ? undefined : repair.partial;
     const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${missing > 0 ? `; ${missing} job(s) serve a description whose file is missing` : ''}${removedFiles > 0 ? `; it removed ${removedFiles} description file(s) no job owned` : ''}${unchecked ? '; its time was up before it had checked the description files' : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -210,6 +219,12 @@ export function snapshotLines(
       ...(failedRun ? ['failed in part'] : []),
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
       ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
+      ...(missing > 0 ? [`found ${missing} job(s) whose description file is missing`] : []),
+      ...(unchecked
+        ? [
+            'ran out of time before it had checked the description files (a run with a smaller table first, or more time, does)',
+          ]
+        : []),
       ...(partial ? [`stopped early (${partial})`] : []),
       ...(lost
         ? [
@@ -307,7 +322,25 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
     ];
   }
-  if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
+  // A leg that ran nothing and is in no queue: asked about the day it happened.
+  const unclaimed = num(input.repairUnclaimed, 'unclaimed');
+  if (unclaimed > 0) {
+    snapshot.repair.push(
+      `- ${unclaimed} weekly repair leg(s) could not take their claim and may have run nothing (an ERROR line \`${CATALOG_REPAIR_UNCLAIMED}\`, with the event to go on with: nothing to do if that leg has its own \`Catalog repair\` line). See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+    );
+  }
+  if (input.unclaimedUnread !== undefined) {
+    snapshot.lines.push(
+      `Weekly repair: whether a leg could not take its claim was not read (${input.unclaimedUnread}).`,
+    );
+  }
+  // An unclaimed leg is in no queue and sent no email: the report is sent for it alone.
+  if (
+    visits.length === 0 &&
+    input.tripped.length === 0 &&
+    snapshot.publisher.length === 0 &&
+    unclaimed === 0
+  ) {
     return undefined;
   }
 
@@ -468,15 +501,18 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   let snapshotUnread: string | undefined;
   let settledUnread: string | undefined;
   let repairUnread: string | undefined;
+  let unclaimedUnread: string | undefined;
   const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // Each read's failure leaves out only what it reads.
-  const soft = (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled') => () =>
-    task().catch((error: unknown): Row[] => {
-      if (of === 'settled') settledUnread ??= why(error);
-      else if (of === 'repair') repairUnread ??= why(error);
-      else snapshotUnread ??= why(error);
-      return [];
-    });
+  const soft =
+    (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled' | 'unclaimed') => () =>
+      task().catch((error: unknown): Row[] => {
+        if (of === 'settled') settledUnread ??= why(error);
+        else if (of === 'repair') repairUnread ??= why(error);
+        else if (of === 'unclaimed') unclaimedUnread ??= why(error);
+        else snapshotUnread ??= why(error);
+        return [];
+      });
   // The adapters' switch-off reads run beside the queries, not after them: the queries
   // may take most of the function's time.
   // (Settled at once, so a failure is not left unhandled while the queries run; thrown after.)
@@ -498,6 +534,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     publish,
     repair,
     settled,
+    repairUnclaimed,
   ] = await atMost(QUERIES_AT_ONCE, [
     read(visit, catalogQueries.visits()),
     read(visit, catalogQueries.jobs()),
@@ -529,6 +566,8 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       ),
       'settled',
     ),
+    // The day's legs that could not take their claim.
+    soft(read([deps.repairLogGroup], catalogQueries.repairUnclaimed()), 'unclaimed'),
   ]);
   const trippedRead = await trippedReads;
   if ('error' in trippedRead) throw trippedRead.error;
@@ -548,10 +587,12 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     skippedBusy: skippedBusy?.[0],
     publish: publish?.[0],
     repair: repair?.[0],
+    repairUnclaimed: repairUnclaimed?.[0],
     settled: settled?.[0],
     snapshotUnread,
     settledUnread,
     repairUnread,
+    unclaimedUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

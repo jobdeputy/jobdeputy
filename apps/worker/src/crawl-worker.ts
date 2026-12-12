@@ -14,6 +14,7 @@ import {
 } from '@jobdeputy/catalog';
 import {
   AccountRepository,
+  ApplicantRepository,
   type AuditInput,
   CatalogBoardRepository,
   type CatalogJob,
@@ -840,7 +841,8 @@ function defaultDeps(): CrawlWorkerDeps {
   const limits = ssmCrawlLimits(CRAWL_LIMITS_PARAMETER);
   const s3 = new S3Client({});
   const sqs = new SQSClient({});
-  const fitInputs = fitInputsLoader({ preferences, profiles, crawlSettings, limits });
+  const applicants = new ApplicantRepository(client, USERS_TABLE_NAME);
+  const fitInputs = fitInputsLoader({ preferences, profiles, applicants, crawlSettings, limits });
   const storePage = async (key: string, page: FetchedPage) => {
     await s3.send(
       new PutObjectCommand({

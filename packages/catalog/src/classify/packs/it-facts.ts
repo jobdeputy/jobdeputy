@@ -149,6 +149,12 @@ const SPONSOR_NOT = [
   /\bsponsorship\s+is\s+not\s+something\b/,
   /\bsponsorship\b(?:\s+\w+){0,3}\s*:?\s*(?:is\s+|are\s+)?(?:not\s+(?:available|offered|provided|possible)|unavailable)\b/,
   /\bsponsorship\s*:\s*(?:no|none|n\/a)\b/,
+  // #417: the role needs someone already allowed to work there, which sponsorship isn't.
+  /\bmust\s+(?:already\s+)?(?:be\s+)?(?:legally\s+|currently\s+)?authori[sz]ed\s+to\s+work\b/,
+  /\bmust\s+(?:already\s+)?(?:have|hold|possess)\s+(?:\w+\s+){0,3}?(?:right\s+to\s+work|work\s+authori[sz]ation|work\s+permit)\b/,
+  /\bmust\s+be\s+(?:an?\s+)?(?:(?:us|u\.s\.|united\s+states|uk|british|indian|eu|canadian|australian)\s+)?(?:citizen|permanent\s+resident|green\s+card\s+holder)/,
+  /\b(?:citizens?|permanent\s+residents?|green\s+card\s+holders?)\s+(?:\w+\s+){0,3}?only\b/,
+  /\brequir\w*\s+(?:\w+\s+){0,2}?citizenship\b/,
   /\b(?:requir\w*|needs?|needing|in need of)\s+(?:\w+\s+){0,3}?sponsorship\b[^.]{0,80}\b(?:not eligible|ineligible|will not be considered|cannot be considered)\b/,
 ];
 const SPONSOR_OFFERED = [
@@ -164,7 +170,7 @@ const SPONSOR_OFFERED = [
  * "sponsorship" itself: "we sponsor hackathons" is no visa.
  */
 const VISAS =
-  /\b(?:sponsorship|visas?|h-?1b|work permits?|work authori[sz]ation|immigration|skilled worker|right to work|authori[sz]ed to work|green card)\b/;
+  /\b(?:sponsorship|visas?|h-?1b|work permits?|work authori[sz]ation|immigration|skilled worker|right to work|authori[sz]ed to work|green card|citizens?(?:hip)?|permanent residents?)\b/;
 
 export type Sponsorship = 'offered' | 'not_offered';
 
