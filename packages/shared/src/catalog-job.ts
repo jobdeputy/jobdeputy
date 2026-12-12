@@ -105,7 +105,12 @@ export interface CatalogJob {
    * `triedAt`, `tries` (#381): when a wanted text last failed, so the next visit tries the
    * others first, and how many visits it failed in (at `TEXT_TRIES` it is waited for no more).
    * `kept` (#381): wanted again only to read its facts for a new field, its stored text still
-   * the job's and still served.
+   * the job's and still served. #517: those facts are read from the stored file, never the
+   * posting; only a job whose file is missing has its posting read again (then as plain `wanted`).
+   * `stale` (#517): with `wanted`, a revision of the posting (`revisedAt`) alone: the text stored
+   * before is still the job's and still served, while the new one is waited for. Storing the new
+   * text clears it; a posting found gone stops serving it (`goneAt`). Its tries are carried, and
+   * a fetch given up leaves it `fetched`, still `stale` (the text served is an earlier one's).
    * `settledAt` (#517): with `fetched`, the visit's time when a person's request was answered
    * by it (its text stored, or none while one stored before stays), so a delivery again of the
    * same visit does not read the posting twice.
@@ -113,6 +118,7 @@ export interface CatalogJob {
   detail: {
     state: 'wanted' | 'fetched' | 'not_needed';
     kept?: true;
+    stale?: true;
     goneAt?: string;
     settledAt?: string;
     triedAt?: string;

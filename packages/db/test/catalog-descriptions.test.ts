@@ -1,7 +1,12 @@
 import { gunzipSync } from 'node:zlib';
 import { type GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
-import { CatalogDescriptions, DESCRIPTION_MAX_CHARS, descriptionKey } from '../src/index.js';
+import {
+  CatalogDescriptions,
+  DESCRIPTION_MAX_CHARS,
+  DescriptionKeyError,
+  descriptionKey,
+} from '../src/index.js';
 
 const BOARD = 'workday:acme.wd5.myworkdayjobs.com/careers';
 const JOB = '0123456789abcdef0123456789abcdef';
@@ -50,10 +55,47 @@ describe('a catalog job’s description in S3 (#381)', () => {
     await expect(bucket().texts.read(BOARD, JOB)).resolves.toBeUndefined();
   });
 
+  // #517: the visit worker may list the prefix only under a condition on it, so S3 answers
+  // "access denied" for a file that is not there.
+  describe('a role answered “access denied” for a missing file (#517)', () => {
+    const denied = (listing: 'empty' | 'other' | 'denied' | 'failed') => {
+      const send = vi.fn(async (cmd: { constructor: { name: string } }) => {
+        if (cmd.constructor.name === 'GetObjectCommand') {
+          throw Object.assign(new Error('Access Denied'), { name: 'AccessDenied' });
+        }
+        if (listing === 'denied') {
+          throw Object.assign(new Error('Access Denied'), { name: 'AccessDenied' });
+        }
+        if (listing === 'failed') throw Object.assign(new Error('Slow down'), { name: 'SlowDown' });
+        return listing === 'other'
+          ? { Contents: [{ Key: `catalog/descriptions/${BOARD}/${JOB}.txt.gz` }] }
+          : { Contents: [] };
+      });
+      return new CatalogDescriptions({ send } as never, 'B');
+    };
+
+    it('reads none when a listing of its own key does not have it', async () => {
+      await expect(denied('empty').read(BOARD, JOB)).resolves.toBeUndefined();
+    });
+
+    it('throws when the file is there, or the listing is refused or fails', async () => {
+      await expect(denied('other').read(BOARD, JOB)).rejects.toMatchObject({
+        name: 'AccessDenied',
+      });
+      await expect(denied('denied').read(BOARD, JOB)).rejects.toMatchObject({
+        name: 'AccessDenied',
+      });
+      await expect(denied('failed').read(BOARD, JOB)).rejects.toMatchObject({ name: 'SlowDown' });
+    });
+  });
+
   it('refuses a key that is not a board’s and a job’s, and a text that is too long', async () => {
     expect(() => descriptionKey('LANE#host', JOB)).toThrow(RangeError);
     expect(() => descriptionKey(BOARD, '../other')).toThrow(RangeError);
     expect(() => descriptionKey(BOARD, `${JOB}0`)).toThrow(RangeError);
+    // #517: its own kind, so a reader tells our bug from the storage's failure.
+    expect(() => descriptionKey(BOARD, `${JOB}0`)).toThrow(DescriptionKeyError);
+    await expect(bucket().texts.read(BOARD, '../other')).rejects.toThrow(DescriptionKeyError);
     await expect(
       bucket().texts.save(BOARD, JOB, 'x'.repeat(DESCRIPTION_MAX_CHARS + 1)),
     ).rejects.toThrow(RangeError);

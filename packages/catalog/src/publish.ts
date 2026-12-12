@@ -24,6 +24,7 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { servesText } from './details.js';
 
 export const SNAPSHOT_PREFIX = 'catalog/snapshots/v1/';
 /** A family is split so that a shard holds about this many jobs (the weekly repair decides). */
@@ -245,8 +246,9 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     ...(job.repostOf !== undefined ? { repostOf: job.repostOf } : {}),
     dupKey: job.dupKey,
     ...(job.descriptionHash !== undefined ? { descriptionHash: job.descriptionHash } : {}),
-    // A text read again for a new field's facts (`kept`) is still served meanwhile.
-    hasDescription: job.detail.state === 'fetched' || job.detail.kept === true,
+    // A text read again for a new field's facts (`kept`), or after a revision alone (`stale`,
+    // #517), is still served meanwhile.
+    hasDescription: servesText(job.detail),
     source: job.source,
     seq,
   };

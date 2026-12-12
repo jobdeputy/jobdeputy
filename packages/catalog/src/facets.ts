@@ -36,8 +36,8 @@ export function hasFacets(field: string): boolean {
 }
 
 /**
- * A job whose field changed (#380): its facts are of the field it had, so it keeps none. (They
- * are not read again from its stored text: the new field's come with its next text.)
+ * A job whose field changed (#380): its facts are of the field it had, so it keeps none. (#517: a
+ * launched new field's are read from its stored text by the visit, `factsFromFile`.)
  */
 export function afterFieldChange(stored: Pick<CatalogJob, 'field'>, field: string) {
   return { dropFacets: stored.field !== field };

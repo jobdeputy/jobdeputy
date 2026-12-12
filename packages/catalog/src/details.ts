@@ -32,7 +32,70 @@ export function wantsText(job: CatalogJob, requested: ReadonlySet<string>): bool
   if (job.closedAt !== undefined) return false;
   // A request asks again even for a text fetched before: the API asks only when it found none
   // (and the publisher's repair, when the file is missing).
-  return job.detail.state === 'wanted' || requested.has(job.jobId);
+  // #517: not one wanted again only for its facts (`kept`): those are read from its stored file
+  // (`factsToRead`), and its posting only once the file is found missing.
+  return (job.detail.state === 'wanted' && job.detail.kept !== true) || requested.has(job.jobId);
+}
+
+/**
+ * Whether a job's stored text is served (`hasDescription`): a fetched one, and (#517) one wanted
+ * again while that text stays the job's: for a new field's facts (`kept`), or after a revision
+ * alone of its posting (`stale`).
+ */
+export function servesText(detail: CatalogJob['detail']): boolean {
+  return detail.state === 'fetched' || detail.kept === true || detail.stale === true;
+}
+
+/**
+ * #517: stored files read for a new field's facts in one run of a visit. A read is one S3 GET,
+ * no request to the board's host, so it takes none of `DETAILS_PER_VISIT`; the jobs past it stay
+ * wanted (`kept`) for the next visit.
+ */
+export const FACTS_PER_RUN = 200;
+
+/**
+ * #517 (c): the board's open jobs wanted again only for a new field's facts (`kept`), whose facts
+ * are read from the text already stored (`CatalogDescriptions.read`) rather than their postings,
+ * oldest change first.
+ */
+export function factsToRead(jobs: Iterable<CatalogJob>): CatalogJob[] {
+  return [...jobs]
+    .filter(
+      (job) =>
+        job.closedAt === undefined && job.detail.state === 'wanted' && job.detail.kept === true,
+    )
+    .sort(
+      (a, b) =>
+        (a.changedAt < b.changedAt ? -1 : a.changedAt > b.changedAt ? 1 : 0) ||
+        (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),
+    );
+}
+
+/**
+ * #517 (c): a job wanted again only for its facts (`kept`), once its stored file is read. With
+ * the file's text (as stored: scrubbed and plain), its new field's facts, `fetched` again (its
+ * tries kept: a posting that failed is not given more), `descriptionHash` as it was. With none
+ * (`undefined`: the file is missing), no text is served: wanted as any other, so its posting is
+ * read.
+ */
+export function factsFromFile(job: CatalogJob, text: string | undefined): CatalogJob {
+  const { facets: _, ...rest } = job;
+  const { triedAt, tries } = job.detail;
+  const kept = {
+    ...(triedAt !== undefined ? { triedAt } : {}),
+    ...(tries !== undefined ? { tries } : {}),
+  };
+  if (text === undefined) {
+    return { ...rest, detail: { state: 'wanted', ...kept }, rev: job.rev + 1 };
+  }
+  // As `describedJob` reads them: `{}` when the text states none, so a launch does not ask again.
+  const facets = readFacets(job.field, text) ?? (hasFacets(job.field) ? {} : undefined);
+  return {
+    ...rest,
+    ...(facets !== undefined ? { facets } : {}),
+    detail: { state: 'fetched', ...kept },
+    rev: job.rev + 1,
+  };
 }
 
 /**
@@ -156,7 +219,7 @@ export function launchedTexts(
   for (const job of jobs) {
     if (job.closedAt !== undefined) continue;
     // A text fetched with no facts read for its field (it moved into the field while that was
-    // not launched, and lost the old field's facts): fetched again, for the new field's.
+    // not launched, and lost the old field's facts): its facts read again (#517: from its stored file).
     if (
       job.detail.state === 'fetched' &&
       // Not one given up on a fetch again (it keeps its text, and its tries).
