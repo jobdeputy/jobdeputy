@@ -449,8 +449,10 @@ function defaultDeps(): TailoringWorkerDeps {
       return {
         name: p ? `${p.preferredName ?? p.firstName} ${p.lastName}`.trim() : '',
         skills: p?.skills ?? [],
+        ...(p?.email ? { email: p.email } : {}),
       };
     },
+    allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
     model: modelLoader({
       keys,
       kms: new KMSClient({}),

@@ -25,6 +25,14 @@ export function isReadingRecord(record: SQSRecord): boolean {
 const SAFETY_MARGIN_MS = 5_000;
 
 /**
+ * #479: an integration test's login (`it-…@example.com`, `fixed-…@example.com`): example.com
+ * can't receive mail, so no real person signs up with it.
+ */
+export function isTestAccount(email: string | undefined): boolean {
+  return email?.trim().toLowerCase().endsWith('@example.com') ?? false;
+}
+
+/**
  * #479: an uploaded résumé just made ready is read once, with our model, so the set-up can show
  * what it says (`GET /me/profile/suggestions`). It is the same structured copy tailoring makes
  * on its first run, cached per file version: tailoring then reuses it, and a second message for
@@ -55,12 +63,18 @@ export async function readResume(
     // tests, where the stub is allowed) reads with the stub: no paid call from a test run. In
     // prod the stub is never allowed, so this is always the platform model.
     const stub = await deps.model(userId, TEST_AI_PROVIDER);
+    const profile = await deps.profile(userId);
+    // #479: a test account without the stub key (on a dev or PR stack) isn't read at all: the
+    // paid model never reads a test run's files. The set-up then says it is still reading.
+    if (typeof stub === 'string' && deps.allowTestProvider && isTestAccount(profile.email)) {
+      logger.info('Résumé not read: a test account', { documentId });
+      return 'skipped';
+    }
     const model = typeof stub === 'string' ? await deps.model(userId, 'platform') : stub;
     if (typeof model === 'string') {
       logger.warn('Résumé not read: no model', { documentId, problem: model });
       return 'failed';
     }
-    const profile = await deps.profile(userId);
     let made = 0;
     const calls: ModelCalls = {
       asking: (work) => work(),
@@ -68,7 +82,8 @@ export async function readResume(
       store: async (result, groundingRejections) => {
         deps.recordMetrics(result, { groundingRejections });
         made += 1;
-        logger.info('Résumé read', {
+        // One model call: whether the résumé was read is said after it is checked, below.
+        logger.info('Résumé model call', {
           documentId,
           status: result.status,
           inputTokens: result.usage.inputTokens,
@@ -83,6 +98,7 @@ export async function readResume(
       logger.warn('Résumé not read', { documentId, reason: read });
       return 'failed';
     }
+    logger.info('Résumé read', { documentId });
     return 'read';
   } catch (error) {
     // Never thrown back to the queue: a retry could call the model again.

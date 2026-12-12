@@ -40,8 +40,13 @@ const text = copy.matchesPage.apply;
  *
  * #52 PR E (0013): while the job's company cools down (`coolingDownUntil`), Manual apply is
  * unavailable, saying until when. An "I applied" refused for that (the list was out of date) says
- * so, and the list read again turns Manual apply off: the question goes, and if it had the focus,
- * Manual apply takes it (its description says why and until when).
+ * so: the question goes, and if it had the focus, Manual apply takes it (its description says why
+ * and until when once the list is read again, which turns it off).
+ *
+ * #531: once asked (the employer's page opened), the question stays while the person is away,
+ * even if the list read again on their return now says the company cools down (an assistant's
+ * automatic packet reserved meanwhile): they may well have applied, and the record is still
+ * taken. Only a real refusal (409 `cooling-down`) puts it away.
  */
 export function ApplyActions({
   job,
@@ -92,17 +97,6 @@ export function ApplyActions({
   useEffect(() => {
     if (asking) question.current?.focus();
   }, [asking]);
-  // Cooling down now while asking (the list read again): nothing to ask any more. Manual apply
-  // is the same element, now unavailable: the focus, if the question had it, goes there. What
-  // went wrong stays said (a refusal for the cooldown is why the question goes).
-  useEffect(() => {
-    if (until === undefined || !asking) return;
-    const active = document.activeElement;
-    const hadFocus =
-      question.current?.contains(active) === true || active === null || active === document.body;
-    setAsking(false);
-    if (hadFocus) manual.current?.focus();
-  }, [until, asking]);
   // The cooldown is over: its refusal is no longer true.
   useEffect(() => {
     if (until === undefined) setFailure((was) => (was?.cooling ? null : was));
@@ -171,6 +165,18 @@ export function ApplyActions({
         return;
       }
       setSaving(false);
+      // Refused for the cooldown: nothing to ask any more. Manual apply is the same element
+      // (unavailable once the list is read again): the focus, if the question had it, goes
+      // there. What went wrong stays said (it is why the question goes).
+      if (coolingDown(error)) {
+        const active = document.activeElement;
+        const hadFocus =
+          question.current?.contains(active) === true ||
+          active === null ||
+          active === document.body;
+        setAsking(false);
+        if (hadFocus) manual.current?.focus();
+      }
       setFailure((was) => ({
         cooling: coolingDown(error),
         words: coolingDown(error)

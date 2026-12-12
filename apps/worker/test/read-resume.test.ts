@@ -3,7 +3,7 @@ import { stubTailoringSource } from '@jobdeputy/llm';
 import { structuredKey } from '@jobdeputy/shared';
 import type { SQSRecord } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { isReadingRecord, readResume } from '../src/tailoring/read-resume.js';
+import { isReadingRecord, isTestAccount, readResume } from '../src/tailoring/read-resume.js';
 import type { TailoringWorkerDeps } from '../src/tailoring/run.js';
 
 const NOW = new Date('2026-12-11T12:00:00.000Z');
@@ -105,6 +105,40 @@ describe('readResume (#479)', () => {
       DOC,
       expect.objectContaining({ s3Key: key, eTag: 'etag-1' }),
     );
+  });
+
+  it('never reads a test account’s upload with the paid model on a test stack (#479 cost)', async () => {
+    const { deps, documents } = setup(upload(), {
+      allowTestProvider: true,
+      profile: async () => ({ name: 'Sam Example', skills: [], email: 'it-123@example.com' }),
+    });
+    expect(await readResume(record(), deps)).toBe('skipped');
+    expect(deps.model).not.toHaveBeenCalledWith(USER, 'platform');
+    expect(deps.recordMetrics).not.toHaveBeenCalled();
+    expect(documents.saveStructured).not.toHaveBeenCalled();
+  });
+
+  it('reads a real person’s upload on a test stack, and any account in prod', async () => {
+    const real = setup(upload(), {
+      allowTestProvider: true,
+      profile: async () => ({ name: 'Sam Example', skills: [], email: 'sam@gmail.com' }),
+    });
+    expect(await readResume(record(), real.deps)).toBe('read');
+    expect(real.deps.model).toHaveBeenLastCalledWith(USER, 'platform');
+    // Prod never allows the stub: the rule doesn't apply there.
+    const prod = setup(upload(), {
+      allowTestProvider: false,
+      profile: async () => ({ name: 'Sam Example', skills: [], email: 'it-123@example.com' }),
+    });
+    expect(await readResume(record(), prod.deps)).toBe('read');
+  });
+
+  it('knows a test account by its example.com address', () => {
+    expect(isTestAccount('it-abc@example.com')).toBe(true);
+    expect(isTestAccount(' Fixed-Main@Example.COM ')).toBe(true);
+    expect(isTestAccount('sam@example.co')).toBe(false);
+    expect(isTestAccount('sam@notexample.com')).toBe(false);
+    expect(isTestAccount(undefined)).toBe(false);
   });
 
   it('reads with the test key when the account has one, never the paid model (test stacks)', async () => {

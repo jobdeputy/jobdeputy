@@ -1,6 +1,7 @@
 import type {
   AppliedCursor,
   CompanyShown,
+  CooldownHold,
   CrawlSettings,
   Job,
   SentResult,
@@ -112,7 +113,10 @@ function deps(
   };
   const companies = { listShown: vi.fn(async () => shown) };
   const applications = {
-    list: vi.fn(async () => new Map<string, Record<string, string>>()),
+    list: vi.fn(
+      async () =>
+        new Map<string, { applied: Record<string, string>; held: Record<string, CooldownHold> }>(),
+    ),
     guard: vi.fn(
       (_userId: string, _rule: () => Promise<unknown>): StageGuard => ({ check: async () => ({}) }),
     ),
@@ -884,10 +888,13 @@ describe('GET /me/matches (#52)', () => {
         [
           'greenhouse:acme',
           {
-            x1: '2026-09-01T00:00:00.000Z',
-            x2: '2026-09-20T08:00:00.000Z',
-            x3: '2026-10-01T00:00:00.000Z',
-            x4: '2026-10-09T00:00:00.000Z',
+            applied: {
+              x1: '2026-09-01T00:00:00.000Z',
+              x2: '2026-09-20T08:00:00.000Z',
+              x3: '2026-10-01T00:00:00.000Z',
+              x4: '2026-10-09T00:00:00.000Z',
+            },
+            held: {},
           },
         ],
         // Globex: 3, but one is job C's own (undone after a later stage): it never counts
@@ -895,9 +902,12 @@ describe('GET /me/matches (#52)', () => {
         [
           'lever:globex',
           {
-            [id('c')]: '2026-10-03T00:00:00.000Z',
-            x5: '2026-10-01T00:00:00.000Z',
-            x6: '2026-10-02T00:00:00.000Z',
+            applied: {
+              [id('c')]: '2026-10-03T00:00:00.000Z',
+              x5: '2026-10-01T00:00:00.000Z',
+              x6: '2026-10-02T00:00:00.000Z',
+            },
+            held: {},
           },
         ],
       ]),
@@ -939,13 +949,22 @@ describe('GET /me/matches (#52)', () => {
         [
           'greenhouse:acme',
           {
-            x1: '2026-09-20T08:00:00.000Z',
-            x2: '2026-10-01T00:00:00.000Z',
-            // D's own apply, written to the board's item too: never counted against D.
-            [id('d')]: '2026-10-09T00:00:00.000Z',
+            applied: {
+              x1: '2026-09-20T08:00:00.000Z',
+              x2: '2026-10-01T00:00:00.000Z',
+              // D's own apply, written to the board's item too: never counted against D.
+              [id('d')]: '2026-10-09T00:00:00.000Z',
+            },
+            held: {},
           },
         ],
-        ['name:initech', { x3: '2026-10-02T00:00:00.000Z', [id('d')]: '2026-10-09T00:00:00.000Z' }],
+        [
+          'name:initech',
+          {
+            applied: { x3: '2026-10-02T00:00:00.000Z', [id('d')]: '2026-10-09T00:00:00.000Z' },
+            held: {},
+          },
+        ],
       ]),
     );
     const body = JSON.parse((await route(event('GET /me/matches'), d)).body as string);
@@ -960,6 +979,53 @@ describe('GET /me/matches (#52)', () => {
     // Acme's own jobs: its two and D's apply are three, so they cool down as well.
     expect(until.A).toBe('2026-10-20T08:00:00.000Z');
     // Globex's C is untouched.
+    expect(until.C).toBeUndefined();
+  });
+
+  it('#531: an automatic packet still out cools its employer down until its hour ends, never for its own job', async () => {
+    const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
+      stored({ c: { companyKey: 'lever:globex' }, d: { companyKey: 'ashby:initech' } }).filter(
+        (j) => ids.includes(j.jobId),
+      ),
+    );
+    const d = deps({ getSummaries }, shown);
+    const hold = (jobId: string, expiresAt: string) => ({
+      jobId,
+      reservedAt: '2026-10-10T11:30:00.000Z',
+      expiresAt,
+    });
+    d.applications.list.mockResolvedValue(
+      new Map([
+        // Acme: two applications and job A's packet, out until 12:30.
+        [
+          'greenhouse:acme',
+          {
+            applied: { x1: '2026-09-20T08:00:00.000Z', x2: '2026-10-01T00:00:00.000Z' },
+            held: { A1: hold(id('a'), '2026-10-10T12:30:00.000Z') },
+          },
+        ],
+        // Globex: two applications and a packet whose hour ended at 11:59: it no longer counts.
+        [
+          'lever:globex',
+          {
+            applied: { x5: '2026-10-01T00:00:00.000Z', x6: '2026-10-02T00:00:00.000Z' },
+            held: { A2: hold('x7', '2026-10-10T11:59:00.000Z') },
+          },
+        ],
+      ]),
+    );
+    const body = JSON.parse((await route(event('GET /me/matches'), d)).body as string);
+    const until = Object.fromEntries(
+      body.jobs.map((j: { title: string; coolingDownUntil?: string }) => [
+        j.title,
+        j.coolingDownUntil,
+      ]),
+    );
+    // Acme's other jobs: cooling down until the packet's hour ends ("Cooling down until").
+    expect(until.B).toBe('2026-10-10T12:30:00.000Z');
+    expect(until.E).toBe('2026-10-10T12:30:00.000Z');
+    // A holds the packet: it can still be applied to by hand.
+    expect(until.A).toBeUndefined();
     expect(until.C).toBeUndefined();
   });
 
