@@ -431,8 +431,8 @@ export async function runRepair(
     (report.startedAt === undefined &&
       deps.from !== undefined &&
       report.stoppedAt === deps.from &&
-      (report.stoppedFamily !== deps.fromFamily ||
-        (report.stoppedIn === 'shards') !== (deps.shardsOnly === true)));
+      (report.stoppedFamily !== at.family ||
+        (report.stoppedIn === 'shards') !== (at.shards === true)));
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
   const stoppedFor =
     report.partial !== 'time'

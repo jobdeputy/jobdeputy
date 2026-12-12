@@ -1131,13 +1131,13 @@ describe('the legs of a run (#382)', () => {
       {
         ...d,
         from: 'us/it',
-        fromFamily: 'zz-gone',
         outOfTime: () => passed,
         shardsFor: () => 2,
       },
       's',
       undefined,
-      { run: RUN, leg: 2, archived: true },
+      // As the handler has it: the family is the leg's.
+      { run: RUN, leg: 2, family: 'zz-gone', archived: true },
       next,
     );
     // It stopped at `software`, in the shard step: a place of its own, so the run goes on.
