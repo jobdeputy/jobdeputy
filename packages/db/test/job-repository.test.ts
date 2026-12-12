@@ -1262,7 +1262,7 @@ describe('JobRepository.setStage (#52)', () => {
       const { c, usage, guard: g } = withUsage([matchedTo('greenhouse:acme')]);
       // Another apply at the board lands between this one's read and its write.
       usage.hooks.beforePut = () => {
-        usage.hooks.beforePut = undefined;
+        delete usage.hooks.beforePut;
         usage.items.set(`${USER}|APPLIED#greenhouse:acme`, {
           userId: USER,
           sk: 'APPLIED#greenhouse:acme',
@@ -2270,7 +2270,7 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
       async () => 0,
     );
     expect(String(tx[0]?.input.TransactItems?.[0]?.Update?.UpdateExpression)).toMatch(
-      /REMOVE [^]*appliedAt/,
+      /REMOVE .*appliedAt/,
     );
     // As the job then is: no appliedAt. Brought again with another match, it takes it.
     const NEW = { boardKey: 'lever:acme', jobId: '22' };
