@@ -435,6 +435,13 @@ describe('the legs of a run (#382)', () => {
     });
     const later = { from: 'us/it', run: RUN, leg: 2, reads: 0 };
     expect(legOf(later, new Date(0))).toEqual({ run: RUN, leg: 2, reads: 0 });
+    // Gone on in the shard-count step: only with a family, and only `true`.
+    expect(legOf({ ...later, family: 'data-ml', shards: true }, NOW)).toMatchObject({
+      family: 'data-ml',
+      shards: true,
+    });
+    expect(() => legOf({ ...later, shards: true }, NOW)).toThrow('"shards"');
+    expect(() => legOf({ ...later, family: 'data-ml', shards: 'yes' }, NOW)).toThrow('"shards"');
     expect(
       legOf({ ...later, family: 'software', reads: 120, archived: true }, new Date(0)),
     ).toEqual({ run: RUN, leg: 2, family: 'software', reads: 120, archived: true });
@@ -707,8 +714,24 @@ describe('the legs of a run (#382)', () => {
     );
     expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
     expect(next).not.toHaveBeenCalled();
+    // Handed a done archive: the email does not say none of it was done.
     expect(send.mock.calls[0]?.[0].text).toContain(
-      'this leg stopped where it began to compare, with no day of the archive done',
+      'this leg stopped where it began: the next would do the same',
+    );
+    // Stopped in the shard-count step: the event to go on by hand says so.
+    const counting = report({
+      partial: 'time',
+      stoppedAt: 'gb/it',
+      stoppedFamily: 'analytics',
+      stoppedIn: 'shards',
+    });
+    expect(repairEmail('s', counting, { run: RUN, leg: REPAIR_LEGS })?.text).toContain(
+      'with the event {"from":"gb/it","family":"analytics","shards":true}',
+    );
+    // A leg that had the archive to do says it did none of it.
+    const stuck = report({ partial: 'time', stoppedAt: 'gb/it' });
+    expect(repairEmail('s', stuck, { run: RUN, leg: 1, stoppedFor: 'nowhere' })?.text).toContain(
+      'this leg stopped where it began, with no day of the archive done: the next',
     );
     expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
@@ -758,7 +781,7 @@ describe('the legs of a run (#382)', () => {
     ).toThrow('no later leg of a run');
   });
 
-  it('starts no next leg after one put back to the family it began at', async () => {
+  it('goes on in the shard-count step where a leg stopped in it, comparing nothing again', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     // gb/it: `analytics` needs a second shard, `software` is where this leg began.
     const gb = (n: string, family: string) => job(n, { countries: ['GB'], family });
@@ -786,9 +809,33 @@ describe('the legs of a run (#382)', () => {
       { run: RUN, leg: 2, family: 'software', reads: 0, archived: true },
       next,
     );
-    expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
-    expect(done.families).toBeGreaterThan(0);
-    expect(next).not.toHaveBeenCalled();
+    expect(done).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'gb/it',
+      stoppedFamily: 'analytics',
+      stoppedIn: 'shards',
+    });
+    expect(next.mock.calls[0]?.[0]).toMatchObject({
+      from: 'gb/it',
+      family: 'analytics',
+      shards: true,
+      leg: 3,
+    });
+    // The next leg compares nothing again, and changes the count.
+    const event = next.mock.calls[0]?.[0] as NextLeg;
+    const after = await runRepair(
+      {
+        ...d,
+        from: event.from,
+        outOfTime: () => false,
+        shardsFor: (n: number) => (n >= 3 ? 2 : 1),
+      },
+      's',
+      undefined,
+      legOf(event, NOW),
+    );
+    expect(after.families).toBe(0);
+    expect(after.resharded).toEqual(['gb/it/analytics: 1 to 2']);
   });
 
   it('starts no next leg after a first leg that stopped at the first family it came to', async () => {
@@ -824,7 +871,7 @@ describe('the legs of a run (#382)', () => {
     expect(done.partial).toBe('time');
     expect(next).not.toHaveBeenCalled();
     expect(send.mock.calls[0]?.[0].text).toContain(
-      'it had read as many jobs one by one over its legs as a run may (100,000)',
+      'it had read as many jobs one by one over its legs as a run may (3)',
     );
     expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
@@ -934,6 +981,17 @@ describe('the legs of a run (#382)', () => {
     expect(alone.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
 
+  it('logs its line, saying it goes on, before it starts the next leg', async () => {
+    const lines = logLines();
+    const seen: unknown[] = [];
+    const next = vi.fn(async (_event: NextLeg) => {
+      seen.push(...lines());
+    });
+    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, undefined, next);
+    expect(seen).toMatchObject([{ leg: 1, goesOn: true }]);
+    expect(lines()).toHaveLength(1);
+  });
+
   it('tells, and fails, when the next leg could not be started', async () => {
     const lines = logLines();
     const send = vi.fn(async (_email: { subject: string; text: string }) => {});
@@ -946,8 +1004,12 @@ describe('the legs of a run (#382)', () => {
     const text = send.mock.calls[0]?.[0].text ?? '';
     expect(text).toContain('- the next leg could not be started: not allowed to start it');
     expect(text).toContain('with the event {"from":"gb/it","family":"software"}');
-    expect(lines()).toMatchObject([{ level: 'ERROR', leg: 1 }]);
-    expect(lines()[0]).not.toHaveProperty('goesOn');
+    // Its line said it goes on, before the next was asked for; the line after says it does not.
+    expect(lines()).toMatchObject([
+      { level: 'INFO', leg: 1, goesOn: true },
+      { level: 'ERROR', leg: 1 },
+    ]);
+    expect(lines()[1]).not.toHaveProperty('goesOn');
   });
 
   it('emails when a later leg is not started because the catalog was switched off', async () => {

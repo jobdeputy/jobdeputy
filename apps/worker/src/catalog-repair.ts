@@ -89,6 +89,8 @@ export interface Leg {
   run: string;
   leg: number;
   family?: string;
+  /** With `family`: the leg before stopped in that country and field's shard-count step. */
+  shards?: true;
   reads?: number;
   archived?: true;
   /** A leg before this one read the archive's marker and told how late it was. */
@@ -141,6 +143,7 @@ const goOnEvent = (report: RepairReport, massRemovals = false) =>
   JSON.stringify({
     from: report.stoppedAt,
     ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
+    ...(report.stoppedIn === 'shards' ? { shards: true } : {}),
     ...(massRemovals ? { massRemovals: true } : {}),
   });
 
@@ -157,6 +160,8 @@ export function repairEmail(
     massRemovals?: boolean;
     /** The archive's days left go to the next leg (not when the archive failed). */
     archiveHandedOn?: boolean;
+    /** The jobs a run may read one by one, over its legs, when not `REPAIR_READS`. */
+    maxReads?: number;
     /** Why a leg whose time was up started no next one. */
     stoppedFor?: 'reads' | 'nowhere' | 'last';
   } = { run: '', leg: 1 },
@@ -230,9 +235,9 @@ export function repairEmail(
       report.partial === 'time'
         ? `The run stopped before every file was compared: its time was up${
             leg.stoppedFor === 'reads'
-              ? `, and it had read as many jobs one by one over its legs as a run may (${REPAIR_READS.toLocaleString('en-US')}): look at why before going on`
+              ? `, and it had read as many jobs one by one over its legs as a run may (${(leg.maxReads ?? REPAIR_READS).toLocaleString('en-US')}): look at why before going on`
               : leg.stoppedFor === 'nowhere'
-                ? ', and this leg stopped where it began to compare, with no day of the archive done: the next would do the same. Look at why before going on'
+                ? `, and this leg stopped where it began${leg.archived ? '' : ', with no day of the archive done'}: the next would do the same. Look at why before going on`
                 : leg.leg >= REPAIR_LEGS
                   ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself`
                   : ''
@@ -290,6 +295,9 @@ export async function runRepair(
     ...deps,
     ...(at.archived ? { continued: true } : {}),
     ...(deps.from !== undefined && at.family !== undefined ? { fromFamily: at.family } : {}),
+    ...(deps.from !== undefined && at.family !== undefined && at.shards
+      ? { shardsOnly: true }
+      : {}),
     ...(!at.archived && at.archiveFrom !== undefined ? { archiveFrom: at.archiveFrom } : {}),
     maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
@@ -307,9 +315,12 @@ export async function runRepair(
   // Only a leg whose time was up goes on by itself: one that read too many jobs one by one
   // stops for a person to look, as does the last leg, and one that got nowhere (it compared
   // no family, changed no count and did no day of the archive): the next would do the same.
-  // A leg moved when it stopped past where it began to compare (a leg put back to the family
-  // it began at, its time up in the shard-count step, did not), or did days of the archive.
+  // A leg moved when it compared a family or changed a count (the next goes on after them:
+  // in the shard-count step when it stopped there), stopped past where it began, or did days
+  // of the archive.
   const moved =
+    report.families > 0 ||
+    report.resharded.length > 0 ||
     (report.startedAt !== undefined &&
       (report.stoppedAt !== report.startedAt || report.stoppedFamily !== report.startedFamily)) ||
     report.archivedThrough !== undefined;
@@ -324,17 +335,42 @@ export async function runRepair(
           : at.leg >= REPAIR_LEGS
             ? ('last' as const)
             : undefined;
-  let goesOn = false;
-  if (
+  const totals = withLeg(at.totals, report);
+  // What the daily report reads comes first: Logs Insights reads at most 200 fields of a
+  // JSON line, and the report's lists (one field an entry) may be long.
+  const log = (goesOn: boolean) => {
+    const { real, written, partial, stoppedAt, ...rest } = report;
+    logger[report.failed.length > 0 ? 'error' : 'info'](CATALOG_REPAIR_LOGGED, {
+      run: at.run,
+      leg: at.leg,
+      ...(goesOn ? { goesOn: true } : {}),
+      real,
+      written,
+      ...(partial !== undefined ? { partial } : {}),
+      ...(stoppedAt !== undefined ? { stoppedAt } : {}),
+      // The lists' lengths, for the daily report: the lists may be past its 200 fields.
+      rebuiltFiles: report.rebuilt.length,
+      unbuiltFiles: report.unbuilt.length,
+      // The run's, over its legs so far: the report reads the run's last line alone.
+      ...totalsLine(totals),
+      ...rest,
+    });
+  };
+  const going =
     next !== undefined &&
     report.partial === 'time' &&
     stoppedFor === undefined &&
-    report.stoppedAt !== undefined
-  ) {
+    report.stoppedAt !== undefined;
+  // A leg that goes on logs its line before it starts the next: the daily report reads the
+  // run's newest line, which must be the next leg's once that one logs.
+  if (going) log(true);
+  let goesOn = false;
+  if (going && next !== undefined && report.stoppedAt !== undefined) {
     try {
       await next({
         from: report.stoppedAt,
         ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
+        ...(report.stoppedIn === 'shards' ? { shards: true } : {}),
         run: at.run,
         leg: at.leg + 1,
         reads: before + report.reads,
@@ -348,37 +384,21 @@ export async function runRepair(
       });
       goesOn = true;
     } catch (error) {
-      // Told with the rest: the email then asks a person to go on from where it stopped.
+      // Told with the rest: the email then asks a person to go on from where it stopped, and
+      // the line logged again says the run goes on no more.
       report.failed.push(
         `the next leg could not be started: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
+  if (!goesOn) log(false);
   const failed = report.failed.length > 0;
-  const totals = withLeg(at.totals, report);
-  // What the daily report reads comes first: Logs Insights reads at most 200 fields of a
-  // JSON line, and the report's lists (one field an entry) may be long.
-  const { real, written, partial, stoppedAt, ...rest } = report;
-  logger[failed ? 'error' : 'info'](CATALOG_REPAIR_LOGGED, {
-    run: at.run,
-    leg: at.leg,
-    ...(goesOn ? { goesOn: true } : {}),
-    real,
-    written,
-    ...(partial !== undefined ? { partial } : {}),
-    ...(stoppedAt !== undefined ? { stoppedAt } : {}),
-    // The lists' lengths, for the daily report: the lists may be past its 200 fields.
-    rebuiltFiles: report.rebuilt.length,
-    unbuiltFiles: report.unbuilt.length,
-    // The run's, over its legs so far: the report reads the run's last line alone.
-    ...totalsLine(totals),
-    ...rest,
-  });
   const email = repairEmail(stackName, report, {
     ...at,
     goesOn,
     ...(goesOn && !archived ? { archiveHandedOn: true } : {}),
     ...(next !== undefined && stoppedFor !== undefined ? { stoppedFor } : {}),
+    ...(deps.maxReads !== undefined ? { maxReads: deps.maxReads } : {}),
     ...(deps.massRemovals ? { massRemovals: true } : {}),
   });
   if (email && send) await send(email);
@@ -396,13 +416,19 @@ export async function runRepair(
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
  */
 export function legOf(event: unknown, now: Date): Leg {
-  const { leg, run, from, family, reads, archived, lateTold, archiveFrom, totals } = (event ??
-    {}) as Record<string, unknown>;
+  const { leg, run, from, family, shards, reads, archived, lateTold, archiveFrom, totals } =
+    (event ?? {}) as Record<string, unknown>;
   // The family to go on at, with the place: a person's event may name one too.
   if (family !== undefined && (from === undefined || !isFamily(family))) {
     throw new Error('The event’s "family" is no family, or comes without "from"');
   }
-  const at = typeof family === 'string' ? { family } : {};
+  if (shards !== undefined && (shards !== true || family === undefined)) {
+    throw new Error('The event’s "shards" is not true, or comes without "family"');
+  }
+  const at = {
+    ...(typeof family === 'string' ? { family } : {}),
+    ...(shards === true ? { shards: true as const } : {}),
+  };
   if (leg === undefined && run === undefined) return { run: now.toISOString(), leg: 1, ...at };
   if (
     typeof leg === 'number' &&

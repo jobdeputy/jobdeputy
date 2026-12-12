@@ -417,6 +417,12 @@ export interface RepairDeps {
    */
   fromFamily?: string;
   /**
+   * With `from` and `fromFamily`: the run before stopped in the shard-count step of that
+   * country and field (`stoppedIn`), having compared all of it. Its families are not compared
+   * again; the step goes on at `fromFamily`.
+   */
+  shardsOnly?: boolean;
+  /**
    * A later leg of a run that ran out of time (with `from`), after a leg that finished the
    * archive ahead of expiry: it is not done again.
    */
@@ -506,6 +512,8 @@ export interface RepairReport {
    */
   startedAt?: string;
   startedFamily?: string;
+  /** The run stopped in the shard-count step of `stoppedAt`, at `stoppedFamily`. */
+  stoppedIn?: 'shards';
   /** Countries and fields that could not be repaired (and `archive`), each with its reason. */
   failed: string[];
 }
@@ -628,20 +636,21 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
     const [country, field] = id.split('/') as [string, string];
     // The first stop is where the run stopped: a family the read limit cut short is gone
     // on at, not the next family the loop reaches before it breaks.
-    const stop = (why: 'time' | 'reads', family: string) => {
+    const stop = (why: 'time' | 'reads', family: string, inShards = false) => {
       if (report.partial !== undefined) return;
       report.partial = why;
       report.stoppedAt = id;
-      // The shard-count step goes over every family, those before where this run began to
-      // compare too: the place to go on at is never before that.
-      report.stoppedFamily =
-        id === deps.from && deps.fromFamily !== undefined && family < deps.fromFamily
-          ? deps.fromFamily
-          : family;
+      report.stoppedFamily = family;
+      // Stopped in the shard-count step: the next run goes on there, not comparing again.
+      if (inShards) report.stoppedIn = 'shards';
     };
     // Where an earlier run stopped inside this country and field: its families from there.
+    const resumed = id === deps.from && deps.fromFamily !== undefined;
+    const shardsOnly = resumed && deps.shardsOnly === true;
     const reached = (family: string) =>
-      id !== deps.from || deps.fromFamily === undefined || family >= deps.fromFamily;
+      !shardsOnly && (!resumed || family >= (deps.fromFamily as string));
+    // The families this run compared here: the duplicates of the others are not counted.
+    const comparedHere = new Set<string>();
     report.manifests += 1;
     try {
       const stored = await deps.store.get(manifestKey(country, field));
@@ -664,6 +673,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
           break run;
         }
         report.families += 1;
+        comparedHere.add(family);
         const placement: Placement = { country, field, family };
         const entry = own(manifest?.families, family);
         const shards = entry?.shards ?? 1;
@@ -895,17 +905,27 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       // compared the first ones and stopped before this step. Those this run did not
       // compare are judged by their manifest counts alone: their duplicates (`hidden`) and
       // an `old` mark on a one-shard file (`marked`) are not seen, so a grow their duplicates
-      // need, or a mark a reshard left, waits for a run that compares them (next week's).
-      for (const family of Object.keys(latest.families).sort()) {
+      // need, or a mark a reshard left, waits for a run that compares them (next week's), and
+      // none is made smaller (its duplicates might keep its count). A run gone on in this
+      // step (`shardsOnly`) begins at the family the one before stopped at.
+      const step = Object.keys(latest.families)
+        .sort()
+        .filter((family) => !shardsOnly || family >= (deps.fromFamily as string));
+      for (const family of step) {
+        if (report.startedAt === undefined) {
+          report.startedAt = id;
+          report.startedFamily = family;
+        }
         const entry = own(latest.families, family);
         if (entry === undefined) continue;
         const size = entry.jobs + (hidden.get(family) ?? 0);
+        const want = wanted(size, entry.shards);
         // Also a one-shard family whose file says it is of a count the family has left (a
         // change that died before it could say otherwise): the call puts the mark right.
-        const wrong = wanted(size, entry.shards) !== entry.shards;
+        const wrong = want !== entry.shards && (comparedHere.has(family) || !(want < entry.shards));
         if (!wrong && !marked.has(family)) continue;
         if (deps.outOfTime?.()) {
-          stop('time', family);
+          stop('time', family, true);
           break run;
         }
         const result = await reshardFamily(

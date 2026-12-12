@@ -1964,7 +1964,7 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(next.partial).toBeUndefined();
   });
 
-  it('never hands on a family before the one it began to compare at', async () => {
+  it('says it stopped in the shard-count step, where; the next run counts from there', async () => {
     const small = (jobs: number) => (jobs >= 3 ? 2 : 1);
     const m = memory();
     const jobs = ['1', '2', '3'].flatMap((n) => [
@@ -1993,11 +1993,50 @@ describe('the shard count and the files no manifest names (#382)', () => {
     expect(report).toMatchObject({
       partial: 'time',
       stoppedAt: 'us/it',
-      stoppedFamily: 'software',
+      stoppedFamily: 'analytics',
+      stoppedIn: 'shards',
       families: 1,
       markerRead: true,
       resharded: [],
     });
+    // Gone on there: nothing compared again, the counts changed from the family it names on.
+    const later = await run(m, table(...jobs), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'software',
+      shardsOnly: true,
+    });
+    expect(later.resharded).toEqual(['us/it/software: 1 to 2']);
+    const next = await run(m, table(...jobs), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'analytics',
+      shardsOnly: true,
+    });
+    expect(next).toMatchObject({ families: 0, startedAt: 'us/it', startedFamily: 'analytics' });
+    expect(next.resharded).toEqual(['us/it/analytics: 1 to 2']);
+    expect(next.partial).toBeUndefined();
+  });
+
+  it('makes no family it did not compare smaller: its duplicates were not counted', async () => {
+    const m = memory();
+    const jobs = ['1', '2', '3'].map((n) => job(`a${n}`, { family: 'analytics' }));
+    await streamed(
+      m.store,
+      jobs.map((j) => ({ new: j })),
+    );
+    // Two shards first (a rule that wants them at 3 jobs).
+    await run(m, table(...jobs), { shardsFor: (n: number) => (n >= 3 ? 2 : 1) });
+    // A rule that wants one: a run that compared it makes it smaller, one that did not leaves it.
+    const one = () => 1;
+    const skipped = await run(m, table(...jobs), {
+      shardsFor: one,
+      from: 'us/it',
+      fromFamily: 'b',
+    });
+    expect(skipped.resharded).toEqual([]);
+    const compared = await run(m, table(...jobs), { shardsFor: one });
+    expect(compared.resharded).toEqual(['us/it/analytics: 2 to 1']);
   });
 
   it('changes no count of a country whose repair failed or was cut short', async () => {
