@@ -1,5 +1,10 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  type S3Client,
+} from '@aws-sdk/client-s3';
 import { isBoardKey } from './catalog-board-repository.js';
 
 /**
@@ -47,18 +52,38 @@ export class CatalogDescriptions {
     );
   }
 
-  /** A job's description, or `undefined` when there is none. */
+  /**
+   * A job's description, or `undefined` when there is none. A role that may list the prefix only
+   * under a condition on it (the visit worker's, #517) is answered "access denied", not "no such
+   * key", for a file that is not there: a listing of that key alone then says whether it is gone.
+   * Any other failure is thrown: a file that cannot be reached is not a file that is gone.
+   */
   async read(boardKey: string, jobId: string): Promise<string | undefined> {
+    const key = descriptionKey(boardKey, jobId);
     try {
-      const res = await this.s3.send(
-        new GetObjectCommand({ Bucket: this.bucket, Key: descriptionKey(boardKey, jobId) }),
-      );
+      const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
       const bytes = await res.Body?.transformToByteArray();
       return bytes === undefined
         ? undefined
         : gunzipSync(bytes, { maxOutputLength: DESCRIPTION_MAX_CHARS * 4 }).toString('utf8');
     } catch (error) {
       if (error instanceof Error && error.name === 'NoSuchKey') return undefined;
+      if (error instanceof Error && error.name === 'AccessDenied' && (await this.gone(key))) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /** The key is not in the bucket, by a listing of that key alone; `false` if it may not list. */
+  private async gone(key: string): Promise<boolean> {
+    try {
+      const listed = await this.s3.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: key, MaxKeys: 1 }),
+      );
+      return !(listed.Contents ?? []).some((object) => object.Key === key);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AccessDenied') return false;
       throw error;
     }
   }
