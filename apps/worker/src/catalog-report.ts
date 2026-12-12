@@ -2,12 +2,17 @@ import {
   CloudWatchLogsClient,
   GetQueryResultsCommand,
   StartQueryCommand,
+  StopQueryCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import { CatalogBoardRepository, documentClient } from '@jobdeputy/db';
 import {
   CATALOG_ADAPTER_IDS,
   CATALOG_COST_PRICES,
+  CATALOG_PUBLISH_LATE_MS,
+  CATALOG_PUBLISH_RETRIES,
+  CATALOG_PUBLISH_SETTLE_MS,
+  CATALOG_REPAIR_LOOKBACK_DAYS,
   catalogQueries,
   createLogger,
   UNCLASSIFIED_REPORT_TITLES,
@@ -18,21 +23,27 @@ import type { Context } from 'aws-lambda';
  * #383 (docs/flows/catalog.md, "Tests and monitoring"): the catalog's daily report. Once a day
  * on the shared stacks it reads the last 24 hours of the visit worker's logs with Logs Insights
  * (the dashboard's queries, `catalogQueries`), and which adapters are switched off by their own
- * guard, and emails one summary to the alarm topic. A day with no visit and no adapter switched
- * off sends nothing: a catalog that is off costs one short run a day and no email.
+ * guard, and emails one summary to the alarm topic. A day with no visit, no adapter switched
+ * off and nothing the publisher needs a look for sends nothing: a catalog that is off costs
+ * one short run a day and no email.
  *
- * Not measured yet: snapshot age, rebuild differences, and the time a new or closed job takes
- * to reach the snapshot. The publisher that makes snapshots comes with #382.
+ * #382: it also reads the publisher's log group for the snapshot's age (how far behind the
+ * table the slowest batch of the day was, and whether a try of a batch failed or none was
+ * done though jobs were written), and the weekly repair's for its last run's differences. What is not
+ * measured: the time from a job's posting on its board to the snapshot, most of which is the
+ * wait for the board's next wave (the oldest-waiting-visit alarm watches the rest).
  */
 
 const logger = createLogger('catalog-report');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
- * How long one Logs Insights query may take, by the clock, before the report gives up: the
- * Lambda has 2 minutes, and the queries run side by side.
+ * How long the report's Logs Insights queries may take, all together and by the clock,
+ * before the report gives up: the Lambda has 5 minutes. One time for all of them, because
+ * they run a few at a time (`QUERIES_AT_ONCE`) and a wait each would add up past it. (On dev
+ * a query ends within seconds; the wait is for a day Logs Insights is slow.)
  */
-const QUERY_WAIT_MS = 90_000;
+export const QUERY_WAIT_MS = 240_000;
 const POLL_MS = 1_000;
 
 type Row = Record<string, string>;
@@ -58,6 +69,140 @@ export interface ReportInput {
   unreadBoards?: Row | undefined;
   /** #452: visits skipped mid-way for a busy lane, and their boards (one row, or none). */
   skippedBusy?: Row | undefined;
+  /** #382: the publisher's day (`catalogQueries.publish`: one row, or none without a batch). */
+  publish?: Row | undefined;
+  /** #382: the weekly repair's last run in the days before (one row, or none). */
+  repair?: Row | undefined;
+  /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
+  snapshotUnread?: string | undefined;
+  /**
+   * #382: why the visits' jobs for the publisher's check (`settled`) could not be read: the
+   * check is left out, and said; the rest of the snapshot's lines stay.
+   */
+  settledUnread?: string | undefined;
+  /**
+   * #382: why the weekly repair's log could not be read: its line says so, and the
+   * publisher's lines stay.
+   */
+  repairUnread?: string | undefined;
+  /**
+   * #382: the jobs totals (`catalogQueries.jobs`) of the day less its first and last
+   * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log of the day must show a batch for.
+   */
+  settled?: Row | undefined;
+}
+
+/** A time span in the largest unit that keeps it a small number: `45 s`, `7 min`, `3.5 h`. */
+export function span(ms: number): string {
+  if (ms < 90_000) return `${Math.round(ms / 1000)} s`;
+  if (ms < 90 * 60_000) return `${Math.round(ms / 60_000)} min`;
+  return `${(ms / 3_600_000).toFixed(1)} h`;
+}
+
+/**
+ * #382: the report's lines on the snapshot, and what in them needs a look. `publisher`: a
+ * try of a batch that failed (it threw, timed out, or its runtime died), a batch more than
+ * `CATALOG_PUBLISH_LATE_MS` behind the table, and jobs written with no batch done (`written`:
+ * the jobs written long enough before the report's end for their batch to be in the logs).
+ * `repair`: a weekly repair that found differences, failed or stopped early, on the day it
+ * ran (its line stays all week).
+ */
+export function snapshotLines(
+  publish: Row | undefined,
+  repair: Row | undefined,
+  written: number,
+  /** When the report's day began: only a repair that ran since asks for a look. */
+  since: Date = new Date(0),
+): { lines: string[]; publisher: string[]; repair: string[] } {
+  const look = 'See docs/runbooks/alarms.md (The catalog daily report).';
+  const publisher: string[] = [];
+  const batches = num(publish, 'batches');
+  const thrown = num(publish, 'thrownTries');
+  const killed = num(publish, 'killedTries');
+  const failed = thrown + killed;
+  const slowest = publish?.slowestMs === undefined ? undefined : num(publish, 'slowestMs');
+  const tries =
+    failed > 0
+      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is retried up to ${CATALOG_PUBLISH_RETRIES} times before the failure queue takes it)`
+      : '';
+  const lines: string[] = [];
+  if (batches === 0) {
+    lines.push(`Snapshot: the publisher finished no batch${tries ? `; ${tries}` : ''}.`);
+    if (written > 0) {
+      publisher.push(
+        `- The visits wrote ${written} job(s) and the publisher finished no batch: the snapshot is behind the table. ${look}`,
+      );
+    }
+  } else {
+    lines.push(
+      `Snapshot: ${batches} publisher batch(es) took ${num(publish, 'publishedJobs')} job change(s); ${num(publish, 'fileWrites')} file write(s)${tries ? `; ${tries}` : ''}. ${
+        slowest === undefined
+          ? 'Its age was not logged.'
+          : `Age: the slowest batch was ${span(slowest)} behind the table.`
+      } Last line: ${publish?.lastPublish ?? 'unknown'} UTC.`,
+    );
+  }
+  if (failed > 0) {
+    publisher.push(
+      `- ${tries}; a batch that keeps failing goes to the failure queue, which emails. ${look}`,
+    );
+  }
+  const unreadable = num(publish, 'unreadableRecords');
+  if (unreadable > 0) {
+    lines.push(
+      `Snapshot: the publisher left ${unreadable} stream record(s) out: the rules could not read the job.`,
+    );
+    publisher.push(
+      `- The publisher left ${unreadable} stream record(s) out as unreadable: those jobs are in no file until the weekly repair, and not then if the table's item is what cannot be read. ${look}`,
+    );
+  }
+  if (slowest !== undefined && slowest > CATALOG_PUBLISH_LATE_MS) {
+    publisher.push(
+      `- The snapshot was ${span(slowest)} behind the table at its slowest batch (a look is asked for past ${span(CATALOG_PUBLISH_LATE_MS)}). ${look}`,
+    );
+  }
+  const repaired: string[] = [];
+  if (repair === undefined) {
+    lines.push(
+      `Weekly repair: no run compared the files in the last ${CATALOG_REPAIR_LOOKBACK_DAYS} days.`,
+    );
+    // The catalog is at work, and no repair ran: it was switched off, or it stopped running.
+    if (written > 0 || batches > 0) {
+      repaired.push(
+        `- No weekly repair logged a run in the last ${CATALOG_REPAIR_LOOKBACK_DAYS} days, though the publisher was at work. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      );
+    }
+  } else {
+    const real = num(repair, 'real');
+    const rebuilt = num(repair, 'rebuiltFiles');
+    const unbuilt = num(repair, 'unbuiltFiles');
+    const failedRun = num(repair, 'repairFailed') > 0;
+    const partial = repair.partial;
+    lines.push(
+      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
+    );
+    // Files it could not write stay wrong until a run writes them: asked every day.
+    if (unbuilt > 0) {
+      repaired.push(
+        `- The weekly repair left ${unbuilt} file(s) unwritten on its last run: they stay as they were until a run writes them. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      );
+    }
+    const said = [
+      ...(failedRun ? ['failed in part'] : []),
+      ...(real > 0 ? [`found ${real} real difference(s)`] : []),
+      ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
+      ...(partial ? [`stopped early (${partial})`] : []),
+    ];
+    // The repair sent its own email when it ran: the report repeats it that day, not all
+    // week. A time that cannot be read counts as today.
+    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
+    if (said.length > 0 && !(ranAt < since.getTime())) {
+      repaired.push(
+        `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      );
+    }
+  }
+  return { lines, publisher, repair: repaired };
 }
 
 /** #380: the longest title the report shows. */
@@ -90,13 +235,55 @@ const usd = (value: number) => `$${value.toFixed(value < 1 ? 4 : 2)}`;
 const percent = (part: number, whole: number) =>
   whole === 0 ? 'none new' : `${Math.round((part / whole) * 100)}%`;
 
+/** The jobs a day's visits wrote: new, changed, closed, and classified again. */
+const writtenJobs = (jobs: Row | undefined) =>
+  num(jobs, 'newJobs') +
+  num(jobs, 'changedJobs') +
+  num(jobs, 'closedJobs') +
+  num(jobs, 'reclassifiedJobs');
+
 /**
- * The email, or `undefined` when there is nothing to say (no visit logged, no adapter off).
- * Pure: the handler does the reads.
+ * The email, or `undefined` when there is nothing to say: no visit logged, no adapter off,
+ * and nothing the publisher needs a look for (it works on days without visits too: expired
+ * jobs leave the snapshot then). The weekly repair's last run alone sends nothing: it sent
+ * its own email. Pure: the handler does the reads.
  */
 export function catalogReport(input: ReportInput): { subject: string; text: string } | undefined {
   const visits = input.visits.filter((row) => num(row, 'visits') > 0);
-  if (visits.length === 0 && input.tripped.length === 0) return undefined;
+  // Each read that failed leaves out only what it reads, and says so.
+  const snapshot = snapshotLines(
+    input.publish,
+    input.repair,
+    // (A failed read of them has no rows: nothing is held against the publisher.)
+    writtenJobs(input.settled),
+    new Date(input.end.getTime() - DAY_MS),
+  );
+  const isRepairLine = (line: string) => line.startsWith('Weekly repair:');
+  if (input.snapshotUnread !== undefined) {
+    snapshot.lines = [
+      `Snapshot: the publisher's log could not be read (${input.snapshotUnread}).`,
+      ...snapshot.lines.filter(isRepairLine),
+    ];
+    snapshot.publisher = [
+      `- The publisher's log could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
+    ];
+  } else if (input.settledUnread !== undefined) {
+    snapshot.lines.push(
+      `Snapshot: whether every job the visits wrote has a batch was not checked (${input.settledUnread}).`,
+    );
+  }
+  if (input.repairUnread !== undefined) {
+    snapshot.lines = [
+      ...snapshot.lines.filter((line) => !isRepairLine(line)),
+      `Weekly repair: its log could not be read (${input.repairUnread}).`,
+    ];
+    snapshot.repair = [
+      `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
+    ];
+  }
+  if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
+    return undefined;
+  }
 
   const byAdapter = new Map<string, Map<string, number>>();
   for (const row of visits) {
@@ -157,9 +344,11 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
           `- ${unreadBoards} board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated). See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
         ]
       : []),
+    ...snapshot.publisher,
+    ...snapshot.repair,
     ...(busySkips > 0
       ? [
-          `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
+          `- ${busySkips} visit(s) on ${busyBoards} board(s) were skipped mid-way, or stopped reading descriptions (#381), because their host’s lane was busy with another runner or backing off for one (skipped_busy, #452). They stay due, and so do their descriptions; a board here day after day is not being read. See docs/runbooks/catalog.md (A stage's boards).`,
         ]
       : []),
   ];
@@ -194,19 +383,23 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       : []),
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
     `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
+    ...snapshot.lines,
     '',
-    'Not measured yet: snapshot age, rebuild differences, and how soon a job reaches the snapshot (#382).',
     `Dashboard: CloudWatch, ${input.dashboardName}. What to do: docs/runbooks/catalog.md.`,
   ];
   const subject =
     input.tripped.length > 0
       ? `[${input.stackName}] Catalog daily report: ${input.tripped.length} adapter(s) switched off`
-      : busySkips > 0 && readerSkips === 0 && unreadBoards === 0
-        ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
-        : attention.length > 0
-          ? // A stalled board is on both lines: counted once (it has unread jobs too).
-            `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
-          : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
+      : readerSkips > 0 || unreadBoards > 0
+        ? // A stalled board is on both lines: counted once (it has unread jobs too).
+          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job read(s) unread (per visit)`
+        : snapshot.publisher.length > 0
+          ? `[${input.stackName}] Catalog daily report: the snapshot needs a look`
+          : snapshot.repair.length > 0
+            ? `[${input.stackName}] Catalog daily report: the catalog's repair needs a look`
+            : busySkips > 0
+              ? `[${input.stackName}] Catalog daily report: ${busyBoards} board(s) skipped for a busy lane`
+              : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }
 
@@ -215,8 +408,20 @@ export interface ReportDeps {
   dashboardName: string;
   visitLogGroup: string;
   costLogGroups: string[];
-  /** Runs a Logs Insights query over the groups, between the two times, and returns its rows. */
-  query: (logGroups: string[], query: string, start: Date, end: Date) => Promise<Row[]>;
+  /** #382: the publisher's and the weekly repair's log groups. */
+  publishLogGroup: string;
+  repairLogGroup: string;
+  /**
+   * Runs a Logs Insights query over the groups, between the two times, and returns its rows.
+   * `deadline` (by the clock, in milliseconds): when the report gives the query up.
+   */
+  query: (
+    logGroups: string[],
+    query: string,
+    start: Date,
+    end: Date,
+    deadline?: number,
+  ) => Promise<Row[]>;
   tripped: (adapter: string) => Promise<boolean>;
   publish: (subject: string, message: string) => Promise<void>;
   now: () => Date;
@@ -226,41 +431,145 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
-  const [visits, jobs, guard, usage, titles, classifierFailed, unreadBoards, skippedBusy, tripped] =
-    await Promise.all([
-      deps.query(visit, catalogQueries.visits(), start, end),
-      deps.query(visit, catalogQueries.jobs(), start, end),
-      deps.query(visit, catalogQueries.guard(), start, end),
-      deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
-      deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
-      deps.query(visit, catalogQueries.classifierFailed(), start, end),
-      deps.query(visit, catalogQueries.unreadBoards(), start, end),
-      deps.query(visit, catalogQueries.skippedBusy(), start, end),
-      Promise.all(
-        CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
-      ).then((ids) => ids.flat()),
-    ]);
+  // One time for all the queries: they run a few at a time, inside the Lambda's own time.
+  const deadline = end.getTime() + QUERY_WAIT_MS;
+  const read =
+    (groups: string[], query: string, from = start, to = end) =>
+    () =>
+      deps.query(groups, query, from, to, deadline);
+  // The snapshot's three: one that fails is said in the report, and does not cost the day
+  // its visit totals.
+  let snapshotUnread: string | undefined;
+  let settledUnread: string | undefined;
+  let repairUnread: string | undefined;
+  const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  // Each read's failure leaves out only what it reads.
+  const soft = (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled') => () =>
+    task().catch((error: unknown): Row[] => {
+      if (of === 'settled') settledUnread ??= why(error);
+      else if (of === 'repair') repairUnread ??= why(error);
+      else snapshotUnread ??= why(error);
+      return [];
+    });
+  // The adapters' switch-off reads run beside the queries, not after them: the queries
+  // may take most of the function's time.
+  // (Settled at once, so a failure is not left unhandled while the queries run; thrown after.)
+  const trippedReads = Promise.all(
+    CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
+  ).then(
+    (found) => ({ found }),
+    (error: unknown) => ({ error }),
+  );
+  const [
+    visits,
+    jobs,
+    guard,
+    usage,
+    titles,
+    classifierFailed,
+    unreadBoards,
+    skippedBusy,
+    publish,
+    repair,
+    settled,
+  ] = await atMost(QUERIES_AT_ONCE, [
+    read(visit, catalogQueries.visits()),
+    read(visit, catalogQueries.jobs()),
+    read(visit, catalogQueries.guard()),
+    read(deps.costLogGroups, catalogQueries.usage()),
+    read(visit, catalogQueries.unclassifiedTitles()),
+    read(visit, catalogQueries.classifierFailed()),
+    read(visit, catalogQueries.unreadBoards()),
+    read(visit, catalogQueries.skippedBusy()),
+    soft(read([deps.publishLogGroup], catalogQueries.publish()), 'publisher'),
+    soft(
+      read(
+        [deps.repairLogGroup],
+        catalogQueries.repair(),
+        new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
+      ),
+      'repair',
+    ),
+    // What the publisher's log must show a batch for in this day: the jobs of visits
+    // logged from a quarter of an hour after its start (a visit logs its line at its end,
+    // so one logged earlier may have had its batch before the day began) to a quarter of
+    // an hour before its end.
+    soft(
+      read(
+        visit,
+        catalogQueries.jobs(),
+        new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
+        new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
+      ),
+      'settled',
+    ),
+  ]);
+  const trippedRead = await trippedReads;
+  if ('error' in trippedRead) throw trippedRead.error;
+  const tripped = trippedRead.found.flat();
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
     end,
-    visits,
-    jobs: jobs[0],
-    guard: guard[0],
-    usage: usage[0],
+    visits: visits ?? [],
+    jobs: jobs?.[0],
+    guard: guard?.[0],
+    usage: usage?.[0],
     tripped,
-    titles,
-    classifierFailed: classifierFailed[0],
-    unreadBoards: unreadBoards[0],
-    skippedBusy: skippedBusy[0],
+    titles: titles ?? [],
+    classifierFailed: classifierFailed?.[0],
+    unreadBoards: unreadBoards?.[0],
+    skippedBusy: skippedBusy?.[0],
+    publish: publish?.[0],
+    repair: repair?.[0],
+    settled: settled?.[0],
+    snapshotUnread,
+    settledUnread,
+    repairUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {
     sent: report !== undefined,
-    rows: visits.length,
+    rows: visits?.length ?? 0,
     tripped: tripped.length,
+    // A read of the snapshot's that failed: on a day without visits it may send nothing.
+    ...(snapshotUnread !== undefined ? { snapshotUnread } : {}),
+    ...(settledUnread !== undefined ? { settledUnread } : {}),
+    ...(repairUnread !== undefined ? { repairUnread } : {}),
   });
   return { sent: report !== undefined };
+}
+
+/**
+ * How many Logs Insights queries the report runs side by side. The account may start 10 a
+ * second and ask for results 10 times a second (CloudWatch Logs quotas); each query asks
+ * once a second, so this many stay well inside both.
+ */
+export const QUERIES_AT_ONCE = 5;
+
+/**
+ * Starts the tasks in their order, at most `size` running at a time (the next starts as one
+ * ends), and returns their results in the tasks' order. After one fails no other is started:
+ * the caller has its failure by then.
+ */
+export async function atMost<T>(size: number, tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const results = new Array<T>(tasks.length);
+  let next = 0;
+  let failed = false;
+  const run = async () => {
+    while (!failed && next < tasks.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await (tasks[index] as () => Promise<T>)();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, tasks.length) }, run));
+  return results;
 }
 
 /** Starts a query and waits for its rows. A query that fails or outlasts the wait throws. */
@@ -272,8 +581,12 @@ export async function runInsightsQuery(
   end: Date,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
   clock: () => number = Date.now,
+  /** By `clock`; the report gives one for all its queries. */
+  deadline: number = clock() + QUERY_WAIT_MS,
 ): Promise<Row[]> {
-  const deadline = clock() + QUERY_WAIT_MS;
+  // A query whose turn comes after the time is up is not started (nor paid for).
+  const late = () => new Error('Logs Insights query did not finish in time');
+  if (clock() > deadline) throw late();
   const { queryId } = await logs.send(
     new StartQueryCommand({
       logGroupNames: logGroups,
@@ -284,24 +597,44 @@ export async function runInsightsQuery(
     }),
   );
   if (!queryId) throw new Error('Logs Insights returned no query ID');
-  while (clock() <= deadline) {
-    const res = await logs.send(new GetQueryResultsCommand({ queryId }));
-    if (res.status === 'Complete') {
-      return (res.results ?? []).map((fields) =>
-        Object.fromEntries(
-          fields.flatMap((f) => (f.field && f.value !== undefined ? [[f.field, f.value]] : [])),
-        ),
-      );
+  let ended = false;
+  try {
+    while (clock() <= deadline) {
+      const res = await logs.send(new GetQueryResultsCommand({ queryId }));
+      if (res.status === 'Complete') {
+        ended = true;
+        return (res.results ?? []).map((fields) =>
+          Object.fromEntries(
+            fields.flatMap((f) => (f.field && f.value !== undefined ? [[f.field, f.value]] : [])),
+          ),
+        );
+      }
+      if (res.status !== 'Running' && res.status !== 'Scheduled') {
+        ended = true;
+        throw new Error(`Logs Insights query ended ${res.status}`);
+      }
+      await sleep(POLL_MS);
     }
-    if (res.status !== 'Running' && res.status !== 'Scheduled') {
-      throw new Error(`Logs Insights query ended ${res.status}`);
-    }
-    await sleep(POLL_MS);
+    throw late();
+  } finally {
+    // Given up, for time or because asking for it failed: stopped, so it does not go on
+    // scanning (and being paid for) with nobody to read it. A stop that fails changes
+    // nothing: the query ends by itself.
+    if (!ended) await logs.send(new StopQueryCommand({ queryId })).catch(() => {});
   }
-  throw new Error('Logs Insights query did not finish in time');
 }
 
 let deps: ReportDeps | undefined;
+
+/** The report's `query` over a Logs client: `runInsightsQuery`, with the report's time limit. */
+export const queryWith =
+  (
+    logs: Pick<CloudWatchLogsClient, 'send'>,
+    sleep?: (ms: number) => Promise<void>,
+    clock?: () => number,
+  ): ReportDeps['query'] =>
+  (groups, query, start, end, deadline) =>
+    runInsightsQuery(logs, groups, query, start, end, sleep, clock, deadline);
 
 function defaultDeps(): ReportDeps {
   const {
@@ -309,6 +642,8 @@ function defaultDeps(): ReportDeps {
     DASHBOARD_NAME,
     VISIT_LOG_GROUP,
     COST_LOG_GROUPS,
+    PUBLISH_LOG_GROUP,
+    REPAIR_LOG_GROUP,
     ALARM_TOPIC_ARN,
     CATALOG_BOARDS_TABLE_NAME,
   } = process.env;
@@ -317,11 +652,13 @@ function defaultDeps(): ReportDeps {
     !DASHBOARD_NAME ||
     !VISIT_LOG_GROUP ||
     !COST_LOG_GROUPS ||
+    !PUBLISH_LOG_GROUP ||
+    !REPAIR_LOG_GROUP ||
     !ALARM_TOPIC_ARN ||
     !CATALOG_BOARDS_TABLE_NAME
   ) {
     throw new Error(
-      'STACK_NAME, DASHBOARD_NAME, VISIT_LOG_GROUP, COST_LOG_GROUPS, ALARM_TOPIC_ARN and CATALOG_BOARDS_TABLE_NAME must be set',
+      'STACK_NAME, DASHBOARD_NAME, VISIT_LOG_GROUP, COST_LOG_GROUPS, PUBLISH_LOG_GROUP, REPAIR_LOG_GROUP, ALARM_TOPIC_ARN and CATALOG_BOARDS_TABLE_NAME must be set',
     );
   }
   const logs = new CloudWatchLogsClient({});
@@ -332,7 +669,9 @@ function defaultDeps(): ReportDeps {
     dashboardName: DASHBOARD_NAME,
     visitLogGroup: VISIT_LOG_GROUP,
     costLogGroups: COST_LOG_GROUPS.split(','),
-    query: (groups, query, start, end) => runInsightsQuery(logs, groups, query, start, end),
+    publishLogGroup: PUBLISH_LOG_GROUP,
+    repairLogGroup: REPAIR_LOG_GROUP,
+    query: queryWith(logs),
     tripped: (adapter) => boards.adapterTripped(adapter),
     publish: async (subject, message) => {
       await sns.send(

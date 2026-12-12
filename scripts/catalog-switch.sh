@@ -22,7 +22,7 @@ case "$what" in
     id="${1:?adapter id, for example greenhouse}"
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-    adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint sitemap"
+    adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint zohorecruit sitemap"
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
@@ -38,11 +38,12 @@ case "$what" in
     # every stack (prod included) runs a build that knows it.
     # Every id in `adapters` above that is not one of the first five (greenhouse lever ashby
     # workable workday) belongs here: a new adapter adds its id to both lists (a test checks it).
-    new_adapters="gem teamtailor pinpoint sitemap"
+    new_adapters="gem teamtailor pinpoint zohorecruit sitemap"
     for a in $new_adapters; do [[ "$id" == "$a" ]] && newer=true; done
     # The pull request that added it: a build from before it does not know the id.
     case "$id" in
       teamtailor | pinpoint) since='#395' ;;
+      zohorecruit) since='#512' ;;
       sitemap) since='#391' ;;
       *) since='#392' ;;
     esac

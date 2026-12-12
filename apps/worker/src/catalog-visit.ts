@@ -13,14 +13,23 @@ import {
   type CloseReason,
   closedJob,
   closePlan,
+  DETAILS_PER_VISIT,
+  describedJob,
   diffListed,
+  type ExtractedJob,
+  FACTS_PER_RUN,
   FeedFormatError,
   ForeignHostError,
+  factsFromFile,
+  factsToRead,
   forgetSitemapMark,
   forgetSitemapReads,
+  goneTextJob,
   hostChecked,
   hostTimedOut,
   isLaunched,
+  type JobWrite,
+  launchedTexts,
   linkReposts,
   NeverReadError,
   newestPosting,
@@ -29,22 +38,32 @@ import {
   type RobotsAnswer,
   type RobotsCache,
   RobotsUnreachable,
+  requestsDone,
   robotsVerdict,
   type SourceAdapter,
+  servesText,
+  storedText,
+  TEXT_TRIES,
   takeDecision,
+  textsToFetch,
+  textsWanted,
+  triedTextJob,
   type VisitBlock,
   type VisitEnd,
   visitBlockedBy,
+  wantsText,
 } from '@jobdeputy/catalog';
 import type { JobReaders } from '@jobdeputy/catalog/classify';
 import {
   CATALOG_CARRIED_MAX_CHARS,
   type CatalogBoard,
   type CatalogBoardRepository,
+  type CatalogDescriptions,
   type CatalogJob,
   type CatalogJobRepository,
   type CatalogVisitFiles,
   type CatalogVisitStore,
+  DescriptionKeyError,
   isBoardKey,
   isVisitId,
   type VisitEndWrite,
@@ -83,6 +102,11 @@ export const ADAPTER_TRIPPED = CATALOG_ADAPTER_TRIPPED;
  * one visit. The rest are rewritten by the board's next visits.
  */
 export const RECLASSIFIED_PER_RUN = 100;
+/**
+ * #381: a `details` visit after a launch marks at most this many of the board's jobs as
+ * wanting their text in one run; the rest are marked by the `details` visit it queues next.
+ */
+export const LAUNCHED_PER_RUN = 200;
 
 /** Jobs written at a time. A board's first visit writes every job it lists. */
 const WRITES_AT_ONCE = 10;
@@ -129,6 +153,11 @@ export interface VisitDeps {
     | 'readPages'
     | 'savePages'
   >;
+  /**
+   * #381: the jobs' descriptions in S3, written after the personal data is removed; #517: read
+   * back for a new field's facts.
+   */
+  descriptions: Pick<CatalogDescriptions, 'save' | 'read'>;
   /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
   /**
@@ -162,13 +191,22 @@ export interface VisitDeps {
 
 /**
  * How the message ended. `error` (#383): the run threw and the message comes back; only the
- * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of date, or not a message).
- * `continued`: a long board, queued again with its place saved. `ended`: a `details` visit,
- * which does nothing yet (#381), or a `reclassify` visit (#380, `why` says how it ended).
- * `lost`: the planner took the visit back while it ran, so nothing of the board was written at the end. Otherwise the kind of
- * `VisitEnd` the board's result was made from.
+ * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of
+ * date, or not a message). `continued`: a long board, queued again with its place saved.
+ * `ended`: a `reclassify` visit (#380, `why` says how it ended). `described`: a `details` visit
+ * that fetched descriptions without reading the list (#381). `lost`: the planner took the
+ * visit back while it ran, so nothing of the board was written at the end. Otherwise the kind
+ * of `VisitEnd` the board's result was made from (a `details` visit stopped before it asked
+ * anything is `skipped`).
  */
-export type VisitOutcome = 'error' | 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+export type VisitOutcome =
+  | 'error'
+  | 'dropped'
+  | 'continued'
+  | 'ended'
+  | 'described'
+  | 'lost'
+  | VisitEnd['kind'];
 
 /** A report before anything is done. #383: the caller may pass its own, to log what a run that throws wrote. */
 export const newVisitReport = (): VisitReport => ({
@@ -179,6 +217,7 @@ export const newVisitReport = (): VisitReport => ({
   unclassified: 0,
   closed: 0,
   held: 0,
+  texts: { stored: 0, gone: 0, failed: 0 },
   reclassified: 0,
   unread: 0,
   unclassifiedTitles: new Map(),
@@ -215,6 +254,15 @@ export interface VisitReport {
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
+  /**
+   * #381, descriptions: stored (from the list or fetched), gone (no text to wait for: the
+   * posting answered 404 or 410 or robots.txt refuses it, the source gives none, nothing is
+   * left once personal data is removed, or the adapter cannot read one posting), failed (this
+   * job's own failure: it stays wanted for a later visit).
+   */
+  texts: { stored: number; gone: number; failed: number };
+  /** #381: of `written`, the writes of a posting's revision alone (Greenhouse's `updated_at`). */
+  revised?: number;
   /** #380: jobs a `reclassify` visit rewrote (never counted in `written`). */
   reclassified: number;
   /**
@@ -360,6 +408,13 @@ export async function runVisit(
   let cursor = placed ? board.visit.cursor : undefined;
   const seen = new Set(placed?.seen ?? []);
   let changed = placed?.changed ?? false;
+  // #381: the descriptions a person's search asked for, and the jobs this run stored a text for
+  // or found none for (which settle a request).
+  const requested = new Set(board.detailsRequested ?? []);
+  const settled = new Set<string>();
+  /** Of `settled`, requests settled without an answer (their fetch failed): no progress. */
+  const unanswered = new Set<string>();
+  const reason = board.visit.reason;
   // #380: every run of this visit so far read every listed job with these readers, threw on
   // none and left no classifier rewrite over its cap: only then may a list whose jobs carry
   // their text save a validator (`textValidator`). A place an older build saved has no
@@ -458,6 +513,24 @@ export async function runVisit(
   /** What an earlier page or run already wrote, for a visit that stops before the list's end. */
   const part = async (): Promise<Part> =>
     changed ? { changed: true, open: openJobs(await load()).length } : {};
+  /** Only a `new` or `ok` board gets a `details` visit, as the planner queues them. */
+  const queuable = (status: string | undefined) => status === 'new' || status === 'ok';
+  /**
+   * #381: the board's count of waiting descriptions and the requests settled, once its jobs
+   * were read in this run (a run that did not read them leaves both as they are).
+   */
+  const textsEnd = (more = false, queueOk = queuable(board.status)) =>
+    stored === undefined
+      ? {}
+      : {
+          detailsWanted: textsWanted(stored.values()),
+          detailsDone: requestsDone(requested, stored, settled),
+          // A launch's marking left jobs: on, whatever this run fetched, or they are never
+          // marked (each run marks at most `LAUNCHED_PER_RUN`, so the chain ends).
+          ...(more || (launchLeft && queueOk) ? { queueDetails: true } : {}),
+        };
+  /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
+  let launchLeft = false;
 
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
@@ -466,11 +539,13 @@ export async function runVisit(
       why?: string;
       pending?: Pending;
       count?: { adapter: string; failed: boolean };
+      /** Descriptions are left that this run had no time for. */
+      more?: boolean;
       /** #391: when the board is next due, past the rules' own (a skip that would come back). */
       nextVisitAt?: string;
     } = {},
   ): Promise<VisitReport> => {
-    const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
+    const { closeAll: closing, ...result } = boardResult(visited(board), end, deps.now());
     if (options.nextVisitAt !== undefined) result.nextVisitAt = options.nextVisitAt;
     // #380: the `classifier_failed` skips in a row, counted by such a skip and removed by a read.
     const skips: VisitEndWrite['classifierSkips'] =
@@ -483,14 +558,18 @@ export async function runVisit(
           ? null
           : undefined;
     let pending = options.pending;
-    if (reason !== undefined) {
-      await closeAll(reason);
+    if (closing !== undefined) {
+      await closeAll(closing);
       // Nothing is left open for a held-back close to settle.
       if (board.pendingClose) pending = null;
     }
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
+      ...textsEnd(
+        options.more === true && queuable(result.status ?? board.status),
+        queuable(result.status ?? board.status),
+      ),
       ...(skips !== undefined ? { classifierSkips: skips } : {}),
     });
     if (ended !== 'lost' && options.count) {
@@ -536,8 +615,37 @@ export async function runVisit(
       ...(why !== undefined ? { why } : {}),
     };
   };
+  /**
+   * A `details` visit (#381) reads no list, so it says nothing of the board: it ends without a
+   * result, and the board's list visit stays when it was due.
+   */
+  const endDetails = async (outcome: 'described' | 'skipped', why?: string, more = false) => {
+    const ended = await deps.visits.endVisit(
+      boardKey,
+      own,
+      textsEnd(more && queuable(board.status)),
+    );
+    // A list-carried `details` visit that continued and then stopped leaves no place behind.
+    if (board.visit.cursor !== undefined) {
+      await deps.files.deletePlace(boardKey, own.visitId).catch((error: unknown) => {
+        deps.log('warn', 'Could not remove a catalog visit’s file', {
+          boardKey,
+          error: error as Error,
+        });
+      });
+    }
+    return {
+      ...report,
+      outcome: ended === 'lost' ? ('lost' as const) : outcome,
+      ...(why !== undefined ? { why } : {}),
+    };
+  };
+  // A `details` visit that read a list (where the list carries the texts) and was delivered
+  // again: what its first delivery wrote is the board's result, as for any list visit.
   const skip = async (why: VisitBlock | string) =>
-    finish({ kind: 'skipped', ...(await part()) }, { why });
+    reason === 'details' && !changed
+      ? endDetails('skipped', why)
+      : finish({ kind: 'skipped', ...(await part()) }, { why });
 
   // A message delivered again: what its first delivery wrote is read before anything is
   // decided, so the board's result carries it however this delivery ends.
@@ -552,7 +660,6 @@ export async function runVisit(
   // The worker could not keep the message to itself: no request is made in its name. After
   // the cases above, which make none: an opted-out board's jobs are closed all the same.
   if (release !== undefined) return skip(release);
-  const reason = board.visit.reason;
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
   // #380: classifying the stored jobs again makes no request, so it comes before the switches'
@@ -569,15 +676,6 @@ export async function runVisit(
       load,
       isUnreadable: (error) => error instanceof SettingsUnreadableError,
     });
-  }
-  // Descriptions (#381) come with their own step: until then
-  // such a visit ends as it began, and the board's list visit stays when it was due. They make
-  // no request, so they come before the switches and the adapter's `reviewed` (#391). A step
-  // that adds requests must move below those checks first: a test (`details` of a board nobody
-  // reviewed) fails if it makes one here.
-  if (reason === 'details') {
-    const ended = await deps.visits.endVisit(boardKey, own, {});
-    return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
 
   // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request to
@@ -618,6 +716,9 @@ export async function runVisit(
   // added). No switch will change that, so the board is not skipped until the next wave for
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.
   if (block === 'never_read') {
+    // A `details` visit says nothing of the board: its list visit blocks it.
+    // (One whose earlier runs wrote jobs ends as the list visit it then was.)
+    if (reason === 'details' && !changed) return endDetails('skipped', 'never_read');
     return finish(
       { kind: 'blocked', code: 'never_read', ...(await part()) },
       { count: { adapter: adapter.id, failed: false } },
@@ -636,6 +737,8 @@ export async function runVisit(
     // Below.
   }
   if (!reviewed) {
+    // A `details` visit says nothing of the board: its list visit blocks or skips it.
+    if (reason === 'details' && !changed) return endDetails('skipped', 'not_reviewed');
     if (board.counts.open > 0) {
       return finish(
         { kind: 'blocked', code: 'not_reviewed', ...(await part()) },
@@ -747,8 +850,499 @@ export async function runVisit(
     }
   };
 
-  /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
-  const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+  // #381, descriptions. A list that carries them (Lever, Ashby) gives them as it is read; any
+  // other board's are fetched one posting at a time, after the list, in the same lane.
+  const inList = adapter.supports.descriptionInList;
+  const readsPostings = !inList && adapter.readJob !== undefined;
+  /** A launched field's jobs want their text only where it can be had (not, say, Rippling's). */
+  const textsReadable = inList || readsPostings;
+  /** Descriptions are known to be waiting (a `details` visit is queued for them). */
+  const waiting = reason === 'details' || requested.size > 0 || board.counts.detailsWanted > 0;
+
+  /**
+   * Stores a job's text (personal data removed first), and gives the job as it then is; or
+   * `undefined` when the file could not be written: that job's failure, never the board's (it
+   * stays wanted for a later visit).
+   */
+  const storeText = async (job: CatalogJob, description: string, rev?: number) => {
+    const text = storedText(description);
+    // Nothing left once personal data is removed (a body that only named whom to contact).
+    if (text.trim() === '') return noText(job, rev);
+    try {
+      await deps.descriptions.save(boardKey, job.jobId, text);
+    } catch (error) {
+      // A key or a text our own rules refuse is a bug: the message fails.
+      if (error instanceof RangeError) throw error;
+      report.texts.failed += 1;
+      deps.log('warn', 'A catalog job’s description could not be stored', {
+        boardKey,
+        jobId: job.jobId,
+        error: error as Error,
+      });
+      return undefined;
+    }
+    report.texts.stored += 1;
+    settled.add(job.jobId);
+    return markAnswered(describedJob(job, description, text, rev));
+  };
+  /**
+   * #517: a person's request this visit answered with a text (stored, or none while one stored
+   * before stays) is marked with the visit's time (`settledAt`), so a delivery again of the same
+   * message does not read its posting again. One found gone carries the time as `goneAt`.
+   */
+  const markAnswered = (job: CatalogJob): CatalogJob =>
+    requested.has(job.jobId) && job.detail.state === 'fetched' && job.detail.kept !== true
+      ? { ...job, detail: { ...job.detail, settledAt: atIso } }
+      : job;
+  /**
+   * A wanted job its source gives no text for (a posting that answered 404 or 410, a listing or
+   * posting without one): not asked for again until its listing changes, and a request for it
+   * is settled.
+   */
+  /**
+   * #517: a text served that is an earlier revision's (`stale`) stays marked so once its fetch
+   * again is given up: what is served is not the posting as it is now.
+   */
+  const earlierText = (job: CatalogJob) =>
+    job.detail.stale === true ? { stale: true as const } : {};
+  const noText = (job: CatalogJob, rev?: number, gone = false): CatalogJob => {
+    settled.add(job.jobId);
+    // A text stored before stays (a request asked for it again): only the request is settled.
+    // Not when the posting is gone: its file may be the one missing, so the job says so.
+    // So for one wanted again with its text still served (`kept`, read for its facts; #517:
+    // `stale`, after a revision alone): it is settled as `fetched`, its old text still the
+    // job's, marked given up (`tries`), so no launch asks its posting again until its listing
+    // changes.
+    if (servesText(job.detail) && !gone) {
+      return markAnswered({
+        ...job,
+        detail:
+          job.detail.state === 'wanted'
+            ? { state: 'fetched', ...earlierText(job), triedAt: atIso, tries: TEXT_TRIES }
+            : { state: 'fetched', ...earlierText(job) },
+        rev: rev ?? job.rev + 1,
+      });
+    }
+    report.texts.gone += 1;
+    const marked = goneTextJob(job, at);
+    return rev === undefined ? marked : { ...marked, rev };
+  };
+
+  /**
+   * A wanted job whose text failed this visit: tried after the others next time, and after
+   * `TEXT_TRIES` visits waited for no more (a posting that always fails is not asked for ever).
+   */
+  const failedText = (job: CatalogJob, rev?: number, counted = true, ours = false): CatalogJob => {
+    // A person's request is for now: one that failed is settled (the job stays wanted for the
+    // board's own visits), so a host that keeps refusing never brings a visit every day. Not
+    // when our own storage failed (`ours`): the request waits for the next visit, as a fetched
+    // job whose file is missing is asked for by nothing else.
+    if (requested.has(job.jobId) && !ours) {
+      settled.add(job.jobId);
+      unanswered.add(job.jobId);
+    }
+    const tried = triedTextJob(job, at, counted, ours);
+    if (tried === undefined) {
+      // Given up: waited for no more until its listing changes (not by a launch either: its
+      // `tries` say so), and a request for it settled. Not `goneAt`, which is a posting's own
+      // "no text". A text stored before stays.
+      settled.add(job.jobId);
+      // Wanted again with its text served (`kept`, #517: `stale`): that text stays served, its
+      // tries kept, so a launch does not want it again (`launchedTexts`).
+      // So too a fetched job whose fetch again was given up (a person's request).
+      if (servesText(job.detail)) {
+        return {
+          ...job,
+          detail: { state: 'fetched', ...earlierText(job), triedAt: atIso, tries: TEXT_TRIES },
+          rev: rev ?? job.rev + 1,
+        };
+      }
+      return {
+        ...job,
+        detail: { state: 'not_needed', triedAt: atIso, tries: TEXT_TRIES },
+        rev: rev ?? job.rev + 1,
+      };
+    }
+    return rev === undefined ? tried : { ...tried, rev };
+  };
+
+  /**
+   * #517 (c): the jobs wanted again only for a new field's facts (`kept`) have them read from the
+   * text already stored, not from their postings: no request to the host, so no lane slot and
+   * none of `DETAILS_PER_VISIT`. A job whose file is missing is wanted as any other (no text to
+   * serve), and its posting is read by the step after this one. At most `FACTS_PER_RUN` a run,
+   * within its time; the rest stay wanted for the next visit. Our own storage failing stops this
+   * step and leaves the job as it was (it counts nothing): a delivery again, or the next visit,
+   * reads it again. Reading a file twice is harmless, so a delivery again needs no mark.
+   * `missing`: jobs whose file was missing (now plain `wanted`); `left`: `kept` jobs this run
+   * did not reach. `beforeRead` (a list that carries the texts, before it is read): a job whose
+   * file is missing is not written yet, only noted (`fromList`), so the read stores the list's
+   * text for it; if the read fails, it is still `kept`, and the next visit does the same.
+   */
+  const factsFromFiles = async (
+    beforeRead = false,
+  ): Promise<{ missing: number; left: boolean }> => {
+    const all = await load();
+    // Facts are no change of the list.
+    const listChanged = changed;
+    const toRead = factsToRead(all.values());
+    let reads = 0;
+    let missing = 0;
+    for (const job of toRead) {
+      if (reads >= FACTS_PER_RUN || overBudget(started, deps.now().getTime())) break;
+      let text: string | undefined;
+      try {
+        text = await deps.descriptions.read(boardKey, job.jobId);
+      } catch (error) {
+        // A key our own rules refuse is a bug: the message fails. Any other failure (S3, or a
+        // stored file that does not unzip, a `RangeError` too) is our storage's: the step stops.
+        if (error instanceof DescriptionKeyError) throw error;
+        deps.log('warn', 'A catalog job’s stored description could not be read', {
+          boardKey,
+          jobId: job.jobId,
+          error: error as Error,
+        });
+        break;
+      }
+      reads += 1;
+      if (text === undefined) missing += 1;
+      if (text === undefined && beforeRead) fromList.add(job.jobId);
+      else await save([factsFromFile(job, text)], 'written');
+    }
+    changed = listChanged;
+    return { missing, left: reads < toRead.length };
+  };
+  /**
+   * #517: on a board whose list carries the texts (not a sitemap's, whose validator holds its
+   * round's place), a `kept` job whose file is missing waits for the list's text: found before
+   * the read, the list is read whole (`readsAgain`) and gives it (`fromList`); found after a read
+   * (its field moved in it), that read saves no validator, as for a text left unstored, so no
+   * later visit answers "unchanged" past it.
+   */
+  let listTextsWaiting = false;
+  /** #517: `kept` jobs whose file was found missing before this run's read of the list. */
+  const fromList = new Set<string>();
+
+  /** A text could not be stored in this run: no other is tried. */
+  let storageDown = false;
+  /** A list-carried text this run left unstored: the read saves no validator (#381). */
+  let textsLeft = false;
+  /** The whole read in this run skipped listings it could not read (it may miss a job). */
+  let readSkipped = true;
+  /**
+   * A page's jobs to write: the list's changes, with the text of every listed job whose
+   * description is wanted (one being written keeps the rev it was given; one unchanged is
+   * written again, with the next).
+   */
+  const withListedTexts = async (
+    listedJobs: readonly ExtractedJob[],
+    writes: readonly JobWrite[],
+    kept: readonly string[],
+    unreadIds: ReadonlySet<string> = new Set(),
+  ): Promise<CatalogJob[]> => {
+    const out = new Map(writes.map((write) => [write.job.jobId, write.job]));
+    if (!inList) return [...out.values()];
+    const all = await load();
+    // #391: a job the list names without reading it again comes with no text. It stays wanted
+    // (its text comes when its page changes and is read), and a request for it is settled: no
+    // read the visit can make would give one.
+    for (const id of kept) {
+      const job = out.get(id) ?? all.get(id);
+      if (job !== undefined && wantsText(job, requested)) {
+        settled.add(id);
+        unanswered.add(id);
+      }
+    }
+    for (const listedJob of listedJobs) {
+      const written = out.get(listedJob.jobId);
+      const found = written ?? all.get(listedJob.jobId);
+      // #517: a `kept` job whose file was found missing (`fromList`) has no text to serve: it is
+      // wanted as any other, so the list's text (or none) settles it. Its rev as it was given.
+      const job =
+        found !== undefined && fromList.has(found.jobId) && found.detail.kept === true
+          ? { ...factsFromFile(found, undefined), rev: found.rev }
+          : found;
+      if (job === undefined || !wantsText(job, requested)) continue;
+      // Not a job the readers threw on (#380): none of those is written. A request for one is
+      // settled: no read of this list would give it.
+      if (unreadIds.has(listedJob.jobId)) {
+        if (requested.has(listedJob.jobId)) {
+          settled.add(listedJob.jobId);
+          unanswered.add(listedJob.jobId);
+        }
+        continue;
+      }
+      // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
+      // person's request left so queues a `details` visit at once.
+      // Or our storage failed this run: the rest stay wanted too, not tried one by one.
+      if (storageDown || overBudget(started, deps.now().getTime())) {
+        // Not saved with this read's validator, so the next visit reads the list again for it
+        // (in any run of the visit: `steady` is kept in the place).
+        textsLeft = true;
+        steady = false;
+        continue;
+      }
+      // The list carries the texts: one it gives none is none, never fetched another way.
+      if (listedJob.description === undefined) {
+        out.set(job.jobId, noText(job, written?.rev));
+        continue;
+      }
+      // A text our own storage could not keep counts nothing toward giving up: an outage of
+      // the bucket must not retire jobs (the next visit stores it).
+      const described = await storeText(job, listedJob.description, written?.rev);
+      if (described === undefined) storageDown = true;
+      out.set(job.jobId, described ?? failedText(job, written?.rev, false, true));
+    }
+    return [...out.values()];
+  };
+
+  /**
+   * Step 6: the descriptions waiting on a board whose list carries none, one posting at a time.
+   * A posting that could not be read is that job's failure, never the board's: it stays wanted
+   * for a later visit. One that answers 404 or 410 waits no more. A "not now" or a refusal from
+   * the host stops the step (the lane then waits as after any such answer).
+   * At most `DETAILS_PER_VISIT` postings are read; the jobs left stay wanted for the next visit.
+   * `more`: the run's time or the cap ran out with a person's request left (requests come
+   * first), so a `details` visit is queued for it at once.
+   */
+  const fetchTexts = async (): Promise<{ more: boolean }> => {
+    if (inList) return { more: false };
+    const all = await load();
+    const readJob = adapter.readJob?.bind(adapter);
+    if (!readsPostings || readJob === undefined) {
+      // An adapter that cannot read one posting: no text will come, so none is waited for
+      // (a person's request is settled, never asked again every day). Not `goneAt`: no posting
+      // said so, and an adapter that learns to read one is asked by the next launch.
+      const left = textsToFetch(all.values(), requested);
+      for (const job of left) settled.add(job.jobId);
+      await save(
+        left
+          .filter((job) => job.detail.state === 'wanted')
+          .map((job) =>
+            // One whose text is served while wanted (`kept`, read for its facts from its file
+            // first; #517: `stale`, after a revision alone) keeps its text, served.
+            servesText(job.detail)
+              ? {
+                  ...job,
+                  // Its tries kept: a posting that failed is not given more.
+                  detail: {
+                    state: 'fetched' as const,
+                    ...earlierText(job),
+                    ...(job.detail.triedAt !== undefined ? { triedAt: job.detail.triedAt } : {}),
+                    ...(job.detail.tries !== undefined ? { tries: job.detail.tries } : {}),
+                  },
+                  rev: job.rev + 1,
+                }
+              : { ...job, detail: { state: 'not_needed' as const }, rev: job.rev + 1 },
+          ),
+        'written',
+      );
+      return { more: false };
+    }
+    const ctx = { fetch: fetchPage, now: at };
+    let fetched = 0;
+    let reads = 0;
+    /** Postings in a row the host could not serve (a 5xx, unreachable): two stop the step. */
+    let hostFaults = 0;
+    /** Postings refused in a row (a 403, a redirect to a host we never read). */
+    let refusals = 0;
+    /** Failed postings in a row with the same code (`failCode`). */
+    let sameFails = 0;
+    let failCode: string | undefined;
+    /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
+    let progressed = 0;
+    const listChanged = changed;
+    const done = async (more: boolean) => {
+      // A posting's first text may make it a repost of a closed job (#372's rule). Linked
+      // after the list's result, it keeps when each job last changed: a run delivered again
+      // must not take it for a change of the list.
+      if (fetched > 0) {
+        const linked = linkReposts([...all.values()], at).map((job) => ({
+          ...job,
+          changedAt: all.get(job.jobId)?.changedAt ?? job.changedAt,
+        }));
+        await save(linked, 'written');
+      }
+      // Texts are no change of the list.
+      changed = listChanged;
+      return { more };
+    };
+    const order = textsToFetch(all.values(), requested);
+    /**
+     * A try of this visit: counted (marked at its time) or the host's uncounted failure (a
+     * millisecond before). One our own storage failed (two milliseconds before) is not: a
+     * delivery again asks it again, as its request was kept open.
+     */
+    const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
+    const triedHere = (job: CatalogJob) =>
+      job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt);
+    /** #517: a request this visit already answered: its text stored, or its posting gone. */
+    const answeredHere = (job: CatalogJob) =>
+      requested.has(job.jobId) && (job.detail.settledAt === atIso || job.detail.goneAt === atIso);
+    for (const [index, job] of order.entries()) {
+      // Answered already in this visit (a delivery again of the same message): settled again,
+      // its posting not read twice.
+      if (answeredHere(job)) {
+        settled.add(job.jobId);
+        continue;
+      }
+      // Tried already in this visit (a delivery again of the same message), unless our own
+      // storage failed it: not asked again, and a request for it is settled as before.
+      if (triedHere(job)) {
+        if (requested.has(job.jobId)) {
+          settled.add(job.jobId);
+          unanswered.add(job.jobId);
+        }
+        continue;
+      }
+      if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
+        // Only a run that got somewhere goes straight on, for a person's request left:
+        // requests whose postings keep failing would otherwise queue visit after visit. A list
+        // visit whose read took the run's time before any posting was tried counts as getting
+        // somewhere (the `details` visit reads no list).
+        const asked = order
+          .slice(index)
+          .some((left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left));
+        return done((progressed > 0 || (reads === 0 && reason !== 'details')) && asked);
+      }
+      reads += 1;
+      let read: ExtractedJob | undefined;
+      try {
+        read = await readJob(
+          board.ref as unknown as BoardRef,
+          {
+            jobUrl: job.jobUrl,
+            ...(job.externalId !== undefined ? { externalId: job.externalId } : {}),
+          },
+          ctx,
+        );
+      } catch (error) {
+        // #452: the lane refused a slot (another runner's 429, or its slots all claimed): not
+        // now, for the job too (nothing counted, left as it is); the step stops, and the list's
+        // result is still written.
+        if (error instanceof LaneRefusedError) {
+          // A person's request left goes straight on, as when the run's time runs out (above).
+          const asked = order
+            .slice(index)
+            .some((left) => requested.has(left.jobId) && !triedHere(left) && !answeredHere(left));
+          // Only after progress: a lane that refuses refuses the next visit too. Marked for the
+          // daily report, as a list read the lane refused is.
+          report.skippedBusy = 1;
+          return done(progressed > 0 && asked);
+        }
+        if (error instanceof FetchError && error.code === 'not_found') {
+          if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
+          await save([noText(job, undefined, true)], 'written');
+          progressed += 1;
+          hostFaults = 0;
+          sameFails = 0;
+          refusals = 0;
+          continue;
+        }
+        // A body that is not JSON (`SyntaxError`) is that job's failure too. A `TypeError` or
+        // `RangeError` is our reader's bug (design answer e): logged as an error, counted
+        // against no posting. Either way the list's result is still written, and one odd
+        // posting never fails the board's every message. Any other fault (our own storage)
+        // fails the message, as anywhere else in the visit, so it is seen.
+        const stopped: Awaited<ReturnType<typeof stoppedBy>> & { ours?: true } = await stoppedBy(
+          error,
+        ).catch((fault: unknown) => {
+          if (fault instanceof SyntaxError) return { kind: 'failed' as const, code: fault.name };
+          if (fault instanceof TypeError || fault instanceof RangeError) {
+            return { kind: 'failed' as const, code: fault.name, ours: true as const };
+          }
+          throw fault;
+        });
+        // robots.txt refuses this one posting's path: that posting's failure, counted toward
+        // giving up (a rule may be lifted, so not gone at once); the rest go on.
+        if (stopped.kind === 'blocked' && stopped.code === 'blocked_by_robots') {
+          report.texts.failed += 1;
+          await save([failedText(job)], 'written');
+          hostFaults = 0;
+          sameFails = 0;
+          continue;
+        }
+        if (stopped.kind !== 'failed') {
+          // Whatever stopped the step at this posting, it goes behind the others not tried next
+          // time, so it holds none back. A refusal of this one posting counts toward giving up,
+          // as does a redirect of it to a host we never read; a timeout (tried again, never
+          // counted as failed: the maintainer's decision, 2026-12-08), a 429 or 503, or a
+          // challenge of the whole host counts nothing.
+          const http = error instanceof FetchError ? error.http : undefined;
+          const counted =
+            (stopped.kind === 'blocked' && stopped.code === 'never_read') ||
+            (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
+          await save([failedText(job, undefined, counted)], 'written');
+          // This one posting refused (or sent elsewhere): counted, and the rest go on; two
+          // refusals in a row are the host's block, and stop the step.
+          if (counted) {
+            report.texts.failed += 1;
+            refusals += 1;
+            hostFaults = 0;
+            sameFails = 0;
+            if (refusals >= 2) return done(false);
+            continue;
+          }
+          return done(false);
+        }
+        report.texts.failed += 1;
+        // The host itself failing (unreachable, TLS, a 5xx, an address we never call, the
+        // fetcher's own limit), or our reader's bug, not this posting: it counts nothing toward
+        // giving up (an outage, or a bug of ours, must not retire jobs).
+        const hostFault =
+          stopped.ours === true ||
+          (error instanceof FetchError &&
+            (['unreachable', 'tls_error', 'internal'].includes(error.code) ||
+              // An address we never call is the host's (its robots.txt, its own name) only on
+              // the lane's host; a posting sent elsewhere is that posting's failure.
+              (error.code === 'blocked_address' && error.host === host) ||
+              (error.http?.status ?? 0) >= 500));
+        await save([failedText(job, undefined, !hostFault)], 'written');
+        deps.log(
+          stopped.ours === true ? 'error' : 'warn',
+          'A catalog job’s description could not be read',
+          { boardKey, jobId: job.jobId, code: stopped.code },
+        );
+        refusals = 0;
+        // Two in a row with the same code (a fault of the host's or ours, or a format the reader
+        // does not know) say it is no one posting's: the step stops, and no more jobs are tried
+        // into it.
+        sameFails = stopped.code === failCode ? sameFails + 1 : 1;
+        failCode = stopped.code;
+        hostFaults = hostFault ? hostFaults + 1 : 0;
+        if (hostFaults >= 2 || sameFails >= 2) return done(false);
+        continue;
+      }
+      hostFaults = 0;
+      refusals = 0;
+      sameFails = 0;
+      // A posting the adapter cannot name, or one without a text: none to wait for.
+      if (read?.description === undefined) {
+        await save([noText(job)], 'written');
+        progressed += 1;
+        continue;
+      }
+      const storedBefore = report.texts.stored;
+      const text = await storeText(job, read.description);
+      // The revision is the list's alone (`revisedAt`, written with the listing): a posting's
+      // own may differ, and would read as an edit at every visit.
+      const described = text;
+      if (described === undefined) {
+        // Our own storage: counts nothing toward giving up (above), and the rest would be
+        // read for nothing while it fails.
+        await save([failedText(job, undefined, false, true)], 'written');
+        return done(false);
+      }
+      await save([described], 'written');
+      // A text scrubbed to nothing is no text: settled, not fetched.
+      if (report.texts.stored > storedBefore) fetched += 1;
+      progressed += 1;
+    }
+    return done(false);
+  };
+
+  /** The board's row fits its adapter, or a `BadRowError` (before any request of the visit). */
+  const checkRow = () => {
     // A row that names one platform's adapter and another's board: the adapter would throw,
     // the message would come back, and its lane would wait each time. A fault of the row.
     const platform = (board.ref as { ats?: unknown } | null | undefined)?.ats;
@@ -778,6 +1372,11 @@ export async function runVisit(
     if (names !== boardKey) {
       throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
+  };
+
+  /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
+  const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+    checkRow();
     // #391: a job the catalog holds open, for an adapter that does not read again a page that
     // has not changed (it names such a job in `kept`).
     // (A closed job is the only one with a time to live, so `closedAt` alone says it.)
@@ -818,15 +1417,25 @@ export async function runVisit(
       classify: deps.readers.read,
       reread: deps.readers.reread,
       wantsDescription: (field: string, countries: readonly string[]) =>
-        isLaunched(switches, field, countries),
+        textsReadable && isLaunched(switches, field, countries),
     };
     // Only a read from the list's start may answer "unchanged". #380: on a feed whose list
     // carries the jobs' text, only a validator saved by a read with these readers
-    // (`textValidator`).
+    // (`textValidator`). #381: and not on a board whose list carries the descriptions while
+    // some are waiting: "unchanged" would not give them. A sitemap (#391) is the exception: its
+    // validator is also where its re-reads have got to, and without it a page not re-read gives
+    // no text anyway (`kept`).
     const textList = carriesText(adapter);
     const saved = board.etag ?? board.listHash;
+    // Only for a `details` visit or a person's request: a wanted job the list cannot settle
+    // (one the readers throw on, one held open) must not keep every visit from "unchanged".
+    // #517: or a job whose stored file was found missing, before this read (`listTextsWaiting`).
+    const readsAgain =
+      inList &&
+      (reason === 'details' || requested.size > 0 || listTextsWaiting) &&
+      adapter.id !== 'sitemap';
     let validator =
-      cursor !== undefined
+      cursor !== undefined || readsAgain
         ? undefined
         : textList
           ? trustedValidator(saved, deps.readers.version)
@@ -847,6 +1456,7 @@ export async function runVisit(
     // The read may have missed a job the board still lists: more than one request for the
     // list (in this run or an earlier one of the visit), or a listing that could not be read.
     let unsure = cursor !== undefined;
+    let skipped = false;
     // What this run's own pages named. Not `seen`: a run that failed after saving its place
     // comes back to a page whose jobs the place already holds.
     const named = new Set<string>();
@@ -893,7 +1503,10 @@ export async function runVisit(
           `${unreadable} of ${listings + unreadable} listings could not be read`,
         );
       }
-      if (page.skipped > 0 || page.unsure === true) unsure = true;
+      if (page.skipped > 0 || page.unsure === true) {
+        unsure = true;
+        skipped = true;
+      }
       if (page.overCap !== undefined && page.overCap > 0) {
         // A known limit, not a doubt: the read stays sure (#391).
         deps.log('warn', 'A catalog board lists more pages than its adapter keeps', {
@@ -926,15 +1539,28 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of listedIds) named.add(id);
+      // Texts stored for jobs the list did not change, and a posting's revision alone (#381),
+      // are no change of the list.
+      const listChanged = changed;
       unreadableByReader += diff.unread;
       if (diff.unread > 0) steady = false;
       await save(
-        diff.writes.map((write) => write.job),
+        await withListedTexts(page.jobs, diff.writes, kept, new Set(diff.unreadIds)),
         'written',
         new Set(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
         ),
       );
+      if (diff.writes.every((write) => write.kind === 'revised')) changed = listChanged;
+      // #381 (design answer d): revision-only writes, apart, so a host's churn is seen.
+      const revisedWrites = diff.writes.filter((write) => write.kind === 'revised').length;
+      if (revisedWrites > 0) report.revised = (report.revised ?? 0) + revisedWrites;
+      // Revisions left to record (`UNRECORDED_PER_READ`): no validator, so the list is read
+      // again, not answered "unchanged", until every job has its own.
+      if (diff.revisionsLeft === true) {
+        steady = false;
+        textsLeft = true;
+      }
       await saveReclassified(diff.reclassified);
       for (const id of listedIds) seen.add(id);
       if (page.complete) {
@@ -990,6 +1616,7 @@ export async function runVisit(
     // the board's pending close means. The guard then starts again from this read.
     const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
     const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
+    readSkipped = skipped;
     const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, unsure);
     await save(
       plan.close.flatMap((id) => {
@@ -1050,7 +1677,7 @@ export async function runVisit(
         // again while the round goes on.
         ...(listed !== undefined
           ? textList
-            ? steady && !leftOver
+            ? steady && !leftOver && !textsLeft
               ? { validator: textValidator(listed, deps.readers.version) }
               : {}
             : adapter.family === 'sitemap'
@@ -1070,6 +1697,62 @@ export async function runVisit(
       ...(pending !== undefined ? { pending } : {}),
     };
   };
+  if (reason === 'details') {
+    // A `details` visit (#381), as after a field's launch: the board's jobs of a launched field
+    // that never wanted their text do now. On a board whose list carries no descriptions it
+    // reads no list: step 6 alone, once the row is known to fit its adapter. (Where the list
+    // carries them, it is read in full below, never "unchanged": that is how they are given,
+    // and that read is the board's list visit, with its result.)
+    // A row that does not fit: no job is written. (Where the list carries the texts, the read
+    // below fails the board, as any list visit of it would.)
+    let fits = true;
+    try {
+      checkRow();
+    } catch (error) {
+      if (!(error instanceof BadRowError)) throw error;
+      if (inList) fits = false;
+      else {
+        deps.log('error', 'A catalog board’s row does not fit its adapter', {
+          boardKey,
+          detail: error.message,
+        });
+        return endDetails('skipped', 'invalid_board');
+      }
+    }
+    const all = fits ? await load() : new Map<string, CatalogJob>();
+    const launched = (field: string, countries: readonly string[]) =>
+      textsReadable && isLaunched(switches, field, countries);
+    // Not a change of the board's jobs that a reader sees: the list's result does not say so.
+    const listChanged = changed;
+    const marked = launchedTexts(all.values(), launched);
+    launchLeft = marked.length > LAUNCHED_PER_RUN;
+    await save(marked.slice(0, LAUNCHED_PER_RUN), 'written');
+    changed = listChanged;
+    if (!inList) {
+      // #517 (c): a new field's facts from the stored files first, then the postings.
+      await factsFromFiles();
+      const { more } = await fetchTexts();
+      return endDetails('described', undefined, more);
+    }
+  }
+
+  // #517: a list that carries the texts, with texts waiting: a new field's facts from the stored
+  // files before the read, so a job whose file is missing takes its text from this same read,
+  // read whole. Not for a row that does not fit its adapter: the read below fails it, and no
+  // job is written.
+  if (inList && adapter.id !== 'sitemap' && waiting) {
+    let fits = true;
+    try {
+      checkRow();
+    } catch (error) {
+      if (!(error instanceof BadRowError)) throw error;
+      fits = false;
+    }
+    if (fits) {
+      const { missing, left } = await factsFromFiles(true);
+      if (missing > 0 || left) listTextsWaiting = true;
+    }
+  }
   let result: Awaited<ReturnType<typeof readList>>;
   try {
     result = await readList();
@@ -1112,13 +1795,80 @@ export async function runVisit(
       ...(lostUnread ? { lostUnread: true as const } : {}),
       ...(carried !== undefined ? { carried } : {}),
     });
-    const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
+    // A request this run settled is out of the set now: the next run does not know of it.
+    // (Only those: a job closed now may be listed on a later page of the visit, and reopened.)
+    const next = await deps.visits.continueVisit(
+      boardKey,
+      own,
+      cursor as string,
+      [...settled].filter((id) => requested.has(id)),
+    );
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
+  // A list that carries the texts answered "unchanged" (only a sitemap's is asked while texts
+  // wait, #391): no page was read, and none can give a requested text until one changes, so the
+  // requests are settled rather than asked again every day.
+  if (inList && result.end.kind === 'read' && result.end.unchanged === true && requested.size > 0) {
+    // The jobs are read for it, so the requests settled are written with the visit's end.
+    const listChanged = changed;
+    await load();
+    changed = listChanged;
+    for (const id of requested) settled.add(id);
+  }
+  // A list that carries the texts, read whole: a request for a job it no longer names (held
+  // open by the mass-close guard) is settled. The job stays wanted: listed again, unchanged,
+  // its text comes with the list; closed, it waits no more.
+  if (
+    inList &&
+    !readSkipped &&
+    // One run's read only: an earlier run's unreadable listings are not known here.
+    board.visit.cursor === undefined &&
+    stored !== undefined &&
+    result.end.kind === 'read' &&
+    seen.size > 0
+  ) {
+    const unlisted = textsToFetch(stored.values(), requested).filter(
+      (job) => !seen.has(job.jobId) && !settled.has(job.jobId),
+    );
+    for (const job of unlisted) {
+      settled.add(job.jobId);
+      unanswered.add(job.jobId);
+    }
+  }
+  // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
+  // the read already did, or descriptions are known to be waiting. #517 (c): a new field's facts
+  // are read from the stored files first, on any board (a list that carries the texts too: none
+  // is waited for from it).
+  if (stored !== undefined || waiting) {
+    const { missing } = await factsFromFiles();
+    // A list that carries the texts: a job whose file was missing waits for the list's text,
+    // so this read saves no validator (`listTextsWaiting`, above). One whose `kept` this read
+    // wrote (its field moved) is only found missing here: the read was whole.
+    if (missing > 0 && inList && adapter.id !== 'sitemap' && result.end.kind === 'read') {
+      const { validator: _, ...end } = result.end;
+      result = { ...result, end };
+    }
+  }
+  const { more } =
+    !inList && (stored !== undefined || waiting)
+      ? await fetchTexts()
+      : // A list that carries the texts: a request still open (this run, or an earlier one
+        // of a long visit, had no time for it) goes straight on, after a run that got
+        // somewhere. Requests the whole list does not name were settled above.
+        {
+          more:
+            inList &&
+            // Progress on a person's request, not a job nobody asked for settled again, nor a
+            // request settled because it failed.
+            [...settled].some((id) => requested.has(id) && !unanswered.has(id)) &&
+            stored !== undefined &&
+            requested.size > requestsDone(requested, stored, settled).length,
+        };
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
+    more,
   });
 
   /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */
@@ -1202,7 +1952,7 @@ function noteUnclassified(report: VisitReport, title: string) {
 
 /**
  * #380: a feed whose list carries the jobs' text (any adapter that `supports.descriptionInList`:
- * today Lever, Ashby, Gem, Teamtailor and Pinpoint, and the unregistered Personio, Zoho Recruit
+ * today Lever, Ashby, Gem, Teamtailor, Pinpoint and Zoho Recruit, and the unregistered Personio
  * and Keka): an "unchanged" answer there would leave what an older classifier read from the text
  * as it read it, so its validator is trusted only with the readers' version it was saved by. Not
  * the sitemap adapter's: its validator carries its own mark and its place in the round of pages

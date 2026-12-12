@@ -1,6 +1,11 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { APPLIED_INDEX, JOB_SUMMARY_FIELDS, type JobStage } from '@jobdeputy/shared';
+import {
+  APPLIED_INDEX,
+  type BroughtOrigin,
+  JOB_SUMMARY_FIELDS,
+  type JobStage,
+} from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
@@ -28,7 +33,11 @@ export interface JobPosting {
   jobId: string;
   dedupeKey: string;
   title: string;
-  jobUrl: string;
+  /**
+   * The posting's page. Required for a crawled or catalog job; #385: a brought job has it only
+   * when the person gave a link (theirs, never fetched).
+   */
+  jobUrl?: string;
   companyKey: string;
   locations: JobLocation[];
   /** Over what the crawl read, except the description (see `descriptionHash`). */
@@ -49,12 +58,21 @@ export interface JobPosting {
   /** T08c: what the code filter and the company limit decided in this crawl. */
   fit?: JobFit;
   /**
-   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site.
-   * Written only by the crawl that made the item: how the job first reached the person.
+   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site;
+   * #385 `pasted` and #386 `agent`: a job the person (or their assistant) brought. Written only by
+   * the crawl that made the item: how the job first reached the person.
    */
-  origin?: 'catalog';
-  /** #374: the catalog job this one is (its key in `catalog-jobs`). */
+  origin?: 'catalog' | BroughtOrigin;
+  /**
+   * #374: the catalog job this one is (its key in `catalog-jobs`). #385: on a brought job, the
+   * match the person can remove (`removeCatalogRef`).
+   */
   catalogRef?: { boardKey: string; jobId: string };
+  /**
+   * #385, never stored: a brought job saved without looking in the catalog (off, paused, or not
+   * readable): a match it already has is kept, not taken as gone.
+   */
+  matchUnchecked?: true;
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -280,6 +298,11 @@ export interface SaveStats {
   created: number;
   /** Stored before, and what the user reads changed. */
   updated: number;
+  /**
+   * #385: jobs this crawl made, a retry of it too (`created` counts only the attempt that wrote
+   * them first). Absent when none.
+   */
+  madeHere?: number;
 }
 
 /** #52: the result of a stage change; `conflict` carries the job as it is now. */
@@ -354,7 +377,8 @@ export class JobRepository {
     const lane = async () => {
       while (next < jobs.length) {
         const job = jobs[next++] as JobPosting;
-        const outcome = await this.saveOne(userId, job, context, now);
+        const { outcome, made } = await this.saveOne(userId, job, context, now);
+        if (made) stats.madeHere = (stats.madeHere ?? 0) + 1;
         if (outcome === 'created') stats.created += 1;
         else if (outcome === 'updated') stats.updated += 1;
       }
@@ -368,7 +392,7 @@ export class JobRepository {
     job: JobPosting,
     context: SaveContext,
     now: string,
-  ): Promise<'created' | 'updated' | 'unchanged'> {
+  ): Promise<{ outcome: 'created' | 'updated' | 'unchanged'; made: boolean }> {
     // Every attribute name goes through a placeholder: several are reserved words
     // (`status`, `type`, `name`, …), and a mocked client cannot tell.
     const names: Record<string, string> = {};
@@ -384,13 +408,17 @@ export class JobRepository {
     bind('type', 'job');
     bind('dedupeKey', job.dedupeKey);
     bind('title', job.title);
-    bind('jobUrl', job.jobUrl);
+    // #385: a brought job without the person's link has none.
+    if (job.jobUrl !== undefined) bind('jobUrl', job.jobUrl);
     bind('companyKey', job.companyKey);
     bind('contentHash', job.contentHash);
     bind('extraction', job.extraction);
     // Required, but a list may name no places ("3 Locations"): keep ones read before.
     bind('locations', job.locations, job.locations.length === 0);
+    // #385: a brought job's match is its own write (below): one the person removed stays removed.
+    const brought = job.origin === 'pasted' || job.origin === 'agent';
     for (const field of OPTIONAL_POSTING) {
+      if (brought && (field === 'catalogRef' || field === 'applyUrl')) continue;
       if (job[field] !== undefined) bind(field, job[field]);
     }
     bind('lastCrawlId', context.crawlId);
@@ -408,6 +436,17 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
+    // #385: brought again with no match now: the old match, and the apply page it gave, go.
+    // #385: brought again without a link: the earlier link goes (the person's own, as given now).
+    if (brought && job.jobUrl === undefined) {
+      names['#jobUrl'] = 'jobUrl';
+      remove.push('#jobUrl');
+    }
+    if (brought && job.catalogRef === undefined && job.matchUnchecked === undefined) {
+      names['#catalogRef'] = 'catalogRef';
+      names['#applyUrl'] = 'applyUrl';
+      remove.push('#catalogRef', '#applyUrl');
+    }
     const { fit } = job;
     const hides = fit !== undefined && isHidden(fit) && context.expiresAt !== undefined;
     if (fit) {
@@ -449,7 +488,7 @@ export class JobRepository {
       // Read or closed after the catalog's read: left as it is. A retry of the crawl that made
       // the item is refused too when nothing may be changed: its origin is still written.
       await this.writeOrigin(userId, job, context);
-      return 'unchanged';
+      return { outcome: 'unchanged', made: false };
     }
     // `type` is set on every save: no old value means the item did not exist.
     const old = res.Attributes;
@@ -459,6 +498,7 @@ export class JobRepository {
     if (old?.firstCrawlId === undefined || old.firstCrawlId === context.crawlId) {
       await this.writeOrigin(userId, job, context);
     }
+    if (brought && job.catalogRef !== undefined) await this.writeMatch(userId, job);
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
     if (hides && old?.status !== undefined && old.status !== 'new') {
       await this.client
@@ -476,11 +516,45 @@ export class JobRepository {
           if (!isConditionFailure(error)) throw error;
         });
     }
-    if (old?.type === undefined) return 'created';
+    if (old?.type === undefined) return { outcome: 'created', made: true };
+    // A retry of the crawl that made it: made here (#385), though not new now.
+    const made = old.firstCrawlId === context.crawlId;
     const changed =
       old.contentHash !== job.contentHash ||
       (job.descriptionHash !== undefined && old.descriptionHash !== job.descriptionHash);
-    return changed ? 'updated' : 'unchanged';
+    return { outcome: changed ? 'updated' : 'unchanged', made };
+  }
+
+  /**
+   * #385: a brought job's match and the apply page it gives, unless the person removed a match
+   * from this job (`matchRemoved`): bringing it again never puts one back.
+   */
+  private async writeMatch(userId: string, job: JobPosting) {
+    const names: Record<string, string> = {
+      '#ref': 'catalogRef',
+      '#apply': 'applyUrl',
+      '#removed': 'matchRemoved',
+    };
+    await this.client
+      .send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression:
+            job.applyUrl !== undefined
+              ? 'SET #ref = :ref, #apply = :apply'
+              : 'SET #ref = :ref REMOVE #apply',
+          ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(#removed)',
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: {
+            ':ref': job.catalogRef,
+            ...(job.applyUrl !== undefined ? { ':apply': job.applyUrl } : {}),
+          },
+        }),
+      )
+      .catch((error) => {
+        if (!isConditionFailure(error)) throw error;
+      });
   }
 
   /** #374: the job's origin, only on the item this crawl made (its condition checks that). */
@@ -1255,6 +1329,91 @@ export class JobRepository {
     // As it is now (its stage may have moved meanwhile).
     const now = await this.getConsistent(userId, jobId);
     return now ? { kind: 'ok', job: now } : { kind: 'not-found' };
+  }
+
+  /**
+   * #385: the person removes a wrong catalog match from a job they brought (`origin` `pasted` or
+   * `agent`): `catalogRef`, and the apply link the match brought (`applyUrl`), with its audit
+   * entry in one transaction. The pasted text stays. `no-match` when the job has none (or is not
+   * a brought job): a crawled or catalog job's `catalogRef` is the catalog's own, never removed.
+   */
+  async removeCatalogRef(
+    userId: string,
+    jobId: string,
+    audit: AuditWrite,
+  ): Promise<{ kind: 'ok'; job: Job } | { kind: 'not-found' } | { kind: 'no-match'; job: Job }> {
+    const at = this.now();
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId, jobId },
+              // #385: removed for good: bringing the job again never matches it again.
+              UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
+              ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
+              ExpressionAttributeNames: {
+                '#ref': 'catalogRef',
+                '#apply': 'applyUrl',
+                '#origin': 'origin',
+                '#removed': 'matchRemoved',
+              },
+              ExpressionAttributeValues: {
+                ':now': at.toISOString(),
+                ':true': true,
+                ':pasted': 'pasted',
+                ':agent': 'agent',
+              },
+            },
+          },
+          auditPut(audit, userId, at),
+        ],
+      });
+    } catch (error) {
+      if (cancellationCodes(error)?.[0] !== 'ConditionalCheckFailed') throw error;
+      const job = await this.getConsistent(userId, jobId);
+      return job ? { kind: 'no-match', job } : { kind: 'not-found' };
+    }
+    const job = await this.getConsistent(userId, jobId);
+    return job ? { kind: 'ok', job } : { kind: 'not-found' };
+  }
+
+  /**
+   * #385: a brought job's match found gone when read: the apply page it gave goes (the match
+   * stays, so the pane says it is gone). Only while the job still has that match; false when not.
+   */
+  async dropMatchedApply(
+    userId: string,
+    jobId: string,
+    ref: { boardKey: string; jobId: string },
+  ): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId },
+          // A read's side effect: `updatedAt` stays (nothing the person did).
+          UpdateExpression: 'REMOVE #apply',
+          ConditionExpression:
+            'attribute_exists(#apply) AND #ref.#board = :board AND #ref.#job = :job',
+          ExpressionAttributeNames: {
+            '#apply': 'applyUrl',
+            '#ref': 'catalogRef',
+            '#board': 'boardKey',
+            '#job': 'jobId',
+          },
+          ExpressionAttributeValues: {
+            ':board': ref.boardKey,
+            ':job': ref.jobId,
+          },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isConditionFailure(error)) return false;
+      throw error;
+    }
   }
 
   private async getConsistent(userId: string, jobId: string): Promise<Job | undefined> {

@@ -319,7 +319,8 @@ function result(
 
 /** The posting group of a `jobs` item. */
 export function toPosting(job: ExtractedJob): JobPosting {
-  const { method, ...fields } = job;
+  // #381: `revisedAt` is the catalog's, never a person's job's.
+  const { method, revisedAt: _, ...fields } = job;
   return {
     ...fields,
     contentHash: contentHash(job),

@@ -293,13 +293,23 @@ export class CatalogVisits extends Construct {
         resources: visitFiles.map((key) => props.bucket.arnForObjects(key)),
       }),
     );
+    // #381: the jobs' descriptions (with personal data removed).
+    const descriptions = 'catalog/descriptions/*';
     // To list those prefixes only, so that a file that is gone reads as "no such key", not
-    // "access denied" (`CatalogVisitFiles`).
+    // "access denied" (`CatalogVisitFiles`; #517: `CatalogDescriptions.read`).
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:ListBucket'],
         resources: [props.bucket.bucketArn],
-        conditions: { StringLike: { 's3:prefix': visitFiles } },
+        conditions: { StringLike: { 's3:prefix': [...visitFiles, descriptions] } },
+      }),
+    );
+    // The descriptions, written, and (#517) read back for a new field's facts. Deleting them is
+    // for the publisher.
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject', 's3:PutObject'],
+        resources: [props.bucket.arnForObjects(descriptions)],
       }),
     );
     this.worker.fn.addToRolePolicy(

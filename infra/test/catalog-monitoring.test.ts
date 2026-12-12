@@ -51,6 +51,7 @@ describe('the catalog dashboard (#383)', () => {
       catalogQueries.guard(true),
       catalogQueries.usage(true),
       catalogQueries.classifierFailed(true),
+      catalogQueries.publish(true),
     ]) {
       expect(body).toContain(escaped(query));
     }
@@ -60,6 +61,8 @@ describe('the catalog dashboard (#383)', () => {
       'Errors',
       'ReadersFailed',
       'ReadersStalled',
+      // #382: the snapshot's age, as the publisher's distance behind the jobs' stream.
+      'IteratorAge',
     ]) {
       expect(body).toContain(metric);
     }
@@ -73,7 +76,7 @@ describe('the catalog daily report (#383)', () => {
       const [fn] = reportFunction(t);
       expect(fn, stage).toBeDefined();
       const [id, props] = fn as [string, { Properties: Record<string, never> }];
-      expect(props.Properties).toMatchObject({ Timeout: 120 });
+      expect(props.Properties).toMatchObject({ Timeout: 300 });
       t.hasResourceProperties('AWS::Events::Rule', {
         ScheduleExpression: 'cron(15 7 * * ? *)',
         Targets: [
@@ -107,7 +110,7 @@ describe('the catalog daily report (#383)', () => {
     }
   });
 
-  it('reads only the worker’s and planner’s logs and the adapters’ trip marks, and emails the alarm topic', () => {
+  it('reads only the catalog’s own logs and the adapters’ trip marks, and emails the alarm topic', () => {
     const t = stack('dev', 'jobdeputy-dev-iad');
     const [entry] = reportFunction(t);
     if (!entry) throw new Error('no report function');
@@ -127,6 +130,7 @@ describe('the catalog daily report (#383)', () => {
       'dynamodb:GetItem',
       'logs:GetQueryResults',
       'logs:StartQuery',
+      'logs:StopQuery',
       'sns:Publish',
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
@@ -136,7 +140,10 @@ describe('the catalog daily report (#383)', () => {
     const groups = JSON.stringify(start?.Resource);
     expect(groups).toContain('CatalogVisitsWorkerLogs');
     expect(groups).toContain('CatalogVisitsPlannerLogs');
-    expect([start?.Resource].flat()).toHaveLength(4);
+    // #382: and the publisher's and the weekly repair's, for the snapshot's lines.
+    expect(groups).toContain('CatalogPublisherFnLogs');
+    expect(groups).toContain('CatalogRepairFnLogs');
+    expect([start?.Resource].flat()).toHaveLength(8);
     const get = statements.find((s) => s.Action === 'dynamodb:GetItem');
     expect(JSON.stringify(get?.Resource)).toContain('CatalogBoardsTable');
     expect(get?.Condition).toEqual({

@@ -11,8 +11,8 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
 /**
  * Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only; #395:
  * Teamtailor, Pinpoint and Personio, the same; #396: Oracle Recruiting Cloud, the same; #397: Zoho
- * Recruit and Keka, built but not registered; #392: Recruitee, the same). `sitemap` (#391): a
- * site's job pages, by its sitemap.
+ * Recruit, the same, and Keka, built but not registered). `sitemap` (#391): a site's job pages,
+ * by its sitemap.
  */
 export const ATS = [
   'greenhouse',
@@ -28,7 +28,6 @@ export const ATS = [
   'oracle',
   'zohorecruit',
   'keka',
-  'recruitee',
   'sitemap',
 ] as const;
 export type Ats = (typeof ATS)[number];
@@ -90,6 +89,8 @@ export interface RawJob {
   jobUrl?: unknown;
   applyUrl?: unknown;
   postedAt?: string | undefined;
+  /** #381: the posting's own revision, when its feed gives one (Greenhouse's `updated_at`). */
+  revisedAt?: string | undefined;
   /** Several jobs share this link (one page listing them all): it cannot tell them apart. */
   sharedUrl?: boolean;
 }
@@ -115,6 +116,11 @@ export interface ExtractedJob {
   applyUrl?: string;
   /** ISO 8601. */
   postedAt?: string;
+  /**
+   * #381, ISO 8601: when the posting was last edited, from a feed that says (Greenhouse). The
+   * catalog fetches the description again when it moves; a person's `jobs` item never has it.
+   */
+  revisedAt?: string;
   method: ExtractionMethod;
 }
 
@@ -333,6 +339,7 @@ export function finalizeJob(raw: RawJob, context: JobContext): ExtractedJob | un
     jobUrl,
     ...(applyUrl && applyUrl !== jobUrl ? { applyUrl } : {}),
     ...(raw.postedAt ? { postedAt: raw.postedAt } : {}),
+    ...(raw.revisedAt ? { revisedAt: raw.revisedAt } : {}),
     method: context.method,
   };
 }

@@ -24,6 +24,7 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { servesText } from './details.js';
 
 export const SNAPSHOT_PREFIX = 'catalog/snapshots/v1/';
 /** A family is split so that a shard holds about this many jobs (the weekly repair decides). */
@@ -234,7 +235,10 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     occ: job.occ,
     ...(job.level !== undefined ? { level: job.level } : {}),
     ...(job.grade !== undefined ? { grade: job.grade } : {}),
-    ...(job.facets !== undefined ? { facets: job.facets } : {}),
+    // `{}`: read, and none stated (#381); nothing to publish.
+    ...(job.facets !== undefined && Object.keys(job.facets).length > 0
+      ? { facets: job.facets }
+      : {}),
     classifierVersion: job.classifierVersion,
     firstSeenAt: job.firstSeenAt,
     changedAt: job.changedAt,
@@ -242,7 +246,9 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     ...(job.repostOf !== undefined ? { repostOf: job.repostOf } : {}),
     dupKey: job.dupKey,
     ...(job.descriptionHash !== undefined ? { descriptionHash: job.descriptionHash } : {}),
-    hasDescription: job.detail.state === 'fetched',
+    // A text read again for a new field's facts (`kept`), or after a revision alone (`stale`,
+    // #517), is still served meanwhile.
+    hasDescription: servesText(job.detail),
     source: job.source,
     seq,
   };
@@ -310,11 +316,29 @@ export interface ShardFile {
   seq: number;
   lines: SnapshotLine[];
   gone: GoneMark[];
+  /**
+   * The family is leaving this file's shard count, or has left it (`reshard.ts` says so in
+   * the only file of a one-shard family before it commits another count). While a manifest
+   * names the file it is read and written as any other, and stays marked. Without a manifest
+   * entry it is not the family's: a publisher that finds no manifest takes a family for one
+   * of one shard, and would otherwise publish this file's lines, which are as old as the
+   * change of the count.
+   */
+  old?: true;
 }
+
+/** Whether a file is one to take up for a family the manifest does not name. */
+export const adoptable = (family: ManifestFamily | undefined, file: ShardFile | undefined) =>
+  file !== undefined && (family !== undefined || file.old !== true);
 
 /** The file's text: a header line, one job a line, then one line for each job that left. */
 export function shardText(file: ShardFile): string {
-  const header = JSON.stringify({ v: 1, seq: file.seq, jobs: file.lines.length });
+  const header = JSON.stringify({
+    v: 1,
+    seq: file.seq,
+    jobs: file.lines.length,
+    ...(file.old === true ? { old: true } : {}),
+  });
   const rows = [header, ...file.lines.map((line) => JSON.stringify(line))];
   for (const mark of file.gone) rows.push(JSON.stringify(mark));
   return `${rows.join('\n')}\n`;
@@ -336,6 +360,7 @@ export function readShard(text: string): ShardFile {
     v?: unknown;
     seq?: unknown;
     jobs?: unknown;
+    old?: unknown;
   } | null;
   if (header?.v !== 1 || !Number.isSafeInteger(header.seq) || !Number.isSafeInteger(header.jobs)) {
     throw new SnapshotDamagedError('Not a snapshot file: no header');
@@ -369,7 +394,7 @@ export function readShard(text: string): ShardFile {
     lines.push(line);
   }
   if (jobs !== lines.length) throw new SnapshotDamagedError('Not a snapshot file: it is cut short');
-  return { seq: header.seq as number, lines, gone };
+  return { seq: header.seq as number, lines, gone, ...(header.old === true ? { old: true } : {}) };
 }
 
 export interface ManifestFamily {
@@ -626,8 +651,10 @@ export interface Shard {
   seq: number;
   /** The number the manifest has committed for the file its lines were read from. */
   committed: number;
-  /** Whether the file was there when it was read. */
+  /** Whether the file was there when it was read (and the family's to take up). */
   there: boolean;
+  /** The file's mark of a shard count the family is leaving: kept when it is written again. */
+  old?: boolean;
   /** Lines known not to be committed, whatever their number (`splitFamily` in `reshard.ts`). */
   pending?: ReadonlySet<string>;
 }
@@ -650,11 +677,28 @@ export function applyToFamily(
   const headers = [...files.values()].map((file) => file?.seq ?? 0);
   const stamp = Math.max(family?.seq ?? 0, ...headers) + 1;
   const committed = (name: string) => family?.files[name]?.seq ?? 0;
+  // Whether the family's shard count has ever changed. From then on a line whose `dupKey`
+  // changes gets a new number in its own shard too, as it does between two shards.
+  //
+  // Why: a job that moves to another shard is in neither file between the two file writes.
+  // A reader that reads then is told of it once the move is committed, because the job
+  // enters the other shard with a new number. A change of the count that commits in between
+  // carries the job at its old number, and under the new count the old key and the new one
+  // may be in one shard: the publisher's next attempt (or the stream's retry, or a repair,
+  // however late) would then change the line where it is, with the number that reader
+  // already holds as its marker. It would never be told. In a family of several shards
+  // most changes of a key are moves, and new lines, anyway; a reader may be told of the
+  // rest twice, which is accepted where never told is not. A family whose count never
+  // changed keeps the number: there a change of a key is new to nobody.
+  const carried = family?.shardsAt !== undefined;
 
   // Each file's lines by job. A line that is not committed keeps its number while no reader
   // can hold it as a marker: once the family's number has reached it, it is stamped again.
   const state = new Map<string, Shard>();
-  for (const [name, file] of files) {
+  for (const [name, read] of files) {
+    // A file marked as of a count the family has left is not taken up for a family the
+    // manifest does not name: only its header counts, for the numbers (`adoptable`).
+    const file = adoptable(family, read) ? read : undefined;
     const lines = new Map<string, SnapshotLine>();
     // A file the manifest lists and that is not there (the weekly repair removed one that
     // could not be read) is written again, empty if nothing is in it: a reader of the
@@ -678,9 +722,10 @@ export function applyToFamily(
       left: new Map(),
       entered: new Set(),
       changed,
-      seq: file?.seq ?? 0,
+      seq: read?.seq ?? 0,
       committed: committed(name),
       there: file !== undefined,
+      old: file?.old === true,
     });
   }
   const at = (dupKey: string) => {
@@ -691,8 +736,8 @@ export function applyToFamily(
   };
 
   // Each shard on its own, so a write that held in one file and was lost in another is put
-  // right by the batch's next attempt. A job whose `dupKey` changes leaves its shard and
-  // enters the new key's (the same one or another) with a new number.
+  // right by the batch's next attempt. A job whose `dupKey` moves it to another shard leaves
+  // the one and enters the other with a new number.
   for (const change of changes) {
     const target = change.job ? at(change.job.dupKey) : undefined;
     const named = (change.lineIn ?? []).flatMap((name) => state.get(name) ?? []);
@@ -709,12 +754,11 @@ export function applyToFamily(
           if (line !== undefined && line.rev >= change.job.rev) continue;
           if (keptOut(mark, change.job.rev)) continue;
         }
-        // A line whose `dupKey` changes leaves and enters, as it would between two shards:
-        // with a new number, whichever shard the new key is in. (Were it to keep its number
-        // here, a job would be new again or not by the family's shard count; and a reader
-        // that read the file of a count before, where a write not yet committed had taken
-        // the line out on its way to another shard, would never be told of it.)
-        const kept = line !== undefined && line.dupKey === change.job.dupKey ? line : undefined;
+        // A line whose `dupKey` changes keeps its number, unless the family's shard count
+        // has ever changed (`carried`): then it leaves and enters, as it would between two
+        // shards.
+        const kept =
+          line !== undefined && (!carried || line.dupKey === change.job.dupKey) ? line : undefined;
         if (line !== undefined && kept === undefined) shard.left.set(change.jobId, line);
         // `dupOf` stays until the duplicates are marked again below, which sees it change.
         shard.lines.set(change.jobId, {
@@ -823,7 +867,10 @@ export function finishFamily(
     const seq = shard.changed ? stamp : shard.seq;
     if (shard.changed) {
       const gone = [...shard.gone.values()].sort((a, b) => (a.gone < b.gone ? -1 : 1));
-      write.push({ name, file: { seq, lines, gone } });
+      write.push({
+        name,
+        file: { seq, lines, gone, ...(shard.old ? { old: true as const } : {}) },
+      });
     }
     // A file that was written and never committed (its writer stopped) is committed here,
     // though this batch changes nothing in it.

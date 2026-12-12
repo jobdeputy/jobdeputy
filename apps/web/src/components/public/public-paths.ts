@@ -2,7 +2,8 @@ import { CRAWLER_PAGE_PATH } from '@jobdeputy/shared/crawler';
 
 /**
  * #304: the public pages, open to anyone, signed in or not: the privacy policy, the terms (#408) and help (the
- * store listings link to both), and #384 the crawler's page (its user agent links to it). The site
+ * store listings link to both), #384 the crawler's page (its user agent links to it), and #376 the
+ * data credits. The site
  * serves the app at any path (infra/lib/web-stack.ts).
  */
 export const PRIVACY_PATH = '/privacy';
@@ -16,8 +17,10 @@ export const TERMS_VERSION = '2026-12-07';
 export const HELP_PATH = '/help';
 /** #384: what JobDeputyBot reads and how to ask it to stop (`/bot`). */
 export const BOT_PATH = CRAWLER_PAGE_PATH;
+/** #376: the credits the job-title lists and place names require, linked from the footer. */
+export const CREDITS_PATH = '/credits';
 
-const PUBLIC_PATHS = [PRIVACY_PATH, TERMS_PATH, HELP_PATH, BOT_PATH] as const;
+const PUBLIC_PATHS = [PRIVACY_PATH, TERMS_PATH, HELP_PATH, BOT_PATH, CREDITS_PATH] as const;
 type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */

@@ -17,13 +17,23 @@ import { filled, isObject, type Json, list, overBytes, parseJson } from './json.
 type PinpointBoard = Extract<CatalogOnlyBoard, { ats: 'pinpoint' }>;
 
 /** Pinpoint's own subdomains, which are no company's career site. */
-const RESERVED = ['www', 'app', 'api', 'developers', 'support', 'help', 'status', 'docs', 'blog'];
+export const PINPOINT_RESERVED = [
+  'www',
+  'app',
+  'api',
+  'developers',
+  'support',
+  'help',
+  'status',
+  'docs',
+  'blog',
+];
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The only hosts it calls: a company's career site on Pinpoint's domain. */
 export const PINPOINT_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.pinpointhq\\.com$`,
+  `^(?!(?:${PINPOINT_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.pinpointhq\\.com$`,
 );
 
 const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/;
@@ -200,7 +210,8 @@ export const pinpoint = feedAdapter<'pinpoint'>({
   // The endpoint's documentation (public, no key, unpaged, for "a job board or another site"),
   // Pinpoint's legal pages (no terms for a site's visitors are published; its terms are its
   // customers' contract), and a career site's robots.txt (`/postings.json` not disallowed),
-  // read on this date. Off until switched on.
+  // read on this date. The maintainer confirmed the registration on 2026-12-11 (#395). Off until
+  // switched on.
   reviewedOn: '2026-12-10',
   // Every posting has its description; no posting date.
   supports: { descriptionInList: true, etag: false, postedAt: 'none' },

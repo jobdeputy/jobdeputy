@@ -3,7 +3,7 @@ import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
 import { finalizeJobs, isoDate, type RawJob } from './job.js';
-import { element, refuseDtd, startOf, wholeBlocks, withoutComments } from './xml.js';
+import { refuseDtd, startOf, wholeBlocks, withoutComments, xmlText } from './xml.js';
 
 /**
  * #397: Zoho Recruit career sites (`<portal>.zohorecruit.<domain>`), read from the RSS feed of
@@ -14,22 +14,31 @@ import { element, refuseDtd, startOf, wholeBlocks, withoutComments } from './xml
  * Nothing else: the category and the place are only words inside the description, so the feed
  * gives no place, workplace, pay or employment type (nothing is read out of a description).
  *
- * **Before registering it, read one career site of more than about 50 jobs** (a hard condition,
- * #397 review): only a feed of 9 items has been seen, so whether the feed lists every job or
- * stops at some number is not known. Read as the whole list, a cut feed would close every job
- * past the cut.
+ * **For the first dev read after it is registered** (#397 review, carried as notes by the
+ * maintainer's decision, 2026-12-11): read one career site of more than about 50 jobs, to learn
+ * whether the feed lists every job or stops at some number (read as the whole list, a cut feed
+ * would close every job past the cut); and confirm that `<guid>` equals the ID in the job's link.
+ * Meanwhile an item whose `<guid>` names another job than its link is skipped alone.
  *
- * **Built, not registered:** Zoho's documentation, as far as it could be read, describes no
- * public feed of a career site's jobs (its documented job-board XML feed is issued per account,
- * on request), and Zoho's terms bind the users of its services in words the maintainer has to
- * weigh. Nothing runs it: it is in no registry, switch, script or nightly check, and is only
- * unit-tested. Registering it is a separate PR after the maintainer's review of its terms.
+ * **Registered, off until switched on:** the maintainer reviewed Zoho's terms on 2026-12-11 and
+ * reads their "content from other users" clause as binding account holders only. Zoho's
+ * documentation describes no public feed of a career site's jobs (its documented job-board XML
+ * feed is issued per account, on request). Descriptions are not stored before #381's scrubber.
  */
 
 type ZohoBoard = Extract<CatalogOnlyBoard, { ats: 'zohorecruit' }>;
 
 /** Zoho's own subdomains of the career-site domains, which are no company's career site. */
-const RESERVED = ['www', 'recruit', 'accounts', 'api', 'help', 'support', 'static', 'download'];
+export const ZOHO_RECRUIT_RESERVED = [
+  'www',
+  'recruit',
+  'accounts',
+  'api',
+  'help',
+  'support',
+  'static',
+  'download',
+];
 
 /**
  * A career site's host: one label on a Zoho Recruit career-site domain (one per data centre:
@@ -37,7 +46,7 @@ const RESERVED = ['www', 'recruit', 'accounts', 'api', 'help', 'support', 'stati
  * data centres is two boards.
  */
 export const ZOHO_RECRUIT_HOST = new RegExp(
-  `^(?!(?:${RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.zohorecruit\\.(?:com|eu|in|com\\.au)$`,
+  `^(?!(?:${ZOHO_RECRUIT_RESERVED.join('|')})\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.zohorecruit\\.(?:com|eu|in|com\\.au)$`,
 );
 
 /** The jobs page every career site has; another page name is not read. */
@@ -56,9 +65,21 @@ const MAX_CHARS = 25 * 1024 * 1024;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/**
+ * Career sites on an employer's own domain that were reviewed one by one: only Zoho's own (the
+ * nightly board, its RSS read on 2026-12-10). Any other own domain names no board.
+ */
+export const ZOHO_OWN_DOMAIN_SITES = /^careers\.zohocorp\.com$/;
+
 /** The board's host, or none when it is not a career site's. */
 const hostOf = (host: string): string | undefined =>
-  ZOHO_RECRUIT_HOST.test(host) ? host : undefined;
+  ZOHO_RECRUIT_HOST.test(host) || ZOHO_OWN_DOMAIN_SITES.test(host) ? host : undefined;
+
+/**
+ * #397 review: a host of Zoho Recruit's own, whatever its shape (`www.zohorecruit.com`,
+ * `a.b.zohorecruit.com`, `rival.zohorecruit.jp`): one of its labels is `zohorecruit`.
+ */
+const isZohoRecruitHost = (host: string): boolean => host.split('.').includes('zohorecruit');
 
 /** The board (and job) a Zoho Recruit link names: any page of the career site, or its feed. */
 export function zohoRecruitBoardFromUrl(url: URL): ZohoBoard | undefined {
@@ -109,8 +130,9 @@ export function zohoDay(value: string | undefined, now: Date): string | undefine
  * `?source=RSS`). A career site on the company's own domain links there: a job page's path is
  * kept, on the board's own host (the off-host link is never stored). #397 review: a link on
  * another Zoho Recruit career site (another company's) is no link of this board, so it cannot
- * take one of this board's IDs. `foreign`: a link was given but is none of these, so the item
- * is skipped.
+ * take one of this board's IDs; nor is a link on any other host with a `zohorecruit` label,
+ * whether or not the career-site pattern accepts it. `foreign`: a link was given but is none of
+ * these, so the item is skipped.
  */
 function ownLink(
   ref: ZohoBoard,
@@ -122,7 +144,7 @@ function ownLink(
     const path = JOB_PATH.exec(url.pathname);
     if (url.protocol !== 'https:' || path === null) return { foreign: true };
     const host = url.hostname.toLowerCase();
-    if (host !== ref.slug && ZOHO_RECRUIT_HOST.test(host)) return { foreign: true };
+    if (host !== ref.slug && isZohoRecruitHost(host)) return { foreign: true };
     return { id: path[1], url: `https://${ref.slug}${url.pathname}`, foreign: false };
   } catch {
     return { foreign: true };
@@ -136,14 +158,36 @@ const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
  * content blanked (the same length, so the offsets hold), then read from the item itself. A
  * description's CDATA may hold a `<link>`, a `<guid>` or a `<pubDate>` of its own, and is never
  * read for one; a field written as CDATA is read whole, a `<` in it included (#397 review: a
- * title "C++ <Lead>").
+ * title "C++ <Lead>"). #397 review: the text read is the slice between the open and close tags
+ * found on the blanked copy (`fieldText`), so a closing tag inside the field's own CDATA
+ * (`<![CDATA[A </title> B]]>`) never ends it early.
  */
 function field(item: string, blank: string, name: string): string | undefined {
   const open = new RegExp(`<${name}(?:\\s[^<>]{0,200})?>`).exec(blank);
   if (open === null) return undefined;
-  const close = blank.indexOf(`</${name}`, open.index + open[0].length);
+  const from = open.index + open[0].length;
+  const close = blank.indexOf(`</${name}`, from);
   if (close === -1) return undefined;
-  return element(item.slice(open.index, close + name.length + 3), name);
+  return fieldText(item.slice(from, close))?.trim();
+}
+
+/**
+ * A field's text. #512 review: one CDATA section that spans the whole field is unwrapped; any
+ * other mix (two sections, or text around one) keeps every section's content as written and reads
+ * the text between them as XML text. An entity no DTD defines, anywhere outside a section,
+ * refuses the field (`undefined`).
+ */
+function fieldText(inner: string): string | undefined {
+  let text = '';
+  let last = 0;
+  for (const section of inner.matchAll(CDATA)) {
+    const between = xmlText(inner.slice(last, section.index));
+    if (between === undefined) return undefined;
+    text += between + (section[1] ?? '');
+    last = section.index + section[0].length;
+  }
+  const tail = xmlText(inner.slice(last));
+  return tail === undefined ? undefined : text + tail;
 }
 
 function zohoItem(ref: ZohoBoard, item: string, now: Date): RawJob & { foreign: boolean } {
@@ -212,11 +256,12 @@ export function parseZohoRecruit(
 
 export const zohoRecruit = feedAdapter<'zohorecruit'>({
   id: 'zohorecruit',
-  hosts: [ZOHO_RECRUIT_HOST],
-  // Zoho's general terms; read 2026-12-10 by the agent who built this, not yet by the maintainer.
+  hosts: [ZOHO_RECRUIT_HOST, ZOHO_OWN_DOMAIN_SITES],
+  // Zoho's general terms.
   termsUrl: 'https://www.zoho.com/terms.html',
-  // Not reviewed: set on the maintainer's review, in the PR that registers it.
-  reviewedOn: '',
+  // The maintainer's review (#397): the "content from other users" clause binds account holders
+  // only. Off until switched on.
+  reviewedOn: '2026-12-11',
   // Every item has its description and its publication day (the time's zone is not sure).
   supports: { descriptionInList: true, etag: false, postedAt: 'date' },
   // One request reads the whole list, descriptions included. Hashed from the jobs, not the

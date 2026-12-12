@@ -1,3 +1,4 @@
+import { CATALOG_PUBLISH_RETRIES } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy } from 'aws-cdk-lib';
 import type { ITable, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
@@ -41,7 +42,7 @@ export const PUBLISH_WINDOW_TEST = Duration.seconds(5);
  * source records where the batch stood in the failure queue and goes on. (A damaged file
  * fails without the wait: its 40 tries take seconds.)
  */
-export const PUBLISH_RETRIES = 40;
+export const PUBLISH_RETRIES = CATALOG_PUBLISH_RETRIES;
 
 /**
  * #382 (docs/flows/catalog.md, "Publishing"): the publisher, the one function that reads a

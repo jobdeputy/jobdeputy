@@ -101,6 +101,12 @@ export function cooldownUntil(
 
 /** Matches lists the shown, not-applied jobs seen in this many days. */
 export const MATCHES_WINDOW_DAYS = 30;
+
+/**
+ * #385: a job the person brought is never seen again by a crawl: Matches keeps it this many days
+ * after it was last brought (bringing it again starts them over).
+ */
+export const BROUGHT_WINDOW_DAYS = 90;
 /** At most this many rows in Matches; past it, the answer says `truncated`. */
 export const MATCHES_MAX = 500;
 
@@ -155,6 +161,9 @@ export const JOB_SUMMARY_FIELDS = [
   // #188: the job's tailored résumé and ready cover letter (Matches says a letter is ready).
   'materials',
   'ttl',
+  // #385: how the job reached the person, and (on a brought job) whether it matched the catalog's.
+  'origin',
+  'catalogRef',
 ] as const;
 
 /** #52: the jobs table's sparse index of applied jobs (key `userId`, `appliedAt`; keys only). */

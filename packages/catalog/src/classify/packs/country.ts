@@ -65,9 +65,10 @@ export interface CountryPack {
   timeZone: string;
   /**
    * What the catalog's figures for the country do and do not say, meant to show beside its
-   * jobs. Draft wording, not approved for display; nothing shows it today (a test keeps
-   * every reader inside the packs until the maintainer approves the words). So never send a
-   * whole pack object to a client, in an API answer or a page: pick the fields it needs.
+   * jobs. The US, UK and India notes were approved for display by the maintainer on 2026-12-11,
+   * exactly as written: a test pins each one, so a change to the words needs the maintainer's
+   * approval again. Still never send a whole pack object to a client, in an API answer or a
+   * page: pick the fields it needs.
    */
   legalNote: string;
 }

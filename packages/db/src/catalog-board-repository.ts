@@ -342,10 +342,14 @@ export class CatalogBoardRepository {
   }
 
   /** A board, or none. Never one of the table's other item kinds. */
-  async getBoard(boardKey: string): Promise<CatalogBoard | undefined> {
+  async getBoard(
+    boardKey: string,
+    options: { abortSignal?: AbortSignal } = {},
+  ): Promise<CatalogBoard | undefined> {
     if (!isBoardKey(boardKey)) return undefined;
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
+      options.abortSignal ? { abortSignal: options.abortSignal } : {},
     );
     if (!Item) return undefined;
     const requested = Item.detailsRequested;
@@ -401,6 +405,27 @@ export class CatalogBoardRepository {
       }
     } while (start !== undefined);
     return { boards, tripped, unreadable };
+  }
+
+  /**
+   * #385: a board's status and adapter alone (a brought job's match, shown only while its board
+   * gives out its jobs). `undefined` when the table has no such board.
+   */
+  async boardStatus(boardKey: string): Promise<{ status: string; adapter?: string } | undefined> {
+    if (!isBoardKey(boardKey)) return undefined;
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey },
+        ProjectionExpression: '#k, #s, #a',
+        ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status', '#a': 'adapter' },
+      }),
+    );
+    if (typeof Item?.status !== 'string') return undefined;
+    return {
+      status: Item.status,
+      ...(typeof Item.adapter === 'string' ? { adapter: Item.adapter } : {}),
+    };
   }
 
   /**
@@ -746,6 +771,24 @@ export class CatalogBoardRepository {
       if (isConditionFailure(error)) return undefined;
       throw error;
     }
+  }
+
+  /**
+   * #385: one more job people brought from `site` that matched nothing in the catalog
+   * (`MISSING#<site>`, `count`). `site` is a domain on the list in `@jobdeputy/catalog`
+   * (`missingSite`) or `other`; nothing about the person is written.
+   */
+  async countMissing(site: string): Promise<void> {
+    if (!/^[a-z0-9.-]{1,253}$/.test(site)) throw new Error('Not a site to count');
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.table,
+        Key: { boardKey: `MISSING#${site}` },
+        UpdateExpression: 'ADD #count :one SET updatedAt = :now',
+        ExpressionAttributeNames: { '#count': 'count' },
+        ExpressionAttributeValues: { ':one': 1, ':now': this.now().toISOString() },
+      }),
+    );
   }
 
   /** #374: whether an adapter tripped itself off (`ADAPTER#<id>`, written by the visit worker). */

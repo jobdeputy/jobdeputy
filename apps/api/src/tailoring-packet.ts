@@ -234,7 +234,8 @@ function jobView(job: Job) {
     jobId: job.jobId,
     title: job.title,
     locations: job.locations,
-    jobUrl: job.jobUrl,
+    // #385: absent on a job the person brought without a link.
+    ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),
     ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
     ...(job.description !== undefined
       ? { description: job.description, descriptionTruncated: job.descriptionTruncated === true }

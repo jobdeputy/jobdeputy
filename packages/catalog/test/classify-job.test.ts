@@ -309,11 +309,41 @@ describe('reclassifiedJob (#380)', () => {
     const wants = (field: string) => field === 'it';
     const moved = reclassifiedJob(unread as CatalogJob, readers.reread(plain, 'Acme'), NOW, wants);
     expect(moved?.detail).toEqual({ state: 'wanted' });
-    // Never the reverse, and a fetched description stays fetched.
-    const fetched = { ...(unread as CatalogJob), detail: { state: 'fetched' as const } };
-    expect(reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
-      state: 'fetched',
+    // Never the reverse. #381: the old field's facts go, and a fetched description is read
+    // again for the launched field's.
+    const fetched = {
+      ...(unread as CatalogJob),
+      detail: { state: 'fetched' as const },
+      facets: { skills: ['go'] },
+    };
+    const refetched = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, wants);
+    // Its text still served meanwhile (`kept`).
+    expect(refetched?.detail).toEqual({ state: 'wanted', kept: true });
+    expect(refetched).not.toHaveProperty('facets');
+    // A try count goes with it; one given up is not asked again.
+    const tried = { ...fetched, detail: { state: 'fetched' as const, tries: 1 } };
+    expect(reclassifiedJob(tried, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'wanted',
+      kept: true,
+      tries: 1,
     });
+    const givenUp = { ...fetched, detail: { state: 'fetched' as const, tries: 3 } };
+    expect(reclassifiedJob(givenUp, readers.reread(plain, 'Acme'), NOW, wants)?.detail).toEqual({
+      state: 'fetched',
+      tries: 3,
+    });
+    // A kept job moved out of a launched field goes back to fetched with its tries.
+    const keptTried = {
+      ...fetched,
+      detail: { state: 'wanted' as const, kept: true as const, tries: 2 },
+    };
+    expect(
+      reclassifiedJob(keptTried, readers.reread(plain, 'Acme'), NOW, () => false)?.detail,
+    ).toEqual({ state: 'fetched', tries: 2 });
+    // Into a field not launched: it stays fetched, without the old facts.
+    const kept = reclassifiedJob(fetched, readers.reread(plain, 'Acme'), NOW, () => false);
+    expect(kept?.detail).toEqual({ state: 'fetched' });
+    expect(kept).not.toHaveProperty('facets');
     const wanted = { ...(unread as CatalogJob), detail: { state: 'wanted' as const } };
     expect(
       reclassifiedJob(wanted, readers.reread(plain, 'Acme'), NOW, () => false)?.detail,
@@ -372,6 +402,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   1: 'd62113ef2995baec',
   // #482: every part of a field that names several places; known places first past the cap.
   2: 'd32f7e0e2e227100',
+  // #379: engineering managers and engineering team leads are IT (the maintainer's ruling).
+  3: 'dd585c887e8e3d05',
 };
 
 /**

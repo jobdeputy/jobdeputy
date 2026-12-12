@@ -56,6 +56,8 @@ export const SCREENS: Screen[] = [
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
   // #384: the crawler's page, which its user agent links to.
   { name: 'bot', path: '/bot', ready: '#bot-title' },
+  // #376: the data credits, linked from the footer.
+  { name: 'credits', path: '/credits', ready: '#credits-title' },
   // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
   // account in the US), then the set-up: the search status, the right to work there, when they
   // can start, and the profile check. Sign in goes straight to sign-in.
@@ -134,6 +136,16 @@ export const SCREENS: Screen[] = [
   // #374: a board the catalog cannot read now: its jobs as last read, with the date.
   { name: 'jobs-held', path: '/', open: 'Get started free', still: true, steps: toJobsHeld },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
+  // #385: a job brought as its text: saved, with the way to it; then its pane, matched to the
+  // catalog's posting (Remove the match), without a link of its own.
+  { name: 'search-brought', path: '/', open: 'Get started free', still: true, steps: toBrought },
+  {
+    name: 'matches-brought',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toBroughtPreview,
+  },
   { name: 'jobs-preview', path: '/', open: 'Get started free', still: true, steps: toJobsPreview },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
   {
@@ -878,6 +890,26 @@ async function toSearchAgain(page: Page) {
   await toMatches(page);
   await openTab(page, 'Search');
   await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
+}
+
+/** #385: a job brought in Search (its text pasted), saved by the deputy. */
+async function toBrought(page: Page) {
+  await toSearch(page);
+  await page.getByLabel('Job title').fill('Backend Engineer');
+  await page.getByLabel('Company', { exact: true }).fill('Acme');
+  await page.getByLabel('Location (optional)').fill('Pune, India');
+  await page
+    .getByLabel('The job’s text')
+    .fill('Build the robots that sort parcels. Five years of TypeScript, some Rust.');
+  await page.getByRole('button', { name: 'Add the job' }).click();
+  await page.getByText('Saved “Backend Engineer”. It’s in Matches.').waitFor({ timeout: 15_000 });
+}
+
+/** #385: the brought job open in Matches: its match to the catalog's posting. */
+async function toBroughtPreview(page: Page) {
+  await toBrought(page);
+  await page.getByRole('link', { name: 'Open the job' }).click();
+  await page.getByText(/^Matched to “Backend Engineer” at Acme/).waitFor({ timeout: 15_000 });
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */

@@ -1205,6 +1205,38 @@ export const en = {
   },
   /** The Search tab (#52): Find jobs, and the runs so far. */
   searchPage: {
+    /**
+     * #385: bring a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
+     * It counts as one of the day's searches.
+     */
+    bring: {
+      title: 'Bring a job',
+      intro:
+        'Found a job your deputy can’t read, on LinkedIn or in an email? Paste it here. It counts as one of today’s searches.',
+      titleLabel: 'Job title',
+      companyLabel: 'Company',
+      locationLabel: 'Location (optional)',
+      linkLabel: 'Link to the job (optional)',
+      linkHint: 'Any link, LinkedIn too. Your deputy never opens it; it keeps it for you.',
+      descriptionLabel: 'The job’s text',
+      descriptionHint: 'Paste the whole posting: what the job is and what it asks for.',
+      submit: 'Add the job',
+      sending: 'Adding the job…',
+      saving: 'Your deputy is saving the job…',
+      saved: 'Saved “{title}”. It’s in Matches.',
+      open: 'Open the job',
+      failed: 'The job wasn’t saved. Try again.',
+      errors: {
+        title: 'Add the job’s title.',
+        company: 'Add the company’s name.',
+        description: 'Paste the job’s text (at least a sentence).',
+        location: 'Shorten the location.',
+        link: 'This isn’t a web link. Leave it empty, or paste the job’s address.',
+        /** The same job is still being saved with the text sent before. */
+        beingSaved:
+          'This job is still being saved with what you sent before. Try again in a minute.',
+      },
+    },
     eyebrow: 'Search',
     title: 'Point your deputy at a company.',
     intro:
@@ -1227,7 +1259,9 @@ export const en = {
         jobs: 'Jobs found',
       },
       /** Under a run's name: what was given. */
-      kind: { page: 'Careers page', list: 'GitHub list' },
+      kind: { page: 'Careers page', list: 'GitHub list', brought: 'Brought job' },
+      /** #385: a job the person brought (its title stays in the job, not the run). */
+      broughtName: 'A job you brought',
       states: {
         waiting: 'Waiting',
         reading: 'Reading',
@@ -1899,6 +1933,21 @@ export const en = {
       openPosting: 'Open the posting',
       /** Read after Open the posting: it opens on the company's site. */
       newTab: '(opens in a new tab)',
+      /** #385: a job the person brought, with no link of their own: nothing to open. */
+      broughtNoLink: 'You brought this job without a link.',
+      /**
+       * #385: a brought job the deputy matched to a posting it reads: which one, so a wrong
+       * match can be told and removed (without its employer when the board names none).
+       */
+      matched: 'Matched to “{title}” at {company}, a posting your deputy reads.',
+      matchedNoCompany: 'Matched to “{title}”, a posting your deputy reads.',
+      matchedClosed: 'The employer closed that posting on {date}.',
+      matchedGone: 'The posting it was matched to is gone from its board.',
+      /** The matched posting couldn't be read just now: the match is there, and can be removed. */
+      matchedUnread: 'Matched to a posting your deputy reads. It can’t be shown right now.',
+      removeMatch: 'Not the same job? Remove the match',
+      removingMatch: 'Removing the match…',
+      removeMatchFailed: 'The match wasn’t removed. Try again.',
     },
     /** How the last link went. */
     result: {
@@ -2747,6 +2796,8 @@ export const en = {
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
+    /** #376: the data credits page. */
+    credits: 'Credits',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
@@ -2830,7 +2881,7 @@ export const en = {
           'Read your profile, your saved answers to application questions, your target roles and your search settings. Never your voluntary self-identification answers.',
         'jobs:read': 'Read the jobs JobDeputy found for you, your searches and their companies.',
         'search:run':
-          'Start a new search of a careers page you give it. These searches never use your AI key.',
+          'Start a new search of a careers page you give it, or save a job you found from its text (each counts as one search). These searches never use your AI key.',
         'ratings:write': 'Score how well jobs fit you, so the best ones come first.',
         'documents:read':
           'Read your résumés, their tailored versions, cover letters and answer drafts, and open short-lived download links to them.',
@@ -2923,6 +2974,63 @@ export const en = {
         ],
       },
     ],
+  },
+  /**
+   * #376: the credits page (`/credits`), linked from the footer: the credits the job-title lists
+   * and the place names require wherever classified jobs are shown or given out. Each `credit` is
+   * the PUBLISHER'S OWN WORDING, copied from packages/catalog/data/titles/README.md and
+   * data/places/README.md ("Licences and credits"): never shorten or reword it. `{slot}` becomes
+   * the link of the same name in `links`. A test checks every credit against the READMEs.
+   */
+  creditsPage: {
+    eyebrow: 'Credits',
+    title: 'Data credits.',
+    intro:
+      'JobDeputy sorts jobs by their titles and places using open data. Each publisher’s credit is below, in its own words.',
+    /** The page title in the browser tab. */
+    tabTitle: 'Credits',
+    sectionsLabel: 'Data sources',
+    /** Under the title lists' credits: a link to the list of what JobDeputy changed in them. */
+    titlesChanged: 'What we changed in the job-title lists',
+    titlesChangedUrl:
+      'https://github.com/jobdeputy/jobdeputy/blob/main/packages/catalog/data/titles/README.md#what-we-changed',
+    /** Under the place names' credit: a link to what JobDeputy changed in them. */
+    placesChanged: 'What we changed in the place names',
+    placesChangedUrl:
+      'https://github.com/jobdeputy/jobdeputy/blob/main/packages/catalog/data/places/README.md#what-we-changed',
+    onet: {
+      title: 'O*NET',
+      credit:
+        'This page includes information from the {database} by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA). Used under the {licence} license. O*NET® is a trademark of USDOL/ETA. JobDeputy has modified all or some of this information. USDOL/ETA has not approved, endorsed, or tested these modifications.',
+      links: {
+        database: {
+          label: 'O*NET 31.0 Database',
+          href: 'https://www.onetcenter.org/database.html',
+        },
+        licence: { label: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' },
+      },
+    },
+    ukSoc: {
+      title: 'UK SOC 2020 coding index',
+      credit: 'Contains public sector information licensed under the Open Government Licence v3.0.',
+      /** The source the ONS's credit must name beside it (the README's wording). */
+      source: 'Office for National Statistics, SOC 2020 Volume 2, the coding index.',
+      sourceLabel: 'Source:',
+    },
+    esco: {
+      title: 'ESCO',
+      credit:
+        'This service uses the ESCO classification of the European Commission. JobDeputy uses a part of it (the English occupation labels and their ISCO-08 groups) in a modified form.',
+    },
+    geonames: {
+      title: 'GeoNames',
+      credit:
+        'Place names from {geonames}, licensed under {licence}. JobDeputy has selected and changed them.',
+      links: {
+        geonames: { label: 'GeoNames', href: 'https://www.geonames.org/' },
+        licence: { label: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' },
+      },
+    },
   },
   /**
    * #304: the privacy policy (`/privacy`). A LEGAL TEXT: drafted by the agent, approved by the

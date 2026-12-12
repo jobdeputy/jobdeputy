@@ -1,8 +1,8 @@
 /**
  * #377: the IT facts read from a job's description (decision 0034, section 4: a field's facts
  * go in the job's `facets` map). Word lists, written by hand, and the one function that reads
- * them. Nothing calls it yet: descriptions are fetched by #381, and the visit writes `facets`
- * once the classifier is wired (#380).
+ * them. The visit calls it through `readFacets` (#381) for a job classified IT, so it writes
+ * `facets` once the classifier is wired (#380).
  *
  * Precision first:
  * - a word that is also plain English ("Go", "Swift", "Spark", "Node") is only read in a form

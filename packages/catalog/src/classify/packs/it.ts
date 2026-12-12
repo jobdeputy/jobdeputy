@@ -147,6 +147,29 @@ const NOT_IT_DESKS = [
   ...['rental', 'hire', 'hotel', 'facilities', 'reception', 'guest', 'housing', 'customer'],
 ];
 
+/**
+ * #379, the maintainer's ruling (https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957): an "Engineering Manager" or "Engineering Team Lead" with none
+ * of these is a software team's. They are a plant's, a building's, a hotel's, a lab's or a
+ * clinic's, engineering that is not software, or pre-sales ("Solutions Engineering Manager").
+ * A rule's `none` is read over the whole title, so none of these may be a word a software
+ * team's name uses ("Machine Learning", "Customer Growth", "Media", "Patient").
+ */
+const NOT_SOFTWARE_ENGINEERING = [
+  ...NOT_COMPUTERS,
+  ...['plant', 'maintenance', 'facility', 'facilities', 'process', 'production', 'quality'],
+  ...['site', 'field', 'test', 'reliability', 'project', 'design', 'validation', 'controls'],
+  ...['automation', 'instrumentation', 'equipment', 'tooling', 'industrial', 'automotive'],
+  ...['vehicle', 'aerospace', 'avionics', 'nuclear', 'environmental', 'biomedical', 'clinical'],
+  ...['medical', 'device', 'pharmaceutical', 'packaging', 'mining', 'marine', 'offshore'],
+  ...['hotel', 'hospitality', 'resort', 'casino', 'building', 'estate', 'property', 'broadcast'],
+  ...['solution', 'application', 'rf'],
+  // The review of #501.
+  ...['electronic', 'electronics', 'semiconductor', 'silicon', 'optic', 'optics', 'optical'],
+  ...['photonic', 'photonics', 'propulsion', 'aircraft', 'aviation', 'powertrain', 'chassis'],
+  ...['battery', 'solar', 'wind', 'renewable', 'fluid', 'structure', 'mep', 'food'],
+  ...['beverage', 'pharma', 'hospital', 'shift'],
+];
+
 /** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
 type Codes = Pick<TitleRule, 'onet' | 'isco'>;
 const SOFTWARE: Codes = { onet: '15-1252.00', isco: '2512' };
@@ -171,6 +194,7 @@ const WEB_ADMINISTRATOR: Codes = { onet: '15-1299.01', isco: '3514' };
 const INTERFACE_DESIGNER: Codes = { onet: '15-1255.00', isco: '2166' };
 const IT_PROJECT_MANAGER: Codes = { onet: '15-1299.09' };
 const BLOCKCHAIN: Codes = { onet: '15-1299.07' };
+const IT_MANAGER: Codes = { onet: '11-3021.00', isco: '1330' };
 
 /** Rules with the codes they stand for, where a rule names none of its own. */
 const coded = (codes: Codes, ...list: Rule[]): Rule[] =>
@@ -562,6 +586,15 @@ const IT_RULES: readonly TitleRule[] = [
       none: ['geographic', 'geographical', 'gis'],
     }),
     ...coded(BLOCKCHAIN, ...builds('blockchain'), { all: ['blockchain', 'architect'] }),
+    // #379's ruling, the narrow option. Not a bare director, head or VP of engineering, a chief
+    // engineer, an "Engineering Lead", or a bare staff or principal engineer: those say
+    // nothing of software.
+    ...coded(
+      IT_MANAGER,
+      ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
+        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING }),
+      ),
+    ),
   ),
   // The bare words, last of all: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
   // that sells computers, nor "Do It Yourself".

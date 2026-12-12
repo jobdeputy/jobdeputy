@@ -68,6 +68,8 @@ describe('readJobs', () => {
     // The list has no descriptions: nothing to hash, nothing to overwrite.
     expect(reading.jobs[0]).not.toHaveProperty('descriptionHash');
     expect(reading.jobs[0]).not.toHaveProperty('method');
+    // #381: the posting's revision is the catalog's, never a person's job's.
+    expect(reading.jobs[0]).not.toHaveProperty('revisedAt');
   });
 
   it("Workday's list is a JSON POST", async () => {

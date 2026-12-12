@@ -12,7 +12,7 @@ Nothing here is fetched at run time, in CI or in a Lambda.
 
 ## Licences and credits
 
-Each list may be used and changed, also commercially, when its source is credited. **The credits below must be shown in the product wherever classified jobs are shown or given out** (a credits page linked from the footer is enough). The quoted wording is the publishers' own; do not shorten it. O\*NET also recommends a link to a list of the changes: "What we changed" below is that list.
+Each list may be used and changed, also commercially, when its source is credited. **The credits below must be shown in the product wherever classified jobs are shown or given out** (a credits page linked from the footer is enough). The quoted wording is the publishers' own; do not shorten it. O\*NET also recommends a link to a list of the changes: "What we changed" below is that list. The web app shows them at `/credits` (`apps/web/src/components/public/credits-page.tsx`, words in `copy.creditsPage`), linked from the site footer; a test there checks each credit against this file, so change both together.
 
 ### O\*NET
 
