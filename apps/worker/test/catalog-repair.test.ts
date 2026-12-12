@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   atTheFiles,
   EMAIL_LISTED,
+  goOnOf,
   handOverOf,
   legClaim,
   legOf,
   massRemovalsOf,
   type NextLeg,
   onceALeg,
+  REPAIR_LEG_ALREADY_RUN,
+  REPAIR_LEG_UNCLAIMED,
   REPAIR_LEGS,
   REPAIR_LEGS_CLAIMED,
   REPAIR_SCAN_SEGMENTS,
@@ -918,11 +921,28 @@ describe('the legs of a run (#382)', () => {
     };
     const run = vi.fn(async () => 'ran');
     expect(await onceALeg(busy, 'run-x/leg-2', { run: RUN, leg: 2 }, run, 'a')).toBe('ran');
-    // Never taken, never read back: run nothing, after a few asks.
+    // Never taken, never read back, for the whole wait (about 6 s): an error line with the
+    // event to go on with, and nothing run; not thrown (another copy may be running it).
     const never = { ...store, put: async () => false, get: async () => undefined };
-    expect(await onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3 }, run, 'a')).toEqual({
-      skipped: 'delivered_twice',
-    });
+    vi.useFakeTimers();
+    try {
+      const unclaimed = onceALeg(never, 'run-x/leg-3', { run: RUN, leg: 3, goOn: '{}' }, run, 'a');
+      await vi.runAllTimersAsync();
+      // Told apart from a copy that found another's claim.
+      expect(await unclaimed).toEqual({ skipped: 'unclaimed' });
+    } finally {
+      vi.useRealTimers();
+    }
+    const errors = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+    ]
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('could not take its claim'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(errors).toMatchObject([
+      { level: 'ERROR', message: REPAIR_LEG_UNCLAIMED, leg: 3, claim: 'run-x/leg-3', goOn: '{}' },
+    ]);
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -1127,6 +1147,7 @@ describe('the legs of a run (#382)', () => {
 
   it('runs a leg once when it is started twice', async () => {
     logLines();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = deps([]).store;
     const run = vi.fn(async () => 'ran');
     const leg = { run: RUN, leg: 2, reads: 0 };
@@ -1137,8 +1158,48 @@ describe('the legs of a run (#382)', () => {
     });
     expect(run).toHaveBeenCalledTimes(1);
     expect(await store.get(`${REPAIR_LEGS_CLAIMED}run-x/leg-2.json`)).toBeDefined();
+    // Said as a warning, with what a person does instead: a redriven raw event reads the same.
+    const warned = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+      ...warn.mock.calls,
+    ]
+      .map(([line]) => {
+        try {
+          return JSON.parse(String(line)) as Record<string, unknown>;
+        } catch {
+          return {};
+        }
+      })
+      .filter((line) => line.message === REPAIR_LEG_ALREADY_RUN);
+    expect(warned).toMatchObject([
+      { level: 'WARN', message: REPAIR_LEG_ALREADY_RUN, run: RUN, leg: 2, claim: 'run-x/leg-2' },
+    ]);
+    // With the event to start instead, when it is given one.
+    const goOn = goOnOf('us/it', { family: 'software', shards: true }, true);
+    await onceALeg(store, 'run-x/leg-2', { ...leg, goOn }, run, 'c');
+    const last = [
+      ...vi.mocked(process.stdout.write).mock.calls,
+      ...vi.mocked(process.stderr.write).mock.calls,
+      ...warn.mock.calls,
+    ]
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('already claimed'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .at(-1);
+    expect(last).toMatchObject({ goOn });
     // Another leg is another claim.
     expect(await onceALeg(store, 'run-x/leg-3', leg, run, 'a')).toBe('ran');
+  });
+
+  it('gives the event to go on by hand from where a leg was to begin', () => {
+    expect(goOnOf(undefined, {}, false)).toBe('{}');
+    expect(goOnOf('us/it', { family: 'software' }, false)).toBe(
+      '{"from":"us/it","family":"software"}',
+    );
+    expect(goOnOf('us/it', { family: 'data-ml', shards: true }, true)).toBe(
+      '{"from":"us/it","family":"data-ml","shards":true,"massRemovals":true}',
+    );
   });
 
   it('runs a leg whose claim S3 took though its answer was lost', async () => {
