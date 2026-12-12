@@ -4,6 +4,12 @@ import type { JobStage } from '@jobdeputy/shared/applications';
 import { cooldownUntil, MAX_APPLY_COOLDOWN_DAYS } from '@jobdeputy/shared/applications';
 import { matchedCompanyKey } from '@jobdeputy/shared/brought-job';
 
+import { cancelledAt } from './client.js';
+import { transactWrite } from './transact.js';
+
+/** #529: tries for taking a hold out over writes made meanwhile. */
+const HOLD_TRIES = 3;
+
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
 /**
@@ -23,8 +29,77 @@ type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[numb
  */
 export interface CompanyApplied {
   applied: Record<string, string>;
+  /**
+   * #529: automatic packets reserved for this company's jobs and not yet ended, `autoApplyId →
+   * hold` (by reservation, so one job's two reservations each end their own).
+   * Written in the packet's own transaction at the version read, so two reservations for one
+   * employer can't both pass; one ends by its job's apply (the stage change drops it), by a
+   * reported failure (`releaseHold`), or by its `expiresAt` passing (it then no longer counts,
+   * and the next write drops it).
+   */
+  held: Record<string, CooldownHold>;
   /** 0 when the item does not exist yet. */
   version: number;
+}
+
+/** #529: an automatic packet's hold on a company's cooldown (its reservation's hour). */
+export interface CooldownHold {
+  jobId: string;
+  reservedAt: string;
+  expiresAt: string;
+}
+
+/** #529: one company's item as read for a reservation (its version goes in the transaction). */
+export interface CooldownRead {
+  key: string;
+  current: CompanyApplied;
+}
+
+/**
+ * #529: the company changed between a reservation's read and its transaction (another
+ * application, reservation or release): read again and check the cooldown again.
+ */
+export class CooldownChangedError extends Error {
+  override name = 'CooldownChangedError';
+}
+
+/** #529: the holds still running at `now` (one whose `expiresAt` passed no longer counts). */
+export function activeHolds(held: CompanyApplied['held'], now: Date): CompanyApplied['held'] {
+  const at = now.toISOString();
+  return Object.fromEntries(Object.entries(held).filter(([, hold]) => hold.expiresAt > at));
+}
+
+/**
+ * #529: the times that count against reserving `jobId`, as Matches and the stage change count:
+ * the other jobs' applications in every item read (#518: a job in two counted once), and the
+ * other jobs' holds still running, each at its `reservedAt` (a packet reserved is an application
+ * about to be made). The job's own entry and hold never count against it.
+ */
+export function cooldownTimes(reads: CooldownRead[], jobId: string, now: Date): string[] {
+  const others = (all: Record<string, string>) =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => id !== jobId));
+  const applied = mergeApplied(reads.map(({ current }) => others(current.applied)));
+  // By job: one job held twice (or in two items) counts once, at its later reservation.
+  const held = mergeApplied(
+    reads.flatMap(({ current }) =>
+      Object.values(activeHolds(current.held, now))
+        .filter((hold) => hold.jobId !== jobId)
+        .map((hold) => ({ [hold.jobId]: hold.reservedAt })),
+    ),
+  );
+  // A job both applied and held (its apply raced its own hold's end) counts once.
+  return Object.values(mergeApplied([applied, held]));
+}
+
+/**
+ * #529: another reservation for this same job is still running (a hold of `jobId` not yet past
+ * its `expiresAt`, in any item read): a second automatic packet for it would let the same form be
+ * submitted twice.
+ */
+export function heldForJob(reads: CooldownRead[], jobId: string, now: Date): boolean {
+  return reads.some(({ current }) =>
+    Object.values(activeHolds(current.held, now)).some((hold) => hold.jobId === jobId),
+  );
 }
 
 export interface CooldownRule {
@@ -108,8 +183,78 @@ export class CompanyApplicationsRepository {
     );
     return {
       applied: (res.Item?.applied as CompanyApplied['applied'] | undefined) ?? {},
+      held: (res.Item?.held as CompanyApplied['held'] | undefined) ?? {},
       version: (res.Item?.version as number | undefined) ?? 0,
     };
+  }
+
+  /**
+   * #529: the items that count for reserving `job` (its own company's, and a match's), read
+   * consistently, each with its version: `cooldownTimes` checks them, `holdItems` writes the hold.
+   */
+  async readFor(
+    userId: string,
+    job: { companyKey: string; catalogRef?: { boardKey: string } },
+  ): Promise<CooldownRead[]> {
+    return Promise.all(
+      cooldownKeys(job).map(async (key) => ({ key, current: await this.get(userId, key) })),
+    );
+  }
+
+  /**
+   * #529: an automatic packet's hold on each item read, for the packet's own transaction: each
+   * item put whole at the version read, with the holds still running and this one. A failed
+   * condition means the company changed since the read (CooldownChangedError at issue): a second
+   * reservation for the same employer can't pass on the same read as the first. Holds that ran
+   * out are dropped here.
+   */
+  holdItems(
+    userId: string,
+    reads: CooldownRead[],
+    autoApplyId: string,
+    hold: CooldownHold,
+    now: Date,
+  ): TransactItem[] {
+    return reads.map(({ key, current }) =>
+      this.put(userId, key, current.applied, current.version, now, {
+        ...activeHolds(current.held, now),
+        [autoApplyId]: hold,
+      }),
+    );
+  }
+
+  /**
+   * #529: a reservation that ended without an application (a reported failure, or swept as
+   * expired) frees its companies: its hold taken out of each item, only while it is this
+   * reservation's (`autoApplyId`). Each item read, then put at its version, at most 3 tries
+   * over writes made meanwhile; one still changing is left to its `expiresAt`, which ends it
+   * anyway. Returns how many it took out.
+   */
+  async releaseHold(
+    userId: string,
+    keys: string[],
+    autoApplyId: string,
+    now: Date,
+  ): Promise<number> {
+    let released = 0;
+    for (const key of keys) {
+      for (let tries = 1; tries <= HOLD_TRIES; tries++) {
+        const current = await this.get(userId, key);
+        if (current.held[autoApplyId] === undefined) break;
+        const held = Object.fromEntries(
+          Object.entries(activeHolds(current.held, now)).filter(([id]) => id !== autoApplyId),
+        );
+        const item = this.put(userId, key, current.applied, current.version, now, held);
+        try {
+          await transactWrite(this.client, { TransactItems: [item] });
+          released++;
+          break;
+        } catch (error) {
+          if (!cancelledAt(error, 0)) throw error;
+        }
+      }
+    }
+    return released;
   }
 
   /** #518: the applications that count for `job`'s cooldown (its own company's, and a match's). */
@@ -147,7 +292,7 @@ export class CompanyApplicationsRepository {
       const rest = Object.fromEntries(
         Object.entries(current.applied).filter(([id]) => id !== job.jobId),
       );
-      return [this.put(userId, key, rest, current.version, now)];
+      return [this.put(userId, key, rest, current.version, now, activeHolds(current.held, now))];
     });
   }
 
@@ -225,9 +370,21 @@ export class CompanyApplicationsRepository {
               ? earlier
               : now.toISOString();
           };
+          // #529: its own holds end here (it is now an application); the others' stay.
           return {
             items: each.map(({ key, current, others }) =>
-              this.put(userId, key, { ...others, [job.jobId]: at(current) }, current.version, now),
+              this.put(
+                userId,
+                key,
+                { ...others, [job.jobId]: at(current) },
+                current.version,
+                now,
+                Object.fromEntries(
+                  Object.entries(activeHolds(current.held, now)).filter(
+                    ([, hold]) => hold.jobId !== job.jobId,
+                  ),
+                ),
+              ),
             ),
           };
         }
@@ -236,7 +393,7 @@ export class CompanyApplicationsRepository {
         // or an earlier application kept by a re-apply): nothing to take out of that item.
         const items = each.flatMap(({ key, current, others }) =>
           job.appliedAt !== undefined && current.applied[job.jobId] === job.appliedAt
-            ? [this.put(userId, key, others, current.version, now)]
+            ? [this.put(userId, key, others, current.version, now, activeHolds(current.held, now))]
             : [],
         );
         return items.length > 0 ? { items } : {};
@@ -250,11 +407,18 @@ export class CompanyApplicationsRepository {
     applied: CompanyApplied['applied'],
     expectedVersion: number,
     now: Date,
+    /** #529: the holds to keep (the caller's choice; none by default). */
+    held: CompanyApplied['held'] = {},
   ): TransactItem {
     // An empty item from now: TTL skips times more than five years past (Math.max(0) = 1970).
     const newest = Math.max(
       now.getTime() - APPLIED_KEEP_DAYS * 86_400_000,
       ...Object.values(applied).map((at) => Date.parse(at)),
+    );
+    // #529: never gone before a hold in it ends.
+    const ttl = Math.max(
+      newest + APPLIED_KEEP_DAYS * 86_400_000,
+      ...Object.values(held).map((hold) => Date.parse(hold.expiresAt)),
     );
     return {
       Put: {
@@ -265,9 +429,10 @@ export class CompanyApplicationsRepository {
           type: 'company_applied',
           companyKey,
           applied,
+          ...(Object.keys(held).length > 0 ? { held } : {}),
           version: expectedVersion + 1,
-          // Gone once nothing in it is kept any more (an empty one at once).
-          ttl: Math.floor((newest + APPLIED_KEEP_DAYS * 86_400_000) / 1000),
+          // Gone once nothing in it is kept any more (an empty one at once, or once its holds end).
+          ttl: Math.floor(ttl / 1000),
           schemaVersion: 1,
         },
         ConditionExpression:

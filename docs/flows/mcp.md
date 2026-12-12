@@ -193,9 +193,10 @@ sequenceDiagram
   A->>M: application_packet {jobId, mode: auto, questions}
   M->>D: authorize (the grant, with its autoApply), count the call
   M->>D: Query usage GRANT#grantId#AUTO#RES# (sweep: past its hour → expired, slot back, pause)
-  M->>D: GetItem job, its résumé version, QUESTIONS, APPLICANT#companyKey, progress, the day's count
+  M->>D: GetItem job, its résumé version, QUESTIONS, APPLIED#companyKey (and a match's board's), progress, the day's count
   Note over M: any check failed: confirm_required {reasons}, nothing issued
-  M->>D: TransactWriteItems: PACKET#, packets count, audit agent.packet, RES#autoApplyId, ADD reserved (≤ cap), grant ConditionCheck
+  M->>D: TransactWriteItems: PACKET#, packets count, audit agent.packet, RES#autoApplyId, ADD reserved (≤ cap), APPLIED# hold at the version read (each key), grant ConditionCheck
+  Note over M: an APPLIED# item changed meanwhile: read it again, check the cooldown again, at most 3 tries
   M-->>A: packet + autoApplyId, expiresAt (1 hour), instructions
   A->>A: submits on the employer's site
   alt submitted
@@ -205,15 +206,22 @@ sequenceDiagram
     Note over M: past its hour: recorded, then paused (late_record)
   else failed
     A->>M: report_auto_apply_failure {autoApplyId}
-    M->>D: RES# failed + slot back; progress paused (agent_failure) + audit
+    M->>D: RES# failed + slot back; then its APPLIED# hold taken out; progress paused (agent_failure) + audit
   end
 ```
 
-- **The checks** (`autoApplyRefusals`, every one that fails is named): on (not locked, available or paused; a reservation past its hour since turning on reads as paused); `applications:write`, `documents:read` and `profile:read`; the assistant's own rating (`save_ratings`) at least the person's `minScore` (85 or more) **and** the ATS match of the résumé applying at least 80% (`ats_low` when there is none); the person's roles (in the title), companies (key or name) and locations (in a job location), each only when set; each listed question matched to a saved answer by `questionKey`; the apply link on a site in `AUTO_SUBMIT_SITES` (empty until a site is checked: every automatic packet is refused with `site_not_supported` today); the job's tailored résumé ready and marked approved by the person; 0013's company cooldown; and the day's count below the person's cap (5 or fewer). The cap is checked again by the reservation's own condition: a slot taken meanwhile answers `confirm_required` `daily_cap`.
+- **The checks** (`autoApplyRefusals`, every one that fails is named): on (not locked, available or paused; a reservation past its hour since turning on reads as paused); `applications:write`, `documents:read` and `profile:read`; the assistant's own rating (`save_ratings`) at least the person's `minScore` (85 or more) **and** the ATS match of the résumé applying at least 80% (`ats_low` when there is none); the person's roles (in the title), companies (key or name) and locations (in a job location), each only when set; each listed question matched to a saved answer by `questionKey`; the apply link on a site in `AUTO_SUBMIT_SITES` (empty until a site is checked: every automatic packet is refused with `site_not_supported` today); the job's tailored résumé ready and marked approved by the person; 0013's company cooldown (with the holds of packets still out, #529); no other packet for this job still out (`already_reserved`, #529); and the day's count below the person's cap (5 or fewer). The cap is checked again by the reservation's own condition: a slot taken meanwhile answers `confirm_required` `daily_cap`.
 - **The refusal** is a tool error with `structuredContent.error` `{code: confirm_required, reasons}`: nothing is issued or counted. The assistant asks the person and uses the manual packet.
 - **One reservation per application:** `usage` `GRANT#<grantId>#AUTO#RES#<autoApplyId>`, bound to the job, packet and grant, 1 hour, single use, and one slot of the day's count `GRANT#<grantId>#AUTO#DAY#<date>`.
+- **Where the cooldown is held (#529):** the reservation also holds 0013's company cooldown, in the same transaction. Each of the job's cooldown items (`APPLIED#<companyKey>`, and for a matched brought job its board's too, #518) is put whole at the version the check read, with a hold `held.<autoApplyId>` = `{jobId, reservedAt, expiresAt}` (the reservation's hour). The check counts every other job's hold still running as an application at its `reservedAt`, so:
+  - a second packet for the same employer while the first is out reads the hold and is refused (`confirm_required` `cooling_down`) before any form is filled;
+  - two packets at once both read the same version, and only one transaction passes: the other reads the items again, checks again, and is refused (at most 3 tries; still changing after that, it is refused as `cooling_down` too);
+  - a hold ends when its job is applied (the stage change's own put drops it, and the job's entry takes its place), when the reservation is released as failed or expired (its hold taken out after the reservation's own write, at the version read, at most 3 tries), or when its `expiresAt` passes: an ended hold no longer counts, with no sweep, and the next write of the item drops it;
+  - a second packet for the **same job** while another one's hold on it is still running is refused with `already_reserved` (a call repeated after a timeout would otherwise get a second live `autoApplyId`, and the same form could be submitted twice); the job's own holds never count toward its cooldown;
+  - the stage change itself doesn't count holds: it records an application already made, which is never refused for a packet still out;
+  - the item's `ttl` is never before its holds end.
 - **`record_application` with `autoApplyId`** needs the `packetId` too (400 `packet-needed`). The reservation must be the caller grant's, for this job and packet, and not committed or failed: otherwise 409 `auto-apply-mismatch`, nothing recorded, and auto-apply pauses (`auto_mismatch`). In time, the job is recorded with `confirmedBy: auto` and the reservation committed in the stage change's own transaction (it never counts toward a streak). Past its hour (or already swept as expired), it is still recorded, then auto-apply pauses (`late_record`) and the answer says so.
-- **`report_auto_apply_failure`** (scope `applications:write`): a reservation still open is marked failed, its slot given back, and auto-apply pauses (`agent_failure`); anything else, 409 `auto-apply-not-open`.
+- **`report_auto_apply_failure`** (scope `applications:write`): a reservation still open is marked failed, its slot given back, its cooldown hold taken out (#529), and auto-apply pauses (`agent_failure`); anything else, 409 `auto-apply-not-open`.
 - **Pauses** caused by an agent call are written on the progress (`GRANT#<grantId>#AUTO`, `pausedAt`, `pausedReason`) with a `grant.auto_apply_paused` audit entry, in one transaction. Undoing an automatic application in the app pauses it too (`auto_undone`, #248's stage side item). Only the person turns it on again.
 - **No new IAM right:** the MCP function already had `usage` `Query`, `GetItem`, `PutItem` and `UpdateItem`. The grants function gains `usage` `Query` (to read the reservations).
 

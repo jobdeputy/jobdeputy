@@ -1,5 +1,6 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { createLogger } from '@jobdeputy/shared';
 import {
   AUTO_APPLY_RESERVATION_SECONDS,
   type AutoApplyPauseReason,
@@ -12,9 +13,12 @@ import {
 
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt } from './client.js';
+import { CompanyApplicationsRepository } from './company-applications-repository.js';
 import { transactWrite } from './transact.js';
 
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+
+const logger = createLogger('auto-apply');
 
 /**
  * #248 (decision 0028): what agent calls change about auto-apply, in `usage` (the MCP function
@@ -85,6 +89,11 @@ export interface AutoApplyReservation {
   expiresAt: string;
   state: 'reserved' | 'committed' | 'failed' | 'expired';
   recordedAt?: string;
+  /**
+   * #529: the companies whose cooldown items hold this reservation (`cooldownKeys` of its job),
+   * so ending it without an application frees them. Absent on reservations made before #529.
+   */
+  companyKeys?: string[];
   ttl: number;
 }
 
@@ -371,6 +380,8 @@ export class AutoApplyRepository {
     packetId: string;
     dailyCap: number;
     at: Date;
+    /** #529: the companies the packet's transaction holds (`cooldownKeys` of the job). */
+    companyKeys?: string[];
   }): { items: [TransactItem, TransactItem]; reservation: AutoApplyReservation } {
     const { userId, grant, at } = input;
     const reservation: AutoApplyReservation = {
@@ -385,6 +396,7 @@ export class AutoApplyRepository {
       reservedAt: at.toISOString(),
       expiresAt: new Date(at.getTime() + AUTO_APPLY_RESERVATION_SECONDS * 1000).toISOString(),
       state: 'reserved',
+      ...(input.companyKeys?.length ? { companyKeys: input.companyKeys } : {}),
       ttl: Math.floor(at.getTime() / 1000) + RESERVATION_KEEP_DAYS * 24 * 3600,
     };
     return {
@@ -429,7 +441,8 @@ export class AutoApplyRepository {
   /**
    * #249: a reservation still reserved ends without an application (`expired`: its hour ran out;
    * `failed`: the assistant reported a failure), its slot given back when it is still its UTC
-   * day. Returns false when it was no longer reserved (nothing changed).
+   * day, then (#529) its hold on the companies' cooldown taken out. Returns false when it was no
+   * longer reserved (nothing changed).
    */
   async release(reservation: AutoApplyReservation, to: 'expired' | 'failed'): Promise<boolean> {
     const at = this.now();
@@ -466,11 +479,26 @@ export class AutoApplyRepository {
             : []),
         ],
       });
-      return true;
     } catch (error) {
       if (cancelledAt(error, 0)) return false;
       throw error;
     }
+    // #529: after the state, not in its transaction: a hold already gone (applied, or replaced)
+    // must not keep the reservation open. Left in place, a hold ends at its `expiresAt` anyway,
+    // so a failure here only keeps the employer cooling down until then (the safe side).
+    if (reservation.companyKeys?.length) {
+      await new CompanyApplicationsRepository(this.client, this.table)
+        .releaseHold(reservation.userId, reservation.companyKeys, reservation.autoApplyId, at)
+        .catch((error: unknown) => {
+          // IDs only: no person's data. The hold then ends at its expiresAt.
+          logger.warn('Could not free an automatic packet’s cooldown hold; it ends at its hour', {
+            autoApplyId: reservation.autoApplyId,
+            error: error as Error,
+          });
+          return 0;
+        });
+    }
+    return true;
   }
 
   /**

@@ -315,6 +315,7 @@ describe('the rules for automatic applications (#249)', () => {
         questions: ['What is your favourite colour?'],
         resume: { ready: true, approved: false },
         coolingDown: true,
+        alreadyReserved: true,
         usedToday: 5,
       }),
     ).toEqual([
@@ -326,6 +327,7 @@ describe('the rules for automatic applications (#249)', () => {
       'site_not_supported',
       'resume_not_approved',
       'cooling_down',
+      'already_reserved',
       'daily_cap',
     ]);
   });

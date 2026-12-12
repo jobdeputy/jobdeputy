@@ -4,6 +4,7 @@ import {
   APPLIED_KEEP_DAYS,
   CompanyApplicationsRepository,
   cooldownKeys,
+  cooldownTimes,
   mergeApplied,
   type StageGuardCheck,
 } from '../src/index.js';
@@ -304,5 +305,123 @@ describe('a brought job matched to a catalog posting shares its cooldown (#518)'
         catalogRef: { boardKey: 'workday:acme.wd5.myworkdayjobs.com/external' },
       }),
     ).toEqual([BROUGHT, 'workday:acme.wd5.myworkdayjobs.com/external']);
+  });
+});
+
+describe('a reserved packet holds the cooldown (#529)', () => {
+  const hold = (jobId: string, expiresAt = '2026-10-10T13:00:00.000Z') => ({
+    jobId,
+    reservedAt: NOW.toISOString(),
+    expiresAt,
+  });
+  const LATER = new Date('2026-10-10T12:30:00.000Z');
+
+  it('a hold written at the version read: a second one on the same read fails', async () => {
+    const { t, repo, stored } = setup();
+    const read = await repo.readFor(USER, job('j1'));
+    const first = repo.holdItems(USER, read, 'A1', hold('j1'), NOW);
+    const second = repo.holdItems(USER, read, 'A2', hold('j2'), NOW);
+    await t.client.send(new TransactWriteCommand({ TransactItems: first }));
+    await expect(
+      t.client.send(new TransactWriteCommand({ TransactItems: second })),
+    ).rejects.toMatchObject({ name: 'TransactionCanceledException' });
+    expect(stored()).toMatchObject({ applied: {}, held: { A1: hold('j1') }, version: 1 });
+    // Kept at least until the hold ends, though nothing is applied yet.
+    expect(stored()?.ttl).toBe(Date.parse(hold('j1').expiresAt) / 1000);
+    // Read again, the other job's running hold counts at its reservedAt; its own never does.
+    const again = await repo.readFor(USER, job('j2'));
+    expect(cooldownTimes(again, 'j2', LATER)).toEqual([NOW.toISOString()]);
+    expect(cooldownTimes(again, 'j1', LATER)).toEqual([]);
+    // Past its expiresAt it no longer counts, with no sweep.
+    expect(cooldownTimes(again, 'j2', new Date(hold('j1').expiresAt))).toEqual([]);
+  });
+
+  it('applying ends its own hold; the others’ running ones stay, ended ones go', async () => {
+    const { t, repo, guard, write, stored } = setup();
+    const holdFor = async (autoApplyId: string, h: ReturnType<typeof hold>) => {
+      const read = await repo.readFor(USER, job(h.jobId));
+      await t.client.send(
+        new TransactWriteCommand({
+          TransactItems: repo.holdItems(USER, read, autoApplyId, h, NOW),
+        }),
+      );
+    };
+    await holdFor('A1', hold('j1'));
+    // The same job reserved again (A1b): both its holds end with its apply.
+    await holdFor('A1b', hold('j1'));
+    await holdFor('A2', hold('j2'));
+    await holdFor('A3', hold('j3', '2026-10-10T12:10:00.000Z'));
+    await write(await guard.check(job('j1'), apply, LATER));
+    expect(stored()).toMatchObject({ applied: { j1: LATER.toISOString() }, version: 5 });
+    // j3's ran out at 12:10: dropped; j2's runs to 13:00: kept.
+    expect(stored()?.held).toEqual({ A2: hold('j2') });
+    // An undo (j1 undone at once) keeps the running holds too.
+    const undone = { ...job('j1'), appliedAt: LATER.toISOString(), stageAt: LATER.toISOString() };
+    await write(await guard.check(undone, undo, LATER));
+    expect(stored()).toMatchObject({ applied: {}, held: { A2: hold('j2') } });
+  });
+
+  it('an undo keeps the other jobs’ running holds, and takes out only its own entry', async () => {
+    const { t, repo, guard, write, stored } = setup();
+    await write(await guard.check(job('j1'), apply, NOW));
+    const read = await repo.readFor(USER, job('j2'));
+    await t.client.send(
+      new TransactWriteCommand({
+        TransactItems: repo.holdItems(USER, read, 'A2', hold('j2'), NOW),
+      }),
+    );
+    await write(await guard.check(justApplied('j1'), undo, LATER));
+    expect(stored()).toMatchObject({ applied: {}, held: { A2: hold('j2') }, version: 3 });
+    // The hold still counts against another job of the company.
+    expect(cooldownTimes(await repo.readFor(USER, job('j3')), 'j3', LATER)).toEqual([
+      NOW.toISOString(),
+    ]);
+  });
+
+  it('the stage change doesn’t count holds: an application already made is still recorded', async () => {
+    const { t, repo, guard } = setup({ limit: 1, days: 30 });
+    const read = await repo.readFor(USER, job('j1'));
+    await t.client.send(
+      new TransactWriteCommand({
+        TransactItems: repo.holdItems(USER, read, 'A1', hold('j1'), NOW),
+      }),
+    );
+    expect(await guard.check(job('j2'), apply, LATER)).toHaveProperty('items');
+  });
+
+  it('a released hold frees the company; only its own reservation’s, and at most 3 tries', async () => {
+    const { t, repo, stored } = setup();
+    const read = await repo.readFor(USER, job('j1'));
+    await t.client.send(
+      new TransactWriteCommand({
+        TransactItems: repo.holdItems(USER, read, 'A1', hold('j1'), NOW),
+      }),
+    );
+    // Another reservation (A9, of the same job or not) frees nothing.
+    expect(await repo.releaseHold(USER, [ACME], 'A9', LATER)).toBe(0);
+    expect(stored()?.held).toEqual({ A1: hold('j1') });
+    expect(await repo.releaseHold(USER, [ACME], 'A1', LATER)).toBe(1);
+    expect(stored()).not.toHaveProperty('held');
+    expect(stored()?.version).toBe(2);
+    // A company with no item: nothing to free.
+    expect(await repo.releaseHold(USER, ['lever:none'], 'A1', LATER)).toBe(0);
+
+    // Changed by another write before every try: it gives up after 3, leaving it to its hour.
+    const busy = setup();
+    const busyRead = await busy.repo.readFor(USER, job('j1'));
+    await busy.t.client.send(
+      new TransactWriteCommand({
+        TransactItems: busy.repo.holdItems(USER, busyRead, 'A1', hold('j1'), NOW),
+      }),
+    );
+    let writes = 0;
+    busy.t.hooks.beforePut = () => {
+      writes++;
+      const item = busy.stored();
+      if (item)
+        busy.t.items.set(`${USER}|APPLIED#${ACME}`, { ...item, version: Number(item.version) + 1 });
+    };
+    expect(await busy.repo.releaseHold(USER, [ACME], 'A1', LATER)).toBe(0);
+    expect(writes).toBe(3);
   });
 });
