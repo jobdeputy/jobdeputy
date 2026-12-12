@@ -309,8 +309,8 @@ describe('a brought job matched to a catalog posting shares its cooldown (#518)'
 });
 
 describe('a reserved packet holds the cooldown (#529)', () => {
-  const hold = (autoApplyId: string, expiresAt = '2026-10-10T13:00:00.000Z') => ({
-    autoApplyId,
+  const hold = (jobId: string, expiresAt = '2026-10-10T13:00:00.000Z') => ({
+    jobId,
     reservedAt: NOW.toISOString(),
     expiresAt,
   });
@@ -319,42 +319,46 @@ describe('a reserved packet holds the cooldown (#529)', () => {
   it('a hold written at the version read: a second one on the same read fails', async () => {
     const { t, repo, stored } = setup();
     const read = await repo.readFor(USER, job('j1'));
-    const first = repo.holdItems(USER, read, 'j1', hold('A1'), NOW);
-    const second = repo.holdItems(USER, read, 'j2', hold('A2'), NOW);
+    const first = repo.holdItems(USER, read, 'A1', hold('j1'), NOW);
+    const second = repo.holdItems(USER, read, 'A2', hold('j2'), NOW);
     await t.client.send(new TransactWriteCommand({ TransactItems: first }));
     await expect(
       t.client.send(new TransactWriteCommand({ TransactItems: second })),
     ).rejects.toMatchObject({ name: 'TransactionCanceledException' });
-    expect(stored()).toMatchObject({ applied: {}, held: { j1: hold('A1') }, version: 1 });
+    expect(stored()).toMatchObject({ applied: {}, held: { A1: hold('j1') }, version: 1 });
     // Kept at least until the hold ends, though nothing is applied yet.
-    expect(stored()?.ttl).toBe(Date.parse(hold('A1').expiresAt) / 1000);
+    expect(stored()?.ttl).toBe(Date.parse(hold('j1').expiresAt) / 1000);
     // Read again, the other job's running hold counts at its reservedAt; its own never does.
     const again = await repo.readFor(USER, job('j2'));
     expect(cooldownTimes(again, 'j2', LATER)).toEqual([NOW.toISOString()]);
     expect(cooldownTimes(again, 'j1', LATER)).toEqual([]);
     // Past its expiresAt it no longer counts, with no sweep.
-    expect(cooldownTimes(again, 'j2', new Date(hold('A1').expiresAt))).toEqual([]);
+    expect(cooldownTimes(again, 'j2', new Date(hold('j1').expiresAt))).toEqual([]);
   });
 
   it('applying ends its own hold; the others’ running ones stay, ended ones go', async () => {
     const { t, repo, guard, write, stored } = setup();
-    const holdFor = async (jobId: string, h: ReturnType<typeof hold>) => {
-      const read = await repo.readFor(USER, job(jobId));
+    const holdFor = async (autoApplyId: string, h: ReturnType<typeof hold>) => {
+      const read = await repo.readFor(USER, job(h.jobId));
       await t.client.send(
-        new TransactWriteCommand({ TransactItems: repo.holdItems(USER, read, jobId, h, NOW) }),
+        new TransactWriteCommand({
+          TransactItems: repo.holdItems(USER, read, autoApplyId, h, NOW),
+        }),
       );
     };
-    await holdFor('j1', hold('A1'));
-    await holdFor('j2', hold('A2'));
-    await holdFor('j3', hold('A3', '2026-10-10T12:10:00.000Z'));
+    await holdFor('A1', hold('j1'));
+    // The same job reserved again (A1b): both its holds end with its apply.
+    await holdFor('A1b', hold('j1'));
+    await holdFor('A2', hold('j2'));
+    await holdFor('A3', hold('j3', '2026-10-10T12:10:00.000Z'));
     await write(await guard.check(job('j1'), apply, LATER));
-    expect(stored()).toMatchObject({ applied: { j1: LATER.toISOString() }, version: 4 });
+    expect(stored()).toMatchObject({ applied: { j1: LATER.toISOString() }, version: 5 });
     // j3's ran out at 12:10: dropped; j2's runs to 13:00: kept.
-    expect(stored()?.held).toEqual({ j2: hold('A2') });
+    expect(stored()?.held).toEqual({ A2: hold('j2') });
     // An undo (j1 undone at once) keeps the running holds too.
     const undone = { ...job('j1'), appliedAt: LATER.toISOString(), stageAt: LATER.toISOString() };
     await write(await guard.check(undone, undo, LATER));
-    expect(stored()).toMatchObject({ applied: {}, held: { j2: hold('A2') } });
+    expect(stored()).toMatchObject({ applied: {}, held: { A2: hold('j2') } });
   });
 
   it('the stage change doesn’t count holds: an application already made is still recorded', async () => {
@@ -362,7 +366,7 @@ describe('a reserved packet holds the cooldown (#529)', () => {
     const read = await repo.readFor(USER, job('j1'));
     await t.client.send(
       new TransactWriteCommand({
-        TransactItems: repo.holdItems(USER, read, 'j1', hold('A1'), NOW),
+        TransactItems: repo.holdItems(USER, read, 'A1', hold('j1'), NOW),
       }),
     );
     expect(await guard.check(job('j2'), apply, LATER)).toHaveProperty('items');
@@ -373,24 +377,24 @@ describe('a reserved packet holds the cooldown (#529)', () => {
     const read = await repo.readFor(USER, job('j1'));
     await t.client.send(
       new TransactWriteCommand({
-        TransactItems: repo.holdItems(USER, read, 'j1', hold('A1'), NOW),
+        TransactItems: repo.holdItems(USER, read, 'A1', hold('j1'), NOW),
       }),
     );
-    // Another reservation of the same job (A9) frees nothing.
-    expect(await repo.releaseHold(USER, [ACME], 'j1', 'A9', LATER)).toBe(0);
-    expect(stored()?.held).toEqual({ j1: hold('A1') });
-    expect(await repo.releaseHold(USER, [ACME], 'j1', 'A1', LATER)).toBe(1);
+    // Another reservation (A9, of the same job or not) frees nothing.
+    expect(await repo.releaseHold(USER, [ACME], 'A9', LATER)).toBe(0);
+    expect(stored()?.held).toEqual({ A1: hold('j1') });
+    expect(await repo.releaseHold(USER, [ACME], 'A1', LATER)).toBe(1);
     expect(stored()).not.toHaveProperty('held');
     expect(stored()?.version).toBe(2);
     // A company with no item: nothing to free.
-    expect(await repo.releaseHold(USER, ['lever:none'], 'j1', 'A1', LATER)).toBe(0);
+    expect(await repo.releaseHold(USER, ['lever:none'], 'A1', LATER)).toBe(0);
 
     // Changed by another write before every try: it gives up after 3, leaving it to its hour.
     const busy = setup();
     const busyRead = await busy.repo.readFor(USER, job('j1'));
     await busy.t.client.send(
       new TransactWriteCommand({
-        TransactItems: busy.repo.holdItems(USER, busyRead, 'j1', hold('A1'), NOW),
+        TransactItems: busy.repo.holdItems(USER, busyRead, 'A1', hold('j1'), NOW),
       }),
     );
     let writes = 0;
@@ -400,7 +404,7 @@ describe('a reserved packet holds the cooldown (#529)', () => {
       if (item)
         busy.t.items.set(`${USER}|APPLIED#${ACME}`, { ...item, version: Number(item.version) + 1 });
     };
-    expect(await busy.repo.releaseHold(USER, [ACME], 'j1', 'A1', LATER)).toBe(0);
+    expect(await busy.repo.releaseHold(USER, [ACME], 'A1', LATER)).toBe(0);
     expect(writes).toBe(3);
   });
 });

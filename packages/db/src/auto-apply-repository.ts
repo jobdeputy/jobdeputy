@@ -485,13 +485,7 @@ export class AutoApplyRepository {
     // so a failure here only keeps the employer cooling down until then (the safe side).
     if (reservation.companyKeys?.length) {
       await new CompanyApplicationsRepository(this.client, this.table)
-        .releaseHold(
-          reservation.userId,
-          reservation.companyKeys,
-          reservation.jobId,
-          reservation.autoApplyId,
-          at,
-        )
+        .releaseHold(reservation.userId, reservation.companyKeys, reservation.autoApplyId, at)
         .catch(() => 0);
     }
     return true;

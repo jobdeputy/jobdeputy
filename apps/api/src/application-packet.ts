@@ -253,9 +253,9 @@ export async function applicationPacket(
         ? deps.auto.companyApplied.holdItems(
             userId,
             cooldownRead,
-            jobId,
+            reserved.reservation.autoApplyId,
             {
-              autoApplyId: reserved.reservation.autoApplyId,
+              jobId,
               reservedAt: reserved.reservation.reservedAt,
               expiresAt: reserved.reservation.expiresAt,
             },

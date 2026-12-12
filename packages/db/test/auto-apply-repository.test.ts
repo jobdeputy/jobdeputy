@@ -308,8 +308,7 @@ describe('auto-apply progress (#248, usage items)', () => {
     });
 
     it('#529: a released reservation frees its companies’ cooldown, only its own hold', async () => {
-      const hold = { autoApplyId: 'A1', reservedAt: 'r', expiresAt: '2026-12-04T11:00:00.000Z' };
-      const other = { ...hold, autoApplyId: 'A9' };
+      const hold = { jobId: 'J1', reservedAt: 'r', expiresAt: '2026-12-04T11:00:00.000Z' };
       const applied = (key: string, held: Record<string, unknown>) => ({
         userId: USER,
         sk: `APPLIED#${key}`,
@@ -322,8 +321,9 @@ describe('auto-apply progress (#248, usage items)', () => {
       const sent: TransactWriteCommand[] = [];
       const { repo } = setup(
         {
-          'APPLIED#name:acme': applied('name:acme', { J1: hold }),
-          'APPLIED#greenhouse:acme': applied('greenhouse:acme', { J1: other }),
+          'APPLIED#name:acme': applied('name:acme', { A1: hold }),
+          // The same job's other reservation (A9): not this one's to free.
+          'APPLIED#greenhouse:acme': applied('greenhouse:acme', { A9: hold }),
         },
         (cmd) => {
           if (cmd instanceof TransactWriteCommand) sent.push(cmd);
@@ -341,7 +341,7 @@ describe('auto-apply progress (#248, usage items)', () => {
       expect(put?.ExpressionAttributeValues?.[':expected']).toBe(4);
 
       // Freeing a hold never fails the release: the hold ends at its hour anyway.
-      const failing = setup({ 'APPLIED#name:acme': applied('name:acme', { J1: hold }) }, (cmd) => {
+      const failing = setup({ 'APPLIED#name:acme': applied('name:acme', { A1: hold }) }, (cmd) => {
         const items = (cmd as TransactWriteCommand).input.TransactItems ?? [];
         if (items[0]?.Put) throw new Error('throttled');
         return {};

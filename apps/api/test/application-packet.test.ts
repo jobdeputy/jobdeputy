@@ -766,8 +766,8 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       expect(usage.items.get('APPLIED#greenhouse:acme')).toMatchObject({
         version: 2,
         held: {
-          [JOB]: {
-            autoApplyId: JSON.parse(first.body).autoApplyId,
+          [JSON.parse(first.body).autoApplyId]: {
+            jobId: JOB,
             reservedAt: AT.toISOString(),
             expiresAt: '2026-12-03T11:00:00.000Z',
           },
@@ -801,8 +801,8 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       onePlaceLeft(usage);
       expect((await ask2(d, JOB)).statusCode).toBe(200);
       expect((await ask2(d, JOB2)).statusCode).toBe(200);
-      expect(usage.items.get('APPLIED#greenhouse:acme').held).toHaveProperty(JOB);
-      expect(usage.items.get('APPLIED#lever:globex').held).toHaveProperty(JOB2);
+      expect(usage.items.get('APPLIED#greenhouse:acme').held.A1.jobId).toBe(JOB);
+      expect(usage.items.get('APPLIED#lever:globex').held.A1.jobId).toBe(JOB2);
     });
 
     it('a hold that ran out no longer blocks, and the next write drops it', async () => {
@@ -812,15 +812,17 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
         'greenhouse:acme',
         { x: '2026-12-01T00:00:00.000Z', y: '2026-12-02T00:00:00.000Z' },
         {
-          [JOB]: {
-            autoApplyId: 'OLD',
+          OLD: {
+            jobId: JOB,
             reservedAt: '2026-12-03T08:59:00.000Z',
             expiresAt: '2026-12-03T09:59:00.000Z',
           },
         },
       );
       expect((await ask2(d, JOB2)).statusCode).toBe(200);
-      expect(Object.keys(usage.items.get('APPLIED#greenhouse:acme').held)).toEqual([JOB2]);
+      expect(usage.items.get('APPLIED#greenhouse:acme').held).toEqual({
+        A1: expect.objectContaining({ jobId: JOB2 }),
+      });
     });
 
     it('a cancelled packet (its failure reported) frees the employer', async () => {
@@ -829,7 +831,7 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       const first = JSON.parse((await ask2(d, JOB)).body);
       expect(await reasons(ask2(d, JOB2))).toEqual(['cooling_down']);
       // What AutoApplyRepository.release does once the reservation is marked failed.
-      expect(await repo.releaseHold('u1', ['greenhouse:acme'], JOB, first.autoApplyId, AT)).toBe(1);
+      expect(await repo.releaseHold('u1', ['greenhouse:acme'], first.autoApplyId, AT)).toBe(1);
       expect((await ask2(d, JOB2)).statusCode).toBe(200);
     });
 
@@ -849,8 +851,8 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       const other = autoDeps(at({ [JOB]: ACME, [JOB2]: brought }));
       onePlaceLeft(other.usage);
       expect((await ask2(other.d, JOB2)).statusCode).toBe(200);
-      expect(other.usage.items.get('APPLIED#greenhouse:acme').held).toHaveProperty(JOB2);
-      expect(other.usage.items.get('APPLIED#name:acme').held).toHaveProperty(JOB2);
+      expect(other.usage.items.get('APPLIED#greenhouse:acme').held.A1.jobId).toBe(JOB2);
+      expect(other.usage.items.get('APPLIED#name:acme').held.A1.jobId).toBe(JOB2);
       expect(other.autoApply.reserveItems).toHaveBeenCalledWith(
         expect.objectContaining({ companyKeys: ['name:acme', 'greenhouse:acme'] }),
       );

@@ -30,7 +30,8 @@ type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[numb
 export interface CompanyApplied {
   applied: Record<string, string>;
   /**
-   * #529: automatic packets reserved for this company's jobs and not yet ended, `jobId → hold`.
+   * #529: automatic packets reserved for this company's jobs and not yet ended, `autoApplyId →
+   * hold` (by reservation, so one job's two reservations each end their own).
    * Written in the packet's own transaction at the version read, so two reservations for one
    * employer can't both pass; one ends by its job's apply (the stage change drops it), by a
    * reported failure (`releaseHold`), or by its `expiresAt` passing (it then no longer counts,
@@ -43,7 +44,7 @@ export interface CompanyApplied {
 
 /** #529: an automatic packet's hold on a company's cooldown (its reservation's hour). */
 export interface CooldownHold {
-  autoApplyId: string;
+  jobId: string;
   reservedAt: string;
   expiresAt: string;
 }
@@ -78,13 +79,12 @@ export function cooldownTimes(reads: CooldownRead[], jobId: string, now: Date): 
   const others = (all: Record<string, string>) =>
     Object.fromEntries(Object.entries(all).filter(([id]) => id !== jobId));
   const applied = mergeApplied(reads.map(({ current }) => others(current.applied)));
+  // By job: one job held twice (or in two items) counts once, at its later reservation.
   const held = mergeApplied(
-    reads.map(({ current }) =>
-      others(
-        Object.fromEntries(
-          Object.entries(activeHolds(current.held, now)).map(([id, hold]) => [id, hold.reservedAt]),
-        ),
-      ),
+    reads.flatMap(({ current }) =>
+      Object.values(activeHolds(current.held, now))
+        .filter((hold) => hold.jobId !== jobId)
+        .map((hold) => ({ [hold.jobId]: hold.reservedAt })),
     ),
   );
   // A job both applied and held (its apply raced its own hold's end) counts once.
@@ -200,14 +200,14 @@ export class CompanyApplicationsRepository {
   holdItems(
     userId: string,
     reads: CooldownRead[],
-    jobId: string,
+    autoApplyId: string,
     hold: CooldownHold,
     now: Date,
   ): TransactItem[] {
     return reads.map(({ key, current }) =>
       this.put(userId, key, current.applied, current.version, now, {
         ...activeHolds(current.held, now),
-        [jobId]: hold,
+        [autoApplyId]: hold,
       }),
     );
   }
@@ -222,7 +222,6 @@ export class CompanyApplicationsRepository {
   async releaseHold(
     userId: string,
     keys: string[],
-    jobId: string,
     autoApplyId: string,
     now: Date,
   ): Promise<number> {
@@ -230,9 +229,9 @@ export class CompanyApplicationsRepository {
     for (const key of keys) {
       for (let tries = 1; tries <= HOLD_TRIES; tries++) {
         const current = await this.get(userId, key);
-        if (current.held[jobId]?.autoApplyId !== autoApplyId) break;
+        if (current.held[autoApplyId] === undefined) break;
         const held = Object.fromEntries(
-          Object.entries(activeHolds(current.held, now)).filter(([id]) => id !== jobId),
+          Object.entries(activeHolds(current.held, now)).filter(([id]) => id !== autoApplyId),
         );
         const item = this.put(userId, key, current.applied, current.version, now, held);
         try {
@@ -360,7 +359,7 @@ export class CompanyApplicationsRepository {
               ? earlier
               : now.toISOString();
           };
-          // #529: its own hold ends here (it is now an application); the others' stay.
+          // #529: its own holds end here (it is now an application); the others' stay.
           return {
             items: each.map(({ key, current, others }) =>
               this.put(
@@ -370,7 +369,9 @@ export class CompanyApplicationsRepository {
                 current.version,
                 now,
                 Object.fromEntries(
-                  Object.entries(activeHolds(current.held, now)).filter(([id]) => id !== job.jobId),
+                  Object.entries(activeHolds(current.held, now)).filter(
+                    ([, hold]) => hold.jobId !== job.jobId,
+                  ),
                 ),
               ),
             ),
