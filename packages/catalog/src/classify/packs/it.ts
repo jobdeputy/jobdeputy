@@ -150,6 +150,13 @@ const NOT_COMPANY_SYSTEMS = [
   ...NOT_COMPUTERS,
   ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle'],
   ...['automotive', 'ship', 'vessel', 'marine', 'maritime', 'satellite', 'spacecraft', 'space'],
+  ...['railway', 'railroad'],
+];
+
+/** #515: a clinical trial's or a medical device's endpoints, not a company's laptops. */
+const NOT_IT_ENDPOINTS = [
+  ...['clinical', 'trial', 'medical', 'device', 'oncology', 'adjudication', 'study'],
+  ...['biomarker', 'pharmacovigilance', 'diagnostic', 'patient'],
 ];
 
 /** A front desk that is not IT's. */
@@ -463,7 +470,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
       // #515: what the "Web Designer" name misses; a bare one is the name's (0.95 sure).
-      { phrase: 'staff web designer' },
+      { phrase: 'staff web designer', none: ['print', 'graphic', 'packaging'] },
       { phrase: 'web design engineer' },
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
@@ -525,9 +532,9 @@ const IT_RULES: readonly TitleRule[] = [
       })),
       { phrase: 'active directory' },
       // #515: the laptops and phones a company manages; not a clinical trial's endpoints.
-      { phrase: 'endpoint system engineer' },
-      { phrase: 'endpoint system administrator' },
-      { phrase: 'endpoint management' },
+      ...['endpoint system engineer', 'endpoint system administrator', 'endpoint management'].map(
+        (phrase) => ({ phrase, none: NOT_IT_ENDPOINTS }),
+      ),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
         phrase: `data center ${role}`,
@@ -577,6 +584,7 @@ const IT_RULES: readonly TitleRule[] = [
       // #515: a developer builds software; an AR or VR engineer may build optics or displays.
       ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].map((what) => ({
         phrase: `${what} developer`,
+        none: ['optic', 'optics', 'optical', 'display', 'waveguide', 'photonics', 'firmware'],
       })),
       // A company's own business applications, built and run by its IT team.
       ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
