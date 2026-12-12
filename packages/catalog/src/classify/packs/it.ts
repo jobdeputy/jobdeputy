@@ -142,6 +142,22 @@ const NOT_SOFTWARE_QUALITY = [
   ...['water', 'environmental'],
 ];
 
+/**
+ * #515: a plant's, a grid's, a vehicle's, a ship's or a spacecraft's systems, not a company's
+ * own business applications.
+ */
+const NOT_COMPANY_SYSTEMS = [
+  ...NOT_COMPUTERS,
+  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle'],
+  ...['automotive', 'ship', 'vessel', 'marine', 'maritime', 'satellite', 'spacecraft', 'space'],
+  ...['railway', 'railroad', 'spaceflight', 'rocket', 'locomotive', 'rolling', 'train'],
+  ...['nuclear', 'building', 'process', 'controls', 'scada', 'plc', 'industrial'],
+  ...['instrumentation', 'dcs'],
+];
+
+/** #515: print and graphic design, not a website's. */
+const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
+
 /** A front desk that is not IT's. */
 const NOT_IT_DESKS = [
   ...['rental', 'hire', 'hotel', 'facilities', 'reception', 'guest', 'housing', 'customer'],
@@ -387,6 +403,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data warehousing' },
       { all: ['datawarehouse'] },
       { phrase: 'data migration' },
+      // #515 and the labelled set: a database's reliability engineer.
+      { phrase: 'database reliability engineer' },
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -447,6 +465,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interaction designer' },
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
+      // #515: what the "Web Designer" name misses; a bare one is the name's (0.95 sure).
+      ...['staff web designer', 'web design engineer'].map((phrase) => ({ phrase, none: NOT_WEB })),
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
       {
@@ -552,6 +572,21 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'tech lead' },
       { phrase: 'developer advocate' },
       { phrase: 'developer relation' },
+      // #515: a developer builds software; an AR or VR engineer may build optics or displays.
+      ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].map((what) => ({
+        phrase: `${what} developer`,
+        none: [
+          ...['optic', 'optics', 'optical', 'display', 'displays', 'waveguide', 'photonic'],
+          'photonics',
+        ],
+      })),
+      // A company's own business applications, built and run by its IT team.
+      ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
+        ['engineer', 'developer'].map((role) => ({
+          phrase: `${what} ${role}`,
+          none: NOT_COMPANY_SYSTEMS,
+        })),
+      ),
       { all: ['software', 'solution', 'architect'] },
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
@@ -678,6 +713,11 @@ const STAFF_BEFORE = [
   ...['software', 'data', 'machine learning', 'ml', 'security', 'backend', 'frontend'],
   ...['full stack', 'platform', 'infrastructure', 'cloud', 'site reliability', 'product'],
   ...['research', 'applied', 'mobile', 'ios', 'android', 'qa', 'test', 'network'],
+  // #515.
+  ...['web', 'database', 'xr', 'mixed reality', 'augmented reality', 'virtual reality'],
+  // Level phrases are read as written, not made singular: both forms.
+  ...['business system', 'enterprise application', 'people system'],
+  ...['business systems', 'enterprise applications', 'people systems'],
 ];
 
 /**
@@ -711,6 +751,9 @@ export const itPack: FieldPack = {
   aliases: IT_ALIASES,
   spellings: {
     swe: 'software engineer',
+    // #515: a feed's own spelling.
+    backendengineer: 'backend engineer',
+    backendengineers: 'backend engineers',
     sde: 'software development engineer',
     sdet: 'software development engineer in test',
     sre: 'site reliability engineer',

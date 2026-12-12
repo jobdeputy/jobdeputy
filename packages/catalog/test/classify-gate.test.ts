@@ -13,10 +13,11 @@ import { loadLabelledSet, measure, type Scored } from './labelled-set.js';
  * and 85% recall, confirmed by the maintainer on #379 (2026-12-11). The first measurement
  * (2026-12-10) gave precision 99.0% (301/304) and recall 77.6% (301/388). After the
  * maintainer's two rulings (https://github.com/jobdeputy/jobdeputy/issues/379#issuecomment-7636638957) (engineering managers and team leads are IT; product managers of a
- * financial product are `unsure`), precision is 99.7% (327/328) and recall 84.3% (327/388).
- * Precision is gated at its target. Recall is still below its target, so it is gated at a
- * floor just under what was measured, to catch a regression; raise it as the pack improves,
- * up to 85%. Never lower a threshold or change a label to make this pass.
+ * financial product are `unsure`), precision was 99.7% (327/328) and recall 84.3% (327/388).
+ * After #515 (rules for IT titles dev's boards left), precision is 99.7% (328/329) and recall
+ * 84.5% (328/388). Recall is still below its target, so it is gated at a floor just under
+ * what was measured, to catch a regression; raise it as the pack improves, up to 85%. Never
+ * lower a threshold or change a label to make this pass.
  *
  * Precision depends on how much of the set is IT (28.6% of its rows; a real feed has far less), so
  * the share of non-IT jobs called IT is gated too: 0.11% (1/911) measured, at most 1%.

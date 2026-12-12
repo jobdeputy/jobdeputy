@@ -783,7 +783,194 @@ export const LEADERSHIP_CASES: readonly TitleCase[] = [
     'Sells or markets: pre-sales engineering is a sales job.',
     'Sales Engineering Manager',
     'Solutions Engineering Manager',
-    'Engineering Manager, Marketing Technology',
+  ),
+];
+
+/**
+ * #515: titles Check 1 of #500 found unclassified on dev's seed boards, and the labelled
+ * set's own. A team's word behind the role still refuses (see `TEAM_SUFFIX`, a known limit).
+ */
+export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
+  { title: 'Staff Web Designer', field: 'it', family: 'design', level: 'lead' },
+  { title: 'Senior Staff Web Designer', field: 'it', family: 'design', level: 'principal' },
+  { title: 'Staff XR Developer', field: 'it', family: 'software', level: 'lead' },
+  { title: 'Staff Business Systems Engineer', field: 'it', family: 'software', level: 'lead' },
+  {
+    title: 'Senior Staff Business Systems Engineer',
+    field: 'it',
+    family: 'software',
+    level: 'principal',
+  },
+  {
+    title: 'Senior Staff Database Reliability Engineer',
+    field: 'it',
+    family: 'data',
+    level: 'principal',
+  },
+  ...it(
+    'software',
+    'BackendEngineer, Source Code: Repository Services (Ruby)',
+    'BackendEngineers',
+    'Mixed Reality Developer',
+    'XR Developer',
+    'People Systems Engineer',
+    'Senior Business Systems Engineer, Quote-to-Cash',
+    'Enterprise Applications Engineer, Zendesk',
+  ),
+  ...it('data', 'Database Reliability Engineer'),
+  ...it('design', 'Web Design Engineer'),
+  ...not(
+    'A team’s word in the part that names the role, or in a part before it, is another field’s job.',
+    'Marketing Data Scientist',
+    'Sales Engineer, Data Platform',
+    'Talent Acquisition Partner, Engineering',
+    'Legal Counsel - Software',
+    'Workforce Planning Analyst - Data Engineer',
+    'Procurement - Data Analyst',
+    'Marketing - Data Engineer',
+    'Talent Acquisition, Backend Engineer',
+    'Marketing Operations - Salesforce Developer',
+  ),
+  ...not(
+    'Sales, account and legal words count anywhere: behind an engineering manager they are pre-sales or a lawyer’s work.',
+    'Engineering Manager, Sales Engineering',
+    'Engineering Team Lead, Sales',
+    'Engineering Manager, Account Management',
+    'Engineering Manager, Legal',
+    'Data Engineer - Sales Engineering',
+    'Data Engineer / Sales Engineer',
+    'Sales Operations, Data Analyst',
+    'Legal Operations - Data Analyst',
+    'Engineering Manager, Transportation',
+  ),
+  ...not(
+    'A road’s, a plant’s, a grid’s or a test flight’s systems, not a company’s computers.',
+    'Traffic Incident Management Engineer',
+    'Incident Management Engineer, Highway',
+    'Flight Test Data Systems Engineer',
+    'Data Systems Engineer - Aerospace',
+    'Data Systems Engineer, Power',
+    'Data Reliability Engineer - Water Utility',
+    'Data Reliability Engineer, Power Plant',
+    'Business Systems Engineer, Power',
+  ),
+  ...not(
+    'A clinical trial’s or a medical device’s endpoints, or "endpoint" with no role of IT.',
+    'Endpoint Adjudication Specialist',
+    'Endpoint Specialist',
+    'Senior Endpoint Engineer - Medical Devices',
+    'Endpoint Engineer, Medical Imaging',
+  ),
+  ...not(
+    'A product manager’s, designer’s, programme manager’s or administrator’s team word is the job’s own.',
+    'Product Manager, Marketing',
+    'Product Manager - Talent',
+    'Product Designer, Marketing',
+    'Technical Program Manager, Procurement',
+    'Systems Administrator - Purchasing',
+    'IT Specialist, Procurement',
+    'Engineering Manager, Recruiting',
+    'Software Engineering Manager, Recruiting',
+    'Engineering Program Manager, Recruiting',
+    'Engineering Program Manager - Talent Acquisition',
+    'Engineering Product Manager, Marketing',
+    'Engineering Data Analyst - Talent',
+    'Developer Advocate, Marketing',
+    'Engineering Manager - Marketing',
+  ),
+  ...not(
+    'A later part that names a team’s role of its own is that role’s job, behind an engineer too.',
+    'Data Engineer / Recruiting Coordinator',
+    'Data Engineer - Talent Acquisition Partner',
+    'Data Engineer - Talent Acquisition Specialist',
+    'Data Engineer, Marketing Manager',
+  ),
+  ...not(
+    'Endpoint and incident management: the same words name clinical trials’, vendors’ support and safety work (dropped for precision).',
+    'Clinical Endpoint Management Specialist',
+    'Endpoint Management Lead, Clinical Trials',
+    'Endpoint Systems Engineer, Medical Devices',
+    'Endpoint Management Solutions Engineer',
+    'Incident Management Engineer, Nuclear',
+  ),
+  ...not('Optics or displays, not software.', 'XR Developer, Optics', 'XR Developer, Photonic'),
+  ...not(
+    'Print design.',
+    'Staff Web Designer - Print',
+    'Staff Web Designer - Graphics',
+    'Staff Web Designer, Printing',
+    'Web Design Engineer, Print',
+    'Web Design Engineer - Printed Materials',
+  ),
+  ...not(
+    'A railway’s, a rocket’s or a plant’s systems.',
+    'Business Systems Engineer, Railway',
+    'Business Systems Engineer - Spaceflight',
+    'Business Systems Engineer, Rolling Stock',
+    'Business Systems Engineer, Building Automation',
+    'Enterprise Application Engineer, Nuclear',
+    'Business Systems Engineer - Controls',
+    'Business Systems Engineer, SCADA',
+    'Business Systems Engineer, Industrial',
+  ),
+  ...not(
+    'Lighting’s, a medical device’s or a building’s design systems.',
+    'Lighting Design Systems Engineer',
+    'Design Systems Engineer, Medical Devices',
+  ),
+  ...not(
+    'A chip’s, a car’s or a cabin’s design systems.',
+    'ASIC Design Systems Engineer',
+    'Design Systems Engineer - Automotive',
+    'Design Systems Engineer, Aircraft Interiors',
+  ),
+  ...not(
+    'Threat research that is not computers’.',
+    'Threat Research Scientist, Biodefense',
+    'Threat Research Analyst, Biodefense',
+  ),
+  ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
+  ...not(
+    'A team’s own analyst or data scientist is the team’s job, behind the role too.',
+    'Data Analyst - Marketing',
+    'Data Analyst, Workforce Planning',
+    'Business Intelligence Analyst, Talent Acquisition',
+    'Data Analyst - Procurement',
+    'Data Scientist, Marketing',
+    'Machine Learning Scientist, Marketing',
+    'Security Analyst, Marketing',
+  ),
+  ...not('A clinical trial’s endpoints.', 'Endpoint Engineer, Clinical Trials'),
+  ...not(
+    'Engineering that is not software keeps its word anywhere in the title.',
+    'Infrastructure Engineer - Civil',
+    'Forward Deployed Field Engineer',
+    'Systems Engineer, Electrical',
+  ),
+  ...not(
+    'Rightly outside the pack (#515): the title names no field, and the part that would is a team’s or a product’s ("Research Engineer, Agentic Systems"), or the words are a plant’s as often as software’s ("Production Engineer", "Security Systems Engineer" for cameras and alarms).',
+    'Research Engineer, Agentic Systems',
+    'Research Engineer, Benchmarks & Evaluation',
+    'Production Engineer - Database Operations',
+    'Security Systems Engineer',
+    'Platform Intelligence Engineer',
+    'Migration Engineer - GitLab Dedicated',
+    'Applied Scientist Intern',
+  ),
+  ...not(
+    'Rightly outside the pack (#515, #379’s ruling): a bare principal engineer or director of engineering says nothing of software.',
+    'Principal Engineer, Monetization Engineering',
+    'Director of Engineering, Database Excellence',
+    'Senior Manager, Enterprise Application Development Engineering',
+  ),
+  ...not(
+    'Rightly outside the pack (#515): pre-sales, support and customer success, until the maintainer decides; and governance or compliance that is legal work.',
+    'AI Solutions Engineer',
+    'Support Engineer',
+    'Solutions Architect - Federal',
+    'Customer Success Engineer',
+    'Professional Services Technical Architect - West',
+    'Principal Security GRC Manager, Legal Assurance (USA)',
   ),
 ];
 
@@ -796,13 +983,106 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...NEGATIVE_CASES,
   ...REVIEW_CASES,
   ...LEADERSHIP_CASES,
+  ...UNCLASSIFIED_515_CASES,
 ];
+
+/**
+ * #515: titles of IT work whose words also name a hardware, a clinical, a plant's or an
+ * intelligence analyst's job. Rules for them gave new wrong answers in review after review,
+ * so they were dropped (precision first).
+ */
+const SAME_WORDS =
+  '#515: the same words name work that is not IT (optics, clinical endpoints, chip and building design systems, plant and spacecraft data systems, terrorism research); dropped for precision.';
+
+/**
+ * #515: a team's word (marketing, talent, procurement) behind a building role is whose team it
+ * is, not another field's job. The pack refuses its `NOT_IT` words anywhere in the title, and a
+ * rule to tell a team's name from a team's own role was dropped after six reviews found new
+ * wrong answers in each (precision first).
+ */
+const TEAM_SUFFIX =
+  '#515: a team’s word behind the role is refused anywhere in the title; telling a team’s name from its own role was dropped for precision.';
 
 /**
  * What the pack gets wrong today, with the reason; each is a failing test, so a fix shows.
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
+  {
+    title: 'Senior Staff Software Engineer, Marketing Technology',
+    field: 'it',
+    family: 'software',
+    why: TEAM_SUFFIX,
+  },
+  {
+    title: 'Senior Engineer, Backend, Procurement',
+    field: 'it',
+    family: 'software',
+    why: TEAM_SUFFIX,
+  },
+  { title: 'AI Engineer, Marketing', field: 'it', family: 'data', why: TEAM_SUFFIX },
+  { title: 'Analytics Engineer, Marketing', field: 'it', family: 'data', why: TEAM_SUFFIX },
+  { title: 'Machine Learning Engineer, Marketing', field: 'it', family: 'data', why: TEAM_SUFFIX },
+  { title: 'BI Developer - Marketing', field: 'it', family: 'data', why: TEAM_SUFFIX },
+  {
+    title: 'Forward Deployed Reliability Engineer',
+    field: 'it',
+    family: 'software',
+    why: SAME_WORDS,
+  },
+  { title: 'Augmented Reality Engineer', field: 'it', family: 'software', why: SAME_WORDS },
+  { title: 'Manager Data Reliability Engineering', field: 'it', family: 'data', why: SAME_WORDS },
+  { title: 'Lead Data Systems Engineer', field: 'it', family: 'data', why: SAME_WORDS },
+  { title: 'Threat Research Engineer', field: 'it', family: 'security', why: SAME_WORDS },
+  {
+    title: 'Senior Threat Research Engineer, Security Factory: Threat Research',
+    field: 'it',
+    family: 'security',
+    why: SAME_WORDS,
+  },
+  { title: 'Senior Design Systems Engineer', field: 'it', family: 'design', why: SAME_WORDS },
+  { title: 'Endpoint Administrator', field: 'it', family: 'it-support', why: SAME_WORDS },
+  { title: 'Endpoint Systems Engineer', field: 'it', family: 'it-support', why: SAME_WORDS },
+  { title: 'Incident Management Engineer', field: 'it', family: 'cloud', why: SAME_WORDS },
+  {
+    title: 'Endpoint Engineer - Mobile Device Management',
+    field: 'it',
+    family: 'it-support',
+    why: SAME_WORDS,
+  },
+  {
+    title: 'Data Engineer - Talent Acquisition Operations',
+    field: 'it',
+    family: 'data',
+    why: TEAM_SUFFIX,
+  },
+  {
+    title: 'Software Engineer - Recruiting Coordinator',
+    field: 'unclassified',
+    why: '#515: the rule refuses the team’s word anywhere, but the tables’ exact "Software Engineer" for the first part still gives it.',
+  },
+  {
+    title: 'Engineering Manager, Marketing Technology',
+    field: 'it',
+    family: 'software',
+    why: TEAM_SUFFIX,
+  },
+  {
+    title: 'Web Designer, Marketing',
+    field: 'unclassified',
+    why: '#515: a rule refuses the team’s word anywhere, but the pack’s names and the tables read just the part they ask, and "Web Designer" is a name.',
+  },
+  {
+    title: 'Marketing - Software Engineer',
+    field: 'unclassified',
+    why: '#515: as above, the tables’ exact "Software Engineer" for the later part.',
+  },
+  {
+    title: 'Privacy and Civil Liberties Software Engineer, Internship',
+    field: 'it',
+    family: 'software',
+    why: '#515: "civil" is one of the pack’s `never` words, which are single words, and it is in the part that names the role; "civil liberties" is no civil engineering, but the core has no phrase to tell them apart.',
+  },
   {
     title: 'Software Engineering - Product Manager',
     field: 'it',
