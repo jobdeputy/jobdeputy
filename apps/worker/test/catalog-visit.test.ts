@@ -1366,7 +1366,7 @@ describe('descriptions (#381)', () => {
     });
     await w.run();
     expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
+    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
   });
 
@@ -1829,7 +1829,7 @@ describe('descriptions (#381)', () => {
           answers: { [posting('1')]: {} },
         });
         await w.run();
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
         expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
       } finally {
         adapterMode.inList = true;
@@ -2072,6 +2072,50 @@ describe('descriptions (#381)', () => {
       });
     }
 
+    // #517: a request answered with a text stored, or with its posting gone, carries no
+    // `triedAt`; a delivery again of the same message must not read its posting once more.
+    it('asks no requested posting twice that was stored or found gone, on a delivery again', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2', 'job-3'],
+          },
+          // job-3's text was stored before (its file missing): asked again, none came.
+          jobs: [
+            waitingJob('1'),
+            waitingJob('2'),
+            waitingJob('3', { detail: { state: 'fetched' } }),
+          ],
+          answers: { [posting('1')]: { description: TEXT }, [posting('3')]: {} },
+        });
+        const end = w.deps.visits.endVisit;
+        w.deps.visits.endVisit = async () => {
+          throw new Error('DynamoDB is not answering');
+        };
+        await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+        w.deps.visits.endVisit = end;
+        const asked = w.calls.requests.filter((url) => url.includes('/posting/')).length;
+        expect(asked).toBe(3);
+        expect(w.jobs.get('job-1')?.detail.state).toBe('fetched');
+        expect(w.jobs.get('job-1')?.detail.settledAt).toBeDefined();
+        expect(w.jobs.get('job-2')?.detail.goneAt).toBeDefined();
+        expect(w.jobs.get('job-3')?.detail.settledAt).toBeDefined();
+        w.tick(60_000);
+        await runVisit(w.deps, w.message(1));
+        // No posting asked again, and every request settled as answered.
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(asked);
+        expect(w.calls.ended[0]?.detailsDone).toEqual(
+          expect.arrayContaining(['job-1', 'job-2', 'job-3']),
+        );
+        expect(w.jobs.get('job-1')?.detail.state).toBe('fetched');
+        expect(w.jobs.get('job-2')?.detail.state).toBe('not_needed');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('asks again, on a delivery again, only a posting our own storage failed for', async () => {
       adapterMode.inList = false;
       try {
@@ -2097,7 +2141,7 @@ describe('descriptions (#381)', () => {
         w.tick(60_000);
         await runVisit(w.deps, w.message(1));
         // Its try was uncounted (ours): asked again, stored, and its request settled.
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched', settledAt: expect.any(String) });
         expect(w.calls.ended[0]?.detailsDone).toContain('job-1');
       } finally {
         adapterMode.inList = true;

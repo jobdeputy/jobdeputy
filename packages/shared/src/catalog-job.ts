@@ -106,11 +106,15 @@ export interface CatalogJob {
    * others first, and how many visits it failed in (at `TEXT_TRIES` it is waited for no more).
    * `kept` (#381): wanted again only to read its facts for a new field, its stored text still
    * the job's and still served.
+   * `settledAt` (#517): with `fetched`, the visit's time when a person's request was answered
+   * by it (its text stored, or none while one stored before stays), so a delivery again of the
+   * same visit does not read the posting twice.
    */
   detail: {
     state: 'wanted' | 'fetched' | 'not_needed';
     kept?: true;
     goneAt?: string;
+    settledAt?: string;
     triedAt?: string;
     tries?: number;
   };
