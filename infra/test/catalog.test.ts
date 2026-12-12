@@ -741,7 +741,11 @@ describe('the catalog tables (#369)', () => {
       // A leg's claim, read back when its write is refused.
       '/catalog/repair/legs/*',
     ]);
-    expect(keysOf('s3:DeleteObject')).toEqual(['/catalog/snapshots/*']);
+    expect(keysOf('s3:DeleteObject')).toEqual([
+      '/catalog/snapshots/*',
+      // A description file no job owns (never read or written here).
+      '/catalog/descriptions/*',
+    ]);
     // And no other action on the bucket's objects.
     expect(actions.filter((action) => action.startsWith('s3:'))).toEqual([
       's3:DeleteObject',
@@ -757,6 +761,7 @@ describe('the catalog tables (#369)', () => {
             'catalog/snapshots/*',
             'catalog/archive/expiring-through.json',
             'catalog/repair/legs/*',
+            'catalog/descriptions/*',
           ],
         },
       },

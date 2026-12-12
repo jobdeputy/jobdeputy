@@ -7,10 +7,12 @@ import {
   CATALOG_PUBLISH_LATE_MS,
   CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
+  CATALOG_REPAIR_UNCLAIMED,
   CATALOG_UNCLASSIFIED_LOGGED,
   catalogQueries,
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { REPAIR_LEG_UNCLAIMED } from '../src/catalog-repair.js';
 import {
   atMost,
   catalogReport,
@@ -402,6 +404,37 @@ describe('the snapshot’s lines (#382)', () => {
     );
     expect(legs?.text).toContain('- The weekly repair left 2 file(s) unwritten on its last run');
     expect(legs?.text).toContain('- The weekly repair failed in part, found 5 real difference(s)');
+    // The description files (its first leg checks them): missing ones asked about, removals said.
+    const described = day({
+      repair: {
+        ...REPAIRED_TODAY,
+        real: '0',
+        runReal: '0',
+        runWritten: '0',
+        runDescriptionsMissing: '3',
+        runDescriptionsRemoved: '7',
+      },
+    });
+    expect(described?.text).toContain(
+      'wrote 0 file(s); 3 job(s) serve a description whose file is missing; it removed 7 description file(s) no job owned.',
+    );
+    expect(described?.text).toContain(
+      '- The weekly repair found 3 job(s) whose description file is missing on its last run.',
+    );
+    const removedOnly = day({
+      repair: { ...REPAIRED_TODAY, real: '0', runReal: '0', runDescriptionsRemoved: '7' },
+    });
+    expect(removedOnly?.text).not.toContain('- The weekly repair found');
+    // Its first leg's time was up before the check: said, and asked about.
+    const unchecked = day({
+      repair: { ...REPAIRED_TODAY, real: '0', runReal: '0', runDescriptionsUnchecked: '1' },
+    });
+    expect(unchecked?.text).toContain(
+      '; its time was up before it had checked the description files.',
+    );
+    expect(unchecked?.text).toContain(
+      '- The weekly repair ran out of time before it had checked the description files',
+    );
     // A leg that went on in the day's last minutes and never logged: asked the day after.
     const late = day({
       repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:40:00.000' },
@@ -592,7 +625,12 @@ describe('sendCatalogReport (#383)', () => {
       [['publisher-logs'], catalogQueries.publish()],
       [['repair-logs'], catalogQueries.repair()],
       [['worker-logs'], catalogQueries.jobs()],
+      [['repair-logs'], catalogQueries.repairUnclaimed()],
     ]);
+    // The repair's legs that could not take their claim: the day.
+    const [, , unclaimedFrom, unclaimedTo] = queries[11] ?? [];
+    expect(unclaimedTo).toEqual(END);
+    expect(unclaimedFrom).toEqual(new Date(END.getTime() - 24 * 60 * 60 * 1000));
     // A day, and for the weekly repair's last run the eight days before.
     const DAY = 24 * 60 * 60 * 1000;
     for (const [groups, , start, end] of queries.slice(0, 10)) {
@@ -612,6 +650,41 @@ describe('sendCatalogReport (#383)', () => {
     expect(published[0]?.[1]).toContain('Weekly repair: the last run (2026-12-06');
   });
 
+  it('asks about the repair’s legs that could not take their claim', async () => {
+    const { d, published } = deps({
+      [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      [catalogQueries.repair()]: [REPAIRED],
+      [catalogQueries.repairUnclaimed()]: [{ unclaimed: '2' }],
+    });
+    await sendCatalogReport(d);
+    expect(published[0]?.[1]).toContain(
+      '- 2 weekly repair leg(s) could not take their claim and may have run nothing (an ERROR line `Catalog repair leg could not take its claim`',
+    );
+    // Sent for it alone, on a day with nothing else.
+    const quiet = deps({ [catalogQueries.repairUnclaimed()]: [{ unclaimed: '1' }] });
+    await expect(sendCatalogReport(quiet.d)).resolves.toEqual({ sent: true });
+    // The count not read: said, and the run's line kept.
+    const failing = deps({
+      [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      [catalogQueries.repair()]: [REPAIRED],
+    });
+    const query = failing.d.query;
+    failing.d.query = async (groups, text, ...rest) => {
+      if (text === catalogQueries.repairUnclaimed()) throw new Error('throttled');
+      return query(groups, text, ...rest);
+    };
+    await sendCatalogReport(failing.d);
+    expect(failing.published[0]?.[1]).toContain(
+      'Weekly repair: whether a leg could not take its claim was not read (throttled).',
+    );
+    expect(failing.published[0]?.[1]).toContain('Weekly repair: the last run (2026-12-06');
+    // The query finds the line the repair logs.
+    expect(REPAIR_LEG_UNCLAIMED.startsWith(CATALOG_REPAIR_UNCLAIMED)).toBe(true);
+    expect(catalogQueries.repairUnclaimed()).toBe(
+      'filter message like "Catalog repair leg could not take its claim"\n| stats count(*) as unclaimed',
+    );
+  });
+
   it('runs at most five queries side by side, in their order', async () => {
     const { d } = deps({});
     let running = 0;
@@ -626,7 +699,7 @@ describe('sendCatalogReport (#383)', () => {
       return [];
     };
     await sendCatalogReport(d);
-    expect(started).toHaveLength(11);
+    expect(started).toHaveLength(12);
     expect(most).toBe(QUERIES_AT_ONCE);
     expect(QUERIES_AT_ONCE).toBe(5);
     expect(started[0]).toBe(catalogQueries.visits());
@@ -722,7 +795,7 @@ describe('sendCatalogReport (#383)', () => {
     process.on('unhandledRejection', unhandled);
     try {
       await expect(sendCatalogReport(d)).rejects.toThrow('DynamoDB is not answering');
-      expect(running).toBe(11);
+      expect(running).toBe(12);
       await new Promise((r) => setTimeout(r, 20));
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
@@ -991,7 +1064,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed, runDescriptionsMissing, runDescriptionsRemoved, runDescriptionsUnchecked',
       ].join('\n| '),
     );
   });

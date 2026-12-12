@@ -163,8 +163,17 @@ export class CatalogSnapshotStore {
    */
   async list(prefix: string): Promise<{ key: string; version?: string; modifiedAt?: Date }[]> {
     const keys: { key: string; version?: string; modifiedAt?: Date }[] = [];
+    for await (const page of this.listPages(prefix)) keys.push(...page);
+    return keys;
+  }
+
+  /** Every object under the prefix, a page (up to 1,000) at a time. */
+  async *listPages(
+    prefix: string,
+  ): AsyncGenerator<{ key: string; version?: string; modifiedAt?: Date }[]> {
     let token: string | undefined;
     do {
+      const keys: { key: string; version?: string; modifiedAt?: Date }[] = [];
       const page = await this.s3.send(
         new ListObjectsV2Command({
           Bucket: this.bucket,
@@ -180,9 +189,9 @@ export class CatalogSnapshotStore {
           ...(object.LastModified ? { modifiedAt: object.LastModified } : {}),
         });
       }
+      yield keys;
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token !== undefined);
-    return keys;
   }
 
   /** Removes an object; one that is not there is no failure. */

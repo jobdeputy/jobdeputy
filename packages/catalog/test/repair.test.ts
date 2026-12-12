@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ARCHIVE_AHEAD_DAYS, EXPIRING_THROUGH_KEY, expiringKey } from '../src/expiring.js';
 import {
   applyToFamily,
+  descriptionKey,
   type FamilyChange,
   groupChanges,
   type Manifest,
@@ -25,6 +26,7 @@ import {
 import {
   type Candidate,
   familyCandidates,
+  ORPHAN_KEPT_MS,
   type RepairDeps,
   type RepairStore,
   repairChanges,
@@ -32,6 +34,7 @@ import {
   type SeenJob,
   TableView,
 } from '../src/repair.js';
+import { DESCRIPTION_CHECK_MS, DESCRIPTIONS_REMOVED_PER_RUN } from '../src/repair-descriptions.js';
 import { reshardFamily, reshardLockKey } from '../src/reshard.js';
 
 /** The days a run archives ahead: each asks whether the run's time is nearly up. */
@@ -2072,5 +2075,390 @@ describe('the shard count and the files no manifest names (#382)', () => {
     });
     expect(report).toMatchObject({ resharded: [], orphans: 0 });
     expect(m.manifest()?.families.software?.shards).toBe(1);
+  });
+});
+
+describe('the description files (#382)', () => {
+  const LONG_AGO = new Date(NOW.getTime() - ORPHAN_KEPT_MS - 1);
+  const fetched = (n: string, over: Partial<CatalogJob> = {}) =>
+    job(n, { detail: { state: 'fetched' }, ...over });
+  const file = (n: string, boardKey = 'greenhouse:acme') => descriptionKey(boardKey, id(n));
+
+  it('counts and names a job that serves its text with no file; checks only when asked', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    m.set(file('1'), 'text');
+    m.at(NOW);
+    const t = table(
+      fetched('1'),
+      fetched('2'),
+      // Served while the new one is waited for, or kept for a new field's facts.
+      job('3', { detail: { state: 'wanted', stale: true } }),
+      job('4', { detail: { state: 'wanted', kept: true } }),
+      // Not serving: no file wanted.
+      job('5', { detail: { state: 'wanted' } }),
+      job('6'),
+    );
+    const report = await run(m, t, { checkDescriptions: true });
+    expect(report.descriptions).toEqual({
+      files: 1,
+      missing: 3,
+      examples: [
+        `greenhouse:acme/${id('2')}`,
+        `greenhouse:acme/${id('3')}`,
+        `greenhouse:acme/${id('4')}`,
+      ],
+      orphans: 0,
+      removed: 0,
+      kept: 0,
+      left: 0,
+      // The three missing, read again.
+      reads: 3,
+    });
+    expect(report.failed).toEqual([]);
+    // Not asked (a later leg): no check, no listing of the files.
+    expect((await run(m, t)).descriptions).toBeUndefined();
+  });
+
+  it('removes an old file no job owns, if it is still the file listed', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    // A board key may hold a slash: the job ID is the last part.
+    for (const n of ['1', '2', '3', '4']) m.set(file(n), 'text');
+    m.set(file('5', 'workday:acme/careers'), 'text');
+    m.at(new Date(NOW.getTime() - 3_600_000));
+    // Written an hour ago: a visit stores the text just before its item.
+    m.set(file('6'), 'text');
+    m.at(NOW);
+    // 1 open, 2 closed (its item is still there): both owned.
+    const t = table(fetched('1'), closed('2', { detail: { state: 'fetched' } }), fetched('7'));
+    // Before the removals, 4 is written again (a visit stored its text anew).
+    m.interruptRemove(async () => {
+      m.set(file('4'), 'new text');
+    });
+    const report = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
+    expect(report.descriptions).toMatchObject({
+      files: 6,
+      orphans: 3,
+      removed: 2,
+      kept: 1,
+      left: 0,
+    });
+    expect(m.objects.has(file('1'))).toBe(true);
+    expect(m.objects.has(file('2'))).toBe(true);
+    expect(m.objects.has(file('3'))).toBe(false);
+    expect(m.objects.get(file('4'))?.text).toBe('new text');
+    expect(m.objects.has(file('5', 'workday:acme/careers'))).toBe(false);
+    expect(m.objects.has(file('6'))).toBe(true);
+    expect(report.descriptions?.missing).toBe(1);
+    // A job of a board whose key holds a slash owns its file: kept, and not missing.
+    const slashed = job('8', { boardKey: 'workday:acme/careers', detail: { state: 'fetched' } });
+    m.at(LONG_AGO);
+    m.set(descriptionKey(slashed.boardKey, slashed.jobId), 'text');
+    m.at(NOW);
+    const again = await run(m, table(slashed), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+    });
+    expect(again.descriptions).toMatchObject({ missing: 0 });
+    expect(m.objects.has(descriptionKey(slashed.boardKey, slashed.jobId))).toBe(true);
+  });
+
+  it('counts a missing file only for an open job still there when read again', async () => {
+    const m = memory();
+    // 1: deleted since the pass (its file removed by the publisher); 2: closed; 3: missing.
+    const t = table(fetched('1'), closed('2', { detail: { state: 'fetched' } }), fetched('3'));
+    const getJobs = t.jobs.getJobs;
+    t.jobs.getJobs = async (keys) =>
+      (await getJobs(keys)).filter((item) => (item as CatalogJob).jobId !== id('1'));
+    const report = await run(m, t, { checkDescriptions: true });
+    expect(report.descriptions).toMatchObject({
+      missing: 1,
+      examples: [`greenhouse:acme/${id('3')}`],
+      // Both read again, counted in the run's reads.
+      reads: 2,
+    });
+    // On top of what the rest of the run read (the same run, on a store as it was).
+    expect(report.reads - (await run(memory(), t)).reads).toBe(2);
+    // Not read again (the table not answering): counted as the pass saw them, and said.
+    t.jobs.getJobs = async () => {
+      throw new Error('throttled');
+    };
+    const unread = await run(m, t, { checkDescriptions: true });
+    // Not read again: not counted as missing, said apart, and no failure of the run for it.
+    expect(unread.descriptions).toMatchObject({ missing: 0, unconfirmed: 2 });
+    expect(unread.failed.filter((why) => why.startsWith('descriptions'))).toEqual([]);
+    // And orphans not read again: not removed, each counted.
+    m.at(LONG_AGO);
+    for (const n of ['o1', 'o2', 'o3']) m.set(file(n), 'text');
+    m.at(NOW);
+    const held = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
+    expect(held.failed).toContain(
+      'descriptions: 3 description file(s) not removed (1 error(s)): throttled',
+    );
+    expect(held.descriptions).toMatchObject({ orphans: 3, removed: 0, left: 3 });
+  });
+
+  it('holds no more orphans than a run removes, and counts them all', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    for (let i = 0; i < DESCRIPTIONS_REMOVED_PER_RUN + 3; i += 1) m.set(file(`o${i}`), 'text');
+    m.at(NOW);
+    const report = await run(m, table(job('1')), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+    });
+    expect(report.descriptions).toMatchObject({
+      orphans: DESCRIPTIONS_REMOVED_PER_RUN + 3,
+      removed: DESCRIPTIONS_REMOVED_PER_RUN,
+      left: 3,
+    });
+  });
+
+  it('keeps to its own time within the leg, before the files are compared', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    for (const n of ['o1', 'o2']) m.set(file(n), 'text');
+    m.at(NOW);
+    // The clock moves past the check's own time once the files are listed.
+    let clock = NOW.getTime();
+    const list = m.store.list;
+    m.store.list = async (prefix) => {
+      const all = await list(prefix);
+      if (prefix === 'catalog/descriptions/') clock += DESCRIPTION_CHECK_MS;
+      return all;
+    };
+    const t = table(fetched('1'), job('2'));
+    const report = await run(m, t, {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+      now: () => new Date(clock),
+    });
+    // Listed whole (one page), then no time for the rest: the missing one unconfirmed,
+    // nothing removed, and the files still compared.
+    expect(report.descriptions).toMatchObject({ files: 2, unconfirmed: 1, removed: 0, left: 2 });
+    expect(report.families).toBeGreaterThan(0);
+  });
+
+  it('names the first 20 jobs whose file is missing, and counts all', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => fetched(`m${i}`));
+    const report = await run(memory(), table(...many), { checkDescriptions: true });
+    expect(report.descriptions?.missing).toBe(25);
+    expect(report.descriptions?.examples).toHaveLength(20);
+  });
+
+  it('removes none when most files have no job: a person looks first', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    const many = Array.from({ length: 60 }, (_, i) => `o${i}`);
+    for (const n of many) m.set(file(n), 'text');
+    m.set(file('1'), 'text');
+    m.at(NOW);
+    const t = table(fetched('1'));
+    const report = await run(m, t, { checkDescriptions: true });
+    expect(report.descriptions).toMatchObject({ files: 61, orphans: 60, removed: 0, left: 60 });
+    expect(report.failed).toEqual([
+      'descriptions: 60 of the 61 description files would be removed: more than a run removes unasked (a person who has looked starts a run with massDescriptionRemovals)',
+    ]);
+    expect(m.objects.has(file('o0'))).toBe(true);
+    // More than a tenth of the files is held back too.
+    const n = memory();
+    n.at(LONG_AGO);
+    for (let i = 0; i < 60; i += 1) n.set(file(`p${i}`), 'text');
+    const owned = Array.from({ length: 400 }, (_, i) => job(`k${i}`));
+    for (const j of owned) n.set(descriptionKey(j.boardKey, j.jobId), 'text');
+    n.at(NOW);
+    const tenth = await run(n, table(...owned), { checkDescriptions: true });
+    expect(tenth.descriptions).toMatchObject({ files: 460, orphans: 60, removed: 0 });
+    // The family files' flag does not lift it: its own does.
+    const familyFlag = await run(m, t, { checkDescriptions: true, massRemovals: true });
+    expect(familyFlag.descriptions).toMatchObject({ removed: 0, left: 60 });
+    // Asked by a person: removed.
+    const asked = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
+    expect(asked.descriptions).toMatchObject({ removed: 60, left: 0 });
+  });
+
+  it('removes at most so many a run, and none once its time is up', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    const many = Array.from({ length: DESCRIPTIONS_REMOVED_PER_RUN + 5 }, (_, i) => `o${i}`);
+    for (const n of many) m.set(file(n), 'text');
+    m.at(NOW);
+    const t = table(job('1'));
+    const report = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
+    expect(report.descriptions).toMatchObject({
+      orphans: DESCRIPTIONS_REMOVED_PER_RUN + 5,
+      removed: DESCRIPTIONS_REMOVED_PER_RUN,
+      left: 5,
+    });
+    // Out of time after a first batch: the rest left.
+    m.set(file('p1'), 'text');
+    const removedBefore = m.removed.length;
+    for (const n of Array.from({ length: 30 }, (_, i) => `q${i}`)) {
+      m.at(LONG_AGO);
+      m.set(file(n), 'text');
+    }
+    m.at(NOW);
+    const late = await run(m, t, {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+      outOfTime: () => m.removed.length > removedBefore,
+    });
+    expect(late.descriptions).toMatchObject({ orphans: 35, removed: 20, left: 15 });
+  });
+
+  it('counts and removes nothing when the time is up while it lists', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    for (const n of ['o1', 'o2', 'o3']) m.set(file(n), 'text');
+    m.at(NOW);
+    // A page at a time: out of time after the first.
+    let pages = 0;
+    let listedAll = false;
+    const list = m.store.list;
+    m.store.list = async (prefix) => {
+      const all = await list(prefix);
+      if (prefix === 'catalog/descriptions/') listedAll = true;
+      return all;
+    };
+    m.store.listPages = async function* (prefix) {
+      const all = await m.store.list(prefix);
+      for (let i = 0; i < all.length; i += 1) {
+        pages += 1;
+        yield all.slice(i, i + 1);
+      }
+    };
+    const report = await run(m, table(fetched('1')), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+      outOfTime: () => pages > 0,
+    });
+    expect(report.descriptions).toEqual({
+      files: 1,
+      missing: 0,
+      examples: [],
+      orphans: 0,
+      removed: 0,
+      kept: 0,
+      left: 0,
+      unlisted: true,
+      reads: 0,
+    });
+    // Asked before the second page: it was not used.
+    expect(pages).toBe(2);
+    expect(m.objects.has(file('o1'))).toBe(true);
+    // A listing whole in one page is used though the time is up just after it.
+    delete m.store.listPages;
+    listedAll = false;
+    const whole = await run(m, table(fetched('1')), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+      outOfTime: () => listedAll,
+    });
+    expect(whole.descriptions).toMatchObject({ files: 3, orphans: 3 });
+  });
+
+  it('keeps the file of an item the pass cannot read, and of a job written since the pass', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    for (const n of ['1', '2', '3']) m.set(file(n), 'text');
+    m.at(NOW);
+    const { dupKey: _dupKey, ...unreadable } = fetched('1');
+    const t = table(job('9'));
+    // The pass sees an item it cannot read (no `dupKey`), and not job 2 (written after it).
+    const scan = t.jobs.scan;
+    t.jobs.scan = async function* () {
+      yield [unreadable];
+      yield* scan();
+    };
+    const getJobs = t.jobs.getJobs;
+    t.jobs.getJobs = async (keys) => [
+      ...(await getJobs(keys)),
+      ...keys.filter((key) => key.jobId === id('2')).map((key) => ({ ...fetched('2'), ...key })),
+    ];
+    const report = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
+    expect(report.unreadable).toBe(1);
+    expect(m.objects.has(file('1'))).toBe(true);
+    expect(m.objects.has(file('2'))).toBe(true);
+    expect(m.objects.has(file('3'))).toBe(false);
+    expect(report.descriptions).toMatchObject({ orphans: 2, removed: 1, kept: 1, left: 0 });
+    // A job that serves no text owns its file all the same (no read of the table needed).
+    const n = memory();
+    n.at(LONG_AGO);
+    n.set(file('5'), 'text');
+    n.at(NOW);
+    const closedJob = closed('5', { detail: { state: 'not_needed' } });
+    const owned = await run(n, table(closedJob), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+    });
+    expect(owned.descriptions).toMatchObject({ files: 1, orphans: 0, removed: 0 });
+    expect(n.objects.has(file('5'))).toBe(true);
+  });
+
+  it('removes no file when the pass over the table does not finish', async () => {
+    for (const how of ['throws', 'time'] as const) {
+      const m = memory();
+      m.at(LONG_AGO);
+      for (const n of ['o1', 'o2', '1']) m.set(file(n), 'text');
+      m.at(NOW);
+      const t = table(fetched('1'), job('2'));
+      const scan = t.jobs.scan;
+      let half = false;
+      t.jobs.scan = async function* () {
+        for await (const page of scan()) {
+          yield page.slice(0, 1);
+          half = true;
+          if (how === 'throws') throw new Error('scan failed');
+          yield page.slice(1);
+        }
+      };
+      await expect(
+        run(m, t, {
+          checkDescriptions: true,
+          massDescriptionRemovals: true,
+          outOfTime: () => how === 'time' && half,
+        }),
+      ).rejects.toThrow();
+      for (const n of ['o1', 'o2', '1']) expect(m.objects.has(file(n))).toBe(true);
+    }
+  });
+
+  it('leaves the check to next week when the time is up before it', async () => {
+    const m = memory();
+    const t = table(fetched('1'));
+    // Once the pass is over.
+    let passed = false;
+    const scan = t.jobs.scan;
+    t.jobs.scan = async function* () {
+      yield* scan();
+      passed = true;
+    };
+    const report = await run(m, t, { checkDescriptions: true, outOfTime: () => passed });
+    expect(report.descriptionsUnchecked).toBe(true);
+    expect(report.descriptions).toBeUndefined();
+  });
+
+  it('says a failed removal, and goes on with the files', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    m.set(file('3'), 'text');
+    m.at(NOW);
+    const removeIf = m.store.removeIf;
+    m.store.removeIf = async (key, version) => {
+      if (key.startsWith('catalog/descriptions/')) throw new Error('S3 is not answering');
+      return removeIf(key, version);
+    };
+    const report = await run(m, table(job('1')), {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+    });
+    expect(report.failed).toEqual([
+      'descriptions: 1 description file(s) not removed (1 error(s)): S3 is not answering',
+    ]);
+    // Not removed: still there, said as left.
+    expect(report.descriptions).toMatchObject({ removed: 0, left: 1 });
+    // The files were repaired all the same.
+    expect(report.written).toBeGreaterThan(0);
   });
 });

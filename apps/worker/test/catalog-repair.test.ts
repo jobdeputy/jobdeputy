@@ -9,6 +9,7 @@ import {
   handOverOf,
   legClaim,
   legOf,
+  massDescriptionRemovalsOf,
   massRemovalsOf,
   type NextLeg,
   onceALeg,
@@ -287,6 +288,13 @@ describe('the catalog’s switch (shared stacks)', () => {
     expect(massRemovalsOf({ massRemovals: true })).toBe(true);
     for (const event of [undefined, null, {}, { massRemovals: 'true' }, { massRemovals: 1 }]) {
       expect(massRemovalsOf(event)).toBe(false);
+    }
+  });
+
+  it('takes mass removals of description files only from their own flag', () => {
+    expect(massDescriptionRemovalsOf({ massDescriptionRemovals: true })).toBe(true);
+    for (const event of [undefined, {}, { massRemovals: true }, { massDescriptionRemovals: 1 }]) {
+      expect(massDescriptionRemovalsOf(event)).toBe(false);
     }
   });
 });
@@ -1092,10 +1100,18 @@ describe('the legs of a run (#382)', () => {
   it('hands the dev test’s files to a second leg though it stopped where it began', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     // No archive to do (as on a stack whose marker is up to date), out of time at the files.
-    const leg = { run: RUN, leg: 1, archived: true as const };
-    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, leg, next);
+    // A later leg (no check of the description files): it got nowhere, so no next.
+    const later = { run: RUN, leg: 2, archived: true as const };
+    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, later, next);
     expect(next).not.toHaveBeenCalled();
-    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, leg, next, true);
+    await runRepair(outOfTimeAtTheFiles(TWO).d, 's', undefined, later, next, true);
+    expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 3, from: 'gb/it' });
+    // A first leg checked the description files (the snapshot's listing, not theirs, is where
+    // the dev test's time is up): that is a step, and the next leg does not check them again.
+    next.mockClear();
+    const first = outOfTimeAtTheFiles(TWO);
+    const report = await runRepair(first.d, 's', undefined, { ...later, leg: 1 }, next);
+    expect(report.descriptions).toMatchObject({ files: 0, missing: 0 });
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it' });
   });
 
@@ -1328,6 +1344,138 @@ describe('the legs of a run (#382)', () => {
     );
   });
 
+  it('checks the description files in a run’s first leg only, and carries what it found', async () => {
+    const lines = logLines();
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    // A job serving its text with no file: out of time at the files, so the run goes on.
+    const served = [job('1', { countries: ['GB'], detail: { state: 'fetched' } }), job('2')];
+    const first = outOfTimeAtTheFiles(served);
+    const done = await runRepair(first.d, 's', send, undefined, next);
+    expect(done.descriptions).toMatchObject({ files: 0, missing: 1, removed: 0 });
+    expect(next.mock.calls[0]?.[0].totals).toMatchObject({ missing: 1 });
+    expect(lines()[0]).toMatchObject({
+      runDescriptionsMissing: 1,
+      runDescriptionsRemoved: 0,
+      runDescriptionsUnchecked: 0,
+    });
+    // Told though the leg goes on: a person sees what is missing.
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      subject: '[s] Catalog repair: 1 description file(s) are missing',
+    });
+    expect(send.mock.calls[0]?.[0].text).toContain(
+      '1 job(s) serve their description, but its file is not there',
+    );
+    expect(send.mock.calls[0]?.[0].text).toContain(`- greenhouse:acme/${job('1').jobId}`);
+    // The next leg does not check them again, and its line keeps the run's count.
+    const event = next.mock.calls[0]?.[0] as NextLeg;
+    const later = await runRepair(
+      { ...deps(served), from: event.from },
+      's',
+      undefined,
+      legOf(event, NOW),
+    );
+    expect(later.descriptions).toBeUndefined();
+    expect(lines().at(-1)).toMatchObject({ runDescriptionsMissing: 1 });
+    // A first leg whose time was up before the check: said on its line, and carried on.
+    const short = deps(served);
+    let passed = false;
+    const scan = short.jobs.scan;
+    short.jobs.scan = async function* () {
+      yield* scan();
+      passed = true;
+    };
+    next.mockClear();
+    await runRepair({ ...short, outOfTime: () => passed }, 's', undefined, undefined, next);
+    expect(lines().at(-1)).toMatchObject({ runDescriptionsUnchecked: 1 });
+    // A first leg a person starts to go on (`from`): its run's first leg checked them.
+    const resumed = await runRepair({ ...deps(served), from: 'gb/it' }, 's', undefined);
+    expect(resumed.descriptions).toBeUndefined();
+    expect(resumed.descriptionsUnchecked).toBeUndefined();
+  });
+
+  it('says in the email how many description files no job owned it removed', () => {
+    const checked = report({
+      real: 1,
+      descriptions: {
+        files: 40,
+        missing: 0,
+        examples: [],
+        orphans: 3,
+        removed: 2,
+        kept: 0,
+        left: 1,
+        reads: 0,
+      },
+    });
+    expect(repairEmail('s', checked)?.text).toContain(
+      'Description files: 40, of them 2 no job owned removed (1 left for the next run).',
+    );
+    // Not checked, or not all listed: emailed on its own, under its own subject.
+    expect(repairEmail('s', report({ descriptionsUnchecked: true }))?.subject).toBe(
+      '[s] Catalog repair: the description files were not checked',
+    );
+    // Not read again: said, not counted as missing.
+    expect(
+      repairEmail(
+        's',
+        report({
+          real: 1,
+          descriptions: {
+            files: 9,
+            missing: 0,
+            examples: [],
+            orphans: 0,
+            removed: 0,
+            kept: 0,
+            left: 0,
+            reads: 0,
+            unconfirmed: 4,
+          },
+        }),
+      )?.text,
+    ).toContain('4 job(s) with no description file could not be read again');
+    expect(
+      repairEmail(
+        's',
+        report({
+          descriptions: {
+            files: 9,
+            missing: 0,
+            examples: [],
+            orphans: 0,
+            removed: 0,
+            kept: 0,
+            left: 0,
+            reads: 0,
+            unlisted: true,
+          },
+        }),
+      )?.text,
+    ).toContain('The description files were not all listed');
+    expect(repairEmail('s', report({ real: 1, descriptionsUnchecked: true }))?.text).toContain(
+      'The description files were not checked: the time was up first',
+    );
+    // Nothing missing, nothing else: no email for files removed alone.
+    expect(
+      repairEmail(
+        's',
+        report({
+          descriptions: {
+            files: 40,
+            missing: 0,
+            examples: [],
+            orphans: 2,
+            removed: 2,
+            kept: 0,
+            left: 0,
+            reads: 0,
+          },
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
   it('logs a skipped later leg as its run’s last line, stopped where it was to start', async () => {
     const lines = logLines();
     const line = skippedLegLine(
@@ -1336,7 +1484,7 @@ describe('the legs of a run (#382)', () => {
         leg: 3,
         family: 'software',
         reads: 2,
-        totals: { real: 4, written: 2, rebuilt: 1, unbuilt: 1, failed: 1 },
+        totals: { real: 4, written: 2, rebuilt: 1, unbuilt: 1, failed: 1, missing: 3 },
       },
       'in/it',
     );
@@ -1346,6 +1494,10 @@ describe('the legs of a run (#382)', () => {
       runRebuilt: 1,
       runUnbuilt: 1,
       runFailed: 1,
+      // The description files, as the run's first leg found them.
+      runDescriptionsMissing: 3,
+      runDescriptionsRemoved: 0,
+      runDescriptionsUnchecked: 0,
       run: RUN,
       leg: 3,
       real: 0,
