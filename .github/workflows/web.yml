@@ -61,6 +61,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"; echo "setup=true" >> "$GITHUB_OUTPUT"; exit 0
@@ -74,8 +75,18 @@ jobs:
             echo "setup=false" >> "$GITHUB_OUTPUT"
             echo "The set-up is unchanged: its @set-up browser tests are skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
-          pattern='^(apps/web/|packages/shared/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|\.nvmrc$|tsconfig\.base\.json$|\.github/workflows/web\.yml$|scripts/publish-ui-screenshots\.sh$)'
-          if printf '%s\n' "$files" | grep -qE "$pattern"; then
+          pattern='^(apps/web/|packages/shared/|pnpm-workspace\.yaml$|package\.json$|\.nvmrc$|tsconfig\.base\.json$|\.github/workflows/web\.yml$|scripts/publish-ui-screenshots\.sh$|scripts/web-deps-changed\.mjs$)'
+          # The lockfile counts only when the packages the web app installs change (another
+          # app's new dependency doesn't): scripts/web-deps-changed.mjs compares them.
+          lockfile=same
+          if printf '%s\n' "$files" | grep -qx 'pnpm-lock.yaml'; then
+            git fetch --quiet --depth=1 origin "$BASE" &&
+              git show "$BASE:pnpm-lock.yaml" > "$RUNNER_TEMP/base-lock.yaml" &&
+              lockfile=$(node scripts/web-deps-changed.mjs "$RUNNER_TEMP/base-lock.yaml" pnpm-lock.yaml) ||
+              lockfile=changed
+            echo "The lockfile changed; the web app's packages: $lockfile." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if printf '%s\n' "$files" | grep -qE "$pattern" || [ "$lockfile" = changed ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
