@@ -128,6 +128,8 @@ interface Pack {
   levels: { phrase: string[]; text: string; level?: JobLevel; grade: boolean }[];
   /** Words that make a title another field's, whichever step would give it to the pack. */
   never: string[];
+  /** Of `never`, a team's words: a rule refuses them only up to the part it reads. */
+  teams: string[];
 }
 
 function has(words: readonly string[], phrase: readonly string[]): boolean {
@@ -236,6 +238,13 @@ export function createClassifier(
         if (!kept) throw wrong(`the word "${word}" of \`never\` is in no cleaned title`);
         return read;
       }),
+      teams: (pack.teams ?? []).flatMap((word) => {
+        const read = words(word);
+        if (read.length !== 1 || !(pack.never ?? []).includes(word)) {
+          throw wrong(`the team word "${word}" is not one word of \`never\``);
+        }
+        return read;
+      }),
       hints: (pack.hints ?? []).map((hint) => ({
         phrase: words(hint.phrase),
         family: hint.family,
@@ -283,9 +292,12 @@ export function createClassifier(
     part: readonly string[],
     sure: number,
     title: readonly string[],
+    /** The title's words up to the end of the part read: where a team's word refuses. */
+    upTo: readonly string[] = title,
   ): Found | undefined => {
     for (const pack of packs) {
       if (refuses(pack, part)) continue;
+      if (pack.teams.some((word) => says(upTo, word))) continue;
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
         if (!rule.all.every((word) => says(part, word))) continue;
@@ -403,8 +415,13 @@ export function createClassifier(
     const hint = hinted(hints, cleaned.parts[0] ?? cleaned.words);
     const [first, ...later] = cleaned.parts;
     /** Steps 2 and 3 for one part. The tables are not asked about a later part of one word. */
-    const own = (part: readonly string[], sure: number) =>
-      byRule(part, sure, cleaned.words) ?? byAlias(part, sure);
+    const own = (part: readonly string[], sure: number) => {
+      // A part of the title as cleaned: its words and every part's before it. Any other words
+      // (two parts read as one) are asked as the whole title.
+      const at = (cleaned.parts as readonly (readonly string[])[]).indexOf(part);
+      const upTo = at < 0 ? cleaned.words : cleaned.parts.slice(0, at + 1).flat();
+      return byRule(part, sure, cleaned.words, upTo) ?? byAlias(part, sure);
+    };
     const known = (part: readonly string[], sure: number, tables: boolean): Found | undefined => {
       const found = own(part, sure);
       if (found || !tables) return found;

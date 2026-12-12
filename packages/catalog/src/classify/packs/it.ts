@@ -87,15 +87,17 @@ const NOT_IT = [
 type Rule = Omit<TitleRule, 'family' | 'none'> & { none?: readonly string[] };
 
 /**
- * #515: of `NOT_IT`, the words that name a team rather than a role or a kind of engineering.
- * Behind the role, in a later part, they say whose team it is ("Data Engineer - Talent
- * Acquisition Operations", "Software Engineer, Marketing Technology"), so a rule does not
- * refuse them there. As the pack's `never` they still refuse the part a rule reads
- * ("Marketing Data Scientist", "Sales Engineer").
+ * #515: of `NOT_IT`, the words that name a team rather than a role or a kind of engineering
+ * (the pack's `teams`). Behind the part a rule reads they say whose team it is ("Data
+ * Engineer - Talent Acquisition Operations", "Software Engineer, Marketing Technology"); in
+ * that part or before it they refuse it ("Marketing Data Scientist", "Talent Acquisition -
+ * Data Engineer"). Not "sales", "account" or "legal": behind an engineering manager they are
+ * pre-sales or a lawyer's work ("Engineering Manager, Sales Engineering"); nor
+ * "transportation", which is engineering of its own.
  */
 const TEAMS: ReadonlySet<string> = new Set([
-  ...['recruiting', 'recruitment', 'talent', 'sales', 'account', 'marketing', 'legal'],
-  ...['workforce', 'procurement', 'purchasing', 'transportation'],
+  ...['recruiting', 'recruitment', 'talent', 'marketing', 'workforce', 'procurement'],
+  'purchasing',
 ]);
 
 /** One family's rules, each with the words that make a title another field's. */
@@ -156,6 +158,12 @@ const NOT_SOFTWARE_GOODS = [
 const NOT_SOFTWARE_QUALITY = [
   ...['food', 'pharmaceutical', 'pharma', 'laboratory', 'lab', 'gmp', 'clinical', 'research'],
   ...['water', 'environmental'],
+];
+
+/** #515: the data systems of a plant, a grid or a test flight, not a company's computers. */
+const NOT_PLANT_DATA = [
+  ...NOT_COMPUTERS,
+  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle', 'test'],
 ];
 
 /** A front desk that is not IT's. */
@@ -406,9 +414,10 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['datawarehouse'] },
       { phrase: 'data migration' },
       // #515 and the labelled set: a database's or a data platform's reliability engineer.
-      { phrase: 'database reliability' },
-      { phrase: 'data reliability' },
-      { phrase: 'data system engineer' },
+      ...['database reliability', 'data reliability', 'data system engineer'].map((phrase) => ({
+        phrase,
+        none: NOT_PLANT_DATA,
+      })),
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -433,7 +442,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
       // #515: ITIL's incident management, as an engineer's job.
-      { phrase: 'incident management engineer' },
+      { phrase: 'incident management engineer', none: [...NOT_COMPUTERS, 'traffic'] },
       { phrase: 'build engineer', none: ['tool'] },
       // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
       // the title names what is built.
@@ -535,9 +544,10 @@ const IT_RULES: readonly TitleRule[] = [
       })),
       { phrase: 'active directory' },
       // #515: the laptops and phones a company manages.
-      ...['engineer', 'administrator', 'specialist', 'analyst'].map((role) => ({
+      // Not a clinical trial's endpoints ("Endpoint Adjudication Specialist").
+      ...['engineer', 'administrator'].map((role) => ({
         all: ['endpoint', role],
-        none: ['clinical', 'trial'],
+        none: [...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy']],
       })),
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
@@ -592,7 +602,10 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       // A company's own business applications, built and run by its IT team.
       ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
-        ['engineer', 'developer'].map((role) => ({ phrase: `${what} ${role}` })),
+        ['engineer', 'developer'].map((role) => ({
+          phrase: `${what} ${role}`,
+          none: NOT_PLANT_DATA,
+        })),
       ),
       { all: ['software', 'solution', 'architect'] },
       // IT or ICT and a role that builds software, before the bare words below.
@@ -769,6 +782,7 @@ export const itPack: FieldPack = {
   },
   occupations: { onet: IT_ONET },
   never: NOT_IT,
+  teams: [...TEAMS],
   hints: IT_HINTS,
   levels: IT_LEVELS,
 };
