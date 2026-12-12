@@ -208,9 +208,23 @@ export function ApplyActions({
           ref={manual}
           {...(until === undefined
             ? {
-                href: job.applyUrl ?? job.jobUrl,
-                target: '_blank',
-                rel: 'noopener noreferrer',
+                // #385: a job brought without a link has nowhere to open: only the question.
+                ...((job.applyUrl ?? job.jobUrl)
+                  ? {
+                      href: job.applyUrl ?? job.jobUrl,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                    }
+                  : {
+                      role: 'button',
+                      tabIndex: 0,
+                      onKeyDown: (event: React.KeyboardEvent) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          ask();
+                        }
+                      },
+                    }),
                 // The employer's tab opens; the question waits here for the way back.
                 onClick: ask,
                 // A middle click opens it in a tab behind: ask all the same.
@@ -223,7 +237,7 @@ export function ApplyActions({
           className={cn(buttonVariants(), 'no-underline')}
         >
           {text.manual}
-          {until === undefined && (
+          {until === undefined && (job.applyUrl ?? job.jobUrl) !== undefined && (
             <>
               <span aria-hidden="true">↗</span>
               <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>

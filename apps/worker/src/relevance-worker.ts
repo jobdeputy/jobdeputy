@@ -318,6 +318,7 @@ export async function processRecord(
 /**
  * Hides jobs scored below the admin's minimum, and ranks each company's other scored jobs
  * by score through its shown list (T08c's limit). Jobs without a score keep their verdict.
+ * #385: a job the person brought is never hidden by its score (they chose it); it is ranked.
  */
 async function applyScores(
   userId: string,
@@ -337,7 +338,10 @@ async function applyScores(
   let overLimit = 0;
   for (const [companyKey, companyJobs] of byCompany) {
     const kept = companyJobs.filter(
-      (j) => (scores.get(j.jobId) as JobRelevance).score >= inputs.relevanceMinScore,
+      (j) =>
+        j.origin === 'pasted' ||
+        j.origin === 'agent' ||
+        (scores.get(j.jobId) as JobRelevance).score >= inputs.relevanceMinScore,
     );
     for (const j of companyJobs) {
       if (kept.includes(j)) continue;

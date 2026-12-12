@@ -33,6 +33,19 @@ function toItem(job: CatalogJob): Record<string, unknown> {
   return item;
 }
 
+/** #385: what a brought job's match reads of a catalog job. */
+const MATCH_FIELDS = [
+  'boardKey',
+  'jobId',
+  'title',
+  'companyName',
+  'locations',
+  'jobUrl',
+  'applyUrl',
+  'closedAt',
+  'ttl',
+] as const;
+
 function fromItem(item: Record<string, unknown>): CatalogJob {
   const job = { ...item } as Record<string, unknown>;
   for (const name of SETS) {
@@ -109,11 +122,52 @@ export class CatalogJobRepository {
   }
 
   /** A job as stored. DynamoDB deletes late: a caller treats one past its `ttl` as gone. */
-  async getJob(boardKey: string, jobId: string): Promise<CatalogJob | undefined> {
+  async getJob(
+    boardKey: string,
+    jobId: string,
+    options: { abortSignal?: AbortSignal } = {},
+  ): Promise<CatalogJob | undefined> {
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey, jobId }, ConsistentRead: true }),
+      options.abortSignal ? { abortSignal: options.abortSignal } : {},
     );
     return Item ? fromItem(Item) : undefined;
+  }
+
+  /**
+   * #385: a board's open jobs as a brought job's match needs them (title, employer, places, links),
+   * read at half the cost (not strongly consistent: a match is a help, never a condition) and at
+   * most `maxPages` pages (DynamoDB pages at 1 MB). `complete` false when the board is larger:
+   * the caller then treats the board as unchecked.
+   */
+  async matchCandidates(
+    boardKey: string,
+    options: { maxPages: number; abortSignal?: AbortSignal },
+  ): Promise<{ jobs: CatalogJob[]; complete: boolean }> {
+    const jobs: CatalogJob[] = [];
+    let start: Record<string, unknown> | undefined;
+    for (let page = 0; page < options.maxPages; page += 1) {
+      const res = await this.client.send(
+        new QueryCommand({
+          TableName: this.table,
+          KeyConditionExpression: '#board = :board',
+          FilterExpression: 'attribute_not_exists(#closed)',
+          ProjectionExpression: MATCH_FIELDS.map((_, i) => `#f${i}`).join(', '),
+          ExpressionAttributeNames: {
+            '#board': 'boardKey',
+            '#closed': 'closedAt',
+            ...Object.fromEntries(MATCH_FIELDS.map((field, i) => [`#f${i}`, field])),
+          },
+          ExpressionAttributeValues: { ':board': boardKey },
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+        options.abortSignal ? { abortSignal: options.abortSignal } : {},
+      );
+      for (const item of res.Items ?? []) jobs.push(fromItem(item));
+      start = res.LastEvaluatedKey;
+      if (start === undefined) return { jobs, complete: true };
+    }
+    return { jobs, complete: false };
   }
 
   /** Every open job of a board, from one query over its partition. Strongly consistent. */

@@ -311,6 +311,10 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 
 **An older build reads a setting that names an unknown adapter as all off**, including `"gem": {"enabled": false}`: the switches are strict. After any rollback past #392, by hand or a prod auto-rollback ([release.md](release.md)), check each stack's `catalog-switches` setting: if it names `gem`, the whole catalog is off on that stack until the key is removed (`aws ssm get-parameter` / `put-parameter`, without `adapters.gem`). The same for `teamtailor` and `pinpoint` after a rollback past #395, and for `zohorecruit` after a rollback past #512. The same holds for `answers` and #451.
 
+## Which platform to add next (#385)
+
+Each job a person brings with a link that matched nothing in the catalog adds one to `MISSING#<site>` in `catalog-boards` (`count`, `updatedAt`): the link's registrable domain when it is on the list in `packages/catalog/src/brought.ts` (`MISSING_SITES`: our adapters' sites, the never-read list, and known hiring platforms with no adapter yet), else `MISSING#other`. Read them in the DynamoDB console: the stack's `catalog-boards` table, Scan, filter `boardKey` begins with `MISSING#`, sorted by `count`. The largest platform with no adapter is the next one to build; `linkedin.com` and other never-read sites only show how many people bring jobs from there. Nothing here names a person. To start a count again, delete its item. One person can raise a count by bringing the same link under other titles (each is a new job): fine for a ranking signal, never a number to act on alone.
+
 ## An employer asks us to stop (#384)
 
 The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`packages/shared/src/crawler.ts`), links to its public page, `/bot`. The page tells a site owner to use robots.txt, and an employer whose jobs are on a hiring platform to write to the support address with their board's address. Such a request comes here.

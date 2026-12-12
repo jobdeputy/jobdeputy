@@ -1,6 +1,12 @@
-import { compareRank, type RankedJob } from '@jobdeputy/shared';
+import {
+  BROUGHT_PER_COMPANY,
+  companyLimitFor,
+  compareRank,
+  type RankedJob,
+} from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { applyCompanyLimit } from '../src/relevance/company-limit.js';
+import { rankCompany } from '../src/relevance/fit.js';
 
 const j = (jobId: string, p = 50, t?: string): RankedJob => ({ jobId, p, ...(t ? { t } : {}) });
 
@@ -90,5 +96,21 @@ describe('applyCompanyLimit', () => {
     expect(lower.shown).toEqual({ a: { p: 90 } });
     expect(lower.pushedOut).toEqual(['b', 'c']);
     expect(applyCompanyLimit(previous, new Set(), [], 3).shown).toEqual(previous);
+  });
+});
+
+describe('rankCompany: a brought employer (#385)', () => {
+  it('shows every brought job up to BROUGHT_PER_COMPANY, whatever the person’s limit', async () => {
+    const store = {
+      get: async () => ({ shown: { a: { p: 100 }, b: { p: 100 }, c: { p: 100 } }, version: 1 }),
+      put: async () => undefined,
+    };
+    const result = await rankCompany(store, 'u', 'name:acme', new Set(['d']), [j('d', 100)], 3);
+    expect(result.counted).toEqual(['d']);
+    expect(result.pushedOut).toEqual([]);
+    expect(companyLimitFor('name:acme', 3)).toBe(BROUGHT_PER_COMPANY);
+    expect(companyLimitFor('greenhouse:acme', 3)).toBe(3);
+    const board = await rankCompany(store, 'u', 'greenhouse:acme', new Set(['d']), [j('d', 10)], 3);
+    expect(board.overLimit).toEqual(['d']);
   });
 });

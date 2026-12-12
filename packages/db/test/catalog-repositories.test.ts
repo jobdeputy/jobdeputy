@@ -241,6 +241,48 @@ const JOB: CatalogJob = {
   schemaVersion: 1,
 };
 
+describe('CatalogBoardRepository.boardStatus (#385)', () => {
+  it('reads a board’s key and status only', async () => {
+    const { send, client: c } = client(() => ({
+      Item: { boardKey: 'greenhouse:acme', status: 'paused', adapter: 'greenhouse' },
+    }));
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await expect(repo.boardStatus('greenhouse:acme')).resolves.toEqual({
+      status: 'paused',
+      adapter: 'greenhouse',
+    });
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'boards',
+      Key: { boardKey: 'greenhouse:acme' },
+      ProjectionExpression: '#k, #s, #a',
+      ExpressionAttributeNames: { '#k': 'boardKey', '#s': 'status', '#a': 'adapter' },
+    });
+    await expect(repo.boardStatus('MISSING#x')).resolves.toBeUndefined();
+  });
+});
+
+describe('CatalogBoardRepository.countMissing (#385)', () => {
+  it('adds one to the site’s count and writes nothing else', async () => {
+    const { send, client: c } = client();
+    await new CatalogBoardRepository(c, 'boards', () => NOW).countMissing('linkedin.com');
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: 'boards',
+      Key: { boardKey: 'MISSING#linkedin.com' },
+      UpdateExpression: 'ADD #count :one SET updatedAt = :now',
+      ExpressionAttributeNames: { '#count': 'count' },
+      ExpressionAttributeValues: { ':one': 1, ':now': NOW.toISOString() },
+    });
+  });
+
+  it('refuses anything that is not a site name', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await expect(repo.countMissing('a#b')).rejects.toThrow();
+    await expect(repo.countMissing('')).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe('CatalogJobRepository (#369)', () => {
   it('writes a job only when it is new or its rev is higher, with countries as a string set', async () => {
     const { send, client: c } = client();
@@ -425,5 +467,32 @@ describe('CatalogJobRepository (#369)', () => {
       ConsistentRead: true,
     });
     expect(input).not.toHaveProperty('FilterExpression');
+  });
+});
+
+describe('CatalogJobRepository.matchCandidates (#385)', () => {
+  it('reads open jobs, projected, not strongly consistent, at most maxPages pages', async () => {
+    const { send, client: c } = client(() => ({
+      Items: [{ boardKey: 'greenhouse:acme', jobId: '1', title: 'Engineer' }],
+      LastEvaluatedKey: { boardKey: 'greenhouse:acme', jobId: '1' },
+    }));
+    const repo = new CatalogJobRepository(c, 'jobs');
+    const read = await repo.matchCandidates('greenhouse:acme', { maxPages: 2 });
+    expect(read.complete).toBe(false);
+    expect(read.jobs).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(2);
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.ConsistentRead).toBeUndefined();
+    expect(input.FilterExpression).toBe('attribute_not_exists(#closed)');
+    expect(Object.values(input.ExpressionAttributeNames)).toEqual(
+      expect.arrayContaining(['title', 'companyName', 'locations', 'applyUrl']),
+    );
+    expect(Object.values(input.ExpressionAttributeNames)).not.toContain('description');
+    const whole = client(() => ({ Items: [] }));
+    expect(
+      await new CatalogJobRepository(whole.client, 'jobs').matchCandidates('greenhouse:acme', {
+        maxPages: 2,
+      }),
+    ).toEqual({ jobs: [], complete: true });
   });
 });

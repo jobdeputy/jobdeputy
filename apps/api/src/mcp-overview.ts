@@ -56,7 +56,9 @@ export interface OverviewReads {
   matches?: { jobs?: { status?: string }[]; truncated?: boolean };
   applications?: { jobs?: { status?: string }[]; nextCursor?: string };
   documents?: { documents?: { status?: string; isDefault?: boolean }[] };
-  crawls?: { crawls?: (CrawlWork & { url?: string; crawlId?: string })[] };
+  crawls?: {
+    crawls?: (CrawlWork & { url?: string; crawlId?: string; paste?: { jobId: string } })[];
+  };
 }
 
 /** The profile fields a form most often asks for: missing ones are worth filling. */
@@ -157,7 +159,10 @@ export function overview(
           // Each with its ID, for get_search.
           recent: crawls.slice(0, 3).map((c) => {
             const { status, scoring } = searchView(c, now);
-            return { crawlId: c.crawlId, url: c.url, status, ...(scoring ? { scoring } : {}) };
+            // #385: a brought job's run names its job, never its internal `paste:` key.
+            const what =
+              c.kind === 'paste' && c.paste ? { broughtJobId: c.paste.jobId } : { url: c.url };
+            return { crawlId: c.crawlId, ...what, status, ...(scoring ? { scoring } : {}) };
           }),
         }
       : 'unread',

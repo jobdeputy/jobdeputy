@@ -8,7 +8,12 @@ import type {
   StageResult,
 } from '@jobdeputy/db';
 import { ConcurrentUpdateError } from '@jobdeputy/db';
-import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
+import {
+  CATALOG_OFF,
+  type CatalogSwitches,
+  DEFAULT_CRAWL_LIMITS,
+  MATCH_SCORE_VERSION,
+} from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -94,6 +99,13 @@ function deps(
     listApplied: vi.fn(
       async (): Promise<{ items: Job[]; next?: AppliedCursor }> => ({
         items: [],
+      }),
+    ),
+    dropMatchedApply: vi.fn(async () => true),
+    removeCatalogRef: vi.fn(
+      async (): Promise<Awaited<ReturnType<JobsDeps['repo']['removeCatalogRef']>>> => ({
+        kind: 'ok',
+        job: job({ origin: 'pasted' }),
       }),
     ),
     ...over,
@@ -273,6 +285,204 @@ describe('GET /me/jobs: relevance (T08d)', () => {
       reasons: ['Same role'],
       scoredAt: '2026-11-29T03:05:19.594Z',
     });
+  });
+});
+
+describe('a brought job’s catalog match (#385)', () => {
+  const REF = { boardKey: 'greenhouse:acme', jobId: '11' };
+  const get = (d: JobsDeps) =>
+    route(event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }), d);
+  const body = (res: { body?: string }) => JSON.parse(res.body as string);
+  const SWITCHES: CatalogSwitches = {
+    ...CATALOG_OFF,
+    enabled: true,
+    answers: true,
+    adapters: { greenhouse: { enabled: true } },
+  };
+  const ON = {
+    catalogSwitches: vi.fn(async () => SWITCHES),
+    catalogBoardStatus: vi.fn(async () => ({ status: 'ok', adapter: 'greenhouse' })),
+  };
+
+  it('shows the matched posting’s title, employer and closing, read now', async () => {
+    const d: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => ({
+        title: 'Backend Engineer',
+        companyName: 'Acme',
+        closedAt: '2026-12-09T00:00:00Z',
+      })) as unknown as NonNullable<JobsDeps['catalogJob']>,
+    };
+    expect(body(await get(d)).catalogMatch).toEqual({
+      title: 'Backend Engineer',
+      companyName: 'Acme',
+      closedAt: '2026-12-09T00:00:00Z',
+    });
+    expect(d.catalogJob).toHaveBeenCalledWith('greenhouse:acme', '11');
+  });
+
+  it('says a match is gone, and reads nothing for a job a search found', async () => {
+    const gone: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'agent', catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => undefined),
+    };
+    expect(body(await get(gone)).catalogMatch).toEqual({ gone: true });
+    // An employer who opted out: nothing of theirs is shown.
+    const optedOut: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => ({
+        title: 'Backend Engineer',
+        closedAt: '2026-12-09T00:00:00Z',
+        closedReason: 'board_opted_out',
+      })) as unknown as NonNullable<JobsDeps['catalogJob']>,
+    };
+    expect(body(await get(optedOut)).catalogMatch).toEqual({ gone: true });
+    // A board paused (or opted out before its closing visit): withheld too.
+    const paused: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'paused', adapter: 'greenhouse' })),
+    };
+    expect(body(await get(paused)).catalogMatch).toEqual({ gone: true });
+    // Unreadable now: the match is still said to be there (and can be removed).
+    const down: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    };
+    expect(body(await get(down)).catalogMatch).toEqual({ unread: true });
+    const found: JobsDeps = {
+      ...deps({ get: vi.fn(async () => job({ catalogRef: REF })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => undefined),
+    };
+    expect(body(await get(found)).catalogMatch).toBeUndefined();
+    expect(found.catalogJob).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing of the match while the catalog does not answer people', async () => {
+    const posting = vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+      JobsDeps['catalogJob']
+    >;
+    const with_ = (over: Partial<JobsDeps>) => ({
+      ...deps({ get: vi.fn(async () => job({ origin: 'pasted', catalogRef: REF })) }),
+      catalogJob: posting,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'ok', adapter: 'greenhouse' })),
+      ...over,
+    });
+    for (const switches of [
+      { ...SWITCHES, answers: false },
+      { ...SWITCHES, enabled: false },
+      { ...SWITCHES, adapters: {} },
+    ]) {
+      const off = with_({ catalogSwitches: vi.fn(async () => switches) });
+      expect(body(await get(off)).catalogMatch).toEqual({ unread: true });
+    }
+    // Switches unknown (no parameter): nothing given out either.
+    expect(body(await get(with_({}))).catalogMatch).toEqual({ unread: true });
+    expect(posting).not.toHaveBeenCalled();
+    // A board removed from the catalog: gone.
+    const removed = with_({
+      ...ON,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'removed', adapter: 'greenhouse' })),
+    });
+    expect(body(await get(removed)).catalogMatch).toEqual({ gone: true });
+    // No board row any more: gone too.
+    const noBoard = with_({ ...ON, catalogBoardStatus: vi.fn(async () => undefined) });
+    expect(body(await get(noBoard)).catalogMatch).toEqual({ gone: true });
+  });
+
+  it('hides the apply page a gone match gave, and a match past its ttl is gone (#497)', async () => {
+    const matched = (catalogJob: NonNullable<JobsDeps['catalogJob']>) => ({
+      ...deps({
+        get: vi.fn(async () =>
+          job({
+            origin: 'pasted',
+            catalogRef: REF,
+            applyUrl: 'https://boards.greenhouse.io/acme/jobs/11',
+          }),
+        ),
+      }),
+      ...ON,
+      catalogJob,
+    });
+    const expired = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer', ttl: 1 })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    const res = body(await get(expired));
+    expect(res.catalogMatch).toEqual({ gone: true });
+    expect(res.applyUrl).toBeUndefined();
+    // And removed from the job, so the lists show it without too.
+    expect(expired.repo.dropMatchedApply).toHaveBeenCalledWith('user-a', expect.any(String), REF);
+    // A live match keeps it.
+    const live = matched(
+      vi.fn(async () => ({ title: 'Backend Engineer' })) as unknown as NonNullable<
+        JobsDeps['catalogJob']
+      >,
+    );
+    expect(body(await get(live)).applyUrl).toBe('https://boards.greenhouse.io/acme/jobs/11');
+    // A board paused for now: hidden, never removed.
+    const paused = {
+      ...live,
+      catalogBoardStatus: vi.fn(async () => ({ status: 'paused', adapter: 'greenhouse' })),
+    };
+    const held = body(await get(paused));
+    expect(held.catalogMatch).toEqual({ gone: true });
+    expect(held.applyUrl).toBeUndefined();
+    expect(paused.repo.dropMatchedApply).not.toHaveBeenCalled();
+    // No board row read: hidden, never removed.
+    const missing = { ...live, catalogBoardStatus: vi.fn(async () => undefined) };
+    expect(body(await get(missing)).applyUrl).toBeUndefined();
+    expect(missing.repo.dropMatchedApply).not.toHaveBeenCalled();
+    // Not checkable now (answers off): hidden too, never removed.
+    const off = {
+      ...live,
+      catalogSwitches: vi.fn(async () => ({ ...SWITCHES, answers: false })),
+    };
+    const offBody = body(await get(off));
+    expect(offBody.catalogMatch).toEqual({ unread: true });
+    expect(offBody.applyUrl).toBeUndefined();
+    expect(off.repo.dropMatchedApply).not.toHaveBeenCalled();
+  });
+
+  it('removes a wrong match, with an audit entry; 409 when there is none', async () => {
+    const d = deps();
+    const del = (dd: JobsDeps, scope = WEB_SCOPE) =>
+      route(
+        event(
+          'DELETE /me/jobs/{jobId}/catalog-ref',
+          { pathParameters: { jobId: J1 } },
+          'user-a',
+          scope,
+        ),
+        dd,
+      );
+    const res = await del(d);
+    expect(res.statusCode).toBe(200);
+    expect(d.repo.removeCatalogRef).toHaveBeenCalledWith(
+      'user-a',
+      J1,
+      expect.objectContaining({ entry: expect.objectContaining({ name: 'job.match_removed' }) }),
+    );
+    const none = deps({
+      removeCatalogRef: vi.fn(async () => ({ kind: 'no-match' as const, job: job() })),
+    });
+    const conflict = await del(none);
+    expect(conflict.statusCode).toBe(409);
+    expect(body(conflict).code).toBe('no-match');
+    const missing = deps({ removeCatalogRef: vi.fn(async () => ({ kind: 'not-found' as const })) });
+    expect((await del(missing)).statusCode).toBe(404);
+    expect((await del(deps(), EXTENSION_SCOPE)).statusCode).toBe(403);
   });
 });
 
@@ -706,6 +916,18 @@ describe('GET /me/matches (#52)', () => {
     });
     expect(body.cooldown).toEqual({ limit: 3, days: 30 });
     expect(d.applications.list).toHaveBeenCalledWith('user-a');
+  });
+
+  it('keeps a brought job 90 days after it was brought (#385)', async () => {
+    // 60 days ago: kept (90 days for a brought job); 100 days ago: gone.
+    const kept = await call(
+      stored({ d: { lastSeenAt: '2026-08-11T00:00:00.000Z', origin: 'pasted' } }),
+    );
+    expect(kept.titles).toContain('D');
+    const old = await call(
+      stored({ d: { lastSeenAt: '2026-07-02T00:00:00.000Z', origin: 'pasted' } }),
+    );
+    expect(old.titles).not.toContain('D');
   });
 
   it('keeps a job last seen exactly 30 days ago', async () => {

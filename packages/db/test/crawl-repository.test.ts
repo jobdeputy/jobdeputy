@@ -113,6 +113,23 @@ describe('CrawlRepository.request', () => {
     });
   });
 
+  it('queues a brought job as a crawl of kind paste, its source `pasted` (#385)', async () => {
+    const { c, send } = client();
+    const paste = {
+      jobId: 'a'.repeat(32),
+      origin: 'pasted' as const,
+      title: 'Engineer',
+      companyName: 'Acme',
+      description: 'Build the robots that sort parcels.',
+    };
+    const url = `paste:${paste.jobId}`;
+    const crawl = await repo(c).request({ ...input, url, normalizedUrl: url, paste });
+    expect(crawl).toMatchObject({ kind: 'paste', paste, url });
+    const [source, put] = sent<TransactWriteCommand>(send, 0).input.TransactItems ?? [];
+    expect(put?.Put?.Item).toMatchObject({ kind: 'paste', paste });
+    expect(JSON.stringify(source?.Update)).toContain('pasted');
+  });
+
   it('may replace a named stale crawl, and only that one', async () => {
     const { c, send } = client();
     await repo(c).request({ ...input, replacing: 'OLD' });
@@ -353,6 +370,28 @@ describe('CrawlRepository.finish', () => {
     bytes: 10,
     s3Key: 'k',
   };
+
+  it('drops a brought job’s text when its run ends (#385): the job holds it then', async () => {
+    const { c, send } = client();
+    const paste = {
+      jobId: 'J1',
+      origin: 'pasted' as const,
+      title: 'Engineer',
+      companyName: 'Acme',
+      description: 'Build the robots.',
+    };
+    await repo(c).finish(
+      { ...crawl, paste },
+      { status: 'failed', error: { code: 'blocked', message: 'x' } },
+      audit('crawl.failed'),
+    );
+    const update = sent<TransactWriteCommand>(send, 0).input.TransactItems?.[0]?.Update;
+    expect(update?.UpdateExpression).toMatch(/REMOVE lastError, #paste\.#pasteText$/);
+    expect(update?.ExpressionAttributeNames).toMatchObject({
+      '#paste': 'paste',
+      '#pasteText': 'description',
+    });
+  });
 
   it('succeeds and audits in one transaction, then frees the source', async () => {
     const { c, send } = client();
