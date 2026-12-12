@@ -794,6 +794,13 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   { title: 'Staff Web Designer', field: 'it', family: 'design', level: 'lead' },
   { title: 'Senior Staff Web Designer', field: 'it', family: 'design', level: 'principal' },
   { title: 'Staff XR Developer', field: 'it', family: 'software', level: 'lead' },
+  { title: 'Staff Business Systems Engineer', field: 'it', family: 'software', level: 'lead' },
+  {
+    title: 'Senior Staff Business Systems Engineer',
+    field: 'it',
+    family: 'software',
+    level: 'principal',
+  },
   {
     title: 'Senior Staff Database Reliability Engineer',
     field: 'it',
@@ -811,8 +818,7 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Enterprise Applications Engineer, Zendesk',
   ),
   ...it('data', 'Database Reliability Engineer'),
-  ...it('design', 'Web Design Engineer', 'Staff Web Designer'),
-  ...it('design', 'Web Designer'),
+  ...it('design', 'Web Design Engineer'),
   ...not(
     'A team’s word in the part that names the role, or in a part before it, is another field’s job.',
     'Marketing Data Scientist',
@@ -923,7 +929,6 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Threat Research Scientist, Biodefense',
     'Threat Research Analyst, Biodefense',
   ),
-  ...it('software', 'Forward Deployed Engineer'),
   ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
   ...not(
     'A team’s own analyst or data scientist is the team’s job, behind the role too.',

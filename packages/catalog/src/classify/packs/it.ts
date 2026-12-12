@@ -715,7 +715,9 @@ const STAFF_BEFORE = [
   ...['research', 'applied', 'mobile', 'ios', 'android', 'qa', 'test', 'network'],
   // #515.
   ...['web', 'database', 'xr', 'mixed reality', 'augmented reality', 'virtual reality'],
+  // Level phrases are read as written, not made singular: both forms.
   ...['business system', 'enterprise application', 'people system'],
+  ...['business systems', 'enterprise applications', 'people systems'],
 ];
 
 /**
