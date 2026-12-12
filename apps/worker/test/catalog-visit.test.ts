@@ -2337,11 +2337,13 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    // #517 review: a job wanted again only for its facts (`kept`) settles once too.
-    it('asks no requested kept posting twice, stored or with no text, on a delivery again', async () => {
+    // #517 review: a job wanted while its old text is still served settles once too. (A `kept`
+    // one's posting is read only once its file is found missing, and it is then plain `wanted`;
+    // a revised one, `stale`, is the one read with its text served.)
+    it('asks no requested served posting twice, stored or with no text, on a delivery again', async () => {
       adapterMode.inList = false;
       try {
-        const kept = { detail: { state: 'wanted', kept: true } } as const;
+        const kept = { detail: { state: 'wanted', stale: true } } as const;
         const w = world({
           board: {
             visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
