@@ -335,7 +335,6 @@ export async function runRepair(
           : at.leg >= REPAIR_LEGS
             ? ('last' as const)
             : undefined;
-  const totals = withLeg(at.totals, report);
   // What the daily report reads comes first: Logs Insights reads at most 200 fields of a
   // JSON line, and the report's lists (one field an entry) may be long.
   const log = (goesOn: boolean) => {
@@ -352,7 +351,8 @@ export async function runRepair(
       rebuiltFiles: report.rebuilt.length,
       unbuiltFiles: report.unbuilt.length,
       // The run's, over its legs so far: the report reads the run's last line alone.
-      ...totalsLine(totals),
+      // (Counted when logged: a next leg that could not be started is a failure too.)
+      ...totalsLine(withLeg(at.totals, report)),
       ...rest,
     });
   };
@@ -565,6 +565,7 @@ export const skippedLegLine = (leg: Leg, from: string): Record<string, unknown> 
   partial: 'switched_off',
   stoppedAt: from,
   ...(leg.family !== undefined ? { stoppedFamily: leg.family } : {}),
+  ...(leg.shards ? { stoppedIn: 'shards' } : {}),
   ...totalsLine(leg.totals ?? NO_TOTALS),
 });
 
@@ -578,6 +579,7 @@ export function skippedLegEmail(
   const event = JSON.stringify({
     from,
     ...(leg.family !== undefined ? { family: leg.family } : {}),
+    ...(leg.shards ? { shards: true } : {}),
     ...(massRemovals ? { massRemovals: true } : {}),
   });
   return {

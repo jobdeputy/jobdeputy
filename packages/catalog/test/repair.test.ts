@@ -2035,6 +2035,8 @@ describe('the shard count and the files no manifest names (#382)', () => {
       fromFamily: 'b',
     });
     expect(skipped.resharded).toEqual([]);
+    // It began nowhere: no family at or after the one it was handed.
+    expect(skipped.startedAt).toBeUndefined();
     const compared = await run(m, table(...jobs), { shardsFor: one });
     expect(compared.resharded).toEqual(['us/it/analytics: 2 to 1']);
   });

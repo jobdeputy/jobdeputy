@@ -372,6 +372,11 @@ describe('the snapshot’s lines (#382)', () => {
       '- The weekly repair started another leg that never logged a line',
     );
     const died = day({ repair: { ...going, repairAt: '2026-12-08 14:33:00.000' } });
+    expect(
+      day({ repair: { ...going, leg: '2', repairAt: '2026-12-08 14:33:00.000' } })?.text,
+    ).toContain(
+      'the last run (2 legs and a lost one, the last logged at 2026-12-08 14:33:00.000 UTC)',
+    );
     expect(died?.text).toContain(
       'wrote 0 file(s); it started another leg, which never logged a line.',
     );

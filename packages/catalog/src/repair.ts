@@ -912,7 +912,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         .sort()
         .filter((family) => !shardsOnly || family >= (deps.fromFamily as string));
       for (const family of step) {
-        if (report.startedAt === undefined) {
+        // Where it began: never a family before the one it was handed.
+        if (report.startedAt === undefined && (!resumed || family >= (deps.fromFamily as string))) {
           report.startedAt = id;
           report.startedFamily = family;
         }

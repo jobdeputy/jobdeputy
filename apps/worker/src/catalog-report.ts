@@ -198,7 +198,7 @@ export function snapshotLines(
     const partial = wentOn ? undefined : repair.partial;
     const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last run (${legNo > 1 ? (wentOn && !lost ? `leg ${legNo} so far, at ` : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {

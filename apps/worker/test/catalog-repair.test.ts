@@ -1010,6 +1010,8 @@ describe('the legs of a run (#382)', () => {
       { level: 'ERROR', leg: 1 },
     ]);
     expect(lines()[1]).not.toHaveProperty('goesOn');
+    // The run's totals count it as failed: the daily report reads them.
+    expect(lines()[1]).toMatchObject({ runFailed: 1 });
   });
 
   it('emails when a later leg is not started because the catalog was switched off', async () => {
@@ -1037,6 +1039,18 @@ describe('the legs of a run (#382)', () => {
     expect(allowed).toContain('with the event {"from":"in/it","massRemovals":true},');
     expect(allowed).toContain('each with its own email if it had anything to tell');
     expect(allowed).toContain('nor the archive of closed jobs ahead of their expiry done');
+    // Handed the shard-count step: the event to go on by hand, and the line, keep it.
+    const shardsLeg = {
+      run: RUN,
+      leg: 2,
+      family: 'data-ml',
+      shards: true as const,
+      archived: true as const,
+    };
+    expect(skippedLegEmail('s', shardsLeg, 'in/it').text).toContain(
+      '{"from":"in/it","family":"data-ml","shards":true}',
+    );
+    expect(skippedLegLine(shardsLeg, 'in/it')).toMatchObject({ stoppedIn: 'shards' });
     const owed = skippedLegEmail(
       's',
       { run: RUN, leg: 2, archiveFrom: '2026-12-14' },
