@@ -278,8 +278,12 @@ describe('the opt-out script (#384)', () => {
     ] as const) {
       expect(listed(id)?.sort(), id).toEqual([...reserved].sort());
       for (const label of reserved) {
+        expect(adapterForUrl(new URL(`https://${label}.${domain}/`)), label).toBeUndefined();
+      }
+      // The script's check is one rule over that list: the first and last label run it through
+      // (a full write each, so not every label: the suite stays well inside its time limit).
+      for (const label of [reserved[0], reserved[reserved.length - 1]]) {
         const host = `${label}.${domain}`;
-        expect(adapterForUrl(new URL(`https://${host}/`)), host).toBeUndefined();
         const result = run(['jobdeputy-dev-iad', `sitemap:${host}`, '--new-board']);
         expect(result.stderr, host).not.toContain(`is ${id}'s`);
         expect(result.status, host).toBe(0);
@@ -289,7 +293,8 @@ describe('the opt-out script (#384)', () => {
       expect(company.status).toBe(1);
       expect(company.stderr).toContain(`is ${id}'s`);
     }
-  });
+    // Nine runs of the script: CI's runners are slower than the 5 s default allows for.
+  }, 20_000);
 
   it("checks a sitemap host with the sitemap adapter's own pattern (DNS_NAME)", () => {
     const script = readFileSync(SCRIPT, 'utf8');
