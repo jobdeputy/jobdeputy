@@ -7,10 +7,12 @@ import {
   CATALOG_PUBLISH_LATE_MS,
   CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
+  CATALOG_REPAIR_UNCLAIMED,
   CATALOG_UNCLASSIFIED_LOGGED,
   catalogQueries,
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { REPAIR_LEG_UNCLAIMED } from '../src/catalog-repair.js';
 import {
   atMost,
   catalogReport,
@@ -623,7 +625,12 @@ describe('sendCatalogReport (#383)', () => {
       [['publisher-logs'], catalogQueries.publish()],
       [['repair-logs'], catalogQueries.repair()],
       [['worker-logs'], catalogQueries.jobs()],
+      [['repair-logs'], catalogQueries.repairUnclaimed()],
     ]);
+    // The repair's legs that could not take their claim: the day.
+    const [, , unclaimedFrom, unclaimedTo] = queries[11] ?? [];
+    expect(unclaimedTo).toEqual(END);
+    expect(unclaimedFrom).toEqual(new Date(END.getTime() - 24 * 60 * 60 * 1000));
     // A day, and for the weekly repair's last run the eight days before.
     const DAY = 24 * 60 * 60 * 1000;
     for (const [groups, , start, end] of queries.slice(0, 10)) {
@@ -643,6 +650,23 @@ describe('sendCatalogReport (#383)', () => {
     expect(published[0]?.[1]).toContain('Weekly repair: the last run (2026-12-06');
   });
 
+  it('asks about the repair’s legs that could not take their claim', async () => {
+    const { d, published } = deps({
+      [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      [catalogQueries.repair()]: [REPAIRED],
+      [catalogQueries.repairUnclaimed()]: [{ unclaimed: '2' }],
+    });
+    await sendCatalogReport(d);
+    expect(published[0]?.[1]).toContain(
+      '- 2 weekly repair leg(s) could not take their claim and ran nothing (an ERROR line `Catalog repair leg could not take its claim`',
+    );
+    // The query finds the line the repair logs.
+    expect(REPAIR_LEG_UNCLAIMED.startsWith(CATALOG_REPAIR_UNCLAIMED)).toBe(true);
+    expect(catalogQueries.repairUnclaimed()).toBe(
+      'filter message like "Catalog repair leg could not take its claim"\n| stats count(*) as unclaimed',
+    );
+  });
+
   it('runs at most five queries side by side, in their order', async () => {
     const { d } = deps({});
     let running = 0;
@@ -657,7 +681,7 @@ describe('sendCatalogReport (#383)', () => {
       return [];
     };
     await sendCatalogReport(d);
-    expect(started).toHaveLength(11);
+    expect(started).toHaveLength(12);
     expect(most).toBe(QUERIES_AT_ONCE);
     expect(QUERIES_AT_ONCE).toBe(5);
     expect(started[0]).toBe(catalogQueries.visits());
@@ -753,7 +777,7 @@ describe('sendCatalogReport (#383)', () => {
     process.on('unhandledRejection', unhandled);
     try {
       await expect(sendCatalogReport(d)).rejects.toThrow('DynamoDB is not answering');
-      expect(running).toBe(11);
+      expect(running).toBe(12);
       await new Promise((r) => setTimeout(r, 20));
       expect(unhandled).not.toHaveBeenCalled();
     } finally {

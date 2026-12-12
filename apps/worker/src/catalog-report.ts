@@ -13,6 +13,7 @@ import {
   CATALOG_PUBLISH_RETRIES,
   CATALOG_PUBLISH_SETTLE_MS,
   CATALOG_REPAIR_LOOKBACK_DAYS,
+  CATALOG_REPAIR_UNCLAIMED,
   catalogQueries,
   createLogger,
   UNCLASSIFIED_REPORT_TITLES,
@@ -73,6 +74,8 @@ export interface ReportInput {
   publish?: Row | undefined;
   /** #382: the weekly repair's last run in the days before (one row, or none). */
   repair?: Row | undefined;
+  /** #382: the repair's legs that could not take their claim in the day (`unclaimed`). */
+  repairUnclaimed?: Row | undefined;
   /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
   snapshotUnread?: string | undefined;
   /**
@@ -317,6 +320,13 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
     ];
   }
+  // A leg that ran nothing and is in no queue: asked about the day it happened.
+  const unclaimed = num(input.repairUnclaimed, 'unclaimed');
+  if (unclaimed > 0) {
+    snapshot.repair.push(
+      `- ${unclaimed} weekly repair leg(s) could not take their claim and ran nothing (an ERROR line \`${CATALOG_REPAIR_UNCLAIMED}\`, with the event to go on with). See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+    );
+  }
   if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
     return undefined;
   }
@@ -508,6 +518,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     publish,
     repair,
     settled,
+    repairUnclaimed,
   ] = await atMost(QUERIES_AT_ONCE, [
     read(visit, catalogQueries.visits()),
     read(visit, catalogQueries.jobs()),
@@ -539,6 +550,8 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       ),
       'settled',
     ),
+    // The day's legs that could not take their claim.
+    soft(read([deps.repairLogGroup], catalogQueries.repairUnclaimed()), 'repair'),
   ]);
   const trippedRead = await trippedReads;
   if ('error' in trippedRead) throw trippedRead.error;
@@ -558,6 +571,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     skippedBusy: skippedBusy?.[0],
     publish: publish?.[0],
     repair: repair?.[0],
+    repairUnclaimed: repairUnclaimed?.[0],
     settled: settled?.[0],
     snapshotUnread,
     settledUnread,

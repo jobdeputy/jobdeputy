@@ -48,6 +48,12 @@ export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
 /**
+ * #382: how the weekly repair's ERROR line begins when a leg could neither take its claim nor
+ * find another copy's (it then runs nothing): counted by the daily report.
+ */
+export const CATALOG_REPAIR_UNCLAIMED = 'Catalog repair leg could not take its claim';
+
+/**
  * #382: how far behind the table a batch may be before the daily report asks for a look. Five
  * minutes is usual (the publisher waits that long for a batch to fill), and a batch that
  * fails is given up after its 40 retries, ten minutes or so: half an hour means something
@@ -180,6 +186,14 @@ export const catalogQueries = {
       'limit 1',
       'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed, runDescriptionsMissing, runDescriptionsRemoved, runDescriptionsUnchecked',
     ].join('\n| '),
+  /**
+   * #382, over the weekly repair's log group, for the report's day: legs that could not take
+   * their claim (`CATALOG_REPAIR_UNCLAIMED`), which ran nothing and are in no queue.
+   */
+  repairUnclaimed: () =>
+    [`filter message like "${CATALOG_REPAIR_UNCLAIMED}"`, 'stats count(*) as unclaimed'].join(
+      '\n| ',
+    ),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's
    * log groups): GB-seconds billed and runs. Logs Insights gives `@memorySize` in bytes (512 MB is

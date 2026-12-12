@@ -16,7 +16,12 @@ import {
   documentClient,
   ssmCatalogSwitchesOrThrow,
 } from '@jobdeputy/db';
-import { CATALOG_REPAIR_LOGGED, type CatalogSwitches, createLogger } from '@jobdeputy/shared';
+import {
+  CATALOG_REPAIR_LOGGED,
+  CATALOG_REPAIR_UNCLAIMED,
+  type CatalogSwitches,
+  createLogger,
+} from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
 
 /**
@@ -718,8 +723,7 @@ export const REPAIR_LEG_ALREADY_RUN =
  * Logged (ERROR) by a copy of a leg that could not take its claim and found no other's: another
  * copy's write may still have been in flight (it then runs the leg), or none ran it.
  */
-export const REPAIR_LEG_UNCLAIMED =
-  'Catalog repair leg could not take its claim, and found no other copy\'s: if this leg has no "Catalog repair" line within 20 minutes, start a run with the event in "goOn"';
+export const REPAIR_LEG_UNCLAIMED = `${CATALOG_REPAIR_UNCLAIMED}, and found no other copy's: if this leg has no "Catalog repair" line within 20 minutes, start a run with the event in "goOn"`;
 
 /** Where a leg's run is claimed (expired by the bucket's rules). */
 export const REPAIR_LEGS_CLAIMED = 'catalog/repair/legs/';
