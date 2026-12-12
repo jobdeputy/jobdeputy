@@ -407,7 +407,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #515: rules for IT titles dev's seed boards left unclassified.
   4: 'd837e263e08aebc9',
   // #379's scope ruling: solutions architects and professional-services engineers are software.
-  5: 'ee115e9f135b5520',
+  5: '09f661beec6fcf46',
 };
 
 /**

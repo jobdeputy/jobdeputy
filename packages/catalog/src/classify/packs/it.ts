@@ -157,15 +157,31 @@ const NOT_COMPANY_SYSTEMS = [
 
 /**
  * #379's scope ruling (2026-12-12): a solutions architect, or a professional-services engineer
- * or architect, is software's, unless the title says pre-sales or names goods, a plant or a
- * building. A support or customer-success engineer stays outside.
+ * or architect, is software's, unless the title says pre-sales or names goods, a plant, a
+ * building or a network of wires or radio. A support or customer-success engineer stays outside.
  */
 const NOT_SOFTWARE_SOLUTIONS = [
   ...NOT_COMPANY_SYSTEMS,
+  ...NOT_DATA_NETWORKS,
+  ...NOT_CYBER.filter((word) => !['field', 'mobile', 'service'].includes(word)),
   ...['pre', 'presale', 'presales', 'supply', 'logistics', 'warehouse', 'packaging', 'print'],
-  ...['insurance', 'benefit', 'payroll', 'medical', 'clinical', 'pharma', 'pharmaceutical'],
+  ...['insurance', 'payroll', 'medical', 'clinical', 'pharma', 'pharmaceutical', 'device'],
   ...['lighting', 'landscape', 'interior', 'furniture', 'energy', 'solar', 'hvac', 'support'],
-  ...['success', 'customer', 'physical', 'fire', 'cctv', 'audio', 'visual', 'av'],
+  ...['success', 'customer', 'audio', 'av', 'surveillance', 'video', '5g', 'lte'],
+  ...['electronic', 'electronics', 'semiconductor', 'silicon', 'optic', 'optics', 'photonic'],
+  ...['photonics', 'automation', 'robotics', 'mining', 'food', 'beverage', 'laboratory', 'lab'],
+  ...['agriculture', 'agricultural', 'manufacturing', 'factory', 'chemical', 'battery'],
+];
+
+/**
+ * Another family's solutions architect ("Security Solutions Architect", "Data Solutions
+ * Architect") is not software's, and only the cloud family has its own rule for one: the
+ * software rule refuses these, and the title stays unclassified.
+ */
+const OTHER_FAMILY_SOLUTIONS = [
+  ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'data', 'analytics'],
+  ...['ai', 'ml', 'machine', 'learning', 'genai', 'generative', 'cloud', 'aws', 'azure', 'gcp'],
+  ...['infrastructure', 'identity', 'iam', 'database', 'storage', 'iot'],
 ];
 
 /** #515: print and graphic design, not a website's. */
@@ -442,8 +458,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
       { phrase: 'build engineer', none: ['tool'] },
-      // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
-      // the title names what is built.
+      // A cloud solutions architect is cloud's; these come before the software rule for a
+      // solutions architect (#379's scope ruling).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
         all: [cloud, 'solution', 'architect'],
       })),
@@ -602,10 +618,13 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       { all: ['software', 'solution', 'architect'] },
       // #379's scope ruling: after the cloud rules, so a cloud solutions architect stays cloud's.
-      { phrase: 'solution architect', none: NOT_SOFTWARE_SOLUTIONS },
+      {
+        phrase: 'solution architect',
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+      },
       ...['engineer', 'architect', 'technical architect'].map((role) => ({
         phrase: `professional service ${role}`,
-        none: NOT_SOFTWARE_SOLUTIONS,
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
       })),
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
