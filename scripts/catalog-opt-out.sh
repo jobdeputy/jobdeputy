@@ -29,7 +29,7 @@ if [[ ! "$board" =~ $key_pattern ]] || (($(printf %s "$board" | LC_ALL=C wc -c) 
   exit 1
 fi
 # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint sitemap"
+adapters="greenhouse lever ashby workable workday gem teamtailor pinpoint zohorecruit sitemap"
 adapter="${board%%:*}"
 known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done
@@ -51,7 +51,19 @@ platform_hosts=(
   'gem @ ^(jobs|api)\.gem\.com$ @ gem:<company>'
   'teamtailor @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.teamtailor\.com$ @ teamtailor:<company>, the subdomain'
   'pinpoint @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.pinpointhq\.com$ @ pinpoint:<company>, the subdomain'
+  'zohorecruit @ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.zohorecruit\.(com|eu|in|com\.au)$ @ zohorecruit:<host>, the whole host'
+  'zohorecruit @ ^careers\.zohocorp\.com$ @ zohorecruit:<host>, the whole host'
 )
+# The platform's own subdomains, which its adapter's host pattern refuses (bash has no lookahead):
+# no company's board, so a sitemap row there is still read. The adapters' `*_RESERVED` lists (a
+# test keeps them the same).
+reserved_labels() {
+  case "$1" in
+    teamtailor) echo 'www app api support partner partners docs status help cdn assets' ;;
+    pinpoint) echo 'www app api developers support help status docs blog' ;;
+    zohorecruit) echo 'www recruit accounts api help support static download' ;;
+  esac
+}
 if [[ "$adapter" == sitemap ]]; then
   site="${board#sitemap:}"
   if [[ ! "$site" =~ $host_pattern ]] || ((${#site} < 4 || ${#site} > 128)); then
@@ -64,6 +76,9 @@ if [[ "$adapter" == sitemap ]]; then
     pattern="${rest%% @ *}"
     use="${rest#* @ }"
     if [[ "$site" =~ $pattern ]]; then
+      reserved=false
+      for label in $(reserved_labels "$owner"); do [[ "${site%%.*}" == "$label" ]] && reserved=true; done
+      [[ "$reserved" == true ]] && continue
       use="${use//<host>/$site}"
       echo "Refusing $board: $site is $owner's: its boards are stopped by their own keys, and a person's crawl reads no sitemap row for its board pages. Use $use." >&2
       exit 1

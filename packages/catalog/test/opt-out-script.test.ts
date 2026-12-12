@@ -3,9 +3,12 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PINPOINT_RESERVED } from '../src/pinpoint.js';
 import { ADAPTERS, adapterForUrl } from '../src/registry.js';
 import { sitemapHostKey } from '../src/resolve.js';
 import { DNS_NAME } from '../src/sitemap-adapter.js';
+import { TEAMTAILOR_RESERVED } from '../src/teamtailor.js';
+import { ZOHO_RECRUIT_RESERVED } from '../src/zohorecruit.js';
 
 /**
  * #384: the opt-out script (`scripts/catalog-opt-out.sh`), run against a stand-in `aws` that
@@ -219,6 +222,11 @@ describe('the opt-out script (#384)', () => {
     gem: ['https://jobs.gem.com/acme'],
     teamtailor: ['https://acme.teamtailor.com/jobs'],
     pinpoint: ['https://acme.pinpointhq.com/'],
+    zohorecruit: [
+      'https://acme.zohorecruit.in/jobs/Careers',
+      'https://acme.zohorecruit.com.au/jobs/Careers',
+      'https://careers.zohocorp.com/jobs/Careers',
+    ],
   };
 
   it('names a link of every registered adapter but sitemap in its table', () => {
@@ -256,6 +264,37 @@ describe('the opt-out script (#384)', () => {
     // An employer's own host is still a sitemap board.
     expect(run(['jobdeputy-dev-iad', 'sitemap:careers.acme.com', '--new-board']).status).toBe(0);
   });
+
+  it("takes a sitemap key on a platform's own subdomain, which no adapter claims (#512)", () => {
+    // Bash has no lookahead: the script leaves out the labels each adapter's host pattern refuses
+    // (`*_RESERVED`), so a sitemap row there, which a person's crawl reads, can still be written.
+    const script = readFileSync(SCRIPT, 'utf8');
+    const listed = (id: string) =>
+      new RegExp(`${id}\\) echo '([a-z -]+)'`).exec(script)?.[1]?.split(' ');
+    for (const [id, reserved, domain] of [
+      ['teamtailor', TEAMTAILOR_RESERVED, 'teamtailor.com'],
+      ['pinpoint', PINPOINT_RESERVED, 'pinpointhq.com'],
+      ['zohorecruit', ZOHO_RECRUIT_RESERVED, 'zohorecruit.in'],
+    ] as const) {
+      expect(listed(id)?.sort(), id).toEqual([...reserved].sort());
+      for (const label of reserved) {
+        expect(adapterForUrl(new URL(`https://${label}.${domain}/`)), label).toBeUndefined();
+      }
+      // The script's check is one rule over that list: the first and last label run it through
+      // (a full write each, so not every label: the suite stays well inside its time limit).
+      for (const label of [reserved[0], reserved[reserved.length - 1]]) {
+        const host = `${label}.${domain}`;
+        const result = run(['jobdeputy-dev-iad', `sitemap:${host}`, '--new-board']);
+        expect(result.stderr, host).not.toContain(`is ${id}'s`);
+        expect(result.status, host).toBe(0);
+      }
+      // A company's subdomain is still refused, with the adapter's key.
+      const company = run(['jobdeputy-dev-iad', `sitemap:acme.${domain}`, '--new-board']);
+      expect(company.status).toBe(1);
+      expect(company.stderr).toContain(`is ${id}'s`);
+    }
+    // Nine runs of the script: CI's runners are slower than the 5 s default allows for.
+  }, 20_000);
 
   it("checks a sitemap host with the sitemap adapter's own pattern (DNS_NAME)", () => {
     const script = readFileSync(SCRIPT, 'utf8');
