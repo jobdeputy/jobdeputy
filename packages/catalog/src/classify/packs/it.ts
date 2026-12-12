@@ -163,7 +163,8 @@ const NOT_COMPANY_SYSTEMS = [
 const NOT_SOFTWARE_SOLUTIONS = [
   ...NOT_COMPANY_SYSTEMS,
   ...NOT_DATA_NETWORKS,
-  ...NOT_CYBER.filter((word) => !['field', 'mobile', 'service'].includes(word)),
+  // Not `service`: the rule's own phrase is "professional service".
+  ...NOT_CYBER.filter((word) => word !== 'service'),
   ...['pre', 'presale', 'presales', 'supply', 'logistics', 'warehouse', 'packaging', 'print'],
   ...['insurance', 'payroll', 'medical', 'clinical', 'pharma', 'pharmaceutical', 'device'],
   ...['lighting', 'landscape', 'interior', 'furniture', 'energy', 'solar', 'hvac', 'support'],
@@ -171,6 +172,10 @@ const NOT_SOFTWARE_SOLUTIONS = [
   ...['electronic', 'electronics', 'semiconductor', 'silicon', 'optic', 'optics', 'photonic'],
   ...['photonics', 'automation', 'robotics', 'mining', 'food', 'beverage', 'laboratory', 'lab'],
   ...['agriculture', 'agricultural', 'manufacturing', 'factory', 'chemical', 'battery'],
+  // The review of #565: radio networks, other forms of the words above, and a team's lead.
+  ...['radio', 'ran', 'microwave', 'cellular', 'broadband', 'telco', 'wifi', 'fi', 'satcom'],
+  ...['printing', 'printer', 'printed', 'warehousing', 'robotic', 'facility', 'facilities'],
+  ...['manager', 'management', 'director', 'head', 'lead', 'vp', 'president', 'chief'],
 ];
 
 /**
@@ -181,7 +186,8 @@ const NOT_SOFTWARE_SOLUTIONS = [
 const OTHER_FAMILY_SOLUTIONS = [
   ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'data', 'analytics'],
   ...['ai', 'ml', 'machine', 'learning', 'genai', 'generative', 'cloud', 'aws', 'azure', 'gcp'],
-  ...['infrastructure', 'identity', 'iam', 'database', 'storage', 'iot'],
+  ...['infrastructure', 'identity', 'iam', 'database', 'storage', 'iot', 'datacenter'],
+  ...['datacentre'],
 ];
 
 /** #515: print and graphic design, not a website's. */
