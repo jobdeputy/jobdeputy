@@ -12,12 +12,16 @@
     "icons": "tsx scripts/make-icons.ts"
   },
   "dependencies": {
+    "@jobdeputy/catalog": "workspace:*",
     "@jobdeputy/shared": "workspace:*",
+    "mammoth": "1.13.0",
+    "unpdf": "1.8.1",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.105.0",
     "aws-amplify": "6.22.2",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "fflate": "0.8.3",
     "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

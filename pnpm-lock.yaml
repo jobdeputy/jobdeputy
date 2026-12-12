@@ -295,6 +295,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@jobdeputy/catalog':
+        specifier: workspace:*
+        version: link:../../packages/catalog
       '@jobdeputy/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -313,6 +316,12 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      mammoth:
+        specifier: 1.13.0
+        version: 1.13.0
       radix-ui:
         specifier: 1.8.1
         version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -328,6 +337,9 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+      unpdf:
+        specifier: 1.8.1
+        version: 1.8.1
     devDependencies:
       '@axe-core/playwright':
         specifier: 4.14.0
