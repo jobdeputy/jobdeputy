@@ -1,8 +1,10 @@
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import {
   type RepairDeps,
   type RepairReport,
+  type RepairStore,
   repairSnapshots,
   SCANNED_ATTRIBUTES,
 } from '@jobdeputy/catalog';
@@ -24,7 +26,9 @@ import type { Context } from 'aws-lambda';
  * - a real difference: the table changed over an hour before and the publisher had not
  *   brought it (a batch it gave up, or jobs older than the publisher);
  * - a file that could not be read, which it removed and built again;
- * - a run that stopped before everything was compared;
+ * - a run that stopped before everything was compared, and does not go on by itself (a leg
+ *   whose time was up starts the next, `REPAIR_LEGS`; the table is read in parallel parts,
+ *   `REPAIR_SCAN_SEGMENTS`);
  * - an archive of closed jobs ahead of their expiry (`expiring.ts`) that came days late, or
  *   has days left to do.
  *
@@ -58,10 +62,41 @@ const listed = (items: readonly string[]) => [
   ...(items.length > EMAIL_LISTED ? [`- and ${items.length - EMAIL_LISTED} more`] : []),
 ];
 
-/** The email, or `undefined` when the run found nothing a person should know. Pure. */
+/**
+ * How many parts the table is read in side by side (`scanJobs`). A part reads about 1 MB a
+ * request, some 128 read units; four parts stay far below what an on-demand table takes at
+ * once, and bring the pass over 1.5 million jobs from minutes to about one.
+ */
+export const REPAIR_SCAN_SEGMENTS = 4;
+
+/**
+ * How many legs a run may take. A leg that runs out of time starts the next itself, from
+ * where it stopped; after the last, a person is asked, as before there were legs. Lambda's
+ * own guard against loops ends a chain at about 16: this is well inside it.
+ */
+export const REPAIR_LEGS = 4;
+
+/** Which leg of which run this is; `run` is when its first leg began. */
+export interface Leg {
+  run: string;
+  leg: number;
+}
+
+/** What starts the next leg: the place, the run, and what a person allowed the run. */
+export interface NextLeg extends Leg {
+  from: string;
+  massRemovals?: true;
+}
+
+/**
+ * The email, or `undefined` when the run found nothing a person should know. Pure.
+ * `leg`: which leg of its run this was, and `goesOn`: whether it started the next (a leg that
+ * only ran out of time and goes on has nothing to tell).
+ */
 export function repairEmail(
   stackName: string,
   report: RepairReport,
+  leg: Leg & { goesOn?: boolean } = { run: '', leg: 1 },
 ): { subject: string; text: string } | undefined {
   const problems =
     report.real +
@@ -69,9 +104,15 @@ export function repairEmail(
     report.failed.length +
     report.archiveLate +
     report.archiveLeft;
-  if (problems === 0 && report.partial === undefined) return undefined;
+  const stopped = report.partial !== undefined && !leg.goesOn;
+  if (problems === 0 && !stopped) return undefined;
   const lines = [
     `The weekly repair compared the catalog's published job files on ${stackName} with its table.`,
+    ...(leg.leg > 1
+      ? [
+          `This is leg ${leg.leg} of the run that began ${leg.run}: the legs before it ran out of time, and each sent its own email if it had anything to tell.`,
+        ]
+      : []),
     '',
   ];
   if (report.real > 0) {
@@ -118,10 +159,15 @@ export function repairEmail(
       '',
     );
   }
-  if (report.partial !== undefined) {
+  if (leg.goesOn) {
+    lines.push(
+      `Its time was up before every file was compared. It goes on by itself in another leg, from ${report.stoppedAt}, which sends its own email if it has anything to tell.`,
+      '',
+    );
+  } else if (report.partial !== undefined) {
     lines.push(
       report.partial === 'time'
-        ? 'The run stopped before every file was compared: its time was up.'
+        ? `The run stopped before every file was compared: its time was up${leg.leg >= REPAIR_LEGS ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself` : ''}.`
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
       `Run it again by hand to go on from where it stopped to the end, with the event ${JSON.stringify({ from: report.stoppedAt })} (what it put right is not done twice).`,
       '',
@@ -138,7 +184,7 @@ export function repairEmail(
         ? `${report.real} jobs were not in step with the table`
         : report.rebuilt.length > 0
           ? `${report.rebuilt.length} files were built again`
-          : report.partial !== undefined
+          : stopped
             ? 'the run stopped early'
             : report.archiveLate > 0
               ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
@@ -157,30 +203,92 @@ export class RepairFailedError extends Error {
   }
 }
 
-/** One run: the repair, its log line, the email, and a throw when part of it failed. */
+/**
+ * One leg of a run: the repair, the next leg if this one ran out of time, its log line, the
+ * email, and a throw when part of it failed. `next` starts the next leg (the function, with
+ * the event it is given); without it a run has one leg, and a person is asked to go on.
+ */
 export async function runRepair(
   deps: RepairDeps,
   stackName: string,
   send: ((email: { subject: string; text: string }) => Promise<void>) | undefined,
+  leg?: Leg,
+  next?: (event: NextLeg) => Promise<void>,
 ): Promise<RepairReport> {
-  const report = await repairSnapshots(deps);
+  const at: Leg = leg ?? { run: deps.now().toISOString(), leg: 1 };
+  const report = await repairSnapshots({
+    ...deps,
+    ...(at.leg > 1 ? { continued: true } : {}),
+  });
+  // Only a leg whose time was up goes on by itself: one that read too many jobs one by one
+  // stops for a person to look, as does the last leg.
+  let goesOn = false;
+  if (
+    next !== undefined &&
+    report.partial === 'time' &&
+    report.stoppedAt !== undefined &&
+    at.leg < REPAIR_LEGS
+  ) {
+    try {
+      await next({
+        from: report.stoppedAt,
+        run: at.run,
+        leg: at.leg + 1,
+        ...(deps.massRemovals ? { massRemovals: true } : {}),
+      });
+      goesOn = true;
+    } catch (error) {
+      // Told with the rest: the email then asks a person to go on from where it stopped.
+      report.failed.push(
+        `the next leg could not be started: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   const failed = report.failed.length > 0;
-  // The counts the daily report reads come first: Logs Insights reads at most 200 fields of
-  // a JSON line, and the report's lists (one field an entry) may be long.
-  const { real, written, partial, ...rest } = report;
+  // What the daily report reads comes first: Logs Insights reads at most 200 fields of a
+  // JSON line, and the report's lists (one field an entry) may be long.
+  const { real, written, partial, stoppedAt, ...rest } = report;
   logger[failed ? 'error' : 'info'](CATALOG_REPAIR_LOGGED, {
+    run: at.run,
+    leg: at.leg,
+    ...(goesOn ? { goesOn: true } : {}),
     real,
     written,
     ...(partial !== undefined ? { partial } : {}),
+    ...(stoppedAt !== undefined ? { stoppedAt } : {}),
     // The lists' lengths, for the daily report: the lists may be past its 200 fields.
     rebuiltFiles: report.rebuilt.length,
     unbuiltFiles: report.unbuilt.length,
     ...rest,
   });
-  const email = repairEmail(stackName, report);
+  const email = repairEmail(stackName, report, { ...at, goesOn });
   if (email && send) await send(email);
   if (failed) throw new RepairFailedError(report);
   return report;
+}
+
+/**
+ * Which leg of which run an event starts. An event without `leg` (the schedule's, a
+ * person's) starts a run; the function's own, for a later leg, names the run, the leg and
+ * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
+ */
+export function legOf(event: unknown, now: Date): Leg {
+  const { leg, run, from } = (event ?? {}) as { leg?: unknown; run?: unknown; from?: unknown };
+  if (leg === undefined && run === undefined) return { run: now.toISOString(), leg: 1 };
+  if (
+    typeof leg === 'number' &&
+    Number.isInteger(leg) &&
+    leg >= 2 &&
+    leg <= REPAIR_LEGS &&
+    typeof run === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(run) &&
+    from !== undefined
+  ) {
+    return { run, leg };
+  }
+  throw new Error(
+    `The event’s "leg" and "run" are no later leg of a run (a leg from 2 to ${REPAIR_LEGS}, the time its run began, and "from")`,
+  );
 }
 
 /**
@@ -193,6 +301,33 @@ export function startOf(event: unknown): string | undefined {
   if (typeof from === 'string' && /^[a-z]{2}\/[a-z0-9-]{1,40}$/.test(from)) return from;
   throw new Error('The event’s "from" is no country and field, such as "us/it"');
 }
+
+/**
+ * For the deployed test only (a personal or PR stack, whose runs the dev test route starts):
+ * a store that says when the run has come to the files, after its pass over the table and
+ * its archive. The test's run takes that for its time being up, so it hands its files to a
+ * second leg: the test then proves that the function may start itself and that a leg goes
+ * on from where the one before stopped.
+ */
+export function atTheFiles(store: RepairStore): { store: RepairStore; reached: () => boolean } {
+  let reached = false;
+  return {
+    store: {
+      get: (key) => store.get(key),
+      put: (key, text, version) => store.put(key, text, version),
+      removeIf: (key, version) => store.removeIf(key, version),
+      list: (prefix) => {
+        reached = true;
+        return store.list(prefix);
+      },
+    },
+    reached: () => reached,
+  };
+}
+
+/** The dev test route's event: `{"handOver": true}` (`atTheFiles`). */
+export const handOverOf = (event: unknown): boolean =>
+  (event as { handOver?: unknown } | null | undefined)?.handOver === true;
 
 /** A run by hand, after a person looked: `{"massRemovals": true}` (`REPAIR_MASS`). */
 export const massRemovalsOf = (event: unknown): boolean =>
@@ -213,6 +348,8 @@ export async function whileSwitchedOn<T>(
   return run();
 }
 
+let lambda: LambdaClient | undefined;
+
 export async function handler(
   event: unknown,
   context: Context,
@@ -229,20 +366,26 @@ export async function handler(
     throw new Error('STACK_NAME, CATALOG_JOBS_TABLE_NAME and DOCUMENTS_BUCKET_NAME must be set');
   }
   const from = startOf(event);
+  const leg = legOf(event, new Date());
   const jobs = new CatalogJobRepository(documentClient(), jobsTable);
   const sns = topic ? new SNSClient({}) : undefined;
+  const files = new CatalogSnapshotStore(new S3Client({}), bucket);
+  // Personal and PR stacks only: the test's first leg hands its files to a second.
+  const handOver =
+    testBoards === '1' && leg.leg === 1 && handOverOf(event) ? atTheFiles(files) : undefined;
   const run = () =>
     runRepair(
       {
-        store: new CatalogSnapshotStore(new S3Client({}), bucket),
+        store: handOver?.store ?? files,
         jobs: {
-          scan: () => jobs.scanJobs(SCANNED_ATTRIBUTES),
+          scan: () => jobs.scanJobs(SCANNED_ATTRIBUTES, REPAIR_SCAN_SEGMENTS),
           getJobs: (keys) => jobs.getJobs(keys),
         },
         now: () => new Date(),
         // Personal and PR stacks only, as the publisher of the same stack has it.
         testBoards: testBoards === '1',
-        outOfTime: () => context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS,
+        outOfTime: () =>
+          context.getRemainingTimeInMillis() < REPAIR_TIME_LEFT_MS || handOver?.reached() === true,
         ...(from !== undefined ? { from } : {}),
         ...(massRemovalsOf(event) ? { massRemovals: true } : {}),
       },
@@ -251,6 +394,18 @@ export async function handler(
         (async ({ subject, text }) => {
           await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
         }),
+      leg,
+      // The function itself, with no answer waited for: the next leg is a run of its own.
+      async (nextLeg) => {
+        lambda ??= new LambdaClient({});
+        await lambda.send(
+          new InvokeCommand({
+            FunctionName: context.functionName,
+            InvocationType: 'Event',
+            Payload: Buffer.from(JSON.stringify(nextLeg)),
+          }),
+        );
+      },
     );
   return whileSwitchedOn(switches ? ssmCatalogSwitchesOrThrow(switches) : undefined, run);
 }

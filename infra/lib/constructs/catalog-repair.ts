@@ -2,7 +2,7 @@ import { Duration, type RemovalPolicy } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { Topic } from 'aws-cdk-lib/aws-sns';
@@ -127,6 +127,15 @@ export class CatalogRepair extends Construct {
         },
       }),
     );
+
+    // A leg that ran out of time starts the next: the function itself and nothing else
+    // (`REPAIR_LEGS`). In a policy of its own: one in the role's default policy would have
+    // the function wait for a policy that names the function.
+    new Policy(this, 'NextLeg', {
+      statements: [
+        new PolicyStatement({ actions: ['lambda:InvokeFunction'], resources: [fn.functionArn] }),
+      ],
+    }).attachToRole(fn.role as IRole);
 
     // No retry on any stack: a run that failed is a run to look at, and the next week's is
     // the retry (a personal or PR stack's runs are started by the dev test route).

@@ -163,9 +163,14 @@ export class TableView {
   // One string per board, not one per job.
   private readonly boards = new Map<string, string>();
 
+  /**
+   * `from` (`us/it`): the run compares only what sorts from there on, so the jobs of the
+   * countries and fields before it are counted and not kept.
+   */
   constructor(
     private readonly options: PublishOptions = {},
     private readonly expiringDays: ReadonlySet<string> = new Set(),
+    private readonly from?: string,
   ) {}
 
   add(item: unknown): void {
@@ -189,6 +194,7 @@ export class TableView {
     const seen: SeenJob = { boardKey, rev: item.rev, dupKey: item.dupKey };
     for (const place of places) {
       const id = `${place.country}/${place.field}`;
+      if (this.from !== undefined && id < this.from) continue;
       const families = this.groups.get(id) ?? new Map<string, Map<string, SeenJob>>();
       const jobs = families.get(place.family) ?? new Map<string, SeenJob>();
       jobs.set(item.jobId, seen);
@@ -404,6 +410,11 @@ export interface RepairDeps {
    * on to the end: what sorts before it is not compared by this run.
    */
   from?: string;
+  /**
+   * A later leg of a run that ran out of time (with `from`): the archive ahead of expiry
+   * was the first leg's, and is not done again.
+   */
+  continued?: boolean;
   /** Instead of `REPAIR_READS`. */
   maxReads?: number;
   /** A run by hand, after a person looked: `REPAIR_MASS` does not hold it back. */
@@ -525,18 +536,20 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
   // A marker that cannot be read is reported, and the run does today's days all the same:
   // the marker only says which earlier days no run covered.
   const began = deps.now();
-  let days: string[];
-  try {
-    const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
-    const window = expiringDays(readThrough(marker?.text), began);
-    days = window.days;
-    report.archiveLate = window.late;
-  } catch (error) {
-    failure('archive', error);
-    days = expiringDays(undefined, began).days;
+  let days: string[] = [];
+  if (!deps.continued) {
+    try {
+      const marker = await deps.store.get(EXPIRING_THROUGH_KEY);
+      const window = expiringDays(readThrough(marker?.text), began);
+      days = window.days;
+      report.archiveLate = window.late;
+    } catch (error) {
+      failure('archive', error);
+      days = expiringDays(undefined, began).days;
+    }
   }
 
-  const view = new TableView(options, new Set(days));
+  const view = new TableView(options, new Set(days), deps.from);
   for await (const page of deps.jobs.scan()) {
     for (const item of page) view.add(item);
     if (deps.outOfTime?.()) throw new Error('The pass over the table did not finish in time');

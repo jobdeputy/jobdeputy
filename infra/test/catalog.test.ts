@@ -815,8 +815,35 @@ describe('the catalog tables (#369)', () => {
         )
         .filter(([, p]) => JSON.stringify(p).includes('CatalogRepairFn'))
         .map(([id]) => id.replace(/[0-9A-F]{8}$/, ''));
-    expect(invokers(pr)).toEqual(['CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy']);
-    expect(invokers(t)).toEqual([]);
+    // The dev test route, and the function itself (below).
+    expect(invokers(pr).sort()).toEqual([
+      'CatalogRepairNextLeg',
+      'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
+    ]);
+    expect(invokers(t)).toEqual(['CatalogRepairNextLeg']);
+    // A leg that ran out of time starts the next: the function may start itself and no
+    // other function, on a PR stack too (the policy is its own, not the role's default one,
+    // which the function waits for).
+    for (const template of [t, pr]) {
+      const [[fnId] = []] = fns(template);
+      const next = Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+        id.startsWith('CatalogRepairNextLeg'),
+      );
+      expect(next).toHaveLength(1);
+      expect(next[0]?.[1].Properties.PolicyDocument.Statement).toEqual([
+        {
+          Action: 'lambda:InvokeFunction',
+          Effect: 'Allow',
+          Resource: { 'Fn::GetAtt': [fnId, 'Arn'] },
+        },
+      ]);
+      const role = template.findResources('AWS::Lambda::Function')[String(fnId)]?.Properties.Role;
+      expect(next[0]?.[1].Properties.Roles).toEqual([{ Ref: role['Fn::GetAtt'][0] }]);
+      expect(
+        template.findResources('AWS::Lambda::Function')[String(fnId)]?.DependsOn,
+      ).not.toContain(next[0]?.[0]);
+    }
+
     const routeEnv = (template: Template) =>
       Object.entries(template.findResources('AWS::Lambda::Function'))
         .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))

@@ -225,6 +225,17 @@ describe('the pass over the table', () => {
     expect(view).toMatchObject({ scanned: 5, open: 4, published: 3, unreadable: 0 });
   });
 
+  it('keeps only the countries and fields a run that starts part-way compares, and counts all', () => {
+    const view = new TableView({}, new Set(), 'in/unclassified');
+    view.add(job('1', { countries: ['GB'] }));
+    view.add(job('2', { countries: ['IN'] }));
+    view.add(job('3', { countries: ['US'], remoteCountries: ['GB'] }));
+    view.add(job('4', { countries: ['IN'], field: 'unclassified' }));
+    // `gb/it` and `in/it` sort before it.
+    expect([...view.groups.keys()].sort()).toEqual(['in/unclassified', 'us/it']);
+    expect(view).toMatchObject({ scanned: 4, open: 4, published: 4 });
+  });
+
   it('counts an item that is no job and goes on', () => {
     const view = new TableView();
     view.add({ boardKey: 'greenhouse:acme', jobId: 'x', rev: 1.5, dupKey: 'd', field: 'it' });
@@ -1067,6 +1078,33 @@ describe('a run of the repair', () => {
     // A place between two: from the next. One after every country and field: nothing.
     expect((await run(m, t, { from: 'in/zz' })).manifests).toBe(1);
     expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(0);
+  });
+
+  it('does not archive again in a later leg of a run', async () => {
+    const m = memory();
+    await streamed(m.store, [{ new: job('1') }]);
+    const soon = closed('2', {
+      closedAt: '2026-12-01T10:00:00.000Z',
+      ttl: Date.parse('2026-12-15T10:00:00.000Z') / 1000,
+    });
+    const t = table(job('1'), soon);
+    let asked = 0;
+    const later = await run(m, t, {
+      from: 'us/it',
+      continued: true,
+      // After the pass's two pages only the family asks: no day of the archive does.
+      outOfTime: () => {
+        asked += 1;
+        return false;
+      },
+    });
+    expect(later).toMatchObject({ archived: 0, archiveLate: 0, archiveLeft: 0, manifests: 1 });
+    expect(later.archivedThrough).toBeUndefined();
+    expect([...m.objects.keys()].filter((key) => key.startsWith('catalog/archive/'))).toEqual([]);
+    expect(asked).toBeLessThan(ARCHIVE_DAYS);
+    // The first leg, or a run by hand from a place, does.
+    const first = await run(m, t, { from: 'us/it' });
+    expect(first).toMatchObject({ archived: 1, archivedThrough: '2026-12-24' });
   });
 
   it('leaves a file another run built again since it was read as damaged', async () => {
