@@ -34,7 +34,7 @@ import {
   type SeenJob,
   TableView,
 } from '../src/repair.js';
-import { DESCRIPTIONS_REMOVED_PER_RUN } from '../src/repair-descriptions.js';
+import { DESCRIPTION_CHECK_MS, DESCRIPTIONS_REMOVED_PER_RUN } from '../src/repair-descriptions.js';
 import { reshardFamily, reshardLockKey } from '../src/reshard.js';
 
 /** The days a run archives ahead: each asks whether the run's time is nearly up. */
@@ -2185,17 +2185,16 @@ describe('the description files (#382)', () => {
       throw new Error('throttled');
     };
     const unread = await run(m, t, { checkDescriptions: true });
-    expect(unread.descriptions).toMatchObject({ missing: 2 });
-    expect(unread.failed).toContain(
-      'descriptions: missing files counted unconfirmed (1 error(s)): throttled',
-    );
+    // Not read again: not counted as missing, said apart, and no failure of the run for it.
+    expect(unread.descriptions).toMatchObject({ missing: 0, unconfirmed: 2 });
+    expect(unread.failed.filter((why) => why.startsWith('descriptions'))).toEqual([]);
     // And orphans not read again: not removed, each counted.
     m.at(LONG_AGO);
     for (const n of ['o1', 'o2', 'o3']) m.set(file(n), 'text');
     m.at(NOW);
     const held = await run(m, t, { checkDescriptions: true, massDescriptionRemovals: true });
     expect(held.failed).toContain(
-      'descriptions: missing files counted unconfirmed; 3 description file(s) not removed (2 error(s)): throttled',
+      'descriptions: 3 description file(s) not removed (1 error(s)): throttled',
     );
     expect(held.descriptions).toMatchObject({ orphans: 3, removed: 0, left: 3 });
   });
@@ -2214,6 +2213,31 @@ describe('the description files (#382)', () => {
       removed: DESCRIPTIONS_REMOVED_PER_RUN,
       left: 3,
     });
+  });
+
+  it('keeps to its own time within the leg, before the files are compared', async () => {
+    const m = memory();
+    m.at(LONG_AGO);
+    for (const n of ['o1', 'o2']) m.set(file(n), 'text');
+    m.at(NOW);
+    // The clock moves past the check's own time once the files are listed.
+    let clock = NOW.getTime();
+    const list = m.store.list;
+    m.store.list = async (prefix) => {
+      const all = await list(prefix);
+      if (prefix === 'catalog/descriptions/') clock += DESCRIPTION_CHECK_MS;
+      return all;
+    };
+    const t = table(fetched('1'), job('2'));
+    const report = await run(m, t, {
+      checkDescriptions: true,
+      massDescriptionRemovals: true,
+      now: () => new Date(clock),
+    });
+    // Listed whole (one page), then no time for the rest: the missing one unconfirmed,
+    // nothing removed, and the files still compared.
+    expect(report.descriptions).toMatchObject({ files: 2, unconfirmed: 1, removed: 0, left: 2 });
+    expect(report.families).toBeGreaterThan(0);
   });
 
   it('names the first 20 jobs whose file is missing, and counts all', async () => {
@@ -2237,6 +2261,15 @@ describe('the description files (#382)', () => {
       'descriptions: 60 of the 61 description files would be removed: more than a run removes unasked (a person who has looked starts a run with massDescriptionRemovals)',
     ]);
     expect(m.objects.has(file('o0'))).toBe(true);
+    // More than a tenth of the files is held back too.
+    const n = memory();
+    n.at(LONG_AGO);
+    for (let i = 0; i < 60; i += 1) n.set(file(`p${i}`), 'text');
+    const owned = Array.from({ length: 400 }, (_, i) => job(`k${i}`));
+    for (const j of owned) n.set(descriptionKey(j.boardKey, j.jobId), 'text');
+    n.at(NOW);
+    const tenth = await run(n, table(...owned), { checkDescriptions: true });
+    expect(tenth.descriptions).toMatchObject({ files: 460, orphans: 60, removed: 0 });
     // The family files' flag does not lift it: its own does.
     const familyFlag = await run(m, t, { checkDescriptions: true, massRemovals: true });
     expect(familyFlag.descriptions).toMatchObject({ removed: 0, left: 60 });
@@ -2361,6 +2394,34 @@ describe('the description files (#382)', () => {
     });
     expect(owned.descriptions).toMatchObject({ files: 1, orphans: 0, removed: 0 });
     expect(n.objects.has(file('5'))).toBe(true);
+  });
+
+  it('removes no file when the pass over the table does not finish', async () => {
+    for (const how of ['throws', 'time'] as const) {
+      const m = memory();
+      m.at(LONG_AGO);
+      for (const n of ['o1', 'o2', '1']) m.set(file(n), 'text');
+      m.at(NOW);
+      const t = table(fetched('1'), job('2'));
+      const scan = t.jobs.scan;
+      let half = false;
+      t.jobs.scan = async function* () {
+        for await (const page of scan()) {
+          yield page.slice(0, 1);
+          half = true;
+          if (how === 'throws') throw new Error('scan failed');
+          yield page.slice(1);
+        }
+      };
+      await expect(
+        run(m, t, {
+          checkDescriptions: true,
+          massDescriptionRemovals: true,
+          outOfTime: () => how === 'time' && half,
+        }),
+      ).rejects.toThrow();
+      for (const n of ['o1', 'o2', '1']) expect(m.objects.has(file(n))).toBe(true);
+    }
   });
 
   it('leaves the check to next week when the time is up before it', async () => {

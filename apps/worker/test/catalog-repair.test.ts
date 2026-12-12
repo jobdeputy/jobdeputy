@@ -1411,8 +1411,30 @@ describe('the legs of a run (#382)', () => {
     expect(repairEmail('s', checked)?.text).toContain(
       'Description files: 40, of them 2 no job owned removed (1 left for the next run).',
     );
-    // Not checked, or not all listed: emailed on its own.
-    expect(repairEmail('s', report({ descriptionsUnchecked: true }))).toBeDefined();
+    // Not checked, or not all listed: emailed on its own, under its own subject.
+    expect(repairEmail('s', report({ descriptionsUnchecked: true }))?.subject).toBe(
+      '[s] Catalog repair: the description files were not checked',
+    );
+    // Not read again: said, not counted as missing.
+    expect(
+      repairEmail(
+        's',
+        report({
+          real: 1,
+          descriptions: {
+            files: 9,
+            missing: 0,
+            examples: [],
+            orphans: 0,
+            removed: 0,
+            kept: 0,
+            left: 0,
+            reads: 0,
+            unconfirmed: 4,
+          },
+        }),
+      )?.text,
+    ).toContain('4 job(s) with no description file could not be read again');
     expect(
       repairEmail(
         's',

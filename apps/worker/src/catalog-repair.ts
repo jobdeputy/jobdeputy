@@ -329,6 +329,10 @@ export function repairEmail(
         : report.descriptionsUnchecked
           ? ' The description files were not checked: the time was up first (next week’s run tries again; see the runbook if this comes every week).'
           : ''
+    }${
+      report.descriptions?.unconfirmed
+        ? ` ${report.descriptions.unconfirmed} job(s) with no description file could not be read again in the table, so are not counted as missing (next week’s run reads them).`
+        : ''
     }`,
     'What to do: docs/runbooks/alarms.md, "The catalog’s weekly repair".',
   );
@@ -341,11 +345,13 @@ export function repairEmail(
           ? `${report.rebuilt.length} files were built again`
           : missing > 0
             ? `${missing} description file(s) are missing`
-            : stopped
-              ? 'the run stopped early'
-              : report.archiveLate > 0
-                ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
-                : 'the archive of closed jobs has days left to do';
+            : report.descriptionsUnchecked || report.descriptions?.unlisted
+              ? 'the description files were not checked'
+              : stopped
+                ? 'the run stopped early'
+                : report.archiveLate > 0
+                  ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
+                  : 'the archive of closed jobs has days left to do';
   return {
     subject: `[${stackName}] Catalog repair: ${what}`.slice(0, 100),
     text: lines.join('\n'),

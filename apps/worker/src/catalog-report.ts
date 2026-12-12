@@ -76,6 +76,8 @@ export interface ReportInput {
   repair?: Row | undefined;
   /** #382: the repair's legs that could not take their claim in the day (`unclaimed`). */
   repairUnclaimed?: Row | undefined;
+  /** #382: why that count could not be read: said, the run's line kept. */
+  unclaimedUnread?: string | undefined;
   /** #382: why the snapshot's logs could not be read, if they could not: its lines say so. */
   snapshotUnread?: string | undefined;
   /**
@@ -324,10 +326,21 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const unclaimed = num(input.repairUnclaimed, 'unclaimed');
   if (unclaimed > 0) {
     snapshot.repair.push(
-      `- ${unclaimed} weekly repair leg(s) could not take their claim and ran nothing (an ERROR line \`${CATALOG_REPAIR_UNCLAIMED}\`, with the event to go on with). See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
+      `- ${unclaimed} weekly repair leg(s) could not take their claim and may have run nothing (an ERROR line \`${CATALOG_REPAIR_UNCLAIMED}\`, with the event to go on with: nothing to do if that leg has its own \`Catalog repair\` line). See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
     );
   }
-  if (visits.length === 0 && input.tripped.length === 0 && snapshot.publisher.length === 0) {
+  if (input.unclaimedUnread !== undefined) {
+    snapshot.lines.push(
+      `Weekly repair: whether a leg could not take its claim was not read (${input.unclaimedUnread}).`,
+    );
+  }
+  // An unclaimed leg is in no queue and sent no email: the report is sent for it alone.
+  if (
+    visits.length === 0 &&
+    input.tripped.length === 0 &&
+    snapshot.publisher.length === 0 &&
+    unclaimed === 0
+  ) {
     return undefined;
   }
 
@@ -488,15 +501,18 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   let snapshotUnread: string | undefined;
   let settledUnread: string | undefined;
   let repairUnread: string | undefined;
+  let unclaimedUnread: string | undefined;
   const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // Each read's failure leaves out only what it reads.
-  const soft = (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled') => () =>
-    task().catch((error: unknown): Row[] => {
-      if (of === 'settled') settledUnread ??= why(error);
-      else if (of === 'repair') repairUnread ??= why(error);
-      else snapshotUnread ??= why(error);
-      return [];
-    });
+  const soft =
+    (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled' | 'unclaimed') => () =>
+      task().catch((error: unknown): Row[] => {
+        if (of === 'settled') settledUnread ??= why(error);
+        else if (of === 'repair') repairUnread ??= why(error);
+        else if (of === 'unclaimed') unclaimedUnread ??= why(error);
+        else snapshotUnread ??= why(error);
+        return [];
+      });
   // The adapters' switch-off reads run beside the queries, not after them: the queries
   // may take most of the function's time.
   // (Settled at once, so a failure is not left unhandled while the queries run; thrown after.)
@@ -551,7 +567,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
       'settled',
     ),
     // The day's legs that could not take their claim.
-    soft(read([deps.repairLogGroup], catalogQueries.repairUnclaimed()), 'repair'),
+    soft(read([deps.repairLogGroup], catalogQueries.repairUnclaimed()), 'unclaimed'),
   ]);
   const trippedRead = await trippedReads;
   if ('error' in trippedRead) throw trippedRead.error;
@@ -576,6 +592,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     snapshotUnread,
     settledUnread,
     repairUnread,
+    unclaimedUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

@@ -12,7 +12,7 @@
  *   once it is old (`ORPHAN_KEPT_MS`: a visit writes the file just before its item), only if a
  *   read of the table just before still finds no item (as the publisher does: the pass may be
  *   minutes old) and the file is still the one listed, at most `DESCRIPTIONS_REMOVED_PER_RUN`
- *   a run, and not more than `REPAIR_MASS` holds back unasked.
+ *   a run, and not more than `DESCRIPTION_MASS` holds back unasked.
  *
  * The listing goes a page at a time, and stops when the leg's time is up: a check not listed
  * whole counts nothing and removes nothing.
@@ -20,7 +20,7 @@
 
 import type { CatalogJob } from '@jobdeputy/shared';
 import { servesText } from './details.js';
-import { type ListedObject, ORPHAN_KEPT_MS, REPAIR_MASS, type RepairStore } from './repair.js';
+import { type ListedObject, ORPHAN_KEPT_MS, type RepairStore } from './repair.js';
 
 export const DESCRIPTION_PREFIX = 'catalog/descriptions/';
 
@@ -29,6 +29,18 @@ export const DESCRIPTIONS_REMOVED_PER_RUN = 5_000;
 /** Jobs whose file is missing that a run's email names: the rest are counted. */
 export const DESCRIPTION_EXAMPLES = 20;
 const REMOVALS_AT_ONCE = 20;
+/**
+ * Orphans that hold back every removal until a person looks (`massDescriptionRemovals`): at
+ * least `atLeast`, and more than `share` of the files or more than `DESCRIPTIONS_REMOVED_PER_RUN`.
+ * Lower than the family files' `REPAIR_MASS`: an orphan is rare (the publisher removes a
+ * deleted job's file), so many at once points at a table read wrong.
+ */
+export const DESCRIPTION_MASS = { share: 0.1, atLeast: 50 } as const;
+/**
+ * The check's own time, at most, within its leg: it runs before the leg compares the files,
+ * which keep the rest (a leg has 15 minutes).
+ */
+export const DESCRIPTION_CHECK_MS = 5 * 60_000;
 const FILE = /^(.+)\/([^/]+)\.txt\.gz$/;
 
 /**
@@ -38,7 +50,11 @@ const FILE = /^(.+)\/([^/]+)\.txt\.gz$/;
  * collision only keeps a file), and every removal is read again in the table first.
  */
 export class DescriptionOwners {
-  /** boardKey → jobId → whether its file was found. */
+  /**
+   * boardKey → jobId → whether its file was found. Its memory: about 150 bytes a job (its key
+   * strings and the map's entry), so 1M open serving jobs take about 150 MB of the leg's 2 GB,
+   * beside the pass's own groups; past a few million, give the check its own leg.
+   */
   private readonly serving = new Map<string, Map<string, boolean>>();
   /** A bit per hash: a `Set` holds at most 2^24 entries, a table may hold more items. */
   private readonly others = new Uint8Array(HASH_BITS / 8);
@@ -119,6 +135,11 @@ export interface DescriptionCheck {
   failed?: string;
   /** Files were held back (too many unasked) or their removal failed: `left` is not time's. */
   removalsFailed?: true;
+  /**
+   * Jobs with no file the table could not be read again for (it failed, or the check's time was
+   * up): not counted as missing, nor a failure; next week's run reads them.
+   */
+  unconfirmed?: number;
 }
 
 export interface DescriptionDeps {
@@ -127,7 +148,7 @@ export interface DescriptionDeps {
   jobs: { getJobs(keys: readonly { boardKey: string; jobId: string }[]): Promise<unknown[]> };
   now: () => Date;
   outOfTime?: () => boolean;
-  /** A run by hand, after a person looked (`massDescriptionRemovals`): `REPAIR_MASS` does not hold it back. */
+  /** A run by hand, after a person looked (`massDescriptionRemovals`): `DESCRIPTION_MASS` does not hold it back. */
   massRemovals?: boolean;
 }
 
@@ -149,6 +170,9 @@ export async function checkDescriptions(
     })();
   // Held up to what a run removes; past it only counted (a table read wrong can make every
   // file look like one).
+  const started = deps.now().getTime();
+  const late = () =>
+    deps.outOfTime?.() === true || deps.now().getTime() - started >= DESCRIPTION_CHECK_MS;
   const orphans: Orphan[] = [];
   let orphanCount = 0;
   const now = deps.now().getTime();
@@ -156,7 +180,7 @@ export async function checkDescriptions(
   let first = true;
   for await (const page of pages) {
     // Asked before each page after the first (one more page is cheap; a whole listing kept).
-    if (!first && deps.outOfTime?.()) {
+    if (!first && late()) {
       return {
         files,
         missing: 0,
@@ -200,7 +224,6 @@ export async function checkDescriptions(
   };
   const errors: unknown[] = [];
   let failedFiles = 0;
-  let unconfirmed = false;
   // Missing: read again (the pass may be minutes old: a job deleted since, whose file the
   // publisher removed, is not missing), the first `MISSING_CONFIRMED`; the rest counted.
   const candidates: { boardKey: string; jobId: string }[] = [];
@@ -211,14 +234,17 @@ export async function checkDescriptions(
   for (let i = 0; i < candidates.length; i += 100) {
     const batch = candidates.slice(i, i + 100);
     let still: unknown[];
+    // Not read again (the table failed, or the time is up): said apart, not counted.
+    if (late()) {
+      check.unconfirmed = (check.unconfirmed ?? 0) + batch.length;
+      continue;
+    }
     check.reads += batch.length;
     try {
       still = await deps.jobs.getJobs(batch);
-    } catch (error) {
-      // Not read again: counted as the pass saw them.
-      errors.push(error);
-      unconfirmed = true;
-      still = batch.map((key) => ({ ...key, closedAt: undefined, detail: { state: 'fetched' } }));
+    } catch {
+      check.unconfirmed = (check.unconfirmed ?? 0) + batch.length;
+      continue;
     }
     for (const item of still) {
       const { boardKey, jobId, closedAt, detail } = item as Record<string, unknown>;
@@ -233,16 +259,16 @@ export async function checkDescriptions(
   // looks first.
   if (
     !deps.massRemovals &&
-    orphanCount >= REPAIR_MASS.atLeast &&
-    orphanCount > REPAIR_MASS.share * files
+    orphanCount >= DESCRIPTION_MASS.atLeast &&
+    (orphanCount > DESCRIPTION_MASS.share * files || orphanCount > DESCRIPTIONS_REMOVED_PER_RUN)
   ) {
     check.removalsFailed = true;
-    check.failed = `${unconfirmed ? 'missing files counted unconfirmed; ' : ''}${orphanCount} of the ${files} description files would be removed: more than a run removes unasked (a person who has looked starts a run with massDescriptionRemovals)`;
+    check.failed = `${orphanCount} of the ${files} description files would be removed: more than a run removes unasked (a person who has looked starts a run with massDescriptionRemovals)`;
     return check;
   }
   const toRemove = orphans;
   for (let i = 0; i < toRemove.length; i += REMOVALS_AT_ONCE) {
-    if (deps.outOfTime?.()) break;
+    if (late()) break;
     const batch = toRemove.slice(i, i + REMOVALS_AT_ONCE);
     // The table now: a job written since the pass (its posting listed again) keeps its file.
     let gone: Orphan[];
@@ -284,11 +310,7 @@ export async function checkDescriptions(
   const error = errors[0];
   if (failedFiles > 0) check.removalsFailed = true;
   if (error !== undefined) {
-    const what = [
-      ...(unconfirmed ? ['missing files counted unconfirmed'] : []),
-      ...(failedFiles > 0 ? [`${failedFiles} description file(s) not removed`] : []),
-    ].join('; ');
-    check.failed = `${what} (${errors.length} error(s)): ${error instanceof Error ? error.message : String(error)}`;
+    check.failed = `${failedFiles} description file(s) not removed (${errors.length} error(s)): ${error instanceof Error ? error.message : String(error)}`;
   }
   return check;
 }

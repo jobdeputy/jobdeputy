@@ -658,8 +658,26 @@ describe('sendCatalogReport (#383)', () => {
     });
     await sendCatalogReport(d);
     expect(published[0]?.[1]).toContain(
-      '- 2 weekly repair leg(s) could not take their claim and ran nothing (an ERROR line `Catalog repair leg could not take its claim`',
+      '- 2 weekly repair leg(s) could not take their claim and may have run nothing (an ERROR line `Catalog repair leg could not take its claim`',
     );
+    // Sent for it alone, on a day with nothing else.
+    const quiet = deps({ [catalogQueries.repairUnclaimed()]: [{ unclaimed: '1' }] });
+    await expect(sendCatalogReport(quiet.d)).resolves.toEqual({ sent: true });
+    // The count not read: said, and the run's line kept.
+    const failing = deps({
+      [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      [catalogQueries.repair()]: [REPAIRED],
+    });
+    const query = failing.d.query;
+    failing.d.query = async (groups, text, ...rest) => {
+      if (text === catalogQueries.repairUnclaimed()) throw new Error('throttled');
+      return query(groups, text, ...rest);
+    };
+    await sendCatalogReport(failing.d);
+    expect(failing.published[0]?.[1]).toContain(
+      'Weekly repair: whether a leg could not take its claim was not read (throttled).',
+    );
+    expect(failing.published[0]?.[1]).toContain('Weekly repair: the last run (2026-12-06');
     // The query finds the line the repair logs.
     expect(REPAIR_LEG_UNCLAIMED.startsWith(CATALOG_REPAIR_UNCLAIMED)).toBe(true);
     expect(catalogQueries.repairUnclaimed()).toBe(
