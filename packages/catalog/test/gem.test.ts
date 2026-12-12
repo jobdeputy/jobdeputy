@@ -242,6 +242,10 @@ describe("Gem's posts", () => {
     ['status 404', '{"status":404}'],
     ['status "404"', '{"status":"404"}'],
     ['status not_found', '{"status":"NOT_FOUND"}'],
+    ['an error object', '{"error":{"code":"board_not_found","message":"x"}}'],
+    ['a message that it does not exist', '{"message":"This job board doesn\'t exist"}'],
+    ['a removed board', '{"error":"The board was removed"}'],
+    ['an unknown board', '{"errors":[{"message":"Unknown job board acme"}]}'],
   ])("reads a list's error object (%s) as a board gone, not a changed format", (_, body) => {
     expect(() => read(body)).toThrow(BoardGoneError);
     expect(saysBoardGone(JSON.parse(body))).toBe(true);
@@ -254,7 +258,13 @@ describe("Gem's posts", () => {
     ['an empty error', '{"error":"","errors":[],"message":"  "}'],
     ['another status', '{"status":500}'],
     ['an ok status', '{"status":"ok"}'],
-    ['an error beside a job list', '{"error":"partial","jobs":[]}'],
+    ['a not-found error beside a job list', '{"error":"Not Found","jobs":[]}'],
+    // An outage or a refusal on every board must still trip the adapter.
+    ['an internal error', '{"message":"Internal server error"}'],
+    ['a rate limit', '{"error":"Too many requests"}'],
+    ['a rate limit code', '{"errors":[{"code":"rate_limited"}]}'],
+    ['a refusal', '{"detail":"Unauthorized"}'],
+    ['an error that is no text', '{"error":true,"errors":[{"code":404}]}'],
     ['a message beside posts under a new name', '{"message":"ok","data":[{"id":"x1"}]}'],
     ['a string', '"Not Found"'],
     ['null', 'null'],

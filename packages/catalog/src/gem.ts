@@ -88,25 +88,34 @@ function gemPost(post: Json, now: Date): RawJob {
   };
 }
 
-/** The fields an error answer carries; `status` counts only as 404 or `not_found` (below). */
-const ERROR_FIELDS = ['error', 'errors', 'message', 'detail'] as const;
+/**
+ * Text that reads as "not found". Only these words make an error field a board gone: a rate
+ * limit, an internal error or a refusal on every board must still trip the adapter.
+ */
+const NOT_FOUND =
+  /\b(not[ _-]?found|does ?n[o']t exist|no such|unknown (job )?board|(board|page) (was )?(removed|deleted))\b/i;
 
-/** A field with something in it: text, `true`, or a non-empty list or object. */
-const present = (v: unknown) =>
-  filled(v) !== undefined ||
-  v === true ||
-  (Array.isArray(v) && v.length > 0) ||
-  (isObject(v) && Object.keys(v).length > 0);
+/** An error field's text: a string, or an object's (in a list, each item's) code and message. */
+function errorTexts(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(errorTexts);
+  if (isObject(value)) {
+    return [value.code, value.message].filter((v): v is string => typeof v === 'string');
+  }
+  return [];
+}
 
 /**
  * #392: a list's answer that says the board is not there. Defensive: Gem's API reference does
  * not say what `job_posts/` answers for a board that was removed or never existed, and no such
  * answer has been seen (no request was made to find out). A 404 is the fetcher's, as for every
  * adapter; this covers a 200 with an error object in place of the array, which would otherwise
- * be a changed format and count toward switching Gem off. Only an object with an error field
- * (`error`, `errors`, `message`, `detail`, or `status` 404 or `not_found`) and no list that
- * could hold posts (any array but `errors`) is a board gone; any other shape is still a changed format, so a real
- * one still trips the adapter. Replace with Gem's real answer once one is read on dev.
+ * be a changed format and count toward switching Gem off. A board gone is an object with no list
+ * that could hold posts (any array but `errors`) and either `status` 404 or `not_found`, or an
+ * `error`, `errors`, `message` or `detail` whose text reads as not found (`NOT_FOUND`). Anything
+ * else, a rate limit or an internal error included, is still a changed format, so an outage of
+ * Gem's on every board still trips the adapter. Replace with Gem's real answer once one is read
+ * on dev.
  */
 export function saysBoardGone(data: unknown): boolean {
   if (!isObject(data)) return false;
@@ -115,11 +124,12 @@ export function saysBoardGone(data: unknown): boolean {
     return false;
   }
   const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : data.status;
+  if (status === 404 || status === '404' || status === 'not_found') return true;
   return (
-    ERROR_FIELDS.some((field) => present(data[field])) ||
-    status === 404 ||
-    status === '404' ||
-    status === 'not_found'
+    [data.error, data.errors, data.message, data.detail]
+      .flatMap(errorTexts)
+      // A code's underscores are spaces, so `board_not_found` reads as words.
+      .some((text) => NOT_FOUND.test(text.replaceAll('_', ' ')))
   );
 }
 
