@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createClassifier } from '../src/classify/classify.js';
 import type { CountryPack } from '../src/classify/packs/country.js';
@@ -55,28 +52,16 @@ describe('the country packs (#378)', () => {
     }
   });
 
-  // The notes are draft wording, not approved for display: nothing outside the packs reads them.
-  it('keep their legal notes to themselves', () => {
-    const root = fileURLToPath(new URL('../../../', import.meta.url));
-    const sources: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-        const path = `${dir}/${entry.name}`;
-        if (entry.isDirectory()) {
-          if (!/^(?:node_modules|dist|cdk\.out|coverage|\..*)$/.test(entry.name)) walk(path);
-        } else if (/\.(?:ts|tsx|js|mjs)$/.test(entry.name)) {
-          sources.push(path);
-        }
-      }
-    };
-    for (const dir of ['apps', 'packages', 'infra']) walk(dir);
-    // The search itself must have found the packs, or it proves nothing.
-    expect(sources).toContain('packages/catalog/src/classify/packs/country.ts');
-    const readers = sources
-      .filter((file) => !file.startsWith('packages/catalog/src/classify/packs/'))
-      .filter((file) => !file.startsWith('packages/catalog/test/classify-country'))
-      .filter((file) => readFileSync(join(root, file), 'utf8').includes('legalNote'));
-    expect(readers).toEqual([]);
+  // Approved for display by the maintainer on 2026-12-11, exactly as written. A change to these
+  // words needs the maintainer's approval again; then change the pack and this test together.
+  it('keep the legal notes the maintainer approved, word for word', () => {
+    expect(Object.fromEntries(COUNTRY_PACKS.map((pack) => [pack.country, pack.legalNote]))).toEqual(
+      {
+        US: 'Pay is shown as the employer posted it, in US dollars, and is not checked or converted. Several states and cities require a pay range in a job posting; whether a posting meets them is for the employer.',
+        GB: 'Pay is shown as the employer posted it, in pounds before tax, and is not checked or converted. A day rate is for a contract, not a salary.',
+        IN: 'Pay is shown as the employer posted it, in rupees, and is not checked or converted. A figure given as CTC or LPA is the cost to the company for a year, which is more than the take-home pay.',
+      },
+    );
   });
 
   it('name only regions they have, and list a city in a region once', () => {

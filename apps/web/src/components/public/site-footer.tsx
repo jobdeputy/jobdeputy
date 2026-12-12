@@ -2,14 +2,20 @@ import { fill } from '@jobdeputy/shared/text';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { backToTop } from '@/components/landing/site-header.tsx';
-import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
+import {
+  CREDITS_PATH,
+  HELP_PATH,
+  PRIVACY_PATH,
+  TERMS_PATH,
+} from '@/components/public/public-paths.ts';
 import { copy } from '@/copy/index.ts';
 import { followLink, usePath } from '@/lib/router.ts';
 
 /**
  * #304: the footer under every page, signed in or not, on ink: the header's brand and the support address on the left, the landing's
  * Product and Coming soon columns on the right (`sections`),
- * then the bottom bar: the copyright on the left, Privacy policy, Terms and Help in the middle (the
+ * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
+ * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
  * and the social logos on the right (stacked on the left on phones). From the landing page or the
  * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
@@ -89,6 +95,7 @@ export function SiteFooter({
               [PRIVACY_PATH, text.privacy],
               [TERMS_PATH, text.terms],
               [HELP_PATH, text.help],
+              [CREDITS_PATH, text.credits],
             ] as const
           ).map(([href, name]) =>
             href === here ? (
