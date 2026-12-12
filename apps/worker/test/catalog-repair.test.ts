@@ -284,6 +284,20 @@ describe('the catalog’s switch (shared stacks)', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('says a last leg stopped in the shard step left a count to change, not files uncompared', () => {
+    const shards = report({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'software',
+      stoppedIn: 'shards',
+    });
+    const email = repairEmail('s', shards, { run: '2026-12-13T14:20:00.000Z', leg: REPAIR_LEGS });
+    expect(email?.text).toContain(
+      'The run stopped before it had changed every shard count its families need (their files were compared): its time was up, and this was the last of the',
+    );
+    expect(email?.text).toContain('"shards":true');
+  });
+
   it('takes mass removals only from an event that says so', () => {
     expect(massRemovalsOf({ massRemovals: true })).toBe(true);
     for (const event of [undefined, null, {}, { massRemovals: 'true' }, { massRemovals: 1 }]) {

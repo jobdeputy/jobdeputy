@@ -296,7 +296,11 @@ export function repairEmail(
   } else if (report.partial !== undefined) {
     lines.push(
       report.partial === 'time'
-        ? `The run stopped before every file was compared: its time was up${
+        ? `${
+            report.stoppedIn === 'shards'
+              ? 'The run stopped before it had changed every shard count its families need (their files were compared)'
+              : 'The run stopped before every file was compared'
+          }: its time was up${
             leg.stoppedFor === 'reads'
               ? `, and it had read as many jobs one by one over its legs as a run may (${(leg.maxReads ?? REPAIR_READS).toLocaleString('en-US')}): look at why before going on`
               : leg.stoppedFor === 'nowhere'
