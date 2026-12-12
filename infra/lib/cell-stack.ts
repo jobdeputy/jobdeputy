@@ -1031,6 +1031,8 @@ export class CellStack extends Stack {
         namePrefix: id,
         stage: props.stage,
         visits: catalogVisits,
+        publisher: catalogPublisher,
+        repair: catalogRepair,
         boards: catalogBoardsTable,
         alarmTopic: sharedAlarms,
         health: queueHealth,
