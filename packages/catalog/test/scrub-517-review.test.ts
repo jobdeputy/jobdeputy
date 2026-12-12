@@ -308,4 +308,34 @@ describe('scrubPersonalData, the second review of #517', () => {
       expect(performance.now() - started).toBeLessThan(1500);
     }
   });
+
+  it('is quick on "x" and "andm" over and over (CodeQL: a label-only line backtracked)', () => {
+    // Label words could split "andm" two ways (and+m, an+dm): each repeat doubled the work.
+    for (const text of [
+      `x${'andm'.repeat(20_000)}`,
+      `Email: x${'andm'.repeat(20_000)} jane.doe@example.com`,
+      `Recruiter, x${'andm'.repeat(20_000)}`,
+    ]) {
+      const started = performance.now();
+      scrubPersonalData(text);
+      expect(performance.now() - started).toBeLessThan(1500);
+    }
+  });
+
+  it('is quick on the worst inputs of every pattern that ends a line (no overlapping repeats)', () => {
+    const n = 30_000;
+    for (const text of [
+      `Ticket no-${'\t'.repeat(n)}s 415-555-0100`,
+      `${'!'.repeat(n)}i contact Jane Doe`,
+      `${'!'.repeat(n)} please contact Jane Doe.`,
+      `Recruiter: Jane Doe${'\t'.repeat(n)}${String.fromCharCode(0)},`,
+      `${'A'.repeat(n)} A Contact Jane Doe`,
+      `Recruiter: Jane Doe (jane.doe@example.com)${' '.repeat(n)}${String.fromCharCode(0)} !`,
+      `Jane Doe |${' '.repeat(n)}x`,
+    ]) {
+      const started = performance.now();
+      scrubPersonalData(text);
+      expect(performance.now() - started).toBeLessThan(1500);
+    }
+  });
 });

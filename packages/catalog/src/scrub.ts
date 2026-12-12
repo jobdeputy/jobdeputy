@@ -122,7 +122,7 @@ const VANITY_PHONE =
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
 /** Before a number that is not a phone's: a currency sign, an ID's or a place's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|invoice|sku|part|version|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn|room|suite|floor|unit|building|apt|iban|account|acct|swift|bic|routing|order|tracking|model|serial)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥#]\s*|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|ticket|invoice|sku|part|version|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn|room|suite|floor|unit|building|apt|iban|account|acct|swift|bic|routing|order|tracking|model|serial)\b[\s.:#-]*)$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
   /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|teléfono|telefon|telefono|telefone|celular|mobile|mobil|handy|mob|cell|ph|call|ring|whatsapp|fax|contact|ruf(?:e|en)?(?: (?:uns|mich|sie))?(?: an)?|appelez(?:-nous)?(?: le)?|ll[áa]m(?:a|e)nos(?: al)?|llamar al|電話|携帯)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+){0,2}$/iu;
@@ -177,9 +177,13 @@ const NAME_AFTER = new RegExp(
   `^ ?((?: ?:| [|\\u2013\\u2014-]) ?)?${HONORIFIC}(\\p{Lu}(?=[\\p{L}'’-]*\\p{Ll})[\\p{L}'’-]{1,30}(?:${PARTICLES} \\p{Lu}[\\p{L}'’.-]{0,30}){0,3})(?=$|[\\s,.;!?()<]*$|\\s?[,.;!?(<]| [|/\\u2013\\u2014-](?: |$)| (?:for|about|regarding|with|at|on|via|if|or|in)\\b| (?=\\p{Ll}))`,
   'u',
 );
-/** Before a contact keyword, what makes it a request: a sentence's start, "please", "you can". */
+/**
+ * Before a contact keyword, what makes it a request: a sentence's start, "please", "you can".
+ * A sentence mark is looked for only from the start of the last run of marks, so a long run is
+ * read once.
+ */
 const ASKING_BEFORE =
-  /(?:^|[.!?,;:]|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*$/iu;
+  /(?:(?:^|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*|(?<![\s\p{P}])(?=[\s\p{P}]*$)[\s\p{P}]*?[.!?,;:][\s\p{P}]*)$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
 const ASKS = /^(?:contact|reach out to|questions to|send|(?:be|are|is) (?:sent|addressed) to)/i;
 /** Verbs that ask only as a sentence's request ("Questions? Email Jane Doe."), never inside one. */
@@ -684,7 +688,7 @@ function isNameLine(line: string | undefined, oneWord = false): boolean {
 function namesAndTitlesOnly(text: string, titled = false): boolean {
   const parts = text
     .replace(/^[\s\p{P}]+/u, '')
-    .split(/\s*(?:[|·•,;/]|\s[–—-]\s)\s*/u)
+    .split(/[|·•,;/]|\s[–—-]\s/u)
     .map((part) => part.trim())
     .filter((part) => part !== '' && !LABEL_ONLY.test(part));
   if (parts.length === 0) return false;
@@ -908,7 +912,8 @@ function* contactSpans(original: string): Generator<[number, number]> {
     // Posted by one word: a company's name as often as a person's ("Posted by Acme.").
     if (/^posted/i.test(keyword[0]) && words.length === 1) continue;
     // Inside a name of its own ("Salesforce Contact Management"): no one is asked to write.
-    if (/^\p{Lu}/u.test(keyword[0]) && /\p{Lu}\p{L}* $/u.test(before)) continue;
+    if (/^\p{Lu}/u.test(keyword[0]) && /(?<!\p{L})[^\P{L}\p{Lu}]*\p{Lu}\p{L}* $/u.test(before))
+      continue;
     // Words of the sentence go on (" via LinkedIn"): only a labelled line's name runs into them
     // ("Hiring Manager: Jane Doe will review…").
     if (
@@ -961,9 +966,12 @@ function cutContacts(sentence: string): string {
     .join(' ');
 }
 
-/** What is left of a line once its data went: nothing but a label ("Email:", "Call or"). */
+/**
+ * What is left of a line once its data went: nothing but a label ("Email:", "Call or").
+ * Each word must end the word, so "andm" can't split as and+m or an+dm (no backtracking blowup).
+ */
 const LABEL_ONLY =
-  /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|mob|cell|ph|fax|call|whatsapp|contact|number|direct|line|reach|write|text|connect|follow|twitter|instagram|dm|x|p|t|m|ruf|an|at|or|and|on|us|me|to)[\s\p{P}]*)*$/iu;
+  /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|mob|cell|ph|fax|call|whatsapp|contact|number|direct|line|reach|write|text|connect|follow|twitter|instagram|dm|x|p|t|m|ruf|an|at|or|and|on|us|me|to)(?![\p{L}\p{N}])[\s\p{P}]*)*$/iu;
 
 /** Where a sentence ends: not after a title ("Dr. Priya Sharma", "St. Clair"). */
 const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr))[.!?])\s+/u;
@@ -1154,7 +1162,7 @@ export function scrubPersonalData(text: string): string {
     const left = line
       .replace(/\(\s*\)|\[\s*\]/g, '')
       .replace(/ {2,}/g, ' ')
-      .replace(/ +([,.;:!?)])/g, '$1')
+      .replace(/ ([,.;:!?)])/g, '$1')
       .trim();
     dropAbove(person);
     // A name its contact data stood after ("Recruiter: Jane Doe (jane@example.com)"), or only
