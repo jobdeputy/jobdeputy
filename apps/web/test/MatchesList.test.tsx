@@ -907,6 +907,51 @@ describe('the company cooldown (#52 PR E)', () => {
     expect(preview().queryByRole('group')).toBeNull();
   });
 
+  it('#539: cooling down only for another job’s packet says the deputy is applying, not the limit', async () => {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const shown = shownUntil(api);
+    // Packet co: two applications, and another job's automatic packet still out (the fake).
+    await renderList(api, 'https://boards.greenhouse.io/packet-co');
+    const day = shown();
+    expect(day).toBeTruthy();
+    // The Company column says it as for the limit.
+    expect(screen.getAllByText(`Cooling down until ${day}`).length).toBeGreaterThan(0);
+    openJob('Senior Backend Engineer');
+    const manual = preview().getByRole('link', { name: 'Manual apply' });
+    expect(manual.getAttribute('aria-disabled')).toBe('true');
+    expect(
+      document.getElementById(manual.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe(`Your deputy is applying to Packet co now. You can apply here again from ${day}.`);
+    expect(screen.queryByText(/You reached the limit/)).toBeNull();
+  });
+
+  it('#539: the limit as the reason keeps the limit sentence', async () => {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      return path === '/me/matches'
+        ? ({
+            ...(answer as object),
+            jobs: (answer as { jobs: object[] }).jobs.map((job) => ({
+              ...job,
+              coolingDownUntil: SOON,
+              coolingDownReason: 'limit',
+            })),
+          } as never)
+        : answer;
+    });
+    await renderList(api);
+    openJob('Senior Backend Engineer');
+    const manual = preview().getByRole('link', { name: 'Manual apply' });
+    expect(
+      document.getElementById(manual.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe(
+      `You reached the limit of 3 applications to Acme in 30 days. You can apply here again from ${momentHere(SOON)}.`,
+    );
+    expect(screen.queryByText(/Your deputy is applying/)).toBeNull();
+  });
+
   it('a company not cooling down says nothing of it', async () => {
     await renderList();
     expect(screen.queryByText(/^Cooling down until/)).toBeNull();

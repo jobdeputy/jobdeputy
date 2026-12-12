@@ -99,6 +99,15 @@ export function cooldownUntil(
   return new Date(ends[ends.length - limit] as number).toISOString();
 }
 
+/**
+ * #539: why Matches says a job cools down (`coolingDownReason`, next to `coolingDownUntil`).
+ * `limit`: the other jobs' applications alone reach the limit (a hold running too changes
+ * nothing). `held`: they don't, and the other jobs' automatic packets still out (#529, #531) make
+ * up the rest.
+ */
+export const COOLING_DOWN_REASONS = ['held', 'limit'] as const;
+export type CoolingDownReason = (typeof COOLING_DOWN_REASONS)[number];
+
 /** Matches lists the shown, not-applied jobs seen in this many days. */
 export const MATCHES_WINDOW_DAYS = 30;
 

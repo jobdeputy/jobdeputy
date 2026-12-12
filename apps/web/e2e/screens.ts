@@ -271,6 +271,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toMatchesCooling,
   },
+  // #539: cooling down only for another job's automatic packet still out: the deputy is applying.
+  {
+    name: 'matches-cooling-held',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesCoolingHeld,
+  },
   // #52 PR D: Applications, empty (pointing to Matches), and with a job applied to, its stage set.
   {
     name: 'applications-empty',
@@ -1148,6 +1156,16 @@ async function toMatchesCooling(page: Page) {
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^You reached the limit of 3 applications to Cooling co/).waitFor();
+  await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
+}
+
+/** #539: a company held by another job's automatic packet (the fake's "packet"), not the limit. */
+async function toMatchesCoolingHeld(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/packet-co');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByText(/^Your deputy is applying to Packet co now\./).waitFor();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
 }
 

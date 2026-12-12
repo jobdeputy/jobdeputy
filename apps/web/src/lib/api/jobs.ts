@@ -1,4 +1,4 @@
-import { JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
@@ -47,6 +47,12 @@ export interface JobSummary {
    * applying there is refused until this time.
    */
   coolingDownUntil?: string;
+  /**
+   * #539: why, next to `coolingDownUntil`: `held` when only another job's automatic packet still
+   * out brings the company to the limit, `limit` when the applications alone reach it. Absent
+   * (an older API): the limit.
+   */
+  coolingDownReason?: CoolingDownReason;
   /**
    * #51 PR C: the company's tailored résumé's ATS match for this job, and the base résumé's
    * (null: no keyword that counts); absent until a version has scored it.

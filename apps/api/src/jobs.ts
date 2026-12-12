@@ -10,7 +10,7 @@ import {
   CompanyLimitRepository,
   CrawlSettingsRepository,
   cooldownKeys,
-  cooldownTimes,
+  coolingDown,
   documentClient,
   isHidden,
   type Job,
@@ -25,12 +25,12 @@ import {
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
   type CatalogSwitches,
+  type CoolingDownReason,
   type CrawlLimitsConfig,
   callerFromEvent,
   companiesPageQuery,
   companyLimitFor,
   compareRank,
-  cooldownUntil,
   createLogger,
   fitScore,
   type HttpResponse,
@@ -482,7 +482,8 @@ const MATCHES_PARALLEL = 4;
  * more than `MATCHES_MAX` jobs qualified. #52 PR E: a company's jobs say `coolingDownUntil`
  * while it cools down, and `cooldown` is the rule. #531: Matches and auto-apply count holds; the
  * stage change counts applications only (an "I applied" while only a hold stands in the way is
- * recorded).
+ * recorded). #539: next to it, `coolingDownReason`: `limit` when the applications alone reach the
+ * limit, `held` when only the other jobs' running holds bring them to it.
  */
 async function matches(userId: string, deps: JobsDeps) {
   const [shown, perCompany, applied, limits] = await Promise.all([
@@ -499,9 +500,11 @@ async function matches(userId: string, deps: JobsDeps) {
     // #518: a matched brought job counts its board's applications too. #531: and the other jobs'
     // automatic packets still out (the job's own never: it may still be applied to by hand).
     const items = cooldownKeys(job).map((key) => applied.get(key) ?? { applied: {}, held: {} });
-    const days = limits.applyCooldownDays;
-    const counted = cooldownTimes(items, job.jobId, now, days);
-    return cooldownUntil(counted, now, limits.applyCompanyLimit, days);
+    // #539: and why (`held`: only those packets bring it to the limit).
+    return coolingDown(items, job.jobId, now, {
+      limit: limits.applyCompanyLimit,
+      days: limits.applyCooldownDays,
+    });
   };
   const companies = shown.map((c) => ({
     ranked: rankShown(c.shown),
@@ -521,7 +524,10 @@ async function matches(userId: string, deps: JobsDeps) {
   const broughtSince = now.getTime() - BROUGHT_WINDOW_DAYS * 86_400_000;
   const rows: {
     rank: RankedJob;
-    view: ReturnType<typeof jobSummary> & { coolingDownUntil?: string };
+    view: ReturnType<typeof jobSummary> & {
+      coolingDownUntil?: string;
+      coolingDownReason?: CoolingDownReason;
+    };
   }[] = [];
   for (const { ranked, cap } of companies) {
     const places = ranked
@@ -543,11 +549,11 @@ async function matches(userId: string, deps: JobsDeps) {
         job.status === 'new' &&
         Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
       ) {
-        const until = cooling(job);
+        const cools = cooling(job);
         const letter = job.materials?.coverLetterDocumentId;
         const view = {
           ...jobSummary(job),
-          ...(until ? { coolingDownUntil: until } : {}),
+          ...(cools ? { coolingDownUntil: cools.until, coolingDownReason: cools.reason } : {}),
           // #188: Matches only: the job's ready cover letter (linked once the letter ended ready).
           ...(letter ? { materials: { coverLetterDocumentId: letter } } : {}),
         };
