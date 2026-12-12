@@ -74,7 +74,7 @@ export interface PacketDeps {
 /** #249 (0028): an automatic packet's own reads and its reservation. */
 export interface AutoPacketDeps {
   autoApply: Pick<AutoApplyRepository, 'read' | 'sweepExpired' | 'usedToday' | 'reserveItems'>;
-  companyApplied: Pick<CompanyApplicationsRepository, 'get'>;
+  companyApplied: Pick<CompanyApplicationsRepository, 'getFor'>;
   /** 0013's company cooldown (the admin's limits). */
   cooldown: () => Promise<CooldownRule>;
   /** The sites that allow automated submits (`AUTO_SUBMIT_SITES`; tests pass their own). */
@@ -363,7 +363,8 @@ async function autoChecks(
   const [read, used, applied, questions, resume] = await Promise.all([
     deps.auto.autoApply.read(userId, agent.grantId, { reservations: true }),
     deps.auto.autoApply.usedToday(userId, agent.grantId),
-    deps.auto.companyApplied.get(userId, job.companyKey),
+    // #518: a matched brought job's board counts too.
+    deps.auto.companyApplied.getFor(userId, job),
     deps.questions.get(userId),
     resumeId ? deps.versions.get(userId, resumeId) : undefined,
   ]);
@@ -405,8 +406,14 @@ async function autoChecks(
       resume?.kind === 'resume'
         ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
         : undefined,
+    // As Matches and the stage change count: the job's own entry never counts against it.
     coolingDown:
-      cooldownUntil(Object.values(applied.applied), now, rule.limit, rule.days) !== undefined,
+      cooldownUntil(
+        Object.entries(applied).flatMap(([id, at]) => (id === job.jobId ? [] : [at])),
+        now,
+        rule.limit,
+        rule.days,
+      ) !== undefined,
     usedToday: used,
   });
   return refusals.length ? { refusals } : { dailyCap: rules.dailyCap, resumeId };

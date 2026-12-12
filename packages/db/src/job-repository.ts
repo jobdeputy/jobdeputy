@@ -10,7 +10,11 @@ import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { isConditionFailure } from './client.js';
-import type { StageGuard } from './company-applications-repository.js';
+import {
+  type CompanyApplicationsRepository,
+  cooldownKeys,
+  type StageGuard,
+} from './company-applications-repository.js';
 import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import type { JobKeywordsCache } from './tailoring-repository.js';
 import { ConcurrentUpdateError, cancellationCodes, transactWrite } from './transact.js';
@@ -436,16 +440,10 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
-    // #385: brought again with no match now: the old match, and the apply page it gave, go.
     // #385: brought again without a link: the earlier link goes (the person's own, as given now).
     if (brought && job.jobUrl === undefined) {
       names['#jobUrl'] = 'jobUrl';
       remove.push('#jobUrl');
-    }
-    if (brought && job.catalogRef === undefined && job.matchUnchecked === undefined) {
-      names['#catalogRef'] = 'catalogRef';
-      names['#applyUrl'] = 'applyUrl';
-      remove.push('#catalogRef', '#applyUrl');
     }
     const { fit } = job;
     const hides = fit !== undefined && isHidden(fit) && context.expiresAt !== undefined;
@@ -499,6 +497,8 @@ export class JobRepository {
       await this.writeOrigin(userId, job, context);
     }
     if (brought && job.catalogRef !== undefined) await this.writeMatch(userId, job);
+    // #385: brought again with no match now: the old match, and the apply page it gave, go.
+    else if (brought && job.matchUnchecked === undefined) await this.dropMatch(userId, job.jobId);
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
     if (hides && old?.status !== undefined && old.status !== 'new') {
       await this.client
@@ -527,13 +527,16 @@ export class JobRepository {
 
   /**
    * #385: a brought job's match and the apply page it gives, unless the person removed a match
-   * from this job (`matchRemoved`): bringing it again never puts one back.
+   * from this job (`matchRemoved`): bringing it again never puts one back. #518: nor once it was
+   * applied to (`appliedAt`): it keeps the match it was applied under, whose board's cooldown
+   * item holds its entry (the person can still remove it). Refused, the rest of the save stands.
    */
   private async writeMatch(userId: string, job: JobPosting) {
     const names: Record<string, string> = {
       '#ref': 'catalogRef',
       '#apply': 'applyUrl',
       '#removed': 'matchRemoved',
+      '#appliedAt': 'appliedAt',
     };
     await this.client
       .send(
@@ -544,11 +547,36 @@ export class JobRepository {
             job.applyUrl !== undefined
               ? 'SET #ref = :ref, #apply = :apply'
               : 'SET #ref = :ref REMOVE #apply',
-          ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(#removed)',
+          ConditionExpression:
+            'attribute_exists(userId) AND attribute_not_exists(#removed) AND attribute_not_exists(#appliedAt)',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: {
             ':ref': job.catalogRef,
             ...(job.applyUrl !== undefined ? { ':apply': job.applyUrl } : {}),
+          },
+        }),
+      )
+      .catch((error) => {
+        if (!isConditionFailure(error)) throw error;
+      });
+  }
+
+  /**
+   * #385: a brought job brought again with no match: its old match and the apply page it gave go.
+   * #518: not once it was applied to (as `writeMatch`). Refused, the rest of the save stands.
+   */
+  private async dropMatch(userId: string, jobId: string) {
+    await this.client
+      .send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId },
+          UpdateExpression: 'REMOVE #ref, #apply',
+          ConditionExpression: 'attribute_exists(#ref) AND attribute_not_exists(#appliedAt)',
+          ExpressionAttributeNames: {
+            '#ref': 'catalogRef',
+            '#apply': 'applyUrl',
+            '#appliedAt': 'appliedAt',
           },
         }),
       )
@@ -1060,6 +1088,19 @@ export class JobRepository {
         values[key] = was;
       }
     }
+    // #518: a matched brought job's cooldown items include its board's, chosen by its match as
+    // read: that match changed meanwhile fails the write, and the change is tried again from a
+    // fresh read (each value a scalar, as dropMatchedApply compares them). Without a board item
+    // there is nothing to go wrong: a match written meanwhile only finds no entry to share.
+    const ref = job.catalogRef;
+    if ('items' in checked && checked.items?.length && ref && cooldownKeys(job).length > 1) {
+      names['#catalogRef'] = 'catalogRef';
+      names['#refBoard'] = 'boardKey';
+      names['#refJob'] = 'jobId';
+      conditions.push('#catalogRef.#refBoard = :wasBoard', '#catalogRef.#refJob = :wasJob');
+      values[':wasBoard'] = ref.boardKey;
+      values[':wasJob'] = ref.jobId;
+    }
     // #125: the versions this change records (applying) or lets go (undoing an apply).
     let versions: string[] = [];
     if (change.stage === 'new') {
@@ -1154,7 +1195,8 @@ export class JobRepository {
       },
       auditPut(audit, userId, at),
       // After them, so the job stays first and the audit entry second.
-      ...(checked.item ? [checked.item] : []),
+      // #518: one item per company the cooldown counts (a matched brought job's board's too).
+      ...(checked.items ?? []),
       // #125: last, after the guard (if any).
       ...marks.map((m) => m.item),
       // #248: after the marks, before the grant's guard.
@@ -1174,7 +1216,7 @@ export class JobRepository {
         // Each item's code at its own place in the transaction, as built.
         const failed = (item: unknown) =>
           codes?.[items.indexOf(item as never)] === 'ConditionalCheckFailed';
-        if (checked.item && failed(checked.item)) return 'guard-changed';
+        if (checked.items?.some(failed)) return 'guard-changed';
         const lost = marks.filter((m) => failed(m.item)).map((m) => m.documentId);
         if (lost.length > 0) return { gone: lost };
         // #248: the streak changed meanwhile (another record): read it again.
@@ -1336,47 +1378,74 @@ export class JobRepository {
    * `agent`): `catalogRef`, and the apply link the match brought (`applyUrl`), with its audit
    * entry in one transaction. The pasted text stays. `no-match` when the job has none (or is not
    * a brought job): a crawled or catalog job's `catalogRef` is the catalog's own, never removed.
+   * #518: applied to under that match, its entry leaves the board's cooldown item in the same
+   * transaction (`cooldown.release`), while the job's match and `appliedAt` are as read; a change
+   * to either, or to the board's item, meanwhile is tried again from a fresh read.
    */
   async removeCatalogRef(
     userId: string,
     jobId: string,
     audit: AuditWrite,
+    cooldown?: Pick<CompanyApplicationsRepository, 'release'>,
   ): Promise<{ kind: 'ok'; job: Job } | { kind: 'not-found' } | { kind: 'no-match'; job: Job }> {
-    const at = this.now();
-    try {
-      await transactWrite(this.client, {
-        TransactItems: [
-          {
-            Update: {
-              TableName: this.table,
-              Key: { userId, jobId },
-              // #385: removed for good: bringing the job again never matches it again.
-              UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
-              ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
-              ExpressionAttributeNames: {
-                '#ref': 'catalogRef',
-                '#apply': 'applyUrl',
-                '#origin': 'origin',
-                '#removed': 'matchRemoved',
-              },
-              ExpressionAttributeValues: {
-                ':now': at.toISOString(),
-                ':true': true,
-                ':pasted': 'pasted',
-                ':agent': 'agent',
+    for (let tries = 1; ; tries++) {
+      const job = await this.getConsistent(userId, jobId);
+      if (!job) return { kind: 'not-found' };
+      if (job.catalogRef === undefined || (job.origin !== 'pasted' && job.origin !== 'agent')) {
+        return { kind: 'no-match', job };
+      }
+      const at = this.now();
+      const released = cooldown ? await cooldown.release(userId, job, at) : [];
+      try {
+        await transactWrite(this.client, {
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.table,
+                Key: { userId, jobId },
+                // #385: removed for good: bringing the job again never matches it again.
+                UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
+                ConditionExpression: [
+                  '#origin IN (:pasted, :agent)',
+                  '#ref.#refBoard = :board',
+                  '#ref.#refJob = :refJob',
+                  job.appliedAt === undefined
+                    ? 'attribute_not_exists(#appliedAt)'
+                    : '#appliedAt = :appliedAt',
+                ].join(' AND '),
+                ExpressionAttributeNames: {
+                  '#ref': 'catalogRef',
+                  '#apply': 'applyUrl',
+                  '#origin': 'origin',
+                  '#removed': 'matchRemoved',
+                  '#refBoard': 'boardKey',
+                  '#refJob': 'jobId',
+                  '#appliedAt': 'appliedAt',
+                },
+                ExpressionAttributeValues: {
+                  ':now': at.toISOString(),
+                  ':true': true,
+                  ':pasted': 'pasted',
+                  ':agent': 'agent',
+                  ':board': job.catalogRef.boardKey,
+                  ':refJob': job.catalogRef.jobId,
+                  ...(job.appliedAt === undefined ? {} : { ':appliedAt': job.appliedAt }),
+                },
               },
             },
-          },
-          auditPut(audit, userId, at),
-        ],
-      });
-    } catch (error) {
-      if (cancellationCodes(error)?.[0] !== 'ConditionalCheckFailed') throw error;
-      const job = await this.getConsistent(userId, jobId);
-      return job ? { kind: 'no-match', job } : { kind: 'not-found' };
+            auditPut(audit, userId, at),
+            ...released,
+          ],
+        });
+      } catch (error) {
+        // The job, or the board's item, changed meanwhile: read both again.
+        if (cancellationCodes(error) === undefined) throw error;
+        if (tries >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('match removal');
+        continue;
+      }
+      const after = await this.getConsistent(userId, jobId);
+      return after ? { kind: 'ok', job: after } : { kind: 'not-found' };
     }
-    const job = await this.getConsistent(userId, jobId);
-    return job ? { kind: 'ok', job } : { kind: 'not-found' };
   }
 
   /**

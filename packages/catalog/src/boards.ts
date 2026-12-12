@@ -1,4 +1,8 @@
+import { WORKDAY_SITE_HOST } from '@jobdeputy/shared/job-id';
 import { decodeEntities } from './text.js';
+
+// #518: shared with the cooldown's keys (packages/shared), so the two never drift apart.
+export { WORKDAY_SITE_HOST };
 
 /**
  * Job boards (applicant-tracking systems) with public data feeds (T07a, decision 0008).
@@ -47,7 +51,6 @@ const WORKABLE_RESERVED = new Set(['j', 'api', 'static', 'assets']);
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
 export const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
-export const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
 const WORKDAY_JOB_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~,()'-]{0,199}$/;
 
 const match = (pattern: RegExp, value: string | undefined | null) =>
