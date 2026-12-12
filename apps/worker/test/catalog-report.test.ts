@@ -247,22 +247,22 @@ describe('the snapshot’s lines (#382)', () => {
     // One batch that threw 3 times and timed out once before it was done, and 3 others.
     const failed = day({ publish: { ...PUBLISHED, thrownTries: '3', killedTries: '1' } });
     expect(failed?.text).toContain(
-      'Snapshot: 4 publisher batch(es) took 29 job change(s); 6 file write(s); 4 tries of a batch failed (3 threw, 1 timed out or died) and were tried again. Age:',
+      'Snapshot: 4 publisher batch(es) took 29 job change(s); 6 file write(s); 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it). Age:',
     );
     expect(failed?.text).toContain(
-      '- 4 tries of a batch failed (3 threw, 1 timed out or died) and were tried again; a batch that keeps failing goes to the failure queue, which emails.',
+      '- 4 tries of a batch failed (3 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it); a batch that keeps failing goes to the failure queue, which emails.',
     );
     expect(failed?.subject).toContain('the snapshot needs a look');
     // A timeout alone: no line of the publisher's own says it.
     const killed = day({ publish: { ...PUBLISHED, killedTries: '1' } });
     expect(killed?.text).toContain(
-      '1 try of a batch failed (0 threw, 1 timed out or died) and was tried again',
+      '1 try of a batch failed (0 threw, 1 timed out or died) (a batch is tried up to 40 times before the failure queue takes it)',
     );
     expect(killed?.subject).toContain('the snapshot needs a look');
     // No batch done at all, and tries that failed.
     const none = day({ publish: { batches: '0', thrownTries: '40', killedTries: '0' } });
     expect(none?.text).toContain(
-      'Snapshot: the publisher finished no batch; 40 tries of a batch failed (40 threw, 0 timed out or died) and were tried again.',
+      'Snapshot: the publisher finished no batch; 40 tries of a batch failed (40 threw, 0 timed out or died) (a batch is tried up to 40 times before the failure queue takes it).',
     );
     expect(none?.text).toContain('- The visits wrote 5 job(s) and the publisher finished no batch');
     expect(none?.text).toContain('- 40 tries of a batch failed');
@@ -341,10 +341,10 @@ describe('the snapshot’s lines (#382)', () => {
   it('says so when the snapshot’s logs could not be read, and still sends the day’s visits', () => {
     const unread = day({ snapshotUnread: 'Logs Insights query ended Failed', publish: PUBLISHED });
     expect(unread?.text).toContain(
-      'Snapshot: its logs could not be read (Logs Insights query ended Failed).',
+      "Snapshot: the publisher's log could not be read (Logs Insights query ended Failed).",
     );
     expect(unread?.text).toContain(
-      '- The publisher’s and the weekly repair’s logs could not be read (Logs Insights query ended Failed), so this report does not say how the snapshot is.'.replaceAll(
+      '- The publisher’s log could not be read (Logs Insights query ended Failed), so this report does not say how the snapshot is.'.replaceAll(
         '’',
         "'",
       ),
@@ -571,24 +571,56 @@ describe('sendCatalogReport (#383)', () => {
     expect(QUERY_WAIT_MS).toBeLessThanOrEqual(300_000 - 60_000);
   });
 
+  it('reads the adapters’ switches beside the queries, not after them', async () => {
+    const { d } = deps({});
+    const order: string[] = [];
+    const query = d.query;
+    d.query = async (...args) => {
+      order.push('query');
+      await new Promise((r) => setTimeout(r, 5));
+      return query(...args);
+    };
+    d.tripped = async () => {
+      order.push('tripped');
+      return false;
+    };
+    await sendCatalogReport(d);
+    expect(order.indexOf('tripped')).toBeLessThan(order.lastIndexOf('query'));
+  });
+
   it('sends the day’s report though a query of the snapshot’s failed, and fails for any other', async () => {
     const rows = {
       [catalogQueries.visits()]: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
       [catalogQueries.publish()]: [PUBLISHED],
     };
-    for (const broken of [catalogQueries.publish(), catalogQueries.repair()]) {
+    const broken = (text: string) => {
       const { d, published } = deps(rows);
       const query = d.query;
-      d.query = async (groups, text, start, end, deadline) => {
-        if (text === broken) throw new Error('Logs Insights query ended Failed');
-        return query(groups, text, start, end, deadline);
+      d.query = async (groups, asked, start, end, deadline) => {
+        if (asked === text) throw new Error('Logs Insights query ended Failed');
+        return query(groups, asked, start, end, deadline);
       };
-      await expect(sendCatalogReport(d)).resolves.toEqual({ sent: true });
-      expect(published[0]?.[1]).toContain('Visit runs: 2');
-      expect(published[0]?.[1]).toContain(
-        'Snapshot: its logs could not be read (Logs Insights query ended Failed).',
-      );
-    }
+      return { d, published };
+    };
+    const publisher = broken(catalogQueries.publish());
+    await expect(sendCatalogReport(publisher.d)).resolves.toEqual({ sent: true });
+    expect(publisher.published[0]?.[1]).toContain('Visit runs: 2');
+    expect(publisher.published[0]?.[1]).toContain(
+      "Snapshot: the publisher's log could not be read (Logs Insights query ended Failed).",
+    );
+    // The repair's alone: its line says so, and the publisher's day stays.
+    const repair = broken(catalogQueries.repair());
+    await expect(sendCatalogReport(repair.d)).resolves.toEqual({ sent: true });
+    const text = repair.published[0]?.[1] ?? '';
+    expect(text).toContain('Visit runs: 2');
+    expect(text).toContain('Snapshot: 4 publisher batch(es)');
+    expect(text).toContain(
+      'Weekly repair: its log could not be read (Logs Insights query ended Failed).',
+    );
+    expect(text).not.toContain('no run compared the files');
+    expect(text).toContain(
+      "- The weekly repair's log could not be read (Logs Insights query ended Failed), so this report does not say how its last run went.",
+    );
     // The jobs once more, for the snapshot (the eleventh query): the same.
     const third = deps(rows);
     let asked = 0;
@@ -598,12 +630,12 @@ describe('sendCatalogReport (#383)', () => {
     };
     await expect(sendCatalogReport(third.d)).resolves.toEqual({ sent: true });
     // Only the check against the visits is left out, and said; the publisher's lines stay.
-    const text = third.published[0]?.[1] ?? '';
-    expect(text).toContain(
+    const thirdText = third.published[0]?.[1] ?? '';
+    expect(thirdText).toContain(
       'Snapshot: whether every job the visits wrote has a batch was not checked (throttled).',
     );
-    expect(text).not.toContain('its logs could not be read');
-    expect(text).toContain('Snapshot: 4 publisher batch(es)');
+    expect(thirdText).not.toContain('could not be read');
+    expect(thirdText).toContain('Snapshot: 4 publisher batch(es)');
     // A query of the visits': no report, and the run fails.
     const lost = deps(rows);
     lost.d.query = async (_groups, text) => {
@@ -785,7 +817,7 @@ describe('catalogQueries (#383)', () => {
       [
         'filter message = "Catalog publish" or @message like "Task timed out" or @message like "Runtime exited"',
         'fields strcontains(level, "INFO") as doneTry, strcontains(level, "ERROR") as thrownTry, strcontains(@message, "Task timed out") + strcontains(@message, "Runtime exited") as killedTry',
-        'stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish',
+        'stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files * doneTry) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish',
       ].join('\n| '),
     );
     expect(catalogQueries.publish(true)).toMatch(/as lastPublish by bin\(1d\)$/);

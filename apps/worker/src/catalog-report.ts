@@ -80,6 +80,11 @@ export interface ReportInput {
    */
   settledUnread?: string | undefined;
   /**
+   * #382: why the weekly repair's log could not be read: its line says so, and the
+   * publisher's lines stay.
+   */
+  repairUnread?: string | undefined;
+  /**
    * #382: the jobs totals (`catalogQueries.jobs`) of the day less its first and last
    * `CATALOG_PUBLISH_SETTLE_MS`: what the publisher's log of the day must show a batch for.
    */
@@ -117,7 +122,7 @@ export function snapshotLines(
   const slowest = publish?.slowestMs === undefined ? undefined : num(publish, 'slowestMs');
   const tries =
     failed > 0
-      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) and ${failed === 1 ? 'was' : 'were'} tried again`
+      ? `${failed} ${failed === 1 ? 'try' : 'tries'} of a batch failed (${thrown} threw, ${killed} timed out or died) (a batch is tried up to 40 times before the failure queue takes it)`
       : '';
   const lines: string[] = [];
   if (batches === 0) {
@@ -244,12 +249,21 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
               `Snapshot: whether every job the visits wrote has a batch was not checked (${input.settledUnread}).`,
             );
           }
+          if (input.repairUnread !== undefined) {
+            lines.lines = [
+              ...lines.lines.filter((line) => !line.startsWith('Weekly repair:')),
+              `Weekly repair: its log could not be read (${input.repairUnread}).`,
+            ];
+            lines.repair = [
+              `- The weekly repair's log could not be read (${input.repairUnread}), so this report does not say how its last run went. See docs/runbooks/alarms.md (The catalog daily report).`,
+            ];
+          }
           return lines;
         })()
       : {
-          lines: [`Snapshot: its logs could not be read (${input.snapshotUnread}).`],
+          lines: [`Snapshot: the publisher's log could not be read (${input.snapshotUnread}).`],
           publisher: [
-            `- The publisher's and the weekly repair's logs could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
+            `- The publisher's log could not be read (${input.snapshotUnread}), so this report does not say how the snapshot is. See docs/runbooks/alarms.md (The catalog daily report).`,
           ],
           repair: [],
         };
@@ -411,15 +425,21 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   // its visit totals.
   let snapshotUnread: string | undefined;
   let settledUnread: string | undefined;
+  let repairUnread: string | undefined;
   const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
-  const soft =
-    (task: () => Promise<Row[]>, settledOnly = false) =>
-    () =>
-      task().catch((error: unknown): Row[] => {
-        if (settledOnly) settledUnread ??= why(error);
-        else snapshotUnread ??= why(error);
-        return [];
-      });
+  // Each read's failure leaves out only what it reads.
+  const soft = (task: () => Promise<Row[]>, of: 'publisher' | 'repair' | 'settled') => () =>
+    task().catch((error: unknown): Row[] => {
+      if (of === 'settled') settledUnread ??= why(error);
+      else if (of === 'repair') repairUnread ??= why(error);
+      else snapshotUnread ??= why(error);
+      return [];
+    });
+  // The adapters' switch-off reads run beside the queries, not after them: the queries
+  // may take most of the function's time.
+  const trippedReads = Promise.all(
+    CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])),
+  );
   const [
     visits,
     jobs,
@@ -441,13 +461,14 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     read(visit, catalogQueries.classifierFailed()),
     read(visit, catalogQueries.unreadBoards()),
     read(visit, catalogQueries.skippedBusy()),
-    soft(read([deps.publishLogGroup], catalogQueries.publish())),
+    soft(read([deps.publishLogGroup], catalogQueries.publish()), 'publisher'),
     soft(
       read(
         [deps.repairLogGroup],
         catalogQueries.repair(),
         new Date(end.getTime() - CATALOG_REPAIR_LOOKBACK_DAYS * DAY_MS),
       ),
+      'repair',
     ),
     // What the publisher's log must show a batch for in this day: the jobs of visits
     // logged from a quarter of an hour after its start (a visit logs its line at its end,
@@ -460,12 +481,10 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
         new Date(start.getTime() + CATALOG_PUBLISH_SETTLE_MS),
         new Date(end.getTime() - CATALOG_PUBLISH_SETTLE_MS),
       ),
-      true,
+      'settled',
     ),
   ]);
-  const tripped = (
-    await Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : [])))
-  ).flat();
+  const tripped = (await trippedReads).flat();
   const report = catalogReport({
     stackName: deps.stackName,
     dashboardName: deps.dashboardName,
@@ -484,6 +503,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     settled: settled?.[0],
     snapshotUnread,
     settledUnread,
+    repairUnread,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {
