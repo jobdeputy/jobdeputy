@@ -42,6 +42,7 @@ import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { concurrentUpdateProblem } from './errors.js';
+import { suggestionsFrom } from './resume-suggestions.js';
 
 const logger = createLogger('api-documents');
 
@@ -49,6 +50,9 @@ export interface Upload {
   url: string;
   fields: Record<string, string>;
 }
+
+/** #479: how long a ready résumé counts as still being read for its suggestions. */
+export const SUGGESTIONS_WAIT_MS = 3 * 60_000;
 
 export interface DocumentsDeps {
   repo: Pick<
@@ -64,6 +68,8 @@ export interface DocumentsDeps {
   presignDownload: (key: string, fileName: string) => Promise<string>;
   deleteFiles: (keys: string[]) => Promise<void>;
   newId: () => string;
+  /** #479: the time now (a test sets it). */
+  now?: () => Date;
   isBeingDeleted: (userId: string) => Promise<boolean>;
   /** Every change is recorded in the user's audit history, in the same transaction (T06d). */
   audit: UserAudit;
@@ -301,6 +307,37 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
           document: view(doc),
           upload: { ...upload, maxBytes: MAX_UPLOAD_BYTES, expiresInSeconds: UPLOAD_URL_SECONDS },
         });
+      }
+      // #479: what the résumé says, for the set-up's last screen. Read from the newest uploaded
+      // résumé (the default first); `reading` while it is still being scanned or read.
+      case 'GET /me/profile/suggestions': {
+        const now = deps.now ?? (() => new Date());
+        const uploads = (await deps.repo.list(userId))
+          .filter((doc) => doc.origin === 'uploaded')
+          .sort(
+            (a, b) =>
+              Number(b.isDefault) - Number(a.isDefault) || b.createdAt.localeCompare(a.createdAt),
+          );
+        const doc = uploads[0];
+        if (!doc || doc.status === 'rejected' || doc.status === 'failed') {
+          return json(200, { status: 'none' });
+        }
+        if (doc.status !== 'ready') return json(200, { status: 'reading' });
+        const resume = await structuredOf(doc, deps);
+        if (resume && doc.structured) {
+          return json(200, {
+            ...suggestionsFrom(resume, now()),
+            // #479: where the set-up saves experience and education edits back (the copy's own
+            // edit route), and the copy as read, so a save made since is never overwritten.
+            documentId: doc.documentId,
+            savedAt: doc.structured.createdAt,
+          });
+        }
+        // Ready but not read yet: the worker reads it within a minute or two; past that (or
+        // with no text to read) there is nothing to suggest.
+        const waiting =
+          !doc.parsed?.noText && now().getTime() - Date.parse(doc.updatedAt) < SUGGESTIONS_WAIT_MS;
+        return json(200, { status: waiting ? 'reading' : 'none' });
       }
       case 'GET /me/documents': {
         const docs = await deps.repo.list(userId);

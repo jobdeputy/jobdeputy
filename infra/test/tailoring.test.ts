@@ -30,14 +30,45 @@ const s3 = (statements: Statement[]) =>
     .filter((s) => actions(s).some((a) => a.startsWith('s3:')))
     .map((s) => ({ actions: actions(s), resources: JSON.stringify(s.Resource) }));
 
+// The documents table's pipes: tailoring's (#51) and the résumé reading's (#479).
+const documentPipes = () =>
+  Object.values(template.findResources('AWS::Pipes::Pipe')).filter((p) =>
+    JSON.stringify(p.Properties.Source).includes('DocumentsTable'),
+  );
+
+describe('résumé reading (#479)', () => {
+  it('a second Pipe passes uploads once ready and not yet read, IDs only, to its own queue', () => {
+    expect(documentPipes()).toHaveLength(2);
+    const reading = documentPipes().filter((p) =>
+      String(p.Properties.SourceParameters.FilterCriteria.Filters[0].Pattern).includes('ready'),
+    );
+    expect(reading).toHaveLength(1);
+    const pattern = JSON.parse(
+      reading[0]?.Properties.SourceParameters.FilterCriteria.Filters[0].Pattern,
+    );
+    expect(pattern.eventName.sort()).toEqual(['INSERT', 'MODIFY']);
+    expect(pattern.dynamodb.NewImage).toMatchObject({
+      status: { S: ['ready'] },
+      origin: { S: ['uploaded'] },
+      structured: [{ exists: false }],
+    });
+    expect(reading[0]?.Properties.TargetParameters.InputTemplate).toBe(
+      '{"userId": "<$.dynamodb.Keys.userId.S>", "documentId": "<$.dynamodb.Keys.documentId.S>"}',
+    );
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'jobdeputy-dev-iad-resume-reading',
+    });
+  });
+});
+
 describe('tailoring (#51)', () => {
   it('a Pipe on the documents stream passes only generated versions inserted queued, IDs only', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       TableName: 'jobdeputy-dev-iad-documents',
       StreamSpecification: { StreamViewType: 'NEW_IMAGE' },
     });
-    const pipes = Object.values(template.findResources('AWS::Pipes::Pipe')).filter((p) =>
-      JSON.stringify(p.Properties.Source).includes('DocumentsTable'),
+    const pipes = documentPipes().filter((p) =>
+      String(p.Properties.SourceParameters.FilterCriteria.Filters[0].Pattern).includes('queued'),
     );
     expect(pipes).toHaveLength(1);
     expect(

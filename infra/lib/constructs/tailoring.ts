@@ -165,6 +165,25 @@ export class Tailoring extends Construct {
       queueName: `${props.namePrefix}-tailoring`,
     });
 
+    // #479: an uploaded résumé read once as it becomes ready (no structured copy yet), with the
+    // platform model, so the set-up can show what it says. The same worker and its cache:
+    // tailoring then reuses the copy. One call at most a message, never retried by the worker.
+    new AsyncPipeline(this, 'ResumeReadingPipeline', {
+      table: tables.documents,
+      idAttribute: 'documentId',
+      messageKeys: ['userId', 'documentId'],
+      startWhen: { eventNames: ['INSERT', 'MODIFY'], status: 'ready' },
+      newImageFilter: { origin: { S: ['uploaded'] }, structured: [{ exists: false }] },
+      worker: fn,
+      workerTimeout: TAILORING_WORKER_TIMEOUT,
+      maxReceives: props.maxReceives,
+      maxConcurrency: 2,
+      health: props.health,
+      backlogAfter: Duration.minutes(15),
+      // The worker tells these messages apart by this name's end (READING_QUEUE_SUFFIX).
+      queueName: `${props.namePrefix}-resume-reading`,
+    });
+
     this.api = new AppFunction(this, 'TailoringApi', {
       entry: 'apps/api/src/tailoring.ts',
       timeout: Duration.seconds(10),

@@ -66,6 +66,12 @@ export function finishBoot(): void {
   setTimeout(() => {
     // Usable at once, as the page rises in under the fade (index.html's #root, a CSS animation).
     if (root) root.inert = false;
+    // #496: the page rises 13 px under the fade. A page that fits the window would be 13 px too
+    // tall while it does, and a scrollbar would flash (the page narrowing, then widening, just
+    // after sign-up). Clipped only then; a longer page already has its scrollbar.
+    const html = document.documentElement;
+    const clip = html.scrollHeight <= window.innerHeight;
+    if (clip) html.style.overflowY = 'clip';
     loader.dataset.state = 'done';
     window.dispatchEvent(new Event(REVEALED));
     // Inert while it fades: out of the accessibility tree, and its Reload link (shown after 8 s)
@@ -74,7 +80,9 @@ export function finishBoot(): void {
     loader.inert = true;
     const status = document.getElementById('boot-status');
     if (status) status.textContent = copy.boot.ready;
-    removeWhenSettled(loader, root);
+    removeWhenSettled(loader, root, () => {
+      if (clip) html.style.removeProperty('overflow-y');
+    });
   }, hold);
 }
 
@@ -84,15 +92,23 @@ export function finishBoot(): void {
  * motion). getAnimations() settles styles first, so both exist the moment the fade starts. No
  * timer: in a hidden tab they wait and run when it is back, and a cancelled one settles too.
  */
-function removeWhenSettled(loader: HTMLElement, root: HTMLElement | null) {
+function removeWhenSettled(
+  loader: HTMLElement,
+  root: HTMLElement | null,
+  after: () => void = () => {},
+) {
   const moving = [loader, ...(root ? [root] : [])].flatMap((element) =>
     (element.getAnimations?.() ?? []).map((animation) => settled(animation, element)),
   );
   if (moving.length === 0) {
     loader.remove();
+    after();
     return;
   }
-  const remove = () => loader.remove();
+  const remove = () => {
+    loader.remove();
+    after();
+  };
   void Promise.all(moving).then(remove);
   // A backstop at twice the fade: Linux WebKit settles neither the promise nor the events for this
   // fade. Only a start delayed past it (a long stall) could cut the rise short.

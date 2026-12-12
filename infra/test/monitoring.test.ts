@@ -100,6 +100,8 @@ describe('monitoring (T13)', () => {
       'key-checks',
       'ping-jobs',
       'relevance',
+      // #479: the résumé read as it is uploaded.
+      'resume-reading',
       'tailoring',
     ]);
     expect(backlogs).toEqual([
@@ -107,6 +109,7 @@ describe('monitoring (T13)', () => {
       ['crawls', 15 * 60],
       ['document-scans', 30 * 60],
       ['relevance', 30 * 60],
+      ['resume-reading', 15 * 60],
       ['tailoring', 45 * 60],
     ]);
     // Every 5 minutes; a missed run is not retried (the next one comes soon).
@@ -138,7 +141,8 @@ describe('monitoring (T13)', () => {
     const sqs = statements.filter((s) => [s.Action].flat().includes('sqs:GetQueueAttributes'));
     // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
     // #383: and the catalog report's failure queue. #382: the publisher's, and the repair's.
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(20);
+    // #479: the résumé-reading queue and its dead-letter queue.
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(22);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {

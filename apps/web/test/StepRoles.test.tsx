@@ -9,13 +9,17 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import type { Role } from '../src/lib/api/roles.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
+import { passResumeScreen } from './set-up-steps.ts';
 
 afterEach(cleanup);
 
 type FakeApi = ReturnType<typeof createFakeApi>;
 
 /** Step 2 on its own, over a fake API holding these roles already. */
-async function renderStep(titles: string[] = [], api: FakeApi = createFakeApi({ delay: 0 })) {
+async function renderStep(
+  titles: string[] = [],
+  api: FakeApi = createFakeApi({ delay: 0, checkMs: 0 }),
+) {
   for (const title of titles) await api.request('POST', '/me/roles', { title });
   const onSaved = vi.fn();
   const onBack = vi.fn();
@@ -74,12 +78,9 @@ function alertText(): string {
 describe('Set it up, step 2: target roles', () => {
   it('comes in the set-up after the search status, saves the titles chosen, and moves on (#473)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     await renderApp(auth, {}, api);
-    await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
-    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    await passResumeScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     const title = await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
     expect(screen.getByText('Step 3 of 6')).toBeTruthy();
@@ -99,11 +100,8 @@ describe('Set it up, step 2: target roles', () => {
     // The set-up keeps its answers (the terms ticked too) in sessionStorage: start without them.
     sessionStorage.clear();
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth, {}, createFakeApi({ delay: 0 }));
-    await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
-    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    await passResumeScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
     await continueOn();
     await screen.findByLabelText('Job title');
@@ -614,7 +612,7 @@ describe('Set it up, step 2: target roles', () => {
   });
 
   it('won’t move on, unchanged, while more are saved than fit', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     for (let n = 1; n <= 10; n += 1) await api.request('POST', '/me/roles', { title: `Role ${n}` });
     const request = api.request.bind(api);
     // An eleventh, saved past the limit elsewhere (a race the API lost).
@@ -741,7 +739,7 @@ describe('Set it up, step 2: target roles', () => {
   });
 
   it('says when the roles could not be read, and tries again', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     const request = api.request.bind(api);
     const spy = vi.spyOn(api, 'request').mockRejectedValueOnce(new ApiError('server'));
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -761,7 +759,7 @@ describe('Set it up, step 2: target roles', () => {
   });
 
   it('says the session ended (no Try again) when that is why the roles could not be read', async () => {
-    const api = createFakeApi({ delay: 0 });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('signed-out', { status: 401 }));
     render(
       <QueryClientProvider

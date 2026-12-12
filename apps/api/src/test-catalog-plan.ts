@@ -342,7 +342,11 @@ async function invokeRepair(functionName: string): Promise<void> {
     new InvokeCommand({
       FunctionName: functionName,
       InvocationType: 'Event',
-      Payload: Buffer.from(JSON.stringify({ from: `${TEST_COUNTRY}/unclassified` })),
+      // `handOver`: the run stops when it comes to the files and starts its own second
+      // leg, which repairs them, so the function's right to start itself is proven here.
+      Payload: Buffer.from(
+        JSON.stringify({ from: `${TEST_COUNTRY}/unclassified`, handOver: true }),
+      ),
     }),
   );
 }

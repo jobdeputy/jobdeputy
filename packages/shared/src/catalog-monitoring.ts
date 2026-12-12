@@ -44,7 +44,7 @@ export const CATALOG_READERS_STALL_AFTER = 3;
 /** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
 export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 
-/** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
+/** #382: the line the weekly repair of the snapshots logs once per leg of a run, with its report. */
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
 /**
@@ -167,8 +167,9 @@ export const catalogQueries = {
       `stats sum(doneTry) as batches, sum(thrownTry) as thrownTries, sum(killedTry) as killedTries, sum(jobs * doneTry) as publishedJobs, sum(unreadable * doneTry) as unreadableRecords, sum(files * doneTry) as fileWrites, max(lagMs) as slowestMs, max(@timestamp) as lastPublish${per(byDay)}`,
     ].join('\n| '),
   /**
-   * #382, over the weekly repair's log group: its last run that compared the files (a run
-   * while the catalog is switched off logs no counts), with the differences it found
+   * #382, over the weekly repair's log group: its last run's last line (a first leg
+   * while the catalog is switched off logs no counts; a later leg skipped then logs the run's
+   * totals so far, `partial: switched_off`, and is that line), with the differences it found
    * (`real`). The report's alone. (Logs Insights reads at most 200 fields of a JSON line, and
    * the repair's line has lists: it logs the fields read here before them.)
    */
@@ -177,7 +178,7 @@ export const catalogQueries = {
       `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
       'sort @timestamp desc',
       'limit 1',
-      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
+      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
     ].join('\n| '),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's

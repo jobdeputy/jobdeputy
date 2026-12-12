@@ -175,12 +175,9 @@ describe('tailored résumés (deployed)', () => {
     expect(docs.body.documents.map((d: { documentId: string }) => d.documentId)).toEqual([baseId]);
     const usage = await callApi(api, 'GET', 'me/ai-usage', token);
     const stub = usage.body.models.find((m: { provider: string }) => m.provider === 'stub');
-    expect(Object.keys(stub.byTask).sort()).toEqual([
-      'job-keywords',
-      'relevance',
-      'structure-resume',
-      'tailor-resume',
-    ]);
+    // #479: the résumé was read as it was uploaded (its structured copy made then, free: no usage
+    // record), so tailoring reuses that copy and makes no structure-resume call of its own.
+    expect(Object.keys(stub.byTask).sort()).toEqual(['job-keywords', 'relevance', 'tailor-resume']);
 
     // #51 PR D: a cover letter for the same job, written from the company's tailored résumé;
     // a second click for the job waits for it.

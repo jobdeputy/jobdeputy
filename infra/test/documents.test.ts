@@ -63,6 +63,13 @@ describe('documents (T05c)', () => {
             Prefix: 'catalog/pages/',
             Status: 'Enabled',
           }),
+          // #382: a repair leg's claim, by its request ID: gone after a day.
+          Match.objectLike({
+            Id: 'ExpireCatalogRepairLegs',
+            ExpirationInDays: 1,
+            Prefix: 'catalog/repair/legs/',
+            Status: 'Enabled',
+          }),
           // #372, dev only: a pending-close file a dead run of the test route left behind.
           Match.objectLike({
             Id: 'ExpireCatalogTestPending',

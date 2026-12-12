@@ -76,8 +76,17 @@ export function StepResume({
   return (
     <>
       {intro && <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />}
+      {/* #496: while the résumés are first read, an unseen empty upload area holds the place, so
+          nothing moves when they arrive (a new account has none: the same area, then shown). A
+          placeholder of another height made the set-up jump just after sign-up. */}
+      {documents.isPending && !documents.isPaused ? (
+        <div className="invisible" aria-hidden inert>
+          <ResumeForm saved={[]} onState={ignoreState} checkEvery={checkEvery} placeholder />
+        </div>
+      ) : null}
       <QueryRegion
         query={documents}
+        className={cn(documents.isPending && !documents.isPaused && 'hidden')}
         skeleton={{ kind: 'block', rows: 2 }}
         label={text.loading}
         error={
@@ -127,7 +136,8 @@ export function StepResume({
                 }
                 onDone();
               }}
-              aria-disabled={form?.busy || (required && !canContinue) || undefined}
+              // Not disabled for a missing résumé: the press says what is needed (#479).
+              aria-disabled={form?.busy || undefined}
             >
               {canContinue || required ? copy.setUp.continue : text.skip}
             </Button>
@@ -153,11 +163,20 @@ type Held =
   | { kind: 'uploading'; name: string; progress: number }
   | { kind: 'document'; document: Document };
 
+/** The unseen placeholder's form: its state is never shown. */
+const ignoreState = () => {};
+
 function ResumeForm({
   saved,
   onState,
   checkEvery,
+  placeholder = false,
 }: {
+  /**
+   * #496: the unseen copy that holds the place while the résumés load: no file input, so a file
+   * picked or dropped then can only reach the real form.
+   */
+  placeholder?: boolean;
   /** The person's résumés, newest first; the step starts from `startingDocument`'s pick. */
   saved: Document[];
   onState: (state: FormState | null) => void;
@@ -367,20 +386,22 @@ function ResumeForm({
           >
             {text.choose}
           </Button>
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="hidden"
-            onChange={(event) => {
-              const [file] = event.target.files ?? [];
-              // Cleared, so choosing the same file again (after removing it) still counts.
-              event.target.value = '';
-              if (file) void add(file);
-            }}
-          />
+          {!placeholder && (
+            <input
+              ref={picker}
+              type="file"
+              accept={ACCEPT}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="hidden"
+              onChange={(event) => {
+                const [file] = event.target.files ?? [];
+                // Cleared, so choosing the same file again (after removing it) still counts.
+                event.target.value = '';
+                if (file) void add(file);
+              }}
+            />
+          )}
         </div>
       ) : (
         <ol

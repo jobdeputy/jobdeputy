@@ -100,6 +100,13 @@ export function span(ms: number): string {
 }
 
 /**
+ * #382: how long after a leg of the weekly repair that went on its next leg must have logged
+ * its line: up to 15 minutes in Lambda's queue (`maxEventAge`), its own 15 minutes, and a
+ * margin.
+ */
+export const REPAIR_LEG_LOGGED_MS = 35 * 60_000;
+
+/**
  * #382: the report's lines on the snapshot, and what in them needs a look. `publisher`: a
  * try of a batch that failed (it threw, timed out, or its runtime died), a batch more than
  * `CATALOG_PUBLISH_LATE_MS` behind the table, and jobs written with no batch done (`written`:
@@ -173,13 +180,25 @@ export function snapshotLines(
       );
     }
   } else {
-    const real = num(repair, 'real');
-    const rebuilt = num(repair, 'rebuiltFiles');
-    const unbuilt = num(repair, 'unbuiltFiles');
-    const failedRun = num(repair, 'repairFailed') > 0;
-    const partial = repair.partial;
+    // A run of legs (#382): each leg's line has the run's totals so far (`run…`), so the
+    // last line read is the whole run's. A line without them is a run of one leg.
+    const ofRun = repair.runReal !== undefined && repair.runReal !== '';
+    const total = (field: string, own: string) => num(repair, ofRun ? field : own);
+    const real = total('runReal', 'real');
+    const rebuilt = total('runRebuilt', 'rebuiltFiles');
+    const unbuilt = total('runUnbuilt', 'unbuiltFiles');
+    const failedRun = total('runFailed', 'repairFailed') > 0;
+    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
+    // A leg that ran out of time and started the next (#382): the next leg logs its own
+    // line. If this is still the last, long after, the next leg died before it could.
+    const wentOn = num(repair, 'wentOn') > 0;
+    // (A time that cannot be read counts as long ago here: a look is asked.)
+    const lost =
+      wentOn && (Number.isNaN(ranAt) || ranAt < since.getTime() + DAY_MS - REPAIR_LEG_LOGGED_MS);
+    const partial = wentOn ? undefined : repair.partial;
+    const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? (wentOn ? (lost ? `${legNo} legs and a lost one, the last logged at ` : `leg ${legNo} so far, at `) : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -192,11 +211,18 @@ export function snapshotLines(
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
       ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
       ...(partial ? [`stopped early (${partial})`] : []),
+      ...(lost
+        ? [
+            "started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it; the archive days it was handed, if any, are not done either)",
+          ]
+        : []),
     ];
     // The repair sent its own email when it ran: the report repeats it that day, not all
     // week. A time that cannot be read counts as today.
-    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
-    if (said.length > 0 && !(ranAt < since.getTime())) {
+    // A leg that went on in the report day's last minutes and never logged is asked the
+    // day after too: it was not yet late enough on its own day.
+    const lateLeg = lost && ranAt >= since.getTime() - REPAIR_LEG_LOGGED_MS;
+    if (said.length > 0 && (!(ranAt < since.getTime()) || lateLeg)) {
       repaired.push(
         `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
       );
