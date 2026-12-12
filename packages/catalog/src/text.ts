@@ -72,6 +72,12 @@ const NAMED: Record<string, string> = {
   puncsp: String.fromCharCode(0x2008),
   thinsp: String.fromCharCode(0x2009),
   hairsp: String.fromCharCode(0x200a),
+  emsp13: String.fromCharCode(0x2004),
+  emsp14: String.fromCharCode(0x2005),
+  thinspace: String.fromCharCode(0x2009),
+  verythinspace: String.fromCharCode(0x200a),
+  mediumspace: String.fromCharCode(0x205f),
+  thickspace: String.fromCharCode(0x205f, 0x200a),
   // Characters that show nothing: decoded, so the scrubber drops them as it drops typed ones.
   shy: String.fromCharCode(0xad),
   zerowidthspace: String.fromCharCode(0x200b),
@@ -88,10 +94,21 @@ const NAMED: Record<string, string> = {
   it: String.fromCharCode(0x2062),
   invisiblecomma: String.fromCharCode(0x2063),
   ic: String.fromCharCode(0x2063),
+  lrm: String.fromCharCode(0x200e),
+  rlm: String.fromCharCode(0x200f),
 };
 
 /** Names HTML still reads without their semicolon (`&nbsp415`), of those that matter here. */
 const LEGACY = new Set(['nbsp', 'shy', 'amp', 'lt', 'gt', 'quot', 'copy', 'reg']);
+
+/** The longest old name a name starts with (`shydoe` starts with `shy`). */
+function oldNameAt(key: string): string | undefined {
+  let found: string | undefined;
+  for (const old of LEGACY) {
+    if (key.startsWith(old) && old.length > (found?.length ?? 0)) found = old;
+  }
+  return found;
+}
 
 /** How browsers read `&#128;` to `&#159;`: as the Windows code page's characters. */
 const WINDOWS_1252: Record<number, string> = {
@@ -136,13 +153,14 @@ function codePoint(value: number): string {
 /**
  * Decodes HTML character references once (`&amp;lt;` becomes `&lt;`, not `<`), as a browser
  * shows them: numbers with or without the semicolon and with any leading zeros, and a few old
- * names without it. In a page's text such a name may run into digits (`&nbsp415`); in an
- * attribute, as HTML reads it, never before `=`, a letter or a digit, so a link's `&copy=2` and
- * `&reg2=1` stay.
+ * names without it. In a page's text such a name may run into letters or digits (`&shydoe`,
+ * `&nbsp415`: the longest old name at the start is read); in an attribute, as HTML reads it,
+ * never before `=`, a letter or a digit, so a link's `&copy=2` and `&reg2=1` stay. A name
+ * ending in a digit (`&emsp13;`) needs its semicolon.
  */
 export function decodeEntities(text: string, inText = false): string {
   return text.replace(
-    /&(?:#(x[0-9a-f]+|[0-9]+);?|([a-z]{2,32})(;?))/gi,
+    /&(?:#(x[0-9a-f]+|[0-9]+);?|([a-z][a-z0-9]{1,31})(;?))/gi,
     (
       match,
       number: string | undefined,
@@ -158,10 +176,17 @@ export function decodeEntities(text: string, inText = false): string {
         return codePoint(Number.parseInt(digits, hex ? 16 : 10));
       }
       const key = (name as string).toLowerCase();
-      if (semicolon === ';') return NAMED[key] ?? match;
+      if (semicolon === ';' && Object.hasOwn(NAMED, key)) return NAMED[key] as string;
+      if (inText) {
+        const old = oldNameAt(key);
+        return old === undefined
+          ? match
+          : `${NAMED[old]}${(name as string).slice(old.length)}${semicolon}`;
+      }
       const next = text.charAt(at + match.length);
-      const joined = inText ? next === '=' : /^[=0-9]/.test(next);
-      return LEGACY.has(key) && !joined ? (NAMED[key] as string) : match;
+      return semicolon === '' && LEGACY.has(key) && !/^[=0-9a-z]/i.test(next)
+        ? (NAMED[key] as string)
+        : match;
     },
   );
 }

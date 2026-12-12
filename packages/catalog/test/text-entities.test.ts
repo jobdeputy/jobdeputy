@@ -60,6 +60,10 @@ describe('htmlToText decodes the entities that can hide contact data (#517 item 
 
   it('leaves unknown names and empty references alone', () => {
     expect(decodeEntities('&bogus; &# &#x; &;')).toBe('&bogus; &# &#x; &;');
+    // An object's own words are no entity's names.
+    expect(decodeEntities('&constructor; &valueOf; &toString;', true)).toBe(
+      '&constructor; &valueOf; &toString;',
+    );
   });
 
   it('is quick on long runs of ampersands, hashes and digits', () => {
@@ -74,5 +78,74 @@ describe('htmlToText decodes the entities that can hide contact data (#517 item 
       decodeEntities(text);
       expect(performance.now() - started).toBeLessThan(1500);
     }
+  });
+
+  it('reads an old name that runs into letters in the text, as browsers do', () => {
+    expect(decodeEntities('a&shydoe b&ampx c&nbspfoo; d&copyright', true)).toBe(
+      `a${String.fromCharCode(0xad)}doe b&x c foo; d©right`,
+    );
+    const out = stored('<p>Write to jane&shydoe@example.com today.</p>');
+    expect(out).not.toMatch(/jane|doe|example/i);
+    expect(out).toContain('Write to');
+  });
+
+  it.each([
+    ['&ThinSpace;', '<p>Phone: 415&ThinSpace;555&ThinSpace;0100</p>'],
+    ['&VeryThinSpace;', '<p>Phone: 415&VeryThinSpace;555&VeryThinSpace;0100</p>'],
+    ['&MediumSpace;', '<p>Phone: 415&MediumSpace;555&MediumSpace;0100</p>'],
+    ['&ThickSpace;', '<p>Phone: 415&ThickSpace;555&ThickSpace;0100</p>'],
+    ['&emsp13;', '<p>Phone: 415&emsp13;555&emsp13;0100</p>'],
+    ['&emsp14;', '<p>Phone: 415&emsp14;555&emsp14;0100</p>'],
+    ['&lrm;', '<p>Phone: 415&lrm;555&lrm;0100</p>'],
+    ['&rlm;', '<p>Phone: 415&rlm;555&rlm;0100</p>'],
+  ])('a phone split with %s', (_shape, html) => {
+    const out = stored(html);
+    expect(out).not.toMatch(/415|555|0100/);
+    expect(out).not.toContain('&');
+  });
+
+  it('reads a name ending in digits only with its semicolon', () => {
+    expect(decodeEntities('&emsp13; &emsp13 &emsp14x', true)).toBe(
+      `${String.fromCharCode(0x2004)} &emsp13 &emsp14x`,
+    );
+  });
+
+  it.each(
+    [
+      0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2008, 0x2009, 0x200a, 0x205f,
+      0x3000,
+    ].map((code) => [code.toString(16).toUpperCase(), code] as const),
+  )('a phone split by the space U+%s typed as it is', (_hex, code) => {
+    const space = String.fromCharCode(code);
+    expect(scrubPersonalData(`Phone: 415${space}555${space}0100`)).not.toMatch(/415|555|0100/);
+  });
+
+  it.each(
+    [
+      0x034f, 0x180e, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067,
+      0x2068, 0x2069,
+    ].map((code) => [code.toString(16).toUpperCase().padStart(4, '0'), code] as const),
+  )('an email split by the invisible character U+%s typed as it is', (_hex, code) => {
+    const mark = String.fromCharCode(code);
+    const out = scrubPersonalData(`Write to jane.doe${mark}@example${mark}.com today.`);
+    expect(out).not.toMatch(/jane|doe|example/i);
+  });
+
+  it.each([
+    ['<p>Write to jane.doe<br>@example.com today.</p>'],
+    ['<p>Write to jane.doe@<br>example.com today.</p>'],
+  ])('an email broken over two lines: %s', (html) => {
+    expect(stored(html)).not.toMatch(/jane|doe|example/i);
+  });
+
+  it.each([
+    'https://job-boards.greenhouse.io/acme/jobs/4012345?gh_jid=4012345&gh_src=linkedin',
+    'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/apply?lever-source=careers&lever-origin=applied',
+    'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Software-Engineer_R12345?locale=en-US&source=careers',
+    'https://career5.successfactors.eu/career?company=acmeP&career_ns=job_listing&career_job_req_id=12345&reg=1&copy=2&ltr=en',
+    'https://jobs.example.com/search?q=engineer&amp=1&nbsp=2&shy=3&lt=4&quot=5&gt0=6',
+    'https://jobs.example.com/role?id=7&#apply',
+  ])('a job link comes out unchanged: %s', (url) => {
+    expect(decodeEntities(url)).toBe(url);
   });
 });
