@@ -155,6 +155,19 @@ const NOT_COMPANY_SYSTEMS = [
   ...['instrumentation', 'dcs'],
 ];
 
+/**
+ * #379's scope ruling (2026-12-12): a solutions architect, or a professional-services engineer
+ * or architect, is software's, unless the title says pre-sales or names goods, a plant or a
+ * building. A support or customer-success engineer stays outside.
+ */
+const NOT_SOFTWARE_SOLUTIONS = [
+  ...NOT_COMPANY_SYSTEMS,
+  ...['pre', 'presale', 'presales', 'supply', 'logistics', 'warehouse', 'packaging', 'print'],
+  ...['insurance', 'benefit', 'payroll', 'medical', 'clinical', 'pharma', 'pharmaceutical'],
+  ...['lighting', 'landscape', 'interior', 'furniture', 'energy', 'solar', 'hvac', 'support'],
+  ...['success', 'customer', 'physical', 'fire', 'cctv', 'audio', 'visual', 'av'],
+];
+
 /** #515: print and graphic design, not a website's. */
 const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
@@ -588,6 +601,12 @@ const IT_RULES: readonly TitleRule[] = [
         })),
       ),
       { all: ['software', 'solution', 'architect'] },
+      // #379's scope ruling: after the cloud rules, so a cloud solutions architect stays cloud's.
+      { phrase: 'solution architect', none: NOT_SOFTWARE_SOLUTIONS },
+      ...['engineer', 'architect', 'technical architect'].map((role) => ({
+        phrase: `professional service ${role}`,
+        none: NOT_SOFTWARE_SOLUTIONS,
+      })),
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),

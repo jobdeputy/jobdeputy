@@ -604,8 +604,6 @@ export const REVIEW_CASES: readonly TitleCase[] = [
     'Mostly pre-sales, as a sales engineer is, unless the title names what is built.',
     'Solutions Engineer',
     'Pre-Sales Solutions Architect',
-    'Solutions Architect',
-    'Solution Architect',
   ),
   ...not('An auditor is a finance or compliance job.', 'IT Auditor', 'it auditor'),
   ...not(
@@ -967,10 +965,56 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
     'Rightly outside the pack (#515): pre-sales, support and customer success, until the maintainer decides; and governance or compliance that is legal work.',
     'AI Solutions Engineer',
     'Support Engineer',
-    'Solutions Architect - Federal',
     'Customer Success Engineer',
-    'Professional Services Technical Architect - West',
     'Principal Security GRC Manager, Legal Assurance (USA)',
+  ),
+];
+
+/**
+ * #379's scope ruling (2026-12-12, https://github.com/jobdeputy/jobdeputy/issues/379): solutions
+ * architects and professional-services engineers and architects are software's; support and
+ * customer-success engineers and architects stay outside.
+ */
+export const SOLUTIONS_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
+    'Solutions Architect',
+    'Solution Architect',
+    'Senior Solutions Architect',
+    'Solutions Architect - Federal',
+    'Senior Solutions Architect (Mumbai)',
+    'Staff Solutions Architect, AI Subject Matter Expert',
+    'Oracle Fusion Solution Architect',
+    'Professional Services Engineer',
+    'Senior Professional Services Engineer - Charlotte, NC',
+    'Professional Services Architect',
+    'Professional Services Technical Architect - West',
+  ),
+  ...it('cloud', 'Cloud Solutions Architect', 'AWS Solutions Architect'),
+  ...not(
+    'Support and customer success stay outside (#379’s scope ruling).',
+    'Support Engineer',
+    'Senior Support Engineer',
+    'Senior Assigned Support Engineer (AMER)',
+    'Customer Success Engineer',
+    'Customer Success Architect',
+    'Support Solutions Architect',
+    'Customer Solutions Architect',
+  ),
+  ...not(
+    'Pre-sales, or goods, a plant or a building: not software.',
+    'Pre-Sales Solutions Architect',
+    'Presales Solution Architect',
+    'Solutions Architect - Supply Chain',
+    'Packaging Solutions Architect',
+    'Energy Solutions Architect',
+    'Solutions Architect, Building Automation',
+    'Lighting Solutions Architect',
+    'Solutions Architect - Audio Visual',
+    'Fire and Security Solutions Architect',
+    'Professional Services Engineer - HVAC',
+    'Professional Services Architect, Landscape',
+    'Solutions Architect, Medical Devices',
   ),
 ];
 
@@ -984,6 +1028,7 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...REVIEW_CASES,
   ...LEADERSHIP_CASES,
   ...UNCLASSIFIED_515_CASES,
+  ...SOLUTIONS_CASES,
 ];
 
 /**
