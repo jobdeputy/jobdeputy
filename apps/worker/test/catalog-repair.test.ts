@@ -442,6 +442,10 @@ describe('the legs of a run (#382)', () => {
       { ...later, reads: '3' },
       { ...later, archived: false },
       { ...later, archived: 'yes' },
+      { ...later, totals: { real: 1 } },
+      { ...later, totals: { real: -1, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 } },
+      { ...later, totals: { real: 1, written: 0, rebuilt: 0, unbuilt: 0, failed: 0, x: 1 } },
+      { ...later, totals: 'all' },
     ]) {
       expect(() => legOf(event, NOW), JSON.stringify(event)).toThrow('no later leg of a run');
     }
@@ -466,7 +470,17 @@ describe('the legs of a run (#382)', () => {
     expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', failed: [] });
     // The family it stopped at, the reads so far, and the archive done.
     expect(next.mock.calls).toEqual([
-      [{ from: 'gb/it', family: 'software', run: RUN, leg: 2, reads: 0, archived: true }],
+      [
+        {
+          from: 'gb/it',
+          family: 'software',
+          run: RUN,
+          leg: 2,
+          reads: 0,
+          archived: true,
+          totals: { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 },
+        },
+      ],
     ]);
     expect(send).not.toHaveBeenCalled();
     expect(lines()).toMatchObject([
@@ -497,6 +511,7 @@ describe('the legs of a run (#382)', () => {
           leg: 3,
           reads: 7,
           archived: true,
+          totals: { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 },
           massRemovals: true,
         },
       ],
@@ -605,6 +620,52 @@ describe('the legs of a run (#382)', () => {
     expect(all.families).toBe(3);
   });
 
+  it('logs the run’s totals over its legs, and hands them on', async () => {
+    const lines = logLines();
+    const next = vi.fn(async (_event: NextLeg) => {});
+    const so = { real: 3, written: 2, rebuilt: 1, unbuilt: 1, failed: 1 };
+    const { d } = outOfTimeAtTheFiles(TWO, { from: 'gb/it' });
+    const done = await runRepair(
+      d,
+      's',
+      undefined,
+      { run: RUN, leg: 2, reads: 0, archived: true, totals: so },
+      next,
+    );
+    const own = { real: done.real, written: done.written };
+    expect(lines()[0]).toMatchObject({
+      runReal: 3 + own.real,
+      runWritten: 2 + own.written,
+      runRebuilt: 1 + done.rebuilt.length,
+      runUnbuilt: 1 + done.unbuilt.length,
+      runFailed: 1,
+    });
+    expect(next.mock.calls[0]?.[0].totals).toEqual({
+      real: 3 + own.real,
+      written: 2 + own.written,
+      rebuilt: 1 + done.rebuilt.length,
+      unbuilt: 1 + done.unbuilt.length,
+      failed: 1,
+    });
+    // A first leg starts from nothing.
+    await runRepair(deps(TWO), 's', undefined);
+    expect(lines()[1]).toMatchObject({ runReal: 2, runFailed: 0 });
+  });
+
+  it('tells a late archive in the first leg only', async () => {
+    const late = () => {
+      const d = deps(TWO);
+      // The last day any run covered: three days before the run.
+      return d.store
+        .put('catalog/archive/expiring-through.json', '{"through":"2026-12-10"}', undefined)
+        .then(() => d);
+    };
+    const first = await runRepair(await late(), 's', undefined, { run: RUN, leg: 1 });
+    expect(first.archiveLate).toBe(3);
+    const second = await runRepair(await late(), 's', undefined, { run: RUN, leg: 2, reads: 0 });
+    expect(second.archiveLate).toBe(0);
+  });
+
   it('counts the jobs read one by one over the whole run, not each leg', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
     const send = vi.fn(async (_email: { subject: string; text: string }) => {});
@@ -709,8 +770,22 @@ describe('the legs of a run (#382)', () => {
 
   it('logs a skipped later leg as its run’s last line, stopped where it was to start', async () => {
     const lines = logLines();
-    const line = skippedLegLine({ run: RUN, leg: 3, family: 'software', reads: 2 }, 'in/it');
+    const line = skippedLegLine(
+      {
+        run: RUN,
+        leg: 3,
+        family: 'software',
+        reads: 2,
+        totals: { real: 4, written: 2, rebuilt: 1, unbuilt: 1, failed: 1 },
+      },
+      'in/it',
+    );
     expect(line).toEqual({
+      runReal: 4,
+      runWritten: 2,
+      runRebuilt: 1,
+      runUnbuilt: 1,
+      runFailed: 1,
       run: RUN,
       leg: 3,
       real: 0,

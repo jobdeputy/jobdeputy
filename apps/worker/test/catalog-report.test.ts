@@ -369,10 +369,33 @@ describe('the snapshot’s lines (#382)', () => {
       '- The weekly repair started another leg that never logged a line (it died: its failure queue has it) on its last run.',
     );
     expect(died?.subject).toContain("the catalog's repair needs a look");
-    // The last leg of a run of several is named as such.
-    expect(day({ repair: { ...REPAIRED_TODAY, leg: '3' } })?.text).toContain(
-      'Weekly repair: the last leg (3) of the last run (2026-12-08 14:21:40.000 UTC) found',
+    // A run of several legs: the last line's run totals are the run's, not the leg's.
+    const legs = day({
+      repair: {
+        ...REPAIRED_TODAY,
+        leg: '3',
+        real: '0',
+        runReal: '5',
+        runWritten: '4',
+        runRebuilt: '0',
+        runUnbuilt: '2',
+        runFailed: '1',
+      },
+    });
+    expect(legs?.text).toContain(
+      'Weekly repair: the last run (3 legs, the last at 2026-12-08 14:21:40.000 UTC) found 5 real difference(s) and wrote 4 file(s); it left 2 file(s) unwritten; part of it failed.',
     );
+    expect(legs?.text).toContain('- The weekly repair left 2 file(s) unwritten on its last run');
+    expect(legs?.text).toContain('- The weekly repair failed in part, found 5 real difference(s)');
+    // A leg that went on in the day's last minutes and never logged: asked the day after.
+    const late = day({
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:58:00.000' },
+    });
+    expect(late?.text).toContain('started another leg that never logged a line (it died');
+    const older = day({
+      repair: { ...REPAIRED, wentOn: '1', partial: 'time', repairAt: '2026-12-08 06:30:00.000' },
+    });
+    expect(older?.text).not.toContain('- The weekly repair started another leg');
     expect(day({ repair: { ...REPAIRED_TODAY, leg: '1' } })?.text).toContain(
       'Weekly repair: the last run (',
     );
@@ -953,7 +976,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn, leg, runReal, runWritten, runRebuilt, runUnbuilt, runFailed',
       ].join('\n| '),
     );
   });

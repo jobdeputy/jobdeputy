@@ -179,21 +179,23 @@ export function snapshotLines(
       );
     }
   } else {
-    const real = num(repair, 'real');
-    const rebuilt = num(repair, 'rebuiltFiles');
-    const unbuilt = num(repair, 'unbuiltFiles');
-    const failedRun = num(repair, 'repairFailed') > 0;
+    // A run of legs (#382): each leg's line has the run's totals so far (`run…`), so the
+    // last line read is the whole run's. A line without them is a run of one leg.
+    const ofRun = repair.runReal !== undefined && repair.runReal !== '';
+    const total = (field: string, own: string) => num(repair, ofRun ? field : own);
+    const real = total('runReal', 'real');
+    const rebuilt = total('runRebuilt', 'rebuiltFiles');
+    const unbuilt = total('runUnbuilt', 'unbuiltFiles');
+    const failedRun = total('runFailed', 'repairFailed') > 0;
     const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
     // A leg that ran out of time and started the next (#382): the next leg logs its own
     // line. If this is still the last, long after, the next leg died before it could.
     const wentOn = num(repair, 'wentOn') > 0;
     const lost = wentOn && ranAt < since.getTime() + DAY_MS - REPAIR_LEG_LOGGED_MS;
     const partial = wentOn ? undefined : repair.partial;
-    // A run of several legs logs a line a leg, and each leg emailed what it found: this is
-    // the last leg's.
     const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last ${legNo > 1 ? `leg (${legNo}) of the last run` : 'run'} (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? `${legNo} legs, the last at ` : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -212,7 +214,10 @@ export function snapshotLines(
     ];
     // The repair sent its own email when it ran: the report repeats it that day, not all
     // week. A time that cannot be read counts as today.
-    if (said.length > 0 && !(ranAt < since.getTime())) {
+    // A leg that went on in the report day's last minutes and never logged is asked the
+    // day after too: it was not yet late enough on its own day.
+    const lateLeg = lost && ranAt >= since.getTime() - REPAIR_LEG_LOGGED_MS;
+    if (said.length > 0 && (!(ranAt < since.getTime()) || lateLeg)) {
       repaired.push(
         `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,
       );

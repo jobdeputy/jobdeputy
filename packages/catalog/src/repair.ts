@@ -866,8 +866,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const resharded = new Set<string>();
       const wanted = deps.shardsFor ?? shardsFor;
       // Of a country and field gone on at part-way, every family too: the run before
-      // compared the first ones and stopped before this step. (Their duplicates are not
-      // counted here, `hidden`; the change itself counts every line again.)
+      // compared the first ones and stopped before this step. Those this run did not
+      // compare are judged by their manifest counts alone: their duplicates (`hidden`) and
+      // an `old` mark on a one-shard file (`marked`) are not seen, so a grow their duplicates
+      // need, or a mark a reshard left, waits for a run that compares them (next week's).
       for (const family of Object.keys(latest.families).sort()) {
         const entry = own(latest.families, family);
         if (entry === undefined) continue;

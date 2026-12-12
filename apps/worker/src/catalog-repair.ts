@@ -72,8 +72,9 @@ export const REPAIR_SCAN_SEGMENTS = 4;
 
 /**
  * How many legs a run may take. A leg that runs out of time starts the next itself, from
- * where it stopped; after the last, a person is asked, as before there were legs. Lambda's
- * own guard against loops ends a chain at about 16: this is well inside it.
+ * where it stopped; after the last, a person is asked, as before there were legs. This is
+ * the chain's only limit (`legOf` refuses a later leg): Lambda's loop detection covers
+ * SQS, SNS and S3 triggers, not a function that invokes itself.
  */
 export const REPAIR_LEGS = 4;
 
@@ -90,7 +91,39 @@ export interface Leg {
   family?: string;
   reads?: number;
   archived?: true;
+  /** What the legs before this one found, summed: the daily report reads a run's last line. */
+  totals?: RunTotals;
 }
+
+/** A run's counts over its legs so far (`runReal`… on each leg's line). */
+export interface RunTotals {
+  real: number;
+  written: number;
+  rebuilt: number;
+  unbuilt: number;
+  /** Legs that failed in part. */
+  failed: number;
+}
+
+const NO_TOTALS: RunTotals = { real: 0, written: 0, rebuilt: 0, unbuilt: 0, failed: 0 };
+
+/** The run's totals with a leg's report added. */
+const withLeg = (so: RunTotals = NO_TOTALS, report: RepairReport): RunTotals => ({
+  real: so.real + report.real,
+  written: so.written + report.written,
+  rebuilt: so.rebuilt + report.rebuilt.length,
+  unbuilt: so.unbuilt + report.unbuilt.length,
+  failed: so.failed + (report.failed.length > 0 ? 1 : 0),
+});
+
+/** A run's totals as a log line's fields, read by the daily report. */
+const totalsLine = (t: RunTotals) => ({
+  runReal: t.real,
+  runWritten: t.written,
+  runRebuilt: t.rebuilt,
+  runUnbuilt: t.unbuilt,
+  runFailed: t.failed,
+});
 
 /** What starts the next leg: the place, the run, and what a person allowed the run. */
 export interface NextLeg extends Leg {
@@ -239,6 +272,9 @@ export async function runRepair(
     ...(deps.from !== undefined && at.family !== undefined ? { fromFamily: at.family } : {}),
     maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
+  // A late archive is the first leg's to tell: a later leg handed the archive reads the same
+  // marker and would tell it again.
+  if (at.leg > 1) report.archiveLate = 0;
   // The archive is done once a leg that did it left no day and did not fail at it.
   const archived =
     at.archived === true ||
@@ -260,6 +296,7 @@ export async function runRepair(
         leg: at.leg + 1,
         reads: before + report.reads,
         ...(archived ? { archived: true } : {}),
+        totals: withLeg(at.totals, report),
         ...(deps.massRemovals ? { massRemovals: true } : {}),
       });
       goesOn = true;
@@ -271,6 +308,7 @@ export async function runRepair(
     }
   }
   const failed = report.failed.length > 0;
+  const totals = withLeg(at.totals, report);
   // What the daily report reads comes first: Logs Insights reads at most 200 fields of a
   // JSON line, and the report's lists (one field an entry) may be long.
   const { real, written, partial, stoppedAt, ...rest } = report;
@@ -285,6 +323,8 @@ export async function runRepair(
     // The lists' lengths, for the daily report: the lists may be past its 200 fields.
     rebuiltFiles: report.rebuilt.length,
     unbuiltFiles: report.unbuilt.length,
+    // The run's, over its legs so far: the report reads the run's last line alone.
+    ...totalsLine(totals),
     ...rest,
   });
   const email = repairEmail(stackName, report, { ...at, goesOn });
@@ -303,7 +343,10 @@ export async function runRepair(
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
  */
 export function legOf(event: unknown, now: Date): Leg {
-  const { leg, run, from, family, reads, archived } = (event ?? {}) as Record<string, unknown>;
+  const { leg, run, from, family, reads, archived, totals } = (event ?? {}) as Record<
+    string,
+    unknown
+  >;
   // The family to go on at, with the place: a person's event may name one too.
   if (family !== undefined && (from === undefined || !isFamily(family))) {
     throw new Error('The event’s "family" is no family, or comes without "from"');
@@ -321,14 +364,31 @@ export function legOf(event: unknown, now: Date): Leg {
     typeof reads === 'number' &&
     Number.isInteger(reads) &&
     reads >= 0 &&
-    (archived === undefined || archived === true)
+    (archived === undefined || archived === true) &&
+    (totals === undefined || isTotals(totals))
   ) {
-    return { run, leg, ...at, reads, ...(archived ? { archived: true } : {}) };
+    return {
+      run,
+      leg,
+      ...at,
+      reads,
+      ...(archived ? { archived: true } : {}),
+      ...(totals !== undefined ? { totals: totals as RunTotals } : {}),
+    };
   }
   throw new Error(
     `The event’s "leg" and "run" are no later leg of a run (a leg from 2 to ${REPAIR_LEGS}, the time its run began, "from" and "reads")`,
   );
 }
+
+const isTotals = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  Object.keys(value).length === Object.keys(NO_TOTALS).length &&
+  Object.keys(NO_TOTALS).every((key) => {
+    const n = (value as Record<string, unknown>)[key];
+    return typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  });
 
 /** A family's name as the classifier gives them (`software`, `data-ml`, `none`). */
 const isFamily = (value: unknown): value is string =>
@@ -408,6 +468,7 @@ export const skippedLegLine = (leg: Leg, from: string): Record<string, unknown> 
   partial: 'switched_off',
   stoppedAt: from,
   ...(leg.family !== undefined ? { stoppedFamily: leg.family } : {}),
+  ...totalsLine(leg.totals ?? NO_TOTALS),
 });
 
 /** The email for a later leg the switches stopped. Pure. */
