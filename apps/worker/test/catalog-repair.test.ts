@@ -567,15 +567,14 @@ describe('the legs of a run (#382)', () => {
       return list(prefix);
     };
     const closing = deps([...TWO, closedSoon]);
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
     await expect(
-      runRepair(
-        { ...d, jobs: closing.jobs, outOfTime: () => atFiles },
-        's',
-        undefined,
-        undefined,
-        next,
-      ),
+      runRepair({ ...d, jobs: closing.jobs, outOfTime: () => atFiles }, 's', send, undefined, next),
     ).rejects.toThrow(RepairFailedError);
+    // Its email promises no next leg will do the archive's days, and asks a person.
+    const text = send.mock.calls[0]?.[0].text ?? '';
+    expect(text).not.toContain('which also does');
+    expect(text).toContain('run it again by hand soon');
     // A failed archive is told by this leg, and not tried again by every leg after it.
     expect(next.mock.calls[0]?.[0]).toMatchObject({ leg: 2, from: 'gb/it', archived: true });
     // Its marker was read, so how late the archive was is told: not by the next leg again.
@@ -584,10 +583,20 @@ describe('the legs of a run (#382)', () => {
 
   it('hands on an archive whose time ran out; one whose marker could not be read is done', async () => {
     const next = vi.fn(async (_event: NextLeg) => {});
-    // Out of time at the archive's first day, with no failure: days are left.
+    // Out of time before the archive's first day: nothing done, so no next leg.
+    let none = 0;
+    await runRepair(
+      { ...deps([...TWO, closedSoon]), outOfTime: () => ++none > 1 },
+      's',
+      undefined,
+      undefined,
+      next,
+    );
+    expect(next).not.toHaveBeenCalled();
+    // Out of time after the archive's first day, with no failure: days are left.
     let asked = 0;
     const late = await runRepair(
-      { ...deps([...TWO, closedSoon]), outOfTime: () => ++asked > 1 },
+      { ...deps([...TWO, closedSoon]), outOfTime: () => ++asked > 2 },
       's',
       undefined,
       undefined,
@@ -747,6 +756,39 @@ describe('the legs of a run (#382)', () => {
     expect(() =>
       legOf({ from: 'us/it', run: RUN, leg: 2, reads: 0, archiveFrom: 'May 1' }, NOW),
     ).toThrow('no later leg of a run');
+  });
+
+  it('starts no next leg after one put back to the family it began at', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // gb/it: `analytics` needs a second shard, `software` is where this leg began.
+    const gb = (n: string, family: string) => job(n, { countries: ['GB'], family });
+    const jobs = [gb('a1', 'analytics'), gb('a2', 'analytics'), gb('a3', 'analytics')];
+    const d = deps([...jobs, gb('s1', 'software')]);
+    // The files first, each family in one shard.
+    await runRepair(d, 's', undefined);
+    // Its time is up once it has compared `software`: the shard-count step, at `analytics`,
+    // stops it, and puts it back to `software`.
+    let compared = false;
+    const get = d.store.get;
+    d.store.get = async (key) => {
+      if (key.includes('/gb/it/software')) compared = true;
+      return get(key);
+    };
+    const done = await runRepair(
+      {
+        ...d,
+        from: 'gb/it',
+        shardsFor: (n: number) => (n >= 3 ? 2 : 1),
+        outOfTime: () => compared,
+      },
+      's',
+      undefined,
+      { run: RUN, leg: 2, family: 'software', reads: 0, archived: true },
+      next,
+    );
+    expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
+    expect(done.families).toBeGreaterThan(0);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('starts no next leg once the run’s reads are spent', async () => {
@@ -961,12 +1003,17 @@ describe('the legs of a run (#382)', () => {
       archiveLeft: 4,
       archiveNext: '2026-12-20',
     });
-    expect(repairEmail('s', left, { run: RUN, leg: 1, goesOn: true })).toBeUndefined();
-    const found = repairEmail('s', { ...left, real: 1 }, { run: RUN, leg: 1, goesOn: true });
+    const handed = { run: RUN, leg: 1, goesOn: true, archiveHandedOn: true };
+    expect(repairEmail('s', left, handed)).toBeUndefined();
+    const found = repairEmail('s', { ...left, real: 1 }, handed);
     expect(found?.text).toContain(
       'from us/it, which also does the 4 day(s) of the archive of closed jobs left to do, and sends its own email',
     );
     expect(found?.text).not.toContain('run it again by hand soon');
+    // An archive not handed on (it failed): the leg going on still asks, and promises nothing.
+    const kept = repairEmail('s', left, { run: RUN, leg: 1, goesOn: true });
+    expect(kept?.text).toContain('run it again by hand soon');
+    expect(kept?.text).not.toContain('which also does');
     // A leg that does not go on still asks.
     expect(repairEmail('s', left, { run: RUN, leg: 4 })?.text).toContain(
       'run it again by hand soon',

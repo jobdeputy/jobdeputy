@@ -373,7 +373,7 @@ describe('the snapshot’s lines (#382)', () => {
       'wrote 0 file(s); it started another leg, which never logged a line.',
     );
     expect(died?.text).toContain(
-      '- The weekly repair started another leg that never logged a line (it died: its failure queue has it) on its last run.',
+      "- The weekly repair started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it) on its last run.",
     );
     expect(died?.subject).toContain("the catalog's repair needs a look");
     // A run of several legs: the last line's run totals are the run's, not the leg's.

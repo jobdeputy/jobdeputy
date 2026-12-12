@@ -155,12 +155,14 @@ export function repairEmail(
   leg: Leg & {
     goesOn?: boolean;
     massRemovals?: boolean;
+    /** The archive's days left go to the next leg (not when the archive failed). */
+    archiveHandedOn?: boolean;
     /** Why a leg whose time was up started no next one. */
     stoppedFor?: 'reads' | 'nowhere' | 'last';
   } = { run: '', leg: 1 },
 ): { subject: string; text: string } | undefined {
   // Days of the archive left by a leg that goes on are the next leg's (`Leg.archived`).
-  const archiveLeft = leg.goesOn ? 0 : report.archiveLeft;
+  const archiveLeft = leg.archiveHandedOn ? 0 : report.archiveLeft;
   const problems =
     report.real + report.rebuilt.length + report.failed.length + report.archiveLate + archiveLeft;
   const stopped = report.partial !== undefined && !leg.goesOn;
@@ -220,7 +222,7 @@ export function repairEmail(
   }
   if (leg.goesOn) {
     lines.push(
-      `Its time was up before every file was compared. It goes on by itself in another leg, from ${report.stoppedAt}${report.archiveLeft > 0 ? `, which also does the ${report.archiveLeft} day(s) of the archive of closed jobs left to do` : ''}, and sends its own email if it has anything to tell.`,
+      `Its time was up before every file was compared. It goes on by itself in another leg, from ${report.stoppedAt}${leg.archiveHandedOn && report.archiveLeft > 0 ? `, which also does the ${report.archiveLeft} day(s) of the archive of closed jobs left to do` : ''}, and sends its own email if it has anything to tell.`,
       '',
     );
   } else if (report.partial !== undefined) {
@@ -305,11 +307,13 @@ export async function runRepair(
   // Only a leg whose time was up goes on by itself: one that read too many jobs one by one
   // stops for a person to look, as does the last leg, and one that got nowhere (it compared
   // no family, changed no count and did no day of the archive): the next would do the same.
+  // Compared families count only when the place to go on at moved: a leg put back to the
+  // family it began at (its time up in the shard-count step) would do the same again.
   const moved =
-    report.families > 0 ||
+    (report.families > 0 &&
+      (report.stoppedAt !== deps.from || report.stoppedFamily !== at.family)) ||
     report.resharded.length > 0 ||
-    // (A leg that did the archive did days of it: all, or up to a later first day left.)
-    (!at.archived && (report.archiveLeft === 0 || report.archiveNext !== at.archiveFrom));
+    report.archivedThrough !== undefined;
   const readsLeft = before + report.reads < (deps.maxReads ?? REPAIR_READS);
   const stoppedFor =
     report.partial !== 'time'
@@ -374,6 +378,7 @@ export async function runRepair(
   const email = repairEmail(stackName, report, {
     ...at,
     goesOn,
+    ...(goesOn && !archived ? { archiveHandedOn: true } : {}),
     ...(next !== undefined && stoppedFor !== undefined ? { stoppedFor } : {}),
     ...(deps.massRemovals ? { massRemovals: true } : {}),
   });

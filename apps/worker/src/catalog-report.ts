@@ -212,7 +212,9 @@ export function snapshotLines(
       ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
       ...(partial ? [`stopped early (${partial})`] : []),
       ...(lost
-        ? ['started another leg that never logged a line (it died: its failure queue has it)']
+        ? [
+            "started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it)",
+          ]
         : []),
     ];
     // The repair sent its own email when it ran: the report repeats it that day, not all
