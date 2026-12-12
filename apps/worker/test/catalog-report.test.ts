@@ -17,6 +17,7 @@ import {
   QUERIES_AT_ONCE,
   QUERY_WAIT_MS,
   queryWith,
+  REPAIR_LEG_LOGGED_MS,
   REPORT_TITLE_CHARS,
   type ReportDeps,
   type ReportInput,
@@ -343,6 +344,33 @@ describe('the snapshot’s lines (#382)', () => {
     expect(
       day({ repair: { ...REPAIRED, real: '3', repairAt: '2026-12-08 06:59:59.999' } })?.text,
     ).not.toContain('Needs a look');
+  });
+
+  it('tells a repair leg that went on, and asks for a look when its next leg never logged (#382)', () => {
+    // The report's day ends at END, 2026-12-09 07:00.
+    const going = {
+      ...REPAIRED_TODAY,
+      wentOn: '1',
+      partial: 'time',
+      repairAt: '2026-12-09 06:45:00.000',
+    };
+    const now = day({ repair: going });
+    expect(now?.text).toContain('wrote 0 file(s); it goes on in another leg.');
+    expect(now?.text).not.toContain('Needs a look');
+    expect(now?.text).not.toContain('stopped early');
+    expect(REPAIR_LEG_LOGGED_MS).toBe(20 * 60_000);
+    const edge = day({ repair: { ...going, repairAt: '2026-12-09 06:40:00.000' } });
+    expect(edge?.text).not.toContain('Needs a look');
+    const died = day({ repair: { ...going, repairAt: '2026-12-08 14:33:00.000' } });
+    expect(died?.text).toContain(
+      'wrote 0 file(s); it started another leg, which never logged a line.',
+    );
+    expect(died?.text).toContain(
+      '- The weekly repair started another leg that never logged a line (it died: its failure queue has it) on its last run.',
+    );
+    expect(died?.subject).toContain('the snapshot needs a look');
+    // A leg that did not go on: as before.
+    expect(day({ repair: { ...going, wentOn: '0' } })?.text).toContain('it stopped early (time)');
   });
 
   it('asks for a look at stream records the publisher left out as unreadable', () => {
@@ -918,7 +946,7 @@ describe('catalogQueries (#383)', () => {
         'filter message = "Catalog repair" and ispresent(real)',
         'sort @timestamp desc',
         'limit 1',
-        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
+        'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn',
       ].join('\n| '),
     );
   });

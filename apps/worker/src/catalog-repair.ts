@@ -2,6 +2,7 @@ import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import {
+  REPAIR_READS,
   type RepairDeps,
   type RepairReport,
   type RepairStore,
@@ -76,17 +77,34 @@ export const REPAIR_SCAN_SEGMENTS = 4;
  */
 export const REPAIR_LEGS = 4;
 
-/** Which leg of which run this is; `run` is when its first leg began. */
+/**
+ * Which leg of which run this is; `run` is when its first leg began. What a later leg is
+ * handed from the one before: the family it stopped at (`family`, with the event's `from`),
+ * the jobs the run has read one by one so far (`reads`: `REPAIR_READS` is the run's, not a
+ * leg's), and whether the archive ahead of expiry is done (`archived`: a leg that did not
+ * finish it hands it on).
+ */
 export interface Leg {
   run: string;
   leg: number;
+  family?: string;
+  reads?: number;
+  archived?: true;
 }
 
 /** What starts the next leg: the place, the run, and what a person allowed the run. */
 export interface NextLeg extends Leg {
   from: string;
+  reads: number;
   massRemovals?: true;
 }
+
+/** The event a person starts a run with, to go on where one stopped. */
+const goOnEvent = (report: RepairReport) =>
+  JSON.stringify({
+    from: report.stoppedAt,
+    ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
+  });
 
 /**
  * The email, or `undefined` when the run found nothing a person should know. Pure.
@@ -169,7 +187,7 @@ export function repairEmail(
       report.partial === 'time'
         ? `The run stopped before every file was compared: its time was up${leg.leg >= REPAIR_LEGS ? `, and this was the last of the ${REPAIR_LEGS} legs a run takes by itself` : ''}.`
         : 'The run stopped before every file was compared: it had read as many jobs one by one as a run may.',
-      `Run it again by hand to go on from where it stopped to the end, with the event ${JSON.stringify({ from: report.stoppedAt })} (what it put right is not done twice).`,
+      `Run it again by hand to go on from where it stopped to the end, with the event ${goOnEvent(report)} (what it put right is not done twice).`,
       '',
     );
   }
@@ -216,10 +234,17 @@ export async function runRepair(
   next?: (event: NextLeg) => Promise<void>,
 ): Promise<RepairReport> {
   const at: Leg = leg ?? { run: deps.now().toISOString(), leg: 1 };
+  const before = at.reads ?? 0;
   const report = await repairSnapshots({
     ...deps,
-    ...(at.leg > 1 ? { continued: true } : {}),
+    ...(at.archived ? { continued: true } : {}),
+    ...(deps.from !== undefined && at.family !== undefined ? { fromFamily: at.family } : {}),
+    maxReads: Math.max(0, (deps.maxReads ?? REPAIR_READS) - before),
   });
+  // The archive is done once a leg that did it left no day and did not fail at it.
+  const archived =
+    at.archived === true ||
+    (report.archiveLeft === 0 && !report.failed.some((why) => why.startsWith('archive:')));
   // Only a leg whose time was up goes on by itself: one that read too many jobs one by one
   // stops for a person to look, as does the last leg.
   let goesOn = false;
@@ -232,8 +257,11 @@ export async function runRepair(
     try {
       await next({
         from: report.stoppedAt,
+        ...(report.stoppedFamily !== undefined ? { family: report.stoppedFamily } : {}),
         run: at.run,
         leg: at.leg + 1,
+        reads: before + report.reads,
+        ...(archived ? { archived: true } : {}),
         ...(deps.massRemovals ? { massRemovals: true } : {}),
       });
       goesOn = true;
@@ -273,8 +301,13 @@ export async function runRepair(
  * the place. Anything else is thrown, so a mistyped event does not start a run unnoticed.
  */
 export function legOf(event: unknown, now: Date): Leg {
-  const { leg, run, from } = (event ?? {}) as { leg?: unknown; run?: unknown; from?: unknown };
-  if (leg === undefined && run === undefined) return { run: now.toISOString(), leg: 1 };
+  const { leg, run, from, family, reads, archived } = (event ?? {}) as Record<string, unknown>;
+  // The family to go on at, with the place: a person's event may name one too.
+  if (family !== undefined && (from === undefined || !isFamily(family))) {
+    throw new Error('The event’s "family" is no family, or comes without "from"');
+  }
+  const at = typeof family === 'string' ? { family } : {};
+  if (leg === undefined && run === undefined) return { run: now.toISOString(), leg: 1, ...at };
   if (
     typeof leg === 'number' &&
     Number.isInteger(leg) &&
@@ -282,14 +315,22 @@ export function legOf(event: unknown, now: Date): Leg {
     leg <= REPAIR_LEGS &&
     typeof run === 'string' &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(run) &&
-    from !== undefined
+    from !== undefined &&
+    typeof reads === 'number' &&
+    Number.isInteger(reads) &&
+    reads >= 0 &&
+    (archived === undefined || archived === true)
   ) {
-    return { run, leg };
+    return { run, leg, ...at, reads, ...(archived ? { archived: true } : {}) };
   }
   throw new Error(
-    `The event’s "leg" and "run" are no later leg of a run (a leg from 2 to ${REPAIR_LEGS}, the time its run began, and "from")`,
+    `The event’s "leg" and "run" are no later leg of a run (a leg from 2 to ${REPAIR_LEGS}, the time its run began, "from" and "reads")`,
   );
 }
+
+/** A family's name as the classifier gives them (`software`, `data-ml`, `none`). */
+const isFamily = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,59}$/.test(value);
 
 /**
  * Where a run by hand starts, if its event says so: `{"from": "us/it"}`. A `from` that is no
@@ -340,12 +381,36 @@ export const massRemovalsOf = (event: unknown): boolean =>
 export async function whileSwitchedOn<T>(
   switches: (() => Promise<CatalogSwitches>) | undefined,
   run: () => Promise<T>,
+  /** A skipped later leg: the run stopped part-way, and the leg before it told nobody. */
+  skipped?: () => Promise<void>,
 ): Promise<T | { skipped: 'switched_off' }> {
   if (switches !== undefined && !(await switches()).enabled) {
     logger.info(CATALOG_REPAIR_LOGGED, { skipped: 'switched_off' });
+    await skipped?.();
     return { skipped: 'switched_off' };
   }
   return run();
+}
+
+/** The email for a later leg the switches stopped. Pure. */
+export function skippedLegEmail(
+  stackName: string,
+  leg: Leg,
+  from: string,
+): { subject: string; text: string } {
+  const event = JSON.stringify({
+    from,
+    ...(leg.family !== undefined ? { family: leg.family } : {}),
+  });
+  return {
+    subject: `[${stackName}] Catalog repair: the run stopped early`.slice(0, 100),
+    text: [
+      `The weekly repair of the catalog's published job files on ${stackName}, the run that began ${leg.run}, stopped at leg ${leg.leg}: the catalog was switched off when the leg was to start. The legs before it ran out of time and went on without an email.`,
+      '',
+      `The files from ${from} on were not compared. Once the catalog is on again, start it by hand with the event ${event}, or leave it to next week's run.`,
+      'What to do: docs/runbooks/alarms.md, "The catalog’s weekly repair".',
+    ].join('\n'),
+  };
 }
 
 let lambda: LambdaClient | undefined;
@@ -407,5 +472,14 @@ export async function handler(
         );
       },
     );
-  return whileSwitchedOn(switches ? ssmCatalogSwitchesOrThrow(switches) : undefined, run);
+  return whileSwitchedOn(
+    switches ? ssmCatalogSwitchesOrThrow(switches) : undefined,
+    run,
+    sns && leg.leg > 1 && from !== undefined
+      ? async () => {
+          const { subject, text } = skippedLegEmail(stackName, leg, from);
+          await sns.send(new PublishCommand({ TopicArn: topic, Subject: subject, Message: text }));
+        }
+      : undefined,
+  );
 }

@@ -1067,7 +1067,12 @@ describe('a run of the repair', () => {
       job('3', { countries: ['US'] }),
     );
     const first = await run(m, t, { maxReads: 1 });
-    expect(first).toMatchObject({ partial: 'reads', stoppedAt: 'in/it', manifests: 2 });
+    expect(first).toMatchObject({
+      partial: 'reads',
+      stoppedAt: 'in/it',
+      stoppedFamily: 'software',
+      manifests: 2,
+    });
     expect(m.objects.has(manifestKey('gb', 'it'))).toBe(true);
     expect(m.objects.has(manifestKey('in', 'it'))).toBe(false);
     // From there to the end: in and us. What sorts before is not compared again.
@@ -1078,6 +1083,66 @@ describe('a run of the repair', () => {
     // A place between two: from the next. One after every country and field: nothing.
     expect((await run(m, t, { from: 'in/zz' })).manifests).toBe(1);
     expect((await run(m, t, { from: 'zz/none' })).manifests).toBe(0);
+  });
+
+  it('goes on at the family where an earlier run stopped, not at the country’s first', async () => {
+    const m = memory();
+    const inFamily = (n: string, family: string) => job(n, { family });
+    const t = table(inFamily('1', 'analytics'), inFamily('2', 'data'), inFamily('3', 'software'));
+    // One read: the first family's job. The second family is where it stops.
+    const first = await run(m, t, { maxReads: 1 });
+    expect(first).toMatchObject({
+      partial: 'reads',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'data',
+      families: 1,
+    });
+    expect(Object.keys(m.manifest()?.families ?? {})).toEqual(['analytics']);
+    // From that family on: the first is not compared again, though it differs by now.
+    t.put(inFamily('4', 'analytics'));
+    const second = await run(m, t, { from: 'us/it', fromFamily: 'data' });
+    expect(second).toMatchObject({ families: 2, reads: 2 });
+    expect(second.partial).toBeUndefined();
+    expect(second.stoppedFamily).toBeUndefined();
+    expect(Object.keys(m.manifest()?.families ?? {}).sort()).toEqual([
+      'analytics',
+      'data',
+      'software',
+    ]);
+    expect(m.manifest()?.families.analytics?.jobs).toBe(1);
+    // The family named counts only in the country and field named: another is whole.
+    t.put(inFamily('5', 'analytics'));
+    t.put(job('6', { countries: ['ZA'], family: 'analytics' }));
+    const other = await run(m, t, { from: 'us/unclassified', fromFamily: 'data' });
+    expect(other).toMatchObject({ manifests: 1, families: 1 });
+    expect(m.manifest('za')?.families.analytics?.jobs).toBe(1);
+    // A run from the country and field alone compares all of it (and za/it after it).
+    const whole = await run(m, t, { from: 'us/it' });
+    expect(whole.families).toBe(4);
+    expect(m.manifest()?.families.analytics?.jobs).toBe(3);
+  });
+
+  it('looks at the shard counts only of the families a run that goes on part-way compared', async () => {
+    const small = (jobs: number) => (jobs >= 3 ? 2 : 1);
+    const m = memory();
+    const inFamily = (n: string, family: string) => job(n, { family });
+    const jobs = ['1', '2', '3'].flatMap((n) => [
+      inFamily(`a${n}`, 'analytics'),
+      inFamily(`s${n}`, 'software'),
+    ]);
+    await streamed(
+      m.store,
+      jobs.map((j) => ({ new: j })),
+    );
+    const part = await run(m, table(...jobs), {
+      shardsFor: small,
+      from: 'us/it',
+      fromFamily: 'software',
+    });
+    expect(part.resharded).toEqual(['us/it/software: 1 to 2']);
+    expect(m.manifest()?.families.analytics?.shards).toBe(1);
+    const whole = await run(m, table(...jobs), { shardsFor: small, from: 'us/it' });
+    expect(whole.resharded).toEqual(['us/it/analytics: 1 to 2']);
   });
 
   it('does not archive again in a later leg of a run', async () => {
@@ -1862,7 +1927,12 @@ describe('the shard count and the files no manifest names (#382)', () => {
       shardsFor: small,
       outOfTime: () => ++asked > 3 + ARCHIVE_DAYS,
     });
-    expect(report).toMatchObject({ partial: 'time', stoppedAt: 'us/it', resharded: [] });
+    expect(report).toMatchObject({
+      partial: 'time',
+      stoppedAt: 'us/it',
+      stoppedFamily: 'software',
+      resharded: [],
+    });
     expect(m.manifest()?.families.software?.shards).toBe(1);
     // The run by hand from there does it.
     const next = await run(m, table(job('1'), job('2'), job('3')), {

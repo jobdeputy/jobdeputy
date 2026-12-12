@@ -44,7 +44,7 @@ export const CATALOG_READERS_STALL_AFTER = 3;
 /** #382: the line the publisher logs once per batch of the jobs' stream, with its report. */
 export const CATALOG_PUBLISH_LOGGED = 'Catalog publish';
 
-/** #382: the line the weekly repair of the snapshots logs once per run, with its report. */
+/** #382: the line the weekly repair of the snapshots logs once per leg of a run, with its report. */
 export const CATALOG_REPAIR_LOGGED = 'Catalog repair';
 
 /**
@@ -177,7 +177,7 @@ export const catalogQueries = {
       `filter message = "${CATALOG_REPAIR_LOGGED}" and ispresent(real)`,
       'sort @timestamp desc',
       'limit 1',
-      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed',
+      'fields @timestamp as repairAt, real, written, partial, rebuiltFiles, unbuiltFiles, strcontains(level, "ERROR") as repairFailed, ispresent(goesOn) as wentOn',
     ].join('\n| '),
   /**
    * The catalog's Lambda use, from each run's `REPORT` line (over the worker's and the planner's

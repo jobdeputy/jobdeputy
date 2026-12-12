@@ -100,6 +100,12 @@ export function span(ms: number): string {
 }
 
 /**
+ * #382: how long after a leg of the weekly repair that went on its next leg must have logged
+ * its line: the next leg's 15 minutes, and its start.
+ */
+export const REPAIR_LEG_LOGGED_MS = 20 * 60_000;
+
+/**
  * #382: the report's lines on the snapshot, and what in them needs a look. `publisher`: a
  * try of a batch that failed (it threw, timed out, or its runtime died), a batch more than
  * `CATALOG_PUBLISH_LATE_MS` behind the table, and jobs written with no batch done (`written`:
@@ -177,9 +183,14 @@ export function snapshotLines(
     const rebuilt = num(repair, 'rebuiltFiles');
     const unbuilt = num(repair, 'unbuiltFiles');
     const failedRun = num(repair, 'repairFailed') > 0;
-    const partial = repair.partial;
+    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
+    // A leg that ran out of time and started the next (#382): the next leg logs its own
+    // line. If this is still the last, long after, the next leg died before it could.
+    const wentOn = num(repair, 'wentOn') > 0;
+    const lost = wentOn && ranAt < since.getTime() + DAY_MS - REPAIR_LEG_LOGGED_MS;
+    const partial = wentOn ? undefined : repair.partial;
     lines.push(
-      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${num(repair, 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -192,10 +203,12 @@ export function snapshotLines(
       ...(real > 0 ? [`found ${real} real difference(s)`] : []),
       ...(rebuilt > 0 ? [`rebuilt ${rebuilt} file(s)`] : []),
       ...(partial ? [`stopped early (${partial})`] : []),
+      ...(lost
+        ? ['started another leg that never logged a line (it died: its failure queue has it)']
+        : []),
     ];
     // The repair sent its own email when it ran: the report repeats it that day, not all
     // week. A time that cannot be read counts as today.
-    const ranAt = Date.parse(`${String(repair.repairAt).replace(' ', 'T')}Z`);
     if (said.length > 0 && !(ranAt < since.getTime())) {
       repaired.push(
         `- The weekly repair ${said.join(', ')} on its last run. See docs/runbooks/alarms.md (The catalog’s weekly repair).`,

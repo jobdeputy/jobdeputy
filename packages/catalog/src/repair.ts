@@ -411,8 +411,14 @@ export interface RepairDeps {
    */
   from?: string;
   /**
-   * A later leg of a run that ran out of time (with `from`): the archive ahead of expiry
-   * was the first leg's, and is not done again.
+   * With `from`: the family of that country and field to go on at, as a run that stopped
+   * there names it (`stoppedFamily`). The families before it were compared by that run and
+   * are not compared again; nor are their shard counts looked at by this one.
+   */
+  fromFamily?: string;
+  /**
+   * A later leg of a run that ran out of time (with `from`), after a leg that finished the
+   * archive ahead of expiry: it is not done again.
    */
   continued?: boolean;
   /** Instead of `REPAIR_READS`. */
@@ -484,6 +490,8 @@ export interface RepairReport {
   /** Why the run stopped before every family was compared, and at which country and field. */
   partial?: 'time' | 'reads';
   stoppedAt?: string;
+  /** With `stoppedAt`: the family the run had come to there, which a run that goes on starts at. */
+  stoppedFamily?: string;
   /** Countries and fields that could not be repaired (and `archive`), each with its reason. */
   failed: string[];
 }
@@ -601,10 +609,14 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
 
   run: for (const id of order) {
     const [country, field] = id.split('/') as [string, string];
-    const stop = (why: 'time' | 'reads') => {
+    const stop = (why: 'time' | 'reads', family: string) => {
       report.partial = why;
       report.stoppedAt = id;
+      report.stoppedFamily = family;
     };
+    // Where an earlier run stopped inside this country and field: its families from there.
+    const reached = (family: string) =>
+      id !== deps.from || deps.fromFamily === undefined || family >= deps.fromFamily;
     report.manifests += 1;
     try {
       const stored = await deps.store.get(manifestKey(country, field));
@@ -613,13 +625,13 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const families = new Set([...Object.keys(manifest?.families ?? {}), ...seen.keys()]);
       const hidden = new Map<string, number>();
       const marked = new Set<string>();
-      for (const family of [...families].sort()) {
+      for (const family of [...families].sort().filter(reached)) {
         if (deps.outOfTime?.()) {
-          stop('time');
+          stop('time', family);
           break run;
         }
         if (report.reads >= maxReads) {
-          stop('reads');
+          stop('reads', family);
           break run;
         }
         report.families += 1;
@@ -672,7 +684,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const candidates = whole
           ? compared.candidates
           : compared.candidates.slice(0, Math.max(0, maxReads - report.reads));
-        if (candidates.length < compared.candidates.length) stop('reads');
+        if (candidates.length < compared.candidates.length) stop('reads', family);
         if (
           candidates.length === 0 &&
           compared.uncommitted.length + damaged.size + absent.length === 0
@@ -731,7 +743,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         // Not with the run's time nearly up: a file removed and not written is worse than
         // one that waits for the next run.
         if (damaged.size > 0 && deps.outOfTime?.()) {
-          stop('time');
+          stop('time', family);
           break run;
         }
         const removed: string[] = [];
@@ -850,7 +862,8 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const latest = readManifest(after.text);
       const resharded = new Set<string>();
       const wanted = deps.shardsFor ?? shardsFor;
-      for (const family of Object.keys(latest.families).sort()) {
+      // (Of a country and field gone on at part-way, only the families this run compared.)
+      for (const family of Object.keys(latest.families).sort().filter(reached)) {
         const entry = own(latest.families, family);
         if (entry === undefined) continue;
         const size = entry.jobs + (hidden.get(family) ?? 0);
@@ -859,7 +872,7 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
         const wrong = wanted(size, entry.shards) !== entry.shards;
         if (!wrong && !marked.has(family)) continue;
         if (deps.outOfTime?.()) {
-          stop('time');
+          stop('time', family);
           break run;
         }
         const result = await reshardFamily(

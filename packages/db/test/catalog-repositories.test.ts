@@ -7,6 +7,8 @@ import {
   CatalogJobRepository,
   isUtcTime,
   MAX_SCAN_SEGMENTS,
+  SCAN_ATTEMPTS,
+  SCAN_RETRY_MS,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -431,6 +433,57 @@ describe('CatalogJobRepository (#369)', () => {
       [2, 3, undefined],
       [0, 3, { boardKey: 'a' }],
     ]);
+  });
+
+  it('asks again for a page DynamoDB throttled, slower each time, and then gives up (#382)', async () => {
+    vi.useFakeTimers();
+    try {
+      const fail = (name: string) => Object.assign(new Error(name), { name });
+      // Part 1's first page is throttled twice, then read.
+      let throttles = 0;
+      const { send, client: c } = client(async (cmd) => {
+        if (cmd.input.Segment === 1 && throttles < 2) {
+          throttles += 1;
+          throw fail(
+            throttles === 1 ? 'ProvisionedThroughputExceededException' : 'ThrottlingException',
+          );
+        }
+        return { Items: [{ boardKey: `p${cmd.input.Segment}`, jobId: '1' }] };
+      });
+      const pages: unknown[] = [];
+      const done = (async () => {
+        for await (const page of new CatalogJobRepository(c, 'jobs').scanJobs(['boardKey'], 2)) {
+          pages.push(page);
+        }
+      })();
+      // Part 0's page and part 1's first try; the second try waits 0.2 s, the third 0.4 s.
+      await vi.advanceTimersByTimeAsync(SCAN_RETRY_MS - 1);
+      expect(send).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(2 * SCAN_RETRY_MS - 1);
+      expect(send).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(send).toHaveBeenCalledTimes(4);
+      expect(pages).toHaveLength(2);
+      // Always throttled: given up after the last try, and thrown.
+      const always = client(async () => {
+        throw fail('RequestLimitExceeded');
+      });
+      const lost = (async () => {
+        for await (const _ of new CatalogJobRepository(always.client, 'jobs').scanJobs(['a'])) {
+          // Until it throws.
+        }
+      })();
+      const caught = lost.catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await caught).toMatchObject({ name: 'RequestLimitExceeded' });
+      expect(always.send).toHaveBeenCalledTimes(SCAN_ATTEMPTS);
+      expect(SCAN_ATTEMPTS).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('throws a part’s failure, and takes no number of parts DynamoDB would not (#382)', async () => {

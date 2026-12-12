@@ -72,6 +72,21 @@ export function catalogJobFromImage(image: Record<string, unknown>): CatalogJob 
 const BATCH_GET_MAX = 100;
 /** The most parts a scan is read in side by side (`scanJobs`). */
 export const MAX_SCAN_SEGMENTS = 16;
+/**
+ * How often a scan's page is asked for when DynamoDB throttles it, and the first wait
+ * (doubled each time: 0.2, 0.4, 0.8, 1.6 s). Beside the SDK's own few quick tries.
+ */
+export const SCAN_ATTEMPTS = 5;
+export const SCAN_RETRY_MS = 200;
+
+/** DynamoDB's answers that say "too fast", not "wrong". */
+const throttled = (error: unknown): boolean =>
+  error instanceof Error &&
+  [
+    'ProvisionedThroughputExceededException',
+    'ThrottlingException',
+    'RequestLimitExceeded',
+  ].includes(error.name);
 
 /** How often a batch is asked for, its throttled keys again after 50 ms doubling (3 s in all). */
 const BATCH_GET_ATTEMPTS = 7;
@@ -218,7 +233,9 @@ export class CatalogJobRepository {
    * `segments`: how many parts of the table are read side by side (DynamoDB's parallel
    * scan), one request in flight a part. The cost is the same; a large table is read that
    * many times faster. The pages then come in the order they arrive, a board's jobs still
-   * together in one part. A request that fails is thrown, and the pass ends.
+   * together in one part. A request DynamoDB throttles is asked again, a few times and
+   * slower each time (`SCAN_ATTEMPTS`): parts side by side may meet on one partition. Any
+   * other failure, or a throttle after the last try, is thrown, and the pass ends.
    */
   async *scanJobs(
     attributes: readonly string[],
@@ -229,18 +246,26 @@ export class CatalogJobRepository {
     }
     // Every name through a placeholder: none can clash with a reserved word.
     const names = Object.fromEntries(attributes.map((name, i) => [`#a${i}`, name]));
+    const command = (segment: number, start: Record<string, unknown> | undefined) =>
+      new ScanCommand({
+        TableName: this.table,
+        ProjectionExpression: Object.keys(names).join(', '),
+        ExpressionAttributeNames: names,
+        ...(segments > 1 ? { Segment: segment, TotalSegments: segments } : {}),
+        ...(start ? { ExclusiveStartKey: start } : {}),
+      });
+    const send = async (segment: number, start: Record<string, unknown> | undefined) => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await this.client.send(command(segment, start));
+        } catch (error) {
+          if (!throttled(error) || attempt >= SCAN_ATTEMPTS) throw error;
+          await new Promise((r) => setTimeout(r, SCAN_RETRY_MS * 2 ** (attempt - 1)));
+        }
+      }
+    };
     const ask = (segment: number, start: Record<string, unknown> | undefined) => {
-      const page = this.client
-        .send(
-          new ScanCommand({
-            TableName: this.table,
-            ProjectionExpression: Object.keys(names).join(', '),
-            ExpressionAttributeNames: names,
-            ...(segments > 1 ? { Segment: segment, TotalSegments: segments } : {}),
-            ...(start ? { ExclusiveStartKey: start } : {}),
-          }),
-        )
-        .then((found) => ({ segment, found }));
+      const page = send(segment, start).then((found) => ({ segment, found }));
       // Thrown to the caller by the race below; this keeps a second failure, of a part
       // nobody waits for any more, from being an unhandled one.
       page.catch(() => {});
