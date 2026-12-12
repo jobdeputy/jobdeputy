@@ -37,7 +37,7 @@ Where two families fit, take the one the role noun names ("Data Platform Enginee
 | Title | Label | Why |
 |---|---|---|
 | Sales engineer, solutions engineer, solutions consultant, pre-sales engineer or consultant, sales/solutions architect in a sales team | `not` | The job is selling. |
-| Solutions architect with nothing else, or with a business word | `unsure` | Pre-sales and delivery architects share the name. With a software, cloud or data word ("AWS Solutions Architect", "Cloud Solutions Architect") it is `it` in that family. |
+| Solutions architect with nothing else | `it`, `software` | The maintainer's scope ruling on #379 (2026-12-12): solutions architects, and professional-services engineers and architects, are software's. With a cloud word ("AWS Solutions Architect") it is `cloud`; pre-sales ("Pre-Sales Solutions Architect"), support and customer success are `not`; with goods, a plant or a network of wires or radio it is `not` too. |
 | Technical recruiter, engineering recruiter, talent partner for tech | `not` | The job is hiring. |
 | Engineering manager, head or director of engineering, VP engineering, technical lead, staff/principal engineer, with no other field's word | `it`, `software` | On a job board these name software teams. With another field's word ("Maintenance Engineering Manager", "Director of Manufacturing Engineering") they are `not`. |
 | Bare "Engineer", "Senior Engineer", "Staff Engineer" with a software team ("- Payments", "Growth", "Backend") | `it`, `software` | |

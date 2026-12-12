@@ -176,6 +176,8 @@ const NOT_SOFTWARE_SOLUTIONS = [
   ...['radio', 'ran', 'microwave', 'cellular', 'broadband', 'telco', 'wifi', 'fi', 'satcom'],
   ...['printing', 'printer', 'printed', 'warehousing', 'robotic', 'facility', 'facilities'],
   ...['manager', 'management', 'director', 'head', 'lead', 'vp', 'president', 'chief'],
+  // Pre-sales by its segment.
+  ...['gtm', 'commercial', 'market', 'partner', 'alliance', 'channel'],
 ];
 
 /**
@@ -187,7 +189,7 @@ const OTHER_FAMILY_SOLUTIONS = [
   ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'data', 'analytics'],
   ...['ai', 'ml', 'machine', 'learning', 'genai', 'generative', 'cloud', 'aws', 'azure', 'gcp'],
   ...['infrastructure', 'identity', 'iam', 'database', 'storage', 'iot', 'datacenter'],
-  ...['datacentre'],
+  ...['datacentre', 'blockchain', 'web3', 'crypto'],
 ];
 
 /** #515: print and graphic design, not a website's. */
@@ -245,6 +247,8 @@ const WEB_ADMINISTRATOR: Codes = { onet: '15-1299.01', isco: '3514' };
 const INTERFACE_DESIGNER: Codes = { onet: '15-1255.00', isco: '2166' };
 const IT_PROJECT_MANAGER: Codes = { onet: '15-1299.09' };
 const BLOCKCHAIN: Codes = { onet: '15-1299.07' };
+/** The title tables' codes for a solutions or enterprise architect. */
+const SOLUTIONS_ARCHITECT: Codes = { onet: '15-1299.08', isco: '2511' };
 const IT_MANAGER: Codes = { onet: '11-3021.00', isco: '1330' };
 
 /** Rules with the codes they stand for, where a rule names none of its own. */
@@ -624,14 +628,21 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       { all: ['software', 'solution', 'architect'] },
       // #379's scope ruling: after the cloud rules, so a cloud solutions architect stays cloud's.
+      // An architect has the title tables' architect codes, as "AWS Solutions Architect" has.
       {
         phrase: 'solution architect',
         none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+        ...SOLUTIONS_ARCHITECT,
       },
-      ...['engineer', 'architect', 'technical architect'].map((role) => ({
+      ...['architect', 'technical architect'].map((role) => ({
         phrase: `professional service ${role}`,
         none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+        ...SOLUTIONS_ARCHITECT,
       })),
+      {
+        phrase: 'professional service engineer',
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+      },
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),

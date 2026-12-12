@@ -105,6 +105,15 @@ describe('the IT field pack (#377)', () => {
       method: 'exact',
     });
   });
+
+  it('gives a solutions architect the architect codes, and keeps a blockchain one’s (#565)', () => {
+    for (const title of ['Solutions Architect', 'Professional Services Architect']) {
+      expect(classify({ title }).occ, title).toMatchObject({ onet: '15-1299.08', isco: '2511' });
+    }
+    expect(classify({ title: 'AWS Solutions Architect' }).occ.onet).toBe('15-1299.08');
+    expect(classify({ title: 'Professional Services Engineer' }).occ.onet).toBe('15-1252.00');
+    expect(classify({ title: 'Blockchain Solutions Architect' }).occ.onet).toBe('15-1299.07');
+  });
 });
 
 describe('the IT facts read from a description (#377)', () => {

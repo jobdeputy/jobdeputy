@@ -16,7 +16,8 @@ import { loadLabelledSet, measure, type Scored } from './labelled-set.js';
  * financial product are `unsure`), precision was 99.7% (327/328) and recall 84.3% (327/388).
  * After #515 (rules for IT titles dev's boards left), precision is 99.7% (328/329) and recall
  * 84.5% (328/388); after #379's scope ruling (solutions architects and professional-services
- * engineers are software), 99.7% (329/330) and 84.8% (329/388). Recall is still below its target, so it is gated at a floor just under
+ * engineers are software, and the two bare solutions architects relabelled `it` by it), 99.7%
+ * (331/332) and 84.9% (331/390). Recall is still below its target, so it is gated at a floor just under
  * what was measured, to catch a regression; raise it as the pack improves, up to 85%. Never
  * lower a threshold or change a label to make this pass.
  *
