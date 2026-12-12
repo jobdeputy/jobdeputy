@@ -47,7 +47,7 @@ export const CATALOG_REPORT_AT = { hour: '7', minute: '15' } as const;
  * account's three free ones, its charts are AWS's own queue and Lambda metrics, the visit
  * worker's existing adapter-tripped metric, and Logs Insights queries (paid per gigabyte
  * scanned, when the dashboard is opened); the report is one Lambda run a day, which emails only
- * when there was a visit or an adapter is switched off. No new alarm: the account keeps its ten
+ * when there was a visit, an adapter is switched off, or the publisher needs a look. No new alarm: the account keeps its ten
  * free ones. A report that fails goes to its failure queue, which the queue health check
  * watches like a dead-letter queue.
  */

@@ -147,7 +147,9 @@ export const catalogQueries = {
    * threw, the tries Lambda ended, the jobs of the batches done (a try that failed says its
    * jobs again at every try), the files written, and the snapshot's age: how long the
    * slowest try's oldest record had waited since the table wrote it (`lagMs`; a line written
-   * before it was logged has none).
+   * before it was logged has none). `lastPublish` comes back as a date and time (checked on
+   * dev), not as a number. A try that threw late may be counted twice: it logs its error,
+   * waits before it throws, and Lambda may end it in that wait.
    */
   publish: (byDay = false) =>
     [

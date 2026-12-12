@@ -21,8 +21,9 @@ import type { Context } from 'aws-lambda';
  * #383 (docs/flows/catalog.md, "Tests and monitoring"): the catalog's daily report. Once a day
  * on the shared stacks it reads the last 24 hours of the visit worker's logs with Logs Insights
  * (the dashboard's queries, `catalogQueries`), and which adapters are switched off by their own
- * guard, and emails one summary to the alarm topic. A day with no visit and no adapter switched
- * off sends nothing: a catalog that is off costs one short run a day and no email.
+ * guard, and emails one summary to the alarm topic. A day with no visit, no adapter switched
+ * off and nothing the publisher needs a look for sends nothing: a catalog that is off costs
+ * one short run a day and no email.
  *
  * #382: it also reads the publisher's log group for the snapshot's age (how far behind the
  * table the slowest batch of the day was, and whether a try of a batch failed or none was
@@ -35,10 +36,11 @@ const logger = createLogger('catalog-report');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
- * How long one Logs Insights query may take, by the clock, before the report gives up: the
- * Lambda has 2 minutes, and the queries run side by side.
+ * How long the report's Logs Insights queries may take, all together and by the clock,
+ * before the report gives up: the Lambda has 2 minutes. One time for all of them, because
+ * they run a few at a time (`QUERIES_AT_ONCE`) and a wait each would add up past it.
  */
-const QUERY_WAIT_MS = 90_000;
+export const QUERY_WAIT_MS = 90_000;
 const POLL_MS = 1_000;
 
 type Row = Record<string, string>;
@@ -332,8 +334,17 @@ export interface ReportDeps {
   /** #382: the publisher's and the weekly repair's log groups. */
   publishLogGroup: string;
   repairLogGroup: string;
-  /** Runs a Logs Insights query over the groups, between the two times, and returns its rows. */
-  query: (logGroups: string[], query: string, start: Date, end: Date) => Promise<Row[]>;
+  /**
+   * Runs a Logs Insights query over the groups, between the two times, and returns its rows.
+   * `deadline` (by the clock, in milliseconds): when the report gives the query up.
+   */
+  query: (
+    logGroups: string[],
+    query: string,
+    start: Date,
+    end: Date,
+    deadline?: number,
+  ) => Promise<Row[]>;
   tripped: (adapter: string) => Promise<boolean>;
   publish: (subject: string, message: string) => Promise<void>;
   now: () => Date;
@@ -343,10 +354,12 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
+  // One time for all the queries: they run a few at a time, inside the Lambda's own time.
+  const deadline = end.getTime() + QUERY_WAIT_MS;
   const read =
     (groups: string[], query: string, from = start, to = end) =>
     () =>
-      deps.query(groups, query, from, to);
+      deps.query(groups, query, from, to, deadline);
   const [
     visits,
     jobs,
@@ -359,7 +372,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     publish,
     repair,
     settled,
-  ] = await inGroups(QUERIES_AT_ONCE, [
+  ] = await atMost(QUERIES_AT_ONCE, [
     read(visit, catalogQueries.visits()),
     read(visit, catalogQueries.jobs()),
     read(visit, catalogQueries.guard()),
@@ -413,15 +426,21 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
  */
 export const QUERIES_AT_ONCE = 5;
 
-/** Runs the tasks in their order, at most `size` at a time, and returns their results in order. */
-export async function inGroups<T>(
-  size: number,
-  tasks: readonly (() => Promise<T>)[],
-): Promise<T[]> {
-  const results: T[] = [];
-  for (let i = 0; i < tasks.length; i += size) {
-    results.push(...(await Promise.all(tasks.slice(i, i + size).map((task) => task()))));
-  }
+/**
+ * Starts the tasks in their order, at most `size` running at a time (the next starts as one
+ * ends), and returns their results in the tasks' order.
+ */
+export async function atMost<T>(size: number, tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const results = new Array<T>(tasks.length);
+  let next = 0;
+  const run = async () => {
+    while (next < tasks.length) {
+      const index = next;
+      next += 1;
+      results[index] = await (tasks[index] as () => Promise<T>)();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, tasks.length) }, run));
   return results;
 }
 
@@ -434,8 +453,11 @@ export async function runInsightsQuery(
   end: Date,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
   clock: () => number = Date.now,
+  /** By `clock`; the report gives one for all its queries. */
+  deadline: number = clock() + QUERY_WAIT_MS,
 ): Promise<Row[]> {
-  const deadline = clock() + QUERY_WAIT_MS;
+  // A query whose turn comes after the time is up is not started (nor paid for).
+  if (clock() > deadline) throw new Error('Logs Insights query did not finish in time');
   const { queryId } = await logs.send(
     new StartQueryCommand({
       logGroupNames: logGroups,
@@ -464,6 +486,16 @@ export async function runInsightsQuery(
 }
 
 let deps: ReportDeps | undefined;
+
+/** The report's `query` over a Logs client: `runInsightsQuery`, with the report's time limit. */
+export const queryWith =
+  (
+    logs: Pick<CloudWatchLogsClient, 'send'>,
+    sleep?: (ms: number) => Promise<void>,
+    clock?: () => number,
+  ): ReportDeps['query'] =>
+  (groups, query, start, end, deadline) =>
+    runInsightsQuery(logs, groups, query, start, end, sleep, clock, deadline);
 
 function defaultDeps(): ReportDeps {
   const {
@@ -500,7 +532,7 @@ function defaultDeps(): ReportDeps {
     costLogGroups: COST_LOG_GROUPS.split(','),
     publishLogGroup: PUBLISH_LOG_GROUP,
     repairLogGroup: REPAIR_LOG_GROUP,
-    query: (groups, query, start, end) => runInsightsQuery(logs, groups, query, start, end),
+    query: queryWith(logs),
     tripped: (adapter) => boards.adapterTripped(adapter),
     publish: async (subject, message) => {
       await sns.send(

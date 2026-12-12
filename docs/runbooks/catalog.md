@@ -107,7 +107,7 @@ On the shared stacks (#383): the CloudWatch dashboard `<stack>-catalog` (for exa
 | Snapshot age ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)) | How far the publisher is behind the table. Dashboard: "Snapshot: publisher batches…" (per day: batches done, the tries that threw or that Lambda ended, and `slowestMs`, the longest a batch's oldest record had waited) and "Snapshot age…" (the publisher's `IteratorAge`, and batches it gave up). The report's "Snapshot" line, and "Needs a look" when a try of a batch failed, the slowest was more than half an hour behind, or jobs were written and no batch was done |
 | The snapshot targets | Not measured: the time from a job's posting on its board to the snapshot is mostly the wait for the board's next wave. Its parts are watched: the oldest waiting visit (alarm) and the snapshot's age (above) |
 
-Logs Insights bills each query by the data it scans (half a cent per gigabyte; a day of the worker's logs is far less); the logs are kept 14 days, so the dashboard's widest useful range is two weeks. To run the report now, invoke the function with an empty event (`{}`): it emails only if there was a visit in the last 24 hours or an adapter is switched off.
+Logs Insights bills each query by the data it scans (half a cent per gigabyte; a day of the worker's logs is far less); the logs are kept 14 days, so the dashboard's widest useful range is two weeks. To run the report now, invoke the function with an empty event (`{}`): it emails only if there was a visit in the last 24 hours, an adapter is switched off, or the publisher needs a look (a failed try or a late snapshot).
 
 ## An adapter that switched itself off
 

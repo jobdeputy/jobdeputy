@@ -8,9 +8,11 @@ import {
 } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  atMost,
   catalogReport,
-  inGroups,
   QUERIES_AT_ONCE,
+  QUERY_WAIT_MS,
+  queryWith,
   REPORT_TITLE_CHARS,
   type ReportDeps,
   type ReportInput,
@@ -470,11 +472,33 @@ describe('sendCatalogReport (#383)', () => {
     expect(QUERIES_AT_ONCE).toBe(5);
     expect(started[0]).toBe(catalogQueries.visits());
     expect(started[10]).toBe(catalogQueries.jobs());
-    // The helper keeps the results in the tasks' order, whatever order they end in.
-    const slow = (value: number, ms: number) => () =>
-      new Promise<number>((done) => setTimeout(() => done(value), ms));
-    await expect(inGroups(2, [slow(1, 5), slow(2, 1), slow(3, 1)])).resolves.toEqual([1, 2, 3]);
-    await expect(inGroups(2, [])).resolves.toEqual([]);
+    // The helper keeps the results in the tasks' order, whatever order they end in, and
+    // starts the next task as one ends (no waiting for a whole round).
+    const order: string[] = [];
+    const slow = (value: number, ms: number) => async () => {
+      order.push(`start ${value}`);
+      await new Promise((done) => setTimeout(done, ms));
+      order.push(`end ${value}`);
+      return value;
+    };
+    await expect(atMost(2, [slow(1, 30), slow(2, 1), slow(3, 1)])).resolves.toEqual([1, 2, 3]);
+    expect(order).toEqual(['start 1', 'start 2', 'end 2', 'start 3', 'end 3', 'end 1']);
+    await expect(atMost(2, [])).resolves.toEqual([]);
+    await expect(atMost(2, [slow(1, 1), () => Promise.reject(new Error('no'))])).rejects.toThrow(
+      'no',
+    );
+  });
+
+  it('gives all its queries one time limit, inside the function’s two minutes', async () => {
+    const { d } = deps({});
+    const deadlines: (number | undefined)[] = [];
+    d.query = async (_groups, _query, _start, _end, deadline) => {
+      deadlines.push(deadline);
+      return [];
+    };
+    await sendCatalogReport(d);
+    expect(new Set(deadlines)).toEqual(new Set([END.getTime() + QUERY_WAIT_MS]));
+    expect(QUERY_WAIT_MS).toBeLessThan(120_000);
   });
 
   it('sends nothing while the catalog is idle', async () => {
@@ -555,6 +579,26 @@ describe('runInsightsQuery (#383)', () => {
     await expect(
       runInsightsQuery(logs([]) as never, ['g'], 'q', END, END, slow.sleep, slow.clock),
     ).rejects.toThrow('did not finish in time');
+    // A time limit given from outside (the report's, for all its queries) is kept: the
+    // query stops asking once it has passed, and one whose turn comes later is not started.
+    const shared = fakeTime();
+    const asked = logs([]);
+    await expect(
+      runInsightsQuery(asked as never, ['g'], 'q', END, END, shared.sleep, shared.clock, 3_000),
+    ).rejects.toThrow('did not finish in time');
+    expect(asked.send.mock.calls.length).toBeLessThanOrEqual(6);
+    const late = logs(['Complete']);
+    await expect(
+      runInsightsQuery(late as never, ['g'], 'q', END, END, shared.sleep, () => 5_000, 3_000),
+    ).rejects.toThrow('did not finish in time');
+    expect(late.send).not.toHaveBeenCalled();
+    // The report's own query passes its time limit on.
+    const viaReport = queryWith(late as never, shared.sleep, () => 5_000);
+    await expect(viaReport(['g'], 'q', END, END, 3_000)).rejects.toThrow('did not finish in time');
+    expect(late.send).not.toHaveBeenCalled();
+    await expect(viaReport(['g'], 'q', END, END, 9_000)).resolves.toEqual([
+      { adapter: 'lever', visits: '2' },
+    ]);
     // It gave up after 90 seconds by the clock.
     expect(slow.clock()).toBeGreaterThan(90_000);
     expect(slow.clock()).toBeLessThanOrEqual(92_000);
