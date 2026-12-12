@@ -335,3 +335,51 @@ describe('code filter: no active roles', () => {
     expect(verdict(job('x'.repeat(300)), profile({ roles: [] }))).toBe('candidate no_target_roles');
   });
 });
+
+describe('right to work (#417)', () => {
+  const us = { text: 'Austin, TX', city: 'Austin', region: 'TX', country: 'US' };
+  const refuses = 'Great team. You must be authorized to work in the US; we cannot sponsor visas.';
+  const needsUs = profile({ needsSponsorshipIn: ['US'] });
+
+  it('hides a job whose listing refuses sponsorship, for someone who needs it there', () => {
+    expect(
+      verdict(job('Backend Engineer', { locations: [us], description: refuses }), needsUs),
+    ).toBe('not_relevant no_sponsorship');
+  });
+
+  it('hides a job that needs a citizen or resident', () => {
+    const description = 'Must be a US citizen.';
+    expect(verdict(job('Backend Engineer', { locations: [us], description }), needsUs)).toBe(
+      'not_relevant no_sponsorship',
+    );
+  });
+
+  it('keeps a job that offers sponsorship', () => {
+    const description = 'We will sponsor H-1B visas for the right candidate.';
+    expect(verdict(job('Backend Engineer', { locations: [us], description }), needsUs)).toBe(
+      'candidate title_match',
+    );
+  });
+
+  it('keeps a job that says nothing about sponsorship (most listings)', () => {
+    const description = 'Build APIs in TypeScript on AWS.';
+    expect(verdict(job('Backend Engineer', { locations: [us], description }), needsUs)).toBe(
+      'candidate title_match',
+    );
+    expect(verdict(job('Backend Engineer', { locations: [us] }), needsUs)).toBe(
+      'candidate title_match',
+    );
+  });
+
+  it('keeps it for someone who doesn’t need sponsorship, or needs it only elsewhere', () => {
+    const j = job('Backend Engineer', { locations: [us], description: refuses });
+    expect(verdict(j, profile())).toBe('candidate title_match');
+    expect(verdict(j, profile({ needsSponsorshipIn: [] }))).toBe('candidate title_match');
+    expect(verdict(j, profile({ needsSponsorshipIn: ['GB'] }))).toBe('candidate title_match');
+  });
+
+  it('keeps a job with no country (it can’t tell where the work is)', () => {
+    const j = job('Backend Engineer', { locations: [{ text: 'Remote' }], description: refuses });
+    expect(verdict(j, needsUs)).toBe('candidate title_match');
+  });
+});

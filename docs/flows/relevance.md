@@ -12,7 +12,7 @@ A crawl can find hundreds of jobs. T08 decides which few a person sees, each wit
 |---|---|---|
 | Runs in | the crawl worker, on every crawl (T08c) | the relevance worker, after AI crawls only (T08d) |
 | Costs | nothing | model tokens (platform allowance or the user's key) |
-| Looks at | title, place, workplace, type, salary against the target roles and search settings | the profile and résumé excerpt next to up to 50 candidates |
+| Looks at | title, place, workplace, type, salary against the target roles and search settings; the right to work (#417): a listing that says outright it won't sponsor, or needs a citizen, resident or someone already authorized, when the person needs sponsorship in that country | the profile and résumé excerpt next to up to 50 candidates |
 | Gives | `candidate` or `not_relevant`, with reasons | a score 0–100, the best role, up to 3 reasons |
 | Hides | only on evidence (lenient: what a list does not say never counts against a job) | a score below 30 |
 
@@ -61,7 +61,7 @@ flowchart TD
   B --> C{Keyword filter<br/>per job}
   C -->|title matches a role,<br/>or the headline, or a skill| K[candidate<br/>title_match, headline_match, skill_in_title]
   C -->|no roles set yet| K2[candidate<br/>no_target_roles]
-  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word| N[not_relevant<br/>hidden, expires in 7 days]
+  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417)| N[not_relevant<br/>hidden, expires in 7 days]
   K --> R[Rank each company's candidates:<br/>AI score if known, role priority, date]
   K2 --> R
   R --> T{Within the company limit?<br/>default 3}
