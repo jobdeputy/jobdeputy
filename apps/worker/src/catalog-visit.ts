@@ -1080,17 +1080,17 @@ export async function runVisit(
       return { more };
     };
     const order = textsToFetch(all.values(), requested);
-    /** A try of this visit (counted at its time, uncounted a millisecond before). */
-    const triedNow = new Set([atIso, new Date(at.getTime() - 1).toISOString()]);
-    const triedHere = (job: CatalogJob) =>
-      job.detail.triedAt !== undefined && triedNow.has(job.detail.triedAt);
+    /**
+     * A counted try of this visit (marked at its time). An uncounted one (a millisecond before:
+     * the host failing, our storage failing) is asked again by a delivery again, as it costs
+     * the posting nothing and its request is settled by the same rules as the first time.
+     */
+    const triedHere = (job: CatalogJob) => job.detail.triedAt === atIso;
     for (const [index, job] of order.entries()) {
       // Tried already in this visit (a delivery again of the same message): not asked again,
       // and a request for it is settled as before, unanswered.
       if (triedHere(job)) {
-        // Settled only after a counted try (the first delivery settled it too); an uncounted
-        // one, such as our own storage failing, kept its request open.
-        if (requested.has(job.jobId) && job.detail.triedAt === atIso) {
+        if (requested.has(job.jobId)) {
           settled.add(job.jobId);
           unanswered.add(job.jobId);
         }
@@ -1137,6 +1137,7 @@ export async function runVisit(
           progressed += 1;
           hostFaults = 0;
           sameFails = 0;
+          refusals = 0;
           continue;
         }
         // A body that is not JSON (`SyntaxError`) is that job's failure too. A `TypeError` or
@@ -1160,6 +1161,7 @@ export async function runVisit(
           await save([failedText(job)], 'written');
           hostFaults = 0;
           sameFails = 0;
+          refusals = 0;
           continue;
         }
         if (stopped.kind !== 'failed') {

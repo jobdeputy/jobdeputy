@@ -662,6 +662,8 @@ export function diffListed(
     // big board's revisions is spread over its visits.
     // The ones past it flag the diff, so the list is read again rather than answered "unchanged".
     const toRecord =
+      !reopened &&
+      !changed &&
       old.revisedAt === undefined &&
       next.revisedAt !== undefined &&
       (old.detail.state === 'fetched' || old.detail.state === 'wanted');

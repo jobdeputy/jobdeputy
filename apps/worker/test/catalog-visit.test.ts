@@ -2062,7 +2062,7 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('keeps a request our own storage failed for when the message is delivered again', async () => {
+    it('asks again, on a delivery again, a posting our own storage failed for', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
@@ -2086,9 +2086,9 @@ describe('descriptions (#381)', () => {
         w.deps.descriptions.save = save;
         w.tick(60_000);
         await runVisit(w.deps, w.message(1));
-        // Its try was uncounted (ours), so the request stays open for the next visit.
-        expect(w.jobs.get('job-1')?.detail.tries).toBeUndefined();
-        expect(w.calls.ended[0]?.detailsDone ?? []).not.toContain('job-1');
+        // Its try was uncounted (ours): asked again, stored, and its request settled.
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+        expect(w.calls.ended[0]?.detailsDone).toContain('job-1');
       } finally {
         adapterMode.inList = true;
       }
