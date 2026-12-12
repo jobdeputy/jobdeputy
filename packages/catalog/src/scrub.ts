@@ -461,6 +461,15 @@ const NOT_NAMES = new Set([
   'deliverability',
   'outreach',
   'controls',
+  'assurance',
+  'control',
+  'service',
+  'analytics',
+  'routing',
+  'graduates',
+  'veterans',
+  'reception',
+  'nature',
   // Whom a label addresses that is no one ("Attention: All Applicants", "Supervisor: Night Shift").
   'all',
   'applicants',
@@ -865,6 +874,9 @@ function* contactSpans(original: string): Generator<[number, number]> {
     // Doe"), never inside a sentence ("Experience as a Recruiter: Greenhouse, Lever").
     const label = at < 80 && /^[\s\p{P}]*$/u.test(line.slice(0, at));
     if (found[1] !== undefined) {
+      // A bare "Attention:" or "Manager:" addresses a group or names a team as often as a person
+      // ("Attention: Veterans", "Manager: Field Service"): only two name words make one.
+      if (/^(?:attention|manager)$/i.test(keyword[0]) && words.length < 2) continue;
       // One word after the label is a name only ending the line ("Recruiter: Sean"): "Contact:
       // Austin, Texas" and "Recruiter: Greenhouse, Lever and Workday experience" name nobody.
       if (label && (words.length > 1 || /^[\s.;!?()<]*$/u.test(rest))) {
@@ -888,7 +900,8 @@ function* contactSpans(original: string): Generator<[number, number]> {
     // with Message Bus Architecture" names nobody. "Call", "text" and "ping" start nouns too
     // ("Text Classification Models"), so they ask only after words ("Questions? Call Jane Doe.").
     if (imperative && !ASKING_BEFORE.test(before)) continue;
-    if (NOUNLIKE.test(keyword[0]) && before.trim() === '') continue;
+    // Nor after a label's colon ("Skills: Text Analytics.", "Experience: Call Routing.").
+    if (NOUNLIKE.test(keyword[0]) && (before.trim() === '' || /:\s*$/u.test(before))) continue;
     // Whom one reports to: at a sentence's start, or after its subject ("You will report to",
     // "This role reports to"); "Automate weekly pulls and report to Power BI" names nobody.
     if (reports && !ASKING_BEFORE.test(before) && !REPORT_SUBJECT.test(before)) continue;
