@@ -58,6 +58,10 @@ describe('the signed-in app', () => {
     fireEvent.click(await screen.findByText('Engineering manager'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    // #417: only the person's own country: no country to pick, its options shown.
+    for (const other of ['United States', 'United Kingdom', 'India']) {
+      expect(screen.queryByRole('button', { name: other })).toBeNull();
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Green card holder' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
@@ -287,7 +291,11 @@ describe('the signed-in app', () => {
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
     expect(screen.getByLabelText('Last name').getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(screen.getByLabelText('First name'));
-    expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
+    // What this screen saves (an earlier screen's save may still be finishing behind it).
+    const mine = save.mock.calls.filter(
+      ([method, path]) => method !== 'GET' && (path === '/me/profile' || path === '/me/applicant'),
+    );
+    expect(mine).toHaveLength(0);
   });
 
   it('sends back only what a save may carry, keeping the saved region', async () => {

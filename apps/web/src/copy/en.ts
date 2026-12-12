@@ -706,7 +706,6 @@ export const en = {
       line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
       firstName: 'First name',
       lastName: 'Last name',
-      countryLabel: 'Where are you job hunting?',
       countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
     },
     roles: {
