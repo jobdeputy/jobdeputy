@@ -116,6 +116,7 @@ function deps(
     guard: vi.fn(
       (_userId: string, _rule: () => Promise<unknown>): StageGuard => ({ check: async () => ({}) }),
     ),
+    release: vi.fn(async () => []),
   };
   const limits = vi.fn(async () => ({ ...DEFAULT_CRAWL_LIMITS }));
   const settings = {
@@ -473,6 +474,8 @@ describe('a brought job’s catalog match (#385)', () => {
       'user-a',
       J1,
       expect.objectContaining({ entry: expect.objectContaining({ name: 'job.match_removed' }) }),
+      // #518: with the cooldown, so an apply made under the match leaves its board's item.
+      d.applications,
     );
     const none = deps({
       removeCatalogRef: vi.fn(async () => ({ kind: 'no-match' as const, job: job() })),

@@ -122,6 +122,36 @@ export class CompanyApplicationsRepository {
   }
 
   /**
+   * #518: for the person removing a brought job's match, its entry taken out of the board's item:
+   * only the one this apply wrote (its `appliedAt`), at the version read. None when it is not
+   * applied, not matched, or the board's item holds another time (an earlier application).
+   */
+  async release(
+    userId: string,
+    job: {
+      jobId: string;
+      companyKey: string;
+      appliedAt?: string;
+      catalogRef?: { boardKey: string };
+    },
+    now: Date,
+  ): Promise<TransactItem[]> {
+    const { appliedAt } = job;
+    if (appliedAt === undefined) return [];
+    const boards = cooldownKeys(job).filter((key) => key !== job.companyKey);
+    const read = await Promise.all(
+      boards.map(async (key) => ({ key, current: await this.get(userId, key) })),
+    );
+    return read.flatMap(({ key, current }) => {
+      if (current.applied[job.jobId] !== appliedAt) return [];
+      const rest = Object.fromEntries(
+        Object.entries(current.applied).filter(([id]) => id !== job.jobId),
+      );
+      return [this.put(userId, key, rest, current.version, now)];
+    });
+  }
+
+  /**
    * Every company's applications (`jobId → appliedAt`), by company key, for Matches. One
    * small item per company applied to in the last 365 days, so this stays small; eventually
    * consistent is enough for a list (the stage change re-checks).

@@ -90,7 +90,7 @@ export interface JobsDeps {
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
-  applications: Pick<CompanyApplicationsRepository, 'list' | 'guard'>;
+  applications: Pick<CompanyApplicationsRepository, 'list' | 'guard' | 'release'>;
   /** #49: the admin's limits (jobs shown per company), and the user's own choice. */
   limits: () => Promise<CrawlLimitsConfig>;
   settings: Pick<CrawlSettingsRepository, 'get'>;
@@ -643,6 +643,8 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
         caller.userId,
         id.data,
         deps.audit('job.match_removed', { type: 'job', id: id.data }, 'Catalog match removed'),
+        // #518: an apply made under the match leaves its board's cooldown.
+        deps.applications,
       );
       if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
       if (result.kind === 'no-match') {

@@ -4,6 +4,12 @@
  * address, to find the job's cover letter without asking the web app.
  */
 
+/**
+ * Workday's shared host (`wdN.myworkdaysite.com`), where the path, not the host, names the
+ * employer (0034). One constant for the catalog's adapters and the cooldown's keys (#518).
+ */
+export const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
+
 /** The dedupe key of a posting the board names by its own ID: `ats:greenhouse:acme:123`. */
 export function atsJobKey(companyKey: string, externalId: string): string {
   return `ats:${companyKey}:${externalId}`;

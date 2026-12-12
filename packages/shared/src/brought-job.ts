@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_URL_LENGTH } from './crawl.js';
+import { WORKDAY_SITE_HOST } from './job-id.js';
 
 /**
  * #385 (decision 0034 §9, docs/flows/catalog.md): a job the person brings themselves, by pasting
@@ -133,8 +134,8 @@ export function companyLimitFor(companyKey: string, limit: number): number {
   return companyKey.startsWith(BROUGHT_COMPANY_PREFIX) ? BROUGHT_PER_COMPANY : limit;
 }
 
-/** A catalog key on Workday's shared host (`wdN.myworkdaysite.com`, 0034). */
-const WORKDAY_SHARED_HOST_KEY = /^workday:wd\d{1,3}\.myworkdaysite\.com\//;
+/** A catalog key's host, on Workday (`workday:<host>/…`). */
+const WORKDAY_KEY_HOST = /^workday:([^/]+)\//;
 
 /**
  * #518: the per-person `companyKey` of the board a brought job is matched to (its
@@ -149,7 +150,8 @@ export function matchedCompanyKey(job: {
 }): string | undefined {
   if (!job.companyKey.startsWith(BROUGHT_COMPANY_PREFIX) || !job.catalogRef) return undefined;
   const key = job.catalogRef.boardKey;
-  return WORKDAY_SHARED_HOST_KEY.test(key) ? undefined : key;
+  const host = WORKDAY_KEY_HOST.exec(key)?.[1];
+  return host !== undefined && WORKDAY_SITE_HOST.test(host) ? undefined : key;
 }
 
 /**

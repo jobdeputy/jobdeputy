@@ -88,10 +88,11 @@ A job brought in (#385, #386) is filed under its employer's name (`name:<employe
 
 - applying to it reads both `APPLIED#name:<employer>` and the board's `APPLIED#<companyKey>`, counts their applications together (one job in both counted once), and writes its entry to both in the same transaction, each at its own version;
 - the board's key is the catalog's board key, the same one a crawl of that board uses (0034). A match on Workday's shared host shares nothing: a crawl's key there leaves out the tenant, so it can stand for more than one employer (#400);
-- the job's write needs its match as read (`catalogRef` unchanged, or still absent). A match set or removed meanwhile fails it, and the apply is tried again from a fresh read;
+- with a board item, the job's write needs its match as read (`catalogRef.boardKey` and `catalogRef.jobId` unchanged). A match changed meanwhile fails it, and the apply is tried again from a fresh read;
 - a crawled job applied to writes only its board's item, and a brought job matched to that board counts it when applied to. So applying to either cools down the other, in both orders;
 - Matches counts a matched brought job's applications the same way, and so does the auto-apply check;
-- undoing the apply takes the entry out of each item that holds this apply's time. A re-apply keeps each item's own earlier time, and an item that never held one gets the new time. A match removed after the apply leaves the board's entry to age out;
+- undoing the apply takes the entry out of each item that holds this apply's time. A re-apply keeps each item's own earlier time, and an item that never held one gets the new time. Undoing also removes `appliedAt`, so the job can be matched again;
+- once applied to (it has `appliedAt`), a brought job keeps the match it was applied under: bringing it again with another match, or with none, leaves the match as it is (the rest of the job is still saved). The person can still remove it (Remove the match): that takes this apply's entry out of the board's item in the same transaction, while the job's match and `appliedAt` are as read, and a change meanwhile is tried again (at most 3 times);
 - a job found in both items is counted once, at its later time;
 - applies made before #518 were written to the employer's item only: a matched brought job still counts them (it reads both), but the board's crawled jobs don't;
 - applying to both the brought job and the crawled one counts as two applications. The two have different IDs until the employer table (catalog build step 3) makes them one job.

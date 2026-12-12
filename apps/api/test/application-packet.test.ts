@@ -587,6 +587,18 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
     expect(JSON.parse((await ask(d)).body).reasons).toEqual(['cooling_down', 'daily_cap']);
   });
 
+  it('#518: counts with the job’s match, so a matched brought job’s board counts too', async () => {
+    const ref = { boardKey: 'greenhouse:acme', jobId: 'catalog-1' };
+    const { d, companyApplied } = autoDeps({
+      jobs: { get: vi.fn(async () => ({ ...ready, companyKey: 'name:acme', catalogRef: ref })) },
+    });
+    await ask(d);
+    expect(companyApplied.getFor).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ companyKey: 'name:acme', catalogRef: ref }),
+    );
+  });
+
   it('the job’s own earlier entry never counts against it (#518: as Matches counts)', async () => {
     const { d, companyApplied } = autoDeps();
     companyApplied.getFor.mockResolvedValueOnce({
