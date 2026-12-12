@@ -132,6 +132,12 @@ describe('continuing a long visit (#372)', () => {
     );
   });
 
+  it('takes the requests its run settled out of the set (#381)', async () => {
+    const { store, input } = client();
+    await store.continueVisit(BOARD, OWN, 'page:7', ['j1']);
+    expect(update(input())).toContain('DELETE detailsRequested {j1}');
+  });
+
   it('answers nothing when the visit is no longer ours, and needs a place', async () => {
     for (const visit of [
       undefined,
@@ -241,6 +247,58 @@ describe('ending a visit (#372)', () => {
     expect(update(asIs.input())).toBe(
       'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2"',
     );
+  });
+
+  it('records the waiting descriptions and takes the settled requests out of the set (#381)', async () => {
+    const { store, input } = client();
+    await store.endVisit(BOARD, OWN, { detailsWanted: 3, detailsDone: ['j1', 'j2'] });
+    expect(update(input())).toBe(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", counts.detailsWanted = 3 DELETE detailsRequested {j1,j2}',
+    );
+    const nothing = client();
+    await nothing.store.endVisit(BOARD, OWN, { detailsDone: [] });
+    expect(update(nothing.input())).not.toContain('DELETE');
+    await expect(store.endVisit(BOARD, OWN, { detailsWanted: -1 })).rejects.toThrow(RangeError);
+  });
+
+  it('queues a details visit at once for descriptions a run had no time for (#381)', async () => {
+    const { store, input } = client();
+    await store.endVisit(BOARD, OWN, { queueDetails: true, open: 2 });
+    const visit = Object.values(input().ExpressionAttributeValues).find(
+      (value) => (value as { state?: string })?.state === 'queued',
+    ) as Record<string, unknown>;
+    expect(visit).toMatchObject({
+      state: 'queued',
+      seq: 5,
+      reason: 'details',
+      queuedAt: NOW.toISOString(),
+    });
+    // From the store's own ID source, as every other ID it writes.
+    expect(visit.visitId).toBe('w3');
+    expect(visit.visitId).not.toBe(OWN.visitId);
+    expect(condition(input())).toBe(
+      `${OURS('running')} AND NOT (status IN ("opted_out", "paused", "removed"))`,
+    );
+    expect(update(input())).not.toContain('status =');
+    // Its daily try counts from this one, as when the planner queues it.
+    expect(update(input())).toContain(`detailsQueuedAt = "${NOW.toISOString()}"`);
+  });
+
+  it('never queues one on a board a person paused, opted out or removed meanwhile (#381)', async () => {
+    for (const end of [{ status: 'ok' as const }, {}]) {
+      const { store, input } = client((_, call) => {
+        if (call === 0) throw conditionFailed();
+        return { Attributes: {} };
+      });
+      await expect(store.endVisit(BOARD, OWN, { ...end, queueDetails: true })).resolves.toBe(
+        'status_kept',
+      );
+      expect(update(input(0))).toContain('"state":"queued"');
+      expect(update(input(1))).toContain(
+        'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
+      );
+      expect(update(input(1))).not.toContain('detailsQueuedAt');
+    }
   });
 
   it('records a pending close', async () => {

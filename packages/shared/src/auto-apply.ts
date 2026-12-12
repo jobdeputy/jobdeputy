@@ -306,7 +306,8 @@ export function autoApplyRefusals(input: {
     companyName?: string;
     locations: { text: string }[];
     applyUrl?: string;
-    jobUrl: string;
+    /** #385: a brought job has none unless the person gave its link. */
+    jobUrl?: string;
     agentScore?: number;
     atsScore?: number | null;
   };

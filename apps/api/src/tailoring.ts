@@ -23,6 +23,7 @@ import {
   type AiSource,
   type CrawlLimitsConfig,
   callerFromEvent,
+  companyLimitFor,
   createLogger,
   createTailoringInput,
   DOWNLOAD_URL_SECONDS,
@@ -194,13 +195,16 @@ export async function tailoringJobs(
   ]);
   const ranked = rankShown(shown).map((r) => r.jobId);
   const found = new Map((await deps.jobs.getSummaries(userId, ranked)).map((j) => [j.jobId, j]));
-  return ranked
-    .map((id) => found.get(id))
-    .filter(
-      (j): j is NonNullable<typeof j> =>
-        j !== undefined && j.closedAt === undefined && !isHidden(j),
-    )
-    .slice(0, Math.min(TAILORING_JOBS, perCompany));
+  return (
+    ranked
+      .map((id) => found.get(id))
+      .filter(
+        (j): j is NonNullable<typeof j> =>
+          j !== undefined && j.closedAt === undefined && !isHidden(j),
+      )
+      // #385: a brought employer's jobs are not held to the jobs-per-company limit.
+      .slice(0, Math.min(TAILORING_JOBS, companyLimitFor(companyKey, perCompany)))
+  );
 }
 
 /** Precondition: the caller's tier is applied and writes are refused while deleting. */

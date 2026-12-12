@@ -254,6 +254,17 @@ describe('relevance worker: a run', () => {
     );
   });
 
+  it('never hides a job the person brought for its low score, but still ranks it (#385)', async () => {
+    const pasted = job('weak', { title: 'Data Engineer', origin: 'pasted' });
+    const { deps } = setup({ jobs: [pasted], crawl: { candidates: ['weak'] } });
+    expect(await processRecord(record(), deps)).toBe('done');
+    expect(deps.runs.saveCall.mock.calls[0]?.[0].scores).toEqual([
+      { jobId: 'weak', relevance: expect.objectContaining({ score: 10 }) },
+    ]);
+    const [, decisions] = deps.jobs.applyRelevance.mock.calls[0] ?? [];
+    expect(decisions).toEqual([{ jobId: 'weak', limitState: 'counted' }]);
+  });
+
   it('leaves out jobs no longer candidates or closed meanwhile', async () => {
     const closed = job('closed', { closedAt: NOW.toISOString() });
     const dropped = job('dropped', {

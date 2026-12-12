@@ -23,6 +23,7 @@ import {
   type AiSource,
   activeLimitMessage,
   aiProvider,
+  bringJobInput,
   type Caller,
   CRAWL_ERRORS,
   type CrawlLimitsConfig,
@@ -58,6 +59,7 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { AgentWrite } from './authorize.js';
+import { BRING_JOB_ROUTE, bringJob } from './brought-jobs.js';
 import {
   type CatalogDeps,
   catalogDeps,
@@ -257,6 +259,8 @@ export function crawlView(c: Crawl) {
     sourceId: c.sourceId,
     url: c.url,
     ...(c.kind ? { kind: c.kind } : {}),
+    // #385: the job a brought job's crawl makes (never its text: the job holds that).
+    ...(c.paste ? { paste: { jobId: c.paste.jobId } } : {}),
     ...(c.parentCrawlId ? { parentCrawlId: c.parentCrawlId } : {}),
     status: c.status,
     ...(c.aiSource ? { aiSource: c.aiSource } : {}),
@@ -323,7 +327,7 @@ export const ACTIVE_RETRY_AFTER_SECONDS = 30;
  * as long as its company crawls: it is stale when it has not moved on (`updatedAt`: a company
  * queued, an attempt started, or one ended) for `STALE_LIST_MS`. Until then it is a crawl.
  */
-const isActive = (c: Crawl | undefined, now: number) =>
+export const isActive = (c: Crawl | undefined, now: number) =>
   c !== undefined &&
   ACTIVE_CRAWL_STATUSES.includes(c.status) &&
   (crawlsCompanies({ kind: c.kind, childIds: c.childIds })
@@ -351,7 +355,7 @@ export function listSourceOf(url: URL, testHost: string | undefined): ListSource
  * Ends a crawl that stopped without finishing (for example its message was lost):
  * clearly failed, audited, and its active slot freed.
  */
-async function endStale(deps: CrawlsDeps, crawl: Crawl) {
+export async function endStale(deps: CrawlsDeps, crawl: Crawl) {
   logger.warn('Ending a stale crawl', { crawlId: crawl.crawlId });
   await deps.repo.finish(
     crawl,
@@ -361,7 +365,7 @@ async function endStale(deps: CrawlsDeps, crawl: Crawl) {
       name: 'crawl.failed',
       entity: { type: 'crawl', id: crawl.crawlId },
       actor: 'system',
-      summary: `Crawl failed: ${new URL(crawl.url).hostname} (internal)`,
+      summary: `Crawl failed: ${crawl.kind === 'paste' ? 'a brought job' : new URL(crawl.url).hostname} (internal)`,
       detail: { code: 'internal' },
     },
   );
@@ -371,7 +375,7 @@ async function endStale(deps: CrawlsDeps, crawl: Crawl) {
  * Frees active slots held by crawls that are finished, gone, or stale. Returns how many
  * were freed. Keeps a user from being blocked forever by a crawl that never finished.
  */
-async function healActiveSlots(userId: string, deps: CrawlsDeps): Promise<number> {
+export async function healActiveSlots(userId: string, deps: CrawlsDeps): Promise<number> {
   const ids = await deps.repo.getActiveCrawlIds(userId);
   const crawls = await Promise.all(ids.map((id) => deps.repo.getCrawl(userId, id)));
   const now = deps.now();
@@ -388,7 +392,7 @@ async function healActiveSlots(userId: string, deps: CrawlsDeps): Promise<number
 }
 
 /** This page's crawl, if one is queued or running (and not stale). */
-async function activeCrawlOf(userId: string, sourceId: string, deps: CrawlsDeps) {
+export async function activeCrawlOf(userId: string, sourceId: string, deps: CrawlsDeps) {
   const activeId = (await deps.repo.getSource(userId, sourceId))?.activeCrawlId;
   if (activeId === undefined) return undefined;
   const crawl = await deps.repo.getCrawl(userId, activeId);
@@ -677,6 +681,14 @@ export async function route(event: Event, base: CrawlsDeps): Promise<HttpRespons
       if (!input.success) return validationProblem(input.error, requestId);
       // Only the web app's tokens reach this route (not in EXTENSION_API_ROUTES).
       return startCrawl(caller, input.data, 'web', deps, requestId);
+    }
+    case BRING_JOB_ROUTE: {
+      const body = parseJsonBody(event.body, event.isBase64Encoded);
+      if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
+      const input = bringJobInput.safeParse(body);
+      if (!input.success) return validationProblem(input.error, requestId);
+      // #385: only the web app's tokens reach this route (not in EXTENSION_API_ROUTES).
+      return bringJob(caller, input.data, 'web', deps, requestId, 'pasted');
     }
     case 'GET /me/crawls': {
       const query = pageQuery.safeParse(event.queryStringParameters ?? {});

@@ -1,4 +1,6 @@
 import type { CatalogJob } from '@jobdeputy/shared';
+import { TEXT_TRIES } from './details.js';
+import { afterFieldChange } from './facets.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { type BoardTier, boardTier, FAILING_AFTER, nextVisitAt, nextWave } from './plan.js';
 
@@ -333,6 +335,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(job.companyName ? { companyName: job.companyName } : {}),
     ...(job.externalId ? { externalId: job.externalId } : {}),
     ...(job.postedAt ? { postedAt: job.postedAt } : {}),
+    ...(job.revisedAt ? { revisedAt: job.revisedAt } : {}),
     // Hashed with the places in one order, so a feed that lists them in another order at the
     // next read has not changed the job. They are stored in the order the feed gave. (A job
     // with more places than are kept, 20, is cut in feed order before it reaches here: on a
@@ -340,8 +343,8 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     contentHash: contentHash({ ...job, locations: inOrder(job.locations) }),
     ...readingAttributes(reading),
     dupKey: dupKey(employer, job.title, keyCity(job)),
-    // The hash only, never the text: it shows a changed description and a repost. The text is
-    // stored with the description step (#381).
+    // The hash only, never the text: it shows a changed description and a repost. The text
+    // itself goes to S3 (#381, the worker).
     ...(job.description ? { descriptionHash: descriptionHash(job.description) } : {}),
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
@@ -356,8 +359,11 @@ export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
 /**
  * Whether the listing differs from the stored job in what a reader sees. `postedAt` alone is
  * not a change: some feeds give it as "3 days ago", which moves every day. A list without
- * descriptions says nothing about the stored description: an edit to the text alone, with the
- * same title, places and links, is not seen on such a board (a known limit, in catalog.md).
+ * descriptions says nothing about the stored description; the posting's own revision, where
+ * the feed gives one (Greenhouse, #381), only has its text fetched again (`revised`): it is no
+ * change of the listing, since a feed may move it for edits nobody sees. Elsewhere an edit to
+ * the text alone, with the same title, places and links, is not seen (a known limit, in
+ * catalog.md).
  *
  * #380: only what the feed gave counts, never what the classifier read of it. The countries
  * compared are the feed's own (`listedValues`, as before #380), not the stored `countries`, which
@@ -381,6 +387,15 @@ function differs(stored: CatalogJob, listed: Posting, job: ExtractedJob): boolea
     (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
   );
 }
+
+/**
+ * The posting was edited since it was stored, by its own revision. A job stored without one was
+ * not: it records its revision at its next write (`unrecorded`).
+ */
+const revised = (stored: Pick<CatalogJob, 'revisedAt'>, listed: Pick<CatalogJob, 'revisedAt'>) =>
+  stored.revisedAt !== undefined &&
+  listed.revisedAt !== undefined &&
+  stored.revisedAt !== listed.revisedAt;
 
 /**
  * The role a `dupKey` names: its title and city, without the employer. Within one board that is
@@ -531,7 +546,11 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
 }
 
 export interface JobWrite {
-  kind: 'new' | 'changed' | 'reopened';
+  /**
+   * `revised` (#381): only the posting's own revision moved. The job is written for its text to
+   * be fetched again, keeping `changedAt`: no change of the listing, nor of the board.
+   */
+  kind: 'new' | 'changed' | 'reopened' | 'revised';
   job: CatalogJob;
 }
 
@@ -557,12 +576,19 @@ export interface ListDiff {
    * in nothing else.
    */
   unread: number;
+  /** #381: the IDs of `unread` (the description step writes none of them either). */
+  unreadIds: string[];
+  /** #381: jobs past `UNRECORDED_PER_READ` left without their revision (read the list again). */
+  revisionsLeft?: true;
   /**
    * #380: of `unread`, the jobs the catalog does not hold open (new, closed or expired): an
    * adapter that reads a page only when it changed (the sitemap's) would not name them again.
    */
   unreadNotOpen: number;
 }
+
+/** #381: jobs stored before revisions were kept that one read records the revision of. */
+export const UNRECORDED_PER_READ = 100;
 
 /**
  * Compares a page of the board's list with its stored jobs (steps 3 and 4 of a visit).
@@ -588,9 +614,11 @@ export function diffListed(
     seen: [],
     reclassified: [],
     unread: 0,
+    unreadIds: [],
     unreadNotOpen: 0,
   };
   const done = new Set<string>();
+  let unrecordedLeft = UNRECORDED_PER_READ;
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
     done.add(job.jobId);
@@ -600,6 +628,7 @@ export function diffListed(
     const old = stored.get(job.jobId);
     if (next === undefined) {
       diff.unread++;
+      diff.unreadIds.push(job.jobId);
       if (old === undefined || isExpired(old, now) || old.closedAt !== undefined) {
         diff.unreadNotOpen++;
       }
@@ -625,7 +654,30 @@ export function diffListed(
 
     const reopened = old.closedAt !== undefined;
     const changed = differs(old, next, job);
-    if (!reopened && !changed) {
+    // Written only for a text that was or is to be fetched: a revision of a job nobody wants
+    // the text of changes nothing stored.
+    // A job stored before revisions were kept (#381) records its revision once, so a later
+    // edit of its text is seen; nothing else about it changes.
+    // At most `UNRECORDED_PER_READ` of them in one read of a page, so the one-time write of a
+    // big board's revisions is spread over its visits.
+    // The ones past it flag the diff, so the list is read again rather than answered "unchanged".
+    const toRecord =
+      !reopened &&
+      !changed &&
+      old.revisedAt === undefined &&
+      next.revisedAt !== undefined &&
+      (old.detail.state === 'fetched' || old.detail.state === 'wanted');
+    const unrecorded = toRecord && unrecordedLeft > 0;
+    if (unrecorded) unrecordedLeft -= 1;
+    else if (toRecord) diff.revisionsLeft = true;
+    const revisedOnly =
+      !reopened &&
+      !changed &&
+      ((revised(old, next) &&
+        // A posting edited after it was found gone is asked for again (its `goneAt` goes).
+        (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted')) ||
+        unrecorded);
+    if (!reopened && !changed && !revisedOnly) {
       if (options.classify !== undefined) {
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
         let again: CatalogJob | 'unread' | undefined = withReading(
@@ -641,6 +693,7 @@ export function diffListed(
         }
         if (again === 'unread') {
           diff.unread++;
+          diff.unreadIds.push(job.jobId);
           continue;
         }
         if (again !== undefined) diff.reclassified.push(again);
@@ -649,47 +702,99 @@ export function diffListed(
       continue;
     }
     // Whether the text may have changed: a list that carries it says. One that does not cannot,
-    // so a change to what a reader sees (`contentHash`) counts as one: descriptions are fetched
-    // for new or changed jobs. A new link, key or country alone fetches nothing again.
+    // so a change to what a reader sees (`contentHash`), or a new revision of the posting
+    // (#381), counts as one: descriptions are fetched for new or changed jobs. A new link, key
+    // or country alone fetches nothing again.
     const newText =
       next.descriptionHash !== undefined
         ? next.descriptionHash !== old.descriptionHash
-        : next.contentHash !== old.contentHash;
+        : next.contentHash !== old.contentHash || revised(old, next);
     // A description already fetched (for a launched field, or because a person's search keeps
     // the job) stays for unchanged text, whatever the field; for changed text it is fetched
     // again. One still waited for stays waited for, through any number of writes. One never
     // asked for is wanted only for a launched field.
     const had = old.detail.state === 'fetched';
     const waiting = old.detail.state === 'wanted';
+    // #381: a job whose field changed keeps no facts of the old one.
+    const moved = afterFieldChange(old, next.field);
+    // A fetched text read for another field is read again for a launched new one (#517: from
+    // its stored file), so its facts are the new field's.
     const detail: CatalogJob['detail'] =
-      had && !newText
+      // A fetched job given up after its tries (`tries`) is not asked again until its listing
+      // changes, even for a new field's facts.
+      (had &&
+        !newText &&
+        (!(moved.dropFacets && wanted) || (old.detail.tries ?? 0) >= TEXT_TRIES)) ||
+      // A revision of one waited for (its old text served meanwhile or not): as it was.
+      (waiting && revisedOnly && old.detail.kept !== true) ||
+      // #517: one whose old text is served while its new one is waited for (`stale`) stays so
+      // through any write that leaves its text as it was.
+      (waiting && old.detail.stale === true && !newText) ||
+      // Wanted again only for its facts (`kept`): still so, its text still served.
+      (waiting && old.detail.kept === true && !newText && wanted)
         ? old.detail
-        : wanted || had || waiting
-          ? { state: 'wanted' }
-          : { state: 'not_needed' };
+        : waiting && old.detail.kept === true && !newText
+          ? // Its new field no longer wants facts: its text is the job's still, served.
+            {
+              state: 'fetched',
+              // Its tries kept: a posting that failed is not given more.
+              ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+              ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+            }
+          : had && !newText
+            ? // Read again for the new field's facts; the text it has is still served.
+              {
+                state: 'wanted',
+                kept: true,
+                // A posting that failed is not given more tries.
+                ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+                ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+              }
+            : // #517 (S2): a revision alone of a text the job has (fetched, or wanted again only
+              // for its facts): the new text is fetched, and the old one served meanwhile. Its
+              // tries go with it, as a `kept` job's do: a posting whose fetch was given up gets
+              // one try at a revision, not 3 more at every one (a feed's `updated_at` may churn).
+              revisedOnly && (had || (waiting && old.detail.kept === true))
+              ? {
+                  state: 'wanted',
+                  stale: true,
+                  ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
+                  ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
+                }
+              : wanted || had || waiting
+                ? { state: 'wanted' }
+                : { state: 'not_needed' };
     diff.writes.push({
-      kind: reopened ? 'reopened' : 'changed',
+      kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
         ...next,
         // A list without descriptions keeps the hash of the text fetched earlier, while that
         // text is still taken to be the job's: a job that changed has no known text until it
         // is fetched again, and must not be matched (as a repost, as a duplicate) by the old.
-        ...(next.descriptionHash === undefined && old.descriptionHash !== undefined && !newText
+        // A revision alone changes nothing the hash stands for (the same title, places, links)
+        // until the text read again replaces it.
+        ...(next.descriptionHash === undefined &&
+        old.descriptionHash !== undefined &&
+        (!newText || revisedOnly)
           ? { descriptionHash: old.descriptionHash }
           : {}),
         // What the description step read from the text stays while the text does.
-        ...(next.facets === undefined && old.facets !== undefined && !newText
+        // So do they through a revision alone, until the text read again replaces them.
+        ...(next.facets === undefined &&
+        old.facets !== undefined &&
+        (!newText || revisedOnly) &&
+        !moved.dropFacets
           ? { facets: old.facets }
           : {}),
         // Where a remote job is open (#372, #380): kept from the stored job only while the
         // text is the same, the job is still remote and the feed's places are as they were (the
         // stored ones may come from the fetched description, #381); otherwise this reading's,
         // none included.
-        ...(!newText && keepsRemote(old, next, job.locations)
+        ...((!newText || revisedOnly) && keepsRemote(old, next, job.locations)
           ? { remoteCountries: old.remoteCountries }
           : {}),
         firstSeenAt: old.firstSeenAt,
-        changedAt: at,
+        changedAt: revisedOnly ? old.changedAt : at,
         rev: old.rev + 1,
         ...(old.repostOf ? { repostOf: old.repostOf } : {}),
         ...(old.repostOf && old.repostSeenAt ? { repostSeenAt: old.repostSeenAt } : {}),
@@ -770,7 +875,8 @@ const readPart = (job: Partial<CatalogJob>) =>
  * is stored already: only jobs whose result changed are written (a new `classifierVersion` alone
  * is no reason to write). The write keeps everything the reading does not decide: the posting,
  * `contentHash`, `dupKey` (it places the job in the snapshots' shards, and a new one would make the
- * job new to readers), the description's `descriptionHash`, `detail` and `facets`, the repost link
+ * job new to readers), the description's `descriptionHash`, `detail` and `facets` (#381: no
+ * facets once the field changed: they were the old field's), the repost link
  * and the dates. `rev` goes up, so the publisher takes it; `changedAt` is the write's time, as on
  * every write of a job.
  */
@@ -845,14 +951,50 @@ function withReading(
     facets,
     ...kept
   } = stored;
+  // #381: a changed field's facts are the old field's: none are kept.
+  const moved = afterFieldChange(stored, next.field ?? stored.field);
   const wanted =
-    stored.detail.state === 'not_needed' &&
+    ((stored.detail.state === 'not_needed' &&
+      // #381: not a posting found gone, or given up after its tries.
+      stored.detail.goneAt === undefined &&
+      stored.detail.tries === undefined) ||
+      // #381: a text read for the old field is read again, for the new field's facts (not one
+      // given up after its tries, until its listing changes).
+      (stored.detail.state === 'fetched' &&
+        moved.dropFacets &&
+        (stored.detail.tries ?? 0) < TEXT_TRIES)) &&
     wantsDescription?.(next.field ?? stored.field, next.countries ?? []) === true;
   return {
     ...kept,
     ...next,
-    ...(facets !== undefined ? { facets } : {}),
-    ...(wanted ? { detail: { state: 'wanted' as const } } : {}),
+    ...(facets !== undefined && !moved.dropFacets ? { facets } : {}),
+    ...(wanted
+      ? {
+          detail:
+            stored.detail.state === 'fetched'
+              ? {
+                  state: 'wanted' as const,
+                  kept: true as const,
+                  // A posting that failed is not given more tries.
+                  ...(stored.detail.triedAt !== undefined
+                    ? { triedAt: stored.detail.triedAt }
+                    : {}),
+                  ...(stored.detail.tries !== undefined ? { tries: stored.detail.tries } : {}),
+                }
+              : { state: 'wanted' as const },
+        }
+      : stored.detail.kept === true &&
+          wantsDescription?.(next.field ?? stored.field, next.countries ?? []) !== true
+        ? // #381: wanted only for facts its new field no longer wants: its text served again.
+          {
+            detail: {
+              state: 'fetched' as const,
+              // Its tries kept: a posting that failed is not given more.
+              ...(stored.detail.triedAt !== undefined ? { triedAt: stored.detail.triedAt } : {}),
+              ...(stored.detail.tries !== undefined ? { tries: stored.detail.tries } : {}),
+            },
+          }
+        : {}),
     changedAt: now.toISOString(),
     rev: stored.rev + 1,
   };

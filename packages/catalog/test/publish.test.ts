@@ -187,6 +187,22 @@ describe('where a job is published', () => {
     expect(placements(plain)).toEqual([{ country: 'us', field: 'unclassified', family: 'none' }]);
   });
 
+  it('serves a text read again for a new field’s facts meanwhile (#381)', async () => {
+    const { store, shard } = memory();
+    const kept = job('1', { detail: { state: 'wanted', kept: true } });
+    await publish(store, [{ new: kept }]);
+    const line = shard()?.lines[0] as unknown as Record<string, unknown> | undefined;
+    expect(line?.hasDescription).toBe(true);
+  });
+
+  it('serves the text a revised posting had while its new one is waited for (#517)', async () => {
+    const { store, shard } = memory();
+    const stale = job('1', { detail: { state: 'wanted', stale: true } });
+    await publish(store, [{ new: stale }]);
+    const line = shard()?.lines[0] as unknown as Record<string, unknown> | undefined;
+    expect(line?.hasDescription).toBe(true);
+  });
+
   it('gives a reader only the attributes a line is made of', async () => {
     // What a visit keeps for itself (the feed's own values, #380's `asListed`) is not for
     // readers: a new attribute reaches a line only when `lineOf` names it.

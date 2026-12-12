@@ -17,6 +17,7 @@ import {
   setAutoApplyInput,
   setAutoApplyRulesInput,
 } from '@jobdeputy/shared/auto-apply';
+import { bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
 import {
   COVER_LETTER_ERRORS,
   createCoverLetterInput,
@@ -170,6 +171,8 @@ export function createFakeApi({
   const roles = new Map<string, Record<string, unknown>[]>();
   const documents = new Map<string, FakeDocument[]>();
   const crawls = new Map<string, FakeCrawl[]>();
+  /** #385: each person's brought jobs, newest first (saved once their crawl's stage passes). */
+  const brought = new Map<string, FakeBrought[]>();
   /** #52: each person's jobs that left `new` (applied to, or later), by job ID. */
   const stages = new Map<string, Map<string, FakeStage>>();
   /** #51 PR C: each person's tailored résumés, newest first. */
@@ -1102,9 +1105,13 @@ export function createFakeApi({
       const myStages = stages.get(me) ?? new Map<string, FakeStage>();
       stages.set(me, myStages);
       /** The fake's jobs, each with its stage (#52), as the API lists them. */
+      const myBrought = brought.get(me) ?? [];
+      /** #385: a brought job is saved once its crawl's first stage has passed. */
+      const isSaved = (each: FakeBrought) => now() - each.startedAt >= crawlMs;
       const myJobs = (): Record<string, unknown>[] =>
         fakeCompanies(myCrawls.map(crawlView))
           .flatMap((company) => company.jobs as Record<string, unknown>[])
+          .concat(myBrought.filter(isSaved).map(broughtSummary))
           .map((job) => {
             const moved = myStages.get(String(job.jobId));
             const match = matchOf(String(job.jobId));
@@ -1641,6 +1648,25 @@ export function createFakeApi({
         return myJobs().find((each) => each.jobId === stageOf) as T;
       }
       const jobId = /^\/me\/jobs\/([0-9a-f]{32})$/.exec(path)?.[1];
+      // #385: a brought job, as the person gave it, with its match (removable).
+      const broughtJob = myBrought.find(
+        (each) =>
+          isSaved(each) &&
+          each.jobId === (jobId ?? /^\/me\/jobs\/([0-9a-f]{32})\/catalog-ref$/.exec(path)?.[1]),
+      );
+      if (broughtJob && path.endsWith('/catalog-ref') && method === 'DELETE') {
+        if (!broughtJob.match) throw new ApiError('conflict', { status: 409, code: 'no-match' });
+        delete broughtJob.match;
+      }
+      if (broughtJob) {
+        const job = myJobs().find((each) => each.jobId === broughtJob.jobId);
+        return {
+          ...job,
+          description: broughtJob.description,
+          descriptionTruncated: false,
+          ...(broughtJob.match ? { catalogMatch: broughtJob.match } : {}),
+        } as T;
+      }
       if (jobId && method === 'GET') {
         const job = myJobs().find((each) => each.jobId === jobId);
         if (!job) throw new ApiError('not-found', { status: 404 });
@@ -1659,6 +1685,45 @@ export function createFakeApi({
               }
         ) as T;
       }
+      if (path === '/me/jobs' && method === 'POST') {
+        // #385: checked as the API checks it (packages/shared `bringJobInput`, `broughtLink`).
+        const parsed = bringJobInput.safeParse(body);
+        const link = parsed.success && parsed.data.link ? broughtLink(parsed.data.link) : undefined;
+        if (!parsed.success || (parsed.data.link && !link)) {
+          const paths = parsed.success
+            ? ['link']
+            : parsed.error.issues.map((issue) => String(issue.path[0] ?? ''));
+          throw new ApiError('invalid', {
+            status: 400,
+            fieldErrors: paths.map((at) => ({ path: at, message: 'Invalid' })),
+          });
+        }
+        // A company named "Daily limit" finds the day's searches used.
+        if (/daily limit/i.test(parsed.data.companyName)) {
+          throw new ApiError('too-many', { status: 429, code: 'daily-limit-reached' });
+        }
+        lastCrawl += 1;
+        const job: FakeBrought = {
+          crawlId: `fake-crawl-${lastCrawl}`,
+          jobId: lastCrawl.toString(16).padStart(32, 'b'),
+          title: parsed.data.title,
+          companyName: parsed.data.companyName,
+          description: parsed.data.description,
+          ...(parsed.data.location ? { location: parsed.data.location } : {}),
+          ...(link ? { link } : {}),
+          createdAt: new Date(now()).toISOString(),
+          startedAt: now(),
+          // A job at Acme (a board the fake's catalog reads) is matched to its posting there.
+          ...(/^acme$/i.test(parsed.data.companyName)
+            ? { match: { title: parsed.data.title, companyName: 'Acme' } }
+            : {}),
+        };
+        brought.set(me, [job, ...myBrought]);
+        return broughtCrawl(job, now(), crawlMs) as T;
+      }
+      const followed = /^\/me\/crawls\/([^/?]+)$/.exec(path)?.[1];
+      const followedJob = myBrought.find((each) => each.crawlId === followed);
+      if (followedJob && method === 'GET') return broughtCrawl(followedJob, now(), crawlMs) as T;
       if (path === '/me/crawls' && method === 'POST') {
         // The API's own check of the address (packages/shared/src/crawl.ts), then one at a time.
         const checked = parseCrawlUrl(String((body as { url?: unknown })?.url ?? ''));
@@ -1985,6 +2050,60 @@ interface FakeStage {
 interface FakeCrawl {
   view: Record<string, unknown>;
   startedAt: number;
+}
+
+/** #385: a job the person brought, and the catalog posting it was matched to, if any. */
+interface FakeBrought {
+  crawlId: string;
+  jobId: string;
+  title: string;
+  companyName: string;
+  description: string;
+  location?: string;
+  link?: string;
+  createdAt: string;
+  startedAt: number;
+  match?: { title: string; companyName?: string };
+}
+
+/** #385: a brought job's crawl, as the API shows it: queued, then succeeded with its one job. */
+function broughtCrawl(job: FakeBrought, at: number, crawlMs: number): Record<string, unknown> {
+  const done = at - job.startedAt >= crawlMs;
+  // Scored a while after it is saved, as the relevance worker does.
+  const scored = at - job.startedAt >= 2 * crawlMs;
+  return {
+    crawlId: job.crawlId,
+    url: `paste:${job.jobId}`,
+    kind: 'paste',
+    paste: { jobId: job.jobId },
+    aiSource: 'platform',
+    status: done ? 'succeeded' : 'queued',
+    ...(done
+      ? {
+          stats: { jobsFound: 1, jobsRelevant: 1 },
+          finishedAt: new Date(job.startedAt + crawlMs).toISOString(),
+          relevance: { status: scored ? 'done' : 'running' },
+        }
+      : {}),
+    createdAt: job.createdAt,
+  };
+}
+
+/** #385: a brought job as a list gives it: always shown, scored as the AI would. */
+function broughtSummary(job: FakeBrought): Record<string, unknown> {
+  return {
+    jobId: job.jobId,
+    title: job.title,
+    companyKey: `name:${job.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    companyName: job.companyName,
+    locations: job.location ? [{ text: job.location }] : [],
+    ...(job.link ? { jobUrl: job.link } : {}),
+    origin: 'pasted',
+    ...(job.match ? { matched: true } : {}),
+    firstSeenAt: job.createdAt,
+    hasDescription: true,
+    relevance: { score: 72, reasons: ['You brought this job', 'Matches your target role'] },
+  };
 }
 
 /** Counted across every fake, as résumés are. */

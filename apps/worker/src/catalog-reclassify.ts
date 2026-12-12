@@ -131,8 +131,10 @@ export async function reclassifyVisit(run: {
     return held('settings_unreadable');
   }
   const [switches, costMode] = settings;
+  // #381: a text is wanted only where it can be had, as on a list visit (not, say, Rippling's).
+  const textsReadable = adapter.supports.descriptionInList || adapter.readJob !== undefined;
   const wants = (field: string, countries: readonly string[]) =>
-    isLaunched(switches, field, countries);
+    textsReadable && isLaunched(switches, field, countries);
   // As a list visit is gated (no request is made, so an adapter tripped by the site's answers
   // does not matter here).
   const block = visitBlockedBy(switches, costMode, adapter, board.lane, false);

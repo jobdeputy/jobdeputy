@@ -90,6 +90,8 @@ export async function readDescriptions(
       stats.failed += 1;
       continue;
     }
+    // #385: only a brought job has no link: it has its text, and is never on a board.
+    if (job.jobUrl === undefined) continue;
     try {
       const posting = await adapter.readJob(
         board,

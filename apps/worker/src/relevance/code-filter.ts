@@ -82,6 +82,8 @@ export type FilterReason =
   | 'workplace'
   | 'employment_type'
   | 'salary_below'
+  /** #385: a job the person brought: always kept (relevance/fit.ts). */
+  | 'brought'
   | `excluded_word:${string}`;
 
 export interface JobFilter {
