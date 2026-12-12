@@ -10,8 +10,8 @@ describe('the premium badge (#153)', () => {
     await renderApp(createFakeAuth({ delay: 0, signedInAs: 'paid@example.com', premium: true }));
     const banner = await screen.findByRole('banner');
     await within(banner).findAllByText('Premium');
-    // One for phones (under the wordmark), one beside Sign out from `md` up; CSS shows one.
-    expect(within(banner).getAllByText('Premium')).toHaveLength(2);
+    // One, beside Sign out on every screen size: the tagline keeps its place under the wordmark.
+    expect(within(banner).getAllByText('Premium')).toHaveLength(1);
     expect(within(banner).getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 

@@ -225,6 +225,13 @@ function firstCountry(profile: Profile): Country {
  * `onDone` opens the app.
  */
 export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () => void }) {
+  // While the set-up is on screen, the page doesn't bounce or pull to refresh (base.css).
+  useEffect(() => {
+    document.documentElement.dataset.settingUp = '';
+    return () => {
+      delete document.documentElement.dataset.settingUp;
+    };
+  }, []);
   const text = copy.getStarted;
   const [index, setIndex] = useState(0);
   const step: FlowStep = FLOW[index] ?? 'resume';
