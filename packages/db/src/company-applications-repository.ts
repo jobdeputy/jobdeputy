@@ -385,17 +385,10 @@ export class CompanyApplicationsRepository {
         const each = read.map(({ key, current }) => ({ key, current, others: kept(current) }));
         if (counting) {
           const { limit, days } = counting;
-          // #531: other jobs' automatic packets still out count too (never this job's own: the
-          // person may finish it by hand, and that ends its hold).
-          const counted = mergeApplied([
-            ...each.map((one) => one.others),
-            heldTimes(
-              each.map((one) => one.current.held),
-              job.jobId,
-              now,
-              days,
-            ),
-          ]);
+          // Applications only: a stage change records an application already made, and another
+          // job's automatic packet still out (a hold) never refuses that (#531, the maintainer's
+          // call). Holds count where a new submission starts: Matches and auto-apply.
+          const counted = mergeApplied(each.map((one) => one.others));
           const until = cooldownUntil(Object.values(counted), now, limit, days);
           if (until !== undefined) return { refuse: { until, limit, days } };
           // Its own earlier entry (applied, undone after a later stage, applied again) keeps its

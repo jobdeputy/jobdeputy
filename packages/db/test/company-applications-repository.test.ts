@@ -1,4 +1,5 @@
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { cooldownUntil } from '@jobdeputy/shared/applications';
 import { describe, expect, it } from 'vitest';
 import {
   APPLIED_KEEP_DAYS,
@@ -384,7 +385,7 @@ describe('a reserved packet holds the cooldown (#529)', () => {
     expect(cooldownTimes(items, 'j3', LATER, 30)).toEqual([HOLD_COUNTED]);
   });
 
-  describe('#531: applying by hand counts other jobs’ packets still out', () => {
+  describe('#531: a stage change records an application already made, whatever packet is out', () => {
     /** One place left at Acme, then j1's automatic packet out (A1, to 13:00). */
     async function packetOut() {
       const s = setup();
@@ -399,10 +400,24 @@ describe('a reserved packet holds the cooldown (#529)', () => {
       return s;
     }
 
-    it('another job at the employer is refused while the packet is out, until its hour ends', async () => {
-      const { guard } = await packetOut();
+    it('a manual record at the employer while another job’s packet is out succeeds, keeping the hold', async () => {
+      const { guard, write, stored } = await packetOut();
+      await write(await guard.check(job('j2'), apply, LATER));
+      expect(stored()?.applied).toHaveProperty('j2', LATER.toISOString());
+      expect(stored()?.held).toEqual({ A1: hold('j1') });
+      // Three real applications now: the next record is refused, as before.
+      expect(await guard.check(job('j3'), apply, LATER)).toHaveProperty('refuse');
+    });
+
+    it('a manual record at the limit because of real applications is still refused', async () => {
+      const { guard, write } = await packetOut();
+      await write(await guard.check(job('z'), apply, new Date(daysAgo(5))));
       expect(await guard.check(job('j2'), apply, LATER)).toEqual({
-        refuse: { until: hold('j1').expiresAt, limit: 3, days: 30 },
+        refuse: {
+          until: new Date(Date.parse(daysAgo(20)) + 30 * 86_400_000).toISOString(),
+          limit: 3,
+          days: 30,
+        },
       });
     });
 
@@ -413,14 +428,17 @@ describe('a reserved packet holds the cooldown (#529)', () => {
       expect(stored()).not.toHaveProperty('held');
     });
 
-    it('a hold past its hour doesn’t count', async () => {
-      const { guard } = await packetOut();
-      expect(await guard.check(job('j2'), apply, new Date(hold('j1').expiresAt))).toHaveProperty(
-        'items',
-      );
+    it('Matches’ count: the hold counts while it runs, never for its own job, and not past its hour', async () => {
+      const { repo } = await packetOut();
+      const items = [...(await repo.list(USER)).values()];
+      const until = (jobId: string, at: Date) =>
+        cooldownUntil(cooldownTimes(items, jobId, at, 30), at, 3, 30);
+      expect(until('j2', LATER)).toBe(hold('j1').expiresAt);
+      expect(until('j1', LATER)).toBeUndefined();
+      expect(until('j2', new Date(hold('j1').expiresAt))).toBeUndefined();
     });
 
-    it('a packet reserved between the read and the write fails the apply’s version: read again, refused', async () => {
+    it('a packet reserved between the read and the write fails the apply’s version: read again, recorded with the hold kept', async () => {
       const { t, repo, guard } = setup();
       await guard.check(job('x'), apply, new Date(daysAgo(20))).then(async (c) => {
         if ('items' in c && c.items)
@@ -442,8 +460,14 @@ describe('a reserved packet holds the cooldown (#529)', () => {
       await expect(
         t.client.send(new TransactWriteCommand({ TransactItems: checked.items })),
       ).rejects.toMatchObject({ name: 'TransactionCanceledException' });
-      // setStage reads again: now refused.
-      expect(await guard.check(job('j2'), apply, LATER)).toHaveProperty('refuse');
+      // setStage reads again: recorded, and the packet's hold kept.
+      const again = await guard.check(job('j2'), apply, LATER);
+      if (!('items' in again) || !again.items) throw new Error('no item');
+      await t.client.send(new TransactWriteCommand({ TransactItems: again.items }));
+      expect(t.items.get(`${USER}|APPLIED#${ACME}`)).toMatchObject({
+        applied: { j2: LATER.toISOString() },
+        held: { A1: hold('j1') },
+      });
     });
 
     it('Matches reads the holds with the applications', async () => {
