@@ -356,6 +356,9 @@ describe('the snapshot’s lines (#382)', () => {
     };
     const now = day({ repair: going });
     expect(now?.text).toContain('wrote 0 file(s); it goes on in another leg.');
+    expect(day({ repair: { ...going, leg: '2' } })?.text).toContain(
+      'Weekly repair: the last run (leg 2 so far, at 2026-12-09 06:45:00.000 UTC)',
+    );
     expect(now?.text).not.toContain('Needs a look');
     expect(now?.text).not.toContain('stopped early');
     expect(REPAIR_LEG_LOGGED_MS).toBe(35 * 60_000);
@@ -373,7 +376,7 @@ describe('the snapshot’s lines (#382)', () => {
       'wrote 0 file(s); it started another leg, which never logged a line.',
     );
     expect(died?.text).toContain(
-      "- The weekly repair started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it) on its last run.",
+      "- The weekly repair started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it; the archive days it was handed, if any, are not done either) on its last run.",
     );
     expect(died?.subject).toContain("the catalog's repair needs a look");
     // A run of several legs: the last line's run totals are the run's, not the leg's.

@@ -499,6 +499,13 @@ export interface RepairReport {
   stoppedAt?: string;
   /** With `stoppedAt`: the family the run had come to there, which a run that goes on starts at. */
   stoppedFamily?: string;
+  /**
+   * Where the run began to compare: the first country and field, and family in it, it came
+   * to. A run that stops there got no further (a leg of a run is then not followed by
+   * another).
+   */
+  startedAt?: string;
+  startedFamily?: string;
   /** Countries and fields that could not be repaired (and `archive`), each with its reason. */
   failed: string[];
 }
@@ -644,6 +651,10 @@ export async function repairSnapshots(deps: RepairDeps): Promise<RepairReport> {
       const hidden = new Map<string, number>();
       const marked = new Set<string>();
       for (const family of [...families].sort().filter(reached)) {
+        if (report.startedAt === undefined) {
+          report.startedAt = id;
+          report.startedFamily = family;
+        }
         if (deps.outOfTime?.()) {
           stop('time', family);
           break run;

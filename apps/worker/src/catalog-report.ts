@@ -198,7 +198,7 @@ export function snapshotLines(
     const partial = wentOn ? undefined : repair.partial;
     const legNo = num(repair, 'leg');
     lines.push(
-      `Weekly repair: the last run (${legNo > 1 ? `${legNo} legs, the last at ` : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
+      `Weekly repair: the last run (${legNo > 1 ? (wentOn && !lost ? `leg ${legNo} so far, at ` : `${legNo} legs, the last at `) : ''}${repair.repairAt ?? 'unknown'} UTC) found ${real} real difference(s) and wrote ${total('runWritten', 'written')} file(s)${rebuilt > 0 ? `; it rebuilt ${rebuilt} file(s)` : ''}${unbuilt > 0 ? `; it left ${unbuilt} file(s) unwritten` : ''}${partial ? `; it stopped early (${partial})` : ''}${wentOn ? (lost ? '; it started another leg, which never logged a line' : '; it goes on in another leg') : ''}${failedRun ? '; part of it failed' : ''}.`,
     );
     // Files it could not write stay wrong until a run writes them: asked every day.
     if (unbuilt > 0) {
@@ -213,7 +213,7 @@ export function snapshotLines(
       ...(partial ? [`stopped early (${partial})`] : []),
       ...(lost
         ? [
-            "started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it)",
+            "started another leg that never logged a line (it died or Lambda's queue dropped it: a shared stack's failure queue has it; the archive days it was handed, if any, are not done either)",
           ]
         : []),
     ];

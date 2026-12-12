@@ -708,7 +708,7 @@ describe('the legs of a run (#382)', () => {
     expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
     expect(next).not.toHaveBeenCalled();
     expect(send.mock.calls[0]?.[0].text).toContain(
-      'this leg got no further than where it began (no family compared, no day of the archive done)',
+      'this leg stopped where it began to compare, with no day of the archive done',
     );
     expect(send.mock.calls[0]?.[0].text).toContain('Run it again by hand');
   });
@@ -788,6 +788,24 @@ describe('the legs of a run (#382)', () => {
     );
     expect(done).toMatchObject({ partial: 'time', stoppedAt: 'gb/it', stoppedFamily: 'software' });
     expect(done.families).toBeGreaterThan(0);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('starts no next leg after a first leg that stopped at the first family it came to', async () => {
+    const next = vi.fn(async (_event: NextLeg) => {});
+    // The archive is done (a later leg's), and its time is up at the first family.
+    const done = await runRepair(
+      outOfTimeAtTheFiles(TWO).d,
+      's',
+      undefined,
+      { run: RUN, leg: 2, reads: 0, archived: true },
+      next,
+    );
+    expect(done).toMatchObject({
+      partial: 'time',
+      startedAt: done.stoppedAt,
+      startedFamily: done.stoppedFamily,
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -956,6 +974,18 @@ describe('the legs of a run (#382)', () => {
     const allowed = skippedLegEmail('s', { run: RUN, leg: 2 }, 'in/it', true).text;
     expect(allowed).toContain('with the event {"from":"in/it","massRemovals":true},');
     expect(allowed).toContain('each with its own email if it had anything to tell');
+    expect(allowed).toContain('nor the archive of closed jobs ahead of their expiry done');
+    const owed = skippedLegEmail(
+      's',
+      { run: RUN, leg: 2, archiveFrom: '2026-12-14' },
+      'in/it',
+    ).text;
+    expect(owed).toContain(
+      'nor the archive of closed jobs ahead of their expiry done from 2026-12-14',
+    );
+    expect(skippedLegEmail('s', { run: RUN, leg: 2, archived: true }, 'in/it').text).not.toContain(
+      'nor the archive',
+    );
   });
 
   it('logs a skipped later leg as its run’s last line, stopped where it was to start', async () => {
