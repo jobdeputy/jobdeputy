@@ -320,7 +320,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
   }, []);
   const back = () => setIndex((current) => Math.max(current - 1, 0));
-  const [country, setCountry] = useState<Country>(() => firstCountry(profile));
+  const [country] = useState<Country>(() => firstCountry(profile));
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'
@@ -483,15 +483,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 line={text.rights.line}
                 hint={text.pickOne}
               >
-                {/* #473: the country here (it was on the name screen): the options follow it. */}
-                <Group label={text.name.countryLabel}>
-                  <Options
-                    values={COUNTRIES}
-                    labels={text.name.countries}
-                    chosen={[country]}
-                    onToggle={setCountry}
-                  />
-                </Group>
+                {/* #417: no country to pick: the person's own (where they live, or their
+                    browser's), named in the title; the options follow it. */}
                 <Options
                   values={RIGHTS}
                   labels={text.rights.options[country]}

@@ -58,6 +58,10 @@ describe('the signed-in app', () => {
     fireEvent.click(await screen.findByText('Engineering manager'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    // #417: only the person's own country: no country to pick, its options shown.
+    for (const other of ['United States', 'United Kingdom', 'India']) {
+      expect(screen.queryByRole('button', { name: other })).toBeNull();
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Green card holder' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: 'When can you start?' });
