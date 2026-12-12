@@ -133,6 +133,25 @@ export function companyLimitFor(companyKey: string, limit: number): number {
   return companyKey.startsWith(BROUGHT_COMPANY_PREFIX) ? BROUGHT_PER_COMPANY : limit;
 }
 
+/** A catalog key on Workday's shared host: `workday:<host>/<tenant>/<site>` (0034). */
+const WORKDAY_TENANT_KEY = /^workday:([^/]+)\/[^/]+\/([^/]+)$/;
+
+/**
+ * #518: the per-person `companyKey` of the board a brought job is matched to (its
+ * `catalogRef`), whose applications its cooldown shares; none for a job not brought or not
+ * matched. It is the catalog's board key, except on Workday's shared host, where the catalog's
+ * key names the tenant and a crawl's does not (`workday:<host>/<site>`, 0034).
+ */
+export function matchedCompanyKey(job: {
+  companyKey: string;
+  catalogRef?: { boardKey: string };
+}): string | undefined {
+  if (!job.companyKey.startsWith(BROUGHT_COMPANY_PREFIX) || !job.catalogRef) return undefined;
+  const key = job.catalogRef.boardKey;
+  const shared = WORKDAY_TENANT_KEY.exec(key);
+  return shared ? `workday:${shared[1]}/${shared[2]}` : key;
+}
+
 /**
  * `jobs.dedupeKey` of a brought job: its employer, title and place, cleaned (a link is kept as a
  * field, never in the key: the same job brought with and without it is one job, and one careers

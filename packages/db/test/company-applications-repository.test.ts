@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   APPLIED_KEEP_DAYS,
   CompanyApplicationsRepository,
+  cooldownKeys,
+  mergeApplied,
   type StageGuardCheck,
 } from '../src/index.js';
 import { fakeTable } from './fake-ddb.js';
@@ -28,10 +30,10 @@ function setup(current = rule) {
   const t = fakeTable();
   const repo = new CompanyApplicationsRepository(t.client, 'Usage');
   const guard = repo.guard(USER, async () => current);
-  /** Writes the guard's item alone, as setStage's transaction would. */
+  /** Writes the guard's items alone, as setStage's transaction would. */
   const write = async (checked: StageGuardCheck) => {
-    if (!('item' in checked) || !checked.item) throw new Error('no item');
-    await t.client.send(new TransactWriteCommand({ TransactItems: [checked.item] }));
+    if (!('items' in checked) || !checked.items?.length) throw new Error('no item');
+    await t.client.send(new TransactWriteCommand({ TransactItems: checked.items }));
   };
   const stored = () => t.items.get(`${USER}|APPLIED#${ACME}`);
   return { t, repo, guard, write, stored };
@@ -59,7 +61,7 @@ describe('CompanyApplicationsRepository (#52 PR E)', () => {
       },
     });
     // Another company is not affected.
-    expect(await guard.check(job('k1', 'lever:globex'), apply, NOW)).toHaveProperty('item');
+    expect(await guard.check(job('k1', 'lever:globex'), apply, NOW)).toHaveProperty('items');
     expect(await repo.list(USER)).toEqual(
       new Map([[ACME, { j0: daysAgo(20), j1: daysAgo(10), j2: daysAgo(1) }]]),
     );
@@ -83,7 +85,7 @@ describe('CompanyApplicationsRepository (#52 PR E)', () => {
     // Now j2, j3, j4 count: refused, until exactly 30 days after j2, when it no longer counts.
     expect(await guard.check(job('j9'), apply, NOW)).toHaveProperty('refuse');
     const later = new Date(Date.parse(daysAgo(29)) + 30 * 86_400_000);
-    expect(await guard.check(job('j9'), apply, later)).toHaveProperty('item');
+    expect(await guard.check(job('j9'), apply, later)).toHaveProperty('items');
   });
 
   it('an undone apply frees its place; an undo of one not counted writes nothing', async () => {
@@ -92,7 +94,7 @@ describe('CompanyApplicationsRepository (#52 PR E)', () => {
     expect(await guard.check(job('j3'), apply, NOW)).toHaveProperty('refuse');
     await write(await guard.check(justApplied('j1'), undo, NOW));
     expect(Object.keys(stored()?.applied as object).sort()).toEqual(['j0', 'j2']);
-    expect(await guard.check(job('j3'), apply, NOW)).toHaveProperty('item');
+    expect(await guard.check(job('j3'), apply, NOW)).toHaveProperty('items');
     // Applied before the cooldown existed (no entry): nothing to take out.
     expect(await guard.check(job('old'), undo, NOW)).toEqual({});
   });
@@ -194,5 +196,92 @@ describe('CompanyApplicationsRepository (#52 PR E)', () => {
       ConsistentRead: true,
       Key: { userId: USER, sk: `APPLIED#${ACME}` },
     });
+  });
+});
+
+describe('a brought job matched to a catalog posting shares its cooldown (#518)', () => {
+  const BROUGHT = 'name:acme';
+  /** A brought job at Acme, matched to the Greenhouse board's posting. */
+  const brought = (jobId: string) => ({
+    jobId,
+    companyKey: BROUGHT,
+    catalogRef: { boardKey: ACME, jobId: 'catalog-1' },
+  });
+  const one = { limit: 1, days: 30 };
+
+  it('brought, then crawled: applying to the brought job cools the board down', async () => {
+    const { t, guard, write, stored } = setup(one);
+    const checked = await guard.check(brought('b1'), apply, NOW);
+    // Both items, in one transaction: its own employer's and the board's.
+    expect('items' in checked && checked.items?.length).toBe(2);
+    await write(checked);
+    expect(t.items.get(`${USER}|APPLIED#${BROUGHT}`)?.applied).toEqual({ b1: NOW.toISOString() });
+    expect(stored()?.applied).toEqual({ b1: NOW.toISOString() });
+    // The board's crawled job is now refused.
+    expect(await guard.check(job('crawled'), apply, NOW)).toHaveProperty('refuse');
+  });
+
+  it('crawled, then brought: an application at the board cools the brought job down', async () => {
+    const { guard, write, stored } = setup(one);
+    await write(await guard.check(job('crawled'), apply, new Date(daysAgo(1))));
+    // A crawled job's apply writes its board's item only.
+    expect(stored()?.applied).toEqual({ crawled: daysAgo(1) });
+    expect(await guard.check(brought('b1'), apply, NOW)).toEqual({
+      refuse: {
+        until: new Date(Date.parse(daysAgo(1)) + 30 * 86_400_000).toISOString(),
+        limit: 1,
+        days: 30,
+      },
+    });
+    // Not matched: its own employer's applications only.
+    expect(await guard.check({ jobId: 'b2', companyKey: BROUGHT }, apply, NOW)).toHaveProperty(
+      'items',
+    );
+  });
+
+  it('an undo takes its entry out of both, and a write the board raced is tried again', async () => {
+    const { t, guard, write, stored } = setup();
+    await write(await guard.check(brought('b1'), apply, NOW));
+    const undone = { ...brought('b1'), appliedAt: NOW.toISOString(), stageAt: NOW.toISOString() };
+    await write(await guard.check(undone, undo, NOW));
+    expect(t.items.get(`${USER}|APPLIED#${BROUGHT}`)?.applied).toEqual({});
+    expect(stored()?.applied).toEqual({});
+    // Each item keeps its own version: a stale board item fails the transaction.
+    const first = await guard.check(brought('b2'), apply, NOW);
+    await write(await guard.check(job('crawled'), apply, NOW));
+    await expect(write(first)).rejects.toMatchObject({ name: 'TransactionCanceledException' });
+  });
+
+  it('reads the merged applications for the packet; a posting counted in both, once', async () => {
+    const { repo, guard, write } = setup();
+    await write(await guard.check(brought('b1'), apply, new Date(daysAgo(2))));
+    await write(await guard.check(job('crawled'), apply, NOW));
+    expect(await repo.getFor(USER, brought('b9'))).toEqual({
+      b1: daysAgo(2),
+      crawled: NOW.toISOString(),
+    });
+    expect(mergeApplied([{ a: daysAgo(1) }, { a: daysAgo(3), b: NOW.toISOString() }])).toEqual({
+      a: daysAgo(3),
+      b: NOW.toISOString(),
+    });
+  });
+
+  it('keys: the board’s per-person key, a Workday tenant left out on the shared host', () => {
+    expect(cooldownKeys(brought('b1'))).toEqual([BROUGHT, ACME]);
+    expect(cooldownKeys(job('crawled'))).toEqual([ACME]);
+    // A crawled job's own catalogRef adds nothing: only a brought job's match does.
+    expect(cooldownKeys({ ...job('c'), catalogRef: { boardKey: 'lever:acme' } })).toEqual([ACME]);
+    expect(
+      cooldownKeys({
+        companyKey: BROUGHT,
+        catalogRef: { boardKey: 'workday:wd1.myworkdaysite.com/acme/careers' },
+      }),
+    ).toEqual([BROUGHT, 'workday:wd1.myworkdaysite.com/careers']);
+    expect(
+      cooldownKeys({
+        companyKey: BROUGHT,
+        catalogRef: { boardKey: 'workday:acme.wd5.myworkdayjobs.com/external' },
+      }),
+    ).toEqual([BROUGHT, 'workday:acme.wd5.myworkdayjobs.com/external']);
   });
 });

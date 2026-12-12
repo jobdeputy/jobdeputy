@@ -918,6 +918,48 @@ describe('GET /me/matches (#52)', () => {
     expect(d.applications.list).toHaveBeenCalledWith('user-a');
   });
 
+  it('a brought job matched to a board counts that board’s applications too (#518)', async () => {
+    const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
+      stored({
+        c: { companyKey: 'lever:globex' },
+        // D was brought, and matched to Acme's Greenhouse posting.
+        d: {
+          companyKey: 'name:initech',
+          origin: 'pasted',
+          catalogRef: { boardKey: 'greenhouse:acme', jobId: 'catalog-1' },
+        },
+      }).filter((j) => ids.includes(j.jobId)),
+    );
+    const d = deps({ getSummaries }, shown);
+    d.applications.list.mockResolvedValue(
+      new Map([
+        [
+          'greenhouse:acme',
+          {
+            x1: '2026-09-20T08:00:00.000Z',
+            x2: '2026-10-01T00:00:00.000Z',
+            // D's own apply, written to the board's item too: never counted against D.
+            [id('d')]: '2026-10-09T00:00:00.000Z',
+          },
+        ],
+        ['name:initech', { x3: '2026-10-02T00:00:00.000Z', [id('d')]: '2026-10-09T00:00:00.000Z' }],
+      ]),
+    );
+    const body = JSON.parse((await route(event('GET /me/matches'), d)).body as string);
+    const until = Object.fromEntries(
+      body.jobs.map((j: { title: string; coolingDownUntil?: string }) => [
+        j.title,
+        j.coolingDownUntil,
+      ]),
+    );
+    // D: Acme's two and Initech's one are three (D's own entry, in both, never counts).
+    expect(until.D).toBe('2026-10-20T08:00:00.000Z');
+    // Acme's own jobs: its two and D's apply are three, so they cool down as well.
+    expect(until.A).toBe('2026-10-20T08:00:00.000Z');
+    // Globex's C is untouched.
+    expect(until.C).toBeUndefined();
+  });
+
   it('keeps a brought job 90 days after it was brought (#385)', async () => {
     // 60 days ago: kept (90 days for a brought job); 100 days ago: gone.
     const kept = await call(

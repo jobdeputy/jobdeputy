@@ -1154,7 +1154,8 @@ export class JobRepository {
       },
       auditPut(audit, userId, at),
       // After them, so the job stays first and the audit entry second.
-      ...(checked.item ? [checked.item] : []),
+      // #518: one item per company the cooldown counts (a matched brought job's board's too).
+      ...(checked.items ?? []),
       // #125: last, after the guard (if any).
       ...marks.map((m) => m.item),
       // #248: after the marks, before the grant's guard.
@@ -1174,7 +1175,7 @@ export class JobRepository {
         // Each item's code at its own place in the transaction, as built.
         const failed = (item: unknown) =>
           codes?.[items.indexOf(item as never)] === 'ConditionalCheckFailed';
-        if (checked.item && failed(checked.item)) return 'guard-changed';
+        if (checked.items?.some(failed)) return 'guard-changed';
         const lost = marks.filter((m) => failed(m.item)).map((m) => m.documentId);
         if (lost.length > 0) return { gone: lost };
         // #248: the streak changed meanwhile (another record): read it again.

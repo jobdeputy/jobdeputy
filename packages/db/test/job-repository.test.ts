@@ -962,7 +962,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        { check: async () => ({ item: guardItem }) },
+        { check: async () => ({ items: [guardItem] }) },
       );
       expect(r).toMatchObject({
         kind: 'ok',
@@ -1039,7 +1039,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        { check: async () => ({ item: guardItem }) },
+        { check: async () => ({ items: [guardItem] }) },
       );
       // 2 cooldown races (under the 3 tries) and both versions pruned meanwhile: still applied.
       expect(r).toMatchObject({ kind: 'ok', job: { status: 'applied' } });
@@ -1143,7 +1143,7 @@ describe('JobRepository.setStage (#52)', () => {
 
     it('writes the guard item last in the same transaction, with the time it records', async () => {
       const { c, send } = store([job]);
-      const g = guard([{ item: guardItem }]);
+      const g = guard([{ items: [guardItem] }]);
       const r = await repo(c).setStage(
         USER,
         J,
@@ -1191,7 +1191,7 @@ describe('JobRepository.setStage (#52)', () => {
         if (++tries === 1) throw codes('None', 'None', 'ConditionalCheckFailed');
         return {};
       });
-      const g = guard([{ item: guardItem }, { refuse: { until: 'U', limit: 3, days: 30 } }]);
+      const g = guard([{ items: [guardItem] }, { refuse: { until: 'U', limit: 3, days: 30 } }]);
       // The second read sees the other apply: now the company cools down.
       const r = await repo(c).setStage(
         USER,
@@ -1217,7 +1217,7 @@ describe('JobRepository.setStage (#52)', () => {
           { stage: 'applied', from: 'new' },
           audit,
           async () => 9,
-          guard([{ item: guardItem }]),
+          guard([{ items: [guardItem] }]),
         ),
       ).rejects.toBeInstanceOf(ConcurrentUpdateError);
       expect(busy.send.mock.calls.filter((x) => x[0] instanceof TransactWriteCommand)).toHaveLength(
@@ -1233,7 +1233,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        guard([{ item: guardItem }]),
+        guard([{ items: [guardItem] }]),
       );
       expect(r).toMatchObject({ kind: 'conflict', job: { status: 'applied' } });
     });

@@ -436,7 +436,7 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
         } as never,
       })),
     };
-    const companyApplied = { get: vi.fn(async () => ({ applied: {}, version: 0 })) };
+    const companyApplied = { getFor: vi.fn(async (): Promise<Record<string, string>> => ({})) };
     const made = deps({
       jobs: { get: vi.fn(async () => ready) },
       versions: {
@@ -578,13 +578,10 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
 
   it('the company cooldown and the day’s cap refuse it', async () => {
     const { d, companyApplied, autoApply } = autoDeps();
-    companyApplied.get.mockResolvedValueOnce({
-      applied: {
-        a: '2026-12-01T00:00:00.000Z',
-        b: '2026-12-02T00:00:00.000Z',
-        c: AT.toISOString(),
-      },
-      version: 3,
+    companyApplied.getFor.mockResolvedValueOnce({
+      a: '2026-12-01T00:00:00.000Z',
+      b: '2026-12-02T00:00:00.000Z',
+      c: AT.toISOString(),
     });
     autoApply.usedToday.mockResolvedValueOnce(5);
     expect(JSON.parse((await ask(d)).body).reasons).toEqual(['cooling_down', 'daily_cap']);

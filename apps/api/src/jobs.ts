@@ -9,11 +9,13 @@ import {
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
+  cooldownKeys,
   documentClient,
   isHidden,
   type Job,
   JobRepository,
   type JobSummaryItem,
+  mergeApplied,
   type SentResult,
   ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
@@ -491,8 +493,8 @@ async function matches(userId: string, deps: JobsDeps) {
   // As the stage change counts: a job's own entry (undone after a later stage) never counts
   // against applying to it again.
   const cooling = (job: JobSummaryItem) => {
-    const byJob = applied.get(job.companyKey);
-    if (!byJob) return undefined;
+    // #518: a matched brought job counts its board's applications too.
+    const byJob = mergeApplied(cooldownKeys(job).map((key) => applied.get(key) ?? {}));
     const others = Object.entries(byJob).flatMap(([id, at]) => (id === job.jobId ? [] : [at]));
     return cooldownUntil(others, now, limits.applyCompanyLimit, limits.applyCooldownDays);
   };

@@ -63,7 +63,7 @@ sequenceDiagram
   User->>Web: I applied
   Web->>API: PUT /me/jobs/{jobId}/stage {stage: applied, from: new}
   API->>J: GetItem (consistent)
-  API->>U: GetItem APPLIED#<companyKey> (consistent; applying, or undoing an apply not yet moved on)
+  API->>U: GetItem APPLIED#<companyKey> (consistent; applying, or undoing an apply not yet moved on;<br/>#518: a matched brought job also its board's)
   alt gone / not at "from"
     API-->>Web: 404 / 409 stage-changed (with the job as it is now)
   else 3 applications to the company in the last 30 days (PR E)
@@ -71,7 +71,7 @@ sequenceDiagram
   else
     API->>J: TransactWriteItems: SET status, stageAt, appliedAt, appliedResumeId, appliedCoverLetterId, REMOVE ttl<br/>if status = from; ADD the job to each version's appliedJobIds
     API->>A: (same transaction) PutItem job.stage_changed
-    API->>U: (same transaction) PutItem APPLIED# + this job, if still at the version read<br/>(changed meanwhile: read both again, at most 3 tries, then 409 try-again)
+    API->>U: (same transaction) PutItem APPLIED# + this job, if still at the version read<br/>(#518: a matched brought job, both items, each at its own version)<br/>(changed meanwhile: read both again, at most 3 tries, then 409 try-again)
     API-->>Web: 200 the job
   end
   Note over J: appliedAt puts the job in the sparse "applied" index
@@ -83,6 +83,15 @@ From `new` the only move is to `applied` (nothing else has an applied date). The
 ## The company cooldown (PR E)
 
 Applying (`new` → `applied`) to a company the user applied to 3 times in the last 30 days is refused (409 `cooling-down`, with `until`); Matches marks that company's jobs `coolingDownUntil` (a job's own entry never counts against applying to it again, in Matches as in the stage change). Every application counts for 30 days from `appliedAt`, whatever its later stage (withdrawn and rejected too: the company saw it); an apply undone straight away (a "Yes" by mistake) does not count, but one undone after a later stage (set back to applied, then undone) still does; applying to that job again keeps the earlier entry, so undoing the new apply never erases it. The count lives in one `usage` item per company, `APPLIED#<companyKey>`, replaced whole in the stage change's own transaction only at the version read, so two applies at once (two tabs) can never both take the last place: the second reads again and is refused. Applications are kept for 365 days (the longest window an admin can set, so raising the window counts the ones already made), and the item expires (`ttl`) a year after its newest one; one left empty expires at once. In the app (PR E2), the Company column says `Cooling down until <date and time>`, and the job's pane has Manual apply unavailable, saying why and until when; an I applied refused this way (Matches out of date) says so, and Matches read again turns Manual apply off. The app treats a job as cooling down only while `coolingDownUntil` is ahead (by the browser's clock), and draws Matches again when the soonest one ends, so applying opens on time without reading Matches again. The limit and the window are the admin's `applyCompanyLimit` and `applyCooldownDays` ([runbook](../runbooks/crawl-limits.md)). Applications made before PR E have no entry, so they do not count (there were none in prod).
+
+A job brought in (#385, #386) is filed under its employer's name (`name:<employer>`), not under a board. When it is matched to a catalog posting (`catalogRef`), its cooldown is shared with that posting's board (#518), so the same job reached two ways doesn't cool down twice as slowly:
+
+- applying to it reads both `APPLIED#name:<employer>` and the board's `APPLIED#<companyKey>`, counts their applications together (one job in both counted once), and writes its entry to both in the same transaction, each at its own version;
+- the board's key is the one a crawl of it uses: the catalog's board key, except on Workday's shared host, where the catalog's key also names the tenant and a crawl's doesn't (0034);
+- a crawled job applied to writes only its board's item, and a brought job matched to that board counts it when applied to. So applying to either cools down the other, in both orders;
+- Matches counts a matched brought job's applications the same way, and so does the auto-apply check;
+- undoing the apply takes the entry out of each item that holds this apply's time. A match removed after the apply leaves the board's entry to age out;
+- applying to both the brought job and the crawled one counts as two applications. The two have different IDs until the employer table (catalog build step 3) makes them one job.
 
 ## Applications
 
