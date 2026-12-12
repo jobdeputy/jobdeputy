@@ -459,8 +459,9 @@ async function autoChecks(
       resume?.kind === 'resume'
         ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
         : undefined,
-    // As Matches and the stage change count: the job's own entry never counts against it. #529:
-    // another job's packet reserved and still running counts as an application.
+    // The job's own entry never counts against it. #529, #531: another job's packet still out
+    // counts as an application: auto-apply counts holds; the stage change counts applications
+    // only.
     coolingDown: coolingDown(applied, job.jobId, rule, now),
     // #529: and another packet for this very job still out (a call repeated after a timeout).
     alreadyReserved: heldForJob(applied, job.jobId, now),
