@@ -405,7 +405,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #379: engineering managers and engineering team leads are IT (the maintainer's ruling).
   3: 'dd585c887e8e3d05',
   // #515: rules for IT titles dev's seed boards left unclassified.
-  4: '322c196c6fe7b3fc',
+  4: '3fe41dac037cb020',
 };
 
 /**

@@ -142,18 +142,14 @@ const NOT_SOFTWARE_QUALITY = [
   ...['water', 'environmental'],
 ];
 
-/** #515: the data systems of a plant, a grid or a test flight, not a company's computers. */
-const NOT_PLANT_DATA = [
+/**
+ * #515: a plant's, a grid's, a vehicle's, a ship's or a spacecraft's systems, not a company's
+ * own business applications.
+ */
+const NOT_COMPANY_SYSTEMS = [
   ...NOT_COMPUTERS,
-  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft'],
-];
-
-/** #515: a chip's, a car's or a cabin's design systems, not a user interface's. */
-const NOT_UI_DESIGN = [
-  ...NOT_PLANT_DATA,
-  ...['asic', 'chip', 'semiconductor', 'silicon', 'pcb', 'electronic', 'electronics'],
-  ...['automotive', 'vehicle', 'interior', 'interiors', 'cabin'],
-  ...['lighting', 'medical', 'device', 'mechanical', 'optical', 'hvac', 'electrical', 'piping'],
+  ...['plant', 'aerospace', 'flight', 'avionics', 'telemetry', 'aircraft', 'vehicle'],
+  ...['automotive', 'ship', 'vessel', 'marine', 'maritime', 'satellite', 'spacecraft', 'space'],
 ];
 
 /** A front desk that is not IT's. */
@@ -333,11 +329,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'soc analyst' },
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
-      // #515.
-      ...['engineer', 'analyst', 'researcher'].map((role) => ({
-        phrase: `threat research ${role}`,
-        none: ['bio', 'biodefense', 'chemical', 'nuclear', 'counterterrorism', 'physical'],
-      })),
       { phrase: 'threat hunter' },
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
@@ -406,11 +397,9 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data warehousing' },
       { all: ['datawarehouse'] },
       { phrase: 'data migration' },
-      // #515 and the labelled set: a database's or a data platform's reliability engineer.
-      ...['database reliability', 'data reliability', 'data system engineer'].map((phrase) => ({
-        phrase,
-        none: NOT_PLANT_DATA,
-      })),
+      // #515 and the labelled set: a database's reliability engineer.
+      { phrase: 'database reliability engineer' },
+      { phrase: 'database reliability engineering' },
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -473,14 +462,9 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'interaction designer' },
       { phrase: 'interface designer' },
       { phrase: 'website designer' },
-      // #515: "Staff Web Designer", "Web Design Engineer", "Design Systems Engineer".
-      // (A rule comes before the tables: a bare "Web Designer" is 0.9 sure, not the alias's 0.95.)
-      { phrase: 'web designer' },
+      // #515: what the "Web Designer" name misses; a bare one is the name's (0.95 sure).
+      { phrase: 'staff web designer' },
       { phrase: 'web design engineer' },
-      ...['engineer', 'designer', 'developer'].map((role) => ({
-        phrase: `design system ${role}`,
-        none: NOT_UI_DESIGN,
-      })),
       { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
       { phrase: 'level designer' },
       {
@@ -540,12 +524,10 @@ const IT_RULES: readonly TitleRule[] = [
         all: [tech, 'administrator'],
       })),
       { phrase: 'active directory' },
-      // #515: the laptops and phones a company manages.
-      // Not a clinical trial's endpoints ("Endpoint Adjudication Specialist").
-      ...['engineer', 'administrator'].map((role) => ({
-        all: ['endpoint', role],
-        none: [...['clinical', 'trial', 'adjudication', 'study', 'safety', 'efficacy', 'medical']],
-      })),
+      // #515: the laptops and phones a company manages; not a clinical trial's endpoints.
+      { phrase: 'endpoint system engineer' },
+      { phrase: 'endpoint system administrator' },
+      { phrase: 'endpoint management' },
       // A data centre's own IT staff, not its guards, cleaners or builders.
       ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
         phrase: `data center ${role}`,
@@ -592,18 +574,15 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'tech lead' },
       { phrase: 'developer advocate' },
       { phrase: 'developer relation' },
-      // #515: any forward-deployed engineer ("Forward Deployed Reliability Engineer"). A field
-      // service's is refused here, though the tables' exact name may still give it (a known limit).
-      // (Before the pack's name: a bare "Forward Deployed Engineer" is 0.9 sure, not 0.95.)
-      { all: ['forward', 'deployed', 'engineer'], none: ['field', 'maintenance', 'aircraft'] },
-      ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].flatMap((what) =>
-        ['developer', 'engineer'].map((role) => ({ phrase: `${what} ${role}` })),
-      ),
+      // #515: a developer builds software; an AR or VR engineer may build optics or displays.
+      ...['mixed reality', 'augmented reality', 'virtual reality', 'xr'].map((what) => ({
+        phrase: `${what} developer`,
+      })),
       // A company's own business applications, built and run by its IT team.
       ...['business system', 'enterprise application', 'people system'].flatMap((what) =>
         ['engineer', 'developer'].map((role) => ({
           phrase: `${what} ${role}`,
-          none: NOT_PLANT_DATA,
+          none: NOT_COMPANY_SYSTEMS,
         })),
       ),
       { all: ['software', 'solution', 'architect'] },

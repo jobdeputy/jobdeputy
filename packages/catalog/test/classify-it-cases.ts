@@ -794,28 +794,17 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ...it(
     'software',
     'BackendEngineer, Source Code: Repository Services (Ruby)',
-    'Forward Deployed Reliability Engineer',
     'Mixed Reality Developer',
-    'Augmented Reality Engineer',
     'XR Developer',
     'People Systems Engineer',
     'Senior Business Systems Engineer, Quote-to-Cash',
     'Enterprise Applications Engineer, Zendesk',
   ),
-  ...it(
-    'data',
-    'Database Reliability Engineer',
-    'Manager Data Reliability Engineering',
-    'Lead Data Systems Engineer',
-  ),
+  ...it('data', 'Database Reliability Engineer'),
   ...it('cloud', 'Incident Management Engineer'),
-  ...it('it-support', 'Endpoint Systems Engineer', 'Endpoint Administrator'),
-  ...it(
-    'security',
-    'Threat Research Engineer',
-    'Senior Threat Research Engineer, Security Factory: Threat Research',
-  ),
-  ...it('design', 'Senior Design Systems Engineer', 'Web Design Engineer', 'Staff Web Designer'),
+  ...it('it-support', 'Endpoint Systems Engineer', 'Endpoint Management Engineer'),
+  ...it('design', 'Web Design Engineer', 'Staff Web Designer'),
+  ...it('design', 'Web Designer'),
   ...not(
     'A team’s word in the part that names the role, or in a part before it, is another field’s job.',
     'Marketing Data Scientist',
@@ -900,8 +889,6 @@ export const UNCLASSIFIED_515_CASES: readonly TitleCase[] = [
   ),
   ...it('software', 'Forward Deployed Engineer'),
   ...it('data', 'Database Reliability Engineer - Test Infrastructure'),
-  ...it('it-support', 'Endpoint Engineer - Mobile Device Management'),
-  ...it('design', 'Design Systems Engineer (IC)'),
   ...not(
     'A team’s own analyst or data scientist is the team’s job, behind the role too.',
     'Data Analyst - Marketing',
@@ -959,9 +946,13 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
 ];
 
 /**
- * What the pack gets wrong today, with the reason; each is a failing test, so a fix shows.
- * None can be fixed in the pack alone: see the reasons.
+ * #515: titles of IT work whose words also name a hardware, a clinical, a plant's or an
+ * intelligence analyst's job. Rules for them gave new wrong answers in review after review,
+ * so they were dropped (precision first).
  */
+const SAME_WORDS =
+  '#515: the same words name work that is not IT (optics, clinical endpoints, chip and building design systems, plant and spacecraft data systems, terrorism research); dropped for precision.';
+
 /**
  * #515: a team's word (marketing, talent, procurement) behind a building role is whose team it
  * is, not another field's job. The pack refuses its `NOT_IT` words anywhere in the title, and a
@@ -971,6 +962,10 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
 const TEAM_SUFFIX =
   '#515: a team’s word behind the role is refused anywhere in the title; telling a team’s name from its own role was dropped for precision.';
 
+/**
+ * What the pack gets wrong today, with the reason; each is a failing test, so a fix shows.
+ * None can be fixed in the pack alone: see the reasons.
+ */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
   ...[
     'Senior Staff Software Engineer, Marketing Technology',
@@ -980,6 +975,17 @@ export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
     'Machine Learning Engineer, Marketing',
     'BI Developer - Marketing',
   ].map((title): TitleCase => ({ title, field: 'it', why: TEAM_SUFFIX })),
+  ...[
+    'Forward Deployed Reliability Engineer',
+    'Augmented Reality Engineer',
+    'Manager Data Reliability Engineering',
+    'Lead Data Systems Engineer',
+    'Threat Research Engineer',
+    'Senior Threat Research Engineer, Security Factory: Threat Research',
+    'Senior Design Systems Engineer',
+    'Endpoint Administrator',
+    'Endpoint Engineer - Mobile Device Management',
+  ].map((title): TitleCase => ({ title, field: 'it', why: SAME_WORDS })),
   {
     title: 'Data Engineer - Talent Acquisition Operations',
     field: 'it',
