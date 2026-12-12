@@ -2337,6 +2337,41 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    // #517 review: a job wanted again only for its facts (`kept`) settles once too.
+    it('asks no requested kept posting twice, stored or with no text, on a delivery again', async () => {
+      adapterMode.inList = false;
+      try {
+        const kept = { detail: { state: 'wanted', kept: true } } as const;
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
+          jobs: [waitingJob('1', kept), waitingJob('2', kept)],
+          answers: { [posting('1')]: { description: TEXT }, [posting('2')]: {} },
+        });
+        const end = w.deps.visits.endVisit;
+        w.deps.visits.endVisit = async () => {
+          throw new Error('DynamoDB is not answering');
+        };
+        await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+        w.deps.visits.endVisit = end;
+        const asked = w.calls.requests.filter((url) => url.includes('/posting/')).length;
+        expect(asked).toBe(2);
+        expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'fetched' });
+        expect(w.jobs.get('job-1')?.detail.settledAt).toBeDefined();
+        expect(w.jobs.get('job-2')?.detail).toMatchObject({ state: 'fetched', tries: 3 });
+        w.tick(60_000);
+        await runVisit(w.deps, w.message(1));
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(asked);
+        expect(w.calls.ended[0]?.detailsDone).toEqual(expect.arrayContaining(['job-1', 'job-2']));
+        expect(w.jobs.get('job-1')?.detail.state).toBe('fetched');
+        expect(w.jobs.get('job-2')?.detail.state).toBe('fetched');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('asks again, on a delivery again, only a posting our own storage failed for', async () => {
       adapterMode.inList = false;
       try {
