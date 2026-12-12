@@ -138,6 +138,52 @@ test.describe('landing page', () => {
     ).toBe('');
   });
 
+  test('nothing moves after sign-up: no scrollbar flash, the upload area holds its height (#496)', async ({
+    page,
+  }) => {
+    // Watched every frame from the return of the sign-up until the set-up has settled. Two jumps
+    // once showed here: the page's rise under the fading loader made a page that fits the window
+    // 13 px too tall (a scrollbar flashed, the page narrowed then widened), and the upload area
+    // grew from its placeholder when the résumés were read (the footer jumped).
+    await page.addInitScript(() => {
+      if (location.pathname !== '/auth/callback') return;
+      const marks: string[] = [];
+      (window as unknown as { jumpMarks: string[] }).jumpMarks = marks;
+      let footerTop: number | undefined;
+      const start = performance.now();
+      const frame = () => {
+        const html = document.documentElement;
+        if (document.querySelector('h1')?.textContent?.includes('begin with your résumé')) {
+          const scrolls =
+            getComputedStyle(html).overflowY !== 'clip' && html.scrollHeight > window.innerHeight;
+          if (scrolls) marks.push(`scrollable: ${html.scrollHeight} > ${window.innerHeight}`);
+          // Its place in the layout (a transform, the rise, doesn't count): it never moves.
+          const footer = document.querySelector<HTMLElement>('#root footer');
+          const top = footer ? footer.offsetTop : undefined;
+          if (top !== undefined && footerTop !== undefined && Math.abs(top - footerTop) > 1) {
+            marks.push(`footer moved: ${footerTop} -> ${top}`);
+          }
+          if (top !== undefined) footerTop = top;
+        }
+        if (performance.now() - start < 6000) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    await visibleButton(page, 'Get started free').click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /begin with your résumé/ }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Choose a file' }).waitFor();
+    // Long enough for the rise and the fade to end.
+    await page.waitForTimeout(1500);
+    const { marks, fits } = await page.evaluate(() => ({
+      marks: (window as unknown as { jumpMarks: string[] }).jumpMarks,
+      fits: document.documentElement.scrollHeight <= window.innerHeight,
+    }));
+    // A page that is longer than the window scrolls anyway: only one that fits must never.
+    expect(fits ? marks : marks.filter((mark) => !mark.startsWith('scrollable'))).toEqual([]);
+  });
+
   test('"Sign in" goes straight to the sign-in page (#408)', async ({ page }) => {
     await visibleButton(page, 'Sign in').click();
     // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
