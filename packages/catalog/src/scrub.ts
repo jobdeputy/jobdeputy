@@ -643,7 +643,7 @@ const digitsIn = (text: string) => text.replace(/\D/g, '').length;
  */
 function normalise(text: string): string {
   return text
-    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/gu, '')
+    .replace(/[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/gu, '')
     .replace(/[\u00A0\u2007\u202F]/gu, ' ')
     .replace(/\uFE6B/gu, '@')
     .replace(/(?<=[A-Za-z0-9])\u3002(?=[A-Za-z]{2})/gu, '.')

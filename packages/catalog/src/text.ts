@@ -29,6 +29,99 @@ const NAMED: Record<string, string> = {
   pound: '£',
   yen: '¥',
   rupee: '₹',
+  // Marks a page can spell out to hide an address or a number from a plain search (#517).
+  commat: '@',
+  period: '.',
+  comma: ',',
+  colon: ':',
+  semi: ';',
+  lpar: '(',
+  rpar: ')',
+  lsqb: '[',
+  rsqb: ']',
+  lbrack: '[',
+  rbrack: ']',
+  lcub: '{',
+  rcub: '}',
+  lbrace: '{',
+  rbrace: '}',
+  plus: '+',
+  minus: '−',
+  hyphen: '‐',
+  dash: '‐',
+  sol: '/',
+  bsol: '\\',
+  lowbar: '_',
+  num: '#',
+  percnt: '%',
+  dollar: '$',
+  ast: '*',
+  midast: '*',
+  equals: '=',
+  excl: '!',
+  quest: '?',
+  verbar: '|',
+  vert: '|',
+  grave: '`',
+  tab: '\t',
+  newline: '\n',
+  nonbreakingspace: String.fromCharCode(0xa0),
+  ensp: String.fromCharCode(0x2002),
+  emsp: String.fromCharCode(0x2003),
+  numsp: String.fromCharCode(0x2007),
+  puncsp: String.fromCharCode(0x2008),
+  thinsp: String.fromCharCode(0x2009),
+  hairsp: String.fromCharCode(0x200a),
+  // Characters that show nothing: decoded, so the scrubber drops them as it drops typed ones.
+  shy: String.fromCharCode(0xad),
+  zerowidthspace: String.fromCharCode(0x200b),
+  negativeverythinspace: String.fromCharCode(0x200b),
+  negativethinspace: String.fromCharCode(0x200b),
+  negativemediumspace: String.fromCharCode(0x200b),
+  negativethickspace: String.fromCharCode(0x200b),
+  zwnj: String.fromCharCode(0x200c),
+  zwj: String.fromCharCode(0x200d),
+  nobreak: String.fromCharCode(0x2060),
+  applyfunction: String.fromCharCode(0x2061),
+  af: String.fromCharCode(0x2061),
+  invisibletimes: String.fromCharCode(0x2062),
+  it: String.fromCharCode(0x2062),
+  invisiblecomma: String.fromCharCode(0x2063),
+  ic: String.fromCharCode(0x2063),
+};
+
+/** Names HTML still reads without their semicolon (`&nbsp415`), of those that matter here. */
+const LEGACY = new Set(['nbsp', 'shy', 'amp', 'lt', 'gt', 'quot', 'copy', 'reg']);
+
+/** How browsers read `&#128;` to `&#159;`: as the Windows code page's characters. */
+const WINDOWS_1252: Record<number, string> = {
+  128: '€',
+  130: '‚',
+  131: 'ƒ',
+  132: '„',
+  133: '…',
+  134: '†',
+  135: '‡',
+  136: 'ˆ',
+  137: '‰',
+  138: 'Š',
+  139: '‹',
+  140: 'Œ',
+  142: 'Ž',
+  145: '‘',
+  146: '’',
+  147: '“',
+  148: '”',
+  149: '•',
+  150: '–',
+  151: '—',
+  152: '˜',
+  153: '™',
+  154: 'š',
+  155: '›',
+  156: 'œ',
+  158: 'ž',
+  159: 'Ÿ',
 };
 
 function codePoint(value: number): string {
@@ -37,18 +130,40 @@ function codePoint(value: number): string {
     value > 0 &&
     value <= 0x10ffff &&
     !(value >= 0xd800 && value <= 0xdfff);
-  return valid ? String.fromCodePoint(value) : '�';
+  return valid ? (WINDOWS_1252[value] ?? String.fromCodePoint(value)) : '�';
 }
 
-/** Decodes HTML character references once (`&amp;lt;` becomes `&lt;`, not `<`). */
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,8});/gi, (match, ref: string) => {
-    if (ref[0] === '#') {
-      const hex = ref[1] === 'x' || ref[1] === 'X';
-      return codePoint(Number.parseInt(ref.slice(hex ? 2 : 1), hex ? 16 : 10));
-    }
-    return NAMED[ref.toLowerCase()] ?? match;
-  });
+/**
+ * Decodes HTML character references once (`&amp;lt;` becomes `&lt;`, not `<`), as a browser
+ * shows them: numbers with or without the semicolon and with any leading zeros, and a few old
+ * names without it. In a page's text such a name may run into digits (`&nbsp415`); in an
+ * attribute, as HTML reads it, never before `=`, a letter or a digit, so a link's `&copy=2` and
+ * `&reg2=1` stay.
+ */
+export function decodeEntities(text: string, inText = false): string {
+  return text.replace(
+    /&(?:#(x[0-9a-f]+|[0-9]+);?|([a-z]{2,32})(;?))/gi,
+    (
+      match,
+      number: string | undefined,
+      name: string | undefined,
+      semicolon: string,
+      at: number,
+    ) => {
+      if (number !== undefined) {
+        const hex = number[0] === 'x' || number[0] === 'X';
+        const digits = number.slice(hex ? 1 : 0).replace(/^0+(?=.)/, '');
+        // Past seven digits no number is a character; parseInt would only lose precision.
+        if (digits.length > 7) return '�';
+        return codePoint(Number.parseInt(digits, hex ? 16 : 10));
+      }
+      const key = (name as string).toLowerCase();
+      if (semicolon === ';') return NAMED[key] ?? match;
+      const next = text.charAt(at + match.length);
+      const joined = inText ? next === '=' : /^[=0-9]/.test(next);
+      return LEGACY.has(key) && !joined ? (NAMED[key] as string) : match;
+    },
+  );
 }
 
 /** Elements whose content is never text a reader sees. */
@@ -101,7 +216,7 @@ export function htmlToText(html: string): string {
     else if (!INLINE.test(head) && !head.startsWith('</li')) parts.push(' ');
     i = end + 1;
   }
-  return tidy(decodeEntities(parts.join('')));
+  return tidy(decodeEntities(parts.join(''), true));
 }
 
 /** Collapses spaces within lines and blank lines between them. */
@@ -122,7 +237,7 @@ export function tidy(text: string): string {
 /** One line of text: no tags, no line breaks, at most `max` characters. */
 export function oneLine(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined;
-  const text = decodeEntities(String(value))
+  const text = decodeEntities(String(value), true)
     .replace(/<[^>]{0,500}>/g, ' ')
     .replace(/[\s ]+/g, ' ')
     .trim();
