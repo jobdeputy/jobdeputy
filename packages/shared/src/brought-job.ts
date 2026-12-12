@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_URL_LENGTH } from './crawl.js';
+import { WORKDAY_SITE_HOST } from './job-id.js';
 
 /**
  * #385 (decision 0034 §9, docs/flows/catalog.md): a job the person brings themselves, by pasting
@@ -131,6 +132,26 @@ export const BROUGHT_PER_COMPANY = 1000;
 /** The jobs-per-company limit for `companyKey`: `limit`, or `BROUGHT_PER_COMPANY` for a brought employer. */
 export function companyLimitFor(companyKey: string, limit: number): number {
   return companyKey.startsWith(BROUGHT_COMPANY_PREFIX) ? BROUGHT_PER_COMPANY : limit;
+}
+
+/** A catalog key's host, on Workday (`workday:<host>/…`). */
+const WORKDAY_KEY_HOST = /^workday:([^/]+)\//;
+
+/**
+ * #518: the per-person `companyKey` of the board a brought job is matched to (its
+ * `catalogRef`), whose applications its cooldown shares: the catalog's board key, the same value
+ * a crawl of that board uses (0034). None for a job not brought or not matched, and none on
+ * Workday's shared host: there a crawl's key leaves out the tenant, so it can stand for more than
+ * one employer (#400), and sharing it would cool down employers the person never applied to.
+ */
+export function matchedCompanyKey(job: {
+  companyKey: string;
+  catalogRef?: { boardKey: string };
+}): string | undefined {
+  if (!job.companyKey.startsWith(BROUGHT_COMPANY_PREFIX) || !job.catalogRef) return undefined;
+  const key = job.catalogRef.boardKey;
+  const host = WORKDAY_KEY_HOST.exec(key)?.[1];
+  return host !== undefined && WORKDAY_SITE_HOST.test(host) ? undefined : key;
 }
 
 /**

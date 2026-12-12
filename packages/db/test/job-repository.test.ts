@@ -3,6 +3,7 @@ import { GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dyn
 import { VERSION_FACT_FIELDS } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CompanyApplicationsRepository,
   ConcurrentUpdateError,
   GrantGuardError,
   grantGuard,
@@ -13,6 +14,7 @@ import {
   type StageGuardCheck,
   SUMMARY_FIELDS,
 } from '../src/index.js';
+import { fakeTable } from './fake-ddb.js';
 
 const NOW = new Date('2026-09-29T12:00:00.000Z');
 const USER = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -962,7 +964,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        { check: async () => ({ item: guardItem }) },
+        { check: async () => ({ items: [guardItem] }) },
       );
       expect(r).toMatchObject({
         kind: 'ok',
@@ -1039,7 +1041,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        { check: async () => ({ item: guardItem }) },
+        { check: async () => ({ items: [guardItem] }) },
       );
       // 2 cooldown races (under the 3 tries) and both versions pruned meanwhile: still applied.
       expect(r).toMatchObject({ kind: 'ok', job: { status: 'applied' } });
@@ -1143,7 +1145,7 @@ describe('JobRepository.setStage (#52)', () => {
 
     it('writes the guard item last in the same transaction, with the time it records', async () => {
       const { c, send } = store([job]);
-      const g = guard([{ item: guardItem }]);
+      const g = guard([{ items: [guardItem] }]);
       const r = await repo(c).setStage(
         USER,
         J,
@@ -1163,6 +1165,153 @@ describe('JobRepository.setStage (#52)', () => {
         'Put',
       ]);
       expect(tx.input.TransactItems?.[2]).toBe(guardItem);
+      // A crawled job's match is not part of the condition.
+      const update = tx.input.TransactItems?.[0]?.Update;
+      expect(update?.ConditionExpression).not.toContain('#catalogRef');
+    });
+
+    it('#518: a brought job’s two items, written while its match is as read', async () => {
+      const transactions = (send: ReturnType<typeof client>['send']) =>
+        send.mock.calls
+          .map((x) => x[0])
+          .filter((x): x is TransactWriteCommand => x instanceof TransactWriteCommand);
+      const ref = { boardKey: 'greenhouse:acme', jobId: 'catalog-1' };
+      const brought = { jobId: J, status: 'new', companyKey: 'name:acme', origin: 'pasted' };
+      const board = { Put: { TableName: 'Usage', Item: { sk: 'APPLIED#name:acme' } } };
+      const apply = { stage: 'applied', from: 'new' } as const;
+      const matched = store([{ ...brought, catalogRef: ref }]);
+      await repo(matched.c).setStage(
+        USER,
+        J,
+        apply,
+        audit,
+        async () => 9,
+        guard([{ items: [guardItem, board] }]),
+      );
+      const tx = transactions(matched.send)[0];
+      expect(tx?.input.TransactItems?.slice(2)).toEqual([guardItem, board]);
+      const update = tx?.input.TransactItems?.[0]?.Update;
+      expect(update?.ConditionExpression).toContain(
+        '#catalogRef.#refBoard = :wasBoard AND #catalogRef.#refJob = :wasJob',
+      );
+      expect(update?.ExpressionAttributeValues).toMatchObject({
+        ':wasBoard': 'greenhouse:acme',
+        ':wasJob': 'catalog-1',
+      });
+      // Not matched when read: no board item, so no condition on the match.
+      const bare = store([brought]);
+      await repo(bare.c).setStage(
+        USER,
+        J,
+        apply,
+        audit,
+        async () => 9,
+        guard([{ items: [guardItem] }]),
+      );
+      expect(
+        transactions(bare.send)[0]?.input.TransactItems?.[0]?.Update?.ConditionExpression,
+      ).not.toContain('#catalogRef');
+    });
+
+    /**
+     * #518: the stage change with the real cooldown guard, its items in a fake `usage` table (each
+     * Put checked at its version), and the job's own condition failed on demand.
+     */
+    function withUsage(jobs: Record<string, unknown>[], jobFails = 0) {
+      const usage = fakeTable();
+      const cooldown = new CompanyApplicationsRepository(usage.client, 'Usage');
+      let read = 0;
+      let failing = jobFails;
+      const { c, send } = client(async (cmd) => {
+        if (cmd instanceof GetCommand && cmd.input.TableName === 'Jobs') {
+          return { Item: jobs[Math.min(read++, jobs.length - 1)] };
+        }
+        if (cmd instanceof GetCommand) return usage.client.send(cmd);
+        if (cmd instanceof TransactWriteCommand) {
+          const all = cmd.input.TransactItems ?? [];
+          if (failing-- > 0)
+            throw codes('ConditionalCheckFailed', ...all.slice(1).map(() => 'None'));
+          const own = all.filter((item) => item.Put?.TableName === 'Usage');
+          try {
+            await usage.client.send(new TransactWriteCommand({ TransactItems: own }));
+          } catch (error) {
+            const reasons = (error as { CancellationReasons: { Code: string }[] })
+              .CancellationReasons;
+            let k = 0;
+            throw codes(
+              ...all.map((item) =>
+                item.Put?.TableName === 'Usage' ? String(reasons[k++]?.Code) : 'None',
+              ),
+            );
+          }
+          return {};
+        }
+        throw new Error('unexpected command');
+      });
+      return { c, send, usage, guard: cooldown.guard(USER, async () => ({ limit: 3, days: 30 })) };
+    }
+    const matchedTo = (boardKey: string) => ({
+      jobId: J,
+      status: 'new',
+      companyKey: 'name:acme',
+      origin: 'pasted',
+      catalogRef: { boardKey, jobId: 'catalog-1' },
+    });
+
+    it('#518: a board item changed meanwhile: guard-changed, read again, then written', async () => {
+      const { c, usage, guard: g } = withUsage([matchedTo('greenhouse:acme')]);
+      // Another apply at the board lands between this one's read and its write.
+      usage.hooks.beforePut = () => {
+        delete usage.hooks.beforePut;
+        usage.items.set(`${USER}|APPLIED#greenhouse:acme`, {
+          userId: USER,
+          sk: 'APPLIED#greenhouse:acme',
+          applied: { crawled: NOW.toISOString() },
+          version: 1,
+        });
+      };
+      const r = await repo(c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+        g,
+      );
+      expect(r.kind).toBe('ok');
+      expect(usage.items.get(`${USER}|APPLIED#greenhouse:acme`)).toMatchObject({
+        applied: { crawled: NOW.toISOString(), [J]: NOW.toISOString() },
+        version: 2,
+      });
+      expect(usage.items.get(`${USER}|APPLIED#name:acme`)?.applied).toEqual({
+        [J]: NOW.toISOString(),
+      });
+    });
+
+    it('#518: a match changed between the read and the write: read again, the new board written', async () => {
+      // The first write fails on the job's own condition (its match moved); read again, it is
+      // matched to Lever now, and that board's item is the one written.
+      const {
+        c,
+        usage,
+        guard: g,
+      } = withUsage(
+        [matchedTo('greenhouse:acme'), matchedTo('lever:acme'), matchedTo('lever:acme')],
+        1,
+      );
+      const r = await repo(c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+        g,
+      );
+      expect(r.kind).toBe('ok');
+      expect(usage.items.get(`${USER}|APPLIED#lever:acme`)?.applied).toEqual({
+        [J]: NOW.toISOString(),
+      });
+      expect(usage.items.has(`${USER}|APPLIED#greenhouse:acme`)).toBe(false);
     });
 
     it('a cooling-down company: refused with when it ends, and nothing written', async () => {
@@ -1191,7 +1340,7 @@ describe('JobRepository.setStage (#52)', () => {
         if (++tries === 1) throw codes('None', 'None', 'ConditionalCheckFailed');
         return {};
       });
-      const g = guard([{ item: guardItem }, { refuse: { until: 'U', limit: 3, days: 30 } }]);
+      const g = guard([{ items: [guardItem] }, { refuse: { until: 'U', limit: 3, days: 30 } }]);
       // The second read sees the other apply: now the company cools down.
       const r = await repo(c).setStage(
         USER,
@@ -1217,7 +1366,7 @@ describe('JobRepository.setStage (#52)', () => {
           { stage: 'applied', from: 'new' },
           audit,
           async () => 9,
-          guard([{ item: guardItem }]),
+          guard([{ items: [guardItem] }]),
         ),
       ).rejects.toBeInstanceOf(ConcurrentUpdateError);
       expect(busy.send.mock.calls.filter((x) => x[0] instanceof TransactWriteCommand)).toHaveLength(
@@ -1233,7 +1382,7 @@ describe('JobRepository.setStage (#52)', () => {
         { stage: 'applied', from: 'new' },
         audit,
         async () => 9,
-        guard([{ item: guardItem }]),
+        guard([{ items: [guardItem] }]),
       );
       expect(r).toMatchObject({ kind: 'conflict', job: { status: 'applied' } });
     });
@@ -1886,22 +2035,80 @@ describe('JobRepository.removeCatalogRef (#385)', () => {
     });
   }
 
+  const REF = { boardKey: 'greenhouse:acme', jobId: '11' };
+  const transactions = (send: ReturnType<typeof client>['send']) =>
+    send.mock.calls
+      .map((x) => x[0])
+      .filter((x): x is TransactWriteCommand => x instanceof TransactWriteCommand);
+
   it('removes the match and the posting it gave, only on a brought job, with its audit entry', async () => {
-    const { c, send } = store({ userId: USER, jobId: J, origin: 'pasted' });
+    const { c, send } = store({ userId: USER, jobId: J, origin: 'pasted', catalogRef: REF });
     await expect(repo(c).removeCatalogRef(USER, J, audit)).resolves.toMatchObject({ kind: 'ok' });
-    const tx = firstSent<TransactWriteCommand>(send).input.TransactItems ?? [];
+    const tx = transactions(send)[0]?.input.TransactItems ?? [];
     expect(tx[0]?.Update).toMatchObject({
       Key: { userId: USER, jobId: J },
       UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
-      ConditionExpression: 'attribute_exists(#ref) AND #origin IN (:pasted, :agent)',
-      ExpressionAttributeNames: {
-        '#ref': 'catalogRef',
-        '#apply': 'applyUrl',
-        '#origin': 'origin',
-        '#removed': 'matchRemoved',
-      },
+      // #518: while its match (and whether it was applied to) is as read.
+      ConditionExpression:
+        '#origin IN (:pasted, :agent) AND #ref.#refBoard = :board AND #ref.#refJob = :refJob AND attribute_not_exists(#appliedAt)',
+      ExpressionAttributeValues: expect.objectContaining({
+        ':board': REF.boardKey,
+        ':refJob': '11',
+      }),
     });
     expect(tx[1]?.Put?.Item).toMatchObject({ name: 'job.match_removed', userId: USER });
+    expect(tx).toHaveLength(2);
+  });
+
+  it('#518: applied to under the match, its entry leaves the board’s cooldown item too', async () => {
+    const AT = '2026-10-01T00:00:00.000Z';
+    const usage = fakeTable();
+    usage.items.set(`${USER}|APPLIED#greenhouse:acme`, {
+      userId: USER,
+      sk: 'APPLIED#greenhouse:acme',
+      applied: { [J]: AT, other: '2026-10-02T00:00:00.000Z' },
+      version: 4,
+    });
+    const cooldown = new CompanyApplicationsRepository(usage.client, 'Usage');
+    const job = {
+      userId: USER,
+      jobId: J,
+      origin: 'pasted',
+      companyKey: 'name:acme',
+      catalogRef: REF,
+      status: 'applied',
+      appliedAt: AT,
+    };
+    // The first write finds the board's item changed meanwhile: read again, then written.
+    let tries = 0;
+    const { c, send } = store(job, () => {
+      if (++tries === 1) throw cancelled('None');
+      return {};
+    });
+    const release = vi.spyOn(cooldown, 'release');
+    await expect(repo(c).removeCatalogRef(USER, J, audit, cooldown)).resolves.toMatchObject({
+      kind: 'ok',
+    });
+    expect(release).toHaveBeenCalledTimes(2);
+    const tx = transactions(send)[1]?.input.TransactItems ?? [];
+    expect(tx[0]?.Update?.ConditionExpression).toContain('#appliedAt = :appliedAt');
+    expect(tx[0]?.Update?.ExpressionAttributeValues?.[':appliedAt']).toBe(AT);
+    expect(tx[2]?.Put).toMatchObject({
+      TableName: 'Usage',
+      Item: { sk: 'APPLIED#greenhouse:acme', applied: { other: '2026-10-02T00:00:00.000Z' } },
+      ConditionExpression: 'version = :expected',
+      ExpressionAttributeValues: { ':expected': 4 },
+    });
+    // Its own employer's item is never touched: the apply still counts there.
+    expect(tx).toHaveLength(3);
+    // An entry at another time (an earlier application) is not this apply's: left alone.
+    usage.items.set(`${USER}|APPLIED#greenhouse:acme`, {
+      userId: USER,
+      sk: 'APPLIED#greenhouse:acme',
+      applied: { [J]: '2026-09-01T00:00:00.000Z' },
+      version: 5,
+    });
+    expect(await cooldown.release(USER, job, NOW)).toEqual([]);
   });
 
   it('answers no-match for a job with none, and not-found for no job', async () => {
@@ -1917,10 +2124,19 @@ describe('JobRepository.removeCatalogRef (#385)', () => {
     await expect(repo(none.c).removeCatalogRef(USER, J, audit)).resolves.toEqual({
       kind: 'not-found',
     });
-    const other = store(undefined, () => {
-      throw cancelled('ThrottlingError');
+    // Nothing written for either: the job as read answers.
+    expect(transactions(unmatched.send)).toHaveLength(0);
+    // A failure that is not a cancelled transaction is thrown; changed every time, it gives up.
+    const matched = { userId: USER, jobId: J, origin: 'pasted', catalogRef: REF };
+    const other = store(matched, () => {
+      throw new Error('boom');
     });
-    await expect(repo(other.c).removeCatalogRef(USER, J, audit)).rejects.toThrow('cancelled');
+    await expect(repo(other.c).removeCatalogRef(USER, J, audit)).rejects.toThrow('boom');
+    const busy = store(matched, fail);
+    await expect(repo(busy.c).removeCatalogRef(USER, J, audit)).rejects.toThrow(
+      ConcurrentUpdateError,
+    );
+    expect(transactions(busy.send)).toHaveLength(3);
   });
 });
 
@@ -1944,7 +2160,9 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     const match = updates.find((u) => u.UpdateExpression?.includes('#ref'));
     expect(match).toMatchObject({
       UpdateExpression: 'SET #ref = :ref, #apply = :apply',
-      ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(#removed)',
+      // #518: never once it was applied to (it keeps the match it was applied under).
+      ConditionExpression:
+        'attribute_exists(userId) AND attribute_not_exists(#removed) AND attribute_not_exists(#appliedAt)',
       ExpressionAttributeValues: { ':ref': ref, ':apply': 'https://x.example/apply' },
     });
   });
@@ -1957,16 +2175,108 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     expect(Object.values(first.ExpressionAttributeNames ?? {})).not.toContain('matchUnchecked');
   });
 
-  it('brought again with no match now, its old match and apply page go', async () => {
+  it('brought again with no match now, its old match and apply page go (not once applied)', async () => {
     const { c, send } = client(() => ({ Attributes: {} }));
     await repo(c).save(USER, [brought()], CONTEXT);
     const first = firstSent<UpdateCommand>(send).input;
-    expect(first.UpdateExpression).toContain('REMOVE #closedAt, #jobUrl, #catalogRef, #applyUrl');
+    expect(first.UpdateExpression).toContain('REMOVE #closedAt, #jobUrl');
+    expect(first.UpdateExpression).not.toContain('#catalogRef');
+    // #518: on its own, and only while it was never applied to.
+    const drop = send.mock.calls
+      .map((call) => (call[0] as UpdateCommand).input)
+      .find((u) => u.UpdateExpression === 'REMOVE #ref, #apply');
+    expect(drop).toMatchObject({
+      ConditionExpression: 'attribute_exists(#ref) AND attribute_not_exists(#appliedAt)',
+      ExpressionAttributeNames: {
+        '#ref': 'catalogRef',
+        '#apply': 'applyUrl',
+        '#appliedAt': 'appliedAt',
+      },
+    });
     expect(
       send.mock.calls.some((call) =>
         String((call[0] as UpdateCommand).input.UpdateExpression).startsWith('SET #ref'),
       ),
     ).toBe(false);
+  });
+
+  /**
+   * #518: one job as DynamoDB holds it, for the match writes: each condition on `appliedAt`
+   * (and `matchRemoved`) is checked against it, as DynamoDB would.
+   */
+  function oneJob(start: Record<string, unknown>) {
+    const job: Record<string, unknown> = { ...start };
+    const refused = () =>
+      Object.assign(new Error('refused'), { name: 'ConditionalCheckFailedException' });
+    const { c, send } = client((cmd) => {
+      const input = (cmd as UpdateCommand).input;
+      const update = String(input.UpdateExpression);
+      if (update.startsWith('SET #ref')) {
+        if (job.appliedAt !== undefined || job.matchRemoved !== undefined) throw refused();
+        job.catalogRef = input.ExpressionAttributeValues?.[':ref'];
+        return {};
+      }
+      if (update === 'REMOVE #ref, #apply') {
+        if (job.catalogRef === undefined || job.appliedAt !== undefined) throw refused();
+        delete job.catalogRef;
+        return {};
+      }
+      // The posting's own update: its fields saved whatever the match does.
+      job.title = input.ExpressionAttributeValues?.[':title'] ?? job.title;
+      job.saved = true;
+      return { Attributes: { type: 'job' } };
+    });
+    return { c, send, job };
+  }
+
+  it('#518: applied, its match stays when brought again with another, or none; the rest saves', async () => {
+    const OLD = { boardKey: 'greenhouse:acme', jobId: '11' };
+    const NEW = { boardKey: 'lever:acme', jobId: '22' };
+    const applied = oneJob({ catalogRef: OLD, appliedAt: '2026-10-01T00:00:00.000Z' });
+    // The save resolves (a refused match is no error) with the job counted.
+    const stats = await repo(applied.c).save(USER, [brought({ catalogRef: NEW })], CONTEXT);
+    expect(stats.found).toBe(1);
+    expect(applied.job).toMatchObject({ catalogRef: OLD, saved: true });
+    const none = oneJob({ catalogRef: OLD, appliedAt: '2026-10-01T00:00:00.000Z' });
+    await repo(none.c).save(USER, [brought()], CONTEXT);
+    expect(none.job).toMatchObject({ catalogRef: OLD, saved: true });
+  });
+
+  it('#518: applied, undone, then brought again with another match: the match updates', async () => {
+    // Undoing removes appliedAt (and the guard takes the entries out of the cooldown items).
+    const undone = { jobId: 'u'.repeat(32), status: 'applied', companyKey: 'name:acme' };
+    const tx: TransactWriteCommand[] = [];
+    const stage = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        return { Item: { ...undone, appliedAt: NOW.toISOString(), stageAt: NOW.toISOString() } };
+      }
+      if (cmd instanceof TransactWriteCommand) tx.push(cmd);
+      return {};
+    });
+    await repo(stage.c).setStage(
+      USER,
+      undone.jobId,
+      { stage: 'new', from: 'applied' },
+      {
+        table: 'Audit',
+        entry: {
+          auditId: 'A9',
+          name: 'job.stage_changed',
+          entity: { type: 'job', id: undone.jobId },
+          actor: 'user' as const,
+          summary: 's',
+        },
+      },
+      async () => 0,
+    );
+    expect(String(tx[0]?.input.TransactItems?.[0]?.Update?.UpdateExpression)).toMatch(
+      /REMOVE .*appliedAt/,
+    );
+    // As the job then is: no appliedAt. Brought again with another match, it takes it.
+    const NEW = { boardKey: 'lever:acme', jobId: '22' };
+    const after = oneJob({ catalogRef: { boardKey: 'greenhouse:acme', jobId: '11' } });
+    await repo(after.c).save(USER, [brought({ catalogRef: NEW })], CONTEXT);
+    expect(after.job.catalogRef).toEqual(NEW);
   });
 });
 
