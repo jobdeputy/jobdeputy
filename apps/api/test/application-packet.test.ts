@@ -1,4 +1,13 @@
-import type { Applicant, GeneratedDocument, IssueAgentPacket, Job, Questions } from '@jobdeputy/db';
+import {
+  type Applicant,
+  CompanyApplicationsRepository,
+  CooldownChangedError,
+  cancelledAt,
+  type GeneratedDocument,
+  type IssueAgentPacket,
+  type Job,
+  type Questions,
+} from '@jobdeputy/db';
 import { AGENT_PACKETS_PER_DAY } from '@jobdeputy/shared/grants';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -58,6 +67,56 @@ const questions = {
   version: 5,
   entries: [{ id: 'Q1', question: 'Why us?', answer: 'Your API work.', savedAt: 's' }],
 } as unknown as Questions;
+
+/**
+ * #529: the `usage` table's `APPLIED#` items, as DynamoDB keeps them: a Put at a version (or
+ * only when new) fails its condition when the item moved on, and a transaction writes all or none.
+ */
+function usageFake() {
+  // biome-ignore lint/suspicious/noExplicitAny: items are plain DynamoDB maps.
+  const items = new Map<string, any>();
+  // biome-ignore lint/suspicious/noExplicitAny: commands are read as plain inputs.
+  const allowed = (put: any) => {
+    const current = items.get(put.Item.sk);
+    return put.ConditionExpression === 'attribute_not_exists(userId)'
+      ? current === undefined
+      : current?.version === put.ExpressionAttributeValues?.[':expected'];
+  };
+  // A GetCommand or a TransactWriteCommand, told apart by their input (this app has no SDK of its own).
+  const client = {
+    // biome-ignore lint/suspicious/noExplicitAny: commands are read as plain inputs.
+    send: async ({ input }: { input: any }) => {
+      if (input.Key !== undefined) {
+        const item = items.get(String(input.Key.sk));
+        return { Item: item === undefined ? undefined : structuredClone(item) };
+      }
+      if (input.TransactItems !== undefined) {
+        // biome-ignore lint/suspicious/noExplicitAny: plain inputs.
+        const puts = (input.TransactItems as any[]).map((t) => t.Put);
+        const reasons = puts.map((put) => (allowed(put) ? 'None' : 'ConditionalCheckFailed'));
+        if (reasons.includes('ConditionalCheckFailed')) {
+          const e = new Error('Transaction cancelled');
+          e.name = 'TransactionCanceledException';
+          throw Object.assign(e, { CancellationReasons: reasons.map((Code) => ({ Code })) });
+        }
+        for (const put of puts) items.set(String(put?.Item?.sk), structuredClone(put?.Item));
+        return {};
+      }
+      throw new Error('unsupported');
+    },
+  } as unknown as ConstructorParameters<typeof CompanyApplicationsRepository>[0];
+  /** The holds of issueAgentPacket's transaction (its other items are agent-packets' tests'). */
+  const writeHolds = async (input: IssueAgentPacket) => {
+    if (!input.hold?.length) return;
+    try {
+      await client.send({ input: { TransactItems: input.hold } } as never);
+    } catch (error) {
+      if (input.hold.some((_, i) => cancelledAt(error, i))) throw new CooldownChangedError('x');
+      throw error;
+    }
+  };
+  return { items, client, writeHolds };
+}
 
 function deps(over: Partial<PacketDeps> = {}) {
   const issue = vi.fn(async (input: IssueAgentPacket) => ({ ...input }) as never);
@@ -424,19 +483,30 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
 
   function autoDeps(over: Partial<PacketDeps> = {}, auto: Record<string, unknown> = {}) {
     let n = 0;
+    const usage = usageFake();
     const autoApply = {
       read: vi.fn(async () => ({})),
       sweepExpired: vi.fn(async () => 0),
       usedToday: vi.fn(async () => 0),
-      reserveItems: vi.fn((input: { autoApplyId: string; dailyCap: number }) => ({
+      reserveItems: vi.fn((input: { autoApplyId: string; dailyCap: number; at: Date }) => ({
         items: [...RESERVE] as never,
         reservation: {
           autoApplyId: input.autoApplyId,
+          reservedAt: input.at.toISOString(),
           expiresAt: '2026-12-03T11:00:00.000Z',
         } as never,
       })),
     };
-    const companyApplied = { getFor: vi.fn(async (): Promise<Record<string, string>> => ({})) };
+    const repo = new CompanyApplicationsRepository(usage.client, 'usage');
+    const companyApplied = {
+      readFor: vi.fn(repo.readFor.bind(repo)),
+      holdItems: vi.fn(repo.holdItems.bind(repo)),
+    };
+    // The packet's transaction: here, its holds on the cooldown items.
+    const issue = vi.fn(async (input: IssueAgentPacket) => {
+      await usage.writeHolds(input);
+      return { ...input } as never;
+    });
     const made = deps({
       jobs: { get: vi.fn(async () => ready) },
       versions: {
@@ -449,6 +519,7 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
         ),
       },
       newId: vi.fn(() => (n++ === 0 ? 'P1' : 'A1')),
+      issue,
       auto: {
         autoApply,
         companyApplied,
@@ -459,8 +530,26 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       },
       ...over,
     });
-    return { ...made, autoApply, companyApplied };
+    // The issue the packet used: this one, or the test's own.
+    return { ...made, issue: made.d.issue as typeof issue, autoApply, companyApplied, usage, repo };
   }
+
+  /** #529: a company's applications as they stand (`APPLIED#<companyKey>`, at version 1). */
+  const seed = (
+    usage: ReturnType<typeof usageFake>,
+    companyKey: string,
+    applied: Record<string, string>,
+    held: Record<string, unknown> = {},
+  ) =>
+    usage.items.set(`APPLIED#${companyKey}`, {
+      userId: 'u1',
+      sk: `APPLIED#${companyKey}`,
+      type: 'company_applied',
+      companyKey,
+      applied,
+      ...(Object.keys(held).length ? { held } : {}),
+      version: 1,
+    });
 
   const ask = (d: PacketDeps, scopes = ALL, g = grant(), questionsAsked = ['Why us?']) =>
     applicationPacket('u1', JOB, d, 'req-1', agent, scopes, {
@@ -577,8 +666,8 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
   });
 
   it('the company cooldown and the day’s cap refuse it', async () => {
-    const { d, companyApplied, autoApply } = autoDeps();
-    companyApplied.getFor.mockResolvedValueOnce({
+    const { d, usage, autoApply } = autoDeps();
+    seed(usage, 'greenhouse:acme', {
       a: '2026-12-01T00:00:00.000Z',
       b: '2026-12-02T00:00:00.000Z',
       c: AT.toISOString(),
@@ -593,15 +682,15 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       jobs: { get: vi.fn(async () => ({ ...ready, companyKey: 'name:acme', catalogRef: ref })) },
     });
     await ask(d);
-    expect(companyApplied.getFor).toHaveBeenCalledWith(
+    expect(companyApplied.readFor).toHaveBeenCalledWith(
       'u1',
       expect.objectContaining({ companyKey: 'name:acme', catalogRef: ref }),
     );
   });
 
   it('the job’s own earlier entry never counts against it (#518: as Matches counts)', async () => {
-    const { d, companyApplied } = autoDeps();
-    companyApplied.getFor.mockResolvedValueOnce({
+    const { d, usage } = autoDeps();
+    seed(usage, 'greenhouse:acme', {
       a: '2026-12-01T00:00:00.000Z',
       b: '2026-12-02T00:00:00.000Z',
       [JOB]: AT.toISOString(),
@@ -643,6 +732,150 @@ describe('applicationPacket in auto mode (#249, decision 0028)', () => {
       },
     });
     expect(JSON.parse((await ask(d)).body).reasons).toEqual(['ats_low']);
+  });
+
+  describe('#529: the company cooldown is held when a packet is reserved', () => {
+    const JOB2 = 'b'.repeat(32);
+    const JOB3 = 'c'.repeat(32);
+    /** Each job at its own company (or the same one), all otherwise ready. */
+    const at = (companies: Record<string, Partial<Job>>) => ({
+      jobs: {
+        get: vi.fn(async (_u: string, id: string) => ({ ...ready, jobId: id, ...companies[id] })),
+      },
+    });
+    const ACME = { companyKey: 'greenhouse:acme' };
+    const ask2 = (d: PacketDeps, jobId: string) =>
+      applicationPacket('u1', jobId, d, 'req-1', agent, ALL, {
+        questions: ['Why us?'],
+        grant: grant(),
+      });
+    const reasons = async (res: Promise<{ body: string }>) =>
+      JSON.parse((await res).body).reasons ?? [];
+    /** One place left at Acme (3 in 30 days): two packets would apply a fourth time. */
+    const onePlaceLeft = (usage: ReturnType<typeof usageFake>) =>
+      seed(usage, 'greenhouse:acme', {
+        x: '2026-12-01T00:00:00.000Z',
+        y: '2026-12-02T00:00:00.000Z',
+      });
+
+    it('two packets for the same employer back to back: the second is refused, nothing issued', async () => {
+      const { d, usage, issue } = autoDeps(at({ [JOB]: ACME, [JOB2]: ACME }));
+      onePlaceLeft(usage);
+      const first = await ask2(d, JOB);
+      expect(first.statusCode).toBe(200);
+      expect(usage.items.get('APPLIED#greenhouse:acme')).toMatchObject({
+        version: 2,
+        held: {
+          [JOB]: {
+            autoApplyId: JSON.parse(first.body).autoApplyId,
+            reservedAt: AT.toISOString(),
+            expiresAt: '2026-12-03T11:00:00.000Z',
+          },
+        },
+      });
+      const second = await ask2(d, JOB2);
+      expect(second.statusCode).toBe(409);
+      expect(JSON.parse(second.body)).toMatchObject({
+        code: 'confirm_required',
+        reasons: ['cooling_down'],
+      });
+      // No second packet: no form is filled for it.
+      expect(issue).toHaveBeenCalledTimes(1);
+    });
+
+    it('two packets at once: the second’s hold fails its version, is read again and refused', async () => {
+      const { d, usage, issue, companyApplied } = autoDeps(at({ [JOB]: ACME, [JOB2]: ACME }));
+      onePlaceLeft(usage);
+      const both = await Promise.all([ask2(d, JOB), ask2(d, JOB2)]);
+      expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+      const refused = both.find((r) => r.statusCode === 409);
+      expect(JSON.parse(refused?.body ?? '{}').reasons).toEqual(['cooling_down']);
+      // Both read before either wrote: the one that lost read once more, then stopped.
+      expect(companyApplied.readFor).toHaveBeenCalledTimes(3);
+      expect(issue).toHaveBeenCalledTimes(2);
+      expect(Object.keys(usage.items.get('APPLIED#greenhouse:acme').held)).toHaveLength(1);
+    });
+
+    it('different employers both pass, each holding its own', async () => {
+      const { d, usage } = autoDeps(at({ [JOB]: ACME, [JOB2]: { companyKey: 'lever:globex' } }));
+      onePlaceLeft(usage);
+      expect((await ask2(d, JOB)).statusCode).toBe(200);
+      expect((await ask2(d, JOB2)).statusCode).toBe(200);
+      expect(usage.items.get('APPLIED#greenhouse:acme').held).toHaveProperty(JOB);
+      expect(usage.items.get('APPLIED#lever:globex').held).toHaveProperty(JOB2);
+    });
+
+    it('a hold that ran out no longer blocks, and the next write drops it', async () => {
+      const { d, usage } = autoDeps(at({ [JOB2]: ACME }));
+      seed(
+        usage,
+        'greenhouse:acme',
+        { x: '2026-12-01T00:00:00.000Z', y: '2026-12-02T00:00:00.000Z' },
+        {
+          [JOB]: {
+            autoApplyId: 'OLD',
+            reservedAt: '2026-12-03T08:59:00.000Z',
+            expiresAt: '2026-12-03T09:59:00.000Z',
+          },
+        },
+      );
+      expect((await ask2(d, JOB2)).statusCode).toBe(200);
+      expect(Object.keys(usage.items.get('APPLIED#greenhouse:acme').held)).toEqual([JOB2]);
+    });
+
+    it('a cancelled packet (its failure reported) frees the employer', async () => {
+      const { d, usage, repo } = autoDeps(at({ [JOB]: ACME, [JOB2]: ACME }));
+      onePlaceLeft(usage);
+      const first = JSON.parse((await ask2(d, JOB)).body);
+      expect(await reasons(ask2(d, JOB2))).toEqual(['cooling_down']);
+      // What AutoApplyRepository.release does once the reservation is marked failed.
+      expect(await repo.releaseHold('u1', ['greenhouse:acme'], JOB, first.autoApplyId, AT)).toBe(1);
+      expect((await ask2(d, JOB2)).statusCode).toBe(200);
+    });
+
+    it('a brought job and its matched board’s crawled job count as one employer (#518)', async () => {
+      const brought = {
+        companyKey: 'name:acme',
+        origin: 'pasted',
+        applyUrl: undefined,
+        jobUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+        catalogRef: { boardKey: 'greenhouse:acme', jobId: 'catalog-1' },
+      } as unknown as Partial<Job>;
+      const one = autoDeps(at({ [JOB]: ACME, [JOB2]: brought, [JOB3]: brought }));
+      onePlaceLeft(one.usage);
+      expect((await ask2(one.d, JOB)).statusCode).toBe(200);
+      expect(await reasons(ask2(one.d, JOB2))).toEqual(['cooling_down']);
+      // The other way round: the brought job's packet holds the board's item too.
+      const other = autoDeps(at({ [JOB]: ACME, [JOB2]: brought }));
+      onePlaceLeft(other.usage);
+      expect((await ask2(other.d, JOB2)).statusCode).toBe(200);
+      expect(other.usage.items.get('APPLIED#greenhouse:acme').held).toHaveProperty(JOB2);
+      expect(other.usage.items.get('APPLIED#name:acme').held).toHaveProperty(JOB2);
+      expect(other.autoApply.reserveItems).toHaveBeenCalledWith(
+        expect.objectContaining({ companyKeys: ['name:acme', 'greenhouse:acme'] }),
+      );
+      expect(await reasons(ask2(other.d, JOB))).toEqual(['cooling_down']);
+    });
+
+    it('the day’s cap still refuses, writing no hold', async () => {
+      const { d, usage, autoApply } = autoDeps(at({ [JOB]: ACME }));
+      autoApply.usedToday.mockResolvedValueOnce(5);
+      expect(await reasons(ask2(d, JOB))).toEqual(['daily_cap']);
+      expect(usage.items.size).toBe(0);
+    });
+
+    it('a cooldown that keeps changing is tried 3 times at most, then refused', async () => {
+      const busy = autoDeps({
+        ...at({ [JOB]: ACME }),
+        issue: vi.fn(async () => {
+          throw new CooldownChangedError('changed');
+        }),
+      });
+      expect(await reasons(ask2(busy.d, JOB))).toEqual(['cooling_down']);
+      expect(busy.d.issue).toHaveBeenCalledTimes(3);
+      // The check's read, then one before each new try.
+      expect(busy.companyApplied.readFor).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('a manual packet is unchanged: no checks, no reservation', async () => {

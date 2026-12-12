@@ -7,6 +7,7 @@ import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { AutoApplyCapError } from './auto-apply-repository.js';
 import { cancelledAt } from './client.js';
+import { CooldownChangedError } from './company-applications-repository.js';
 import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import type { AppliedPacket } from './job-repository.js';
 import { transactWrite } from './transact.js';
@@ -70,6 +71,11 @@ export interface IssueAgentPacket {
    * the same transaction; the slot's failed condition is AutoApplyCapError.
    */
   reserve?: [TransactItem, TransactItem];
+  /**
+   * #529: with `reserve`, the hold on each of the job's cooldown items (`holdItems`), at the
+   * versions read; a failed one is CooldownChangedError (read again and check again).
+   */
+  hold?: TransactItem[];
 }
 
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
@@ -121,6 +127,7 @@ export async function issueAgentPacket(
         agentDayCount(tables.usage, userId, input.grantId, 'packets', 1, input.perDay, at),
         auditPut(input.audit, userId, at),
         ...(input.reserve ?? []),
+        ...(input.reserve ? (input.hold ?? []) : []),
       ],
       input.guard,
       (all) => transactWrite(client, { TransactItems: all }),
@@ -129,6 +136,9 @@ export async function issueAgentPacket(
     // Only the count's condition is the limit; any other cancellation is rethrown as it is.
     if (cancelledAt(error, 1)) throw agentDayLimitError('packets', at);
     if (input.reserve && cancelledAt(error, 4)) throw new AutoApplyCapError('auto-apply day cap');
+    if (input.reserve && input.hold?.some((_, i) => cancelledAt(error, 5 + i))) {
+      throw new CooldownChangedError('the company’s cooldown changed');
+    }
     throw error;
   }
   return packet;

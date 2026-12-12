@@ -239,6 +239,19 @@ describe('auto-apply progress (#248, usage items)', () => {
         expiresAt: '2026-12-04T11:00:00.000Z',
       });
       expect(items[0].Put?.ConditionExpression).toBe('attribute_not_exists(userId)');
+      // #529: no companies given, none kept; given, kept for the release.
+      expect(r).not.toHaveProperty('companyKeys');
+      const held = repo.reserveItems({
+        userId: USER,
+        grant: GRANT,
+        autoApplyId: 'A2',
+        jobId: 'J1',
+        packetId: 'P1',
+        dailyCap: 3,
+        at: NOW,
+        companyKeys: ['name:acme', 'greenhouse:acme'],
+      });
+      expect(held.reservation.companyKeys).toEqual(['name:acme', 'greenhouse:acme']);
       const count = items[1].Update;
       expect(count?.Key).toEqual({ userId: USER, sk: autoDaySk('G1', '2026-12-04') });
       expect(count?.ExpressionAttributeValues?.[':room']).toBe(2);
@@ -292,6 +305,48 @@ describe('auto-apply progress (#248, usage items)', () => {
         });
       });
       expect(await gone.repo.release(reservation(), 'failed')).toBe(false);
+    });
+
+    it('#529: a released reservation frees its companies’ cooldown, only its own hold', async () => {
+      const hold = { autoApplyId: 'A1', reservedAt: 'r', expiresAt: '2026-12-04T11:00:00.000Z' };
+      const other = { ...hold, autoApplyId: 'A9' };
+      const applied = (key: string, held: Record<string, unknown>) => ({
+        userId: USER,
+        sk: `APPLIED#${key}`,
+        type: 'company_applied',
+        companyKey: key,
+        applied: { J0: '2026-12-01T00:00:00.000Z' },
+        held,
+        version: 4,
+      });
+      const sent: TransactWriteCommand[] = [];
+      const { repo } = setup(
+        {
+          'APPLIED#name:acme': applied('name:acme', { J1: hold }),
+          'APPLIED#greenhouse:acme': applied('greenhouse:acme', { J1: other }),
+        },
+        (cmd) => {
+          if (cmd instanceof TransactWriteCommand) sent.push(cmd);
+          return {};
+        },
+      );
+      const r = reservation({ companyKeys: ['name:acme', 'greenhouse:acme'] });
+      expect(await repo.release(r, 'failed')).toBe(true);
+      // The state and slot, then one put: the board's hold is another reservation's.
+      expect(sent).toHaveLength(2);
+      const put = sent[1]?.input.TransactItems?.[0]?.Put;
+      expect(put?.Item).toMatchObject({ sk: 'APPLIED#name:acme', version: 5 });
+      expect(put?.Item).not.toHaveProperty('held');
+      expect(put?.Item?.applied).toEqual({ J0: '2026-12-01T00:00:00.000Z' });
+      expect(put?.ExpressionAttributeValues?.[':expected']).toBe(4);
+
+      // Freeing a hold never fails the release: the hold ends at its hour anyway.
+      const failing = setup({ 'APPLIED#name:acme': applied('name:acme', { J1: hold }) }, (cmd) => {
+        const items = (cmd as TransactWriteCommand).input.TransactItems ?? [];
+        if (items[0]?.Put) throw new Error('throttled');
+        return {};
+      });
+      expect(await failing.repo.release(r, 'failed')).toBe(true);
     });
 
     it('the sweep marks reservations past their hour and pauses, unless turned on since', async () => {

@@ -10,6 +10,7 @@ import {
   agentCountSk,
   appliedPacketEvidence,
   appliedVersions,
+  CooldownChangedError,
   GrantGuardError,
   type GrantGuardItem,
   getAgentPacket,
@@ -182,6 +183,28 @@ describe('issueAgentPacket (#273)', () => {
     await expect(issueAgentPacket(full.c, TABLES, input({ reserve }))).rejects.toBeInstanceOf(
       AutoApplyCapError,
     );
+
+    // #529: the holds on the cooldown items follow the slot; one failed is the cooldown changed.
+    const hold = [
+      { Put: { TableName: 'usage', Item: { sk: 'APPLIED#name:acme' } } },
+      { Put: { TableName: 'usage', Item: { sk: 'APPLIED#greenhouse:acme' } } },
+    ];
+    const withHold = client();
+    await issueAgentPacket(withHold.c, TABLES, input({ reserve, hold }));
+    const held = items(withHold.send);
+    expect(held).toHaveLength(8);
+    expect(held.slice(5, 7)).toEqual(hold);
+    expect(held[7]).toBe(guard);
+    const moved = client(
+      cancelled('None', 'None', 'None', 'None', 'None', 'None', 'ConditionalCheckFailed', 'None'),
+    );
+    await expect(
+      issueAgentPacket(moved.c, TABLES, input({ reserve, hold })),
+    ).rejects.toBeInstanceOf(CooldownChangedError);
+    // Never without a reservation: a manual packet holds nothing.
+    const manual = client();
+    await issueAgentPacket(manual.c, TABLES, input({ hold }));
+    expect(items(manual.send)).toHaveLength(4);
   });
 
   it('counts packets on their own item', () => {

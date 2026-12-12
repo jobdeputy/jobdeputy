@@ -7,7 +7,11 @@ import {
   type AutoApplyRepository,
   appliedVersions,
   type CompanyApplicationsRepository,
+  CooldownChangedError,
+  type CooldownRead,
   type CooldownRule,
+  cooldownKeys,
+  cooldownTimes,
   type GeneratedDocument,
   type Grant,
   type IssueAgentPacket,
@@ -74,7 +78,8 @@ export interface PacketDeps {
 /** #249 (0028): an automatic packet's own reads and its reservation. */
 export interface AutoPacketDeps {
   autoApply: Pick<AutoApplyRepository, 'read' | 'sweepExpired' | 'usedToday' | 'reserveItems'>;
-  companyApplied: Pick<CompanyApplicationsRepository, 'getFor'>;
+  /** #529: the cooldown items read for the job, and the hold written with its reservation. */
+  companyApplied: Pick<CompanyApplicationsRepository, 'readFor' | 'holdItems'>;
   /** 0013's company cooldown (the admin's limits). */
   cooldown: () => Promise<CooldownRule>;
   /** The sites that allow automated submits (`AUTO_SUBMIT_SITES`; tests pass their own). */
@@ -219,6 +224,8 @@ export async function applicationPacket(
           packetId,
           dailyCap: checked.dailyCap,
           at,
+          // #529: the companies its hold is on (#518: a matched brought job's board too).
+          companyKeys: cooldownKeys(job),
         })
       : undefined;
   // The approved résumé checked is the one issued: one pruned since the check isn't sent.
@@ -236,7 +243,40 @@ export async function applicationPacket(
       ? { questionsVersion: questions?.version ?? 0, applicantVersion: applicant?.version ?? 0 }
       : {}),
   };
-  try {
+  // #529: the reservation holds the company's cooldown in its own transaction, at the versions
+  // the check read: another application or reservation for this employer meanwhile fails it, and
+  // the cooldown is read and checked again (at most HOLD_TRIES reads in all).
+  let cooldownRead = checked?.cooldown;
+  for (let tries = 1; ; tries++) {
+    const hold =
+      reserved && deps.auto && cooldownRead
+        ? deps.auto.companyApplied.holdItems(
+            userId,
+            cooldownRead,
+            jobId,
+            {
+              autoApplyId: reserved.reservation.autoApplyId,
+              reservedAt: reserved.reservation.reservedAt,
+              expiresAt: reserved.reservation.expiresAt,
+            },
+            at,
+          )
+        : undefined;
+    try {
+      await issue(hold);
+      break;
+    } catch (error) {
+      // Taken meanwhile by another automatic packet: the day's cap, as the check would say.
+      if (error instanceof AutoApplyCapError) return confirmRequired(['daily_cap'], requestId);
+      if (!(error instanceof CooldownChangedError) || !deps.auto || !checked) throw error;
+      if (tries >= HOLD_TRIES) return confirmRequired(['cooling_down'], requestId);
+      cooldownRead = await deps.auto.companyApplied.readFor(userId, job);
+      if (coolingDown(cooldownRead, job.jobId, checked.rule, at)) {
+        return confirmRequired(['cooling_down'], requestId);
+      }
+    }
+  }
+  async function issue(hold: IssueAgentPacket['hold']) {
     await deps.issue({
       userId,
       grantId: agent.grantId,
@@ -245,6 +285,7 @@ export async function applicationPacket(
       jobId,
       at,
       ...(reserved ? { reserve: reserved.items } : {}),
+      ...(hold ? { hold } : {}),
       ...issued,
       perDay: platformShare(AGENT_PACKETS_PER_DAY, platform),
       audit: agentPacketAudit(
@@ -262,10 +303,6 @@ export async function applicationPacket(
       ),
       guard: agent.guard,
     });
-  } catch (error) {
-    // Taken meanwhile by another automatic packet: the day's cap, as the check would say.
-    if (error instanceof AutoApplyCapError) return confirmRequired(['daily_cap'], requestId);
-    throw error;
   }
   const missingScopes = Object.values(PART_SCOPES).filter((scope) => !scopes.has(scope));
   const consent = missingScopes.length
@@ -348,7 +385,16 @@ async function autoChecks(
   agent: AgentWrite,
   scopes: ReadonlySet<string>,
   auto: AutoMode,
-): Promise<{ refusals: AutoApplyRefusal[] } | { dailyCap: number; resumeId: string | undefined }> {
+): Promise<
+  | { refusals: AutoApplyRefusal[] }
+  | {
+      dailyCap: number;
+      resumeId: string | undefined;
+      /** #529: the cooldown items as checked: their versions go in the reservation's transaction. */
+      cooldown: CooldownRead[];
+      rule: CooldownRule;
+    }
+> {
   const grant = auto.grant;
   if (!deps.auto || !autoApplyEligible(agent.platform)) return { refusals: ['not_on'] };
   const own = { grantId: agent.grantId, platform: agent.platform };
@@ -363,8 +409,8 @@ async function autoChecks(
   const [read, used, applied, questions, resume] = await Promise.all([
     deps.auto.autoApply.read(userId, agent.grantId, { reservations: true }),
     deps.auto.autoApply.usedToday(userId, agent.grantId),
-    // #518: a matched brought job's board counts too.
-    deps.auto.companyApplied.getFor(userId, job),
+    // #518: a matched brought job's board counts too; #529: and the packets reserved for them.
+    deps.auto.companyApplied.readFor(userId, job),
     deps.questions.get(userId),
     resumeId ? deps.versions.get(userId, resumeId) : undefined,
   ]);
@@ -406,17 +452,22 @@ async function autoChecks(
       resume?.kind === 'resume'
         ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
         : undefined,
-    // As Matches and the stage change count: the job's own entry never counts against it.
-    coolingDown:
-      cooldownUntil(
-        Object.entries(applied).flatMap(([id, at]) => (id === job.jobId ? [] : [at])),
-        now,
-        rule.limit,
-        rule.days,
-      ) !== undefined,
+    // As Matches and the stage change count: the job's own entry never counts against it. #529:
+    // another job's packet reserved and still running counts as an application.
+    coolingDown: coolingDown(applied, job.jobId, rule, now),
     usedToday: used,
   });
-  return refusals.length ? { refusals } : { dailyCap: rules.dailyCap, resumeId };
+  return refusals.length
+    ? { refusals }
+    : { dailyCap: rules.dailyCap, resumeId, cooldown: applied, rule };
+}
+
+/** #529: tries at holding the cooldown over changes made meanwhile (each one reads again). */
+const HOLD_TRIES = 3;
+
+/** #529: the company cools down for this job: applications and running holds of other jobs. */
+function coolingDown(reads: CooldownRead[], jobId: string, rule: CooldownRule, now: Date): boolean {
+  return cooldownUntil(cooldownTimes(reads, jobId, now), now, rule.limit, rule.days) !== undefined;
 }
 
 /** Its files exist: it has downloads. */

@@ -91,6 +91,7 @@ A job brought in (#385, #386) is filed under its employer's name (`name:<employe
 - with a board item, the job's write needs its match as read (`catalogRef.boardKey` and `catalogRef.jobId` unchanged). A match changed meanwhile fails it, and the apply is tried again from a fresh read;
 - a crawled job applied to writes only its board's item, and a brought job matched to that board counts it when applied to. So applying to either cools down the other, in both orders;
 - Matches counts a matched brought job's applications the same way, and so does the auto-apply check;
+- an automatic packet's reservation holds the cooldown of every one of these items until its job is applied, it fails, or its hour ends (#529, `held` in the item: [the MCP flow](mcp.md#automatic-applications-249));
 - undoing the apply takes the entry out of each item that holds this apply's time. A re-apply keeps each item's own earlier time, and an item that never held one gets the new time. Undoing also removes `appliedAt`, so the job can be matched again;
 - once applied to (it has `appliedAt`), a brought job keeps the match it was applied under: bringing it again with another match, or with none, leaves the match as it is (the rest of the job is still saved). The person can still remove it (Remove the match): that takes this apply's entry out of the board's item in the same transaction, while the job's match and `appliedAt` are as read, and a change meanwhile is tried again (at most 3 times);
 - a job found in both items is counted once, at its later time;
