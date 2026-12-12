@@ -1,6 +1,7 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { createJobReaders } from '../src/classify/job.js';
+import { servesText } from '../src/details.js';
 import { contentHash, descriptionHash, type ExtractedJob } from '../src/job.js';
 import {
   adapterTrips,
@@ -459,9 +460,10 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(edited.writes[0]?.kind).toBe('revised');
     expect(edited.writes[0]?.job).toMatchObject({
       revisedAt: ago(DAY),
-      detail: { state: 'wanted' },
       changedAt: fetched.changedAt,
     });
+    // #517 (S2): its old text is still served while the new one is waited for.
+    expect(edited.writes[0]?.job?.detail).toEqual({ state: 'wanted', stale: true });
     expect(edited.writes[0]?.job?.descriptionHash).toBe(descriptionHash('The old text.'));
     expect(edited.writes[0]?.job?.facets).toEqual({ skills: ['Python'] });
     // A job stored before revisions were read records its revision once (a `revised` write),
@@ -505,6 +507,70 @@ describe('comparing the list with the stored jobs (#372)', () => {
       detail: { state: 'fetched' },
       facets: { skills: ['Python'] },
     });
+  });
+
+  it('keeps serving a revised text until its new one is stored, unless the listing changes (#517)', () => {
+    const options = { wantsDescription: () => true };
+    const fetched = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'fetched', triedAt: ago(9 * DAY), tries: 1 },
+      descriptionHash: descriptionHash('The old text.'),
+      facets: { skills: ['Python'] },
+    });
+    const revised = diffListed(
+      [listed('1', { revisedAt: ago(2 * DAY) })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job as CatalogJob;
+    // A new revision is a new text: no tries of the old one.
+    expect(revised.detail).toEqual({ state: 'wanted', stale: true });
+    expect(servesText(revised.detail)).toBe(true);
+    // Revised again, or written for a new link: still served, still waited for.
+    const again = diffListed(
+      [listed('1', { revisedAt: ago(DAY) })],
+      byId(revised),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job as CatalogJob;
+    expect(again.detail).toEqual({ state: 'wanted', stale: true });
+    const relinked = diffListed(
+      [
+        listed('1', {
+          revisedAt: ago(2 * DAY),
+          jobUrl: 'https://boards.greenhouse.io/acme/jobs/1?x',
+        }),
+      ],
+      byId(revised),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job as CatalogJob;
+    expect(relinked.detail).toEqual({ state: 'wanted', stale: true });
+    expect(relinked.descriptionHash).toBe(descriptionHash('The old text.'));
+    // A change a reader sees (its title): the old text is no longer the job's.
+    const retitled = diffListed(
+      [listed('1', { revisedAt: ago(2 * DAY), title: 'Staff Engineer' })],
+      byId(revised),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job as CatalogJob;
+    expect(retitled.detail).toEqual({ state: 'wanted' });
+    expect(retitled.descriptionHash).toBeUndefined();
+    expect(servesText(retitled.detail)).toBe(false);
+    // A job wanted again only for its facts (`kept`) whose posting is revised: its new text is
+    // fetched, the old one served meanwhile.
+    const kept = { ...fetched, detail: { state: 'wanted' as const, kept: true as const } };
+    const keptRevised = diffListed(
+      [listed('1', { revisedAt: ago(DAY) })],
+      byId(kept),
+      SOURCE,
+      NOW,
+      options,
+    ).writes[0]?.job as CatalogJob;
+    expect(keptRevised.detail).toEqual({ state: 'wanted', stale: true });
   });
 
   it('asks again for the text of a posting found gone once its revision moves (#381)', () => {

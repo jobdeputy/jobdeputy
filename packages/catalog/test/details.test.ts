@@ -2,9 +2,12 @@ import type { CatalogJob } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   describedJob,
+  factsFromFile,
+  factsToRead,
   goneTextJob,
   launchedTexts,
   requestsDone,
+  servesText,
   storedText,
   textsToFetch,
   textsWanted,
@@ -212,5 +215,52 @@ describe('a job once its description is stored (#381)', () => {
     expect(triedTextJob(job('d'), NOW, false, true)?.detail.triedAt).toBe(
       new Date(NOW.getTime() - 2).toISOString(),
     );
+  });
+});
+
+describe('a new field’s facts from the stored text (#517)', () => {
+  const kept = (id: string, over: Partial<CatalogJob> = {}) =>
+    job(id, {
+      descriptionHash: 'h',
+      detail: { state: 'wanted', kept: true, triedAt: ago(3), tries: 1 },
+      ...over,
+    });
+
+  it('reads them from the file, never the posting: `kept` jobs are not fetched', () => {
+    const jobs = [
+      kept('b'),
+      kept('a', { changedAt: ago(6) }),
+      kept('closed', { closedAt: ago(1) }),
+      job('plain'),
+      job('fetched', { detail: { state: 'fetched' } }),
+    ];
+    expect(factsToRead(jobs).map((j) => j.jobId)).toEqual(['a', 'b']);
+    expect(textsToFetch(jobs, new Set()).map((j) => j.jobId)).toEqual(['plain']);
+    // A person's request still reads its posting (the API asks only when it found no text).
+    expect(wantsText(kept('b'), new Set(['b']))).toBe(true);
+  });
+
+  it('gives the new field’s facts and serves the text again, its tries and hash kept', () => {
+    const read = factsFromFile(kept('a'), 'We use Python and AWS.');
+    expect(read).toMatchObject({
+      descriptionHash: 'h',
+      facets: { skills: ['Python', 'AWS'] },
+      detail: { state: 'fetched', triedAt: ago(3), tries: 1 },
+      changedAt: ago(5),
+      rev: 4,
+    });
+    expect(servesText(read.detail)).toBe(true);
+    // A text stating none keeps `{}`: read, so a launch does not ask again.
+    expect(factsFromFile(kept('a'), 'Nothing here.').facets).toEqual({});
+    // A field with no facts: none, and the old field's are gone.
+    const other = factsFromFile(kept('a', { field: 'unclassified', facets: { x: 1 } }), 'Python');
+    expect(other).not.toHaveProperty('facets');
+  });
+
+  it('wants the posting as any other job when the file is missing, serving nothing', () => {
+    const missing = factsFromFile(kept('a'), undefined);
+    expect(missing.detail).toEqual({ state: 'wanted', triedAt: ago(3), tries: 1 });
+    expect(servesText(missing.detail)).toBe(false);
+    expect(textsToFetch([missing], new Set()).map((j) => j.jobId)).toEqual(['a']);
   });
 });

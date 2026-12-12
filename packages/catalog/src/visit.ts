@@ -717,16 +717,19 @@ export function diffListed(
     const waiting = old.detail.state === 'wanted';
     // #381: a job whose field changed keeps no facts of the old one.
     const moved = afterFieldChange(old, next.field);
-    // A fetched text read for another field is read again for a launched new one, so its
-    // facts are the new field's.
+    // A fetched text read for another field is read again for a launched new one (#517: from
+    // its stored file), so its facts are the new field's.
     const detail: CatalogJob['detail'] =
       // A fetched job given up after its tries (`tries`) is not asked again until its listing
       // changes, even for a new field's facts.
       (had &&
         !newText &&
         (!(moved.dropFacets && wanted) || (old.detail.tries ?? 0) >= TEXT_TRIES)) ||
-      // A revision of one wanted only for its facts (`kept`): its text changed, no longer served.
+      // A revision of one waited for (its old text served meanwhile or not): as it was.
       (waiting && revisedOnly && old.detail.kept !== true) ||
+      // #517: one whose old text is served while its new one is waited for (`stale`) stays so
+      // through any write that leaves its text as it was.
+      (waiting && old.detail.stale === true && !newText) ||
       // Wanted again only for its facts (`kept`): still so, its text still served.
       (waiting && old.detail.kept === true && !newText && wanted)
         ? old.detail
@@ -747,9 +750,13 @@ export function diffListed(
                 ...(old.detail.triedAt !== undefined ? { triedAt: old.detail.triedAt } : {}),
                 ...(old.detail.tries !== undefined ? { tries: old.detail.tries } : {}),
               }
-            : wanted || had || waiting
-              ? { state: 'wanted' }
-              : { state: 'not_needed' };
+            : // #517 (S2): a revision alone of a text the job has (fetched, or wanted again only
+              // for its facts): the new text is fetched, and the old one served meanwhile.
+              revisedOnly && (had || (waiting && old.detail.kept === true))
+              ? { state: 'wanted', stale: true }
+              : wanted || had || waiting
+                ? { state: 'wanted' }
+                : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {

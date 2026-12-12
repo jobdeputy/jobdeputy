@@ -9,6 +9,7 @@ import {
   forgetSitemapReads,
   type ListFrom,
   type ListResult,
+  servesText,
   TEXT_TRIES,
   VISIT_BUDGET_MS,
 } from '@jobdeputy/catalog';
@@ -205,7 +206,7 @@ function world(given: World = {}) {
     pages: undefined as string | undefined,
   };
   /** #381: the descriptions stored, by job. */
-  const texts = new Map<string, string>();
+  const texts = new Map<string, string | Error>();
   const cache = new Map<string, string>();
   const calls = {
     requests: [] as string[],
@@ -220,6 +221,7 @@ function world(given: World = {}) {
     deleted: [] as string[],
     logs: [] as [string, string][],
     continued: [] as string[],
+    fileReads: [] as string[],
   };
   const turns = new Map<string, number>();
   const answer = (url: string) => {
@@ -329,6 +331,13 @@ function world(given: World = {}) {
     descriptions: {
       save: async (_key, jobId, text) => {
         texts.set(jobId, text);
+      },
+      // #517: a file missing reads as none; one the test made fail throws.
+      read: async (_key, jobId) => {
+        calls.fileReads.push(jobId);
+        const text = texts.get(jobId);
+        if (text instanceof Error) throw text;
+        return text;
       },
     },
     robots: {
@@ -1520,6 +1529,8 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    // #517: a job still served while wanted is now one whose posting was revised (`stale`); one
+    // wanted only for its facts (`kept`) reads them from its file, never its posting.
     it('keeps serving the text a job had when its fetch again is given up', async () => {
       adapterMode.inList = false;
       try {
@@ -1528,7 +1539,7 @@ describe('descriptions (#381)', () => {
           jobs: [
             waitingJob('1', {
               descriptionHash: 'h',
-              detail: { state: 'wanted', kept: true, triedAt: iso(NOW - DAY), tries: 2 },
+              detail: { state: 'wanted', stale: true, triedAt: iso(NOW - DAY), tries: 2 },
             }),
           ],
           answers: { [posting('1')]: httpError('blocked', 403) },
@@ -1541,14 +1552,14 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('settles a job read again for its facts that gives no text, never to want it again', async () => {
+    it('settles a revised job whose posting gives no text, never to want it again', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
           switches: IT_ON,
           board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
           jobs: [
-            waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', kept: true } }),
+            waitingJob('1', { descriptionHash: 'h', detail: { state: 'wanted', stale: true } }),
           ],
           answers: { [posting('1')]: {} },
         });
@@ -1557,6 +1568,210 @@ describe('descriptions (#381)', () => {
       } finally {
         adapterMode.inList = true;
       }
+    });
+
+    describe('#517: a revised posting and a new field', () => {
+      const R1 = '2026-12-01T00:00:00.000Z';
+      const R2 = '2026-12-07T00:00:00.000Z';
+      const OLD = 'We use Python on AWS.';
+      const NEW = 'We use Go and Kubernetes.';
+      /** The listing unrevised: as it was at the first visit. */
+      const SAME = { revisedAt: R1 };
+      const engineer = (over: Partial<ExtractedJob> = {}) =>
+        listed('1', { title: 'Senior Software Engineer', revisedAt: R1, ...over });
+      /** A first list visit: the job listed, classified IT, and its text fetched and stored. */
+      const fetchedOnce = async (over: Partial<ExtractedJob> = {}) => {
+        const w = world({
+          switches: IT_ON,
+          answers: {
+            [LIST]: { ...page([]), jobs: [engineer(over)] },
+            [posting('1')]: { description: OLD },
+          },
+        });
+        await w.run();
+        const job = w.jobs.get('job-1') as CatalogJob;
+        expect(job).toMatchObject({
+          field: 'it',
+          detail: { state: 'fetched' },
+          facets: { skills: ['Python', 'AWS'] },
+        });
+        return { job, text: w.texts.get('job-1') as string };
+      };
+      /** The next list visit, the posting revised (`R2`), with the stored job and its file. */
+      const later = (
+        job: CatalogJob,
+        text: string | Error | undefined,
+        answers: Record<string, unknown>,
+        over: Partial<ExtractedJob> = {},
+      ) => {
+        const w = world({
+          switches: IT_ON,
+          jobs: [job],
+          answers: {
+            [LIST]: { ...page([]), jobs: [engineer({ revisedAt: R2, ...over })] },
+            ...answers,
+          },
+        });
+        if (text !== undefined) w.texts.set('job-1', text);
+        return w;
+      };
+
+      it('keeps serving a revised job’s fetched text, marked waiting, until the new one comes', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job, text } = await fetchedOnce();
+          // The host cannot serve the posting now: the new text is still waited for.
+          const w = later(job, text, { [posting('1')]: httpError('http_error', 500) });
+          await w.run();
+          const revised = w.jobs.get('job-1') as CatalogJob;
+          expect(revised).toMatchObject({
+            revisedAt: R2,
+            detail: { state: 'wanted', stale: true },
+            descriptionHash: job.descriptionHash,
+            facets: { skills: ['Python', 'AWS'] },
+          });
+          expect(servesText(revised.detail)).toBe(true);
+          expect(w.texts.get('job-1')).toBe(OLD);
+          // Counted as waiting, so the board's next visit fetches it.
+          expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
+
+          // A later visit's fetch replaces the text, and the flag goes. (Its try a visit ago.)
+          const { triedAt: _, ...waiting } = revised.detail;
+          const next = later({ ...revised, detail: waiting }, OLD, {
+            [posting('1')]: { description: NEW },
+          });
+          await next.run();
+          const replaced = next.jobs.get('job-1') as CatalogJob;
+          expect(replaced.detail).toEqual({ state: 'fetched' });
+          expect(replaced).toMatchObject({
+            descriptionHash: descriptionHash(NEW),
+            facets: { skills: ['Kubernetes'] },
+          });
+          expect(next.texts.get('job-1')).toBe(NEW);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('stops serving a revised job’s text once its posting is found gone', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job, text } = await fetchedOnce();
+          const w = later(job, text, {});
+          await w.run();
+          const gone = w.jobs.get('job-1') as CatalogJob;
+          expect(gone.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+          expect(servesText(gone.detail)).toBe(false);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('reads a new field’s facts from the stored file, reading no posting', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job, text } = await fetchedOnce();
+          // As stored while it was another field: none of IT's facts.
+          const { facets: _, ...other } = job;
+          const w = later({ ...other, field: 'unclassified' }, text, {}, SAME);
+          await w.run();
+          expect(w.jobs.get('job-1')).toMatchObject({
+            field: 'it',
+            detail: { state: 'fetched' },
+            facets: { skills: ['Python', 'AWS'] },
+            descriptionHash: job.descriptionHash,
+          });
+          expect(w.calls.fileReads).toEqual(['job-1']);
+          expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toEqual([]);
+          expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0 });
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('fetches the posting again when a new field’s stored file is missing', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job } = await fetchedOnce();
+          const { facets: _, ...other } = job;
+          // The listing as it was (`SAME`): only the field moved.
+          const w = later(
+            { ...other, field: 'unclassified' },
+            undefined,
+            { [posting('1')]: { description: OLD } },
+            SAME,
+          );
+          await w.run();
+          expect(w.calls.fileReads).toEqual(['job-1']);
+          expect(w.calls.requests).toContain(posting('1'));
+          expect(w.jobs.get('job-1')).toMatchObject({
+            field: 'it',
+            detail: { state: 'fetched' },
+            facets: { skills: ['Python', 'AWS'] },
+          });
+          expect(w.texts.get('job-1')).toBe(OLD);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('leaves a job wanted for its facts as it was when our storage cannot be read', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job, text } = await fetchedOnce();
+          const { facets: _, ...other } = job;
+          const w = later(
+            { ...other, field: 'unclassified' },
+            new Error('S3 is down'),
+            { [posting('1')]: { description: OLD } },
+            SAME,
+          );
+          await w.run();
+          // Its posting is not read for it, and its text (the file is still there) still served.
+          expect(w.calls.requests).not.toContain(posting('1'));
+          expect(w.jobs.get('job-1')?.detail).toMatchObject({ state: 'wanted', kept: true });
+          expect(w.calls.logs).toContainEqual([
+            'warn',
+            'A catalog job’s stored description could not be read',
+          ]);
+          // The next visit, the bucket back, reads it.
+          const next = later(w.jobs.get('job-1') as CatalogJob, text, {}, SAME);
+          await next.run();
+          expect(next.calls.requests).not.toContain(posting('1'));
+          expect(next.jobs.get('job-1')).toMatchObject({
+            detail: { state: 'fetched' },
+            facets: { skills: ['Python', 'AWS'] },
+          });
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
+
+      it('clears the facts of a job whose field moves away from IT, reading nothing', async () => {
+        adapterMode.inList = false;
+        try {
+          const { job, text } = await fetchedOnce();
+          // The same listing, which a newer classifier no longer reads as IT: an IT job stored
+          // with the hashes of a title the readers place elsewhere.
+          const title = 'Account Executive';
+          const probe = world({
+            answers: { [LIST]: { ...page([]), jobs: [engineer({ title })] } },
+          });
+          await probe.run();
+          const { contentHash, dupKey } = probe.jobs.get('job-1') as CatalogJob;
+          const w = later({ ...job, title, contentHash, dupKey }, text, {}, { ...SAME, title });
+          await w.run();
+          const moved = w.jobs.get('job-1') as CatalogJob;
+          expect(moved.field).not.toBe('it');
+          expect(moved).not.toHaveProperty('facets');
+          // Its text is still the job's, served; nothing is read for a field with no facts.
+          expect(moved.detail).toEqual({ state: 'fetched' });
+          expect(w.calls.fileReads).toEqual([]);
+          expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toEqual([]);
+        } finally {
+          adapterMode.inList = true;
+        }
+      });
     });
 
     it('writes a list visit’s result when the lane refuses a posting’s slot', async () => {

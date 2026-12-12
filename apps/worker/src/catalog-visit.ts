@@ -17,8 +17,11 @@ import {
   describedJob,
   diffListed,
   type ExtractedJob,
+  FACTS_PER_RUN,
   FeedFormatError,
   ForeignHostError,
+  factsFromFile,
+  factsToRead,
   forgetSitemapMark,
   forgetSitemapReads,
   goneTextJob,
@@ -38,6 +41,7 @@ import {
   requestsDone,
   robotsVerdict,
   type SourceAdapter,
+  servesText,
   storedText,
   TEXT_TRIES,
   takeDecision,
@@ -148,8 +152,11 @@ export interface VisitDeps {
     | 'readPages'
     | 'savePages'
   >;
-  /** #381: the jobs' descriptions in S3, written after the personal data is removed. */
-  descriptions: Pick<CatalogDescriptions, 'save'>;
+  /**
+   * #381: the jobs' descriptions in S3, written after the personal data is removed; #517: read
+   * back for a new field's facts.
+   */
+  descriptions: Pick<CatalogDescriptions, 'save' | 'read'>;
   /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
   /**
@@ -895,14 +902,15 @@ export async function runVisit(
     settled.add(job.jobId);
     // A text stored before stays (a request asked for it again): only the request is settled.
     // Not when the posting is gone: its file may be the one missing, so the job says so.
-    // So for one wanted again only for its facts (`kept`): it is settled as `fetched`, its facts
-    // unread, marked given up (`tries`), so no launch asks its posting again until its listing
+    // So for one wanted again with its text still served (`kept`, read for its facts; #517:
+    // `stale`, after a revision alone): it is settled as `fetched`, its old text still the
+    // job's, marked given up (`tries`), so no launch asks its posting again until its listing
     // changes.
-    if ((job.detail.state === 'fetched' || job.detail.kept === true) && !gone) {
+    if (servesText(job.detail) && !gone) {
       return markAnswered({
         ...job,
         detail:
-          job.detail.kept === true
+          job.detail.state === 'wanted'
             ? { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES }
             : { state: 'fetched' },
         rev: rev ?? job.rev + 1,
@@ -932,10 +940,10 @@ export async function runVisit(
       // `tries` say so), and a request for it settled. Not `goneAt`, which is a posting's own
       // "no text". A text stored before stays.
       settled.add(job.jobId);
-      // Wanted again with its text kept (`kept`): that text stays served, its tries kept, so a
-      // launch does not want it again (`launchedTexts`).
+      // Wanted again with its text served (`kept`, #517: `stale`): that text stays served, its
+      // tries kept, so a launch does not want it again (`launchedTexts`).
       // So too a fetched job whose fetch again was given up (a person's request).
-      if (job.detail.state === 'fetched' || job.detail.kept === true) {
+      if (servesText(job.detail)) {
         return {
           ...job,
           detail: { state: 'fetched', triedAt: atIso, tries: TEXT_TRIES },
@@ -949,6 +957,41 @@ export async function runVisit(
       };
     }
     return rev === undefined ? tried : { ...tried, rev };
+  };
+
+  /**
+   * #517 (c): the jobs wanted again only for a new field's facts (`kept`) have them read from the
+   * text already stored, not from their postings: no request to the host, so no lane slot and
+   * none of `DETAILS_PER_VISIT`. A job whose file is missing is wanted as any other (no text to
+   * serve), and its posting is read by the step after this one. At most `FACTS_PER_RUN` a run,
+   * within its time; the rest stay wanted for the next visit. Our own storage failing stops this
+   * step and leaves the job as it was (it counts nothing): a delivery again, or the next visit,
+   * reads it again. Reading a file twice is harmless, so a delivery again needs no mark.
+   */
+  const factsFromFiles = async () => {
+    const all = await load();
+    // Facts are no change of the list.
+    const listChanged = changed;
+    let reads = 0;
+    for (const job of factsToRead(all.values())) {
+      if (reads >= FACTS_PER_RUN || overBudget(started, deps.now().getTime())) break;
+      reads += 1;
+      let text: string | undefined;
+      try {
+        text = await deps.descriptions.read(boardKey, job.jobId);
+      } catch (error) {
+        // A key our own rules refuse is a bug: the message fails.
+        if (error instanceof RangeError) throw error;
+        deps.log('warn', 'A catalog job’s stored description could not be read', {
+          boardKey,
+          jobId: job.jobId,
+          error: error as Error,
+        });
+        break;
+      }
+      await save([factsFromFile(job, text)], 'written');
+    }
+    changed = listChanged;
   };
 
   /** A text could not be stored in this run: no other is tried. */
@@ -1041,9 +1084,9 @@ export async function runVisit(
         left
           .filter((job) => job.detail.state === 'wanted')
           .map((job) =>
-            // One wanted only for its facts (`kept`) keeps its text, served, its facts unread (a
-            // launch asks again once the adapter can read a posting).
-            job.detail.kept === true
+            // One whose text is served while wanted (`kept`, read for its facts from its file
+            // first; #517: `stale`, after a revision alone) keeps its text, served.
+            servesText(job.detail)
               ? {
                   ...job,
                   // Its tries kept: a posting that failed is not given more.
@@ -1647,6 +1690,8 @@ export async function runVisit(
     await save(marked.slice(0, LAUNCHED_PER_RUN), 'written');
     changed = listChanged;
     if (!inList) {
+      // #517 (c): a new field's facts from the stored files first, then the postings.
+      await factsFromFiles();
       const { more } = await fetchTexts();
       return endDetails('described', undefined, more);
     }
@@ -1736,7 +1781,10 @@ export async function runVisit(
     }
   }
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
-  // the read already did, or descriptions are known to be waiting.
+  // the read already did, or descriptions are known to be waiting. #517 (c): a new field's facts
+  // are read from the stored files first, on any board (a list that carries the texts too: none
+  // is waited for from it).
+  if (stored !== undefined || waiting) await factsFromFiles();
   const { more } =
     !inList && (stored !== undefined || waiting)
       ? await fetchTexts()
