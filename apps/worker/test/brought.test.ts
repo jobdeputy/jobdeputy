@@ -83,13 +83,13 @@ describe('a brought job’s sponsorship (#399)', () => {
     expect(silent.posting.sponsorshipTextRead).toBe(true);
   });
 
-  it('never reads a cut text, whose line may be lost: a stored word stays', async () => {
+  it('reads a long text whole, before it is cut to what is stored', async () => {
     const off = { ...catalog([]), switches: vi.fn(async () => CATALOG_OFF) };
-    const long = `Visa sponsorship is available. ${'Build the robots. '.repeat(3000)}`;
-    const cut = await broughtReading(paste(long), off as never);
-    expect(cut.posting.descriptionTruncated).toBe(true);
-    expect(cut.posting).not.toHaveProperty('sponsorshipText');
-    expect(cut.posting).not.toHaveProperty('sponsorshipTextRead');
+    const long = `${'Build the robots. '.repeat(3000)} We are unable to sponsor visas.`;
+    const read = await broughtReading(paste(long), off as never);
+    expect(read.posting.descriptionTruncated).toBe(true);
+    expect(read.posting.sponsorshipText).toBe('not_offered');
+    expect(read.posting.sponsorshipTextRead).toBe(true);
   });
 
   it('says the employer’s record was read once the catalog was looked in', async () => {

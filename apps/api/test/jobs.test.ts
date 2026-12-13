@@ -1178,7 +1178,7 @@ describe('GET /me/matches (#52)', () => {
     expect((await call(stored(), undefined, { sponsor: 'maybe' })).status).toBe(400);
   });
 
-  it('#399: filters by sponsorship before each company’s cap, the text over the employer’s record', async () => {
+  it('#399: filters by sponsorship after each company’s limit, the text over the employer’s record', async () => {
     const record = { source: 'uscis_h1b' as const, matchedName: 'ACME INC', asOf: '2026-12-11' };
     // Acme shows 2 (A, B, then E). B's text refuses, over its employer's record; E sponsors.
     const jobs = stored({
@@ -1186,9 +1186,9 @@ describe('GET /me/matches (#52)', () => {
       b: { sponsorshipText: 'not_offered', employerSponsor: record },
       e: { employerSponsor: record },
     });
-    // Filtered before the cap: E takes B's place.
-    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['A', 'E']);
-    expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'E', 'D']);
+    // Filtered after the company's limit: B is left out, and E (past it) never comes in.
+    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['A']);
+    expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'D']);
     expect((await call(jobs, 2)).titles).toEqual(['C', 'A', 'B', 'D']);
   });
 

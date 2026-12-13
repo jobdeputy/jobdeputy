@@ -158,8 +158,8 @@ export async function broughtReading(
   const locations = place !== undefined ? [{ text: place }] : [];
   // #399: the person's text, always read; the match's employer record once the catalog was
   // looked in (else a stored one stays).
-  // A cut text may have lost the line: nothing read, a stored word stays.
-  const said = description.truncated ? undefined : readSponsorship(description.text);
+  // Read from the whole text, before it is cut to what is stored.
+  const said = readSponsorship(tidy(paste.description));
   const posting: JobPosting = {
     jobId: paste.jobId,
     dedupeKey: broughtDedupeKey(paste),
@@ -180,7 +180,7 @@ export async function broughtReading(
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
     ...(looked ? {} : { matchUnchecked: true as const }),
     ...(said !== undefined ? { sponsorshipText: said } : {}),
-    ...(description.truncated ? {} : { sponsorshipTextRead: true as const }),
+    sponsorshipTextRead: true,
     ...(looked && match?.sponsor !== undefined ? { employerSponsor: match.sponsor } : {}),
     ...(looked ? { employerSponsorRead: true as const } : {}),
   };

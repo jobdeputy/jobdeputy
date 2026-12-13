@@ -550,18 +550,17 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
         (p): p is { rank: RankedJob; job: JobSummaryItem } =>
           p.job !== undefined &&
           p.job.closedAt === undefined &&
-          (p.job.status !== 'new' || !isHidden(p.job)) &&
-          // #399: a new job the filter leaves out is not shown, and nothing past the company's
-          // limit comes in (those jobs are not in its shown list); an applied job keeps its place.
-          (p.job.status !== 'new' ||
-            passesSponsorFilter(sponsorshipOf(p.job).sponsorship, sponsor)),
+          (p.job.status !== 'new' || !isHidden(p.job)),
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: its own, longer window.
+      // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the
+      // sponsor filter after the company's limit: a job it leaves out is not shown, and none past
+      // the limit comes in; an applied job keeps its place.
       if (
+        passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor) &&
         job.status === 'new' &&
         Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
       ) {
