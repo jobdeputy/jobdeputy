@@ -111,29 +111,27 @@ describe('a person’s posting carries the catalog job’s sponsorship (#399)', 
     return one;
   };
 
-  it('takes the text’s word over the employer’s record', () => {
-    expect(
-      posting({ facets: { sponsorship: 'not_offered' }, sponsor: record }).sponsorship,
-    ).toEqual({ value: 'wont_sponsor', from: 'job_text' });
-  });
-
-  it('takes the employer’s record when the text says nothing, and never in the hash', () => {
-    const plain = posting({});
-    const sponsored = posting({ sponsor: record });
-    expect(sponsored.sponsorship).toEqual({
-      value: 'sponsors',
-      from: 'uscis_h1b',
-      matchedName: 'ACME INC',
-      approvals: 4,
-      fiscalYear: 2023,
-      asOf: '2026-12-11',
+  it('carries the employer’s record, and the text’s word where the catalog read the text', () => {
+    const read = posting({ facets: { sponsorship: 'not_offered' }, sponsor: record });
+    expect(read).toMatchObject({
+      sponsorshipText: 'not_offered',
+      sponsorshipTextRead: true,
+      employerSponsor: record,
+      employerSponsorRead: true,
     });
-    expect(sponsored.contentHash).toBe(plain.contentHash);
   });
 
-  it('says it read both signals, so nothing known takes away a stored answer', () => {
+  it('never says the text was read when the catalog did not read it (no facets)', () => {
+    const plain = posting({ sponsor: record });
+    expect(plain).not.toHaveProperty('sponsorshipText');
+    expect(plain).not.toHaveProperty('sponsorshipTextRead');
+    expect(plain.employerSponsor).toEqual(record);
+  });
+
+  it('says the catalog was looked in, so no record takes away a stored one; never in the hash', () => {
     const plain = posting({});
-    expect(plain).not.toHaveProperty('sponsorship');
-    expect(plain.sponsorshipRead).toBe(true);
+    expect(plain).not.toHaveProperty('employerSponsor');
+    expect(plain.employerSponsorRead).toBe(true);
+    expect(posting({ sponsor: record }).contentHash).toBe(plain.contentHash);
   });
 });

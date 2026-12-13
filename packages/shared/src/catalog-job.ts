@@ -73,9 +73,10 @@ export interface EmployerSponsor {
 }
 
 /**
- * #399: what a person's job says about visa sponsorship, combined when it is saved: the job's own
- * text first (`offered`/`not_offered`, read from its description), then its employer's record
- * (`EmployerSponsor`). Nothing known is no value: unknown, never "won't".
+ * #399: what a person's job says about visa sponsorship, combined where it is read from the two
+ * stored apart (each written by whatever read it): the job's own text first (`offered` /
+ * `not_offered`, from its description), then its employer's record (`EmployerSponsor`). Nothing
+ * known is no value: unknown, never "won't".
  */
 export type JobSponsorship =
   | { value: 'sponsors' | 'wont_sponsor'; from: 'job_text' }

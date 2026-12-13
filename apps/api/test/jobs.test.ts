@@ -190,7 +190,10 @@ describe('GET /me/jobs', () => {
     const sponsorship = { value: 'wont_sponsor' as const, from: 'job_text' as const };
     const d = deps({
       list: vi.fn(async () => ({
-        items: [job({ jobId: J1, sponsorship }), job({ jobId: 'b'.repeat(32), title: 'Other' })],
+        items: [
+          job({ jobId: J1, sponsorshipText: 'not_offered' }),
+          job({ jobId: 'b'.repeat(32), title: 'Other' }),
+        ],
         next: J1,
       })),
     });
@@ -1175,17 +1178,17 @@ describe('GET /me/matches (#52)', () => {
     expect((await call(stored(), undefined, { sponsor: 'maybe' })).status).toBe(400);
   });
 
-  it('#399: filters by sponsorship within each company’s best few, never adding to them', async () => {
-    const sponsors = { value: 'sponsors' as const, from: 'job_text' as const };
-    const wont = { value: 'wont_sponsor' as const, from: 'job_text' as const };
-    // Acme shows 2 (A, B); E is past its cap and sponsors, but never takes B's place.
+  it('#399: filters by sponsorship before each company’s cap, the text over the employer’s record', async () => {
+    const record = { source: 'uscis_h1b' as const, matchedName: 'ACME INC', asOf: '2026-12-11' };
+    // Acme shows 2 (A, B, then E). B's text refuses, over its employer's record; E sponsors.
     const jobs = stored({
-      a: { sponsorship: sponsors },
-      b: { sponsorship: wont },
-      e: { sponsorship: sponsors },
+      a: { sponsorshipText: 'offered' },
+      b: { sponsorshipText: 'not_offered', employerSponsor: record },
+      e: { employerSponsor: record },
     });
-    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['A']);
-    expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'D']);
+    // Filtered before the cap: E takes B's place.
+    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['A', 'E']);
+    expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'E', 'D']);
     expect((await call(jobs, 2)).titles).toEqual(['C', 'A', 'B', 'D']);
   });
 });

@@ -18,7 +18,6 @@ import {
   type CostMode,
   CRAWL_ERRORS,
   createLogger,
-  jobSponsorship,
   TEST_BOARD_PREFIX,
   type TextSponsorship,
 } from '@jobdeputy/shared';
@@ -238,8 +237,9 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
     // unchanged when the job is classified again.
     const { text: _text, ...feed } = listedValues(job);
     const salary = feed.salary !== undefined ? salaryInOrder(feed.salary) : undefined;
-    // #399: the text's word (the catalog read it from the description), else the employer's.
-    const sponsorship = jobSponsorship(textSponsorship(job.facets), job.sponsor);
+    // #399: the employer's record (the catalog looked); the text's word only where the catalog
+    // read the description (its facets), else a crawl's reading stays.
+    const said = textSponsorship(job.facets);
     return [
       {
         jobId: createHash('sha256').update(dedupeKey).digest('hex').slice(0, 32),
@@ -271,8 +271,10 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         extraction: { method: 'catalog', version: EXTRACTION_VERSION },
         origin: 'catalog' as const,
         catalogRef: { boardKey: job.boardKey, jobId: job.jobId },
-        ...(sponsorship !== undefined ? { sponsorship } : {}),
-        sponsorshipRead: true as const,
+        ...(job.sponsor !== undefined ? { employerSponsor: job.sponsor } : {}),
+        employerSponsorRead: true as const,
+        ...(said !== undefined ? { sponsorshipText: said } : {}),
+        ...(job.facets !== undefined ? { sponsorshipTextRead: true as const } : {}),
       },
     ];
   });

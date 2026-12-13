@@ -17,7 +17,6 @@ import {
   broughtDedupeKey,
   type CrawlPaste,
   createLogger,
-  jobSponsorship,
 } from '@jobdeputy/shared';
 import type { CrawlCatalogDeps } from './catalog-answer.js';
 import { EXTRACTION_VERSION } from './crawl-jobs.js';
@@ -157,12 +156,9 @@ export async function broughtReading(
   const applyUrl =
     employerLink !== undefined && employerLink !== paste.link ? employerLink : undefined;
   const locations = place !== undefined ? [{ text: place }] : [];
-  // #399: the person's text first, then the match's employer record. Without a look at the
-  // catalog the employer is not known: a stored record stays unless the text says otherwise.
-  const sponsorship = jobSponsorship(
-    readItFacts(description.text).sponsorship,
-    looked ? match?.sponsor : undefined,
-  );
+  // #399: the person's text, always read; the match's employer record once the catalog was
+  // looked in (else a stored one stays).
+  const said = readItFacts(description.text).sponsorship;
   const posting: JobPosting = {
     jobId: paste.jobId,
     dedupeKey: broughtDedupeKey(paste),
@@ -182,8 +178,10 @@ export async function broughtReading(
     origin: paste.origin,
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
     ...(looked ? {} : { matchUnchecked: true as const }),
-    ...(sponsorship !== undefined ? { sponsorship } : {}),
-    ...(looked ? { sponsorshipRead: true as const } : {}),
+    ...(said !== undefined ? { sponsorshipText: said } : {}),
+    sponsorshipTextRead: true,
+    ...(looked && match?.sponsor !== undefined ? { employerSponsor: match.sponsor } : {}),
+    ...(looked ? { employerSponsorRead: true as const } : {}),
   };
   return { posting, looked, ...(match ? { match } : {}) };
 }

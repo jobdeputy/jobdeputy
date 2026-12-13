@@ -68,27 +68,28 @@ describe('a brought job’s sponsorship (#399)', () => {
     description,
   });
 
-  it('reads the person’s text when the catalog was not looked at, and leaves a stored one else', async () => {
+  it('always reads the person’s text; leaves the employer’s record when the catalog was not looked at', async () => {
     const off = { ...catalog([]), switches: vi.fn(async () => CATALOG_OFF) };
     const refuses = await broughtReading(
       paste('Great team. Visa sponsorship is not available for this role.'),
       off as never,
     );
     expect(refuses.looked).toBe(false);
-    expect(refuses.posting.sponsorship).toEqual({ value: 'wont_sponsor', from: 'job_text' });
-    expect(refuses.posting).not.toHaveProperty('sponsorshipRead');
+    expect(refuses.posting.sponsorshipText).toBe('not_offered');
+    expect(refuses.posting.sponsorshipTextRead).toBe(true);
+    expect(refuses.posting).not.toHaveProperty('employerSponsorRead');
     const silent = await broughtReading(paste('Build the robots that sort parcels.'), off as never);
-    expect(silent.posting).not.toHaveProperty('sponsorship');
-    expect(silent.posting).not.toHaveProperty('sponsorshipRead');
+    expect(silent.posting).not.toHaveProperty('sponsorshipText');
+    expect(silent.posting.sponsorshipTextRead).toBe(true);
   });
 
-  it('says both signals were read once the catalog was looked at', async () => {
+  it('says the employer’s record was read once the catalog was looked in', async () => {
     const looked = await broughtReading(
       paste('Build the robots that sort parcels.'),
       catalog([]) as never,
     );
     expect(looked.looked).toBe(true);
-    expect(looked.posting.sponsorshipRead).toBe(true);
-    expect(looked.posting).not.toHaveProperty('sponsorship');
+    expect(looked.posting.employerSponsorRead).toBe(true);
+    expect(looked.posting).not.toHaveProperty('employerSponsor');
   });
 });

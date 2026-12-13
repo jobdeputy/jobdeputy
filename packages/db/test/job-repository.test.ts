@@ -131,24 +131,37 @@ describe('JobRepository.save', () => {
     expect(plain).not.toHaveProperty('catalogRef');
   });
 
-  it('writes what is known of sponsorship; removes it only when both signals were read (#399)', async () => {
-    const sponsorship = { value: 'sponsors' as const, from: 'job_text' as const };
+  it('writes each sponsorship signal read; removes one only when it was read and silent (#399)', async () => {
+    const employer = {
+      source: 'uscis_h1b' as const,
+      matchedName: 'ACME INC',
+      asOf: '2026-12-11',
+    };
     const sent = async (over: Partial<JobPosting>) => {
       const { c, send } = client();
       await repo(c).save(USER, [posting(over)], CONTEXT);
       return readable(firstSent<UpdateCommand>(send));
     };
-    const known = await sent({ sponsorship, sponsorshipRead: true });
-    expect(known.byName.sponsorship).toEqual({ value: sponsorship, onlyIfMissing: false });
-    expect(known.byName).not.toHaveProperty('sponsorshipRead');
-    // Read, nothing known: a stored answer goes.
-    const gone = await sent({ sponsorshipRead: true });
-    expect(gone.expression).toMatch(/REMOVE .*#sponsorship/);
-    expect(gone.names['#sponsorship']).toBe('sponsorship');
-    // Not read (a crawl of the site, its text silent): the stored answer stays.
-    const kept = await sent({});
-    expect(kept.byName).not.toHaveProperty('sponsorship');
-    expect(kept.expression).not.toMatch(/sponsorship/);
+    const both = await sent({
+      sponsorshipText: 'not_offered',
+      sponsorshipTextRead: true,
+      employerSponsor: employer,
+      employerSponsorRead: true,
+    });
+    expect(both.byName.sponsorshipText).toEqual({ value: 'not_offered', onlyIfMissing: false });
+    expect(both.byName.employerSponsor).toEqual({ value: employer, onlyIfMissing: false });
+    expect(both.byName).not.toHaveProperty('sponsorshipTextRead');
+    expect(both.byName).not.toHaveProperty('employerSponsorRead');
+    // The text read and silent: its word goes; the employer's record, not looked at, stays.
+    const silent = await sent({ sponsorshipTextRead: true });
+    expect(silent.expression).toMatch(/REMOVE .*#sponsorshipText/);
+    expect(silent.expression).not.toMatch(/employerSponsor/);
+    // The catalog looked, no record: the record goes; the text's word, not read, stays.
+    const noRecord = await sent({ employerSponsorRead: true });
+    expect(noRecord.expression).toMatch(/REMOVE .*#employerSponsor/);
+    expect(noRecord.expression).not.toMatch(/sponsorshipText/);
+    // Neither read: both stay.
+    expect((await sent({})).expression).not.toMatch(/sponsor/i);
   });
 
   it('never removes or blanks a field this crawl did not read', async () => {

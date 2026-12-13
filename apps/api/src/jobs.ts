@@ -36,6 +36,7 @@ import {
   type HttpResponse,
   type JobStage,
   jobId as jobIdSchema,
+  jobSponsorship,
   jobStageBody,
   jobsPageQuery,
   json,
@@ -191,6 +192,12 @@ function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'mat
 }
 
 /** What a list shows: everything but the description (which can be long) and internal fields. */
+/** #399: the job's two stored signals, combined (the text first), as `{sponsorship}` or none. */
+function sponsorshipOf(j: Pick<JobSummaryItem, 'sponsorshipText' | 'employerSponsor'>) {
+  const sponsorship = jobSponsorship(j.sponsorshipText, j.employerSponsor);
+  return sponsorship ? { sponsorship } : {};
+}
+
 export function jobSummary(j: JobSummaryItem) {
   const match = currentMatch(j);
   return {
@@ -212,7 +219,7 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
     // #399: what the job's text, else its employer's record, says about visa sponsorship.
-    ...(j.sponsorship ? { sponsorship: j.sponsorship } : {}),
+    ...sponsorshipOf(j),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
     firstSeenAt: j.firstSeenAt,
     lastSeenAt: j.lastSeenAt,
@@ -543,16 +550,16 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
         (p): p is { rank: RankedJob; job: JobSummaryItem } =>
           p.job !== undefined &&
           p.job.closedAt === undefined &&
-          (p.job.status !== 'new' || !isHidden(p.job)),
+          (p.job.status !== 'new' || !isHidden(p.job)) &&
+          // #399: before the company's cap, so the next of its jobs take a filtered one's place.
+          passesSponsorFilter(sponsorshipOf(p.job).sponsorship, sponsor),
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the
-      // sponsor filter only takes away from the company's best few, never adds to them.
+      // #385: a brought job is never seen again by a crawl: its own, longer window.
       if (
-        passesSponsorFilter(job.sponsorship, sponsor) &&
         job.status === 'new' &&
         Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
       ) {
@@ -615,7 +622,9 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       return json(200, {
         // #399: filtered within the page, so a page can hold fewer than `limit` (even none) and
         // still have a next one.
-        jobs: page.items.filter((j) => passesSponsorFilter(j.sponsorship, sponsor)).map(jobSummary),
+        jobs: page.items
+          .filter((j) => passesSponsorFilter(sponsorshipOf(j).sponsorship, sponsor))
+          .map(jobSummary),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
     }

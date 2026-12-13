@@ -3,8 +3,8 @@ import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-s
 import {
   APPLIED_INDEX,
   type BroughtOrigin,
+  type EmployerSponsor,
   JOB_SUMMARY_FIELDS,
-  type JobSponsorship,
   type JobStage,
 } from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
@@ -79,16 +79,16 @@ export interface JobPosting {
    */
   matchUnchecked?: true;
   /**
-   * #399: what the job's text, else its employer's record, says about visa sponsorship; none
-   * when nothing is known.
+   * #399: the job's text's word on visa sponsorship (`readItFacts`); `textRead`: the text was
+   * read now, so no word removes a stored one. Without it the stored word stays.
    */
-  sponsorship?: JobSponsorship;
-  /**
-   * #399, never stored: whoever made this posting read both signals, so no `sponsorship` takes
-   * away a stored one. Without it (a crawl of the site, which has no employer record) a stored
-   * one stays unless the text gives a word of its own.
-   */
-  sponsorshipRead?: true;
+  sponsorshipText?: 'offered' | 'not_offered';
+  /** #399, never stored: the text was read for `sponsorshipText`. */
+  sponsorshipTextRead?: true;
+  /** #399: the employer's record, from the catalog job (`CatalogJob.sponsor`). */
+  employerSponsor?: EmployerSponsor;
+  /** #399, never stored: the catalog was looked in, so no record removes a stored one. */
+  employerSponsorRead?: true;
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -279,7 +279,8 @@ const OPTIONAL_POSTING = [
   'descriptionHash',
   'postedAt',
   'catalogRef',
-  'sponsorship',
+  'sponsorshipText',
+  'employerSponsor',
 ] as const;
 
 export interface SaveContext {
@@ -453,10 +454,14 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
-    // #399: read and nothing known: a record that was stored goes.
-    if (job.sponsorship === undefined && job.sponsorshipRead) {
-      names['#sponsorship'] = 'sponsorship';
-      remove.push('#sponsorship');
+    // #399: each signal read now and saying nothing: the one stored goes; one not read stays.
+    if (job.sponsorshipText === undefined && job.sponsorshipTextRead) {
+      names['#sponsorshipText'] = 'sponsorshipText';
+      remove.push('#sponsorshipText');
+    }
+    if (job.employerSponsor === undefined && job.employerSponsorRead) {
+      names['#employerSponsor'] = 'employerSponsor';
+      remove.push('#employerSponsor');
     }
     // #385: brought again without a link: the earlier link goes (the person's own, as given now).
     if (brought && job.jobUrl === undefined) {

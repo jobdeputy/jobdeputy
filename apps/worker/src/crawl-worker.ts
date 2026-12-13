@@ -45,7 +45,6 @@ import {
   crawlKeys,
   crawlMessage,
   createLogger,
-  jobSponsorship,
   LOGIN_ONLY_DOMAINS,
 } from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
@@ -943,13 +942,17 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
 
 /**
  * #399: a crawled posting's text read for sponsorship, where it has a description and nothing
- * read it before (a catalog answer carries the catalog's reading and its employer's record). The
- * text's word is written; no word leaves a stored answer (the employer's record) as it was.
+ * read it before (a catalog answer, a brought job). Read and silent, a stored word goes; with no
+ * description the stored word stays. The employer's record is never touched here.
  */
 export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
   return postings.map((posting) => {
-    if (posting.sponsorshipRead || posting.description === undefined) return posting;
-    const sponsorship = jobSponsorship(readItFacts(posting.description).sponsorship, undefined);
-    return sponsorship === undefined ? posting : { ...posting, sponsorship };
+    if (posting.sponsorshipTextRead || posting.description === undefined) return posting;
+    const said = readItFacts(posting.description).sponsorship;
+    return {
+      ...posting,
+      ...(said !== undefined ? { sponsorshipText: said } : {}),
+      sponsorshipTextRead: true,
+    };
   });
 }

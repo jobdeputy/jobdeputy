@@ -2051,15 +2051,18 @@ describe('withTextSponsorship (#399)', () => {
       posting({ description: 'Build the robots.' }),
       posting({}),
     ]);
-    expect(refuses?.sponsorship).toEqual({ value: 'wont_sponsor', from: 'job_text' });
-    expect(silent).not.toHaveProperty('sponsorship');
-    expect(none).not.toHaveProperty('sponsorship');
+    expect(refuses).toMatchObject({ sponsorshipText: 'not_offered', sponsorshipTextRead: true });
+    // Read and silent: a stored word goes (the save removes it).
+    expect(silent).not.toHaveProperty('sponsorshipText');
+    expect(silent?.sponsorshipTextRead).toBe(true);
+    // No description: nothing read, a stored word stays.
+    expect(none).not.toHaveProperty('sponsorshipTextRead');
   });
 
-  it('never reads again a posting that read both signals (a catalog answer)', () => {
+  it('never reads again a posting whose text was read (a catalog answer, a brought job)', () => {
     const answer = posting({
       description: 'Visa sponsorship is available.',
-      sponsorshipRead: true,
+      sponsorshipTextRead: true,
     });
     expect(withTextSponsorship([answer])[0]).toBe(answer);
   });
