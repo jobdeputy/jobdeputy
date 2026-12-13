@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { CATALOG_OFF, catalogSwitches } from '../src/index.js';
+import { describe, expect, it, vi } from 'vitest';
+import { adaptersOnOrNone, CATALOG_OFF, catalogSwitches } from '../src/index.js';
 
 describe('the catalog switches (#370)', () => {
   it('reads as all off when nothing is set, and starts off', () => {
@@ -53,5 +53,31 @@ describe('the catalog switches (#370)', () => {
     ]) {
       expect(catalogSwitches.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+describe('adaptersOnOrNone (#498)', () => {
+  const on = catalogSwitches.parse({ enabled: true, adapters: { workday: { enabled: true } } });
+
+  it('answers the adapters on, as adaptersOn does', async () => {
+    const told = vi.fn();
+    await expect(adaptersOnOrNone(async () => on, told)).resolves.toEqual(['workday']);
+    await expect(adaptersOnOrNone(async () => ({ ...on, enabled: false }), told)).resolves.toEqual(
+      [],
+    );
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('answers none on, and says why, when the switches cannot be read or there are none', async () => {
+    const told = vi.fn();
+    const failure = new Error('SSM is not answering');
+    await expect(
+      adaptersOnOrNone(async () => {
+        throw failure;
+      }, told),
+    ).resolves.toEqual([]);
+    expect(told).toHaveBeenCalledWith(failure);
+    await expect(adaptersOnOrNone(undefined, told)).resolves.toEqual([]);
+    expect(told).toHaveBeenCalledTimes(1);
   });
 });

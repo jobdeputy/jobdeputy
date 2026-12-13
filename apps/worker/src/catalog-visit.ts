@@ -114,6 +114,12 @@ const WRITES_AT_ONCE = 10;
 
 /** What the visit's fetcher is told: both are the visit's own. */
 export interface VisitFetchHooks {
+  /**
+   * #572: the ID of the adapter reading. A hop to a host another platform adapter owns
+   * (`ownedByOtherAdapter`: Workday's, Greenhouse's), a redirect's or a robots.txt's included,
+   * is refused before it is requested, as a never-read host is.
+   */
+  adapter: string;
   /** Before every request that goes out (a redirect's hops and robots.txt too). */
   beforeRequest: (url: URL) => Promise<void>;
   /** The robots.txt rule for a page's every hop; throws to refuse. */
@@ -792,6 +798,7 @@ export async function runVisit(
     }
   };
   const fetcher = deps.fetcher({
+    adapter: adapter.id,
     // The lane's next slot before every request, the first of the visit included: claimed on
     // the lane, so the gap holds from the request before, whoever sent it (the visit before,
     // or an import's check running at the same time, #452). The fetcher's time limit for a
