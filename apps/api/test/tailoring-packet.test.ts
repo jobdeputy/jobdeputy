@@ -150,6 +150,29 @@ describe('tailoringPacket (#273)', () => {
     expect(packet.missingScopes).toBeUndefined();
   });
 
+  it('names a Workday company with no name by its tenant, else by its key (#576)', async () => {
+    const packetFor = async (companyKey: string) => {
+      const nameless = [1, 2].map((n) => job(n, { companyKey, companyName: undefined }));
+      const d = deps({
+        shown: {
+          get: vi.fn(async () => ({
+            version: 1,
+            shown: Object.fromEntries(nameless.map((j, i) => [j.jobId, { p: 90 - i }])),
+          })),
+        } as unknown as TailoringPacketDeps['shown'],
+        jobs: {
+          getSummaries: vi.fn(async () => nameless as unknown as JobSummaryItem[]),
+          get: vi.fn(async (_: string, id: string) => nameless.find((j) => j.jobId === id)),
+        },
+      });
+      return body(await tailoringPacket('u1', companyKey, d, 'req-1'));
+    };
+    const cadence = 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg';
+    expect((await packetFor(cadence)).company).toBe('Cadence');
+    expect((await packetFor(cadence)).companyKey).toBe(cadence);
+    expect((await packetFor('lever:globex')).company).toBe('lever:globex');
+  });
+
   it('says the keyword cap the checks use, the digits in names they allow, and the tool that saves', () => {
     const text = [...TAILORING_GUIDELINES.rules, TAILORING_GUIDELINES.draft].join('\n');
     expect(text).toContain(`at most ${KEYWORD_REPEAT_CAP} times`);
