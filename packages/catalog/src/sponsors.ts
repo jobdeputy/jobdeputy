@@ -115,8 +115,10 @@ export function normalizeEmployer(name: string, keepThe = false): string {
 
 /** "Acme Ltd DBA Widgets": the legal name and the trading name, both indexed. */
 function namesOf(raw: string): string[] {
+  // Spaces made single first, so the split's pattern has no run of spaces to try many ways.
   return raw
-    .split(/\s+(?:d\/?b\/?a|doing business as|t\/a|trading as)\s+/i)
+    .replace(/\s+/g, ' ')
+    .split(/ (?:d\/?b\/?a|doing business as|t\/a|trading as) /i)
     .map((name) => name.trim())
     .filter(Boolean);
 }
@@ -315,8 +317,8 @@ export function matchSponsor(
   if (alias === null) return undefined;
   const named = alias?.find((legal) => own(map, legal) !== undefined);
   if (named !== undefined) return found('alias', own(map, named));
-  // A source's keys keep a leading "the". One word ("Ramp") matches only that word and a legal
-  // form ("Ramp Inc"), never "The Ramp", and in the board's state: a single word is too often
+  // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
+  // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
   // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
   const said = normalizeEmployer(company, true);
   if (!key.includes(' ')) {

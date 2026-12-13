@@ -201,6 +201,18 @@ describe('matchSponsor (#399)', () => {
     expect(normalizeEmployer('Smith and Co')).toBe('smith and');
   });
 
+  it('splits a long run of spaces at once, and a trading name across odd spacing', () => {
+    const map = buildUkMap(
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        `"Acme${'\t'.repeat(50_000)}x",London,,Worker (A rating),Skilled Worker`,
+        '"Bolt  Ltd \t T/A   Zap",Leeds,,Worker (A rating),Skilled Worker',
+      ].join('\n'),
+      '2026-12-11',
+    );
+    expect(Object.keys(map.employers).sort()).toEqual(['acme x', 'bolt', 'zap']);
+  });
+
   it('splits a UK "trading as" name into both names', () => {
     const map = buildUkMap(
       [
