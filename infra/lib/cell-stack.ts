@@ -2026,7 +2026,8 @@ export class CellStack extends Stack {
         }),
       );
       usersTable.grant(mcpApi.fn, 'dynamodb:GetItem');
-      preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem');
+      // #498: Query too, for the person's target roles (their bridge links' keywords). Reads only.
+      preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:Query');
       usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');

@@ -1236,6 +1236,18 @@ export const en = {
           'This job is still being saved with what you sent before. Try again in a minute.',
       },
     },
+    /**
+     * #498: job sites JobDeputy may not read, searched on the site itself with the person's own
+     * filters (the maintainer's words, 2026-12-12).
+     */
+    bridges: {
+      title: 'Also search here',
+      line: 'These sites don’t let JobDeputy read their jobs yet. Their own search opens with your filters; JobDeputy doesn’t see what you find there.',
+      /** A site's link: "Search on Amazon". */
+      link: 'Search on {site}',
+      /** Under the link: where it goes. */
+      hint: 'Opens {host} in a new tab',
+    },
     eyebrow: 'Search',
     title: 'Point your deputy at a company.',
     intro:

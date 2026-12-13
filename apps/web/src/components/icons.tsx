@@ -112,6 +112,26 @@ export function LinkIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** #498: a magnifier: Search's Also search here (other sites' own search). */
+export function SearchIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <circle cx="10.75" cy="10.75" r="6.25" />
+      <path d="m15.25 15.25 4.5 4.5" />
+    </LineIcon>
+  );
+}
+
+/** #498: an arrow out of a box: a link that opens another site in a new tab. */
+export function ExternalIcon({ className = 'size-4' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M13.5 4.5h6v6M19.5 4.5 11 13" />
+      <path d="M17.5 14v4a2 2 0 0 1-2 2h-9.5a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2H10" />
+    </LineIcon>
+  );
+}
+
 /** A file the server couldn't use. */
 export function AlertIcon({ className = 'size-5' }: { className?: string }) {
   return (

@@ -4,6 +4,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { DeputyWorking } from '@/components/deputy/deputy-working.tsx';
 import { ClipboardIcon, LinkIcon } from '@/components/icons.tsx';
+import { BridgeLinks } from '@/components/jobs/bridge-links.tsx';
 import { BringJob } from '@/components/jobs/bring-job.tsx';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { RunHistory } from '@/components/jobs/run-history.tsx';
@@ -36,7 +37,8 @@ const searchText = copy.searchPage;
  * The Search tab (#52; Find jobs came from #49's Job matches page): a link in. Find jobs takes one
  * careers page or GitHub list; the deputy reads it in the background (the crawl), and the tab
  * follows the newest crawl, so one started before a reload or in another tab is followed too.
- * Under it, the runs so far (RunHistory). The jobs found show in Matches.
+ * Then Bring a job, Also search here (#498: other sites' own search, with the person's filters),
+ * and the runs so far (RunHistory). The jobs found show in Matches.
  */
 export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
@@ -93,6 +95,8 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
           <BringJob {...(checkEvery === undefined ? {} : { checkEvery })} />
         </div>
       </Section>
+      {/* #498: sites the deputy may not read, searched on the site itself. */}
+      <BridgeLinks />
       <RunHistory latest={latest.data} />
     </div>
   );

@@ -105,6 +105,16 @@ export const SCREENS: Screen[] = [
   // #52: Matches, where the app opens (empty, pointing to Search), and Search before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
   { name: 'search', path: '/', open: 'Get started free', still: true, steps: toSearch },
+  // #498: Search's Also search here: Amazon's own search with the person's filters, in the
+  // window (the block scrolled into view).
+  {
+    name: 'search-bridges',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toSearchBridges,
+  },
   // #153: the same page for the premium tier: Premium in the header, beside Sign out.
   {
     name: 'search-premium',
@@ -872,6 +882,16 @@ async function toSearch(page: Page) {
   await toJobs(page);
   await openTab(page, 'Search');
   await page.getByText('No searches yet').waitFor();
+  // #498: Also search here shows once the person's profile, search and roles are read.
+  await page.locator('#bridges-title').waitFor();
+}
+
+/** #498: Search with its Also search here block in the window. */
+async function toSearchBridges(page: Page) {
+  await toSearch(page);
+  const block = page.locator('section[aria-labelledby="bridges-title"]');
+  await block.getByRole('link', { name: 'Search on Amazon' }).waitFor();
+  await block.scrollIntoViewIfNeeded();
 }
 
 /** `link` given in Search. */
