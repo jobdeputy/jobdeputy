@@ -55,6 +55,7 @@ import {
   type AutoApplyPauseReason,
   autoApplyEligible,
 } from '@jobdeputy/shared/auto-apply';
+import { type BridgeSources, bridgeFilters, bridgesFor } from '@jobdeputy/shared/bridges';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
   AGENT_DRAFTS_PER_DAY,
@@ -190,6 +191,13 @@ const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
   get_tailoring_packet: ['profile:read'],
 };
 
+/** #498: the tools whose answers carry the person's bridge links (`bridges`). */
+const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']);
+
+/** #498: the `bridges` field, as the tools that give it describe it (the maintainer's words). */
+export const BRIDGES_FIELD =
+  "`bridges` ([{site, url}]): Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.";
+
 export interface McpDeps {
   /**
    * The claims of a valid access token from this cell's pool issued to an MCP client (decision
@@ -205,6 +213,11 @@ export interface McpDeps {
    */
   resource: string;
   profile: ApiRoute;
+  /**
+   * #498: what the person's bridge links are built from (their profile's place, their search
+   * settings, their target roles), read straight from their own items. None: no `bridges`.
+   */
+  bridgeSources?: (userId: string) => Promise<BridgeSources>;
   jobs: ApiRoute;
   documents: ApiRoute;
   crawls: ApiRoute;
@@ -687,6 +700,8 @@ function toolsFor(
   let grantSeen: Grant | undefined;
   /** The action of the tool running now, for a write guard that fails mid-call. */
   let action: GrantAction | undefined;
+  /** #498: the kinds the tool running now read besides its own (its bridge links' profile). */
+  let alsoRead: AgentReadKind[] = [];
 
   /**
    * Registers a tool behind the grant check (#237): the one way a tool is added, so none can
@@ -724,13 +739,19 @@ function toolsFor(
           granted = decision.grant?.scopes;
           grantSeen = decision.grant;
           const kind = 'scope' in needs ? READ_KINDS[needs.scope ?? ''] : undefined;
-          if (kind && decision.grant && deps.grants.noteRead) {
+          if ((kind || BRIDGED_TOOLS.has(name)) && decision.grant && deps.grants.noteRead) {
             const grant = decision.grant;
             const note = deps.grants.noteRead;
+            alsoRead = [];
             const result = (await handler(...args)) as CallToolResult;
             if (!result.isError) {
               const also = (ALSO_READS[name] ?? []).filter((scope) => grant.scopes?.has(scope));
-              for (const k of new Set([kind, ...also.map((scope) => READ_KINDS[scope])])) {
+              // #498: a tool's bridge links read the profile (its place, search, roles).
+              for (const k of new Set([
+                kind,
+                ...also.map((scope) => READ_KINDS[scope]),
+                ...alsoRead,
+              ])) {
                 if (k) await noteRead(note, grant, k);
               }
             }
@@ -912,6 +933,35 @@ function toolsFor(
     }
   };
 
+  /**
+   * #498: a tool's answer with the person's bridge links (`bridges: [{site, url}]`): job sites
+   * JobDeputy may not read, searched on the site itself with their own filters. Only where the
+   * grant may read the profile (the filters are their roles and places); built here, never
+   * fetched. A read that fails leaves them out, never the answer.
+   */
+  const withBridges = async (tool: string, result: CallToolResult): Promise<CallToolResult> => {
+    const first = result.content[0];
+    if (result.isError || !deps.bridgeSources || first?.type !== 'text') return result;
+    if (granted && !granted.has('profile:read')) return result;
+    try {
+      const body: unknown = JSON.parse(first.text);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return result;
+      const links = bridgesFor(bridgeFilters(await deps.bridgeSources(userId)));
+      alsoRead.push('profile');
+      const bridges = links.map(({ site, url }) => ({ site, url }));
+      return {
+        ...result,
+        content: [
+          { type: 'text', text: JSON.stringify({ ...body, bridges }) },
+          ...result.content.slice(1),
+        ],
+      };
+    } catch (error) {
+      logger.warn('Bridge links left out', { tool, error: error as Error });
+      return result;
+    }
+  };
+
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
   register(
     'get_profile',
@@ -927,11 +977,14 @@ function toolsFor(
     'list_matches',
     {
       title: 'Your matches',
-      description:
-        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and `agentRating` where an assistant saved its own (save_ratings); a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
+      description: `Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and \`agentRating\` where an assistant saved its own (save_ratings); a job whose cover letter is ready has \`materials.coverLetterDocumentId\`. ${BRIDGES_FIELD}`,
       annotations: readOnly,
     },
-    () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
+    async () =>
+      withBridges(
+        'list_matches',
+        await call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
+      ),
   );
   register(
     'list_applications',
@@ -1826,8 +1879,7 @@ function toolsFor(
     'find_jobs',
     {
       title: 'Find jobs from a link',
-      description:
-        'Starts a JobDeputy search from one link, after the person confirms it: a company’s careers page, one job posting, or a list of roles. JobDeputy reads the jobs there, keeps the ones whose titles and details match the person’s profile, and adds them to Matches within a few minutes (list_matches shows them). It matches by keywords and uses no AI model, neither JobDeputy’s nor the person’s own key; for a search scored by AI the person starts it in the app. A link already being searched answers with that search, never a second one. Each search counts toward the person’s daily limit. Nothing here applies to a job.',
+      description: `Starts a JobDeputy search from one link, after the person confirms it: a company’s careers page, one job posting, or a list of roles. JobDeputy reads the jobs there, keeps the ones whose titles and details match the person’s profile, and adds them to Matches within a few minutes (list_matches shows them). It matches by keywords and uses no AI model, neither JobDeputy’s nor the person’s own key; for a search scored by AI the person starts it in the app. A link already being searched answers with that search, never a second one. Each search counts toward the person’s daily limit. Nothing here applies to a job. ${BRIDGES_FIELD}`,
       inputSchema: {
         url: z
           .string()
@@ -1850,15 +1902,18 @@ function toolsFor(
           problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
         );
       }
-      return answer(
+      return withBridges(
         'find_jobs',
-        'find_jobs',
-        // #240 (0027): no AI, ever, for an agent: nothing charged to the person or the platform.
-        (agent) =>
-          agent
-            ? deps.startCrawl(caller, { url, aiSource: 'none' }, requestId, agent)
-            : deps.startCrawl(caller, { url, aiSource: 'none' }, requestId),
-        'search',
+        await answer(
+          'find_jobs',
+          'find_jobs',
+          // #240 (0027): no AI, ever, for an agent: nothing charged to the person or the platform.
+          (agent) =>
+            agent
+              ? deps.startCrawl(caller, { url, aiSource: 'none' }, requestId, agent)
+              : deps.startCrawl(caller, { url, aiSource: 'none' }, requestId),
+          'search',
+        ),
       );
     },
   );
@@ -2162,6 +2217,19 @@ function defaultDeps(): McpDeps {
     resource: MCP_RESOURCE,
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
+    // #498: the bridge links' filters, from the person's own items (never another's).
+    bridgeSources: async (userId) => {
+      const [p, search, roles] = await Promise.all([
+        profileDeps.profiles.get(userId),
+        profileDeps.preferences.getSearch(userId),
+        profileDeps.preferences.listRoles(userId),
+      ]);
+      return {
+        profile: p as BridgeSources['profile'],
+        search: search as BridgeSources['search'],
+        roles: roles as unknown as BridgeSources['roles'],
+      };
+    },
     jobs: (event) => jobs.route(event, jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),

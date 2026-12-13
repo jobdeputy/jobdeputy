@@ -2740,3 +2740,124 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     );
   });
 });
+
+describe('bridge links in find_jobs and list_matches (#498)', () => {
+  /** Synthetic details only (never a real person's). */
+  const sources = vi.fn(async () => ({
+    profile: { version: 1, location: { city: 'Austin', region: 'TX', country: 'US' } },
+    search: { version: 1, locations: [{ city: 'Seattle', region: 'WA', country: 'US' }] },
+    roles: [{ roleId: 'R1', title: 'software engineer', priority: 50, active: true }],
+  }));
+  const SAMPLE = {
+    site: 'Amazon',
+    url: `https://atoz.amazon/en-us/jobs/search?q=software%20engineer&filters=${encodeURIComponent(
+      JSON.stringify([
+        { filterName: 'isManager', filterValues: ['0'] },
+        { filterName: 'state', filterValues: ['Washington'] },
+        { filterName: 'city', filterValues: ['Seattle'] },
+      ]),
+    )}`,
+  };
+
+  it('adds `bridges` to list_matches and find_jobs, built from the person’s own filters', async () => {
+    const { d } = deps({ bridgeSources: sources });
+    const matches = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(JSON.parse(matches.body.result.content[0].text)).toEqual({
+      companies: [],
+      bridges: [SAMPLE],
+    });
+    // The page link stays.
+    expect(matches.body.result.content[1].text).toBe(
+      'Open in JobDeputy: https://app.example/matches',
+    );
+    expect(sources).toHaveBeenCalledWith('user-1');
+    const found = await rpc(d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: 'https://boards.greenhouse.io/acme' },
+    });
+    expect(JSON.parse(found.body.result.content[0].text)).toEqual({
+      crawlId: 'c',
+      status: 'queued',
+      bridges: [SAMPLE],
+    });
+  });
+
+  it('describes the field in the maintainer’s words', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/list');
+    const described = (name: string) =>
+      body.result.tools.find((t: { name: string }) => t.name === name).description as string;
+    for (const name of ['list_matches', 'find_jobs']) {
+      expect(described(name)).toContain(
+        "Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.",
+      );
+    }
+  });
+
+  it('gives an empty list where no site serves the person’s country', async () => {
+    const { d } = deps({
+      bridgeSources: async () => ({ profile: { location: { country: 'FR' } } }),
+    });
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(JSON.parse(body.result.content[0].text).bridges).toEqual([]);
+  });
+
+  it('leaves them out where the grant can’t read the profile, and notes the read where it can', async () => {
+    const grantWith = (scopes: string[]) => {
+      const note = vi.fn(async () => true);
+      const { d } = deps({
+        bridgeSources: sources,
+        grants: {
+          enforce: true,
+          platformFor: () => 'claude',
+          authorize: vi.fn(async () => ({
+            allow: true as const,
+            grant: {
+              userId: 'user-1',
+              platform: 'claude',
+              grantId: `G-bridge-${scopes.join('-')}`,
+              version: 1,
+              scopes: new Set(scopes),
+            } as unknown as import('@jobdeputy/db').Grant,
+          })),
+          table: 'Grants',
+          noteRead: note,
+        },
+      });
+      return { d, note };
+    };
+    const without = grantWith(['jobs:read']);
+    const a = await rpc(without.d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(JSON.parse(a.body.result.content[0].text)).toEqual({ companies: [] });
+    expect(without.note).not.toHaveBeenCalled();
+
+    const withProfile = grantWith(['jobs:read', 'profile:read']);
+    const b = await rpc(withProfile.d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+    expect(withProfile.note).toHaveBeenCalledWith('user-1', expect.anything(), 'profile');
+  });
+
+  it('answers without them when the filters can’t be read, and leaves errors as they were', async () => {
+    const { d } = deps({
+      bridgeSources: async () => {
+        throw new Error('throttled');
+      },
+    });
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ companies: [] });
+
+    const refused = deps({
+      bridgeSources: sources,
+      startCrawl: vi.fn(async () =>
+        problem(429, 'Too many searches', { code: 'daily-limit', requestId: 'r' }),
+      ),
+    });
+    const found = await rpc(refused.d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: 'https://boards.greenhouse.io/acme' },
+    });
+    expect(found.body.result.isError).toBe(true);
+    expect(found.body.result.content[0].text).not.toContain('bridges');
+  });
+});

@@ -553,6 +553,17 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
+  it('lets the MCP server only read the search settings and roles, for the bridge links (#498)', () => {
+    const onPreferences = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('McpApi'))
+      .flatMap(
+        ([, policy]) => policy.Properties.PolicyDocument.Statement as Record<string, unknown>[],
+      )
+      .filter((st) => JSON.stringify(st.Resource).includes('PreferencesTable'))
+      .flatMap((st) => [st.Action].flat());
+    expect([...new Set(onPreferences)].sort()).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
+  });
+
   it('lets the MCP server read, change a stage, start a search and save a draft with no AI, never reading or decrypting a key (#122, #240, #273)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
