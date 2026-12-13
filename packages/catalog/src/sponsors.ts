@@ -13,8 +13,8 @@
  * `sponsors`: a company with no filing is `unknown`, never `wont_sponsor`.
  *
  * Names are matched with precision first, as the classifier is: the same name after cleaning
- * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`:
- * a brand and its legal name), or a name that is the start of exactly one employer's name and
+ * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`: a
+ * brand and its legal names, or a namesake left unknown in one source or both), or a name that is the start of exactly one employer's name and
  * has at least two words. No edit distance.
  */
 
@@ -259,9 +259,13 @@ export function buildUkMap(csv: string, asOf: string): SponsorMap {
 /**
  * A brand and the legal names its employers file under, in any source, in order
  * (`sponsor-aliases.ts`); or `null`, a brand whose name is also another employer's ("Wise"),
- * which stays `unknown` until reviewed.
+ * which stays `unknown` until reviewed; or `{ unknownIn: ['GB'] }`, unknown in those countries'
+ * sources only. An entry decides: a brand none of whose legal names a source holds is no match
+ * there.
  */
-export type SponsorAliases = Readonly<Record<string, readonly string[] | null>>;
+export type SponsorAliases = Readonly<
+  Record<string, readonly string[] | null | { unknownIn: readonly SponsorMap['country'][] }>
+>;
 
 /** A map ready for matching: its keys by first word, for the prefix match. */
 export interface SponsorIndex {
@@ -280,9 +284,20 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
   }
   const cleaned = new Map<string, readonly string[] | null>();
   for (const [brand, legal] of Object.entries(aliases)) {
-    const from = normalizeEmployer(brand);
+    // One word keyed as said ("The Alliance" is not "Alliance", as the one-word match reads a
+    // name); a longer name without "the" ("The Trade Desk" is "Trade Desk").
+    const bare = normalizeEmployer(brand);
+    const from = bare.includes(' ') ? bare : normalizeEmployer(brand, true);
     if (!from) continue;
-    cleaned.set(from, legal === null ? null : legal.map((name) => normalizeEmployer(name, true)));
+    if (legal === null) cleaned.set(from, null);
+    else if ('unknownIn' in legal) {
+      // Unknown in those countries' sources only; the others match as ever.
+      if (legal.unknownIn.includes(map.country)) cleaned.set(from, null);
+    } else
+      cleaned.set(
+        from,
+        legal.map((name) => normalizeEmployer(name, true)),
+      );
   }
   return { map, aliases: cleaned, byFirstWord };
 }
@@ -313,14 +328,20 @@ export function matchSponsor(
       ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
     };
   // A reviewed alias first: it can also send a brand away from a namesake.
-  const alias = index.aliases.get(key);
-  if (alias === null) return undefined;
-  const named = alias?.find((legal) => own(map, legal) !== undefined);
-  if (named !== undefined) return found('alias', own(map, named));
+  const said = normalizeEmployer(company, true);
+  // One word as said ("The Alliance" is not "Alliance"); a longer name without "the", as the
+  // exact match below takes "The Trade Desk" for "Trade Desk".
+  const aliasKey = key.includes(' ') ? key : said;
+  if (index.aliases.has(aliasKey)) {
+    const alias = index.aliases.get(aliasKey);
+    // An entry decides: `null`, or legal names none of which this source holds, is no match (never
+    // the namesake the entry was written to avoid).
+    const named = alias?.find((legal) => own(map, legal) !== undefined);
+    return named === undefined ? undefined : found('alias', own(map, named));
+  }
   // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
   // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
   // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
-  const said = normalizeEmployer(company, true);
   if (!key.includes(' ')) {
     // As said: "The Ramp" is the source's "The Ramp", "Ramp" its "Ramp Inc".
     const exact = own(map, said);

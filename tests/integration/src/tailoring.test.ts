@@ -74,6 +74,17 @@ describe('tailored résumés (deployed)', () => {
       { timeoutMs: 90_000, intervalMs: 2_000 },
     );
 
+    // The key is checked apart (202): the upload's one reading, as it becomes ready, finds an
+    // unchecked key, skips this test account's résumé, and never reads it again, so the
+    // suggestions below say `none`. Wait for the key first.
+    await waitFor(
+      async () => {
+        const res = await callApi(api, 'GET', 'me/ai-keys', token);
+        return res.body.keys?.[0]?.status === 'valid' ? true : undefined;
+      },
+      { timeoutMs: 90_000, intervalMs: 2_000 },
+    );
+
     // A résumé in the stub's layout (one paragraph per line); the first upload is the default.
     const { documentId: baseId } = await uploadDocument(
       api,

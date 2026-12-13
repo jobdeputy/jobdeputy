@@ -144,6 +144,151 @@ describe('buildUkMap (#399)', () => {
   });
 });
 
+describe('the reviewed alias file (#399)', () => {
+  // A source holding both a word-named namesake and a brand with its legal form.
+  const words = indexSponsors(
+    buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval","Continuing Approval",State',
+        '2023,"CANDID",1,0,TX',
+        '2023,"ALLIANCE INC",2,0,OH',
+        '2023,"ALLOY",1,0,NY',
+        '2023,"STRIPE INC",7,48,CA',
+        '2023,"BLOCK INC",3,9,CA',
+      ].join('\n'),
+      '2026-12-13',
+    ),
+    SPONSOR_ALIASES,
+  );
+
+  it('leaves an ordinary word unmatched, however the board writes it', () => {
+    for (const company of ['Candid', 'Alliance', 'Alliance US', 'Alloy, Inc.']) {
+      expect(matchSponsor(words, company), company).toBeUndefined();
+    }
+  });
+
+  it('keeps a well-known brand whose legal name is the word and a legal form', () => {
+    expect(matchSponsor(words, 'Stripe')?.record.name).toBe('STRIPE INC');
+    expect(matchSponsor(words, 'Block')?.record.name).toBe('BLOCK INC');
+  });
+
+  it('leaves a name unknown only in the sources its entry names', () => {
+    const aliases = { Archer: { unknownIn: ['GB'] as const } };
+    const usArcher = indexSponsors(
+      buildUscisMap(
+        ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"ARCHER INC",4,CA'].join('\n'),
+        'x',
+      ),
+      aliases,
+    );
+    const ukArcher = indexSponsors(
+      buildUkMap(
+        [
+          'Organisation Name,Town/City,County,Type & Rating,Route',
+          'Archer Limited,London,,A,Skilled Worker',
+        ].join('\n'),
+        'x',
+      ),
+      aliases,
+    );
+    expect(matchSponsor(usArcher, 'Archer')?.record.name).toBe('ARCHER INC');
+    expect(matchSponsor(ukArcher, 'Archer')).toBeUndefined();
+  });
+
+  it('never takes "The X" for an entry about "X"', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"THE ALLIANCE INC",2,OH'].join(
+        '\n',
+      ),
+      'x',
+    );
+    const index = indexSponsors(map, SPONSOR_ALIASES);
+    expect(matchSponsor(index, 'The Alliance')?.record.name).toBe('THE ALLIANCE INC');
+    expect(matchSponsor(index, 'Alliance')).toBeUndefined();
+  });
+
+  it('gives no match when an entry’s legal names are not in the source, not the namesake', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"A52 LLC DBA ELASTIC",1,CA'].join(
+        '\n',
+      ),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Elastic')).toBeUndefined();
+  });
+
+  it('applies a longer name’s entry to the name with a leading "The"', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"ACME LABS INC",3,CA'].join('\n'),
+      'x',
+    );
+    const index = indexSponsors(map, { 'Acme Labs': null });
+    expect(matchSponsor(index, 'The Acme Labs')).toBeUndefined();
+    expect(matchSponsor(index, 'Acme Labs')).toBeUndefined();
+    expect(matchSponsor(indexSponsors(map), 'The Acme Labs')?.record.name).toBe('ACME LABS INC');
+  });
+
+  it('applies a longer entry written with "The" to the name without it', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"THE TRADE DESK INC",3,CA'].join(
+        '\n',
+      ),
+      'x',
+    );
+    const index = indexSponsors(map, { 'The Trade Desk': null });
+    expect(matchSponsor(index, 'Trade Desk')).toBeUndefined();
+    expect(matchSponsor(index, 'The Trade Desk')).toBeUndefined();
+  });
+
+  it('keeps Capacity, the DBA of its own legal name', () => {
+    const map = buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval",State',
+        '2023,"AI SOFTWARE LLC DBA CAPACITY",1,MO',
+      ].join('\n'),
+      'x',
+    );
+    // The DBA's trading name is its own key.
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Capacity')?.record.name).toBe(
+      'CAPACITY',
+    );
+  });
+
+  it('takes Uber in the UK as Uber London', () => {
+    const map = buildUkMap(
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        'Uber London Limited,London,,A,Skilled Worker',
+        'Uber Interiors Ltd,Leeds,,A,Skilled Worker',
+      ].join('\n'),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Uber')?.record.name).toBe(
+      'Uber London Limited',
+    );
+  });
+
+  it('takes Elastic as Elasticsearch, never another "DBA Elastic"', () => {
+    const map = buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval",State',
+        '2023,"A52 LLC DBA ELASTIC",1,CA',
+        '2023,"ELASTICSEARCH INC",7,CA',
+      ].join('\n'),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Elastic')?.record.name).toBe(
+      'ELASTICSEARCH INC',
+    );
+  });
+
+  it('names each brand once after cleaning, so no entry hides another', () => {
+    const keys = Object.keys(SPONSOR_ALIASES).map((brand) => normalizeEmployer(brand, true));
+    expect(keys.filter((key) => !key)).toEqual([]);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
 describe('matchSponsor (#399)', () => {
   const name = (index: typeof usIndex, company: string, state?: string) => {
     const found = matchSponsor(index, company, state === undefined ? undefined : [state]);
