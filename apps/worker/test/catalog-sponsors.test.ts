@@ -82,7 +82,7 @@ describe('the sponsor maps a visit matches with (#399)', () => {
     expect(w.logs.map(([level]) => level)).toEqual(['error']);
   });
 
-  it('keeps the last good map through a bad upload, and reads again a minute later', async () => {
+  it('keeps the last good map through a bad upload, and reads it again only at the hour', async () => {
     const w = world(both());
     const first = await w.maps.refresh();
     w.stored.set(sponsorFileKey('uscis_h1b'), gzipSync(Buffer.from('{oops')));
@@ -92,6 +92,9 @@ describe('the sponsor maps a visit matches with (#399)', () => {
     expect(kept).not.toHaveProperty('unread');
     const reads = w.send.mock.calls.length;
     w.tick(SPONSOR_RETRY_MS);
+    await w.maps.refresh();
+    expect(w.send.mock.calls.length).toBe(reads);
+    w.tick(SPONSOR_MAPS_CACHE_MS);
     await w.maps.refresh();
     expect(w.send.mock.calls.length).toBe(reads + 2);
   });

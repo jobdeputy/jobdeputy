@@ -111,17 +111,7 @@ export function createJobReaders(
     // Readers made without sources (tests, scripts): the reading as it was before #399.
     if (sponsors === undefined) return reading;
     const lookup = sponsors();
-    // The US states the job's places name, for a one-word employer name.
-    const usStates = [
-      ...new Set(
-        reading.locations.flatMap((place) =>
-          place.country === 'US' && /^[A-Z]{2}$/.test(place.region ?? '')
-            ? [place.region as string]
-            : [],
-        ),
-      ),
-    ];
-    const sponsor = employerSponsor(lookup, employer, reading.countries, usStates);
+    const sponsor = employerSponsor(lookup, employer, reading.countries);
     if (sponsor === SPONSOR_UNREAD) return { ...reading, sponsorUnread: true };
     const files = sponsorFiles(lookup, reading.countries);
     return {

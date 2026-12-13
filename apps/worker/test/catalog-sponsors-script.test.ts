@@ -46,6 +46,10 @@ describe('catalog-sponsors arguments (#399)', () => {
       SponsorsRefused,
     );
     expect(() => parseSponsorsArgs([...base, '--as-of', '13/12/2026'], TODAY)).toThrow('--as-of');
+    // A day ahead is allowed (time zones); later is a slip that would stand over later files.
+    expect(() => parseSponsorsArgs([...base, '--as-of', '2062-12-13'], TODAY)).toThrow(
+      'not after today',
+    );
     expect(() =>
       parseSponsorsArgs(['--stack', 'jobdeputy-dev-iad', '--uk', 'uk.csv', '--write'], TODAY),
     ).toThrow('--write needs both');
@@ -80,10 +84,10 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
     );
   });
 
-  it('names a board by its feed’s name, else its key', () => {
-    expect(boardEmployer(check('greenhouse:stripe', 'pass', ' Stripe '))).toBe('Stripe');
-    expect(boardEmployer(check('greenhouse:stripe', 'pass'))).toBe('stripe');
-    expect(boardEmployer(check('workday:acme.wd5.myworkdayjobs.com/careers', 'pass'))).toBe('acme');
+  it('names a board as a visit does: its feed’s name, else its whole key', () => {
+    expect(boardEmployer(check('greenhouse:stripe', 'pass', ' Stripe '))).toBe(' Stripe ');
+    // A visit names an unnamed board by its key, which matches no employer: coverage too.
+    expect(boardEmployer(check('greenhouse:stripe', 'pass'))).toBe('greenhouse:stripe');
   });
 
   it('counts the passed boards each source matches, by how, and lists one-word exact matches', () => {

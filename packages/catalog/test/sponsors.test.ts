@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_LIST_ROWS } from '../src/board-list.js';
 import { SPONSOR_ALIASES } from '../src/sponsor-aliases.js';
 import {
   buildUkMap,
@@ -115,13 +116,18 @@ describe('the newer USCIS export, and files read whole (#399)', () => {
     expect(buildUscisMap(tabbed, 'x').employers.google?.approvals).toBe(66);
   });
 
-  it('reads every row of a long file', () => {
-    const rows = Array.from({ length: 210_000 }, (_, i) => `Org ${i} Ltd,Leeds,,A,Skilled Worker`);
+  it('reads every row of a long file, past the board lists’ row cap', () => {
+    // Filler on a route that is not kept (cheap to skip), then one kept row past the cap.
+    const rows = Array.from({ length: MAX_LIST_ROWS }, () => 'Filler,,,,Charity Worker');
     const map = buildUkMap(
-      ['Organisation Name,Town/City,County,Type & Rating,Route', ...rows].join('\n'),
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        ...rows,
+        'Last Org Ltd,Leeds,,A,Skilled Worker',
+      ].join('\n'),
       'x',
     );
-    expect(map.employers['org 209999']).toEqual({ name: 'Org 209999 Ltd' });
+    expect(map.employers['last org']).toEqual({ name: 'Last Org Ltd' });
   });
 });
 
@@ -186,6 +192,30 @@ describe('matchSponsor (#399)', () => {
     // One word is never a prefix: "Space" is not SpaceX's legal name.
     expect(name(usIndex, 'Space')).toBeUndefined();
     expect(name(usIndex, 'Meta Platforms Holdings')).toBeUndefined();
+  });
+
+  it('matches a brand to its "& Co" legal name', () => {
+    expect(normalizeEmployer('GOLDMAN SACHS & CO LLC')).toBe('goldman sachs');
+    expect(normalizeEmployer('JPMorgan Chase & Co.')).toBe('jpmorgan chase');
+    // A name that is only "X and Co" keeps its words.
+    expect(normalizeEmployer('Smith and Co')).toBe('smith and');
+  });
+
+  it('splits a UK "trading as" name into both names', () => {
+    const map = buildUkMap(
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        '"Acme Holdings Ltd T/A Widgets",London,,Worker (A rating),Skilled Worker',
+        '"Bolt Group Limited trading as Zap",Leeds,,Worker (A rating),Skilled Worker',
+      ].join('\n'),
+      '2026-12-11',
+    );
+    expect(Object.keys(map.employers).sort()).toEqual([
+      'acme holdings',
+      'bolt group',
+      'widgets',
+      'zap',
+    ]);
   });
 
   it('never matches a name that is a built-in property of an object', () => {

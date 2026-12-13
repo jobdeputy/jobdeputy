@@ -78,9 +78,10 @@ export class SponsorMaps {
       SPONSOR_FILE_SOURCES.map(async (source) => {
         const key = LOOKUP_KEY[source];
         // A file that could not be fetched, or a bad upload: the last good one stays, or its
-        // jobs keep what they have stored; tried again a minute later (#399).
-        const keepLast = () => {
-          failed = true;
+        // jobs keep what they have stored (#399). A fetch is tried again a minute later; a bad
+        // upload at the hour, as it stays bad until it is written again.
+        const keepLast = (retrySoon = false) => {
+          if (retrySoon) failed = true;
           const kept = this.lookup?.[key];
           if (kept !== undefined) next[key] = kept;
           else unread.push(key);
@@ -117,7 +118,7 @@ export class SponsorMaps {
           }
           this.log('warn', 'A sponsor file could not be fetched; the last one loaded is kept', {
             source,
-            kept: keepLast(),
+            kept: keepLast(true),
             error: error instanceof Error ? error.message : String(error),
           });
           return;

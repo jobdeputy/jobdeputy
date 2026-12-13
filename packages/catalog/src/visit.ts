@@ -1050,19 +1050,12 @@ function withReading(
             },
           }
         : {}),
-    // #399: a new sponsor record alone is no change to the posting: `rev` goes up (the
-    // snapshot follows), `changedAt` stays.
-    changedAt: sameButSponsor(stored, next) ? stored.changedAt : now.toISOString(),
+    // As any rewrite of the reading, a sponsor record's alone: a reclassify visit finds its own
+    // rewrites by `changedAt` (`rewrote`, catalog-reclassify.ts).
+    changedAt: now.toISOString(),
     rev: stored.rev + 1,
   };
 }
-
-/** Whether two readings differ in nothing the visit reads but the sponsor record. */
-const sameButSponsor = (a: Partial<CatalogJob>, b: Partial<CatalogJob>) => {
-  const { sponsor: _a, ...restA } = a;
-  const { sponsor: _b, ...restB } = b;
-  return readPart(restA) === readPart(restB);
-};
 
 // ---------------------------------------------------------------------------------------------
 // Closing

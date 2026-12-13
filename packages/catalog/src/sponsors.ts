@@ -105,6 +105,8 @@ export function normalizeEmployer(name: string, keepThe = false): string {
     if (spelledApart(3)) words.splice(-3);
     else if (spelledApart(2)) words.splice(-2);
     else if (LEGAL_SUFFIXES.has(words.at(-1) as string)) words.pop();
+    // "Goldman Sachs & Co LLC": the "and" left before a dropped "Co".
+    else if (words.at(-1) === 'and' && words.length > 2) words.pop();
     else break;
   }
   if (!keepThe && words[0] === 'the' && words.length > 1) words.shift();
@@ -114,7 +116,7 @@ export function normalizeEmployer(name: string, keepThe = false): string {
 /** "Acme Ltd DBA Widgets": the legal name and the trading name, both indexed. */
 function namesOf(raw: string): string[] {
   return raw
-    .split(/\s+(?:d\/?b\/?a|doing business as)\s+/i)
+    .split(/\s+(?:d\/?b\/?a|doing business as|t\/a|trading as)\s+/i)
     .map((name) => name.trim())
     .filter(Boolean);
 }
@@ -288,8 +290,9 @@ const own = (map: SponsorMap, key: string): SponsorRecord | undefined =>
   Object.hasOwn(map.employers, key) ? map.employers[key] : undefined;
 
 /**
- * The employer a company name names in a source, or none. `states`: the US states the job is
- * in, when its places say: a one-word name must then be on a petition from one of them.
+ * The employer a company name names in a source, or none. `states`: for a one-word name, the US
+ * states it must have filed from. Not a job's places: USCIS records where the employer filed
+ * (its head office), not where the job is, so a visit passes none (#399's review).
  */
 export function matchSponsor(
   index: SponsorIndex,
@@ -406,7 +409,6 @@ export function employerSponsor(
   lookup: SponsorLookup | undefined,
   employer: string,
   countries: readonly string[],
-  usStates: readonly string[] = [],
 ): EmployerSponsor | typeof SPONSOR_UNREAD | undefined {
   const tried = (['us', 'gb'] as const).filter((key) =>
     countries.includes(key === 'us' ? 'US' : 'GB'),
@@ -416,7 +418,7 @@ export function employerSponsor(
   for (const key of tried) {
     if (lookup.unread?.includes(key)) return SPONSOR_UNREAD;
     const index = lookup[key];
-    const match = index && matchSponsor(index, employer, key === 'us' ? usStates : undefined);
+    const match = index && matchSponsor(index, employer);
     if (match) return storedSponsor(match);
   }
   return undefined;

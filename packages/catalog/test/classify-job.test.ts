@@ -563,24 +563,13 @@ describe('the employer’s sponsor record in the reading (#399)', () => {
     expect(changed?.job.sponsor).toMatchObject({ fiscalYear: 2026 });
   });
 
-  it('keeps the job’s changedAt when only its record changed', () => {
-    lookup = { us: usMap(5) };
-    const earlier = { ...plain(), changedAt: '2026-11-01T00:00:00.000Z' };
-    const next = reclassifiedJob(earlier, sponsored.reread(earlier, 'Acme'), NOW) as CatalogJob;
-    expect(next).toMatchObject({ rev: earlier.rev + 1, changedAt: '2026-11-01T00:00:00.000Z' });
-  });
-
-  it('matches a one-word employer only on a petition from a state the job is in', () => {
+  it('matches a one-word employer wherever the job is: USCIS names the filing state', () => {
     lookup = { us: usMap(5) };
     const inCa = listed({
       locations: [{ text: 'San Jose, CA', city: 'San Jose', region: 'CA', country: 'US' }],
     });
-    const inNy = listed({
-      locations: [{ text: 'New York, NY', city: 'New York', region: 'NY', country: 'US' }],
-    });
-    // usMap's Acme filed from NY only.
-    expect(sponsored.read(inNy, 'Acme').sponsor).toEqual(record(5));
-    expect(sponsored.read(inCa, 'Acme')).not.toHaveProperty('sponsor');
+    // usMap's Acme filed from NY only; its job in California is still its own.
+    expect(sponsored.read(inCa, 'Acme').sponsor).toEqual(record(5));
   });
 
   it('stores it on a new job, as the other attributes of the reading', () => {

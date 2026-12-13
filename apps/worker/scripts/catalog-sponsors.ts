@@ -17,7 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import { S3Client } from '@aws-sdk/client-s3';
-import { CatalogSponsorFiles, sponsorFileKey } from '@jobdeputy/db';
+import { CatalogSponsorFiles, SponsorFileError, sponsorFileKey } from '@jobdeputy/db';
 import { parseResults } from '../src/catalog-import.js';
 import {
   buildSponsorMaps,
@@ -72,7 +72,12 @@ async function main() {
   const files = new CatalogSponsorFiles(new S3Client({}), bucket);
   const written = [maps.us, maps.gb].filter((map) => map !== undefined);
   for (const map of written) {
-    const refused = olderThanStored(await files.read(map.source).catch(() => undefined), map);
+    // A stored file that is no map is replaced; any other failure stops the write.
+    const stored = await files.read(map.source).catch((error: unknown) => {
+      if (error instanceof SponsorFileError) return undefined;
+      throw error;
+    });
+    const refused = olderThanStored(stored, map);
     if (refused) throw new SponsorsRefused(refused);
   }
   for (const map of written) {

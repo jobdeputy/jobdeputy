@@ -2998,7 +2998,7 @@ describe('a reclassify visit (#380)', () => {
     expect(w.calls.ended).toEqual([{ validator: null }]);
   });
 
-  it('writes a job whose employer’s sponsor record alone changed (#399), rev up, changedAt kept', async () => {
+  it('writes a job whose employer’s sponsor record alone changed (#399), rev up', async () => {
     const first = world({
       answers: {
         [LIST]: {
@@ -3031,8 +3031,8 @@ describe('a reclassify visit (#380)', () => {
         ...old,
         sponsor: { source: 'uk_sponsor_register', matchedName: 'Acme Ltd', asOf: '2026-12-11' },
         rev: old.rev + 1,
-        // The posting did not change: only `rev` goes up.
-        changedAt: old.changedAt,
+        // As any rewrite: a redelivered reclassify visit finds its rewrites by `changedAt`.
+        changedAt: iso(NOW),
       });
     }
     // Run again with the same register: nothing to write.

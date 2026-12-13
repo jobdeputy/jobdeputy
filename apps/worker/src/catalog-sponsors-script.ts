@@ -5,6 +5,7 @@ import {
   fromNewerFile,
   indexSponsors,
   isSponsorMap,
+  jobEmployer,
   matchSponsor,
   normalizeEmployer,
   SPONSOR_ALIASES,
@@ -70,6 +71,10 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
   if (!DAY.test(asOf) || Number.isNaN(Date.parse(asOf))) {
     throw new SponsorsRefused(`--as-of: a day, YYYY-MM-DD (not ${asOf})`);
   }
+  // A day ahead at most (time zones): a later one would stand over every honest file after it.
+  if (Date.parse(asOf) > today.getTime() + 24 * 60 * 60 * 1000) {
+    throw new SponsorsRefused(`--as-of: not after today (not ${asOf})`);
+  }
   // Both files at once: a write of one alone would leave the other source as it was, which is
   // fine, but a slip (a missing argument) should not look like a full refresh.
   if (write && (!uscis || !uk)) {
@@ -109,14 +114,16 @@ export function describeMap(map: SponsorMap): string {
 
 /**
  * The name a board's employer is matched by, as a visit names it (`jobEmployer`): the name its
- * feed gave (`check.name`, which the import stores as the board's name), else its key's first part
- * after the platform (`greenhouse:stripe` → `stripe`). A visit could still name it by a job's
- * company; this is the board's alone.
+ * feed gave (`check.name`, which the import stores as the board's name), else its whole key,
+ * which matches no employer. A visit would name an unnamed board by a job's company first; this
+ * counts the board's own name only, so it can only undercount.
  */
 export function boardEmployer(record: Pick<CheckRecord, 'boardKey' | 'check'>): string {
-  if (record.check.name?.trim()) return record.check.name.trim();
-  const rest = record.boardKey.slice(record.boardKey.indexOf(':') + 1);
-  return rest.split(/[./]/)[0] ?? rest;
+  const { name } = record.check;
+  return jobEmployer({
+    boardKey: record.boardKey,
+    ...(name !== undefined ? { employer: name } : {}),
+  });
 }
 
 export interface SourceCoverage {
