@@ -1,0 +1,198 @@
+import { parseArgs } from 'node:util';
+import {
+  buildUkMap,
+  buildUscisMap,
+  indexSponsors,
+  matchSponsor,
+  SPONSOR_ALIASES,
+  type SponsorIndex,
+  type SponsorMap,
+  type SponsorMatch,
+} from '@jobdeputy/catalog';
+import type { CheckRecord } from './catalog-import.js';
+import { isProdStack } from './catalog-import.js';
+
+/**
+ * #399: the pure parts of the maintainer's `catalog-sponsors` script
+ * (`apps/worker/scripts/catalog-sponsors.ts`; docs/runbooks/catalog.md, "Sponsor records"): its
+ * arguments, the maps built from the downloaded files, and the coverage of an import's checks.
+ */
+
+export const SPONSORS_USAGE = `Usage: catalog-sponsors --stack <stack> --uscis <h1b_datahubexport-YYYY.csv> --uk <register.csv>
+  [--as-of YYYY-MM-DD] [--write [--write-prod]] [--coverage <checks.jsonl>]`;
+
+const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class SponsorsRefused extends Error {
+  override name = 'SponsorsRefused';
+}
+
+export interface SponsorsArgs {
+  stack: string;
+  uscis?: string;
+  uk?: string;
+  asOf: string;
+  write: boolean;
+  coverage?: string;
+}
+
+/** The arguments, checked; a prod stack's `--write` needs `--write-prod` too. */
+export function parseSponsorsArgs(args: readonly string[], today: Date): SponsorsArgs {
+  let values: Record<string, string | boolean | undefined>;
+  try {
+    ({ values } = parseArgs({
+      args: [...args],
+      options: {
+        stack: { type: 'string' },
+        uscis: { type: 'string' },
+        uk: { type: 'string' },
+        'as-of': { type: 'string' },
+        write: { type: 'boolean', default: false },
+        'write-prod': { type: 'boolean', default: false },
+        coverage: { type: 'string' },
+      },
+      strict: true,
+    }));
+  } catch (error) {
+    throw new SponsorsRefused(`${(error as Error).message}\n${SPONSORS_USAGE}`);
+  }
+  const stack = values.stack as string | undefined;
+  const uscis = values.uscis as string | undefined;
+  const uk = values.uk as string | undefined;
+  const coverage = values.coverage as string | undefined;
+  const asOf = (values['as-of'] as string | undefined) ?? today.toISOString().slice(0, 10);
+  const write = values.write === true;
+  if (!stack || !STACK.test(stack) || (!uscis && !uk)) throw new SponsorsRefused(SPONSORS_USAGE);
+  if (!DAY.test(asOf) || Number.isNaN(Date.parse(asOf))) {
+    throw new SponsorsRefused(`--as-of: a day, YYYY-MM-DD (not ${asOf})`);
+  }
+  // Both files at once: a write of one alone would leave the other source as it was, which is
+  // fine, but a slip (a missing argument) should not look like a full refresh.
+  if (write && (!uscis || !uk)) {
+    throw new SponsorsRefused('--write needs both --uscis and --uk.');
+  }
+  if (write && isProdStack(stack) && values['write-prod'] !== true) {
+    throw new SponsorsRefused(
+      `${stack} is a prod stack: writing its sponsor files needs --write-prod as well as --write.`,
+    );
+  }
+  return {
+    stack,
+    ...(uscis ? { uscis } : {}),
+    ...(uk ? { uk } : {}),
+    asOf,
+    write,
+    ...(coverage ? { coverage } : {}),
+  };
+}
+
+/** The maps built from the files given. */
+export function buildSponsorMaps(
+  files: { uscis?: string; uk?: string },
+  asOf: string,
+): { us?: SponsorMap; gb?: SponsorMap } {
+  return {
+    ...(files.uscis !== undefined ? { us: buildUscisMap(files.uscis, asOf) } : {}),
+    ...(files.uk !== undefined ? { gb: buildUkMap(files.uk, asOf) } : {}),
+  };
+}
+
+/** One line a map: its source, its employers, and its fiscal year (US). */
+export function describeMap(map: SponsorMap): string {
+  const year = map.fiscalYear !== undefined ? `, fiscal year ${map.fiscalYear}` : '';
+  return `${map.source} (${map.country}): ${Object.keys(map.employers).length} employers${year}, as of ${map.asOf}`;
+}
+
+/**
+ * The name a board's employer is matched by, as a visit names it (`jobEmployer`): the name its
+ * feed gave (`check.name`, which the import stores as the board's name), else its key's first part
+ * after the platform (`greenhouse:stripe` → `stripe`). A visit could still name it by a job's
+ * company; this is the board's alone.
+ */
+export function boardEmployer(record: Pick<CheckRecord, 'boardKey' | 'check'>): string {
+  if (record.check.name?.trim()) return record.check.name.trim();
+  const rest = record.boardKey.slice(record.boardKey.indexOf(':') + 1);
+  return rest.split(/[./]/)[0] ?? rest;
+}
+
+export interface SourceCoverage {
+  matched: number;
+  how: Record<SponsorMatch['how'], number>;
+  /** One-word names matched exactly: to review (a word is often someone else's). */
+  oneWord: { boardKey: string; employer: string; matchedName: string }[];
+}
+
+export interface SponsorCoverage {
+  /** Boards whose check passed (the latest check of each). */
+  boards: number;
+  us?: SourceCoverage;
+  gb?: SourceCoverage;
+}
+
+function coverageOf(
+  boards: readonly { boardKey: string; employer: string }[],
+  index: SponsorIndex,
+): SourceCoverage {
+  const result: SourceCoverage = {
+    matched: 0,
+    how: { exact: 0, alias: 0, prefix: 0 },
+    oneWord: [],
+  };
+  for (const { boardKey, employer } of boards) {
+    const match = matchSponsor(index, employer);
+    if (!match) continue;
+    result.matched += 1;
+    result.how[match.how] += 1;
+    if (match.how === 'exact' && !employer.trim().includes(' ')) {
+      result.oneWord.push({ boardKey, employer, matchedName: match.record.name });
+    }
+  }
+  return result;
+}
+
+/** How many of an import's passed boards each source matches, and how. */
+export function sponsorCoverage(
+  records: readonly CheckRecord[],
+  maps: { us?: SponsorMap; gb?: SponsorMap },
+): SponsorCoverage {
+  // The latest check of each board: a board checked again counts once.
+  const latest = new Map<string, CheckRecord>();
+  for (const record of records) {
+    const before = latest.get(record.boardKey);
+    if (before === undefined || before.checkedAt <= record.checkedAt) {
+      latest.set(record.boardKey, record);
+    }
+  }
+  const boards = [...latest.values()]
+    .filter((record) => record.check.verdict === 'pass')
+    .map((record) => ({ boardKey: record.boardKey, employer: boardEmployer(record) }))
+    .sort((a, b) => (a.boardKey < b.boardKey ? -1 : 1));
+  return {
+    boards: boards.length,
+    ...(maps.us ? { us: coverageOf(boards, indexSponsors(maps.us, SPONSOR_ALIASES)) } : {}),
+    ...(maps.gb ? { gb: coverageOf(boards, indexSponsors(maps.gb, SPONSOR_ALIASES)) } : {}),
+  };
+}
+
+/** The coverage as printed. */
+export function formatCoverage(coverage: SponsorCoverage): string[] {
+  const lines = [`Boards that passed their check: ${coverage.boards}`];
+  for (const [label, source] of [
+    ['US (USCIS H-1B)', coverage.us],
+    ['UK (register of sponsors)', coverage.gb],
+  ] as const) {
+    if (source === undefined) continue;
+    const { exact, alias, prefix } = source.how;
+    lines.push(
+      `${label}: ${source.matched} matched (exact ${exact}, alias ${alias}, prefix ${prefix})`,
+    );
+    if (source.oneWord.length > 0) {
+      lines.push(`  One-word exact matches to review (${source.oneWord.length}):`);
+      for (const one of source.oneWord) {
+        lines.push(`    ${one.boardKey}: "${one.employer}" → "${one.matchedName}"`);
+      }
+    }
+  }
+  return lines;
+}

@@ -19,6 +19,7 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import { JOB_LIMITS } from '../job.js';
+import { employerSponsor, SPONSOR_UNREAD, type SponsorLookup } from '../sponsors.js';
 import { type JobReading, type ListedValues, listedValues } from '../visit.js';
 import { CLASSIFIER_VERSION, type ClassifierOptions, createClassifier } from './classify.js';
 import { isCountryPlace, type JobPlaces, readJobPay, readJobPlaces } from './packs/countries.js';
@@ -90,8 +91,29 @@ const samePlaces = (a: JobPlaces, b: JobPlaces) =>
  * Made once a container: the title table is parsed here (about a second), and a pack with a
  * mistake throws here, not per job. `options` is for tests (their own table).
  */
-export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {}): JobReaders {
-  const classify = createClassifier({ packs: FIELD_PACKS, isPlace: isCountryPlace, ...options });
+export function createJobReaders(
+  options: Pick<ClassifierOptions, 'table'> & {
+    /**
+     * #399: the sponsor sources as last loaded (the visit worker's `SponsorMaps`), asked at each
+     * job; none, or `undefined`: no job gets a `sponsor`.
+     */
+    sponsors?: () => SponsorLookup | undefined;
+  } = {},
+): JobReaders {
+  const { sponsors, ...classifier } = options;
+  const classify = createClassifier({
+    packs: FIELD_PACKS,
+    isPlace: isCountryPlace,
+    ...classifier,
+  });
+  // #399: the employer's record, for the countries the reading found.
+  const withSponsor = (reading: JobReading, employer: string): JobReading => {
+    // Readers made without sources (tests, scripts): the reading as it was before #399.
+    if (sponsors === undefined) return reading;
+    const sponsor = employerSponsor(sponsors(), employer, reading.countries);
+    if (sponsor === SPONSOR_UNREAD) return { ...reading, sponsorUnread: true };
+    return sponsor === undefined ? reading : { ...reading, sponsor };
+  };
 
   const title = (job: ReadableJob, employer: string) =>
     classify({
@@ -102,7 +124,7 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
       workplace: job.workplace,
     });
 
-  const read = (job: ReadableJob, employer: string): JobReading => {
+  const readListed = (job: ReadableJob, employer: string): JobReading => {
     const named = title(job, employer);
     // The feed's workplace, else the title's ("Engineer (Remote)"): a remote job's places then
     // say where it is open.
@@ -158,21 +180,27 @@ export function createJobReaders(options: Pick<ClassifierOptions, 'table'> = {})
     return reading;
   };
 
+  const read = (job: ReadableJob, employer: string) =>
+    withSponsor(readListed(job, employer), employer);
+
   const reread = (job: CatalogJob, employer: string): JobReading => {
     const { text, ...listed } = listedValues(job);
-    const again = read({ title: job.title, ...listed }, employer);
-    if (!text) return again;
+    const again = readListed({ title: job.title, ...listed }, employer);
+    if (!text) return withSponsor(again, employer);
     // What the list's text added cannot be read again without the text: kept as stored.
     const { workplace: _w, salary: _s, asListed: _a, ...named } = again;
-    return {
-      ...named,
-      locations: job.locations,
-      countries: job.countries ?? [],
-      remoteCountries: job.remoteCountries ?? [],
-      ...(job.workplace ? { workplace: job.workplace } : {}),
-      ...(job.salary ? { salary: job.salary } : {}),
-      ...(job.asListed ? { asListed: job.asListed } : {}),
-    };
+    return withSponsor(
+      {
+        ...named,
+        locations: job.locations,
+        countries: job.countries ?? [],
+        remoteCountries: job.remoteCountries ?? [],
+        ...(job.workplace ? { workplace: job.workplace } : {}),
+        ...(job.salary ? { salary: job.salary } : {}),
+        ...(job.asListed ? { asListed: job.asListed } : {}),
+      },
+      employer,
+    );
   };
 
   return { version: CLASSIFIER_VERSION, read, reread };

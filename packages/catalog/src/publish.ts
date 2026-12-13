@@ -157,6 +157,8 @@ export interface SnapshotLine {
   level?: CatalogJob['level'];
   grade?: string;
   facets?: Record<string, unknown>;
+  /** #399: the employer's record on work visas. */
+  sponsor?: CatalogJob['sponsor'];
   classifierVersion: number;
   firstSeenAt: string;
   changedAt: string;
@@ -239,6 +241,7 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
     ...(job.facets !== undefined && Object.keys(job.facets).length > 0
       ? { facets: job.facets }
       : {}),
+    ...(job.sponsor !== undefined ? { sponsor: job.sponsor } : {}),
     classifierVersion: job.classifierVersion,
     firstSeenAt: job.firstSeenAt,
     changedAt: job.changedAt,

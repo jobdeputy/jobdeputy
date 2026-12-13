@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { SPONSOR_ALIASES } from '../src/sponsor-aliases.js';
+import {
+  buildUkMap,
+  buildUscisMap,
+  employerSponsor,
+  indexSponsors,
+  isSponsorMap,
+  matchSponsor,
+  normalizeEmployer,
+  SPONSOR_UNREAD,
+  type SponsorMap,
+  sponsorFacet,
+} from '../src/sponsors.js';
+
+// The USCIS hub's columns, as its FY2023 export has them.
+const USCIS = [
+  '"Fiscal Year",Employer,"Initial Approval","Initial Denial","Continuing Approval","Continuing Denial",NAICS,"Tax ID",State,City,ZIP',
+  '2023,"GOOGLE LLC",1,0,60,0,54,1234,CA,MOUNTAIN VIEW,94043',
+  '2023,"GOOGLE LLC",0,0,2,0,54,1234,,,',
+  '2023,"Google LLC",3,0,0,0,54,1234,NY,NEW YORK,10011',
+  '2023,"META PLATFORMS INC",1,0,58,0,51,9999,CA,MENLO PARK,94025',
+  '2023,"SPACE EXPLORATION TECHNOLOGIES CORP",0,0,1,0,33,5555,CA,HAWTHORNE,90250',
+  '2023,"0965688 BC LTD DBA PROCOGIA",0,0,1,0,51,0209,WA,SEATTLE,98101',
+  '2023,"WIDGET WORKS INC",0,1,0,0,54,4444,TX,AUSTIN,73301',
+  '2023,"ACME ROBOTICS SYSTEMS INC",2,0,0,0,33,7777,MA,BOSTON,02110',
+  '2023,"ACME LLC",1,0,0,0,33,7778,OH,DAYTON,45402',
+  '2023,"SPOTIFY USA INC",0,0,4,0,51,8888,NY,NEW YORK,10007',
+  '2023,"BANK OF AMERICA CORPORATION",1,0,2,0,52,1111,NC,CHARLOTTE,28255',
+  '2023,"WISE PLC",0,0,2,0,52,2222,TX,AUSTIN,73301',
+].join('\r\n');
+
+// The UK register's columns.
+const UK = [
+  'Organisation Name,Town/City,County,Type & Rating,Route',
+  'Anthropic Limited,London,,Worker (A rating),Skilled Worker',
+  '"Google (UK) Limited",London,,Worker (A rating),Skilled Worker',
+  'Facebook UK,London,,Worker (A rating),Global Business Mobility: Senior or Specialist Worker',
+  'The Ramp,Leeds,,Worker (A rating),Skilled Worker',
+  'St Mary Church,York,,Worker (A rating),Religious Worker',
+].join('\n');
+
+const us = buildUscisMap(USCIS, '2026-12-12');
+const uk = buildUkMap(UK, '2026-12-11');
+const usIndex = indexSponsors(us, SPONSOR_ALIASES);
+const ukIndex = indexSponsors(uk, SPONSOR_ALIASES);
+
+describe('normalizeEmployer (#399)', () => {
+  it.each([
+    ['Google LLC', 'google'],
+    ['GOOGLE LLC', 'google'],
+    ['Meta Platforms, Inc.', 'meta platforms'],
+    ['Amazon.com Services LLC', 'amazon com services'],
+    ['The Trade Desk, Inc.', 'trade desk'],
+    ['Société Générale S.A.', 'societe generale'],
+    ['Procter & Gamble Co', 'procter and gamble'],
+    ['Acme L.L.C.', 'acme'],
+    ['Acme Holdings Co Ltd', 'acme holdings'],
+    ['Google (UK) Limited', 'google'],
+    ['Spotify USA Inc', 'spotify'],
+    ['Bank of America Corporation', 'bank of america'],
+    ['  ', ''],
+  ])('%s → "%s"', (name, key) => expect(normalizeEmployer(name)).toBe(key));
+
+  it('keeps a lone legal word and a lone "the"', () => {
+    expect(normalizeEmployer('Limited')).toBe('limited');
+    expect(normalizeEmployer('The')).toBe('the');
+  });
+});
+
+describe('buildUscisMap (#399)', () => {
+  it('sums an employer’s rows and spellings, keeps the commonest spelling and its states', () => {
+    expect(us.employers.google).toEqual({
+      name: 'GOOGLE LLC',
+      approvals: 66,
+      states: ['CA', 'NY'],
+    });
+    expect(us.fiscalYear).toBe(2023);
+    expect(us).toMatchObject({ source: 'uscis_h1b', country: 'US', asOf: '2026-12-12' });
+  });
+
+  it('indexes both names of a "DBA" row, and leaves out an employer with no approval', () => {
+    expect(us.employers['0965688 bc']?.approvals).toBe(1);
+    expect(us.employers.procogia?.approvals).toBe(1);
+    expect(us.employers['widget works']).toBeUndefined();
+  });
+
+  it('refuses a file of several fiscal years, or one without its columns', () => {
+    expect(() => buildUscisMap(`${USCIS}\n2022,"OLD INC",1,0,0,0,1,1,CA,X,1`, 'x')).toThrow(
+      /2 fiscal years/,
+    );
+    expect(() => buildUscisMap('Employer,State\n"A",CA', 'x')).toThrow(/"Fiscal Year"/);
+  });
+});
+
+describe('buildUkMap (#399)', () => {
+  it('keeps only work routes', () => {
+    expect(Object.keys(uk.employers).sort()).toEqual(['anthropic', 'facebook', 'google', 'ramp']);
+    expect(uk.employers.anthropic).toEqual({ name: 'Anthropic Limited' });
+    expect(uk).toMatchObject({ source: 'uk_sponsor_register', country: 'GB' });
+  });
+});
+
+describe('matchSponsor (#399)', () => {
+  const name = (index: typeof usIndex, company: string, state?: string) => {
+    const found = matchSponsor(index, company, state);
+    return found && `${found.how} ${found.record.name}`;
+  };
+
+  it('matches the same cleaned name', () => {
+    expect(name(usIndex, 'Google')).toBe('exact GOOGLE LLC');
+    expect(name(usIndex, 'Spotify')).toBe('exact SPOTIFY USA INC');
+    expect(name(ukIndex, 'Google')).toBe('exact Google (UK) Limited');
+    expect(name(usIndex, 'Bank of America')).toBe('exact BANK OF AMERICA CORPORATION');
+  });
+
+  it('matches a brand through a reviewed alias, in each source', () => {
+    expect(name(usIndex, 'Meta')).toBe('alias META PLATFORMS INC');
+    expect(name(ukIndex, 'Meta')).toBe('alias Facebook UK');
+    expect(name(usIndex, 'SpaceX')).toBe('alias SPACE EXPLORATION TECHNOLOGIES CORP');
+  });
+
+  it('leaves a brand marked undecided unknown, even with a same-named employer', () => {
+    expect(us.employers.wise).toBeDefined();
+    expect(name(usIndex, 'Wise')).toBeUndefined();
+  });
+
+  it('matches one word only to that word and a legal form, in the board’s state', () => {
+    // "The Ramp" is not Ramp.
+    expect(name(ukIndex, 'Ramp')).toBeUndefined();
+    expect(name(usIndex, 'Acme')).toBe('exact ACME LLC');
+    expect(name(usIndex, 'Acme', 'OH')).toBe('exact ACME LLC');
+    expect(name(usIndex, 'Acme', 'CA')).toBeUndefined();
+    expect(name(usIndex, 'Google', 'TX')).toBeUndefined();
+    // A state is not asked of a name of two words or more.
+    expect(name(usIndex, 'Bank of America', 'TX')).toBe('exact BANK OF AMERICA CORPORATION');
+  });
+
+  it('matches the start of exactly one employer’s name, of two words or more', () => {
+    expect(name(usIndex, 'Acme Robotics')).toBe('prefix ACME ROBOTICS SYSTEMS INC');
+    // One word is never a prefix: "Space" is not SpaceX's legal name.
+    expect(name(usIndex, 'Space')).toBeUndefined();
+    expect(name(usIndex, 'Meta Platforms Holdings')).toBeUndefined();
+  });
+
+  it('never matches an empty or unrelated name', () => {
+    expect(name(usIndex, '')).toBeUndefined();
+    expect(name(usIndex, 'Inc.')).toBeUndefined();
+    expect(name(usIndex, 'Global Solutions')).toBeUndefined();
+  });
+
+  it('gives the source’s dates with the match', () => {
+    expect(matchSponsor(usIndex, 'Google')).toMatchObject({
+      source: 'uscis_h1b',
+      fiscalYear: 2023,
+      asOf: '2026-12-12',
+    });
+    expect(matchSponsor(ukIndex, 'Anthropic')).not.toHaveProperty('fiscalYear');
+  });
+});
+
+describe('sponsorFacet (#399)', () => {
+  const google = matchSponsor(usIndex, 'Google');
+
+  it('takes the job’s own text first, a refusal over any record', () => {
+    expect(sponsorFacet('not_offered', google)).toEqual({
+      value: 'wont_sponsor',
+      source: 'job_text',
+    });
+    expect(sponsorFacet('offered', undefined)).toEqual({ value: 'sponsors', source: 'job_text' });
+  });
+
+  it('says sponsors from a record, with its source, name, count and year', () => {
+    expect(sponsorFacet(undefined, google)).toEqual({
+      value: 'sponsors',
+      source: 'uscis_h1b',
+      matchedName: 'GOOGLE LLC',
+      approvals: 66,
+      fiscalYear: 2023,
+      asOf: '2026-12-12',
+    });
+  });
+
+  it('is unknown with neither: no record is never "won’t sponsor"', () => {
+    expect(sponsorFacet(undefined, undefined)).toEqual({ value: 'unknown' });
+  });
+
+  it('builds the same map from the same file', () => {
+    const again: SponsorMap = buildUscisMap(USCIS, '2026-12-12');
+    expect(JSON.stringify(again)).toBe(JSON.stringify(us));
+  });
+});
+
+describe('employerSponsor (#399)', () => {
+  const lookup = { us: usIndex, gb: ukIndex };
+
+  it('takes the US source for a job in the US, as the job stores it', () => {
+    expect(employerSponsor(lookup, 'Google', ['US'])).toEqual({
+      source: 'uscis_h1b',
+      matchedName: 'GOOGLE LLC',
+      approvals: 66,
+      fiscalYear: 2023,
+      asOf: '2026-12-12',
+    });
+  });
+
+  it('takes the UK source for a job in GB', () => {
+    expect(employerSponsor(lookup, 'Anthropic', ['GB'])).toEqual({
+      source: 'uk_sponsor_register',
+      matchedName: 'Anthropic Limited',
+      asOf: '2026-12-11',
+    });
+  });
+
+  it('takes the US source first for a job in both, then the UK one when the US has no match', () => {
+    expect(employerSponsor(lookup, 'Google', ['GB', 'US'])).toMatchObject({ source: 'uscis_h1b' });
+    expect(employerSponsor(lookup, 'Anthropic', ['GB', 'US'])).toMatchObject({
+      source: 'uk_sponsor_register',
+    });
+  });
+
+  it('gives no answer while the source that would answer is unread, and none for other countries', () => {
+    expect(employerSponsor(undefined, 'Google', ['US'])).toBe(SPONSOR_UNREAD);
+    expect(employerSponsor({ ...lookup, unread: ['us'] }, 'Google', ['US'])).toBe(SPONSOR_UNREAD);
+    expect(employerSponsor({ ...lookup, unread: ['us'] }, 'Anthropic', ['GB'])).toMatchObject({
+      source: 'uk_sponsor_register',
+    });
+    expect(employerSponsor(undefined, 'Google', ['IN'])).toBeUndefined();
+  });
+
+  it('gives none for a job in neither country, or with no match', () => {
+    expect(employerSponsor(lookup, 'Google', ['IN'])).toBeUndefined();
+    expect(employerSponsor(lookup, 'Google', [])).toBeUndefined();
+    expect(employerSponsor(lookup, 'Nobody Known Here', ['US', 'GB'])).toBeUndefined();
+    expect(employerSponsor({ gb: ukIndex }, 'Google', ['US'])).toBeUndefined();
+  });
+});
+
+describe('isSponsorMap (#399)', () => {
+  it('takes a source’s own map, as built', () => {
+    expect(isSponsorMap(JSON.parse(JSON.stringify(us)), 'uscis_h1b')).toBe(true);
+    expect(isSponsorMap(JSON.parse(JSON.stringify(uk)), 'uk_sponsor_register')).toBe(true);
+  });
+
+  it('refuses another source’s map, a wrong country, and what is not a map', () => {
+    expect(isSponsorMap(us, 'uk_sponsor_register')).toBe(false);
+    expect(isSponsorMap({ ...us, country: 'GB' }, 'uscis_h1b')).toBe(false);
+    expect(isSponsorMap({ ...us, asOf: 'yesterday' }, 'uscis_h1b')).toBe(false);
+    expect(isSponsorMap({ ...us, employers: { google: { approvals: 3 } } }, 'uscis_h1b')).toBe(
+      false,
+    );
+    expect(isSponsorMap(null, 'uscis_h1b')).toBe(false);
+    expect(isSponsorMap([], 'uscis_h1b')).toBe(false);
+  });
+});

@@ -150,6 +150,17 @@ export interface JobReading extends Classification {
   salary?: NonNullable<CatalogJob['salary']>;
   /** The feed's own values, only when the reading changed one of them. */
   asListed?: NonNullable<CatalogJob['asListed']>;
+  /**
+   * #399: the employer's record on work visas (`employerSponsor`, from the employer the reader
+   * is given and these `countries`). Not the classifier's: no `classifierVersion` of its own, so
+   * a refreshed map reaches stored jobs by a `reclassify` run.
+   */
+  sponsor?: NonNullable<CatalogJob['sponsor']>;
+  /**
+   * #399: the source that would answer could not be read (a cold container whose S3 read
+   * failed). A stored job keeps its `sponsor`; a new one has none until a later visit.
+   */
+  sponsorUnread?: true;
 }
 
 /** The feed's own values of a listed job, as `asListed` keeps them. */
@@ -308,6 +319,7 @@ export function readingAttributes(reading: JobReading) {
     ...(reading.level !== undefined ? { level: reading.level } : {}),
     ...(reading.grade !== undefined ? { grade: reading.grade } : {}),
     ...(reading.facets !== undefined ? { facets: reading.facets } : {}),
+    ...(reading.sponsor !== undefined ? { sponsor: reading.sponsor } : {}),
     classifierVersion: reading.classifierVersion,
   };
 }
@@ -838,6 +850,8 @@ const READ = [
   'occ',
   'level',
   'grade',
+  // #399: a changed record alone is a rewrite, as a changed field is.
+  'sponsor',
 ] as const;
 
 /**
@@ -886,7 +900,12 @@ export function reclassifiedJob(
   now: Date,
   wantsDescription?: DiffOptions['wantsDescription'],
 ): CatalogJob | undefined {
-  return withReading(stored, readingAttributes(reading), now, wantsDescription);
+  return withReading(
+    stored,
+    { ...readingAttributes(reading), ...(reading.sponsorUnread ? { sponsorUnread: true } : {}) },
+    now,
+    wantsDescription,
+  );
 }
 
 /**
@@ -921,7 +940,8 @@ function placeTexts(places: readonly { text: string }[]): string {
  */
 function withReading(
   stored: CatalogJob,
-  reading: Partial<CatalogJob> & Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'>,
+  reading: Partial<CatalogJob> &
+    Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'> & { sponsorUnread?: true },
   now: Date,
   wantsDescription?: DiffOptions['wantsDescription'],
 ): CatalogJob | undefined {
@@ -929,6 +949,8 @@ function withReading(
     ...Object.fromEntries(
       READ.flatMap((name) => (reading[name] !== undefined ? [[name, reading[name]]] : [])),
     ),
+    // #399: an unread source neither gives nor takes a record.
+    ...(reading.sponsorUnread && stored.sponsor !== undefined ? { sponsor: stored.sponsor } : {}),
     // As a list visit does (a reread's places are the stored job's own feed values).
     ...(keepsRemote(stored, reading, listedValues(stored).locations)
       ? { remoteCountries: stored.remoteCountries }
@@ -948,6 +970,7 @@ function withReading(
     family: _f,
     level: _l,
     grade: _g,
+    sponsor: _p,
     facets,
     ...kept
   } = stored;

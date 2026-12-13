@@ -487,10 +487,11 @@ describe('the catalog tables (#369)', () => {
     ]);
     // In the bucket that also holds people's files: the catalog's three prefixes only, to read,
     // write, delete and list (#463: a sitemap board's page memory, `catalog/pages/`); and (#381) its descriptions, to write,
-    // and (#517) to read back for a new field's facts and list (a missing file reads as missing), never to delete.
+    // and (#517) to read back for a new field's facts and list (a missing file reads as missing), never to delete;
+    // and (#399) the sponsor sources, to read and list only.
     const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
     const objects = s3.filter((s) => ![s.Action].flat().includes('s3:ListBucket'));
-    expect(objects).toHaveLength(2);
+    expect(objects).toHaveLength(3);
     const files = objects.filter((s) => [s.Action].flat().includes('s3:DeleteObject'));
     expect(files).toHaveLength(1);
     expect([files[0]?.Action].flat().sort()).toEqual([
@@ -501,14 +502,23 @@ describe('the catalog tables (#369)', () => {
     const keys = JSON.stringify(files[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g);
     expect(keys).toEqual(['/catalog/visits/*', '/catalog/pending/*', '/catalog/pages/*']);
     expect(JSON.stringify(files[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(3);
-    const texts = objects.filter(
-      (s) => !([s.Action].flat() as string[]).includes('s3:DeleteObject'),
-    );
+    const texts = objects
+      .filter((s) => ([s.Action].flat() as string[]).includes('s3:PutObject'))
+      .filter((s) => !([s.Action].flat() as string[]).includes('s3:DeleteObject'));
     expect(texts.map((s) => [s.Action].flat().sort())).toEqual([['s3:GetObject', 's3:PutObject']]);
     expect(JSON.stringify(texts[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g)).toEqual([
       '/catalog/descriptions/*',
     ]);
     expect(JSON.stringify(texts[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(1);
+    // #399: the sponsor sources, read only (the maintainer's script writes them).
+    const readOnly = objects.filter(
+      (s) => !([s.Action].flat() as string[]).includes('s3:PutObject'),
+    );
+    expect(readOnly.map((s) => [s.Action].flat())).toEqual([['s3:GetObject']]);
+    expect(JSON.stringify(readOnly[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g)).toEqual([
+      '/catalog/sponsors/*',
+    ]);
+    expect(JSON.stringify(readOnly[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(1);
     const listing = s3.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
     expect(listing.map((s) => s.Condition)).toEqual([
       {
@@ -518,6 +528,7 @@ describe('the catalog tables (#369)', () => {
             'catalog/pending/*',
             'catalog/pages/*',
             'catalog/descriptions/*',
+            'catalog/sponsors/*',
           ],
         },
       },

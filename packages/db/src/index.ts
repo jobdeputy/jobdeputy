@@ -17,6 +17,7 @@ export * from './catalog-job-repository.js';
 export * from './catalog-robots-cache.js';
 export * from './catalog-sites-memory.js';
 export * from './catalog-snapshot-store.js';
+export * from './catalog-sponsor-files.js';
 export * from './catalog-switches.js';
 export * from './catalog-visit-files.js';
 export * from './catalog-visit-store.js';

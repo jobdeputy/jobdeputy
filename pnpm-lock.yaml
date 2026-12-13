@@ -380,6 +380,9 @@ importers:
       '@aws-lambda-powertools/idempotency':
         specifier: 2.35.0
         version: 2.35.0(@aws-sdk/client-dynamodb@3.1141.0)(@aws-sdk/lib-dynamodb@3.1141.0(@aws-sdk/client-dynamodb@3.1141.0))
+      '@aws-sdk/client-cloudformation':
+        specifier: 3.1141.0
+        version: 3.1141.0
       '@aws-sdk/client-cloudwatch-logs':
         specifier: 3.1141.0
         version: 3.1141.0
