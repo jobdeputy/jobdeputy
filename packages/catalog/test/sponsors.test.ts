@@ -228,6 +228,32 @@ describe('the reviewed alias file (#399)', () => {
     expect(matchSponsor(indexSponsors(map), 'The Acme Labs')?.record.name).toBe('ACME LABS INC');
   });
 
+  it('applies a longer entry written with "The" to the name without it', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"THE TRADE DESK INC",3,CA'].join(
+        '\n',
+      ),
+      'x',
+    );
+    const index = indexSponsors(map, { 'The Trade Desk': null });
+    expect(matchSponsor(index, 'Trade Desk')).toBeUndefined();
+    expect(matchSponsor(index, 'The Trade Desk')).toBeUndefined();
+  });
+
+  it('takes Uber in the UK as Uber London', () => {
+    const map = buildUkMap(
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        'Uber London Limited,London,,A,Skilled Worker',
+        'Uber Interiors Ltd,Leeds,,A,Skilled Worker',
+      ].join('\n'),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Uber')?.record.name).toBe(
+      'Uber London Limited',
+    );
+  });
+
   it('takes Elastic as Elasticsearch, never another "DBA Elastic"', () => {
     const map = buildUscisMap(
       [

@@ -2,7 +2,11 @@
  * #399: brands whose employers file under another name, reviewed by hand against the sources
  * (USCIS H-1B Employer Data Hub FY2023; the UK register of licensed sponsors, 2026-12-11). Each
  * brand lists legal names in any source, the first one a source holds is taken. `null`: the
- * brand's name is also another employer's, so it stays `unknown` until someone decides.
+ * brand's name is also another employer's, so it stays `unknown` until someone decides;
+ * `{ unknownIn: ['GB'] }`: so in those countries' sources only.
+ *
+ * An entry decides: a brand none of whose legal names a source holds has no match there, not
+ * even its own name, so list each source's legal name (US and UK both, where it has one).
  *
  * Only what the sources themselves show: no other site, and nothing private. Keep it short; a
  * name that matches on its own ("Google LLC", "Stripe Inc", "Google (UK) Limited") needs none.
@@ -18,7 +22,7 @@ export const SPONSOR_ALIASES: SponsorAliases = {
   'Amazon Web Services': ['Amazon Web Services Inc'],
   AWS: ['Amazon Web Services Inc'],
   Oracle: ['Oracle America Inc', 'Oracle Corporation UK Limited'],
-  Uber: ['Uber Technologies Inc'],
+  Uber: ['Uber Technologies Inc', 'Uber London Limited'],
   Netflix: ['Netflix Inc', 'Netflix Services UK Limited'],
   Snap: ['Snap Inc', 'Snap Group Limited'],
   Tesla: ['Tesla Inc', 'Tesla Motors Ltd'],

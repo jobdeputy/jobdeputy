@@ -13,8 +13,8 @@
  * `sponsors`: a company with no filing is `unknown`, never `wont_sponsor`.
  *
  * Names are matched with precision first, as the classifier is: the same name after cleaning
- * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`:
- * a brand and its legal name), or a name that is the start of exactly one employer's name and
+ * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`: a
+ * brand and its legal names, or a namesake left unknown in one source or both), or a name that is the start of exactly one employer's name and
  * has at least two words. No edit distance.
  */
 
@@ -284,8 +284,10 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
   }
   const cleaned = new Map<string, readonly string[] | null>();
   for (const [brand, legal] of Object.entries(aliases)) {
-    // Keyed as said: "The Alliance" is not "Alliance", as the one-word match reads a name.
-    const from = normalizeEmployer(brand, true);
+    // One word keyed as said ("The Alliance" is not "Alliance", as the one-word match reads a
+    // name); a longer name without "the" ("The Trade Desk" is "Trade Desk").
+    const bare = normalizeEmployer(brand);
+    const from = bare.includes(' ') ? bare : normalizeEmployer(brand, true);
     if (!from) continue;
     if (legal === null) cleaned.set(from, null);
     else if ('unknownIn' in legal) {
@@ -327,9 +329,9 @@ export function matchSponsor(
     };
   // A reviewed alias first: it can also send a brand away from a namesake.
   const said = normalizeEmployer(company, true);
-  // As said ("The Alliance" is not "Alliance"); a longer name either way, as the exact match
-  // below takes "The Trade Desk" for "Trade Desk".
-  const aliasKey = index.aliases.has(said) || !key.includes(' ') ? said : key;
+  // One word as said ("The Alliance" is not "Alliance"); a longer name without "the", as the
+  // exact match below takes "The Trade Desk" for "Trade Desk".
+  const aliasKey = key.includes(' ') ? key : said;
   if (index.aliases.has(aliasKey)) {
     const alias = index.aliases.get(aliasKey);
     // An entry decides: `null`, or legal names none of which this source holds, is no match (never
