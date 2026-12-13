@@ -1,14 +1,17 @@
 import {
   type AdapterContext,
   adapterById,
+  buildUkMap,
   DETAILS_PER_VISIT,
   descriptionHash,
   type ExtractedJob,
   feedReading,
   fixtureAdapter,
   forgetSitemapReads,
+  indexSponsors,
   type ListFrom,
   type ListResult,
+  SPONSOR_ALIASES,
   servesText,
   TEXT_TRIES,
   VISIT_BUDGET_MS,
@@ -2993,6 +2996,48 @@ describe('a reclassify visit (#380)', () => {
     // Only the visit's end: no tier, dates, failures or close. The test board's list carries the
     // jobs' text, so its validator is forgotten (the next list visit reads it whole).
     expect(w.calls.ended).toEqual([{ validator: null }]);
+  });
+
+  it('writes a job whose employer’s sponsor record alone changed (#399), rev up', async () => {
+    const first = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: ['1', '2'].map((id) =>
+            listed(id, { title: 'Senior Software Engineer', locations: [{ text: 'London, UK' }] }),
+          ),
+        },
+      },
+    });
+    first.tick(-3 * DAY);
+    await first.run();
+    const jobs = [...first.jobs.values()];
+    expect(jobs.every((job) => job.sponsor === undefined && job.countries?.includes('GB'))).toBe(
+      true,
+    );
+    // The maintainer stored the UK register and queued a reclassify run.
+    const register = indexSponsors(
+      buildUkMap(
+        'Organisation Name,Town/City,County,Type & Rating,Route\nAcme Ltd,London,,Worker (A rating),Skilled Worker',
+        '2026-12-11',
+      ),
+      SPONSOR_ALIASES,
+    );
+    const w = world({ jobs, board: { visit: reclassify } });
+    w.deps.readers = createJobReaders({ sponsors: () => ({ gb: register }) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 2 });
+    for (const old of jobs) {
+      expect(w.jobs.get(old.jobId)).toEqual({
+        ...old,
+        sponsor: { source: 'uk_sponsor_register', matchedName: 'Acme Ltd', asOf: '2026-12-11' },
+        rev: old.rev + 1,
+        // As any rewrite: a redelivered reclassify visit finds its rewrites by `changedAt`.
+        changedAt: iso(NOW),
+      });
+    }
+    // Run again with the same register: nothing to write.
+    w.board.visit = { ...reclassify, seq: 5 };
+    await expect(w.run(5)).resolves.toMatchObject({ reclassified: 0 });
   });
 
   it('is idempotent: a message delivered again after a failure writes each job once', async () => {

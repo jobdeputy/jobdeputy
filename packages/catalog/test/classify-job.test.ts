@@ -11,6 +11,7 @@ import { createJobReaders, MAX_LOCATIONS, type ReadableJob } from '../src/classi
 import { COUNTRY_PACKS } from '../src/classify/packs/countries.js';
 import { FIELD_PACKS } from '../src/classify/packs/index.js';
 import type { ExtractedJob } from '../src/job.js';
+import { buildUkMap, buildUscisMap, indexSponsors, type SponsorLookup } from '../src/sponsors.js';
 import { diffListed, reclassifiedJob } from '../src/visit.js';
 import { GB_PLACES, IN_PLACES, PAY_CASES, US_PLACES } from './classify-country-cases.js';
 import { loadLabelledSet } from './labelled-set.js';
@@ -429,6 +430,198 @@ function canonical(value: unknown): unknown {
   }
   return value;
 }
+
+describe('the employer’s sponsor record in the reading (#399)', () => {
+  const USCIS_HEADER =
+    '"Fiscal Year",Employer,"Initial Approval","Initial Denial","Continuing Approval","Continuing Denial",NAICS,"Tax ID",State,City,ZIP';
+  const usMap = (approvals: number) =>
+    indexSponsors(
+      buildUscisMap(
+        [USCIS_HEADER, `2025,"ACME INC",${approvals},0,0,0,54,1,NY,NEW YORK,10001`].join('\n'),
+        '2026-12-13',
+      ),
+    );
+  const gbMap = indexSponsors(
+    buildUkMap(
+      'Organisation Name,Town/City,County,Type & Rating,Route\nAcme Limited,London,,Worker (A rating),Skilled Worker',
+      '2026-12-11',
+    ),
+  );
+  let lookup: SponsorLookup | undefined = { us: usMap(5), gb: gbMap };
+  const sponsored = createJobReaders({ sponsors: () => lookup });
+  const inUs = listed({ locations: [{ text: 'New York, NY', city: 'New York', country: 'US' }] });
+  const record = (approvals: number) => ({
+    source: 'uscis_h1b',
+    matchedName: 'ACME INC',
+    approvals,
+    fiscalYear: 2025,
+    asOf: '2026-12-13',
+  });
+  const plain = () => {
+    const [write] = diffListed([inUs], new Map(), SOURCE, NOW, { classify: readers.read }).writes;
+    return { ...(write?.job as CatalogJob), rev: 3 };
+  };
+
+  it('reads the employer’s record for the job’s countries, listed and stored alike', () => {
+    lookup = { us: usMap(5), gb: gbMap };
+    expect(sponsored.read(inUs, 'Acme').sponsor).toEqual(record(5));
+    expect(sponsored.reread(plain(), 'Acme').sponsor).toEqual(record(5));
+    const inGb = listed({ locations: [{ text: 'London', city: 'London', country: 'GB' }] });
+    expect(sponsored.read(inGb, 'Acme').sponsor).toEqual({
+      source: 'uk_sponsor_register',
+      matchedName: 'Acme Limited',
+      asOf: '2026-12-11',
+    });
+    // India: neither source speaks for it.
+    expect(sponsored.read(listed(), 'Acme')).not.toHaveProperty('sponsor');
+    // No source loaded yet: no answer, and the classification as without one.
+    lookup = undefined;
+    expect(sponsored.read(inUs, 'Acme')).toEqual({
+      ...readers.read(inUs, 'Acme'),
+      sponsorUnread: true,
+    });
+  });
+
+  it('keeps a stored record while its source is unread, and gives a new job none', () => {
+    lookup = { us: usMap(5) };
+    const old = plain();
+    const first = reclassifiedJob(old, sponsored.reread(old, 'Acme'), NOW) as CatalogJob;
+    expect(first.sponsor).toEqual(record(5));
+    // A cold container whose read of the US file failed: nothing to write, nothing lost.
+    lookup = { unread: ['us'] };
+    expect(reclassifiedJob(first, sponsored.reread(first, 'Acme'), NOW)).toBeUndefined();
+    const [write] = diffListed([inUs], new Map(), SOURCE, NOW, { classify: sponsored.read }).writes;
+    expect(write?.job).not.toHaveProperty('sponsor');
+    expect(write?.job).not.toHaveProperty('sponsorUnread');
+  });
+
+  it('keeps a stored record through a list visit while its source is unread, changed or not', () => {
+    lookup = { us: usMap(5) };
+    const old = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    lookup = { unread: ['us'] };
+    const same = diffListed([inUs], new Map([[old.jobId, old]]), SOURCE, NOW, {
+      classify: sponsored.read,
+      reread: sponsored.reread,
+    });
+    expect(same.writes).toEqual([]);
+    expect(same.reclassified).toEqual([]);
+    const retitled = { ...inUs, title: `${inUs.title} II` };
+    const [changed] = diffListed([retitled], new Map([[old.jobId, old]]), SOURCE, NOW, {
+      classify: sponsored.read,
+      reread: sponsored.reread,
+    }).writes;
+    expect(changed?.kind).toBe('changed');
+    expect(changed?.job.sponsor).toEqual(record(5));
+  });
+
+  it('never puts back an older file’s record over a newer one', () => {
+    const usYear = (fiscalYear: number, approvals: number) =>
+      indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear,
+        asOf: '2026-12-13',
+        employers: { acme: { name: 'ACME INC', approvals } },
+      });
+    lookup = { us: usYear(2026, 9) };
+    const newer = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    expect(newer.sponsor).toMatchObject({ fiscalYear: 2026, approvals: 9 });
+    // Another container, still on the 2025 file.
+    lookup = { us: usYear(2025, 5) };
+    expect(reclassifiedJob(newer, sponsored.reread(newer, 'Acme'), NOW)).toBeUndefined();
+  });
+
+  it('never takes away a newer file’s record from a container on an older file', () => {
+    lookup = {
+      us: indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear: 2026,
+        asOf: '2026-12-13',
+        employers: { acme: { name: 'ACME INC', approvals: 9 } },
+      }),
+    };
+    const newer = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    // The 2025 file has no Acme at all.
+    lookup = {
+      us: indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear: 2025,
+        asOf: '2026-01-02',
+        employers: {},
+      }),
+    };
+    expect(reclassifiedJob(newer, sponsored.reread(newer, 'Acme'), NOW)).toBeUndefined();
+    const [changed] = diffListed(
+      [{ ...inUs, title: `${inUs.title} II` }],
+      new Map([[newer.jobId, newer]]),
+      SOURCE,
+      NOW,
+      { classify: sponsored.read, reread: sponsored.reread },
+    ).writes;
+    expect(changed?.job.sponsor).toMatchObject({ fiscalYear: 2026 });
+  });
+
+  it('matches a one-word employer wherever the job is: USCIS names the filing state', () => {
+    lookup = { us: usMap(5) };
+    const inCa = listed({
+      locations: [{ text: 'San Jose, CA', city: 'San Jose', region: 'CA', country: 'US' }],
+    });
+    // usMap's Acme filed from NY only; its job in California is still its own.
+    expect(sponsored.read(inCa, 'Acme').sponsor).toEqual(record(5));
+  });
+
+  it('stores it on a new job, as the other attributes of the reading', () => {
+    lookup = { us: usMap(5) };
+    const [write] = diffListed([inUs], new Map(), SOURCE, NOW, { classify: sponsored.read }).writes;
+    expect(write?.job.sponsor).toEqual(record(5));
+  });
+
+  it('rewrites an unchanged listed job whose record alone changed, rev up (a list visit)', () => {
+    lookup = { us: usMap(5) };
+    const old = plain();
+    const diff = diffListed([inUs], new Map([[old.jobId, old]]), SOURCE, NOW, {
+      classify: sponsored.read,
+      reread: sponsored.reread,
+    });
+    expect(diff.writes).toEqual([]);
+    expect(diff.reclassified).toEqual([
+      { ...old, sponsor: record(5), rev: old.rev + 1, changedAt: NOW.toISOString() },
+    ]);
+    // Read again with the same record: nothing to write.
+    const again = diff.reclassified[0] as CatalogJob;
+    expect(
+      diffListed([inUs], new Map([[again.jobId, again]]), SOURCE, NOW, {
+        classify: sponsored.read,
+        reread: sponsored.reread,
+      }).reclassified,
+    ).toEqual([]);
+  });
+
+  it('rewrites a stored job whose record changed after a refresh, or is gone (a reclassify visit)', () => {
+    lookup = { us: usMap(5) };
+    const old = plain();
+    const first = reclassifiedJob(old, sponsored.reread(old, 'Acme'), NOW) as CatalogJob;
+    expect(first).toEqual({
+      ...old,
+      sponsor: record(5),
+      rev: old.rev + 1,
+      changedAt: NOW.toISOString(),
+    });
+    expect(reclassifiedJob(first, sponsored.reread(first, 'Acme'), NOW)).toBeUndefined();
+    // The next fiscal year's file: a new count.
+    lookup = { us: usMap(9) };
+    const second = reclassifiedJob(first, sponsored.reread(first, 'Acme'), NOW) as CatalogJob;
+    expect(second.sponsor).toEqual(record(9));
+    expect(second.rev).toBe(first.rev + 1);
+    // No longer in the file: the record is taken off.
+    lookup = {};
+    const third = reclassifiedJob(second, sponsored.reread(second, 'Acme'), NOW) as CatalogJob;
+    expect(third).not.toHaveProperty('sponsor');
+    expect(third.rev).toBe(second.rev + 1);
+  });
+});
 
 describe('the classifier version (#380)', () => {
   // The table is parsed on the first read (a few seconds on a slow runner).

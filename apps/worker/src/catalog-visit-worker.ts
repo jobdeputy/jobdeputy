@@ -7,6 +7,7 @@ import {
   CatalogDescriptions,
   CatalogJobRepository,
   CatalogRobotsCache,
+  CatalogSponsorFiles,
   CatalogVisitFiles,
   CatalogVisitStore,
   documentClient,
@@ -21,6 +22,7 @@ import {
   createLogger,
 } from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
+import { SponsorMaps } from './catalog-sponsors.js';
 import {
   newVisitReport,
   runVisit,
@@ -139,6 +141,8 @@ export function catalogFetcher(hooks: VisitFetchHooks): VisitFetcher {
 }
 
 let cached: VisitDeps | undefined;
+/** #399: the sponsor sources the readers match employers with, loaded before each visit. */
+let sponsorMaps: SponsorMaps | undefined;
 
 /** Built once per container: the switches and the cost mode are kept between visits. */
 function visitDeps(): VisitDeps {
@@ -158,6 +162,9 @@ function visitDeps(): VisitDeps {
   }
   const client = documentClient();
   const s3 = new S3Client({});
+  const log: VisitDeps['log'] = (level, message, detail) => logger[level](message, detail ?? {});
+  const sponsors = new SponsorMaps(new CatalogSponsorFiles(s3, bucket), log);
+  sponsorMaps = sponsors;
   cached = {
     boards: new CatalogBoardRepository(client, boardsTable),
     visits: new CatalogVisitStore(client, boardsTable),
@@ -176,11 +183,13 @@ function visitDeps(): VisitDeps {
     ),
     // #380: the title table is parsed here, once a container (not when another script imports
     // this file).
-    readers: createJobReaders(),
+    // #399: and each job's employer matched with the sponsor sources as last loaded (`handler`
+    // loads them before each visit, a list visit and a `reclassify` one alike).
+    readers: createJobReaders({ sponsors: () => sponsors.current() }),
     fetcher: catalogFetcher,
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    log: (level, message, detail) => logger[level](message, detail ?? {}),
+    log,
   };
   return cached;
 }
@@ -309,6 +318,8 @@ export async function handler(event: SQSEvent, context: Context) {
   logger.addContext(context);
   const deps = visitDeps();
   for (const record of event.Records) {
+    // #399: at most once an hour; a failed read keeps the last maps and never fails the visit.
+    await sponsorMaps?.refresh();
     await visitRecord(record, deps, {
       hold: () => hideFor(record, hiddenSeconds()),
       retry: () =>

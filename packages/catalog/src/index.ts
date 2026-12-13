@@ -34,6 +34,8 @@ export * from './schema-org.js';
 export * from './scrub.js';
 export * from './sitemap.js';
 export * from './sitemap-adapter.js';
+export * from './sponsor-aliases.js';
+export * from './sponsors.js';
 export * from './teamtailor.js';
 export * from './text.js';
 export * from './visit.js';

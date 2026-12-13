@@ -1,0 +1,466 @@
+/**
+ * #399: whether an employer sponsors work visas, from open government data, as a facet on its
+ * jobs. Pure: no network and no AWS. The maintainer's script (`apps/worker/scripts/
+ * catalog-sponsors.ts`) builds a map from a downloaded file; the visit matches a board's company
+ * name against it.
+ *
+ * - US: the USCIS H-1B Employer Data Hub (public domain). Approved petitions (initial and
+ *   continuing) per employer and fiscal year: a petition approved is a visa sponsored.
+ * - UK: the Home Office's register of licensed sponsors, workers (Open Government Licence v3.0).
+ *   A licence on a work route (Skilled Worker, Global Business Mobility), with no count.
+ *
+ * What a job's own text says wins (`readItFacts`, #377/#417). A company's history only ever says
+ * `sponsors`: a company with no filing is `unknown`, never `wont_sponsor`.
+ *
+ * Names are matched with precision first, as the classifier is: the same name after cleaning
+ * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`:
+ * a brand and its legal name), or a name that is the start of exactly one employer's name and
+ * has at least two words. No edit distance.
+ */
+
+import type { EmployerSponsor } from '@jobdeputy/shared';
+import { parseCsv } from './board-list.js';
+
+export type SponsorValue = 'sponsors' | 'wont_sponsor' | 'unknown';
+export type RegisterSource = EmployerSponsor['source'];
+export type SponsorSource = 'job_text' | RegisterSource;
+
+/** The sources, each with the country whose jobs it speaks for. */
+export const SPONSOR_SOURCES = { uscis_h1b: 'US', uk_sponsor_register: 'GB' } as const;
+
+/** One employer in a source, under its cleaned name. */
+export interface SponsorRecord {
+  /** The source's own spelling, the most common one when it has several. */
+  name: string;
+  /** US: approved H-1B petitions, initial and continuing, in the fiscal year. */
+  approvals?: number;
+  /** US: the states its petitions name, sorted. */
+  states?: string[];
+}
+
+/** A source's employers, as the script stores it (`catalog/sponsors/<source>.json.gz`). */
+export interface SponsorMap {
+  source: RegisterSource;
+  /** The country whose jobs it speaks for (ISO 3166-1 alpha-2). */
+  country: 'US' | 'GB';
+  /** US: the fiscal year of the file. */
+  fiscalYear?: number;
+  /** The day the file was published (UK) or downloaded (US), YYYY-MM-DD. */
+  asOf: string;
+  employers: Record<string, SponsorRecord>;
+}
+
+/** The facet on a job. */
+export interface SponsorFacet {
+  value: SponsorValue;
+  /** Absent for `unknown`. */
+  source?: SponsorSource;
+  /** The register's spelling of the employer matched, so a person sees which one it was. */
+  matchedName?: string;
+  approvals?: number;
+  fiscalYear?: number;
+  asOf?: string;
+}
+
+/** A matched employer: the record, its source's dates, and how it was matched. */
+export interface SponsorMatch {
+  source: RegisterSource;
+  record: SponsorRecord;
+  how: 'exact' | 'alias' | 'prefix';
+  fiscalYear?: number;
+  asOf: string;
+}
+
+/**
+ * Words dropped from a name's end, again and again ("Acme Holdings Co Ltd" keeps "holdings"):
+ * legal forms, and the country a subsidiary names ("Spotify USA Inc", "Google (UK) Limited"),
+ * which is the same employer to someone reading a job ad. Not "America": "Bank of America".
+ */
+const LEGAL_SUFFIXES = new Set([
+  ...['inc', 'incorporated', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company'],
+  ...['plc', 'lp', 'llp', 'pllc', 'pc', 'gmbh', 'ag', 'sa', 'bv', 'nv', 'pty', 'lc', 'ltda'],
+  ...['us', 'usa', 'uk'],
+]);
+
+/**
+ * A name as matching reads it: lower case, accents off, "&" as "and", punctuation as spaces,
+ * legal suffixes off the end, a leading "the" off. Empty when nothing is left.
+ */
+export function normalizeEmployer(name: string, keepThe = false): string {
+  const words = name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  // "L.L.C.", "S.A.": the letters of a suffix written apart, as single letters.
+  const spelledApart = (n: number) =>
+    words.length > n &&
+    words.slice(-n).every((word) => word.length === 1) &&
+    LEGAL_SUFFIXES.has(words.slice(-n).join(''));
+  while (words.length > 1) {
+    if (spelledApart(3)) words.splice(-3);
+    else if (spelledApart(2)) words.splice(-2);
+    else if (LEGAL_SUFFIXES.has(words.at(-1) as string)) words.pop();
+    // "Goldman Sachs & Co LLC": the "and" left before a dropped "Co".
+    else if (words.at(-1) === 'and' && words.length > 2) words.pop();
+    else break;
+  }
+  if (!keepThe && words[0] === 'the' && words.length > 1) words.shift();
+  return words.join(' ');
+}
+
+/** "Acme Ltd DBA Widgets": the legal name and the trading name, both indexed. */
+function namesOf(raw: string): string[] {
+  // Spaces made single first, so the split's pattern has no run of spaces to try many ways.
+  return raw
+    .replace(/\s+/g, ' ')
+    .split(/ (?:d\/?b\/?a|doing business as|t\/a|trading as) /i)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+/** Adds a name's count to its cleaned key, remembering how often each spelling was seen. */
+interface Tally {
+  approvals: number;
+  spellings: Map<string, number>;
+  states: Set<string>;
+}
+
+function tally(into: Map<string, Tally>, raw: string, approvals: number, state = '') {
+  for (const name of namesOf(raw)) {
+    // "The Ramp" and "Ramp Inc" are two employers: a source's keys keep a leading "the".
+    const key = normalizeEmployer(name, true);
+    if (!key) continue;
+    const entry = into.get(key) ?? { approvals: 0, spellings: new Map(), states: new Set() };
+    entry.approvals += approvals;
+    entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
+    if (/^[A-Z]{2}$/.test(state)) entry.states.add(state);
+    into.set(key, entry);
+  }
+}
+
+/** The spelling seen most often; the first in order on a tie, so a build is repeatable. */
+function commonest(spellings: Map<string, number>): string {
+  let best = '';
+  let most = 0;
+  for (const [name, count] of [...spellings].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (count > most) {
+      best = name;
+      most = count;
+    }
+  }
+  return best;
+}
+
+/** Every row of a source's file, none dropped: a comma-separated file, or a tab-separated one. */
+export function readTable(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r/g, '');
+  const first = clean.slice(0, clean.indexOf('\n') >>> 0);
+  if (first.includes('\t') && !first.includes(',')) {
+    return clean
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => line.split('\t').map((cell) => cell.replace(/^"(.*)"$/, '$1')));
+  }
+  return parseCsv(clean, Number.POSITIVE_INFINITY);
+}
+
+/** A column's index by any of its headers (older and newer exports), or an error naming them. */
+function column(header: string[], ...names: string[]): number {
+  const wanted = names.map((name) => name.toLowerCase());
+  const index = header.findIndex((cell) => wanted.includes(cell.trim().toLowerCase()));
+  if (index < 0) throw new Error(`The file has no "${names.join('" or "')}" column`);
+  return index;
+}
+
+const count = (cell: string | undefined) => {
+  const n = Number.parseInt((cell ?? '').replace(/,/g, ''), 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/**
+ * The USCIS H-1B Employer Data Hub's export for one fiscal year (`h1b_datahubexport-<year>.csv`:
+ * "Fiscal Year", "Employer", "Initial Approval", …, "Continuing Approval", …). An employer's
+ * rows (one per state, city and NAICS code) are summed; an employer with no approval is left out.
+ */
+export function buildUscisMap(csv: string, asOf: string): SponsorMap {
+  const [header, ...rows] = readTable(csv);
+  if (!header) throw new Error('The USCIS file is empty');
+  const year = column(header, 'Fiscal Year');
+  const employer = column(header, 'Employer', 'Employer (Petitioner) Name');
+  const stateColumn = column(header, 'State', 'Petitioner State');
+  // Every approval column: "Initial" and "Continuing" in the older exports; "New Employment",
+  // "Continuation", "Change of Employer" and the rest in the newer ones.
+  const approvalColumns = header.flatMap((cell, index) =>
+    /\bapproval$/i.test(cell.trim()) ? [index] : [],
+  );
+  if (approvalColumns.length === 0) throw new Error('The file has no approval column');
+  const years = new Set<number>();
+  const tallied = new Map<string, Tally>();
+  for (const row of rows) {
+    const approvals = approvalColumns.reduce((sum, index) => sum + count(row[index]), 0);
+    const name = row[employer]?.trim();
+    if (!name || approvals === 0) continue;
+    years.add(count(row[year]));
+    tally(tallied, name, approvals, (row[stateColumn] ?? '').trim().toUpperCase());
+  }
+  years.delete(0);
+  if (years.size !== 1) throw new Error(`The USCIS file holds ${years.size} fiscal years, not one`);
+  const employers: Record<string, SponsorRecord> = {};
+  for (const [key, entry] of [...tallied].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    employers[key] = {
+      name: commonest(entry.spellings),
+      approvals: entry.approvals,
+      ...(entry.states.size > 0 ? { states: [...entry.states].sort() } : {}),
+    };
+  }
+  return {
+    source: 'uscis_h1b',
+    country: 'US',
+    fiscalYear: [...years][0] as number,
+    asOf,
+    employers,
+  };
+}
+
+/** The UK register's routes that are work a job ad offers (not religion, sport or charity). */
+export const UK_WORK_ROUTES = [
+  'Skilled Worker',
+  'Global Business Mobility: Senior or Specialist Worker',
+] as const;
+
+/**
+ * The UK register of licensed sponsors, workers (`…Worker_and_Temporary_Worker…csv`:
+ * "Organisation Name", "Town/City", "County", "Type & Rating", "Route"). Only work routes count.
+ */
+export function buildUkMap(csv: string, asOf: string): SponsorMap {
+  const [header, ...rows] = readTable(csv);
+  if (!header) throw new Error('The UK register is empty');
+  const name = column(header, 'Organisation Name');
+  const route = column(header, 'Route');
+  const routes = new Set<string>(UK_WORK_ROUTES);
+  const tallied = new Map<string, Tally>();
+  for (const row of rows) {
+    const organisation = row[name]?.trim();
+    if (!organisation || !routes.has((row[route] ?? '').trim())) continue;
+    tally(tallied, organisation, 0);
+  }
+  const employers: Record<string, SponsorRecord> = {};
+  for (const [key, entry] of [...tallied].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    employers[key] = { name: commonest(entry.spellings) };
+  }
+  return { source: 'uk_sponsor_register', country: 'GB', asOf, employers };
+}
+
+/**
+ * A brand and the legal names its employers file under, in any source, in order
+ * (`sponsor-aliases.ts`); or `null`, a brand whose name is also another employer's ("Wise"),
+ * which stays `unknown` until reviewed.
+ */
+export type SponsorAliases = Readonly<Record<string, readonly string[] | null>>;
+
+/** A map ready for matching: its keys by first word, for the prefix match. */
+export interface SponsorIndex {
+  map: SponsorMap;
+  aliases: ReadonlyMap<string, readonly string[] | null>;
+  byFirstWord: ReadonlyMap<string, readonly string[]>;
+}
+
+export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): SponsorIndex {
+  const byFirstWord = new Map<string, string[]>();
+  for (const key of Object.keys(map.employers)) {
+    const first = key.split(' ')[0] as string;
+    const list = byFirstWord.get(first) ?? [];
+    list.push(key);
+    byFirstWord.set(first, list);
+  }
+  const cleaned = new Map<string, readonly string[] | null>();
+  for (const [brand, legal] of Object.entries(aliases)) {
+    const from = normalizeEmployer(brand);
+    if (!from) continue;
+    cleaned.set(from, legal === null ? null : legal.map((name) => normalizeEmployer(name, true)));
+  }
+  return { map, aliases: cleaned, byFirstWord };
+}
+
+/** A source's record for a key: its own, never `Object.prototype`'s ("constructor"). */
+const own = (map: SponsorMap, key: string): SponsorRecord | undefined =>
+  Object.hasOwn(map.employers, key) ? map.employers[key] : undefined;
+
+/**
+ * The employer a company name names in a source, or none. `states`: for a one-word name, the US
+ * states it must have filed from. Not a job's places: USCIS records where the employer filed
+ * (its head office), not where the job is, so a visit passes none (#399's review).
+ */
+export function matchSponsor(
+  index: SponsorIndex,
+  company: string,
+  states?: readonly string[],
+): SponsorMatch | undefined {
+  const key = normalizeEmployer(company);
+  if (!key) return undefined;
+  const { map } = index;
+  const found = (how: SponsorMatch['how'], record: SponsorRecord | undefined) =>
+    record && {
+      source: map.source,
+      record,
+      how,
+      asOf: map.asOf,
+      ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+    };
+  // A reviewed alias first: it can also send a brand away from a namesake.
+  const alias = index.aliases.get(key);
+  if (alias === null) return undefined;
+  const named = alias?.find((legal) => own(map, legal) !== undefined);
+  if (named !== undefined) return found('alias', own(map, named));
+  // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
+  // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
+  // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
+  const said = normalizeEmployer(company, true);
+  if (!key.includes(' ')) {
+    // As said: "The Ramp" is the source's "The Ramp", "Ramp" its "Ramp Inc".
+    const exact = own(map, said);
+    const sameState =
+      !states?.length || !exact?.states || states.some((state) => exact.states?.includes(state));
+    if (exact && sameState) return found('exact', exact);
+    return undefined;
+  }
+  const exact = own(map, said) ?? own(map, key) ?? own(map, `the ${key}`);
+  if (exact) return found('exact', exact);
+  // "Acme Robotics" is "Acme Robotics Systems" only when no other employer starts so.
+  const words = key.split(' ');
+  const starting = (index.byFirstWord.get(words[0] as string) ?? []).filter((other) =>
+    other.startsWith(`${key} `),
+  );
+  return starting.length === 1 ? found('prefix', own(map, starting[0] as string)) : undefined;
+}
+
+/** What a job's own text said about sponsorship (`readItFacts`), if anything. */
+export type TextSponsorship = 'offered' | 'not_offered' | undefined;
+
+/**
+ * The job's facet: its own text first, then its employer's record in the source for the job's
+ * country. A record only ever says `sponsors`.
+ */
+export function sponsorFacet(text: TextSponsorship, match: SponsorMatch | undefined): SponsorFacet {
+  if (text === 'not_offered') return { value: 'wont_sponsor', source: 'job_text' };
+  if (text === 'offered') return { value: 'sponsors', source: 'job_text' };
+  if (!match) return { value: 'unknown' };
+  return { value: 'sponsors', ...storedSponsor(match) };
+}
+
+/**
+ * Whether a parsed file is a source's map as the script stores it: its `source` and `country`
+ * the ones expected, and every employer a record with a name. A file that is not is not used.
+ */
+export function isSponsorMap(value: unknown, source: RegisterSource): value is SponsorMap {
+  if (typeof value !== 'object' || value === null) return false;
+  const map = value as Partial<Record<keyof SponsorMap, unknown>>;
+  if (map.source !== source || map.country !== SPONSOR_SOURCES[source]) return false;
+  if (typeof map.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(map.asOf)) return false;
+  if (map.fiscalYear !== undefined && !Number.isSafeInteger(map.fiscalYear)) return false;
+  if (typeof map.employers !== 'object' || map.employers === null) return false;
+  return Object.values(map.employers).every(
+    (record: unknown) =>
+      typeof record === 'object' &&
+      record !== null &&
+      typeof (record as SponsorRecord).name === 'string' &&
+      ((record as SponsorRecord).approvals === undefined ||
+        typeof (record as SponsorRecord).approvals === 'number') &&
+      ((record as SponsorRecord).states === undefined ||
+        (Array.isArray((record as SponsorRecord).states) &&
+          (record as SponsorRecord).states?.every((state) => typeof state === 'string'))),
+  );
+}
+
+/** The sources a visit matches with, indexed; a source not loaded is absent. */
+export interface SponsorLookup {
+  us?: SponsorIndex;
+  gb?: SponsorIndex;
+  /**
+   * Sources whose file could not be read and that have no earlier load to fall back on: a job
+   * they would answer keeps what it has stored (`SPONSOR_UNREAD`), rather than losing it.
+   */
+  unread?: readonly ('us' | 'gb')[];
+}
+
+/** No answer: the sources are not loaded yet, or the one that would answer could not be read. */
+export const SPONSOR_UNREAD = 'unread';
+
+/** A match as a catalog job stores it (`CatalogJob.sponsor`). */
+export function storedSponsor(match: SponsorMatch): EmployerSponsor {
+  return {
+    source: match.source,
+    matchedName: match.record.name,
+    ...(match.record.approvals !== undefined ? { approvals: match.record.approvals } : {}),
+    ...(match.fiscalYear !== undefined ? { fiscalYear: match.fiscalYear } : {}),
+    asOf: match.asOf,
+  };
+}
+
+/**
+ * #399: a job's employer's record, as the job stores it: the US source for a job whose
+ * `countries` include the US, the UK one for GB; the US first when it is in both (then the UK's
+ * when the US source has no match). None for a job in neither, or with no match.
+ */
+export function employerSponsor(
+  lookup: SponsorLookup | undefined,
+  employer: string,
+  countries: readonly string[],
+): EmployerSponsor | typeof SPONSOR_UNREAD | undefined {
+  const tried = (['us', 'gb'] as const).filter((key) =>
+    countries.includes(key === 'us' ? 'US' : 'GB'),
+  );
+  if (tried.length === 0) return undefined;
+  if (lookup === undefined) return SPONSOR_UNREAD;
+  for (const key of tried) {
+    if (lookup.unread?.includes(key)) return SPONSOR_UNREAD;
+    const index = lookup[key];
+    const match = index && matchSponsor(index, employer);
+    if (match) return storedSponsor(match);
+  }
+  return undefined;
+}
+
+/** Which file of a source a reading consulted: its fiscal year and day. */
+export interface SponsorFileDate {
+  fiscalYear?: number;
+  asOf: string;
+}
+export type SponsorFiles = Partial<Record<RegisterSource, SponsorFileDate>>;
+
+/** The files a reading for these countries consults (loaded ones only). */
+export function sponsorFiles(lookup: SponsorLookup | undefined, countries: readonly string[]) {
+  const files: SponsorFiles = {};
+  for (const key of ['us', 'gb'] as const) {
+    const map = countries.includes(key === 'us' ? 'US' : 'GB') ? lookup?.[key]?.map : undefined;
+    if (map) {
+      files[map.source] = {
+        asOf: map.asOf,
+        ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+      };
+    }
+  }
+  return files;
+}
+
+/**
+ * #399: a stored record from a newer file of its source than the one a reading consulted: a
+ * container may hold the last file for up to an hour after a refresh, and must neither replace
+ * nor remove what a newer file gave.
+ */
+export function fromNewerFile(
+  stored: EmployerSponsor | undefined,
+  files: SponsorFiles | undefined,
+): boolean {
+  const consulted = stored && files?.[stored.source];
+  if (!stored || !consulted) return false;
+  if ((stored.fiscalYear ?? 0) !== (consulted.fiscalYear ?? 0)) {
+    return (stored.fiscalYear ?? 0) > (consulted.fiscalYear ?? 0);
+  }
+  return stored.asOf > consulted.asOf;
+}

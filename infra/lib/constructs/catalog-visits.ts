@@ -295,13 +295,23 @@ export class CatalogVisits extends Construct {
     );
     // #381: the jobs' descriptions (with personal data removed).
     const descriptions = 'catalog/descriptions/*';
+    // #399: the sponsor sources (open government data), read only: the maintainer's script
+    // writes them.
+    const sponsors = 'catalog/sponsors/*';
     // To list those prefixes only, so that a file that is gone reads as "no such key", not
-    // "access denied" (`CatalogVisitFiles`; #517: `CatalogDescriptions.read`).
+    // "access denied" (`CatalogVisitFiles`; #517: `CatalogDescriptions.read`; #399:
+    // `CatalogSponsorFiles.read`).
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:ListBucket'],
         resources: [props.bucket.bucketArn],
-        conditions: { StringLike: { 's3:prefix': [...visitFiles, descriptions] } },
+        conditions: { StringLike: { 's3:prefix': [...visitFiles, descriptions, sponsors] } },
+      }),
+    );
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [props.bucket.arnForObjects(sponsors)],
       }),
     );
     // The descriptions, written, and (#517) read back for a new field's facts. Deleting them is

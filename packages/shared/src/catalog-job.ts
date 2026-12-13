@@ -54,6 +54,24 @@ export interface CatalogAsListed {
   text?: true;
 }
 
+/**
+ * #399: the job's employer's record in open government data on work visas: the USCIS H-1B
+ * Employer Data Hub for a job in the US, else the UK register of licensed sponsors for one in
+ * GB. Only a match is stored (an employer with no record has none: unknown, never "won't").
+ * What the job's own text says is `facets.sponsorship`, and it wins where jobs are read.
+ */
+export interface EmployerSponsor {
+  source: 'uscis_h1b' | 'uk_sponsor_register';
+  /** The source's own spelling of the employer matched, so a person sees which one it was. */
+  matchedName: string;
+  /** US: approved H-1B petitions (initial and continuing) in the fiscal year. */
+  approvals?: number;
+  /** US: the fiscal year of the file. */
+  fiscalYear?: number;
+  /** The day the file was published (UK) or downloaded (US), YYYY-MM-DD. */
+  asOf: string;
+}
+
 export interface CatalogJob {
   boardKey: string;
   jobId: string;
@@ -85,6 +103,8 @@ export interface CatalogJob {
   level?: JobLevel;
   grade?: string;
   facets?: Record<string, unknown>;
+  /** #399: the employer's record on work visas, from the job's `countries` (see the type). */
+  sponsor?: EmployerSponsor;
   classifierVersion: number;
   // Lifecycle.
   firstSeenAt: string;

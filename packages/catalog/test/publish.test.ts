@@ -139,6 +139,18 @@ describe('the archive and a description’s path', () => {
     expect(archiveLine(job('2'))).not.toHaveProperty('closedAt');
   });
 
+  it('publishes the employer’s sponsor record with the job, and none for a job without one (#399)', () => {
+    const sponsor = {
+      source: 'uscis_h1b' as const,
+      matchedName: 'ACME INC',
+      approvals: 5,
+      fiscalYear: 2025,
+      asOf: '2026-12-13',
+    };
+    expect(archiveLine(job('1', { sponsor }))).toMatchObject({ sponsor });
+    expect(archiveLine(job('2'))).not.toHaveProperty('sponsor');
+  });
+
   it('keeps a description under its board and job', () => {
     expect(descriptionKey('greenhouse:acme', 'ats:greenhouse:acme:1')).toBe(
       'catalog/descriptions/greenhouse:acme/ats:greenhouse:acme:1.txt.gz',

@@ -191,6 +191,7 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 | A stage's first boards (dev; prod's are [#389](https://github.com/jobdeputy/jobdeputy/issues/389)) | `apps/worker/scripts/catalog-seed.ts` | #373 |
 | A stage's boards: check a list's boards and add those that pass (below) | `pnpm --filter @jobdeputy/worker catalog-import` | [#387](https://github.com/jobdeputy/jobdeputy/issues/387) (used by #389, #390) |
 | Classify the boards' stored jobs again after a classifier change | `pnpm --filter @jobdeputy/worker catalog-reclassify` ([below](#classifying-the-stored-jobs-again-380)) | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
+| Refresh the employers' sponsor records (writes the documents bucket's `catalog/sponsors/`, not a table) | `pnpm --filter @jobdeputy/worker catalog-sponsors` ([below](#sponsor-records-399)) | [#399](https://github.com/jobdeputy/jobdeputy/issues/399) |
 
 ## Classifying the stored jobs again (#380)
 
@@ -214,6 +215,21 @@ A job's own `classifierVersion` is only the version that last changed its values
 A reclassify visit writes nothing (`ended`, `why` saying which) while the catalog is switched off or the cost mode is `low-cost` or `paused`, and for a board whose adapter is off or not reviewed for it, or whose host is never read. `blocked`, `paused`, `removed` and `opted_out` boards are not queued. A run that fails on its message's last delivery ends its visit (`failed_last_try`), so the board's list visits go on. Such a board is still counted as queued for the version: after the cause is fixed (or after a rollback and a roll-forward to a version already queued), queue those boards again with `--again` (with `--adapter` for one adapter's): those queued longest ago come first, so runs with a `--limit` below their number move on. Each run prints the oldest queue time left in that group (`Oldest queue time left in the again group`): note when the first `--again` run began, and stop once that time has passed it (or it says `none (all queued)`).
 
 The script reads and writes only `catalog-boards` and changes nothing in SSM. A job whose places, workplace or pay came partly from its list's own description (`asListed.text`) keeps those as stored: the run has no text, so only its title is read again; the board's list visits, which have the text, read the rest.
+
+## Sponsor records (#399)
+
+A catalog job in the US or GB carries its employer's record on work visas (`sponsor`), matched in two public files the visit worker loads from the stack's documents bucket ([flows/catalog.md](../flows/catalog.md#sponsor-records-399)). Refresh them when a new file is published (USCIS: yearly; the UK register: daily, so monthly is enough):
+
+1. Download the two files into a folder of their own (they are data: never run anything from it):
+   - the USCIS H-1B Employer Data Hub's export for the latest fiscal year (`h1b_datahubexport-<year>.csv`), from <https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub/h-1b-employer-data-hub-files>;
+   - the UK register of licensed sponsors, workers (the CSV), from <https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers>.
+2. Look first, writing nothing: `AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-sponsors --stack jobdeputy-dev-iad --uscis <folder>/h1b_datahubexport-<year>.csv --uk <folder>/<register>.csv [--as-of YYYY-MM-DD]`. It prints each source's employers and the US fiscal year. `--as-of` is the day the UK file was published (default today; never after tomorrow). Keep it no earlier than the last run's: a write of a file older than the stored one (an earlier fiscal year, or the same year with an earlier day) is refused, as visits would never let it replace the newer records. Add `--coverage <checks.jsonl>` (an import's results file) to see how many boards that passed their check each source matches, by how (exact, alias, prefix), and the one-word exact matches to review: a wrong one gets a `null` (or a corrected) entry in `packages/catalog/src/sponsor-aliases.ts`, in a PR. Neither step uses AWS.
+3. Write: the same with `--write` (both files are needed; a prod stack also needs `--write-prod`). It stores `catalog/sponsors/uscis_h1b.json.gz` and `catalog/sponsors/uk_sponsor_register.json.gz` in the stack's documents bucket (`DocumentsBucketName`, read from the stack). Visits take them within the hour.
+4. Bring the stored jobs up to the new files: [a reclassify run](#classifying-the-stored-jobs-again-380) with the deployed version and `--again` (the classifier did not change, so every board was queued for that version already). Its visits rewrite only the jobs whose record changed (`reclassified`, `rev` up, so the snapshots follow).
+
+On the visit worker's log: `No sponsor file for these sources` (info, once a load) means a file is not there (its jobs get no record); `A sponsor file is not its source’s map` or `could not be read` (error) means a bad upload: the last good file loaded stays in use (a container with none takes nothing from stored jobs), and it is read again at the hour; write it again; `A sponsor file could not be fetched` (warning) means S3 did not answer: the last files loaded are kept and read again a minute later, and no visit fails. A container with no earlier load takes nothing from stored jobs meanwhile: they keep their record, and a new job gets one at a later visit.
+
+Credit: the USCIS data is public domain; the UK register is published under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) ("Contains public sector information licensed under the Open Government Licence v3.0").
 
 ## Seeding dev's first boards
 

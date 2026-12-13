@@ -8,11 +8,13 @@
     "test:live": "vitest run --config vitest.live.config.ts",
     "seed:catalog": "tsx scripts/catalog-seed.ts",
     "catalog-import": "tsx src/catalog-import-run.ts",
-    "catalog-reclassify": "tsx src/catalog-reclassify-run.ts"
+    "catalog-reclassify": "tsx src/catalog-reclassify-run.ts",
+    "catalog-sponsors": "tsx scripts/catalog-sponsors.ts"
   },
   "dependencies": {
     "@aws-lambda-powertools/batch": "2.35.0",
     "@aws-lambda-powertools/idempotency": "2.35.0",
+    "@aws-sdk/client-cloudformation": "3.1141.0",
     "@aws-sdk/client-cloudwatch-logs": "3.1141.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1141.0",
     "@aws-sdk/client-dynamodb": "3.1141.0",
