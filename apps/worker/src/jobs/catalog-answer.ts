@@ -237,8 +237,9 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
     // unchanged when the job is classified again.
     const { text: _text, ...feed } = listedValues(job);
     const salary = feed.salary !== undefined ? salaryInOrder(feed.salary) : undefined;
-    // #399: the employer's record (the catalog looked); the text's word only where the catalog
-    // read the description (its facets), else a crawl's reading stays.
+    // #399: the employer's record (the catalog looked). The text's word where the catalog read
+    // one; never cleared from here: the catalog's text may be cut, and a word read from a whole
+    // text stays.
     const said = textSponsorship(job.facets);
     return [
       {
@@ -274,7 +275,6 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         ...(job.sponsor !== undefined ? { employerSponsor: job.sponsor } : {}),
         employerSponsorRead: true as const,
         ...(said !== undefined ? { sponsorshipText: said } : {}),
-        ...(job.facets !== undefined ? { sponsorshipTextRead: true as const } : {}),
       },
     ];
   });

@@ -551,8 +551,8 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
           p.job !== undefined &&
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)) &&
-          // #399: a new job the filter leaves out frees its place for the company's next shown
-          // one (never one past the limit: those are not shown); an applied job keeps its place.
+          // #399: a new job the filter leaves out is not shown, and nothing past the company's
+          // limit comes in (those jobs are not in its shown list); an applied job keeps its place.
           (p.job.status !== 'new' ||
             passesSponsorFilter(sponsorshipOf(p.job).sponsorship, sponsor)),
       )

@@ -111,14 +111,16 @@ describe('a person’s posting carries the catalog job’s sponsorship (#399)', 
     return one;
   };
 
-  it('carries the employer’s record, and the text’s word where the catalog read the text', () => {
+  it('carries the employer’s record, and the text’s word where the catalog read one, never clearing it', () => {
     const read = posting({ facets: { sponsorship: 'not_offered' }, sponsor: record });
     expect(read).toMatchObject({
       sponsorshipText: 'not_offered',
-      sponsorshipTextRead: true,
       employerSponsor: record,
       employerSponsorRead: true,
     });
+    // Never cleared from a catalog answer: its text may be cut, and a whole text's word stays.
+    expect(read).not.toHaveProperty('sponsorshipTextRead');
+    expect(posting({ facets: { skills: [] } })).not.toHaveProperty('sponsorshipTextRead');
   });
 
   it('never says the text was read when the catalog did not read it (no facets)', () => {

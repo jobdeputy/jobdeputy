@@ -200,7 +200,7 @@ const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']
  * maintainer's approval of the exact words.
  */
 const SPONSOR_FILTER_WORDS =
-  "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
+  "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or, for jobs JobDeputy's shared catalog holds, whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
 const SPONSORSHIP_FIELD =
   "A job's `sponsorship`, where something is known: `from: 'job_text'` is what its listing says (`value` `sponsors` or `wont_sponsor`); otherwise its employer's government record (`uscis_h1b`: approved H-1B petitions, `approvals`, in `fiscalYear`; `uk_sponsor_register`: a licensed UK visa sponsor, as of `asOf`), naming the employer as the record spells it (`matchedName`). An employer's record shows it has sponsored before; it doesn't promise sponsorship for this role.";
 
