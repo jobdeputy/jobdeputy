@@ -144,6 +144,41 @@ describe('buildUkMap (#399)', () => {
   });
 });
 
+describe('the reviewed alias file (#399)', () => {
+  // A source holding both a word-named namesake and a brand with its legal form.
+  const words = indexSponsors(
+    buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval","Continuing Approval",State',
+        '2023,"CAPACITY",1,0,TX',
+        '2023,"ALLIANCE INC",2,0,OH',
+        '2023,"ALLOY",1,0,NY',
+        '2023,"STRIPE INC",7,48,CA',
+        '2023,"BLOCK INC",3,9,CA',
+      ].join('\n'),
+      '2026-12-13',
+    ),
+    SPONSOR_ALIASES,
+  );
+
+  it('leaves an ordinary word unmatched, however the board writes it', () => {
+    for (const company of ['Capacity', 'Alliance', 'Alliance US', 'Alloy, Inc.']) {
+      expect(matchSponsor(words, company), company).toBeUndefined();
+    }
+  });
+
+  it('keeps a well-known brand whose legal name is the word and a legal form', () => {
+    expect(matchSponsor(words, 'Stripe')?.record.name).toBe('STRIPE INC');
+    expect(matchSponsor(words, 'Block')?.record.name).toBe('BLOCK INC');
+  });
+
+  it('names each brand once after cleaning, so no entry hides another', () => {
+    const keys = Object.keys(SPONSOR_ALIASES).map((brand) => normalizeEmployer(brand));
+    expect(keys.filter((key) => !key)).toEqual([]);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
 describe('matchSponsor (#399)', () => {
   const name = (index: typeof usIndex, company: string, state?: string) => {
     const found = matchSponsor(index, company, state === undefined ? undefined : [state]);
