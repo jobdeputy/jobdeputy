@@ -77,6 +77,15 @@ export class SponsorMaps {
     await Promise.all(
       SPONSOR_FILE_SOURCES.map(async (source) => {
         const key = LOOKUP_KEY[source];
+        // A file that could not be fetched, or a bad upload: the last good one stays, or its
+        // jobs keep what they have stored; tried again a minute later (#399).
+        const keepLast = () => {
+          failed = true;
+          const kept = this.lookup?.[key];
+          if (kept !== undefined) next[key] = kept;
+          else unread.push(key);
+          return kept !== undefined;
+        };
         let index: SponsorIndex | undefined;
         try {
           const value = await this.files.read(source);
@@ -85,29 +94,30 @@ export class SponsorMaps {
             return;
           }
           if (!isSponsorMap(value, source)) {
-            this.log('error', 'A sponsor file is not its source’s map; that source is not used', {
-              source,
-              country: SPONSOR_SOURCES[source],
-            });
+            this.log(
+              'error',
+              'A sponsor file is not its source’s map; the last one loaded is kept',
+              {
+                source,
+                country: SPONSOR_SOURCES[source],
+                kept: keepLast(),
+              },
+            );
             return;
           }
           index = indexSponsors(value, SPONSOR_ALIASES);
         } catch (error) {
           if (error instanceof SponsorFileError) {
-            this.log('error', 'A sponsor file could not be read; that source is not used', {
+            this.log('error', 'A sponsor file could not be read; the last one loaded is kept', {
               source,
               error: error.message,
+              kept: keepLast(),
             });
             return;
           }
-          failed = true;
-          const kept = this.lookup?.[key];
-          if (kept !== undefined) next[key] = kept;
-          // Nothing to fall back on: its jobs keep what they have stored (#399).
-          else unread.push(key);
           this.log('warn', 'A sponsor file could not be fetched; the last one loaded is kept', {
             source,
-            kept: kept !== undefined,
+            kept: keepLast(),
             error: error instanceof Error ? error.message : String(error),
           });
           return;

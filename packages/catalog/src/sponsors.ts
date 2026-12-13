@@ -13,7 +13,7 @@
  * `sponsors`: a company with no filing is `unknown`, never `wont_sponsor`.
  *
  * Names are matched with precision first, as the classifier is: the same name after cleaning
- * (case, accents, punctuation, legal suffixes), a reviewed alias (`data/sponsor-aliases.json`:
+ * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`:
  * a brand and its legal name), or a name that is the start of exactly one employer's name and
  * has at least two words. No edit distance.
  */
@@ -128,7 +128,8 @@ interface Tally {
 
 function tally(into: Map<string, Tally>, raw: string, approvals: number, state = '') {
   for (const name of namesOf(raw)) {
-    const key = normalizeEmployer(name);
+    // "The Ramp" and "Ramp Inc" are two employers: a source's keys keep a leading "the".
+    const key = normalizeEmployer(name, true);
     if (!key) continue;
     const entry = into.get(key) ?? { approvals: 0, spellings: new Map(), states: new Set() };
     entry.approvals += approvals;
@@ -151,10 +152,24 @@ function commonest(spellings: Map<string, number>): string {
   return best;
 }
 
-/** A column's index by its header, or an error naming it. */
-function column(header: string[], name: string): number {
-  const index = header.findIndex((cell) => cell.trim().toLowerCase() === name.toLowerCase());
-  if (index < 0) throw new Error(`The file has no "${name}" column`);
+/** Every row of a source's file, none dropped: a comma-separated file, or a tab-separated one. */
+export function readTable(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r/g, '');
+  const first = clean.slice(0, clean.indexOf('\n') >>> 0);
+  if (first.includes('\t') && !first.includes(',')) {
+    return clean
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => line.split('\t').map((cell) => cell.replace(/^"(.*)"$/, '$1')));
+  }
+  return parseCsv(clean, Number.POSITIVE_INFINITY);
+}
+
+/** A column's index by any of its headers (older and newer exports), or an error naming them. */
+function column(header: string[], ...names: string[]): number {
+  const wanted = names.map((name) => name.toLowerCase());
+  const index = header.findIndex((cell) => wanted.includes(cell.trim().toLowerCase()));
+  if (index < 0) throw new Error(`The file has no "${names.join('" or "')}" column`);
   return index;
 }
 
@@ -169,17 +184,21 @@ const count = (cell: string | undefined) => {
  * rows (one per state, city and NAICS code) are summed; an employer with no approval is left out.
  */
 export function buildUscisMap(csv: string, asOf: string): SponsorMap {
-  const [header, ...rows] = parseCsv(csv.replace(/^﻿/, '').replace(/\r/g, ''));
+  const [header, ...rows] = readTable(csv);
   if (!header) throw new Error('The USCIS file is empty');
   const year = column(header, 'Fiscal Year');
-  const employer = column(header, 'Employer');
-  const initial = column(header, 'Initial Approval');
-  const continuing = column(header, 'Continuing Approval');
-  const stateColumn = column(header, 'State');
+  const employer = column(header, 'Employer', 'Employer (Petitioner) Name');
+  const stateColumn = column(header, 'State', 'Petitioner State');
+  // Every approval column: "Initial" and "Continuing" in the older exports; "New Employment",
+  // "Continuation", "Change of Employer" and the rest in the newer ones.
+  const approvalColumns = header.flatMap((cell, index) =>
+    /\bapproval$/i.test(cell.trim()) ? [index] : [],
+  );
+  if (approvalColumns.length === 0) throw new Error('The file has no approval column');
   const years = new Set<number>();
   const tallied = new Map<string, Tally>();
   for (const row of rows) {
-    const approvals = count(row[initial]) + count(row[continuing]);
+    const approvals = approvalColumns.reduce((sum, index) => sum + count(row[index]), 0);
     const name = row[employer]?.trim();
     if (!name || approvals === 0) continue;
     years.add(count(row[year]));
@@ -215,7 +234,7 @@ export const UK_WORK_ROUTES = [
  * "Organisation Name", "Town/City", "County", "Type & Rating", "Route"). Only work routes count.
  */
 export function buildUkMap(csv: string, asOf: string): SponsorMap {
-  const [header, ...rows] = parseCsv(csv.replace(/^﻿/, '').replace(/\r/g, ''));
+  const [header, ...rows] = readTable(csv);
   if (!header) throw new Error('The UK register is empty');
   const name = column(header, 'Organisation Name');
   const route = column(header, 'Route');
@@ -259,7 +278,7 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
   for (const [brand, legal] of Object.entries(aliases)) {
     const from = normalizeEmployer(brand);
     if (!from) continue;
-    cleaned.set(from, legal === null ? null : legal.map((name) => normalizeEmployer(name)));
+    cleaned.set(from, legal === null ? null : legal.map((name) => normalizeEmployer(name, true)));
   }
   return { map, aliases: cleaned, byFirstWord };
 }
@@ -289,17 +308,21 @@ export function matchSponsor(
   if (alias === null) return undefined;
   const named = alias?.find((legal) => map.employers[legal] !== undefined);
   if (named !== undefined) return found('alias', map.employers[named]);
-  const exact = map.employers[key];
-  // One word ("Ramp") matches only a source name that is that word and a legal form ("Ramp
-  // Inc"), not "The Ramp": a single word is too often someone else's.
-  const oneWord = !key.includes(' ');
-  const sameState = !state || !exact?.states || exact.states.includes(state.toUpperCase());
-  if (exact && (!oneWord || (normalizeEmployer(exact.name, true) === key && sameState))) {
-    return found('exact', exact);
+  // A source's keys keep a leading "the". One word ("Ramp") matches only that word and a legal
+  // form ("Ramp Inc"), never "The Ramp", and in the board's state: a single word is too often
+  // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
+  const said = normalizeEmployer(company, true);
+  if (!key.includes(' ')) {
+    // As said: "The Ramp" is the source's "The Ramp", "Ramp" its "Ramp Inc".
+    const exact = map.employers[said];
+    const sameState = !state || !exact?.states || exact.states.includes(state.toUpperCase());
+    if (exact && sameState) return found('exact', exact);
+    return undefined;
   }
+  const exact = map.employers[said] ?? map.employers[key] ?? map.employers[`the ${key}`];
+  if (exact) return found('exact', exact);
   // "Acme Robotics" is "Acme Robotics Systems" only when no other employer starts so.
   const words = key.split(' ');
-  if (words.length < 2) return undefined;
   const starting = (index.byFirstWord.get(words[0] as string) ?? []).filter((other) =>
     other.startsWith(`${key} `),
   );

@@ -73,20 +73,35 @@ describe('the sponsor maps a visit matches with (#399)', () => {
     ]);
   });
 
-  it('takes a file that is not JSON as absent, logged as an error', async () => {
+  it('takes a file that is not JSON as unread at first, logged as an error', async () => {
     const w = world({ ...both(), [sponsorFileKey('uscis_h1b')]: gzipSync(Buffer.from('{oops')) });
     const lookup = await w.maps.refresh();
     expect(lookup).not.toHaveProperty('us');
+    expect(lookup?.unread).toEqual(['us']);
     expect(lookup?.gb).toBeDefined();
     expect(w.logs.map(([level]) => level)).toEqual(['error']);
   });
 
-  it('takes another source’s map, or a wrong country, as absent, logged as an error', async () => {
+  it('keeps the last good map through a bad upload, and reads again a minute later', async () => {
+    const w = world(both());
+    const first = await w.maps.refresh();
+    w.stored.set(sponsorFileKey('uscis_h1b'), gzipSync(Buffer.from('{oops')));
+    w.tick(SPONSOR_MAPS_CACHE_MS);
+    const kept = await w.maps.refresh();
+    expect(kept?.us).toBe(first?.us);
+    expect(kept).not.toHaveProperty('unread');
+    const reads = w.send.mock.calls.length;
+    w.tick(SPONSOR_RETRY_MS);
+    await w.maps.refresh();
+    expect(w.send.mock.calls.length).toBe(reads + 2);
+  });
+
+  it('takes another source’s map, or a wrong country, as unread at first, logged as an error', async () => {
     const w = world({
       [sponsorFileKey('uscis_h1b')]: gz(UK),
       [sponsorFileKey('uk_sponsor_register')]: gz({ ...UK, country: 'US' }),
     });
-    expect(await w.maps.refresh()).toEqual({});
+    expect(await w.maps.refresh()).toEqual({ unread: ['gb', 'us'] });
     expect(w.logs.map(([level]) => level)).toEqual(['error', 'error']);
   });
 

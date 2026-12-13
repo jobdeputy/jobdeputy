@@ -495,6 +495,42 @@ describe('the employer’s sponsor record in the reading (#399)', () => {
     expect(write?.job).not.toHaveProperty('sponsorUnread');
   });
 
+  it('keeps a stored record through a list visit while its source is unread, changed or not', () => {
+    lookup = { us: usMap(5) };
+    const old = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    lookup = { unread: ['us'] };
+    const same = diffListed([inUs], new Map([[old.jobId, old]]), SOURCE, NOW, {
+      classify: sponsored.read,
+      reread: sponsored.reread,
+    });
+    expect(same.writes).toEqual([]);
+    expect(same.reclassified).toEqual([]);
+    const retitled = { ...inUs, title: `${inUs.title} II` };
+    const [changed] = diffListed([retitled], new Map([[old.jobId, old]]), SOURCE, NOW, {
+      classify: sponsored.read,
+      reread: sponsored.reread,
+    }).writes;
+    expect(changed?.kind).toBe('changed');
+    expect(changed?.job.sponsor).toEqual(record(5));
+  });
+
+  it('never puts back an older file’s record over a newer one', () => {
+    const usYear = (fiscalYear: number, approvals: number) =>
+      indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear,
+        asOf: '2026-12-13',
+        employers: { acme: { name: 'ACME INC', approvals } },
+      });
+    lookup = { us: usYear(2026, 9) };
+    const newer = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    expect(newer.sponsor).toMatchObject({ fiscalYear: 2026, approvals: 9 });
+    // Another container, still on the 2025 file.
+    lookup = { us: usYear(2025, 5) };
+    expect(reclassifiedJob(newer, sponsored.reread(newer, 'Acme'), NOW)).toBeUndefined();
+  });
+
   it('stores it on a new job, as the other attributes of the reading', () => {
     lookup = { us: usMap(5) };
     const [write] = diffListed([inUs], new Map(), SOURCE, NOW, { classify: sponsored.read }).writes;

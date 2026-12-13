@@ -361,7 +361,27 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
   };
+  if (reading.sponsorUnread) SPONSOR_UNREAD_POSTINGS.add(value);
   return value;
+}
+
+/**
+ * #399: postings read while their sponsor source was unread. Kept beside the posting, not on
+ * it, so the mark is never stored: `diffListed` keeps the stored job's `sponsor` for these.
+ */
+const SPONSOR_UNREAD_POSTINGS = new WeakSet<Posting>();
+
+/**
+ * #399: a record from an older file of the same source than the stored one (an earlier fiscal
+ * year, or the same year published earlier): containers reload their files within the hour, so
+ * one may still hold the last file for a while.
+ */
+function olderSponsor(next: CatalogJob['sponsor'], stored: CatalogJob['sponsor']): boolean {
+  if (next === undefined || stored === undefined || next.source !== stored.source) return false;
+  if ((next.fiscalYear ?? 0) !== (stored.fiscalYear ?? 0)) {
+    return (next.fiscalYear ?? 0) < (stored.fiscalYear ?? 0);
+  }
+  return next.asOf < stored.asOf;
 }
 
 /** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
@@ -694,7 +714,7 @@ export function diffListed(
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
         let again: CatalogJob | 'unread' | undefined = withReading(
           old,
-          next,
+          SPONSOR_UNREAD_POSTINGS.has(next) ? { ...next, sponsorUnread: true } : next,
           now,
           options.wantsDescription,
         );
@@ -804,6 +824,11 @@ export function diffListed(
         // none included.
         ...((!newText || revisedOnly) && keepsRemote(old, next, job.locations)
           ? { remoteCountries: old.remoteCountries }
+          : {}),
+        // #399: a source that could not be read takes no record away.
+        ...((SPONSOR_UNREAD_POSTINGS.has(next) || olderSponsor(next.sponsor, old.sponsor)) &&
+        old.sponsor !== undefined
+          ? { sponsor: old.sponsor }
           : {}),
         firstSeenAt: old.firstSeenAt,
         changedAt: revisedOnly ? old.changedAt : at,
@@ -949,8 +974,12 @@ function withReading(
     ...Object.fromEntries(
       READ.flatMap((name) => (reading[name] !== undefined ? [[name, reading[name]]] : [])),
     ),
-    // #399: an unread source neither gives nor takes a record.
-    ...(reading.sponsorUnread && stored.sponsor !== undefined ? { sponsor: stored.sponsor } : {}),
+    // #399: an unread source neither gives nor takes a record, and a container still holding an
+    // older file than the one this record came from does not put the older one back.
+    ...((reading.sponsorUnread || olderSponsor(reading.sponsor, stored.sponsor)) &&
+    stored.sponsor !== undefined
+      ? { sponsor: stored.sponsor }
+      : {}),
     // As a list visit does (a reread's places are the stored job's own feed values).
     ...(keepsRemote(stored, reading, listedValues(stored).locations)
       ? { remoteCountries: stored.remoteCountries }

@@ -42,8 +42,14 @@ async function documentsBucket(stack: string): Promise<string> {
 
 async function main() {
   const args = parseSponsorsArgs(process.argv.slice(2), new Date());
-  const read = (path: string | undefined) =>
-    path === undefined ? undefined : readFile(path, 'utf8');
+  // Some exports are UTF-16 (a byte order mark FF FE): read as such, else as UTF-8.
+  const read = async (path: string | undefined) => {
+    if (path === undefined) return undefined;
+    const bytes = await readFile(path);
+    return bytes[0] === 0xff && bytes[1] === 0xfe
+      ? bytes.subarray(2).toString('utf16le')
+      : bytes.toString('utf8');
+  };
   const [uscis, uk] = await Promise.all([read(args.uscis), read(args.uk)]);
   const maps = buildSponsorMaps(
     { ...(uscis !== undefined ? { uscis } : {}), ...(uk !== undefined ? { uk } : {}) },

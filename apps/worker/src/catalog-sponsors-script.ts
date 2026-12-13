@@ -4,6 +4,7 @@ import {
   buildUscisMap,
   indexSponsors,
   matchSponsor,
+  normalizeEmployer,
   SPONSOR_ALIASES,
   type SponsorIndex,
   type SponsorMap,
@@ -144,7 +145,7 @@ function coverageOf(
     if (!match) continue;
     result.matched += 1;
     result.how[match.how] += 1;
-    if (match.how === 'exact' && !employer.trim().includes(' ')) {
+    if (match.how === 'exact' && !normalizeEmployer(employer).includes(' ')) {
       result.oneWord.push({ boardKey, employer, matchedName: match.record.name });
     }
   }

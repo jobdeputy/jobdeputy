@@ -28,6 +28,9 @@ const USCIS = [
   '2023,"SPOTIFY USA INC",0,0,4,0,51,8888,NY,NEW YORK,10007',
   '2023,"BANK OF AMERICA CORPORATION",1,0,2,0,52,1111,NC,CHARLOTTE,28255',
   '2023,"WISE PLC",0,0,2,0,52,2222,TX,AUSTIN,73301',
+  '2023,"RAMP INC",4,0,36,0,52,3333,NY,NEW YORK,10010',
+  '2023,"THE RAMP",1,0,2,0,61,3334,OH,AKRON,44308',
+  '2023,"THE RAMP",0,0,0,0,61,3334,OH,AKRON,44308',
 ].join('\r\n');
 
 // The UK register's columns.
@@ -93,9 +96,41 @@ describe('buildUscisMap (#399)', () => {
   });
 });
 
+describe('the newer USCIS export, and files read whole (#399)', () => {
+  it('reads the newer export’s columns, summing every kind of approval', () => {
+    const newer = [
+      '"Fiscal Year","Employer (Petitioner) Name","Tax ID","Industry (NAICS) Code","Petitioner City","Petitioner State","Petitioner Zip Code","New Employment Approval","New Employment Denial","Continuation Approval","Continuation Denial","Change with Same Employer Approval","Change with Same Employer Denial","New Concurrent Approval","New Concurrent Denial","Change of Employer Approval","Change of Employer Denial","Amended Approval","Amended Denial"',
+      '2025,"ACME INC",1,54,BOSTON,MA,02110,2,9,3,9,1,9,0,9,4,9,1,9',
+    ].join('\n');
+    expect(buildUscisMap(newer, 'x')).toMatchObject({
+      fiscalYear: 2025,
+      employers: { acme: { name: 'ACME INC', approvals: 11, states: ['MA'] } },
+    });
+  });
+
+  it('reads a tab-separated file', () => {
+    const tabbed = USCIS.replace(/,/g, '\t').replace(/"/g, '');
+    expect(buildUscisMap(tabbed, 'x').employers.google?.approvals).toBe(66);
+  });
+
+  it('reads every row of a long file', () => {
+    const rows = Array.from({ length: 210_000 }, (_, i) => `Org ${i} Ltd,Leeds,,A,Skilled Worker`);
+    const map = buildUkMap(
+      ['Organisation Name,Town/City,County,Type & Rating,Route', ...rows].join('\n'),
+      'x',
+    );
+    expect(map.employers['org 209999']).toEqual({ name: 'Org 209999 Ltd' });
+  });
+});
+
 describe('buildUkMap (#399)', () => {
   it('keeps only work routes', () => {
-    expect(Object.keys(uk.employers).sort()).toEqual(['anthropic', 'facebook', 'google', 'ramp']);
+    expect(Object.keys(uk.employers).sort()).toEqual([
+      'anthropic',
+      'facebook',
+      'google',
+      'the ramp',
+    ]);
     expect(uk.employers.anthropic).toEqual({ name: 'Anthropic Limited' });
     expect(uk).toMatchObject({ source: 'uk_sponsor_register', country: 'GB' });
   });
@@ -106,6 +141,14 @@ describe('matchSponsor (#399)', () => {
     const found = matchSponsor(index, company, state);
     return found && `${found.how} ${found.record.name}`;
   };
+
+  it('keeps "The Ramp" and "Ramp Inc" apart, each with its own count', () => {
+    expect(us.employers.ramp).toMatchObject({ name: 'RAMP INC', approvals: 40 });
+    expect(us.employers['the ramp']).toMatchObject({ name: 'THE RAMP', approvals: 3 });
+    expect(name(usIndex, 'Ramp')).toBe('exact RAMP INC');
+    expect(name(usIndex, 'The Ramp')).toBe('exact THE RAMP');
+    expect(name(usIndex, 'The Trade Desk')).toBeUndefined();
+  });
 
   it('matches the same cleaned name', () => {
     expect(name(usIndex, 'Google')).toBe('exact GOOGLE LLC');
