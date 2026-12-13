@@ -104,6 +104,163 @@ describe('Also search here (#498)', () => {
       line: 'These sites don’t let JobDeputy read their jobs yet. Their own search opens with your filters; JobDeputy doesn’t see what you find there.',
       link: 'Search on {site}',
       hint: 'Opens {host} in a new tab',
+      employers: {
+        title: 'Employers you’ve saved or applied to',
+        link: 'Search jobs at {company}',
+      },
+    });
+  });
+});
+
+describe('Also search here: employers (#498 part 2)', () => {
+  /** Synthetic employers only. */
+  const MATCHES = {
+    jobs: [
+      {
+        jobId: 'm1',
+        title: 'Platform Engineer',
+        companyName: 'Northwind Traders',
+        companyKey: 'name:northwind',
+        locations: [],
+        jobUrl: 'https://northwind.wd5.myworkdayjobs.com/en-US/NorthwindCareers/job/x/Dev_R1',
+        origin: 'pasted',
+        firstSeenAt: '2026-12-10T00:00:00.000Z',
+      },
+      {
+        jobId: 'm2',
+        title: 'Engineer',
+        companyName: 'Acme',
+        companyKey: 'greenhouse:acme',
+        locations: [],
+        jobUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+        firstSeenAt: '2026-12-11T00:00:00.000Z',
+      },
+    ],
+    truncated: false,
+    adaptersOn: [],
+  };
+  const APPLIED = {
+    jobs: [
+      {
+        jobId: 'a1',
+        title: 'Data Engineer',
+        companyName: 'Contoso Health',
+        companyKey: 'workday:contoso',
+        locations: [],
+        jobUrl: 'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs/job/y/Dev_R2',
+        status: 'applied',
+        appliedAt: '2026-12-01T00:00:00.000Z',
+        firstSeenAt: '2026-11-20T00:00:00.000Z',
+      },
+    ],
+  };
+  const JOBS = {
+    ...ALL,
+    '/me/matches': MATCHES,
+    '/me/applications?limit=50': APPLIED,
+  };
+  const GROUP = 'Employers you’ve saved or applied to';
+
+  function renderWith(api: ApiClient) {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queries}>
+        <ApiContext.Provider value={api}>
+          <BridgeLinks listVersion="v1" />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('links each Workday employer’s own search, applied first, under Amazon’s link', async () => {
+    renderWith(stubApi(JOBS));
+    const group = await screen.findByRole('region', { name: GROUP });
+    expect(screen.getByRole('heading', { level: 3, name: GROUP })).toBeTruthy();
+    const links = [...group.querySelectorAll('a')];
+    expect(links.map((a) => a.textContent)).toEqual([
+      'Search jobs at Contoso Health',
+      'Search jobs at Northwind Traders',
+    ]);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs?q=software%20engineer',
+      'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers?q=software%20engineer',
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+    const hint = document.getElementById(links[1]?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe('Opens northwind.wd5.myworkdayjobs.com in a new tab');
+    // Amazon's link stays first, in its own list; one block for both.
+    const block = screen.getByRole('region', { name: 'Also search here' });
+    expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'Search on Amazon',
+      'Search jobs at Contoso Health',
+      'Search jobs at Northwind Traders',
+    ]);
+  });
+
+  it('hides the group while the Workday adapter is on', async () => {
+    const api = stubApi({ ...JOBS, '/me/matches': { ...MATCHES, adaptersOn: ['workday'] } });
+    renderWith(api);
+    await screen.findByRole('link', { name: 'Search on Amazon' });
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(5));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole('region', { name: GROUP })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Search jobs at/ })).toBeNull();
+  });
+
+  it('hides the group when the person has no Workday job', async () => {
+    const api = stubApi({
+      ...JOBS,
+      '/me/matches': { ...MATCHES, jobs: [MATCHES.jobs[1]] },
+      '/me/applications?limit=50': { jobs: [] },
+    });
+    renderWith(api);
+    await screen.findByRole('link', { name: 'Search on Amazon' });
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(5));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+  });
+
+  it('shows the employers alone where no site serves the person’s country', async () => {
+    renderWith(
+      stubApi({
+        ...JOBS,
+        '/me/profile': { version: 1, location: { country: 'FR' } },
+        '/me/preferences/search': { version: 1, locations: [], workplace: [] },
+      }),
+    );
+    await screen.findByRole('link', { name: 'Search jobs at Contoso Health' });
+    const block = screen.getByRole('region', { name: 'Also search here' });
+    expect(screen.queryByRole('link', { name: 'Search on Amazon' })).toBeNull();
+    expect(block.querySelectorAll('a')).toHaveLength(2);
+  });
+
+  it('still links Matches’ employers when the applications can’t be read', async () => {
+    renderWith(
+      stubApi({ ...JOBS, '/me/applications?limit=50': new ApiError('server', { status: 500 }) }),
+    );
+    await screen.findByRole('link', { name: 'Search jobs at Northwind Traders' });
+    expect(screen.queryByRole('link', { name: 'Search jobs at Contoso Health' })).toBeNull();
+  });
+
+  it('reads no jobs without the list’s version (none given: no employers)', async () => {
+    const api = stubApi(JOBS);
+    renderLinks(api);
+    await screen.findByRole('link', { name: 'Search on Amazon' });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(api.request.mock.calls.map((call) => call[1]).sort()).toEqual([
+      '/me/preferences/search',
+      '/me/profile',
+      '/me/roles',
+    ]);
+  });
+
+  it('keeps the maintainer’s words for the group', () => {
+    expect(copy.searchPage.bridges.employers).toEqual({
+      title: 'Employers you’ve saved or applied to',
+      link: 'Search jobs at {company}',
     });
   });
 });

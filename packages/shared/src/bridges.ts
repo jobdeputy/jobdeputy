@@ -1,3 +1,5 @@
+import type { CatalogAdapterId } from './catalog-switches.js';
+import { WORKDAY_SITE_HOST } from './job-id.js';
 import { cutAtWord } from './text.js';
 
 /**
@@ -38,6 +40,20 @@ export interface BridgeFilters {
 /** A field of work a bridge site covers; `all` for a site that lists every kind of job. */
 export type BridgeField = 'all' | 'it';
 
+/**
+ * Why a bridge's site isn't read, and so when its link shows:
+ * - `never_read`: its terms forbid reading it. Its hosts are on the never-read list, so no path
+ *   reads them, and the link always shows (until its ID is in `BRIDGE_SOURCES_ON`).
+ * - `{ adapter }`: a catalog adapter reads it once a permission request is granted. The link shows
+ *   only while that adapter is off in the stage (`adaptersOn`, from `GET /me/matches`).
+ */
+export type BridgeGate = 'never_read' | { adapter: CatalogAdapterId };
+
+/** Whether a bridge's link shows, given the adapters on in the stage. */
+export function gateOpen(gate: BridgeGate, adaptersOn: readonly string[]): boolean {
+  return gate === 'never_read' || !adaptersOn.includes(gate.adapter);
+}
+
 export interface BridgeSite {
   /** Stable ID, also the `sourceOn` key. */
   id: string;
@@ -57,6 +73,8 @@ export interface BridgeSite {
   checkedOn: string;
   /** Why the site is bridged, and the permission request that would end it. */
   notes: string;
+  /** Why it isn't read, and so when its link shows. */
+  gate: BridgeGate;
   /** The site's search page with these filters. Pure: no request, no clock. */
   url: (filters: BridgeFilters) => string;
   /**
@@ -206,6 +224,7 @@ export const BRIDGE_SITES: readonly BridgeSite[] = Object.freeze([
     checkedOn: '2026-12-12',
     notes:
       'Amazon’s terms forbid collecting its job postings (docs/flows/catalog.md, amazon.jobs). Covered by the same Amazon permission request, #504.',
+    gate: 'never_read',
     // `q` and `filters` (a JSON array of {filterName, filterValues}); no remote filter. With no
     // keywords, the plain search page.
     url: (filters) => {
@@ -240,6 +259,8 @@ export const BRIDGE_SOURCES_ON: readonly string[] = Object.freeze([]);
 /** One link, as the web app shows it and the MCP tools give it. */
 export interface BridgeLink {
   site: string;
+  /** An employer's own career site (a Workday one): the employer, as the link names it. */
+  company?: string;
   host: string;
   url: string;
 }
@@ -253,7 +274,12 @@ export function bridgesFor(
   {
     sites = BRIDGE_SITES,
     sourcesOn = BRIDGE_SOURCES_ON,
-  }: { sites?: readonly BridgeSite[]; sourcesOn?: readonly string[] } = {},
+    adaptersOn = [],
+  }: {
+    sites?: readonly BridgeSite[];
+    sourcesOn?: readonly string[];
+    adaptersOn?: readonly string[];
+  } = {},
 ): BridgeLink[] {
   const { country, field, ...filters } = person;
   if (!country) return [];
@@ -261,10 +287,219 @@ export function bridgesFor(
     .filter(
       (site) =>
         !sourcesOn.includes(site.id) &&
+        gateOpen(site.gate, adaptersOn) &&
         site.countries.includes(country) &&
         (site.fields.includes('all') || (field !== undefined && site.fields.includes(field))),
     )
     .map((site) => ({ site: site.name, host: site.host, url: site.url(filters) }));
+}
+
+/**
+ * #498 part 2: an employer's own career site on a platform JobDeputy may not read yet, linked
+ * per employer: the Workday boards found in the person's own jobs. Unlike `BRIDGE_SITES`, the
+ * host is the employer's (`<tenant>.wdN.myworkdayjobs.com`, `wdN.myworkdaysite.com`), so the
+ * site is described by its host shapes.
+ */
+export interface EmployerBridgeSite {
+  /** Stable ID, also the `BRIDGE_SOURCES_ON` key. */
+  id: string;
+  /** The platform's name, as the MCP tools give it (`site`). */
+  name: string;
+  /** A host of each shape it links to: its gate's adapter must own them (the guard test). */
+  hosts: readonly string[];
+  /** Who checked the URL pattern by hand, and when (yyyy-mm-dd). */
+  checkedBy: 'maintainer';
+  checkedOn: string;
+  /** Why the site is bridged, and the permission request that would end it. */
+  notes: string;
+  gate: BridgeGate;
+}
+
+/** At most this many employers' links (the maintainer's decision on #498, 2026-12-12). */
+export const EMPLOYER_BRIDGES_MAX = 5;
+
+export const WORKDAY_BRIDGE: EmployerBridgeSite = Object.freeze({
+  id: 'workday',
+  name: 'Workday',
+  hosts: Object.freeze(['acme.wd5.myworkdayjobs.com', 'wd3.myworkdaysite.com']),
+  checkedBy: 'maintainer',
+  // The maintainer opened
+  // https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=software%20engineer by hand.
+  checkedOn: '2026-12-12',
+  notes:
+    'Workday’s catalog adapter waits on the permission request #503; until it is on, a pasted Workday link is not read either. Keywords only: its other filters are each employer’s own IDs.',
+  gate: Object.freeze({ adapter: 'workday' as const }),
+});
+
+/** An employer's Workday career site, from a link to it or one of its postings. */
+export interface WorkdayBoard {
+  /** Lowercase: `nvidia.wd5.myworkdayjobs.com`, or `wd3.myworkdaysite.com`. */
+  host: string;
+  /** The employer's tenant (from the host, or the shared host's path, as written there). */
+  tenant: string;
+  /** The career site, its case as in the link (`NVIDIAExternalCareerSite`). */
+  site: string;
+}
+
+/** As `packages/catalog/src/boards.ts` reads them (the guard test keeps the two in step). */
+export const WORKDAY_TENANT_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
+const WORKDAY_LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
+const WORKDAY_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+const decoded = (segment: string) => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
+/**
+ * The Workday career site a link is on, as `boardFromUrl` parses it:
+ * `https://<tenant>.wdN.myworkdayjobs.com/[<locale>/]<site>[/job/…]`, or
+ * `https://wdN.myworkdaysite.com/[<locale>/]recruiting/<tenant>/<site>[/…]`. Undefined for any
+ * other link. Pure: no request.
+ */
+export function workdayBoardOf(link: string | undefined): WorkdayBoard | undefined {
+  if (!link) return undefined;
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  const host = url.hostname.toLowerCase();
+  const parts = url.pathname.split('/').filter(Boolean).map(decoded);
+  const rest = parts[0] !== undefined && WORKDAY_LOCALE.test(parts[0]) ? parts.slice(1) : parts;
+  const slug = (value: string | undefined) =>
+    value !== undefined && WORKDAY_SLUG.test(value) ? value : undefined;
+  const board = (tenant: string | undefined, site: string | undefined) =>
+    tenant && site && site !== 'wday' ? { host, tenant, site } : undefined;
+  const tenantHost = WORKDAY_TENANT_HOST.exec(host);
+  if (tenantHost) return board(tenantHost[1], slug(rest[0]));
+  if (WORKDAY_SITE_HOST.test(host) && rest[0] === 'recruiting') {
+    return board(slug(rest[1]), slug(rest[2]));
+  }
+  return undefined;
+}
+
+/**
+ * The career site's own search for the keywords (the maintainer checked the pattern by hand):
+ * `?q=` only, no locale, the site's case kept. No keywords: the plain site.
+ */
+export function workdaySearchUrl(board: WorkdayBoard, keywords?: string): string {
+  const base = WORKDAY_SITE_HOST.test(board.host)
+    ? `https://${board.host}/recruiting/${board.tenant}/${board.site}`
+    : `https://${board.host}/${board.site}`;
+  const words = bridgeText(keywords, BRIDGE_KEYWORDS_MAX);
+  return words ? `${base}?q=${encodeURIComponent(words)}` : base;
+}
+
+/** One of the person's own jobs, as `GET /me/matches` and `GET /me/applications` give it. */
+export interface BridgeJob {
+  companyName?: string | undefined;
+  jobUrl?: string | undefined;
+  applyUrl?: string | undefined;
+  /** `pasted` or `agent`: brought by the person or their assistant; else found. */
+  origin?: string | undefined;
+  /** Its stage: anything but `new` is applied (Applications). */
+  status?: string | undefined;
+  appliedAt?: string | undefined;
+  firstSeenAt?: string | undefined;
+}
+
+/** An employer's Workday site, with the name its link gives. */
+export interface WorkdayEmployer extends WorkdayBoard {
+  company: string;
+}
+
+/** The key two links to one career site share. */
+const workdayKey = (board: WorkdayBoard) =>
+  (WORKDAY_SITE_HOST.test(board.host)
+    ? `${board.host}/${board.tenant}/${board.site}`
+    : `${board.host}/${board.site}`
+  ).toLowerCase();
+
+/**
+ * #498 part 2: the Workday career sites in the person's own jobs, one per site (lowercase host and
+ * site, and the tenant on the shared host): applied first, then brought, then found, newest first
+ * in each; at most `EMPLOYER_BRIDGES_MAX`. Each named by its job's company, else its tenant.
+ */
+export function workdayBoardsFrom(jobs: readonly BridgeJob[]): WorkdayEmployer[] {
+  const group = (job: BridgeJob) =>
+    (job.status !== undefined && job.status !== 'new') || job.appliedAt !== undefined
+      ? 0
+      : job.origin === 'pasted' || job.origin === 'agent'
+        ? 1
+        : 2;
+  const time = (value: string | undefined) => {
+    const at = Date.parse(value ?? '');
+    return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+  };
+  const ordered = jobs
+    .map((job, i) => {
+      const g = group(job);
+      return {
+        job,
+        i,
+        g,
+        at: time(g === 0 ? (job.appliedAt ?? job.firstSeenAt) : job.firstSeenAt),
+      };
+    })
+    .sort((a, b) => a.g - b.g || b.at - a.at || a.i - b.i);
+  const seen = new Set<string>();
+  const out: WorkdayEmployer[] = [];
+  for (const { job } of ordered) {
+    const board = workdayBoardOf(job.jobUrl) ?? workdayBoardOf(job.applyUrl);
+    if (!board) continue;
+    const key = workdayKey(board);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...board, company: bridgeText(job.companyName, 100) || board.tenant });
+    if (out.length === EMPLOYER_BRIDGES_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * The person's employer links: one per Workday career site in their own jobs, searched for their
+ * keywords, while the Workday adapter is off in the stage (`adaptersOn`). `first`: a link the
+ * person gave that JobDeputy didn't read (held until #503): its site comes first, named as their
+ * own job there names it, else by its tenant.
+ */
+export function employerBridgesFor(
+  jobs: readonly BridgeJob[],
+  filters: Pick<BridgeFilters, 'keywords'>,
+  {
+    adaptersOn = [],
+    sourcesOn = BRIDGE_SOURCES_ON,
+    site = WORKDAY_BRIDGE,
+    first,
+  }: {
+    adaptersOn?: readonly string[];
+    sourcesOn?: readonly string[];
+    site?: EmployerBridgeSite;
+    first?: string | undefined;
+  } = {},
+): BridgeLink[] {
+  if (sourcesOn.includes(site.id) || !gateOpen(site.gate, adaptersOn)) return [];
+  let boards = workdayBoardsFrom(jobs);
+  const given = workdayBoardOf(first);
+  if (given) {
+    const key = workdayKey(given);
+    const known = boards.find((board) => workdayKey(board) === key);
+    boards = [
+      known ?? { ...given, company: given.tenant },
+      ...boards.filter((board) => board !== known),
+    ].slice(0, EMPLOYER_BRIDGES_MAX);
+  }
+  return boards.map((board) => ({
+    site: site.name,
+    company: board.company,
+    host: board.host,
+    url: workdaySearchUrl(board, filters.keywords),
+  }));
 }
 
 /** What the person's saved details look like, as the API stores and returns them (loosely). */

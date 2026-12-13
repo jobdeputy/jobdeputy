@@ -129,6 +129,11 @@ export function companyName(company: Pick<JobSummary, 'companyKey' | 'companyNam
 export interface Matches {
   jobs: JobSummary[];
   truncated: boolean;
+  /**
+   * #498 part 2: the catalog adapters on in the stage; a bridge link gated on one (Workday's
+   * employer links) shows while it is off. Absent (an older API): none on.
+   */
+  adaptersOn?: string[];
   /** #52 PR E: the cooldown rule, `limit` applications to one company in `days` rolling days. */
   cooldown?: Cooldown;
 }
@@ -212,9 +217,14 @@ export const APPLICATIONS_PAGE = 50;
  * The jobs in Applications (#52): every job applied to, newest applied first, a page (50, the
  * API's most) at a time. Read again each time the tab opens (a job applied to in Matches joins).
  */
-export function useApplications(pageSize: number = APPLICATIONS_PAGE) {
+export function useApplications(
+  pageSize: number = APPLICATIONS_PAGE,
+  /** #498: false until the caller needs them (Search's employer links wait for Matches). */
+  enabled = true,
+) {
   const api = useApi();
   return useInfiniteQuery({
+    enabled,
     // Its page size in the key (a test's small pages never mix with the real ones).
     queryKey: [...applicationsKey, pageSize],
     queryFn: ({ pageParam }) =>

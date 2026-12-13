@@ -1,5 +1,5 @@
 import { AgentDayLimitError, ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
-import { type HttpResponse, problem } from '@jobdeputy/shared';
+import { CRAWL_ERRORS, type HttpResponse, problem } from '@jobdeputy/shared';
 import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -2798,11 +2798,165 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       body.result.tools.find((t: { name: string }) => t.name === name).description as string;
     for (const name of ['list_matches', 'find_jobs']) {
       // Named as given only with profile:read; the field's own words exactly as approved.
-      expect(described(name)).toContain('`bridges` [{site, url}] (with profile:read): Job sites');
       expect(described(name)).toContain(
-        "Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.",
+        '`bridges` [{site, company?, url}] (with profile:read): Job sites',
+      );
+      // #498 part 2: the maintainer's approved words (2026-12-12), exact.
+      expect(described(name)).toContain(
+        "Job sites JobDeputy may not read, and employers’ own career sites it may not read yet (those with `company`: a search of that one employer’s jobs). Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.",
       );
     }
+  });
+
+  describe('employers’ Workday career sites (#498 part 2)', () => {
+    /** The person's own jobs, by route (synthetic employers). */
+    const MATCHED = [
+      {
+        jobId: 'm1',
+        companyName: 'Northwind',
+        jobUrl: 'https://northwind.wd5.myworkdayjobs.com/en-US/NorthwindCareers/job/x/Dev_R1',
+        origin: 'pasted',
+        status: 'new',
+        firstSeenAt: '2026-12-10T00:00:00.000Z',
+      },
+      { jobId: 'm2', companyName: 'Acme', jobUrl: 'https://boards.greenhouse.io/acme/jobs/1' },
+    ];
+    const APPLIED = [
+      {
+        jobId: 'a1',
+        companyName: 'Contoso',
+        jobUrl: 'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs/job/y/Dev_R2',
+        status: 'applied',
+        appliedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    const NORTHWIND = {
+      site: 'Workday',
+      company: 'Northwind',
+      url: 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers?q=software%20engineer',
+    };
+    const CONTOSO = {
+      site: 'Workday',
+      company: 'Contoso',
+      url: 'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs?q=software%20engineer',
+    };
+    const jobsRoute = vi.fn(async (event: { routeKey: string }) =>
+      ok(
+        event.routeKey === 'GET /me/applications'
+          ? { jobs: APPLIED }
+          : event.routeKey === 'GET /me/matches'
+            ? { jobs: MATCHED, truncated: false, adaptersOn: [] }
+            : { companies: [] },
+      ),
+    );
+    const grantWith = (scopes: string[], over: Partial<McpDeps> = {}, tag = '') => {
+      const note = vi.fn(async () => true);
+      const { d } = deps({
+        bridgeSources: sources,
+        jobs: jobsRoute as unknown as McpDeps['jobs'],
+        grants: {
+          enforce: true,
+          platformFor: () => 'claude',
+          authorize: vi.fn(async () => ({
+            allow: true as const,
+            grant: {
+              userId: 'user-1',
+              platform: 'claude',
+              grantId: `G-employers-${scopes.join('-')}${tag}`,
+              version: 1,
+              scopes: new Set(scopes),
+            } as unknown as import('@jobdeputy/db').Grant,
+          })),
+          table: 'Grants',
+          noteRead: note,
+        },
+        ...over,
+      });
+      return { d, note };
+    };
+    const ALL = ['profile:read', 'jobs:read', 'applications:read', 'search:run'];
+
+    it('gives them as {site, company, url}: applied first, after the job sites', async () => {
+      const { d } = grantWith(ALL);
+      const matches = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      const answer = JSON.parse(matches.body.result.content[0].text);
+      // list_matches' own answer stays as it was, with the links added.
+      expect(answer.jobs).toEqual(MATCHED);
+      expect(answer.bridges).toEqual([SAMPLE, CONTOSO, NORTHWIND]);
+      const found = await rpc(d, 'tools/call', {
+        name: 'find_jobs',
+        arguments: { url: 'https://boards.greenhouse.io/acme' },
+      });
+      expect(JSON.parse(found.body.result.content[0].text).bridges).toEqual([
+        SAMPLE,
+        CONTOSO,
+        NORTHWIND,
+      ]);
+    });
+
+    it('reads only the jobs the grant may read', async () => {
+      const noApplications = grantWith(['profile:read', 'jobs:read']);
+      const a = await rpc(noApplications.d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual([SAMPLE, NORTHWIND]);
+      const searchOnly = grantWith(['profile:read', 'search:run']);
+      jobsRoute.mockClear();
+      const b = await rpc(searchOnly.d, 'tools/call', {
+        name: 'find_jobs',
+        arguments: { url: 'https://boards.greenhouse.io/acme' },
+      });
+      expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+      expect(jobsRoute).not.toHaveBeenCalled();
+    });
+
+    it('leaves them out while the Workday adapter is on; shows them when its state is unknown', async () => {
+      const on = grantWith(ALL, { adaptersOn: async () => ['workday'] });
+      const a = await rpc(on.d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+      const others = grantWith(ALL, { adaptersOn: async () => ['greenhouse'] });
+      const b = await rpc(others.d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(JSON.parse(b.body.result.content[0].text).bridges).toHaveLength(3);
+    });
+
+    it('answers a held Workday link with the reason and that employer’s search first', async () => {
+      const held = grantWith(
+        ALL,
+        {
+          startCrawl: vi.fn(async () =>
+            problem(422, 'This site is not read', {
+              detail: CRAWL_ERRORS.never_read,
+              code: 'never_read',
+              requestId: 'r',
+            }),
+          ),
+        },
+        '-held',
+      );
+      const found = await rpc(held.d, 'tools/call', {
+        name: 'find_jobs',
+        arguments: { url: 'https://globex.wd1.myworkdayjobs.com/GlobexJobs/job/z/Dev_R9' },
+      });
+      expect(found.body.result.isError).toBe(true);
+      const answer = JSON.parse(found.body.result.content[0].text);
+      expect(answer).toMatchObject({ code: 'never_read', detail: CRAWL_ERRORS.never_read });
+      expect(answer.bridges).toEqual([
+        SAMPLE,
+        {
+          site: 'Workday',
+          company: 'globex',
+          url: 'https://globex.wd1.myworkdayjobs.com/GlobexJobs?q=software%20engineer',
+        },
+        CONTOSO,
+        NORTHWIND,
+      ]);
+      // The profile read is noted, refusal or not.
+      expect(held.note).toHaveBeenCalledWith('user-1', expect.anything(), 'profile');
+      // A never-read site's refusal (Amazon's) gets none.
+      const amazon = await rpc(held.d, 'tools/call', {
+        name: 'find_jobs',
+        arguments: { url: 'https://www.amazon.jobs/en/jobs/1' },
+      });
+      expect(amazon.body.result.content[0].text).not.toContain('bridges');
+    });
   });
 
   it('gives an empty list where no site serves the person’s country', async () => {

@@ -1,10 +1,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRIDGE_SITES } from '@jobdeputy/shared/bridges';
+import {
+  BRIDGE_SITES,
+  WORKDAY_BRIDGE,
+  WORKDAY_TENANT_HOST,
+  workdayBoardOf,
+} from '@jobdeputy/shared/bridges';
 import { describe, expect, it } from 'vitest';
+import { boardFromUrl, WORKDAY_HOST } from '../src/boards.js';
 import { isNeverRead } from '../src/never-read.js';
 import { ADAPTERS } from '../src/registry.js';
+import { linkTarget, PASTE_HELD_ADAPTERS } from '../src/resolve.js';
 
 /**
  * #498: a bridged site is one JobDeputy may not read. Its link is built for the person's browser
@@ -40,6 +47,7 @@ const SERVER = [
   'infra/lib',
   'infra/bin',
 ];
+const serverSources = () => SERVER.flatMap((dir) => sources(dir));
 
 /** Where the bridges may be imported: the web app, and the MCP server's answers. */
 const MAY_IMPORT = (path: string) =>
@@ -48,39 +56,44 @@ const MAY_IMPORT = (path: string) =>
 const BRIDGE_IMPORT =
   /from\s+['"](?:@jobdeputy\/shared\/bridges|[./]+(?:shared\/src\/)?bridges\.js)['"]/;
 
-describe('bridge hosts are never fetched by our servers (#498)', () => {
-  // Each site's host and its unshown fallback's (amazon.jobs).
-  const hosts = BRIDGE_SITES.flatMap((site) => [
+/** The bridges whose sites' terms forbid reading them (Amazon's). */
+const NEVER_READ = BRIDGE_SITES.filter((site) => site.gate === 'never_read');
+/** The bridges waiting on a catalog adapter's permission (Workday's employer links, #503). */
+const GATED = [...BRIDGE_SITES, WORKDAY_BRIDGE].flatMap((bridge) =>
+  bridge.gate === 'never_read'
+    ? []
+    : [
+        {
+          id: bridge.id,
+          adapter: bridge.gate.adapter,
+          hosts: 'hosts' in bridge ? bridge.hosts : [bridge.host],
+        },
+      ],
+);
+
+describe('never-read bridge hosts are never fetched by our servers (#498)', () => {
+  // Each never-read site's host and its unshown fallback's (amazon.jobs).
+  const hosts = NEVER_READ.flatMap((site) => [
     site.host,
     ...(site.fallback ? [site.fallback.host] : []),
   ]);
   /** The host and the site's own domain under it (`amazon.jobs` for `www.amazon.jobs`). */
   const names = hosts.flatMap((host) => [host, host.replace(/^www\./, '')]);
 
-  it('names no bridge host in server or worker code (the never-read list aside)', () => {
+  it('has never-read bridges to check (Amazon)', () => {
+    expect(NEVER_READ.map((site) => site.id)).toEqual(['amazon']);
+  });
+
+  it('names no never-read bridge host in server or worker code (the never-read list aside)', () => {
     // The never-read list names them to refuse them, before any request.
     const REFUSES = 'packages/catalog/src/never-read.ts';
-    const hits = SERVER.flatMap((dir) => sources(dir)).filter(
+    const hits = serverSources().filter(
       (path) => path !== REFUSES && names.some((name) => read(path).includes(name)),
     );
     expect(hits).toEqual([]);
   });
 
-  it('imports the bridges only in the web app and the MCP server', () => {
-    const importers = ['apps', 'packages', 'infra/lib', 'infra/bin']
-      .flatMap((dir) => sources(dir))
-      .filter((path) => /\.tsx?$/.test(path) && BRIDGE_IMPORT.test(read(path)));
-    expect(importers.filter((path) => !MAY_IMPORT(path))).toEqual([]);
-    // And they are imported there (the check above is not vacuous).
-    expect(importers).toContain('apps/api/src/mcp.ts');
-    expect(importers.some((path) => path.startsWith('apps/web/src/'))).toBe(true);
-  });
-
-  it('keeps the bridges out of the shared package’s main entry (only its own path)', () => {
-    expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges/);
-  });
-
-  it('puts every bridge host and fallback host on the never-read list (#498)', () => {
+  it('puts every never-read bridge host and fallback host on the never-read list (#498)', () => {
     // So no path reads them: a person's pasted link, find_jobs, a redirect, any adapter.
     for (const host of names) expect(isNeverRead(host), host).toBe(true);
     // Their subdomains too, and the bare domains.
@@ -88,7 +101,7 @@ describe('bridge hosts are never fetched by our servers (#498)', () => {
     expect(isNeverRead('amazon.jobs')).toBe(true);
   });
 
-  it('lets no adapter reach a bridge host', () => {
+  it('lets no adapter reach a never-read bridge host', () => {
     // The sitemap adapter takes any host but the never-read ones (an employer's own site), so
     // it refuses the bridge hosts through the never-read list.
     for (const adapter of ADAPTERS) {
@@ -99,5 +112,102 @@ describe('bridge hosts are never fetched by our servers (#498)', () => {
         ).toBe(false);
       }
     }
+  });
+});
+
+describe('bridges waiting on an adapter (#498 part 2: Workday, #503)', () => {
+  it('has gated bridges to check (Workday)', () => {
+    expect(GATED.map((bridge) => bridge.id)).toEqual(['workday']);
+  });
+
+  it('gates each on an adapter that exists and owns every host the bridge links to', () => {
+    for (const bridge of GATED) {
+      const adapter = ADAPTERS.find((a) => a.id === bridge.adapter);
+      expect(adapter, bridge.id).toBeDefined();
+      for (const host of [...bridge.hosts, 'nvidia.wd5.myworkdayjobs.com']) {
+        expect(
+          adapter?.hosts.some((pattern) => pattern.test(host)),
+          `${bridge.adapter} ${host}`,
+        ).toBe(true);
+        // Not never-read: the adapter reads it once its permission comes through.
+        expect(isNeverRead(host), host).toBe(false);
+      }
+    }
+  });
+
+  it('holds a pasted link on each gated adapter while it is off (the same switch)', () => {
+    for (const bridge of GATED) expect(PASTE_HELD_ADAPTERS).toContain(bridge.adapter);
+    for (const link of [
+      'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
+      'https://wd3.myworkdaysite.com/recruiting/acme/External/job/Remote/Engineer_R1',
+    ]) {
+      const target = linkTarget(new URL(link));
+      expect(target !== undefined && target !== 'never_read' && target.adapter.id).toBe('workday');
+    }
+  });
+
+  it('reads a Workday link as the catalog does (host, tenant, site; the site’s case kept)', () => {
+    expect(WORKDAY_TENANT_HOST.source).toBe(WORKDAY_HOST.source);
+    for (const link of [
+      'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
+      'https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Engineer_JR1',
+      'https://Acme.WD1.myworkdayjobs.com/External/job/x',
+      'https://wd3.myworkdaysite.com/recruiting/acme/External',
+      'https://wd3.myworkdaysite.com/fr-FR/recruiting/Acme/Careers/job/Paris/Dev_R2',
+      'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs',
+      'https://acme.wd5.myworkdayjobs.com/',
+      'https://wd3.myworkdaysite.com/recruiting/acme',
+      'https://boards.greenhouse.io/acme',
+    ]) {
+      const ours = workdayBoardOf(link);
+      const board = boardFromUrl(new URL(link));
+      const theirs =
+        board?.ats === 'workday'
+          ? { host: board.host, tenant: board.tenant, site: board.site }
+          : undefined;
+      expect(ours, link).toEqual(theirs);
+    }
+  });
+
+  /**
+   * The server and worker files that name a Workday host today, all to read or route Workday
+   * through its adapter (never a bridge's search). A new one fails here: a bridge host is named
+   * on purpose, never by accident.
+   */
+  const NAMES_WORKDAY = [
+    'apps/worker/scripts/catalog-seed-dev.txt',
+    'apps/worker/src/catalog-probe.ts',
+    'apps/worker/src/lists/pick-companies.ts',
+    'packages/catalog/src/boards.ts',
+    'packages/catalog/src/brought.ts',
+    'packages/catalog/src/job.ts',
+    // #571: the hosts the sitemap adapter leaves to their own adapter.
+    'packages/catalog/src/owned-hosts.ts',
+    'packages/catalog/src/workday-sites.ts',
+  ];
+
+  it('names a Workday host only in the files that do so today', () => {
+    const hits = serverSources().filter((path) =>
+      ['myworkdayjobs', 'myworkdaysite'].some((name) => read(path).includes(name)),
+    );
+    expect(hits.filter((path) => !NAMES_WORKDAY.includes(path))).toEqual([]);
+    // And the check finds them (it is not vacuous).
+    expect(hits).toContain('packages/catalog/src/boards.ts');
+  });
+});
+
+describe('the bridges module (#498)', () => {
+  it('is imported only in the web app and the MCP server', () => {
+    const importers = ['apps', 'packages', 'infra/lib', 'infra/bin']
+      .flatMap((dir) => sources(dir))
+      .filter((path) => /\.tsx?$/.test(path) && BRIDGE_IMPORT.test(read(path)));
+    expect(importers.filter((path) => !MAY_IMPORT(path))).toEqual([]);
+    // And they are imported there (the check above is not vacuous).
+    expect(importers).toContain('apps/api/src/mcp.ts');
+    expect(importers.some((path) => path.startsWith('apps/web/src/'))).toBe(true);
+  });
+
+  it('is kept out of the shared package’s main entry (only its own path)', () => {
+    expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges/);
   });
 });
