@@ -131,6 +131,26 @@ describe('JobRepository.save', () => {
     expect(plain).not.toHaveProperty('catalogRef');
   });
 
+  it('writes what is known of sponsorship; removes it only when both signals were read (#399)', async () => {
+    const sponsorship = { value: 'sponsors' as const, from: 'job_text' as const };
+    const sent = async (over: Partial<JobPosting>) => {
+      const { c, send } = client();
+      await repo(c).save(USER, [posting(over)], CONTEXT);
+      return readable(firstSent<UpdateCommand>(send));
+    };
+    const known = await sent({ sponsorship, sponsorshipRead: true });
+    expect(known.byName.sponsorship).toEqual({ value: sponsorship, onlyIfMissing: false });
+    expect(known.byName).not.toHaveProperty('sponsorshipRead');
+    // Read, nothing known: a stored answer goes.
+    const gone = await sent({ sponsorshipRead: true });
+    expect(gone.expression).toMatch(/REMOVE .*#sponsorship/);
+    expect(gone.names['#sponsorship']).toBe('sponsorship');
+    // Not read (a crawl of the site, its text silent): the stored answer stays.
+    const kept = await sent({});
+    expect(kept.byName).not.toHaveProperty('sponsorship');
+    expect(kept.expression).not.toMatch(/sponsorship/);
+  });
+
   it('never removes or blanks a field this crawl did not read', async () => {
     const { c, send } = client();
     await repo(c).save(USER, [posting({ locations: [] })], CONTEXT);

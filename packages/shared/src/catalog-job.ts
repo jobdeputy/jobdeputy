@@ -72,6 +72,45 @@ export interface EmployerSponsor {
   asOf: string;
 }
 
+/**
+ * #399: what a person's job says about visa sponsorship, combined when it is saved: the job's own
+ * text first (`offered`/`not_offered`, read from its description), then its employer's record
+ * (`EmployerSponsor`). Nothing known is no value: unknown, never "won't".
+ */
+export type JobSponsorship =
+  | { value: 'sponsors' | 'wont_sponsor'; from: 'job_text' }
+  | ({ value: 'sponsors'; from: EmployerSponsor['source'] } & Omit<EmployerSponsor, 'source'>);
+
+/** The text's word on sponsorship (`readItFacts`), or none. */
+export type TextSponsorship = 'offered' | 'not_offered' | undefined;
+
+/** #399: the text's word, else the employer's record, else nothing (`undefined`). */
+export function jobSponsorship(
+  text: TextSponsorship,
+  employer: EmployerSponsor | undefined,
+): JobSponsorship | undefined {
+  if (text === 'offered') return { value: 'sponsors', from: 'job_text' };
+  if (text === 'not_offered') return { value: 'wont_sponsor', from: 'job_text' };
+  if (employer === undefined) return undefined;
+  const { source, ...record } = employer;
+  return { value: 'sponsors', from: source, ...record };
+}
+
+/** #399: the `sponsor` filter's values on a person's jobs; absent hides nothing. */
+export const SPONSOR_FILTERS = ['sponsors', 'not_wont'] as const;
+export type SponsorFilter = (typeof SPONSOR_FILTERS)[number];
+
+/** #399: whether a job passes the filter: `sponsors` keeps known sponsors only; `not_wont` hides
+ * only a job whose text refuses. */
+export function passesSponsorFilter(
+  sponsorship: JobSponsorship | undefined,
+  filter: SponsorFilter | undefined,
+): boolean {
+  if (filter === 'sponsors') return sponsorship?.value === 'sponsors';
+  if (filter === 'not_wont') return sponsorship?.value !== 'wont_sponsor';
+  return true;
+}
+
 export interface CatalogJob {
   boardKey: string;
   jobId: string;

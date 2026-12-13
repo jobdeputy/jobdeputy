@@ -12,6 +12,7 @@ import {
   missingSite,
   sitemapHostKey,
 } from '@jobdeputy/catalog';
+import { readItFacts } from '@jobdeputy/catalog/facts';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -44,6 +45,7 @@ import {
   crawlKeys,
   crawlMessage,
   createLogger,
+  jobSponsorship,
   LOGIN_ONLY_DOMAINS,
 } from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
@@ -577,9 +579,11 @@ export async function processRecord(
           board && !answered
             ? await describeCandidates(userId, board, fit, share, fetch, deps)
             : undefined;
-        const found = described
-          ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
-          : fit.jobs;
+        const found = withTextSponsorship(
+          described
+            ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
+            : fit.jobs,
+        );
         const context = {
           sourceId: crawl.sourceId,
           crawlId,
@@ -935,4 +939,17 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
       context,
     },
   );
+}
+
+/**
+ * #399: a crawled posting's text read for sponsorship, where it has a description and nothing
+ * read it before (a catalog answer carries the catalog's reading and its employer's record). The
+ * text's word is written; no word leaves a stored answer (the employer's record) as it was.
+ */
+export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
+  return postings.map((posting) => {
+    if (posting.sponsorshipRead || posting.description === undefined) return posting;
+    const sponsorship = jobSponsorship(readItFacts(posting.description).sponsorship, undefined);
+    return sponsorship === undefined ? posting : { ...posting, sponsorship };
+  });
 }

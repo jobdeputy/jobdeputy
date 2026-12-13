@@ -10,12 +10,14 @@ import {
   tidy,
   truncate,
 } from '@jobdeputy/catalog';
+import { readItFacts } from '@jobdeputy/catalog/facts';
 import type { CatalogJob, JobPosting } from '@jobdeputy/db';
 import {
   broughtCompanyKey,
   broughtDedupeKey,
   type CrawlPaste,
   createLogger,
+  jobSponsorship,
 } from '@jobdeputy/shared';
 import type { CrawlCatalogDeps } from './catalog-answer.js';
 import { EXTRACTION_VERSION } from './crawl-jobs.js';
@@ -155,6 +157,12 @@ export async function broughtReading(
   const applyUrl =
     employerLink !== undefined && employerLink !== paste.link ? employerLink : undefined;
   const locations = place !== undefined ? [{ text: place }] : [];
+  // #399: the person's text first, then the match's employer record. Without a look at the
+  // catalog the employer is not known: a stored record stays unless the text says otherwise.
+  const sponsorship = jobSponsorship(
+    readItFacts(description.text).sponsorship,
+    looked ? match?.sponsor : undefined,
+  );
   const posting: JobPosting = {
     jobId: paste.jobId,
     dedupeKey: broughtDedupeKey(paste),
@@ -174,6 +182,8 @@ export async function broughtReading(
     origin: paste.origin,
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
     ...(looked ? {} : { matchUnchecked: true as const }),
+    ...(sponsorship !== undefined ? { sponsorship } : {}),
+    ...(looked ? { sponsorshipRead: true as const } : {}),
   };
   return { posting, looked, ...(match ? { match } : {}) };
 }

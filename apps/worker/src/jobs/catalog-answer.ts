@@ -18,7 +18,9 @@ import {
   type CostMode,
   CRAWL_ERRORS,
   createLogger,
+  jobSponsorship,
   TEST_BOARD_PREFIX,
+  type TextSponsorship,
 } from '@jobdeputy/shared';
 import { atsJobKey } from '@jobdeputy/shared/job-id';
 import { FetchError } from '../fetch/fetcher.js';
@@ -236,6 +238,8 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
     // unchanged when the job is classified again.
     const { text: _text, ...feed } = listedValues(job);
     const salary = feed.salary !== undefined ? salaryInOrder(feed.salary) : undefined;
+    // #399: the text's word (the catalog read it from the description), else the employer's.
+    const sponsorship = jobSponsorship(textSponsorship(job.facets), job.sponsor);
     return [
       {
         jobId: createHash('sha256').update(dedupeKey).digest('hex').slice(0, 32),
@@ -267,6 +271,8 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         extraction: { method: 'catalog', version: EXTRACTION_VERSION },
         origin: 'catalog' as const,
         catalogRef: { boardKey: job.boardKey, jobId: job.jobId },
+        ...(sponsorship !== undefined ? { sponsorship } : {}),
+        sponsorshipRead: true as const,
       },
     ];
   });
@@ -311,4 +317,10 @@ export async function addReadBoard(
   } catch (error) {
     logger.error('Could not add a board', { boardKey: target.boardKey, error: error as Error });
   }
+}
+
+/** #399: the text's word on sponsorship, as the catalog stored it (`facets.sponsorship`). */
+export function textSponsorship(facets: CatalogJob['facets']): TextSponsorship {
+  const said = facets?.sponsorship;
+  return said === 'offered' || said === 'not_offered' ? said : undefined;
 }

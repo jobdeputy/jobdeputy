@@ -4,6 +4,7 @@ import {
   APPLIED_INDEX,
   type BroughtOrigin,
   JOB_SUMMARY_FIELDS,
+  type JobSponsorship,
   type JobStage,
 } from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
@@ -77,6 +78,17 @@ export interface JobPosting {
    * readable): a match it already has is kept, not taken as gone.
    */
   matchUnchecked?: true;
+  /**
+   * #399: what the job's text, else its employer's record, says about visa sponsorship; none
+   * when nothing is known.
+   */
+  sponsorship?: JobSponsorship;
+  /**
+   * #399, never stored: whoever made this posting read both signals, so no `sponsorship` takes
+   * away a stored one. Without it (a crawl of the site, which has no employer record) a stored
+   * one stays unless the text gives a word of its own.
+   */
+  sponsorshipRead?: true;
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -267,6 +279,7 @@ const OPTIONAL_POSTING = [
   'descriptionHash',
   'postedAt',
   'catalogRef',
+  'sponsorship',
 ] as const;
 
 export interface SaveContext {
@@ -440,6 +453,11 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
+    // #399: read and nothing known: a record that was stored goes.
+    if (job.sponsorship === undefined && job.sponsorshipRead) {
+      names['#sponsorship'] = 'sponsorship';
+      remove.push('#sponsorship');
+    }
     // #385: brought again without a link: the earlier link goes (the person's own, as given now).
     if (brought && job.jobUrl === undefined) {
       names['#jobUrl'] = 'jobUrl';

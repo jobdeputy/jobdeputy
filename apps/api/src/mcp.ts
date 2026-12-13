@@ -41,6 +41,7 @@ import {
   QUESTION_MAX,
   questionKey,
   SKILL_MAX,
+  SPONSOR_FILTERS,
   setRequestKeys,
   type Tier,
   tailoredParts,
@@ -193,6 +194,15 @@ const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
 
 /** #498: the tools whose answers carry the person's bridge links (`bridges`). */
 const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']);
+
+/**
+ * #399: the `sponsor` filter's and the `sponsorship` field's descriptions. DRAFT, awaiting the
+ * maintainer's approval of the exact words.
+ */
+const SPONSOR_FILTER_WORDS =
+  "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
+const SPONSORSHIP_FIELD =
+  "A job's `sponsorship`, where something is known: `from: 'job_text'` is what its listing says (`value` `sponsors` or `wont_sponsor`); otherwise its employer's government record (`uscis_h1b`: approved H-1B petitions, `approvals`, in `fiscalYear`; `uk_sponsor_register`: a licensed UK visa sponsor, as of `asOf`), naming the employer as the record spells it (`matchedName`). An employer's record shows it has sponsored before; it doesn't promise sponsorship for this role.";
 
 /** #498: the `bridges` field's description, the maintainer's approved words (exact). */
 export const BRIDGES_DESCRIPTION =
@@ -980,13 +990,20 @@ function toolsFor(
     'list_matches',
     {
       title: 'Your matches',
-      description: `Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and \`agentRating\` where an assistant saved its own (save_ratings); a job whose cover letter is ready has \`materials.coverLetterDocumentId\`. ${BRIDGES_FIELD}`,
+      description: `Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and \`agentRating\` where an assistant saved its own (save_ratings); a job whose cover letter is ready has \`materials.coverLetterDocumentId\`. ${SPONSORSHIP_FIELD} ${BRIDGES_FIELD}`,
+      inputSchema: { sponsor: z.enum(SPONSOR_FILTERS).optional().describe(SPONSOR_FILTER_WORDS) },
       annotations: readOnly,
     },
-    async () =>
+    async ({ sponsor }) =>
       withBridges(
         'list_matches',
-        await call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
+        await call(
+          'list_matches',
+          deps.jobs,
+          'GET /me/matches',
+          sponsor !== undefined ? { sponsor } : undefined,
+          'matches',
+        ),
       ),
   );
   register(

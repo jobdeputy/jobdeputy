@@ -173,6 +173,8 @@ export const JOB_SUMMARY_FIELDS = [
   // #385: how the job reached the person, and (on a brought job) whether it matched the catalog's.
   'origin',
   'catalogRef',
+  // #399: what the job's text, else its employer's record, says about visa sponsorship.
+  'sponsorship',
 ] as const;
 
 /** #52: the jobs table's sparse index of applied jobs (key `userId`, `appliedAt`; keys only). */

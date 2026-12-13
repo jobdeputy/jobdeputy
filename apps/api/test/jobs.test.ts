@@ -179,10 +179,35 @@ describe('GET /me/jobs', () => {
       { limit: '51' },
       { other: 'x' },
       { view: 'hidden' },
+      { sponsor: 'maybe' },
     ]) {
       const res = await route(event('GET /me/jobs', { queryStringParameters: query }), d);
       expect(res.statusCode, JSON.stringify(query)).toBe(400);
     }
+  });
+
+  it('#399: gives each job’s sponsorship, and filters a page by it', async () => {
+    const sponsorship = { value: 'wont_sponsor' as const, from: 'job_text' as const };
+    const d = deps({
+      list: vi.fn(async () => ({
+        items: [job({ jobId: J1, sponsorship }), job({ jobId: 'b'.repeat(32), title: 'Other' })],
+        next: J1,
+      })),
+    });
+    const ask = async (query?: Record<string, string>) =>
+      JSON.parse(
+        (await route(event('GET /me/jobs', { queryStringParameters: query }), d)).body as string,
+      );
+    const all = await ask();
+    expect(all.jobs.map((j: { sponsorship?: unknown }) => j.sponsorship)).toEqual([
+      sponsorship,
+      undefined,
+    ]);
+    const kept = await ask({ sponsor: 'not_wont' });
+    expect(kept.jobs.map((j: { title: string }) => j.title)).toEqual(['Other']);
+    // The page is filtered, not shortened: its next page is still given.
+    expect(kept.nextCursor).toBe(J1);
+    expect((await ask({ sponsor: 'sponsors' })).jobs).toEqual([]);
   });
 });
 
@@ -1145,8 +1170,23 @@ describe('GET /me/matches (#52)', () => {
     expect(r.titles).toEqual(['C', 'E', 'D']);
   });
 
-  it('400 for any query parameter', async () => {
+  it('400 for any query parameter but the sponsor filter, or a value it does not know', async () => {
     expect((await call(stored(), undefined, { limit: '10' })).status).toBe(400);
+    expect((await call(stored(), undefined, { sponsor: 'maybe' })).status).toBe(400);
+  });
+
+  it('#399: filters by sponsorship within each company’s best few, never adding to them', async () => {
+    const sponsors = { value: 'sponsors' as const, from: 'job_text' as const };
+    const wont = { value: 'wont_sponsor' as const, from: 'job_text' as const };
+    // Acme shows 2 (A, B); E is past its cap and sponsors, but never takes B's place.
+    const jobs = stored({
+      a: { sponsorship: sponsors },
+      b: { sponsorship: wont },
+      e: { sponsorship: sponsors },
+    });
+    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['A']);
+    expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'D']);
+    expect((await call(jobs, 2)).titles).toEqual(['C', 'A', 'B', 'D']);
   });
 });
 

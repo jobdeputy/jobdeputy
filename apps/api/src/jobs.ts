@@ -42,11 +42,14 @@ import {
   MATCH_SCORE_VERSION,
   MATCHES_MAX,
   MATCHES_WINDOW_DAYS,
+  matchesQuery,
   parseJsonBody,
+  passesSponsorFilter,
   problem,
   type RankedJob,
   rankedJobSchema,
   rankShown,
+  type SponsorFilter,
   sentWithBody,
   setRequestKeys,
   toRankedJob,
@@ -208,6 +211,8 @@ export function jobSummary(j: JobSummaryItem) {
     ...(isBrought(j) && j.catalogRef ? { matched: true } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
+    // #399: what the job's text, else its employer's record, says about visa sponsorship.
+    ...(j.sponsorship ? { sponsorship: j.sponsorship } : {}),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
     firstSeenAt: j.firstSeenAt,
     lastSeenAt: j.lastSeenAt,
@@ -485,7 +490,7 @@ const MATCHES_PARALLEL = 4;
  * recorded). #539: next to it, `coolingDownReason`: `limit` when the applications alone reach the
  * limit, `held` when only the other jobs' running holds bring them to it.
  */
-async function matches(userId: string, deps: JobsDeps) {
+async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
   const [shown, perCompany, applied, limits] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
@@ -544,8 +549,10 @@ async function matches(userId: string, deps: JobsDeps) {
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: its own, longer window.
+      // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the
+      // sponsor filter only takes away from the company's best few, never adds to them.
       if (
+        passesSponsorFilter(job.sponsorship, sponsor) &&
         job.status === 'new' &&
         Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
       ) {
@@ -603,10 +610,12 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
     case 'GET /me/jobs': {
       const query = jobsPageQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
-      const { limit, cursor, view } = query.data;
+      const { limit, cursor, view, sponsor } = query.data;
       const page = await deps.repo.list(caller.userId, limit, cursor, view);
       return json(200, {
-        jobs: page.items.map(jobSummary),
+        // #399: filtered within the page, so a page can hold fewer than `limit` (even none) and
+        // still have a next one.
+        jobs: page.items.filter((j) => passesSponsorFilter(j.sponsorship, sponsor)).map(jobSummary),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
     }
@@ -669,10 +678,9 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       return json(200, jobView(result.job));
     }
     case 'GET /me/matches': {
-      if (Object.keys(event.queryStringParameters ?? {}).length > 0) {
-        return problem(400, 'Invalid request', { detail: 'No query parameters', requestId });
-      }
-      return json(200, await matches(caller.userId, deps));
+      const query = matchesQuery.safeParse(event.queryStringParameters ?? {});
+      if (!query.success) return validationProblem(query.error, requestId);
+      return json(200, await matches(caller.userId, deps, query.data.sponsor));
     }
     case 'GET /me/applications': {
       const query = applicationsPageQuery.safeParse(event.queryStringParameters ?? {});

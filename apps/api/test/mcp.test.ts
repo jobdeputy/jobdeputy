@@ -251,6 +251,20 @@ describe('the MCP server (#122)', () => {
     expect(seen[2]?.routeKey).toBe('GET /me/documents');
   });
 
+  it('#399: passes the sponsor filter on to the matches route, and refuses another value', async () => {
+    const { d, seen } = deps();
+    await rpc(d, 'tools/call', { name: 'list_matches', arguments: { sponsor: 'sponsors' } });
+    expect(seen[0]?.queryStringParameters).toEqual({ sponsor: 'sponsors' });
+    await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(seen[1]?.queryStringParameters ?? {}).toEqual({});
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_matches',
+      arguments: { sponsor: 'maybe' },
+    });
+    expect(body.result?.isError ?? body.error !== undefined).toBe(true);
+    expect(seen).toHaveLength(2);
+  });
+
   it('passes a cursor on to the applications page, and a refused call is the tool’s error', async () => {
     const jobs = vi.fn(
       async (_e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> => ({

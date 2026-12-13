@@ -96,3 +96,44 @@ describe('a person’s posting from the catalog is a crawl’s (#380)', () => {
     }
   });
 });
+
+describe('a person’s posting carries the catalog job’s sponsorship (#399)', () => {
+  const record = {
+    source: 'uscis_h1b' as const,
+    matchedName: 'ACME INC',
+    approvals: 4,
+    fiscalYear: 2023,
+    asOf: '2026-12-11',
+  };
+  const posting = (over: Partial<CatalogJob>) => {
+    const [one] = postingsFromCatalog([{ ...stored(feed('1', {})), ...over }], BOARD);
+    if (!one) throw new Error('no posting');
+    return one;
+  };
+
+  it('takes the text’s word over the employer’s record', () => {
+    expect(
+      posting({ facets: { sponsorship: 'not_offered' }, sponsor: record }).sponsorship,
+    ).toEqual({ value: 'wont_sponsor', from: 'job_text' });
+  });
+
+  it('takes the employer’s record when the text says nothing, and never in the hash', () => {
+    const plain = posting({});
+    const sponsored = posting({ sponsor: record });
+    expect(sponsored.sponsorship).toEqual({
+      value: 'sponsors',
+      from: 'uscis_h1b',
+      matchedName: 'ACME INC',
+      approvals: 4,
+      fiscalYear: 2023,
+      asOf: '2026-12-11',
+    });
+    expect(sponsored.contentHash).toBe(plain.contentHash);
+  });
+
+  it('says it read both signals, so nothing known takes away a stored answer', () => {
+    const plain = posting({});
+    expect(plain).not.toHaveProperty('sponsorship');
+    expect(plain.sponsorshipRead).toBe(true);
+  });
+});
