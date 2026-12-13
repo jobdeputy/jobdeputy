@@ -1692,6 +1692,12 @@ export const en = {
       /** The same, when the rule itself is not known. */
       coolingShort:
         'You reached the limit of applications to {company} for now. You can apply here again from {date}.',
+      /**
+       * #539: Manual apply is off because another of the company's jobs has an automatic packet
+       * still out (#531), not because the limit was reached. Approved wording (2026-12-12).
+       */
+      coolingHeld:
+        'Your deputy is applying to {company} now. You can apply here again from {date}.',
       applications: { one: '{count} application', other: '{count} applications' },
       days: { one: '{count} day', other: '{count} days' },
       /** I applied was refused: the company reached the limit meanwhile (another tab). */

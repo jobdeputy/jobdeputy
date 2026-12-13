@@ -324,9 +324,13 @@ export function ApplyActions({
   );
 }
 
-/** Why Manual apply is off, and until when (the day here). */
+/**
+ * Why Manual apply is off, and until when (the day here). #539: the limit sentence only when the
+ * limit is the reason; another job's packet still out says so.
+ */
 function coolingLine(job: JobSummary, until: string, cooldown: Cooldown | undefined): string {
   const values = { company: companyName(job), date: momentHere(until) };
+  if (job.coolingDownReason === 'held') return fill(text.coolingHeld, values);
   return cooldown
     ? fill(text.cooling, {
         ...values,

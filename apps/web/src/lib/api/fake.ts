@@ -1167,11 +1167,11 @@ export function createFakeApi({
         return undefined;
       };
       /**
-       * #52 PR E: when applying to a job's company opens again, as the API counts: the other
-       * jobs applied to there in the last 30 days (3 at most). A company whose board address says
-       * "cooling" was applied to 3 times already, 5, 10 and 20 days ago.
+       * #52 PR E: the applications that count against a job, as the API counts them: the other
+       * jobs applied to at its company (`until` keeps the last 30 days, 3 at most). A company
+       * whose board address says "cooling" was applied to 3 times already, 5, 10 and 20 days ago.
        */
-      const coolingUntil = (job: Record<string, unknown>) => {
+      const appliedTimes = (job: Record<string, unknown>) => {
         const at = myJobs()
           .filter(
             (each) =>
@@ -1183,12 +1183,34 @@ export function createFakeApi({
         if (/cooling/i.test(String(job.companyKey))) {
           at.push(...[5, 10, 20].map((days) => new Date(now() - days * 86_400_000).toISOString()));
         }
-        return cooldownUntil(
+        // #539: "packet": applied to twice, 10 and 20 days ago.
+        if (/packet/i.test(String(job.companyKey))) {
+          at.push(...[10, 20].map((days) => new Date(now() - days * 86_400_000).toISOString()));
+        }
+        return at;
+      };
+      const until = (at: string[]) =>
+        cooldownUntil(
           at,
           new Date(now()),
           DEFAULT_APPLY_COMPANY_LIMIT,
           DEFAULT_APPLY_COOLDOWN_DAYS,
         );
+      /** The stage change counts applications only, never a packet still out (#531). */
+      const coolingUntil = (job: Record<string, unknown>) => until(appliedTimes(job));
+      /**
+       * #531, #539: Matches counts too another job's automatic packet still out: a company whose
+       * board address says "packet" has one, its hour ending in 40 minutes (counted, as the API
+       * does, as an application 30 days before then), and says why (`held` or `limit`).
+       */
+      const coolingInMatches = (job: Record<string, unknown>) => {
+        const applied = appliedTimes(job);
+        const held = /packet/i.test(String(job.companyKey))
+          ? [new Date(now() + 40 * 60_000 - DEFAULT_APPLY_COOLDOWN_DAYS * 86_400_000).toISOString()]
+          : [];
+        const at = until([...applied, ...held]);
+        if (at === undefined) return undefined;
+        return { until: at, reason: until(applied) === undefined ? 'held' : 'limit' };
       };
       const myTailorings = tailorings.get(me) ?? [];
       tailorings.set(me, myTailorings);
@@ -1509,7 +1531,7 @@ export function createFakeApi({
           .map((job, at) => ({ job, at, score: (job.relevance as { score?: number })?.score }))
           .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.at - b.at)
           .map(({ job }) => {
-            const until = coolingUntil(job);
+            const cools = coolingInMatches(job);
             // #188 (Matches only, as the API): the job's newest letter once it ended ready.
             const ready = (letters.get(me) ?? []).find(
               (l) =>
@@ -1519,7 +1541,7 @@ export function createFakeApi({
             );
             return {
               ...job,
-              ...(until ? { coolingDownUntil: until } : {}),
+              ...(cools ? { coolingDownUntil: cools.until, coolingDownReason: cools.reason } : {}),
               ...(ready ? { materials: { coverLetterDocumentId: ready.documentId } } : {}),
             };
           });

@@ -1,6 +1,6 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import type { JobStage } from '@jobdeputy/shared/applications';
+import type { CoolingDownReason, JobStage } from '@jobdeputy/shared/applications';
 import { cooldownUntil, MAX_APPLY_COOLDOWN_DAYS } from '@jobdeputy/shared/applications';
 import { matchedCompanyKey } from '@jobdeputy/shared/brought-job';
 
@@ -104,9 +104,7 @@ export function cooldownTimes(
   now: Date,
   days: number,
 ): string[] {
-  const others = (all: Record<string, string>) =>
-    Object.fromEntries(Object.entries(all).filter(([id]) => id !== jobId));
-  const applied = mergeApplied(items.map((item) => others(item.applied)));
+  const applied = otherApplied(items, jobId);
   const held = heldTimes(
     items.map((item) => item.held),
     jobId,
@@ -115,6 +113,37 @@ export function cooldownTimes(
   );
   // A job both applied and held (its apply raced its own hold's end) counts once.
   return Object.values(mergeApplied([applied, held]));
+}
+
+/** #518: the other jobs' applications in every item (a job in two counted once). */
+function otherApplied(
+  items: Pick<CompanyApplied, 'applied'>[],
+  jobId: string,
+): CompanyApplied['applied'] {
+  return mergeApplied(
+    items.map((item) =>
+      Object.fromEntries(Object.entries(item.applied).filter(([id]) => id !== jobId)),
+    ),
+  );
+}
+
+/**
+ * #539: whether Matches shows `jobId` cooling down, until when (`cooldownTimes`: holds counted),
+ * and why: `limit` when the other jobs' applications alone reach the limit (a hold running too
+ * changes nothing), `held` when only the other jobs' running holds bring them to it.
+ */
+export function coolingDown(
+  items: Pick<CompanyApplied, 'applied' | 'held'>[],
+  jobId: string,
+  now: Date,
+  rule: CooldownRule,
+): { until: string; reason: CoolingDownReason } | undefined {
+  const counted = cooldownTimes(items, jobId, now, rule.days);
+  const until = cooldownUntil(counted, now, rule.limit, rule.days);
+  if (until === undefined) return undefined;
+  const applied = Object.values(otherApplied(items, jobId));
+  const byLimit = cooldownUntil(applied, now, rule.limit, rule.days) !== undefined;
+  return { until, reason: byLimit ? 'limit' : 'held' };
 }
 
 /**
