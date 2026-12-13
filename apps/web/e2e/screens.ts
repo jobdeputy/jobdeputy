@@ -115,6 +115,25 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toSearchBridges,
   },
+  // #498 part 2: the employers' own Workday career sites the person saved jobs at (three jobs,
+  // two of them on one site), under Amazon's link.
+  {
+    name: 'search-employer-bridges',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toEmployerBridges,
+  },
+  // #498 part 2: a Workday link in Find jobs, not read until #503: the reason, and the
+  // employer's own search instead.
+  {
+    name: 'search-workday-held',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toWorkdayHeld,
+  },
   // #153: the same page for the premium tier: Premium in the header, beside Sign out.
   {
     name: 'search-premium',
@@ -892,6 +911,49 @@ async function toSearchBridges(page: Page) {
   const block = page.locator('section[aria-labelledby="bridges-title"]');
   await block.getByRole('link', { name: 'Search on Amazon' }).waitFor();
   await block.scrollIntoViewIfNeeded();
+}
+
+/** #498 part 2: a job brought from an employer's Workday site (synthetic employers only). */
+async function bringWorkdayJob(page: Page, title: string, company: string, link: string) {
+  await page.getByLabel('Job title').fill(title);
+  await page.getByLabel('Company', { exact: true }).fill(company);
+  await page.getByLabel('Link to the job (optional)').fill(link);
+  await page.getByLabel('The job’s text').fill('Build the services our customers use every day.');
+  await page.getByRole('button', { name: 'Add the job' }).click();
+  await page.getByText(`Saved “${title}”. It’s in Matches.`).waitFor({ timeout: 15_000 });
+}
+
+/** #498 part 2: Also search here with its employers, from three brought Workday jobs. */
+async function toEmployerBridges(page: Page) {
+  await toSearch(page);
+  await bringWorkdayJob(
+    page,
+    'Platform Engineer',
+    'Northwind Traders',
+    'https://northwind.wd5.myworkdayjobs.com/en-US/NorthwindCareers/job/Remote/Platform-Engineer_R-1001',
+  );
+  await bringWorkdayJob(
+    page,
+    'Site Reliability Engineer',
+    'Northwind Traders',
+    'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers/job/Austin/SRE_R-1002',
+  );
+  await bringWorkdayJob(
+    page,
+    'Data Engineer',
+    'Contoso Health',
+    'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs/job/Seattle/Data-Engineer_R-77',
+  );
+  const group = page.getByRole('region', { name: 'Employers you’ve saved or applied to' });
+  await group.getByRole('link', { name: 'Search jobs at Contoso Health' }).waitFor();
+  await group.getByRole('link', { name: 'Search jobs at Northwind Traders' }).waitFor();
+  await group.scrollIntoViewIfNeeded();
+}
+
+/** #498 part 2: a Workday link in Find jobs: refused before any read, its search instead. */
+async function toWorkdayHeld(page: Page) {
+  await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
+  await page.getByRole('link', { name: 'Search jobs at northwind' }).waitFor();
 }
 
 /** `link` given in Search. */

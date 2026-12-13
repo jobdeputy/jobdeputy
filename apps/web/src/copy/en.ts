@@ -1247,6 +1247,14 @@ export const en = {
       link: 'Search on {site}',
       /** Under the link: where it goes. */
       hint: 'Opens {host} in a new tab',
+      /**
+       * #498 part 2: employers' own Workday career sites, from the person's own jobs (the
+       * maintainer's words, 2026-12-12). Each link: "Search jobs at NVIDIA".
+       */
+      employers: {
+        title: 'Employers you’ve saved or applied to',
+        link: 'Search jobs at {company}',
+      },
     },
     eyebrow: 'Search',
     title: 'Point your deputy at a company.',

@@ -65,6 +65,7 @@ import {
   catalogDeps,
   catalogFirst,
   neverReadProblem,
+  pasteHeldProblem,
   requestPasteVisit,
 } from './catalog-first.js';
 import { costPausedProblem } from './cost-mode.js';
@@ -484,6 +485,9 @@ async function submit(
   // #374: a site on the never-read list gets no request at all, by any path.
   const neverRead = neverReadProblem(url, requestId);
   if (neverRead) return neverRead;
+  // #498 part 2: nor, until its adapter is on, a platform waiting on a permission (Workday, #503).
+  const held = await pasteHeldProblem(url, deps.catalog, requestId);
+  if (held) return held;
   const list = listSourceOf(url, deps.testListHost);
   // #50: one source per list, however its link is written.
   const normalizedUrl = list ? listUrl(list) : checked.normalizedUrl;

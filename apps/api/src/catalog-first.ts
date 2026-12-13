@@ -6,6 +6,7 @@ import {
   linkTarget,
   PASTE_FRESH_MS,
   type PasteVisit,
+  pasteHeld,
   REVIVE_EVERY_MS,
   resolveLink,
   sitemapHostKey,
@@ -19,6 +20,7 @@ import {
   ssmCatalogSwitchesOrThrow,
 } from '@jobdeputy/db';
 import {
+  adaptersOn,
   type CatalogSwitches,
   type CostMode,
   CRAWL_ERRORS,
@@ -97,6 +99,37 @@ export interface CatalogPlan {
 export function neverReadProblem(url: URL, requestId: string): HttpResponse | undefined {
   return linkTarget(url) === 'never_read' ? neverRead(requestId) : undefined;
 }
+
+/**
+ * #498 part 2: a pasted link on a platform held until its adapter is on (Workday's, until #503),
+ * refused as a never-read site is (422 `never_read`, the same words), before any request,
+ * whatever else the switches say. Switches that can't be read (or a stack without them) count as
+ * all off: held, never a read on a guess.
+ */
+export async function pasteHeldProblem(
+  url: URL,
+  deps: Pick<CatalogDeps, 'switches'> | undefined,
+  requestId: string,
+): Promise<HttpResponse | undefined> {
+  const target = linkTarget(url);
+  if (!pasteHeld(target, NONE_ON)) return undefined;
+  let on: readonly string[] = [];
+  try {
+    if (deps) on = adaptersOn(await deps.switches());
+  } catch (error) {
+    logger.warn('Could not read the catalog switches; a held link is refused', {
+      error: error as Error,
+    });
+  }
+  if (!pasteHeld(target, on)) return undefined;
+  logger.info('Pasted link held until its adapter is on', {
+    adapter: target !== undefined && target !== 'never_read' ? target.adapter.id : undefined,
+  });
+  return neverRead(requestId);
+}
+
+/** No adapter on: `pasteHeld` then says whether the link's platform is held at all (no read). */
+const NONE_ON: readonly string[] = [];
 
 const neverRead = (requestId: string) =>
   problem(422, 'This site is not read', {

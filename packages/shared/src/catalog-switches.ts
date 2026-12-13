@@ -65,6 +65,16 @@ export const catalogSwitches = z.strictObject({
 });
 export type CatalogSwitches = z.infer<typeof catalogSwitches>;
 
+/**
+ * #498: the adapters switched on in the stage: the catalog on, and the adapter's own switch on.
+ * One rule for Matches' `adaptersOn` (a gated bridge link shows while its adapter is off) and a
+ * pasted link held until its adapter is on (#503).
+ */
+export function adaptersOn(switches: CatalogSwitches): CatalogAdapterId[] {
+  if (!switches.enabled) return [];
+  return CATALOG_ADAPTER_IDS.filter((id) => switches.adapters[id]?.enabled === true);
+}
+
 /** Everything off: before the first setting is read, and whenever it cannot be used. */
 export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   enabled: false,

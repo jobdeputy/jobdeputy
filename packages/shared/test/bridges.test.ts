@@ -5,12 +5,20 @@ import {
   BRIDGE_LOCATION_MAX,
   BRIDGE_SITES,
   BRIDGE_SOURCES_ON,
+  type BridgeJob,
   type BridgeSite,
   bridgeFilters,
   bridgesFor,
   bridgeText,
+  EMPLOYER_BRIDGES_MAX,
+  employerBridgesFor,
   managesPeople,
   usStateName,
+  WORKDAY_BRIDGE,
+  type WorkdayBoard,
+  workdayBoardOf,
+  workdayBoardsFrom,
+  workdaySearchUrl,
 } from '../src/bridges.js';
 
 const amazon = BRIDGE_SITES.find((site) => site.id === 'amazon') as BridgeSite;
@@ -292,5 +300,192 @@ describe('bridgeFilters (#498)', () => {
     for (const leak of ['Test', 'someone', '73301', 'ICU', 'night']) {
       expect(decodeURIComponent(link?.url ?? '')).not.toContain(leak);
     }
+  });
+});
+
+describe('Workday employer links (#498 part 2)', () => {
+  const NVIDIA =
+    'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-CA/Engineer_JR1';
+  const job = (over: Partial<BridgeJob>): BridgeJob => ({
+    firstSeenAt: '2026-12-01T00:00:00.000Z',
+    ...over,
+  });
+
+  it('builds the maintainer’s checked link exactly', () => {
+    const board = workdayBoardOf(NVIDIA);
+    expect(board).toEqual({
+      host: 'nvidia.wd5.myworkdayjobs.com',
+      tenant: 'nvidia',
+      site: 'NVIDIAExternalCareerSite',
+    });
+    expect(workdaySearchUrl(board as WorkdayBoard, 'software engineer')).toBe(
+      'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=software%20engineer',
+    );
+    expect(WORKDAY_BRIDGE).toMatchObject({
+      id: 'workday',
+      name: 'Workday',
+      checkedBy: 'maintainer',
+      checkedOn: '2026-12-12',
+      gate: { adapter: 'workday' },
+    });
+    expect(WORKDAY_BRIDGE.notes).toContain('#503');
+  });
+
+  it('reads both shapes, a locale left out, the site’s case kept', () => {
+    expect(
+      workdayBoardOf(
+        'https://Acme.WD1.myworkdayjobs.com/en-US/AcmeCareers/job/Remote/Dev_R1/apply',
+      ),
+    ).toEqual({ host: 'acme.wd1.myworkdayjobs.com', tenant: 'acme', site: 'AcmeCareers' });
+    const shared = workdayBoardOf(
+      'https://wd3.myworkdaysite.com/fr-FR/recruiting/Contoso/ContosoJobs/job/Paris/Dev_R2',
+    );
+    expect(shared).toEqual({
+      host: 'wd3.myworkdaysite.com',
+      tenant: 'Contoso',
+      site: 'ContosoJobs',
+    });
+    expect(workdaySearchUrl(shared as WorkdayBoard, 'C++ & data')).toBe(
+      'https://wd3.myworkdaysite.com/recruiting/Contoso/ContosoJobs?q=C%2B%2B%20%26%20data',
+    );
+    // No keywords: the plain site.
+    expect(workdaySearchUrl(shared as WorkdayBoard)).toBe(
+      'https://wd3.myworkdaysite.com/recruiting/Contoso/ContosoJobs',
+    );
+    expect(workdaySearchUrl(shared as WorkdayBoard, '  ')).toBe(
+      'https://wd3.myworkdaysite.com/recruiting/Contoso/ContosoJobs',
+    );
+  });
+
+  it('ignores links that aren’t a Workday career site', () => {
+    for (const link of [
+      undefined,
+      '',
+      'not a link',
+      'https://boards.greenhouse.io/acme/jobs/1',
+      'https://acme.wd5.myworkdayjobs.com/',
+      'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs',
+      'https://wd3.myworkdaysite.com/recruiting/acme',
+      'https://wd3.myworkdaysite.com/acme/External',
+      'https://acme.wd5.myworkdayjobs.com.evil.example/External',
+      'ftp://acme.wd5.myworkdayjobs.com/External',
+    ]) {
+      expect(workdayBoardOf(link), String(link)).toBeUndefined();
+    }
+    expect(
+      workdayBoardsFrom([
+        job({ jobUrl: 'https://boards.greenhouse.io/acme/jobs/1', companyName: 'Acme' }),
+        job({ companyName: 'No link' }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('takes the apply link when the job’s own link isn’t Workday’s', () => {
+    expect(
+      workdayBoardsFrom([
+        job({
+          jobUrl: 'https://acme.example/careers/1',
+          applyUrl: 'https://acme.wd5.myworkdayjobs.com/External/job/x/apply',
+          companyName: 'Acme',
+        }),
+      ]).map((b) => b.site),
+    ).toEqual(['External']);
+  });
+
+  it('gives each site once, on the lowercase host and site (and the tenant on the shared host)', () => {
+    const boards = workdayBoardsFrom([
+      job({ jobUrl: 'https://acme.wd5.myworkdayjobs.com/External/job/1', companyName: 'Acme' }),
+      job({
+        jobUrl: 'https://ACME.wd5.myworkdayjobs.com/en-US/external/job/2',
+        companyName: 'Acme',
+      }),
+      // Another site of the same employer: its own link.
+      job({ jobUrl: 'https://acme.wd5.myworkdayjobs.com/Interns', companyName: 'Acme' }),
+      job({ jobUrl: 'https://wd3.myworkdaysite.com/recruiting/one/Jobs', companyName: 'One' }),
+      job({
+        jobUrl: 'https://wd3.myworkdaysite.com/recruiting/ONE/jobs/job/3',
+        companyName: 'One',
+      }),
+      // The same site's name under another tenant on the shared host: its own link.
+      job({ jobUrl: 'https://wd3.myworkdaysite.com/recruiting/two/Jobs', companyName: 'Two' }),
+    ]);
+    expect(boards.map((b) => `${b.host}/${b.tenant}/${b.site}`)).toEqual([
+      'acme.wd5.myworkdayjobs.com/acme/External',
+      'acme.wd5.myworkdayjobs.com/acme/Interns',
+      'wd3.myworkdaysite.com/one/Jobs',
+      'wd3.myworkdaysite.com/two/Jobs',
+    ]);
+  });
+
+  it('puts applied first, then brought, then found, newest first in each; at most 5', () => {
+    const at = (day: number) => `2026-12-${String(day).padStart(2, '0')}T00:00:00.000Z`;
+    const site = (name: string) => `https://${name}.wd1.myworkdayjobs.com/Careers`;
+    const boards = workdayBoardsFrom([
+      job({ jobUrl: site('found-old'), firstSeenAt: at(1) }),
+      job({ jobUrl: site('found-new'), firstSeenAt: at(9) }),
+      job({ jobUrl: site('brought-old'), origin: 'pasted', firstSeenAt: at(2) }),
+      job({ jobUrl: site('brought-new'), origin: 'agent', firstSeenAt: at(8) }),
+      job({ jobUrl: site('applied-old'), status: 'applied', appliedAt: at(3), firstSeenAt: at(7) }),
+      job({ jobUrl: site('applied-new'), status: 'interviewing', appliedAt: at(5) }),
+    ]);
+    expect(EMPLOYER_BRIDGES_MAX).toBe(5);
+    expect(boards.map((b) => b.tenant)).toEqual([
+      'applied-new',
+      'applied-old',
+      'brought-new',
+      'brought-old',
+      'found-new',
+    ]);
+  });
+
+  it('names each by its job’s company, else its tenant', () => {
+    const boards = workdayBoardsFrom([
+      job({ jobUrl: 'https://acme.wd5.myworkdayjobs.com/External', companyName: ' Acme\tCorp ' }),
+      job({ jobUrl: 'https://wd3.myworkdaysite.com/recruiting/globex/Jobs' }),
+      job({ jobUrl: 'https://initech.wd1.myworkdayjobs.com/Jobs', companyName: '   ' }),
+    ]);
+    expect(boards.map((b) => b.company)).toEqual(['Acme Corp', 'globex', 'initech']);
+  });
+
+  it('links each with the person’s keywords, hidden while the Workday adapter is on', () => {
+    const jobs = [job({ jobUrl: NVIDIA, companyName: 'NVIDIA' })];
+    expect(employerBridgesFor(jobs, { keywords: 'software engineer' })).toEqual([
+      {
+        site: 'Workday',
+        company: 'NVIDIA',
+        host: 'nvidia.wd5.myworkdayjobs.com',
+        url: 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=software%20engineer',
+      },
+    ]);
+    expect(employerBridgesFor(jobs, {}, { adaptersOn: ['greenhouse', 'workday'] })).toEqual([]);
+    expect(employerBridgesFor(jobs, {}, { adaptersOn: ['greenhouse'] })).toHaveLength(1);
+    expect(employerBridgesFor(jobs, {}, { sourcesOn: ['workday'] })).toEqual([]);
+  });
+
+  it('puts a link given first (a held paste), named by its tenant unless a job names it', () => {
+    const jobs = [
+      job({ jobUrl: 'https://acme.wd5.myworkdayjobs.com/External', companyName: 'Acme' }),
+      job({ jobUrl: NVIDIA, companyName: 'NVIDIA' }),
+    ];
+    const given = 'https://globex.wd1.myworkdayjobs.com/en-US/GlobexJobs';
+    expect(employerBridgesFor(jobs, {}, { first: given }).map((l) => l.company)).toEqual([
+      'globex',
+      'Acme',
+      'NVIDIA',
+    ]);
+    expect(
+      employerBridgesFor(jobs, {}, { first: `${NVIDIA}/apply` }).map((l) => l.company),
+    ).toEqual(['NVIDIA', 'Acme']);
+    expect(employerBridgesFor([], {}, { first: 'https://example.com/jobs' })).toEqual([]);
+  });
+
+  it('gates Amazon on never_read: shown whatever adapters are on', () => {
+    expect(amazon.gate).toBe('never_read');
+    const person = { country: 'US', keywords: 'nurse' };
+    expect(bridgesFor(person, { adaptersOn: ['workday', 'greenhouse'] })).toHaveLength(1);
+    // A site gated on an adapter shows only while it is off.
+    const gated: BridgeSite = { ...amazon, id: 'gated', gate: { adapter: 'lever' } };
+    expect(bridgesFor(person, { sites: [gated] })).toHaveLength(1);
+    expect(bridgesFor(person, { sites: [gated], adaptersOn: ['lever'] })).toEqual([]);
   });
 });

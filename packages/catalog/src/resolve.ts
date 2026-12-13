@@ -1,4 +1,9 @@
-import { CATALOG_BOARD_STATUSES, type CatalogSwitches, type CostMode } from '@jobdeputy/shared';
+import {
+  CATALOG_BOARD_STATUSES,
+  type CatalogAdapterId,
+  type CatalogSwitches,
+  type CostMode,
+} from '@jobdeputy/shared';
 import { atsJobKey } from '@jobdeputy/shared/job-id';
 import { type BoardRef, isCatalogOnly, type SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
@@ -56,6 +61,29 @@ export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
   if (isNeverRead(url.hostname)) return 'never_read';
   const found = adapterForUrl(url);
   return found === undefined ? undefined : boardTarget(found.ref);
+}
+
+/**
+ * #498 part 2 (the maintainer's decision, 2026-12-12): platforms whose pasted links are not read
+ * at all while their catalog adapter is off, until a permission request is granted. Workday's
+ * waits on #503. The person gets the employer's own search link instead (a bridge gated on the
+ * same adapter, `packages/shared/src/bridges.ts`), so "These sites don't let JobDeputy read their
+ * jobs yet" stays true. Lifted by switching the adapter on: no deploy.
+ */
+export const PASTE_HELD_ADAPTERS: readonly CatalogAdapterId[] = Object.freeze(['workday']);
+
+/**
+ * Whether a person's pasted link (Find jobs, `find_jobs`) is held: it names a board of a
+ * platform in `PASTE_HELD_ADAPTERS` whose adapter is not on in `adaptersOn`. Pure: the caller
+ * reads the switches, and counts switches it can't read as all off (held: no read on a guess).
+ */
+export function pasteHeld(
+  target: ReturnType<typeof linkTarget>,
+  adaptersOn: readonly string[],
+): boolean {
+  if (target === undefined || target === 'never_read') return false;
+  const id = target.adapter.id as CatalogAdapterId;
+  return PASTE_HELD_ADAPTERS.includes(id) && !adaptersOn.includes(id);
 }
 
 /**
