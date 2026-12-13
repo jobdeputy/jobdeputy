@@ -63,6 +63,16 @@ describe('tailored résumés (deployed)', () => {
       }),
       202,
     );
+    // #574: the key is checked in the background (202). Wait until it is valid before uploading:
+    // the upload's read (#479) skips a test account whose stub key is still being checked, and is
+    // not retried, so the suggestions would stay "none".
+    await waitFor(
+      async () => {
+        const res = await callApi(api, 'GET', 'me/ai-keys', token);
+        return res.body.keys?.[0]?.status === 'valid' ? true : undefined;
+      },
+      { timeoutMs: 90_000, intervalMs: 2_000 },
+    );
 
     // A résumé in the stub's layout (one paragraph per line); the first upload is the default.
     const { documentId: baseId } = await uploadDocument(
@@ -102,13 +112,6 @@ describe('tailored résumés (deployed)', () => {
         return res.body.status === 'ready' && res.body.documentId === baseId ? true : undefined;
       },
       { timeoutMs: 180_000, intervalMs: 2_000, describe: () => JSON.stringify(lastSuggestion) },
-    );
-    await waitFor(
-      async () => {
-        const res = await callApi(api, 'GET', 'me/ai-keys', token);
-        return res.body.keys?.[0]?.status === 'valid' ? true : undefined;
-      },
-      { timeoutMs: 90_000, intervalMs: 2_000 },
     );
 
     // A crawl scored by the stub shows the Backend Engineer job (relevance.test.ts).

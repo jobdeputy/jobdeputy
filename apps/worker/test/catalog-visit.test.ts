@@ -13,6 +13,7 @@ import {
   type ListResult,
   SPONSOR_ALIASES,
   servesText,
+  sitemapAdapter,
   TEXT_TRIES,
   VISIT_BUDGET_MS,
 } from '@jobdeputy/catalog';
@@ -4706,6 +4707,43 @@ describe('a site that refuses or fails (#372)', () => {
       requests: 0,
     });
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+  });
+
+  it('fails a stored sitemap board on a host another adapter owns, with no request and nothing counted against the adapter', async () => {
+    // Workday's own adapter waits on a permission request (#503): the sitemap adapter, reviewed
+    // and switched on here, must not read its hosts in its place.
+    swap.adapter = sitemapAdapter({ site: { reviewedOn: '2026-12-01' } });
+    try {
+      for (const host of ['acme.wd5.myworkdayjobs.com', 'wd3.myworkdaysite.com']) {
+        const w = world({
+          board: {
+            boardKey: `sitemap:${host}`,
+            ref: {
+              ats: 'sitemap',
+              host,
+              platform: 'site',
+              jobPath: '/careers/',
+              reviewedOn: '2026-12-01',
+              termsUrl: `https://${host}/terms`,
+            } as never,
+            lane: host,
+          },
+          switches: { ...ON, adapters: { sitemap: { enabled: true } } } as CatalogSwitches,
+          robots: new Error('robots.txt must not be asked for'),
+        });
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'failed',
+          why: 'invalid_board',
+          requests: 0,
+        });
+        expect(w.calls.requests).toEqual([]);
+        expect(w.calls.counted).toEqual([{ boardKey: `sitemap:${host}`, formatFailure: false }]);
+        expect(w.calls.tripped).toEqual([]);
+        expect(w.calls.saved).toEqual([]);
+      }
+    } finally {
+      swap.adapter = undefined;
+    }
   });
 
   it('fails a row without a board, or whose lane is not its board’s host', async () => {
