@@ -1167,9 +1167,9 @@ export function createFakeApi({
         return undefined;
       };
       /**
-       * #52 PR E: when applying to a job's company opens again, as the API counts: the other
-       * jobs applied to there in the last 30 days (3 at most). A company whose board address says
-       * "cooling" was applied to 3 times already, 5, 10 and 20 days ago.
+       * #52 PR E: the applications that count against a job, as the API counts them: the other
+       * jobs applied to at its company (`until` keeps the last 30 days, 3 at most). A company
+       * whose board address says "cooling" was applied to 3 times already, 5, 10 and 20 days ago.
        */
       const appliedTimes = (job: Record<string, unknown>) => {
         const at = myJobs()
