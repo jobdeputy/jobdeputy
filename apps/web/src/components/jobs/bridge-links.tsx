@@ -68,9 +68,9 @@ function BridgeItem({ bridge }: { bridge: BridgeLink }) {
         <ExternalIcon />
       </a>
       {/* As a field's hint (`fields.tsx`): the same size and colour under its control. */}
-      <span id={hint} className="text-[0.8125rem] text-muted-foreground">
+      <p id={hint} className="m-0 text-[0.8125rem] [overflow-wrap:anywhere] text-muted-foreground">
         {fill(text.hint, { host: shownHost(bridge.host) })}
-      </span>
+      </p>
     </li>
   );
 }
