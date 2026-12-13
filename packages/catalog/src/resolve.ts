@@ -8,7 +8,7 @@ import { atsJobKey } from '@jobdeputy/shared/job-id';
 import { type BoardRef, isCatalogOnly, type SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
 import { isNeverRead } from './never-read.js';
-import { ownedByOtherAdapter } from './owned-hosts.js';
+import { adapterOwning, ownedByOtherAdapter } from './owned-hosts.js';
 import { adapterFor, adapterForUrl } from './registry.js';
 import { DNS_NAME } from './sitemap-adapter.js';
 import { visitBlockedBy } from './visit-gate.js';
@@ -85,6 +85,18 @@ export function pasteHeld(
   if (target === undefined || target === 'never_read') return false;
   const id = target.adapter.id as CatalogAdapterId;
   return PASTE_HELD_ADAPTERS.includes(id) && !adaptersOn.includes(id);
+}
+
+/**
+ * #498 (the maintainer's decision, 2026-12-12): whether a request to this host is held, on any
+ * path a crawl reaches it (a redirect hop, a board a page embeds, a list's company): the host
+ * belongs to a platform in `PASTE_HELD_ADAPTERS` whose adapter is not on in `adaptersOn`
+ * (every host the Workday adapter owns, `adapterOwning`, until #503). Pure, as `pasteHeld`:
+ * the caller counts switches it can't read as all off.
+ */
+export function hostHeld(host: string, adaptersOn: readonly string[]): boolean {
+  const owner = adapterOwning(host) as CatalogAdapterId | undefined;
+  return owner !== undefined && PASTE_HELD_ADAPTERS.includes(owner) && !adaptersOn.includes(owner);
 }
 
 /**

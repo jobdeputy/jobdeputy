@@ -57,6 +57,12 @@ export interface ReadOptions {
    * an embed). Throws when the board may not be read. Absent: no catalog to ask.
    */
   gate?: (board: Board) => Promise<BoardGate>;
+  /**
+   * #498: asked first, before `gate`, of any board the crawl reached (the link, a redirect, an
+   * embed). Throws (`RefusedHostError`) for a board on a platform held until its adapter is on
+   * (Workday's, until #503), so an embedded board is never followed. Absent: nothing is held.
+   */
+  hold?: (board: Board) => Promise<void>;
 }
 
 /** #374: the board is one the catalog answers for (`failing` or `blocked`): nothing is read. */
@@ -229,6 +235,7 @@ export async function readJobs(
   const paced = pacer(fetch, options);
   const { now } = options;
   const gated = async (board: Board, page?: FetchedPage) => {
+    await options.hold?.(board);
     const gate = await options.gate?.(board);
     if (gate?.kind === 'catalog') {
       throw new AnswerFromCatalog(gate.catalog, board, page, paced.requests);

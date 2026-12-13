@@ -20,7 +20,7 @@ import {
   ssmCatalogSwitchesOrThrow,
 } from '@jobdeputy/db';
 import {
-  adaptersOn,
+  adaptersOnOrNone,
   type CatalogSwitches,
   type CostMode,
   CRAWL_ERRORS,
@@ -113,14 +113,11 @@ export async function pasteHeldProblem(
 ): Promise<HttpResponse | undefined> {
   const target = linkTarget(url);
   if (!pasteHeld(target, NONE_ON)) return undefined;
-  let on: readonly string[] = [];
-  try {
-    if (deps) on = adaptersOn(await deps.switches());
-  } catch (error) {
+  const on = await adaptersOnOrNone(deps?.switches, (error) =>
     logger.warn('Could not read the catalog switches; a held link is refused', {
       error: error as Error,
-    });
-  }
+    }),
+  );
   if (!pasteHeld(target, on)) return undefined;
   logger.info('Pasted link held until its adapter is on', {
     adapter: target !== undefined && target !== 'never_read' ? target.adapter.id : undefined,

@@ -170,6 +170,49 @@ describe('pickCompanies (#50)', () => {
   });
 });
 
+describe('pickCompanies: Workday held until its adapter is on (#498, #503)', () => {
+  const WD = 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin/Engineer_JR1';
+  const WD_SITE = 'https://wd3.myworkdaysite.com/recruiting/globex/Careers/job/Austin/Engineer_JR2';
+  const rows = [
+    row('Acme', WD),
+    row('Acme', WD.replace('JR1', 'JR3')),
+    row('Globex', WD_SITE),
+    row('Beta', GH('beta')),
+    // A company on Workday and Greenhouse: its other board is read.
+    row('Gamma', WD.replace('acme', 'gamma'), {
+      links: [WD.replace('acme', 'gamma'), GH('gamma')],
+    }),
+  ];
+
+  it.each([
+    ['off', []],
+    ['off (another adapter on)', ['greenhouse']],
+    ['not given (switches unreadable)', undefined],
+  ] as const)(
+    'picks no Workday board while its adapter is %s, and counts them skipped',
+    (_why, on) => {
+      const picked = pickCompanies(rows, PROFILE, 20, on ? { adaptersOn: on } : {});
+      expect(picked.companies.map((c) => c.url)).toEqual([
+        'https://job-boards.greenhouse.io/beta',
+        'https://job-boards.greenhouse.io/gamma',
+      ]);
+      // Acme and Globex: "companies skipped: their sites can't be read yet".
+      expect(picked).toMatchObject({ rows: 5, matched: 5, companiesMatched: 4, skipped: 2 });
+    },
+  );
+
+  it('picks them again once the Workday adapter is on', () => {
+    const picked = pickCompanies(rows, PROFILE, 20, { adaptersOn: ['workday'] });
+    expect(picked.companies.map((c) => c.boardKey)).toEqual([
+      expect.stringMatching(/^workday:/),
+      expect.stringMatching(/^greenhouse:beta$/),
+      expect.stringMatching(/^workday:/),
+      expect.stringMatching(/^workday:/),
+    ]);
+    expect(picked.skipped).toBe(0);
+  });
+});
+
 describe('boardUrl (#50)', () => {
   it("is the board's own page for every board we read", () => {
     expect(boardUrl({ ats: 'greenhouse', slug: 'acme' })).toBe(

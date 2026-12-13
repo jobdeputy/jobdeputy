@@ -115,6 +115,7 @@ export async function checkBoard(
     }
   };
   const fetcher = deps.fetcher({
+    adapter: adapter.id,
     // The lane's next slot before every request, a redirect's hops and robots.txt too.
     beforeRequest: async () => {
       await takeLaneSlot(deps, host, gapMs);

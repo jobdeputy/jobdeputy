@@ -21,7 +21,7 @@ import {
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
-  adaptersOn,
+  adaptersOnOrNone,
   applicationsCursor,
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
@@ -582,15 +582,11 @@ async function matches(userId: string, deps: JobsDeps) {
 export async function stageAdaptersOn(
   deps: Pick<JobsDeps, 'catalogSwitches'>,
 ): Promise<CatalogAdapterId[]> {
-  if (!deps.catalogSwitches) return [];
-  try {
-    return adaptersOn(await deps.catalogSwitches());
-  } catch (error) {
+  return adaptersOnOrNone(deps.catalogSwitches, (error) =>
     logger.warn('Could not read the catalog switches; adapters counted as off', {
       error: error as Error,
-    });
-    return [];
-  }
+    }),
+  );
 }
 
 type CompanyView = {

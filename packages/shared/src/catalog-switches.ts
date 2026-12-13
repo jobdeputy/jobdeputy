@@ -75,6 +75,25 @@ export function adaptersOn(switches: CatalogSwitches): CatalogAdapterId[] {
   return CATALOG_ADAPTER_IDS.filter((id) => switches.adapters[id]?.enabled === true);
 }
 
+/**
+ * #498: `adaptersOn` as read by `read`, or none on when there is nothing to read (a stack
+ * without switches) or the read fails (`onUnreadable` is told why). One rule for every caller:
+ * a bridge link gated on an adapter then shows, and a platform held until its adapter is on
+ * (Workday's, #503) stays held, never read on a guess.
+ */
+export async function adaptersOnOrNone(
+  read: (() => Promise<CatalogSwitches>) | undefined,
+  onUnreadable: (error: unknown) => void,
+): Promise<CatalogAdapterId[]> {
+  if (read === undefined) return [];
+  try {
+    return adaptersOn(await read());
+  } catch (error) {
+    onUnreadable(error);
+    return [];
+  }
+}
+
 /** Everything off: before the first setting is read, and whenever it cannot be used. */
 export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   enabled: false,

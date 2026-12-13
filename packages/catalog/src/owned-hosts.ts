@@ -54,11 +54,35 @@ export const OWNING_ADAPTERS: readonly Pick<SourceAdapter, 'id' | 'hosts'>[] = [
   oracle,
 ];
 
-/** Whether a platform's own adapter owns this host: one of its hosts, or under its domain. */
-export function ownedByOtherAdapter(host: string): boolean {
+/** Which adapter owns each of `ADAPTER_SITES`. */
+const SITE_OWNERS: Readonly<Record<(typeof ADAPTER_SITES)[number], string>> = {
+  'greenhouse.io': 'greenhouse',
+  'lever.co': 'lever',
+  'ashbyhq.com': 'ashby',
+  'workable.com': 'workable',
+  'myworkdayjobs.com': 'workday',
+  'myworkdaysite.com': 'workday',
+  'gem.com': 'gem',
+  'rippling.com': 'rippling',
+};
+
+/**
+ * The ID of the platform adapter that owns this host (one of its `hosts`, or under one of its
+ * `ADAPTER_SITES`), or undefined for a host no platform adapter owns.
+ */
+export function adapterOwning(host: string): string | undefined {
   const name = host.toLowerCase().replace(/\.$/, '');
-  return (
-    ADAPTER_SITES.some((domain) => name === domain || name.endsWith(`.${domain}`)) ||
-    OWNING_ADAPTERS.some((adapter) => adapter.hosts.some((pattern) => pattern.test(name)))
-  );
+  const site = ADAPTER_SITES.find((domain) => name === domain || name.endsWith(`.${domain}`));
+  if (site !== undefined) return SITE_OWNERS[site];
+  return OWNING_ADAPTERS.find((adapter) => adapter.hosts.some((pattern) => pattern.test(name)))?.id;
+}
+
+/**
+ * Whether a platform adapter other than `visiting` owns this host. With no `visiting` (the
+ * sitemap adapter's checks), any platform adapter. #572: a catalog visit's fetcher refuses a hop
+ * to such a host, a redirect's included, before it is requested.
+ */
+export function ownedByOtherAdapter(host: string, visiting?: string): boolean {
+  const owner = adapterOwning(host);
+  return owner !== undefined && owner !== visiting;
 }
