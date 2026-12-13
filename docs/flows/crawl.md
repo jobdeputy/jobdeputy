@@ -164,6 +164,7 @@ flowchart TD
   D -->|schema.org JobPosting data| G[Read jobs from schema.org]
   D -->|embeds exactly one board| F
   D -->|nothing readable| H{Built by JavaScript?}
+  F -.->|a Workday board while its adapter is off| R[Fail: never_read<br/>no request to Workday]
   H -->|yes| X[Fail: needs_browser]
   H -->|no| N[Succeeded with 0 jobs: no_readable_jobs<br/>later: LLM extraction, T07d]
   F --> J[Normalize each job]
@@ -178,6 +179,7 @@ The board readers live in `@jobdeputy/catalog` (#368), one source adapter per pl
 - **Polite:** obeys robots.txt, waits 1 s between requests to one host, identifies itself as `JobDeputyBot`.
 - **Bounded:** 5 s to connect, 20 s and 5 MB per page, 5 redirects, at most 10 extra requests within 150 s.
 - **Clear failures:** login pages, JavaScript-only pages, 403 or 429 (blocked), and 404 or 410 (gone) each become a reason on the crawl.
+- **Held platforms** (#498, the maintainer's decision of 2026-12-12): while the Workday catalog adapter is off (until the permission request [#503](https://github.com/jobdeputy/jobdeputy/issues/503)), no request goes to a Workday host (`*.myworkdayjobs.com`, `*.myworkdaysite.com`) on any path. The crawl worker's `heldHostCheck` runs first in the fetcher's per-hop check (`beforeHop`, before the catalog's gate, robots.txt and the request), so a redirect to Workday, a robots.txt that redirects there, a list's Workday company and a description are refused before anything is sent (`RefusedHostError`). `readJobs`' `hold` refuses a board a page embeds or redirects to before it is followed. The crawl ends `failed`, `never_read`, with the never-read words ("Your deputy doesn’t read this site, so it can’t bring in jobs from this link."). The gate is #577's: the Workday adapter's switch (`adaptersOnOrNone`); switches that can't be read, or a stack without them, hold. Switching the adapter on lifts it with no deploy. A pasted Workday link is refused by the API before this ([catalog.md](catalog.md), "Bridge links").
 
 ### How a job is stored (T07b)
 
@@ -199,7 +201,7 @@ A link to a GitHub list of open roles (for example SimplifyJobs New-Grad-Positio
 
 - **Submit:** the same `POST /me/crawls`. A `github.com/<owner>/<repo>` link (any path inside it) becomes a crawl with `kind: list`; its source is the repository, in lowercase. It counts as 1 crawl and 1 of the day's **2 lists** (`usage` `DAY#` `lists`), holds the user's one active slot, and uses one AI run (counted at submit, as for a crawl).
 - **Read:** the crawl worker reads the repository's files from its default branch on `raw.githubusercontent.com`: Simplify's `.github/scripts/listings.json` where there is one, else the README's tables (HTML or Markdown, read by their Company, Role, and Location headers). At most 25 MB and 60 s. Neither has roles: `failed`, `not_a_list`.
-- **Choose:** every open role goes through the keyword filter (T08c) and must be in the US (or not say where). Companies are ranked by matching roles, then the best role's priority, the newest role, and the name. The first **20** whose board we can read (Greenhouse, Lever, Ashby, Workday, Workable) are chosen; companies above the cut on other sites are **skipped and counted** (more readers: #64, Workable done; SmartRecruiters, Amazon, Google, Apple, TikTok to come).
+- **Choose:** every open role goes through the keyword filter (T08c) and must be in the US (or not say where). Companies are ranked by matching roles, then the best role's priority, the newest role, and the name. The first **20** whose board we can read (Greenhouse, Lever, Ashby, Workday, Workable; Workday only while its catalog adapter is on, #498) are chosen; companies above the cut on other sites are **skipped and counted** (more readers: #64, Workable done; SmartRecruiters, Amazon, Google, Apple, TikTok to come).
 - **Crawl:** each chosen company becomes a **company crawl**: a `crawls` item (`trigger: list`, `parentCrawlId`, `aiSource: none`) written `queued`, so the same stream, Pipe, and queue hand it to the crawl worker. At most **3** are queued or running at once (the queue's own concurrency, 2, still applies). A board with a crawl in progress is passed over (`list.busy`); a board whose crawl has ended is taken over. Company crawls are not counted against the day, and `GET /me/crawls` leaves them out.
 - **See it** (Jobs page, #50 PR B): the deputy reads the list, then its companies with a bar ("5 of 20 companies read"); the companies show as each one is read; then the jobs read at how many companies, and the companies skipped, failed, or already being read. `GET /me/crawls/{id}` gives `updatedAt`, so the page's stall check matches the API's 60 minutes.
 - **End:** each company crawl's `finish` tells its list run in the same transaction; the worker then moves the list on. The last one ends the list: its stats are the company crawls' added up, and its candidates are the **50** best across them (each company's first, then each one's second, …). Ending `succeeded` with an AI source starts the [relevance](relevance.md) run on the list, once.
@@ -217,7 +219,7 @@ sequenceDiagram
   API->>DB: request: list crawl queued, DAY# crawls + 1 and lists + 1, ACTIVE slot
   DB-->>W: stream → Pipe → queue: the list crawl
   W->>GH: listings.json, else README.md
-  W->>W: keyword filter, US places, rank companies, top 20 readable
+  W->>W: keyword filter, US places, rank companies, top 20 readable<br/>(Workday only while its adapter is on)
   W->>DB: list: companies chosen, skipped (once)
   loop while fewer than 3 in progress and companies wait
     W->>DB: transaction: list moves on, company crawl queued, board claimed
@@ -241,6 +243,7 @@ sequenceDiagram
 | The admin set `listsPerDay` to 0 | `409 lists-turned-off` at submit (a list already in progress is still returned); nothing counted |
 | The list cannot be moved on after a company crawl ended (a DynamoDB error) | the crawl stays `succeeded`; its message comes back (30 s, 120 s) and moves the list on; the 3rd failure is dead-lettered at once (alarm) |
 | A company's board link is one we would refuse to crawl | not readable when choosing: skipped and counted (the worker checks again before queueing, as a guard) |
+| A company's board is on Workday while the Workday adapter is off (#498, until #503), or the switches can't be read | not picked: the company's other board link if a row has one, else skipped and counted ("companies skipped: their sites can’t be read yet"); no request to Workday. A company crawl that still reaches Workday (a list chosen before) is refused by the fetcher and ends `never_read` |
 
 ## 4. The user sees the result
 

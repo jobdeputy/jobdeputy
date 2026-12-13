@@ -5,8 +5,10 @@ import {
   adapterForUrl,
   type Board,
   boardKey,
+  boardTarget,
   broughtBoards,
   type CatalogOnlyBoard,
+  hostHeld,
   isCatalogOnly,
   isNeverRead,
   missingSite,
@@ -39,6 +41,7 @@ import {
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
+  adaptersOnOrNone,
   CRAWL_ERRORS,
   CRAWL_PAGE_RETENTION_TAG,
   crawlKeys,
@@ -177,6 +180,40 @@ export class ListHandOffError extends Error {
 export function refusedHost(host: string): boolean {
   const login = LOGIN_ONLY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
   return !login && isNeverRead(host);
+}
+
+/**
+ * #498 (the maintainer's decision, 2026-12-12): for one crawl attempt, refuses a host on a
+ * platform held until its adapter is on (`hostHeld`: Workday's, until #503) with
+ * `RefusedHostError`, before anything is requested of it. The person sees the never-read words.
+ * The switches are read once an attempt, and only for such a host; switches that can't be read,
+ * or a stack without them, count as all off: held.
+ */
+export function heldHostCheck(
+  catalog: Pick<CrawlCatalogDeps, 'switches'> | undefined,
+): (host: string) => Promise<void> {
+  let on: Promise<readonly string[]> | undefined;
+  return async (host) => {
+    // Most hosts are on no held platform: no switch is read for them.
+    if (!hostHeld(host, NONE_ON)) return;
+    on ??= adaptersOnOrNone(catalog?.switches, (error) =>
+      logger.warn('Could not read the catalog switches; a held host is refused', {
+        error: error as Error,
+      }),
+    );
+    if (!hostHeld(host, await on)) return;
+    logger.info('Host held until its adapter is on', { host });
+    throw new RefusedHostError(host);
+  };
+}
+
+/** No adapter on: `hostHeld` then says whether the host's platform is held at all. */
+const NONE_ON: readonly string[] = [];
+
+/** The host a board is read from (Workday's tenant host). */
+function boardHost(board: Board): string {
+  const { adapter, ref } = boardTarget(board);
+  return adapter.host(ref);
 }
 
 /** The user-facing message, with a safe technical detail (for example "HTTP 502") when there is one. */
@@ -458,6 +495,9 @@ export async function processRecord(
   };
 
   const { catalog } = deps;
+  // #498: a platform held until its adapter is on (Workday's, until #503) is never requested, on
+  // any hop: a redirect, a board a page embeds, a list's company, a description, a robots.txt.
+  const hold = heldHostCheck(catalog);
   // #374: the catalog is asked once per board in this attempt, before the board is requested at
   // all: by the link, by a page that embeds it, and on the redirect hop that would reach it.
   const gateOf = catalog ? gateOncePerBoard((b: Board) => gateBoard(b, catalog)) : undefined;
@@ -468,30 +508,29 @@ export async function processRecord(
   // #462: a host no adapter names is asked as a sitemap board (`sitemap:<host>`), once a host.
   const gateHost = catalog ? gateOncePerKey((key) => gateByRow(key, catalog)) : undefined;
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
-  const fetch = deps.newFetcher(
-    gateOf
-      ? async (url, hop) => {
-          const found = adapterForUrl(url);
-          // #462: a sitemap board covers its whole host, its robots.txt included.
-          if (found === undefined) {
-            const key = sitemapHostKey(url);
-            if (gateHost && key !== undefined) await gateHost(key);
-          }
-          // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
-          if (url.pathname === '/robots.txt') return;
-          const board = boardForUrl(url.href);
-          if (board === undefined) {
-            // #392: a Gem link is read as a page, but never once its employer opted out.
-            if (gateOnly && found && isCatalogOnly(found.ref)) await gateOnly(found.ref);
-            return;
-          }
-          const answer = await gateOf(board);
-          // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
-          if (answer.kind === 'catalog')
-            throw new AnswerFromCatalog(answer.catalog, board, undefined, 0, hop.pageRequested);
-        }
-      : undefined,
-  );
+  const fetch = deps.newFetcher(async (url, hop) => {
+    // Held first: the catalog is not asked about a board that is not requested.
+    await hold(url.hostname);
+    if (!gateOf) return;
+    const found = adapterForUrl(url);
+    // #462: a sitemap board covers its whole host, its robots.txt included.
+    if (found === undefined) {
+      const key = sitemapHostKey(url);
+      if (gateHost && key !== undefined) await gateHost(key);
+    }
+    // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
+    if (url.pathname === '/robots.txt') return;
+    const board = boardForUrl(url.href);
+    if (board === undefined) {
+      // #392: a Gem link is read as a page, but never once its employer opted out.
+      if (gateOnly && found && isCatalogOnly(found.ref)) await gateOnly(found.ref);
+      return;
+    }
+    const answer = await gateOf(board);
+    // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
+    if (answer.kind === 'catalog')
+      throw new AnswerFromCatalog(answer.catalog, board, undefined, 0, hop.pageRequested);
+  });
   try {
     if (crawl.kind === 'list') {
       const summary = await withDeadline(
@@ -538,6 +577,7 @@ export async function processRecord(
           const reading = await readJobs(crawl.url, fetch, {
             now: deps.now(),
             sleep: deps.sleep,
+            hold: (board) => hold(boardHost(board)),
             ...(gateOf ? { gate: gateOf } : {}),
           });
           await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
@@ -862,8 +902,16 @@ function defaultDeps(): CrawlWorkerDeps {
     sources: SOURCES_TABLE_NAME,
     audit: AUDIT_TABLE_NAME,
   });
+  const catalog = crawlCatalogDeps(client, async () => (await limits()).costMode);
   const lists: ListRunDeps = {
     lists: listRuns,
+    // #498: a list's companies on a platform held until its adapter is on are not picked.
+    adaptersOn: () =>
+      adaptersOnOrNone(catalog?.switches, (error) =>
+        logger.warn('Could not read the catalog switches; held companies are skipped', {
+          error: error as Error,
+        }),
+      ),
     getCrawl: (userId, crawlId) => crawls.getCrawl(userId, crawlId),
     getSource: (userId, sourceId) => crawls.getSource(userId, sourceId),
     finish: (crawl, outcome, audit) => crawls.finish(crawl, outcome, audit),
@@ -891,7 +939,7 @@ function defaultDeps(): CrawlWorkerDeps {
       });
       return (url, options) => fetcher.fetch(url, options);
     },
-    ...withCatalog(crawlCatalogDeps(client, async () => (await limits()).costMode)),
+    ...withCatalog(catalog),
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),
     sightings: (userId, jobIds) => jobs.sightings(userId, jobIds),
     listedJobIds: async (userId, sourceId) => {

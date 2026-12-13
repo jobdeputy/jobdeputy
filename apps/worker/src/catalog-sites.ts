@@ -309,6 +309,8 @@ async function readHost(
     return { kind: 'not_now', code: 'lane_waiting', requests };
   }
   const fetcher = deps.fetcher({
+    // Only Workday's hosts are read here (#572: a hop to another platform's is refused).
+    adapter: 'workday',
     // Before every request that goes out, a redirect's hops too: the lane's next slot, claimed
     // on the lane so the gap holds with visits and checks running at the same time (#452), and
     // no sooner than the step's own pace.

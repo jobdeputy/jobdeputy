@@ -42,7 +42,9 @@ const listings = (n: number) =>
  * only from the position read and below the concurrency, a board claimed only when free (or
  * the ended crawl named), `finish` once.
  */
-function setup(options: { companies?: number; aiSource?: Crawl['aiSource'] } = {}) {
+function setup(
+  options: { companies?: number; aiSource?: Crawl['aiSource']; listings?: string } = {},
+) {
   const crawls = new Map<string, Crawl>();
   const sources = new Map<string, Source>();
   crawls.set(LIST, {
@@ -69,7 +71,7 @@ function setup(options: { companies?: number; aiSource?: Crawl['aiSource'] } = {
       url,
       status: 200,
       contentType: 'text/plain',
-      body: new TextEncoder().encode(listings(options.companies ?? 5)),
+      body: new TextEncoder().encode(options.listings ?? listings(options.companies ?? 5)),
       redirects: [],
     };
   });
@@ -132,6 +134,7 @@ function setup(options: { companies?: number; aiSource?: Crawl['aiSource'] } = {
     storePage: vi.fn(async () => undefined),
     fitInputs: vi.fn(async () => INPUTS),
     limits: vi.fn(async () => DEFAULT_CRAWL_LIMITS),
+    adaptersOn: vi.fn(async (): Promise<readonly string[]> => []),
     newId: () => `01J8ZQ4Y3N5W6X7Y8Z9A0B${String(1000 + ids++)}`,
   } satisfies ListRunDeps;
 
@@ -212,6 +215,57 @@ describe('runList (#50)', () => {
       stats: { jobsFound: 0, companies: { succeeded: 0, failed: 0 } },
     });
     expect(list().candidates).toBeUndefined();
+  });
+
+  describe('a list with Workday companies (#498: held until #503)', () => {
+    const rows = JSON.stringify([
+      ...JSON.parse(listings(2)),
+      {
+        company_name: 'Acme',
+        title: 'Software Engineer',
+        locations: ['Austin, TX'],
+        url: 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin/Engineer_JR1',
+        date_posted: 2000,
+      },
+      {
+        company_name: 'Globex',
+        title: 'Software Engineer',
+        locations: ['Austin, TX'],
+        url: 'https://wd3.myworkdaysite.com/recruiting/globex/Careers/job/Austin/Engineer_JR2',
+        date_posted: 2000,
+      },
+    ]);
+
+    it.each([
+      ['off', async (): Promise<readonly string[]> => []],
+      ['on for other adapters only', async (): Promise<readonly string[]> => ['greenhouse']],
+    ])('reads its other companies and no Workday board while the adapter is %s', async (_w, on) => {
+      const { deps, list, fetch } = setup({ listings: rows });
+      deps.adaptersOn.mockImplementation(on);
+      expect(await runList(list(), deps)).toEqual({
+        rows: 4,
+        matched: 4,
+        companies: 2,
+        skipped: 2,
+      });
+      expect(list().list?.companies.map((c) => c.url)).toEqual([
+        'https://job-boards.greenhouse.io/co0',
+        'https://job-boards.greenhouse.io/co1',
+      ]);
+      // The list file only: no request to any Workday host, and no Workday crawl queued.
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([`${RAW}${LISTINGS_PATH}`]);
+      const queued = deps.lists.queueCompany.mock.calls.map(([, , company]) => company.url);
+      expect(queued).toHaveLength(2);
+      expect(queued.filter((url) => /myworkday(jobs|site)\.com/.test(url))).toEqual([]);
+    });
+
+    it('picks the Workday companies once the adapter is on', async () => {
+      const { deps, list } = setup({ listings: rows });
+      deps.adaptersOn.mockResolvedValue(['workday']);
+      await runList(list(), deps);
+      expect(list().list?.companies.map((c) => c.name)).toEqual(['Acme', 'Globex', 'Co0', 'Co1']);
+      expect(list().list?.skipped).toBe(0);
+    });
   });
 });
 

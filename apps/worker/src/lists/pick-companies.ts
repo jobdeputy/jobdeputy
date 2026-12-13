@@ -1,4 +1,4 @@
-import { type Board, boardFromUrl, boardKey } from '@jobdeputy/catalog';
+import { type Board, boardFromUrl, boardKey, hostHeld } from '@jobdeputy/catalog';
 import { parseCrawlUrl } from '@jobdeputy/shared';
 import { countryInText, type FilterProfile, filterJob } from '../relevance/code-filter.js';
 import type { ListRow } from './parse.js';
@@ -51,12 +51,17 @@ interface Site {
 
 /**
  * The first board among a row's links. `testHost` (dev stacks' test list only): a link to the
- * test site is a company site of its own.
+ * test site is a company site of its own. #498: a link on a platform held until its adapter is
+ * on (`hostHeld`: Workday's, until #503) is no board we may read.
  */
-function siteOf(row: ListRow, testHost: string | undefined): Site | undefined {
+function siteOf(
+  row: ListRow,
+  testHost: string | undefined,
+  adaptersOn: readonly string[],
+): Site | undefined {
   for (const link of row.links) {
     const checked = parseCrawlUrl(link);
-    if (!checked.ok) continue;
+    if (!checked.ok || hostHeld(checked.url.hostname, adaptersOn)) continue;
     if (testHost !== undefined && checked.url.hostname === testHost) {
       return { key: `test:${checked.normalizedUrl}`, url: checked.normalizedUrl };
     }
@@ -97,12 +102,14 @@ interface Tally {
  * by how many of their roles match (then the best role's priority, the newest role, and the
  * name), and the first `max` whose board we can read are taken. A company's board is the one
  * most of its matching roles link to; companies we cannot read are skipped and counted.
+ * #498: `adaptersOn` (none when not given) says which held platforms (Workday's, until #503) may
+ * be read: a company only on a held one is one we cannot read yet, skipped and counted.
  */
 export function pickCompanies(
   rows: ListRow[],
   profile: FilterProfile,
   max: number,
-  options: { country?: string; testHost?: string } = {},
+  options: { country?: string; testHost?: string; adaptersOn?: readonly string[] } = {},
 ): Picked {
   const country = options.country ?? LIST_COUNTRY;
   const byCompany = new Map<string, Tally>();
@@ -126,7 +133,7 @@ export function pickCompanies(
     tally.matches += 1;
     tally.priority = Math.max(tally.priority, verdict.priority);
     tally.postedAt = Math.max(tally.postedAt, row.postedAt ?? 0);
-    const site = siteOf(row, options.testHost);
+    const site = siteOf(row, options.testHost, options.adaptersOn ?? []);
     if (site) {
       const seen = tally.sites.get(site.key);
       tally.sites.set(site.key, { site, count: (seen?.count ?? 0) + 1 });
