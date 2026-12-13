@@ -759,6 +759,9 @@ describe('GET /me/matches (#52)', () => {
     ['a', 'b', 'c', 'd', 'e'].map((c) =>
       job({ jobId: id(c), title: c.toUpperCase(), lastSeenAt: recent, ...over[c] }),
     );
+  /** #539: each job's `coolingDownReason`, by title. */
+  const reasons = (body: { jobs: { title: string; coolingDownReason?: string }[] }) =>
+    Object.fromEntries(body.jobs.map((j) => [j.title, j.coolingDownReason]));
   const call = async (jobs: Job[], perCompany?: number, query?: Record<string, string>) => {
     const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
       jobs.filter((j) => ids.includes(j.jobId)),
@@ -929,6 +932,14 @@ describe('GET /me/matches (#52)', () => {
     });
     expect(body.cooldown).toEqual({ limit: 3, days: 30 });
     expect(d.applications.list).toHaveBeenCalledWith('user-a');
+    // #539: real applications reach the limit: the reason is the limit.
+    expect(reasons(body)).toEqual({
+      A: 'limit',
+      B: 'limit',
+      E: 'limit',
+      C: undefined,
+      D: undefined,
+    });
   });
 
   it('a brought job matched to a board counts that board’s applications too (#518)', async () => {
@@ -1027,6 +1038,57 @@ describe('GET /me/matches (#52)', () => {
     // A holds the packet: it can still be applied to by hand.
     expect(until.A).toBeUndefined();
     expect(until.C).toBeUndefined();
+    // #539: only the packet brings Acme to the limit: held, not the limit.
+    expect(reasons(body)).toEqual({
+      A: undefined,
+      B: 'held',
+      E: 'held',
+      C: undefined,
+      D: undefined,
+    });
+  });
+
+  it('#539: applications at the limit with a packet still out say the limit, not the packet', async () => {
+    const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
+      stored({ c: { companyKey: 'lever:globex' }, d: { companyKey: 'ashby:initech' } }).filter(
+        (j) => ids.includes(j.jobId),
+      ),
+    );
+    const d = deps({ getSummaries }, shown);
+    d.applications.list.mockResolvedValue(
+      new Map([
+        // Acme: three applications, and job A's packet out until 12:30.
+        [
+          'greenhouse:acme',
+          {
+            applied: {
+              x1: '2026-09-20T08:00:00.000Z',
+              x2: '2026-10-01T00:00:00.000Z',
+              x3: '2026-10-02T00:00:00.000Z',
+            },
+            held: {
+              A1: {
+                jobId: id('a'),
+                reservedAt: '2026-10-10T11:30:00.000Z',
+                expiresAt: '2026-10-10T12:30:00.000Z',
+              },
+            },
+          },
+        ],
+      ]),
+    );
+    const body = JSON.parse((await route(event('GET /me/matches'), d)).body as string);
+    // A: the applications alone (its own packet never counts); B and E: both, still the limit.
+    expect(reasons(body)).toEqual({
+      A: 'limit',
+      B: 'limit',
+      E: 'limit',
+      C: undefined,
+      D: undefined,
+    });
+    const b = body.jobs.find((j: { title: string }) => j.title === 'B');
+    // The oldest application leaves the window at 10-20 08:00, while the packet still counts.
+    expect(b.coolingDownUntil).toBe('2026-10-20T08:00:00.000Z');
   });
 
   it('keeps a brought job 90 days after it was brought (#385)', async () => {

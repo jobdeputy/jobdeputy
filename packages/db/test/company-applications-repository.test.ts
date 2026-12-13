@@ -6,6 +6,7 @@ import {
   CompanyApplicationsRepository,
   cooldownKeys,
   cooldownTimes,
+  coolingDown,
   mergeApplied,
   type StageGuardCheck,
 } from '../src/index.js';
@@ -436,6 +437,38 @@ describe('a reserved packet holds the cooldown (#529)', () => {
       expect(until('j2', LATER)).toBe(hold('j1').expiresAt);
       expect(until('j1', LATER)).toBeUndefined();
       expect(until('j2', new Date(hold('j1').expiresAt))).toBeUndefined();
+    });
+
+    it('#539: a cooldown only the hold makes is held; its own job is not cooling at all', async () => {
+      const { repo } = await packetOut();
+      const items = [...(await repo.list(USER)).values()];
+      expect(coolingDown(items, 'j2', LATER, rule)).toEqual({
+        until: hold('j1').expiresAt,
+        reason: 'held',
+      });
+      expect(coolingDown(items, 'j1', LATER, rule)).toBeUndefined();
+      expect(coolingDown(items, 'j2', new Date(hold('j1').expiresAt), rule)).toBeUndefined();
+    });
+
+    it('#539: real applications at the limit are the limit, with or without a hold running', async () => {
+      const { guard, write, repo } = await packetOut();
+      await write(await guard.check(job('z'), apply, new Date(daysAgo(5))));
+      const items = [...(await repo.list(USER)).values()];
+      // Three applications and j1's packet: the limit, until the oldest ages out.
+      const limitEnds = new Date(Date.parse(daysAgo(20)) + 30 * 86_400_000).toISOString();
+      expect(coolingDown(items, 'j2', LATER, rule)).toEqual({ until: limitEnds, reason: 'limit' });
+      // j1's own packet never counts: the applications alone still reach the limit.
+      expect(coolingDown(items, 'j1', LATER, rule)).toEqual({ until: limitEnds, reason: 'limit' });
+      // Once the hold's hour is over, the applications alone: still the limit.
+      expect(coolingDown(items, 'j2', new Date(hold('j1').expiresAt), rule)).toEqual({
+        until: limitEnds,
+        reason: 'limit',
+      });
+      // One of them, the job's own entry, never counts: two applications and the hold are held.
+      expect(coolingDown(items, 'z', LATER, rule)).toEqual({
+        until: hold('j1').expiresAt,
+        reason: 'held',
+      });
     });
 
     it('a packet reserved between the read and the write fails the apply’s version: read again, recorded with the hold kept', async () => {
