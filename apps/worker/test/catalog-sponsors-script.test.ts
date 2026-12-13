@@ -5,6 +5,7 @@ import {
   buildSponsorMaps,
   describeMap,
   formatCoverage,
+  olderThanStored,
   parseSponsorsArgs,
   SponsorsRefused,
   sponsorCoverage,
@@ -116,5 +117,24 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
     expect(
       sponsorCoverage([check('greenhouse:stripe', 'pass', 'Stripe'), later], maps).boards,
     ).toBe(0);
+  });
+
+  it('refuses a map older than the stored one, and allows the same or a newer one (#399)', () => {
+    const base = {
+      source: 'uscis_h1b' as const,
+      country: 'US' as const,
+      fiscalYear: 2026,
+      asOf: '2026-12-13',
+      employers: {},
+    };
+    expect(olderThanStored(base, { ...base, asOf: '2026-12-11' })).toMatch(/newer than this one/);
+    expect(olderThanStored(base, { ...base, fiscalYear: 2025, asOf: '2027-01-01' })).toMatch(
+      /FY2026/,
+    );
+    expect(olderThanStored(base, base)).toBeUndefined();
+    expect(olderThanStored(base, { ...base, fiscalYear: 2027 })).toBeUndefined();
+    // Nothing stored, or something that is no map: no refusal.
+    expect(olderThanStored(undefined, base)).toBeUndefined();
+    expect(olderThanStored({ oops: 1 }, base)).toBeUndefined();
   });
 });

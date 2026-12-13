@@ -4,6 +4,7 @@ import {
   buildUkMap,
   buildUscisMap,
   employerSponsor,
+  fromNewerFile,
   indexSponsors,
   isSponsorMap,
   matchSponsor,
@@ -11,6 +12,7 @@ import {
   SPONSOR_UNREAD,
   type SponsorMap,
   sponsorFacet,
+  sponsorFiles,
 } from '../src/sponsors.js';
 
 // The USCIS hub's columns, as its FY2023 export has them.
@@ -138,7 +140,7 @@ describe('buildUkMap (#399)', () => {
 
 describe('matchSponsor (#399)', () => {
   const name = (index: typeof usIndex, company: string, state?: string) => {
-    const found = matchSponsor(index, company, state);
+    const found = matchSponsor(index, company, state === undefined ? undefined : [state]);
     return found && `${found.how} ${found.record.name}`;
   };
 
@@ -186,6 +188,12 @@ describe('matchSponsor (#399)', () => {
     expect(name(usIndex, 'Meta Platforms Holdings')).toBeUndefined();
   });
 
+  it('never matches a name that is a built-in property of an object', () => {
+    for (const company of ['Constructor', 'toString', 'Value Of', 'hasOwnProperty', '__proto__']) {
+      expect(name(usIndex, company), company).toBeUndefined();
+    }
+  });
+
   it('never matches an empty or unrelated name', () => {
     expect(name(usIndex, '')).toBeUndefined();
     expect(name(usIndex, 'Inc.')).toBeUndefined();
@@ -199,6 +207,51 @@ describe('matchSponsor (#399)', () => {
       asOf: '2026-12-12',
     });
     expect(matchSponsor(ukIndex, 'Anthropic')).not.toHaveProperty('fiscalYear');
+  });
+});
+
+describe('the files a reading consulted (#399)', () => {
+  const stored = {
+    source: 'uscis_h1b' as const,
+    matchedName: 'ACME INC',
+    fiscalYear: 2026,
+    asOf: '2026-12-13',
+  };
+
+  it('says a stored record came from a newer file than the one consulted', () => {
+    expect(fromNewerFile(stored, { uscis_h1b: { fiscalYear: 2025, asOf: '2026-12-20' } })).toBe(
+      true,
+    );
+    expect(fromNewerFile(stored, { uscis_h1b: { fiscalYear: 2026, asOf: '2026-12-01' } })).toBe(
+      true,
+    );
+    expect(fromNewerFile(stored, { uscis_h1b: { fiscalYear: 2026, asOf: '2026-12-13' } })).toBe(
+      false,
+    );
+    expect(fromNewerFile(stored, { uscis_h1b: { fiscalYear: 2027, asOf: '2026-12-01' } })).toBe(
+      false,
+    );
+    // Another source, or none consulted: no say.
+    expect(fromNewerFile(stored, { uk_sponsor_register: { asOf: '2020-01-01' } })).toBe(false);
+    expect(fromNewerFile(stored, undefined)).toBe(false);
+  });
+
+  it('lists the loaded files for the job’s countries only', () => {
+    const lookup = { us: usIndex, gb: ukIndex };
+    expect(sponsorFiles(lookup, ['US'])).toEqual({
+      uscis_h1b: { fiscalYear: 2023, asOf: '2026-12-12' },
+    });
+    expect(sponsorFiles(lookup, ['GB', 'US'])).toHaveProperty('uk_sponsor_register', {
+      asOf: '2026-12-11',
+    });
+    expect(sponsorFiles(lookup, ['IN'])).toEqual({});
+    expect(sponsorFiles(undefined, ['US'])).toEqual({});
+  });
+
+  it('refuses a stored file whose states are not a list of codes', () => {
+    const bad = { ...us, employers: { acme: { name: 'ACME', states: 'CA' } } };
+    expect(isSponsorMap(bad, 'uscis_h1b')).toBe(false);
+    expect(isSponsorMap(us, 'uscis_h1b')).toBe(true);
   });
 });
 

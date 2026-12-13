@@ -283,14 +283,18 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
   return { map, aliases: cleaned, byFirstWord };
 }
 
+/** A source's record for a key: its own, never `Object.prototype`'s ("constructor"). */
+const own = (map: SponsorMap, key: string): SponsorRecord | undefined =>
+  Object.hasOwn(map.employers, key) ? map.employers[key] : undefined;
+
 /**
- * The employer a company name names in a source, or none. `state` is the board's US state, when
- * it has one: a one-word name must then be on a petition from that state.
+ * The employer a company name names in a source, or none. `states`: the US states the job is
+ * in, when its places say: a one-word name must then be on a petition from one of them.
  */
 export function matchSponsor(
   index: SponsorIndex,
   company: string,
-  state?: string,
+  states?: readonly string[],
 ): SponsorMatch | undefined {
   const key = normalizeEmployer(company);
   if (!key) return undefined;
@@ -306,27 +310,28 @@ export function matchSponsor(
   // A reviewed alias first: it can also send a brand away from a namesake.
   const alias = index.aliases.get(key);
   if (alias === null) return undefined;
-  const named = alias?.find((legal) => map.employers[legal] !== undefined);
-  if (named !== undefined) return found('alias', map.employers[named]);
+  const named = alias?.find((legal) => own(map, legal) !== undefined);
+  if (named !== undefined) return found('alias', own(map, named));
   // A source's keys keep a leading "the". One word ("Ramp") matches only that word and a legal
   // form ("Ramp Inc"), never "The Ramp", and in the board's state: a single word is too often
   // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
   const said = normalizeEmployer(company, true);
   if (!key.includes(' ')) {
     // As said: "The Ramp" is the source's "The Ramp", "Ramp" its "Ramp Inc".
-    const exact = map.employers[said];
-    const sameState = !state || !exact?.states || exact.states.includes(state.toUpperCase());
+    const exact = own(map, said);
+    const sameState =
+      !states?.length || !exact?.states || states.some((state) => exact.states?.includes(state));
     if (exact && sameState) return found('exact', exact);
     return undefined;
   }
-  const exact = map.employers[said] ?? map.employers[key] ?? map.employers[`the ${key}`];
+  const exact = own(map, said) ?? own(map, key) ?? own(map, `the ${key}`);
   if (exact) return found('exact', exact);
   // "Acme Robotics" is "Acme Robotics Systems" only when no other employer starts so.
   const words = key.split(' ');
   const starting = (index.byFirstWord.get(words[0] as string) ?? []).filter((other) =>
     other.startsWith(`${key} `),
   );
-  return starting.length === 1 ? found('prefix', map.employers[starting[0] as string]) : undefined;
+  return starting.length === 1 ? found('prefix', own(map, starting[0] as string)) : undefined;
 }
 
 /** What a job's own text said about sponsorship (`readItFacts`), if anything. */
@@ -360,7 +365,10 @@ export function isSponsorMap(value: unknown, source: RegisterSource): value is S
       record !== null &&
       typeof (record as SponsorRecord).name === 'string' &&
       ((record as SponsorRecord).approvals === undefined ||
-        typeof (record as SponsorRecord).approvals === 'number'),
+        typeof (record as SponsorRecord).approvals === 'number') &&
+      ((record as SponsorRecord).states === undefined ||
+        (Array.isArray((record as SponsorRecord).states) &&
+          (record as SponsorRecord).states?.every((state) => typeof state === 'string'))),
   );
 }
 
@@ -398,6 +406,7 @@ export function employerSponsor(
   lookup: SponsorLookup | undefined,
   employer: string,
   countries: readonly string[],
+  usStates: readonly string[] = [],
 ): EmployerSponsor | typeof SPONSOR_UNREAD | undefined {
   const tried = (['us', 'gb'] as const).filter((key) =>
     countries.includes(key === 'us' ? 'US' : 'GB'),
@@ -407,8 +416,47 @@ export function employerSponsor(
   for (const key of tried) {
     if (lookup.unread?.includes(key)) return SPONSOR_UNREAD;
     const index = lookup[key];
-    const match = index && matchSponsor(index, employer);
+    const match = index && matchSponsor(index, employer, key === 'us' ? usStates : undefined);
     if (match) return storedSponsor(match);
   }
   return undefined;
+}
+
+/** Which file of a source a reading consulted: its fiscal year and day. */
+export interface SponsorFileDate {
+  fiscalYear?: number;
+  asOf: string;
+}
+export type SponsorFiles = Partial<Record<RegisterSource, SponsorFileDate>>;
+
+/** The files a reading for these countries consults (loaded ones only). */
+export function sponsorFiles(lookup: SponsorLookup | undefined, countries: readonly string[]) {
+  const files: SponsorFiles = {};
+  for (const key of ['us', 'gb'] as const) {
+    const map = countries.includes(key === 'us' ? 'US' : 'GB') ? lookup?.[key]?.map : undefined;
+    if (map) {
+      files[map.source] = {
+        asOf: map.asOf,
+        ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+      };
+    }
+  }
+  return files;
+}
+
+/**
+ * #399: a stored record from a newer file of its source than the one a reading consulted: a
+ * container may hold the last file for up to an hour after a refresh, and must neither replace
+ * nor remove what a newer file gave.
+ */
+export function fromNewerFile(
+  stored: EmployerSponsor | undefined,
+  files: SponsorFiles | undefined,
+): boolean {
+  const consulted = stored && files?.[stored.source];
+  if (!stored || !consulted) return false;
+  if ((stored.fiscalYear ?? 0) !== (consulted.fiscalYear ?? 0)) {
+    return (stored.fiscalYear ?? 0) > (consulted.fiscalYear ?? 0);
+  }
+  return stored.asOf > consulted.asOf;
 }

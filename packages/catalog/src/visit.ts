@@ -3,6 +3,7 @@ import { TEXT_TRIES } from './details.js';
 import { afterFieldChange } from './facets.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { type BoardTier, boardTier, FAILING_AFTER, nextVisitAt, nextWave } from './plan.js';
+import { fromNewerFile, type SponsorFiles } from './sponsors.js';
 
 /**
  * #372 (docs/flows/catalog.md, "Visits"): the rules of one visit to a board, as plain functions.
@@ -161,6 +162,8 @@ export interface JobReading extends Classification {
    * failed). A stored job keeps its `sponsor`; a new one has none until a later visit.
    */
   sponsorUnread?: true;
+  /** #399: the sponsor files this reading consulted, so a newer file's record is kept. */
+  sponsorFiles?: SponsorFiles;
 }
 
 /** The feed's own values of a listed job, as `asListed` keeps them. */
@@ -361,27 +364,28 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
   };
-  if (reading.sponsorUnread) SPONSOR_UNREAD_POSTINGS.add(value);
+  if (reading.sponsorUnread || reading.sponsorFiles) {
+    SPONSOR_READS.set(value, {
+      ...(reading.sponsorUnread ? { sponsorUnread: true } : {}),
+      ...(reading.sponsorFiles ? { sponsorFiles: reading.sponsorFiles } : {}),
+    });
+  }
   return value;
 }
 
 /**
- * #399: postings read while their sponsor source was unread. Kept beside the posting, not on
- * it, so the mark is never stored: `diffListed` keeps the stored job's `sponsor` for these.
+ * #399: how each posting's sponsor record was read (its source unread, the files consulted).
+ * Kept beside the posting, not on it, so none of it is stored.
  */
-const SPONSOR_UNREAD_POSTINGS = new WeakSet<Posting>();
+type SponsorRead = Pick<JobReading, 'sponsorUnread' | 'sponsorFiles'>;
+const SPONSOR_READS = new WeakMap<Posting, SponsorRead>();
 
-/**
- * #399: a record from an older file of the same source than the stored one (an earlier fiscal
- * year, or the same year published earlier): containers reload their files within the hour, so
- * one may still hold the last file for a while.
- */
-function olderSponsor(next: CatalogJob['sponsor'], stored: CatalogJob['sponsor']): boolean {
-  if (next === undefined || stored === undefined || next.source !== stored.source) return false;
-  if ((next.fiscalYear ?? 0) !== (stored.fiscalYear ?? 0)) {
-    return (next.fiscalYear ?? 0) < (stored.fiscalYear ?? 0);
-  }
-  return next.asOf < stored.asOf;
+/** #399: whether a write keeps the stored job's record over what this reading gave. */
+function keepsSponsor(stored: CatalogJob, read: SponsorRead | undefined): boolean {
+  return (
+    stored.sponsor !== undefined &&
+    (read?.sponsorUnread === true || fromNewerFile(stored.sponsor, read?.sponsorFiles))
+  );
 }
 
 /** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
@@ -714,7 +718,7 @@ export function diffListed(
         // No version gate: `withReading` is `undefined` when the reading gives what is stored.
         let again: CatalogJob | 'unread' | undefined = withReading(
           old,
-          SPONSOR_UNREAD_POSTINGS.has(next) ? { ...next, sponsorUnread: true } : next,
+          { ...next, ...SPONSOR_READS.get(next) },
           now,
           options.wantsDescription,
         );
@@ -826,10 +830,7 @@ export function diffListed(
           ? { remoteCountries: old.remoteCountries }
           : {}),
         // #399: a source that could not be read takes no record away.
-        ...((SPONSOR_UNREAD_POSTINGS.has(next) || olderSponsor(next.sponsor, old.sponsor)) &&
-        old.sponsor !== undefined
-          ? { sponsor: old.sponsor }
-          : {}),
+        ...(keepsSponsor(old, SPONSOR_READS.get(next)) ? { sponsor: old.sponsor } : {}),
         firstSeenAt: old.firstSeenAt,
         changedAt: revisedOnly ? old.changedAt : at,
         rev: old.rev + 1,
@@ -927,7 +928,11 @@ export function reclassifiedJob(
 ): CatalogJob | undefined {
   return withReading(
     stored,
-    { ...readingAttributes(reading), ...(reading.sponsorUnread ? { sponsorUnread: true } : {}) },
+    {
+      ...readingAttributes(reading),
+      ...(reading.sponsorUnread ? { sponsorUnread: true } : {}),
+      ...(reading.sponsorFiles ? { sponsorFiles: reading.sponsorFiles } : {}),
+    },
     now,
     wantsDescription,
   );
@@ -966,7 +971,8 @@ function placeTexts(places: readonly { text: string }[]): string {
 function withReading(
   stored: CatalogJob,
   reading: Partial<CatalogJob> &
-    Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'> & { sponsorUnread?: true },
+    Pick<CatalogJob, 'classifierVersion' | 'locations' | 'field'> &
+    SponsorRead,
   now: Date,
   wantsDescription?: DiffOptions['wantsDescription'],
 ): CatalogJob | undefined {
@@ -974,12 +980,9 @@ function withReading(
     ...Object.fromEntries(
       READ.flatMap((name) => (reading[name] !== undefined ? [[name, reading[name]]] : [])),
     ),
-    // #399: an unread source neither gives nor takes a record, and a container still holding an
-    // older file than the one this record came from does not put the older one back.
-    ...((reading.sponsorUnread || olderSponsor(reading.sponsor, stored.sponsor)) &&
-    stored.sponsor !== undefined
-      ? { sponsor: stored.sponsor }
-      : {}),
+    // #399: an unread source neither gives nor takes a record, nor does an older file than the
+    // one the stored record came from.
+    ...(keepsSponsor(stored, reading) ? { sponsor: stored.sponsor } : {}),
     // As a list visit does (a reread's places are the stored job's own feed values).
     ...(keepsRemote(stored, reading, listedValues(stored).locations)
       ? { remoteCountries: stored.remoteCountries }
@@ -1047,10 +1050,19 @@ function withReading(
             },
           }
         : {}),
-    changedAt: now.toISOString(),
+    // #399: a new sponsor record alone is no change to the posting: `rev` goes up (the
+    // snapshot follows), `changedAt` stays.
+    changedAt: sameButSponsor(stored, next) ? stored.changedAt : now.toISOString(),
     rev: stored.rev + 1,
   };
 }
+
+/** Whether two readings differ in nothing the visit reads but the sponsor record. */
+const sameButSponsor = (a: Partial<CatalogJob>, b: Partial<CatalogJob>) => {
+  const { sponsor: _a, ...restA } = a;
+  const { sponsor: _b, ...restB } = b;
+  return readPart(restA) === readPart(restB);
+};
 
 // ---------------------------------------------------------------------------------------------
 // Closing

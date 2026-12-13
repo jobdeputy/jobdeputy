@@ -19,7 +19,7 @@
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import { JOB_LIMITS } from '../job.js';
-import { employerSponsor, SPONSOR_UNREAD, type SponsorLookup } from '../sponsors.js';
+import { employerSponsor, SPONSOR_UNREAD, type SponsorLookup, sponsorFiles } from '../sponsors.js';
 import { type JobReading, type ListedValues, listedValues } from '../visit.js';
 import { CLASSIFIER_VERSION, type ClassifierOptions, createClassifier } from './classify.js';
 import { isCountryPlace, type JobPlaces, readJobPay, readJobPlaces } from './packs/countries.js';
@@ -110,9 +110,25 @@ export function createJobReaders(
   const withSponsor = (reading: JobReading, employer: string): JobReading => {
     // Readers made without sources (tests, scripts): the reading as it was before #399.
     if (sponsors === undefined) return reading;
-    const sponsor = employerSponsor(sponsors(), employer, reading.countries);
+    const lookup = sponsors();
+    // The US states the job's places name, for a one-word employer name.
+    const usStates = [
+      ...new Set(
+        reading.locations.flatMap((place) =>
+          place.country === 'US' && /^[A-Z]{2}$/.test(place.region ?? '')
+            ? [place.region as string]
+            : [],
+        ),
+      ),
+    ];
+    const sponsor = employerSponsor(lookup, employer, reading.countries, usStates);
     if (sponsor === SPONSOR_UNREAD) return { ...reading, sponsorUnread: true };
-    return sponsor === undefined ? reading : { ...reading, sponsor };
+    const files = sponsorFiles(lookup, reading.countries);
+    return {
+      ...reading,
+      ...(sponsor !== undefined ? { sponsor } : {}),
+      ...(Object.keys(files).length > 0 ? { sponsorFiles: files } : {}),
+    };
   };
 
   const title = (job: ReadableJob, employer: string) =>

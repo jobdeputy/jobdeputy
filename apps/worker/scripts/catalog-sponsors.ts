@@ -23,6 +23,7 @@ import {
   buildSponsorMaps,
   describeMap,
   formatCoverage,
+  olderThanStored,
   parseSponsorsArgs,
   SponsorsRefused,
   sponsorCoverage,
@@ -69,8 +70,12 @@ async function main() {
   process.env.AWS_REGION ??= 'us-east-1';
   const bucket = await documentsBucket(args.stack);
   const files = new CatalogSponsorFiles(new S3Client({}), bucket);
-  for (const map of [maps.us, maps.gb]) {
-    if (!map) continue;
+  const written = [maps.us, maps.gb].filter((map) => map !== undefined);
+  for (const map of written) {
+    const refused = olderThanStored(await files.read(map.source).catch(() => undefined), map);
+    if (refused) throw new SponsorsRefused(refused);
+  }
+  for (const map of written) {
     await files.save(map.source, map);
     console.log(`Wrote s3://${bucket}/${sponsorFileKey(map.source)}`);
   }

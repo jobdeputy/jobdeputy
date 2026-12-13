@@ -531,6 +531,58 @@ describe('the employer’s sponsor record in the reading (#399)', () => {
     expect(reclassifiedJob(newer, sponsored.reread(newer, 'Acme'), NOW)).toBeUndefined();
   });
 
+  it('never takes away a newer file’s record from a container on an older file', () => {
+    lookup = {
+      us: indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear: 2026,
+        asOf: '2026-12-13',
+        employers: { acme: { name: 'ACME INC', approvals: 9 } },
+      }),
+    };
+    const newer = reclassifiedJob(plain(), sponsored.reread(plain(), 'Acme'), NOW) as CatalogJob;
+    // The 2025 file has no Acme at all.
+    lookup = {
+      us: indexSponsors({
+        source: 'uscis_h1b',
+        country: 'US',
+        fiscalYear: 2025,
+        asOf: '2026-01-02',
+        employers: {},
+      }),
+    };
+    expect(reclassifiedJob(newer, sponsored.reread(newer, 'Acme'), NOW)).toBeUndefined();
+    const [changed] = diffListed(
+      [{ ...inUs, title: `${inUs.title} II` }],
+      new Map([[newer.jobId, newer]]),
+      SOURCE,
+      NOW,
+      { classify: sponsored.read, reread: sponsored.reread },
+    ).writes;
+    expect(changed?.job.sponsor).toMatchObject({ fiscalYear: 2026 });
+  });
+
+  it('keeps the job’s changedAt when only its record changed', () => {
+    lookup = { us: usMap(5) };
+    const earlier = { ...plain(), changedAt: '2026-11-01T00:00:00.000Z' };
+    const next = reclassifiedJob(earlier, sponsored.reread(earlier, 'Acme'), NOW) as CatalogJob;
+    expect(next).toMatchObject({ rev: earlier.rev + 1, changedAt: '2026-11-01T00:00:00.000Z' });
+  });
+
+  it('matches a one-word employer only on a petition from a state the job is in', () => {
+    lookup = { us: usMap(5) };
+    const inCa = listed({
+      locations: [{ text: 'San Jose, CA', city: 'San Jose', region: 'CA', country: 'US' }],
+    });
+    const inNy = listed({
+      locations: [{ text: 'New York, NY', city: 'New York', region: 'NY', country: 'US' }],
+    });
+    // usMap's Acme filed from NY only.
+    expect(sponsored.read(inNy, 'Acme').sponsor).toEqual(record(5));
+    expect(sponsored.read(inCa, 'Acme')).not.toHaveProperty('sponsor');
+  });
+
   it('stores it on a new job, as the other attributes of the reading', () => {
     lookup = { us: usMap(5) };
     const [write] = diffListed([inUs], new Map(), SOURCE, NOW, { classify: sponsored.read }).writes;

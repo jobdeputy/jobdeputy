@@ -2,7 +2,9 @@ import { parseArgs } from 'node:util';
 import {
   buildUkMap,
   buildUscisMap,
+  fromNewerFile,
   indexSponsors,
+  isSponsorMap,
   matchSponsor,
   normalizeEmployer,
   SPONSOR_ALIASES,
@@ -196,4 +198,30 @@ export function formatCoverage(coverage: SponsorCoverage): string[] {
     }
   }
   return lines;
+}
+
+/**
+ * #399: why a new map may not replace the stored one, if it may not: it is from an older file
+ * (an earlier fiscal year, or the same one with an earlier day). Visits never let an older
+ * file's record replace a newer one's, so such a write would reach no stored job.
+ */
+export function olderThanStored(stored: unknown, map: SponsorMap): string | undefined {
+  if (!isSponsorMap(stored, map.source)) return undefined;
+  const newer = fromNewerFile(
+    {
+      source: stored.source,
+      matchedName: '',
+      asOf: stored.asOf,
+      ...(stored.fiscalYear !== undefined ? { fiscalYear: stored.fiscalYear } : {}),
+    },
+    {
+      [map.source]: {
+        asOf: map.asOf,
+        ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+      },
+    },
+  );
+  if (!newer) return undefined;
+  const year = (fiscalYear?: number) => (fiscalYear === undefined ? '' : `FY${fiscalYear}, `);
+  return `${map.source}: the stored file (${year(stored.fiscalYear)}as of ${stored.asOf}) is newer than this one (${year(map.fiscalYear)}as of ${map.asOf}); give a later --as-of`;
 }
