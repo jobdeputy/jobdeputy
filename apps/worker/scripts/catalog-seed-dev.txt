@@ -6,3 +6,8 @@ https://jobs.lever.co/palantir
 https://jobs.ashbyhq.com/ramp
 https://apply.workable.com/huggingface/
 https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
+# #395, #397: the platforms' own career sites, the same boards the nightly live check reads
+# (apps/worker/test-live/catalog-boards.live.ts). They are visited only once their adapter is on.
+https://career.teamtailor.com/jobs
+https://workwithus.pinpointhq.com/
+https://careers.zohocorp.com/jobs/Careers
