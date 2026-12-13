@@ -947,7 +947,14 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
  */
 export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
   return postings.map((posting) => {
-    if (posting.sponsorshipTextRead || posting.description === undefined) return posting;
+    // A cut description may have lost the line: a word stored from the whole text stays.
+    if (
+      posting.sponsorshipTextRead ||
+      posting.description === undefined ||
+      posting.descriptionTruncated
+    ) {
+      return posting;
+    }
     const said = readItFacts(posting.description).sponsorship;
     return {
       ...posting,

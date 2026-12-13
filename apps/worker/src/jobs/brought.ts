@@ -179,7 +179,7 @@ export async function broughtReading(
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
     ...(looked ? {} : { matchUnchecked: true as const }),
     ...(said !== undefined ? { sponsorshipText: said } : {}),
-    sponsorshipTextRead: true,
+    ...(description.truncated ? {} : { sponsorshipTextRead: true as const }),
     ...(looked && match?.sponsor !== undefined ? { employerSponsor: match.sponsor } : {}),
     ...(looked ? { employerSponsorRead: true as const } : {}),
   };

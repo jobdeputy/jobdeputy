@@ -1191,6 +1191,17 @@ describe('GET /me/matches (#52)', () => {
     expect((await call(jobs, 2, { sponsor: 'not_wont' })).titles).toEqual(['C', 'A', 'E', 'D']);
     expect((await call(jobs, 2)).titles).toEqual(['C', 'A', 'B', 'D']);
   });
+
+  it('#399: an applied job keeps its place under the filter; no job past it takes the place', async () => {
+    const record = { source: 'uscis_h1b' as const, matchedName: 'ACME INC', asOf: '2026-12-11' };
+    // Acme's places with 2: A (applied, nothing known) and B; E sponsors but stays out.
+    const jobs = stored({
+      a: { status: 'applied', appliedAt: recent },
+      b: { employerSponsor: record },
+      e: { employerSponsor: record },
+    });
+    expect((await call(jobs, 2, { sponsor: 'sponsors' })).titles).toEqual(['B']);
+  });
 });
 
 describe('GET /me/applications (#52)', () => {

@@ -2059,6 +2059,11 @@ describe('withTextSponsorship (#399)', () => {
     expect(none).not.toHaveProperty('sponsorshipTextRead');
   });
 
+  it('never reads a cut description, whose line may be lost: a stored word stays', () => {
+    const cut = posting({ description: 'Build the robots.', descriptionTruncated: true });
+    expect(withTextSponsorship([cut])[0]).toBe(cut);
+  });
+
   it('never reads again a posting whose text was read (a catalog answer, a brought job)', () => {
     const answer = posting({
       description: 'Visa sponsorship is available.',

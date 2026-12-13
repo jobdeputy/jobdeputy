@@ -191,13 +191,13 @@ function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'mat
     : rank;
 }
 
-/** What a list shows: everything but the description (which can be long) and internal fields. */
 /** #399: the job's two stored signals, combined (the text first), as `{sponsorship}` or none. */
 function sponsorshipOf(j: Pick<JobSummaryItem, 'sponsorshipText' | 'employerSponsor'>) {
   const sponsorship = jobSponsorship(j.sponsorshipText, j.employerSponsor);
   return sponsorship ? { sponsorship } : {};
 }
 
+/** What a list shows: everything but the description (which can be long) and internal fields. */
 export function jobSummary(j: JobSummaryItem) {
   const match = currentMatch(j);
   return {
@@ -551,8 +551,10 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
           p.job !== undefined &&
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)) &&
-          // #399: before the company's cap, so the next of its jobs take a filtered one's place.
-          passesSponsorFilter(sponsorshipOf(p.job).sponsorship, sponsor),
+          // #399: a new job the filter leaves out frees its place for the company's next shown
+          // one (never one past the limit: those are not shown); an applied job keeps its place.
+          (p.job.status !== 'new' ||
+            passesSponsorFilter(sponsorshipOf(p.job).sponsorship, sponsor)),
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
