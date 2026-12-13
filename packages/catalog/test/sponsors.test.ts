@@ -207,6 +207,27 @@ describe('the reviewed alias file (#399)', () => {
     expect(matchSponsor(index, 'Alliance')).toBeUndefined();
   });
 
+  it('gives no match when an entry’s legal names are not in the source, not the namesake', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"A52 LLC DBA ELASTIC",1,CA'].join(
+        '\n',
+      ),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Elastic')).toBeUndefined();
+  });
+
+  it('applies a longer name’s entry to the name with a leading "The"', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"ACME LABS INC",3,CA'].join('\n'),
+      'x',
+    );
+    const index = indexSponsors(map, { 'Acme Labs': null });
+    expect(matchSponsor(index, 'The Acme Labs')).toBeUndefined();
+    expect(matchSponsor(index, 'Acme Labs')).toBeUndefined();
+    expect(matchSponsor(indexSponsors(map), 'The Acme Labs')?.record.name).toBe('ACME LABS INC');
+  });
+
   it('takes Elastic as Elasticsearch, never another "DBA Elastic"', () => {
     const map = buildUscisMap(
       [

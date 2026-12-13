@@ -28,8 +28,9 @@ export const SPONSOR_ALIASES: SponsorAliases = {
   Twitter: ['Twitter Inc'],
   // "WISE PLC" in the US file may or may not be Wise, the payments company.
   Wise: null,
-  // The site and search company files as Elasticsearch; "A52 LLC DBA ELASTIC" is another.
-  Elastic: ['Elasticsearch Inc', 'Elasticsearch Limited'],
+  // The search company files as Elasticsearch in both sources ("Elasticsearch Inc", "Elasticsearch
+  // Limited"); "A52 LLC DBA ELASTIC" is another employer.
+  Elastic: ['Elasticsearch Inc'],
   // #399's coverage review: one-word names in the system word list (proper names too), matched
   // by a name with no legal form or not clearly the board's employer, are unknown in the sources
   // where that match was seen (`null`: in both). Kept: brands whose source name is the word and a

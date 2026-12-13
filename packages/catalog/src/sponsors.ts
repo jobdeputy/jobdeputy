@@ -259,7 +259,9 @@ export function buildUkMap(csv: string, asOf: string): SponsorMap {
 /**
  * A brand and the legal names its employers file under, in any source, in order
  * (`sponsor-aliases.ts`); or `null`, a brand whose name is also another employer's ("Wise"),
- * which stays `unknown` until reviewed.
+ * which stays `unknown` until reviewed; or `{ unknownIn: ['GB'] }`, unknown in those countries'
+ * sources only. An entry decides: a brand none of whose legal names a source holds is no match
+ * there.
  */
 export type SponsorAliases = Readonly<
   Record<string, readonly string[] | null | { unknownIn: readonly SponsorMap['country'][] }>
@@ -325,10 +327,16 @@ export function matchSponsor(
     };
   // A reviewed alias first: it can also send a brand away from a namesake.
   const said = normalizeEmployer(company, true);
-  const alias = index.aliases.get(said);
-  if (alias === null) return undefined;
-  const named = alias?.find((legal) => own(map, legal) !== undefined);
-  if (named !== undefined) return found('alias', own(map, named));
+  // As said ("The Alliance" is not "Alliance"); a longer name either way, as the exact match
+  // below takes "The Trade Desk" for "Trade Desk".
+  const aliasKey = index.aliases.has(said) || !key.includes(' ') ? said : key;
+  if (index.aliases.has(aliasKey)) {
+    const alias = index.aliases.get(aliasKey);
+    // An entry decides: `null`, or legal names none of which this source holds, is no match (never
+    // the namesake the entry was written to avoid).
+    const named = alias?.find((legal) => own(map, legal) !== undefined);
+    return named === undefined ? undefined : found('alias', own(map, named));
+  }
   // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
   // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
   // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
