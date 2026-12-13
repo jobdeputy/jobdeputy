@@ -2059,9 +2059,15 @@ describe('withTextSponsorship (#399)', () => {
     expect(none).not.toHaveProperty('sponsorshipTextRead');
   });
 
-  it('never reads a cut description, whose line may be lost: a stored word stays', () => {
-    const cut = posting({ description: 'Build the robots.', descriptionTruncated: true });
-    expect(withTextSponsorship([cut])[0]).toBe(cut);
+  it('on a cut description, keeps a word it says but never clears a stored one', () => {
+    const silent = posting({ description: 'Build the robots.', descriptionTruncated: true });
+    expect(withTextSponsorship([silent])[0]).not.toHaveProperty('sponsorshipTextRead');
+    const says = posting({
+      description: 'We are unable to sponsor visas. Build the robots.',
+      descriptionTruncated: true,
+    });
+    expect(withTextSponsorship([says])[0]).toMatchObject({ sponsorshipText: 'not_offered' });
+    expect(withTextSponsorship([says])[0]).not.toHaveProperty('sponsorshipTextRead');
   });
 
   it('never reads again a posting whose text was read (a catalog answer, a brought job)', () => {

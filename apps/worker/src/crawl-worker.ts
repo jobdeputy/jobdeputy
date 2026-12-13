@@ -947,19 +947,14 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
  */
 export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
   return postings.map((posting) => {
-    // A cut description may have lost the line: a word stored from the whole text stays.
-    if (
-      posting.sponsorshipTextRead ||
-      posting.description === undefined ||
-      posting.descriptionTruncated
-    ) {
-      return posting;
-    }
+    if (posting.sponsorshipTextRead || posting.description === undefined) return posting;
     const said = readSponsorship(posting.description);
     return {
       ...posting,
       ...(said !== undefined ? { sponsorshipText: said } : {}),
-      sponsorshipTextRead: true,
+      // A cut description may have lost the line: a word it says is kept, but its silence never
+      // clears one stored from the whole text.
+      ...(posting.descriptionTruncated ? {} : { sponsorshipTextRead: true as const }),
     };
   });
 }
