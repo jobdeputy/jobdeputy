@@ -27,8 +27,9 @@ describe('the bridge sites (#498)', () => {
     expect(BRIDGE_SITES.map((site) => site.id)).toEqual(['amazon']);
     expect(amazon).toMatchObject({ name: 'Amazon', host: 'atoz.amazon', checkedBy: 'maintainer' });
     expect(amazon.notes).toContain('#504');
-    // A date once checked; until then the TODO the maintainer fills in before merge.
-    expect(amazon.checkedOn).toMatch(/^(TODO|\d{4}-\d{2}-\d{2})$/);
+    // Checked by hand by the maintainer (#498).
+    expect(amazon.checkedOn).toBe('2026-12-12');
+    for (const site of BRIDGE_SITES) expect(site.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     for (const site of BRIDGE_SITES) {
       expect(site.host).toMatch(/^[a-z0-9.-]+$/);
       expect(new URL(site.url({})).host).toBe(site.host);

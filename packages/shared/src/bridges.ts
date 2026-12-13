@@ -202,8 +202,8 @@ export const BRIDGE_SITES: readonly BridgeSite[] = Object.freeze([
     countries: ['US', 'GB', 'IN'],
     fields: ['all'],
     checkedBy: 'maintainer',
-    // TODO(#498): the maintainer checks a generated link by hand on atoz.amazon before merge.
-    checkedOn: 'TODO',
+    // The maintainer opened the #498 sample link by hand on atoz.amazon: it works.
+    checkedOn: '2026-12-12',
     notes:
       'Amazon’s terms forbid collecting its job postings (docs/flows/catalog.md, amazon.jobs). Covered by the same Amazon permission request, #504.',
     // `q` and `filters` (a JSON array of {filterName, filterValues}); no remote filter. With no
