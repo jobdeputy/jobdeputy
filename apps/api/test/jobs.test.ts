@@ -12,6 +12,7 @@ import { ConcurrentUpdateError } from '@jobdeputy/db';
 import {
   CATALOG_OFF,
   type CatalogSwitches,
+  catalogSwitches,
   DEFAULT_CRAWL_LIMITS,
   MATCH_SCORE_VERSION,
 } from '@jobdeputy/shared';
@@ -804,6 +805,37 @@ describe('GET /me/matches (#52)', () => {
       getSummaries,
     };
   };
+
+  it('#498 part 2: says which catalog adapters are on (unreadable switches: none)', async () => {
+    const getSummaries = vi.fn(async () => stored());
+    const answer = async (switches?: () => Promise<CatalogSwitches>) => {
+      const d: JobsDeps = deps({ getSummaries }, shown);
+      if (switches) d.catalogSwitches = switches;
+      else delete d.catalogSwitches;
+      const res = await route(event('GET /me/matches'), d);
+      expect(res.statusCode).toBe(200);
+      return JSON.parse(res.body as string).adaptersOn;
+    };
+    const on = catalogSwitches.parse({
+      enabled: true,
+      adapters: {
+        greenhouse: { enabled: true },
+        workday: { enabled: true },
+        lever: { enabled: false },
+      },
+    });
+    expect(await answer(async () => on)).toEqual(['greenhouse', 'workday']);
+    // The catalog off: no adapter is on, whatever its own switch says.
+    expect(await answer(async () => ({ ...on, enabled: false }))).toEqual([]);
+    expect(await answer(async () => CATALOG_OFF)).toEqual([]);
+    // Switches that can't be read, or a stack without them: none on, so the links show.
+    expect(
+      await answer(async () => {
+        throw new Error('SSM down');
+      }),
+    ).toEqual([]);
+    expect(await answer()).toEqual([]);
+  });
 
   it('lists every shown job across companies, best first, in one answer', async () => {
     const r = await call(stored());

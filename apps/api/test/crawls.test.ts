@@ -16,6 +16,7 @@ import {
   type AiKeyStatus,
   type AiSource,
   CATALOG_OFF,
+  CRAWL_ERRORS,
   catalogSwitches,
   DEFAULT_CRAWL_LIMITS,
   DEFAULT_PREMIUM_LIMITS,
@@ -1348,6 +1349,100 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
       expect(body(answered).code).toBe('never_read');
       expect(mcp.repo.request).not.toHaveBeenCalled();
     }
+  });
+
+  describe('a Workday link, held until its adapter is on (#498 part 2, #503)', () => {
+    const WORKDAY = [
+      'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
+      'https://acme.wd1.myworkdayjobs.com/en-US/External/job/Remote/Engineer_R-1',
+      'https://wd3.myworkdaysite.com/recruiting/acme/External',
+    ];
+    const WORKDAY_ON = catalogSwitches.parse({
+      enabled: true,
+      adapters: { workday: { enabled: true } },
+    });
+    /** Both ways in: the app's Find jobs, and the assistants' find_jobs (`startCrawl`, `mcp`). */
+    const both = async (link: string, d: CrawlsDeps) => [
+      await route(post(link), d),
+      await startCrawl(
+        { userId: 'user-a', tier: 'free' },
+        { url: link, aiSource: 'none' },
+        'mcp',
+        d,
+        'req-1',
+      ),
+    ];
+
+    it('is refused as never read, with no request, while the adapter is off', async () => {
+      const adapters = [{}, { greenhouse: { enabled: true } }, { workday: { enabled: false } }];
+      for (const link of WORKDAY) {
+        for (const switches of [
+          CATALOG_OFF,
+          ...adapters.map((a) => catalogSwitches.parse({ enabled: true, adapters: a })),
+          // The adapter's switch on, but the catalog itself off: not on in the stage.
+          catalogSwitches.parse({ enabled: false, adapters: { workday: { enabled: true } } }),
+        ]) {
+          const { d, repo, catalog } = withCatalog(undefined, {
+            switches: vi.fn(async () => switches),
+          });
+          for (const res of await both(link, d)) {
+            expect(res.statusCode, link).toBe(422);
+            expect(body(res)).toMatchObject({
+              code: 'never_read',
+              detail: CRAWL_ERRORS.never_read,
+            });
+          }
+          // Refused before anything else: no crawl, no running one looked up, no board read.
+          expect(repo.request).not.toHaveBeenCalled();
+          expect(repo.getSource).not.toHaveBeenCalled();
+          expect(catalog.board).not.toHaveBeenCalled();
+          expect(catalog.requestVisit).not.toHaveBeenCalled();
+          expect(d.limits).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('is refused when the switches cannot be read, or the stack has none', async () => {
+      const { d, repo } = withCatalog(undefined, {
+        switches: vi.fn(async () => {
+          throw new Error('SSM down');
+        }),
+      });
+      for (const res of await both(WORKDAY[0] as string, d)) {
+        expect(res.statusCode).toBe(422);
+        expect(body(res).code).toBe('never_read');
+      }
+      expect(repo.request).not.toHaveBeenCalled();
+      const none = deps();
+      for (const res of await both(WORKDAY[2] as string, none.d)) {
+        expect(res.statusCode).toBe(422);
+      }
+      expect(none.repo.request).not.toHaveBeenCalled();
+    });
+
+    it('is read again once the Workday adapter is on (no deploy)', async () => {
+      for (const link of WORKDAY) {
+        const { d, repo } = withCatalog(undefined, { switches: vi.fn(async () => WORKDAY_ON) });
+        expect((await route(post(link), d)).statusCode, link).toBe(202);
+        expect(repo.request).toHaveBeenCalledTimes(1);
+        const mcp = withCatalog(undefined, { switches: vi.fn(async () => WORKDAY_ON) });
+        const answered = await startCrawl(
+          { userId: 'user-a', tier: 'free' },
+          { url: link, aiSource: 'none' },
+          'mcp',
+          mcp.d,
+          'req-1',
+        );
+        expect(answered.statusCode, link).toBe(202);
+      }
+    });
+
+    it('leaves every other platform’s link as it was (the switches not read for it)', async () => {
+      const switches = vi.fn(async () => CATALOG_OFF);
+      const { d } = withCatalog(undefined, { switches });
+      expect((await route(post('https://jobs.example.com/careers'), d)).statusCode).toBe(202);
+      expect(switches).not.toHaveBeenCalled();
+    });
   });
 
   it('answers a job the catalog holds from the catalog, as a counted crawl', async () => {

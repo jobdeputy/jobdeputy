@@ -110,6 +110,29 @@ describe('Job matches: Find jobs (#49)', () => {
     expect(posts(request)).toEqual([]);
   });
 
+  it('#498 part 2: a Workday link not read until #503: the reason, and its own search instead', async () => {
+    await renderPage();
+    type('nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA/Engineer_JR1');
+    findJobs();
+    // The never-read reason, as for any site the deputy doesn't read.
+    await waitFor(() => expect(fieldError()).toBe(copy.jobsPage.linkErrors.never_read));
+    expect(fieldError()).toBe(
+      'Your deputy doesn’t read this site, so it can’t bring in jobs from this link.',
+    );
+    const link = await screen.findByRole('link', { name: 'Search jobs at nvidia' });
+    const href = new URL(link.getAttribute('href') ?? '');
+    expect(href.origin + href.pathname).toBe(
+      'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
+    );
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    const hint = document.getElementById(link.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe('Opens nvidia.wd5.myworkdayjobs.com in a new tab');
+    // A new link clears it.
+    type('boards.greenhouse.io/acme');
+    expect(screen.queryByRole('link', { name: 'Search jobs at nvidia' })).toBeNull();
+  });
+
   it('sends a link (adding https://), follows the deputy through each stage, and says how it went', async () => {
     const api = heldApi();
     await renderPage(api);

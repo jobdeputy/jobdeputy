@@ -40,6 +40,12 @@ export interface ListRunDeps {
   storePage: (key: string, page: FetchedPage) => Promise<void>;
   fitInputs: (userId: string) => Promise<FitInputs>;
   limits: () => Promise<CrawlLimitsConfig>;
+  /**
+   * #498: the catalog adapters on in the stage (`adaptersOnOrNone`: none when the switches can't
+   * be read). A company whose board is on a platform held until its adapter is on (Workday's,
+   * until #503) is not picked.
+   */
+  adaptersOn: () => Promise<readonly string[]>;
   newId: () => string;
 }
 
@@ -261,9 +267,14 @@ export async function runList(
     const reading = await readList(crawl.listSource, deps.newListFetcher());
     const key = crawlKeys(userId, crawlId).page;
     await deps.storePage(key, reading.page);
-    const [inputs, config] = await Promise.all([deps.fitInputs(userId), deps.limits()]);
+    const [inputs, config, adaptersOn] = await Promise.all([
+      deps.fitInputs(userId),
+      deps.limits(),
+      deps.adaptersOn(),
+    ]);
     const source = crawl.listSource;
     const picked = pickCompanies(reading.rows, inputs.profile, config.listCompanies, {
+      adaptersOn,
       ...(source.kind === 'test' ? { testHost: new URL(source.url).hostname } : {}),
     });
     const list: CrawlList = {

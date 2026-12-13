@@ -1,12 +1,13 @@
+import { type BridgeLink, employerBridgesFor } from '@jobdeputy/shared/bridges';
 import { parseCrawlUrl } from '@jobdeputy/shared/crawl';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { DeputyWorking } from '@/components/deputy/deputy-working.tsx';
 import { ClipboardIcon, LinkIcon } from '@/components/icons.tsx';
-import { BridgeLinks } from '@/components/jobs/bridge-links.tsx';
+import { BridgeItem, BridgeLinks, useBridgeFilters } from '@/components/jobs/bridge-links.tsx';
 import { BringJob } from '@/components/jobs/bring-job.tsx';
-import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
+import { useListVersion, useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { RunHistory } from '@/components/jobs/run-history.tsx';
 import { HOME_TAB } from '@/components/jobs/tabs.ts';
 import { PageIntro } from '@/components/page-intro.tsx';
@@ -50,6 +51,8 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
     crawl?.kind === 'paste' ? (runs.data?.find((run) => run.kind !== 'paste') ?? null) : crawl;
   // Drawn again when the shown run's time is up (a brought one has its own, in Bring a job).
   useRenderAtDeadline(search);
+  // #498 part 2: what Matches reflects, so Also search here reads it as the Matches tab does.
+  const listVersion = useListVersion(latest);
   // #121: the large header welcomes a first search only. Compact until a fresh read says no run
   // was made (a list read elsewhere may be behind; a failed read says nothing), then decided
   // once for the visit: no jump on the first Find jobs. A return visit (the usual case) draws
@@ -96,7 +99,7 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
         </div>
       </Section>
       {/* #498: sites the deputy may not read, searched on the site itself. */}
-      <BridgeLinks />
+      <BridgeLinks listVersion={listVersion} />
       <RunHistory latest={latest.data} />
     </div>
   );
@@ -117,12 +120,16 @@ function FindJobs() {
   const [notice, setNotice] = useState<string | null>(null);
   const [aiUsedUp, setAiUsedUp] = useState(false);
   const [pending, setPending] = useState(false);
+  // #498 part 2: a Workday link not read until #503: its employer's own search instead.
+  const [held, setHeld] = useState<BridgeLink | null>(null);
+  const filters = useBridgeFilters();
   const input = useRef<HTMLInputElement>(null);
 
   function clear() {
     setFieldError(null);
     setNotice(null);
     setAiUsedUp(false);
+    setHeld(null);
   }
 
   async function send({ withoutAi = false }: { withoutAi?: boolean } = {}) {
@@ -132,6 +139,7 @@ function FindJobs() {
     // The keywords-only button stays while its link is on its way (it may hold the focus).
     setFieldError(null);
     setNotice(null);
+    setHeld(null);
     if (problem) {
       setAiUsedUp(false);
       setFieldError(problem);
@@ -157,6 +165,11 @@ function FindJobs() {
       } else if (failure instanceof ApiError && failure.kind === 'invalid') {
         // The address: the API's reason, beside the field.
         setFieldError(linkError(failure.code));
+        // #498 part 2: a Workday link held until #503 (`never_read`): its employer's search.
+        if (failure.code === 'never_read') {
+          const [link] = employerBridgesFor([], filters ?? {}, { first: withScheme(typed) });
+          setHeld(link ?? null);
+        }
       } else {
         setNotice(refusal(failure));
       }
@@ -217,6 +230,16 @@ function FindJobs() {
           </Button>
         )}
       </div>
+      {held && (
+        <ul className="m-0 grid list-none p-0">
+          <BridgeItem
+            bridge={held}
+            label={fill(copy.searchPage.bridges.employers.link, {
+              company: held.company ?? held.site,
+            })}
+          />
+        </ul>
+      )}
       {/* Always there, so a notice is read out when it comes. */}
       <p role="alert" className={notice ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}>
         {notice}

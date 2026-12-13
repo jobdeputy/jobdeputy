@@ -18,6 +18,7 @@ import {
   setAutoApplyInput,
   setAutoApplyRulesInput,
 } from '@jobdeputy/shared/auto-apply';
+import { workdayBoardOf } from '@jobdeputy/shared/bridges';
 import { bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
 import {
   COVER_LETTER_ERRORS,
@@ -1775,6 +1776,10 @@ export function createFakeApi({
             code: checked.code,
             message: checked.message,
           });
+        }
+        // #498 part 2: as the API, a Workday link is not read until #503 (its adapter off).
+        if (workdayBoardOf(checked.normalizedUrl)) {
+          throw new ApiError('invalid', { status: 422, code: 'never_read' });
         }
         const aiSource =
           (body as { aiSource?: unknown })?.aiSource === 'none' ? 'none' : 'platform';

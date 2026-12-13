@@ -21,9 +21,11 @@ import {
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
+  adaptersOnOrNone,
   applicationsCursor,
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
+  type CatalogAdapterId,
   type CatalogSwitches,
   type CoolingDownReason,
   type CrawlLimitsConfig,
@@ -498,11 +500,12 @@ const MATCHES_PARALLEL = 4;
  * limit, `held` when only the other jobs' running holds bring them to it.
  */
 async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
-  const [shown, perCompany, applied, limits] = await Promise.all([
+  const [shown, perCompany, applied, limits, on] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
     deps.applications.list(userId),
     deps.limits(),
+    stageAdaptersOn(deps),
   ]);
   const now = deps.now();
   // A job's own entry (undone after a later stage) never counts against applying to it again,
@@ -581,7 +584,24 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
     jobs: rows.slice(0, MATCHES_MAX).map((r) => r.view),
     truncated: rows.length > MATCHES_MAX,
     cooldown: { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays },
+    // #498: a bridge link gated on an adapter (Workday's) shows while it is off.
+    adaptersOn: on,
   };
+}
+
+/**
+ * #498: the catalog adapters on in the stage (`adaptersOn`). Switches that can't be read, or a
+ * stack without them, count as all off, so a gated bridge link shows: a link is only a URL the
+ * person may open, never a read.
+ */
+export async function stageAdaptersOn(
+  deps: Pick<JobsDeps, 'catalogSwitches'>,
+): Promise<CatalogAdapterId[]> {
+  return adaptersOnOrNone(deps.catalogSwitches, (error) =>
+    logger.warn('Could not read the catalog switches; adapters counted as off', {
+      error: error as Error,
+    }),
+  );
 }
 
 type CompanyView = {

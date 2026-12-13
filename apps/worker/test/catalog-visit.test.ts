@@ -233,6 +233,8 @@ function world(given: World = {}) {
     logs: [] as [string, string][],
     continued: [] as string[],
     fileReads: [] as string[],
+    /** #572: the adapter each fetcher was made for. */
+    readBy: [] as string[],
   };
   const turns = new Map<string, number>();
   const answer = (url: string) => {
@@ -360,29 +362,32 @@ function world(given: World = {}) {
     switches: async () => given.switches ?? ON,
     costMode: async () => 'normal',
     readers: READERS,
-    fetcher: (hooks) => ({
-      fetch: async (url) => {
-        await hooks.allows(new URL(url));
-        await hooks.beforeRequest(new URL(url));
-        calls.requests.push(url);
-        const body = answer(url);
-        if (body instanceof Error) throw body;
-        if (body === undefined) throw new FetchError('not_found', false);
-        return { url, text: JSON.stringify(body) };
-      },
-      fetchRobots: async (url) => {
-        await hooks.beforeRequest(new URL(url));
-        calls.requests.push(url);
-        const robots = given.robots ?? { status: 404, text: '' };
-        if (robots instanceof Error) throw robots;
-        return {
-          truncated: false,
-          retryAfter: null,
-          host: HOST,
-          ...(robots as { status: number; text: string }),
-        };
-      },
-    }),
+    fetcher: (hooks) => {
+      calls.readBy.push(hooks.adapter);
+      return {
+        fetch: async (url) => {
+          await hooks.allows(new URL(url));
+          await hooks.beforeRequest(new URL(url));
+          calls.requests.push(url);
+          const body = answer(url);
+          if (body instanceof Error) throw body;
+          if (body === undefined) throw new FetchError('not_found', false);
+          return { url, text: JSON.stringify(body) };
+        },
+        fetchRobots: async (url) => {
+          await hooks.beforeRequest(new URL(url));
+          calls.requests.push(url);
+          const robots = given.robots ?? { status: 404, text: '' };
+          if (robots instanceof Error) throw robots;
+          return {
+            truncated: false,
+            retryAfter: null,
+            host: HOST,
+            ...(robots as { status: number; text: string }),
+          };
+        },
+      };
+    },
     now: () => new Date(clock),
     sleep: async (ms) => {
       calls.sleeps.push(ms);
@@ -4810,6 +4815,12 @@ describe('a site that refuses or fails (#372)', () => {
       requests: 0,
     });
     expect(w.calls.saved).toEqual([]);
+  });
+
+  it('makes its fetcher for the board’s own adapter, so a hop to another adapter’s host is refused (#572)', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await w.run();
+    expect(w.calls.readBy).toEqual(['greenhouse']);
   });
 
   it('blocks a board whose own host is now one we never read, without a request', async () => {

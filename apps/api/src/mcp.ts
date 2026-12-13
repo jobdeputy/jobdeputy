@@ -56,7 +56,14 @@ import {
   type AutoApplyPauseReason,
   autoApplyEligible,
 } from '@jobdeputy/shared/auto-apply';
-import { type BridgeSources, bridgeFilters, bridgesFor } from '@jobdeputy/shared/bridges';
+import {
+  type BridgeJob,
+  type BridgeSources,
+  bridgeFilters,
+  bridgesFor,
+  employerBridgesFor,
+  workdayBoardOf,
+} from '@jobdeputy/shared/bridges';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
   AGENT_DRAFTS_PER_DAY,
@@ -206,10 +213,10 @@ const SPONSORSHIP_FIELD =
 
 /** #498: the `bridges` field's description, the maintainer's approved words (exact). */
 export const BRIDGES_DESCRIPTION =
-  "Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.";
+  "Job sites JobDeputy may not read, and employers’ own career sites it may not read yet (those with `company`: a search of that one employer’s jobs). Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.";
 
 /** #498: the field as the tools that give it name it: only for a grant with profile:read. */
-export const BRIDGES_FIELD = `\`bridges\` [{site, url}] (with profile:read): ${BRIDGES_DESCRIPTION}`;
+export const BRIDGES_FIELD = `\`bridges\` [{site, company?, url}] (with profile:read): ${BRIDGES_DESCRIPTION}`;
 
 export interface McpDeps {
   /**
@@ -231,6 +238,12 @@ export interface McpDeps {
    * settings, their target roles), read straight from their own items. None: no `bridges`.
    */
   bridgeSources?: (userId: string) => Promise<BridgeSources>;
+  /**
+   * #498 part 2: the catalog adapters on in the stage, as `GET /me/matches` gives them
+   * (`adaptersOn`; switches that can't be read count as off). A bridge gated on an adapter
+   * (Workday's employer links) is given only while it is off. Absent: none on.
+   */
+  adaptersOn?: () => Promise<readonly string[]>;
   jobs: ApiRoute;
   documents: ApiRoute;
   crawls: ApiRoute;
@@ -767,6 +780,9 @@ function toolsFor(
               ])) {
                 if (k) await noteRead(note, grant, k);
               }
+            } else {
+              // #498 part 2: a held link's refusal still carries the bridge links: their read.
+              for (const k of new Set(alsoRead)) await noteRead(note, grant, k);
             }
             return result;
           }
@@ -947,21 +963,77 @@ function toolsFor(
   };
 
   /**
-   * #498: a tool's answer with the person's bridge links (`bridges: [{site, url}]`): job sites
-   * JobDeputy may not read, searched on the site itself with their own filters. Only where the
-   * grant may read the profile (the filters are their roles and places); built here, never
-   * fetched. A read that fails leaves them out, never the answer.
+   * #498 part 2: the person's own jobs the employer links come from, each only where the grant
+   * may read it: Matches (list_matches' own answer, else read as it reads them) with `jobs:read`,
+   * and the first page of their applications with `applications:read`. A read that fails gives
+   * none of its jobs.
    */
-  const withBridges = async (tool: string, result: CallToolResult): Promise<CallToolResult> => {
+  const bridgeJobs = async (tool: string, body: object): Promise<BridgeJob[]> => {
+    const may = (scope: string) => !granted || granted.has(scope);
+    const jobsOf = (value: unknown): BridgeJob[] => {
+      const list = (value as { jobs?: unknown } | undefined)?.jobs;
+      return Array.isArray(list) ? (list as BridgeJob[]) : [];
+    };
+    const read = async (routeKey: string): Promise<BridgeJob[]> => {
+      const res = await deps.jobs(apiEvent(routeKey, asMcp, requestId));
+      return res.statusCode === 200 ? jobsOf(JSON.parse(res.body ?? '{}')) : [];
+    };
+    const [matched, applied] = await Promise.all([
+      !may('jobs:read')
+        ? []
+        : tool === 'list_matches'
+          ? jobsOf(body)
+          : read('GET /me/matches').catch(() => []),
+      may('applications:read') ? read('GET /me/applications').catch(() => []) : [],
+    ]);
+    return [...applied, ...matched];
+  };
+
+  /**
+   * #498: a tool's answer with the person's bridge links (`bridges: [{site, company?, url}]`):
+   * job sites JobDeputy may not read, searched on the site itself with their own filters, and
+   * (part 2) the Workday career sites in their own jobs while the Workday adapter is off. Only
+   * where the grant may read the profile (the filters are their roles and places); built here,
+   * never fetched. A read that fails leaves them out, never the answer.
+   */
+  const withBridges = async (
+    tool: string,
+    result: CallToolResult,
+    /** find_jobs' link: a Workday one refused until #503 gets its employer's search instead. */
+    pasted?: string,
+  ): Promise<CallToolResult> => {
     const first = result.content[0];
-    if (result.isError || !deps.bridgeSources || first?.type !== 'text') return result;
+    if (!deps.bridgeSources || first?.type !== 'text') return result;
     if (granted && !granted.has('profile:read')) return result;
     try {
       const body: unknown = JSON.parse(first.text);
       if (!body || typeof body !== 'object' || Array.isArray(body)) return result;
-      const links = bridgesFor(bridgeFilters(await deps.bridgeSources(userId)));
+      // #498 part 2: of a refusal, only a held link's (a Workday link, while its adapter is off).
+      const held =
+        result.isError && (body as { code?: unknown }).code === 'never_read'
+          ? workdayBoardOf(pasted)
+          : undefined;
+      if (result.isError && !held) return result;
+      const [sources, on, jobs] = await Promise.all([
+        deps.bridgeSources(userId),
+        deps.adaptersOn?.() ?? [],
+        bridgeJobs(tool, body),
+      ]);
+      const filters = bridgeFilters(sources);
       alsoRead.push('profile');
-      const bridges = links.map(({ site, url }) => ({ site, url }));
+      const links = [
+        ...bridgesFor(filters, { adaptersOn: on }),
+        // The link refused first, named by its tenant (JobDeputy hasn't read its company).
+        ...employerBridgesFor(jobs, filters, {
+          adaptersOn: on,
+          ...(held ? { first: pasted } : {}),
+        }),
+      ];
+      const bridges = links.map(({ site, company, url }) => ({
+        site,
+        ...(company !== undefined ? { company } : {}),
+        url,
+      }));
       return {
         ...result,
         content: [
@@ -1934,6 +2006,7 @@ function toolsFor(
               : deps.startCrawl(caller, { url, aiSource: 'none' }, requestId),
           'search',
         ),
+        url,
       );
     },
   );
@@ -2251,6 +2324,8 @@ function defaultDeps(): McpDeps {
       };
     },
     jobs: (event) => jobs.route(event, jobsDeps),
+    // #498 part 2: the adapters on, as Matches gives them (switches unread: none on).
+    adaptersOn: () => jobs.stageAdaptersOn(jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
     saveAnswers: (userId, answers, requestId, agent) =>

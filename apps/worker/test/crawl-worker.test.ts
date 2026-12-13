@@ -2078,3 +2078,136 @@ describe('withTextSponsorship (#399)', () => {
     expect(withTextSponsorship([answer])[0]).toBe(answer);
   });
 });
+
+describe('crawl worker: Workday held until its adapter is on (#498, #503)', () => {
+  const WD_HOST = 'acme.wd5.myworkdayjobs.com';
+  const WD_BOARD = `https://${WD_HOST}/External`;
+  const WD_ON: CatalogSwitches = {
+    ...CATALOG_OFF,
+    enabled: true,
+    adapters: { workday: { enabled: true } },
+    maxBoards: 100,
+  };
+  const WD_OFF: CatalogSwitches = { ...WD_ON, adapters: {} };
+  const workdayList = readFileSync(
+    new URL('../../../packages/catalog/test/fixtures/workday-list.json', import.meta.url),
+    'utf8',
+  );
+  type Hook = (url: URL, hop: { pageRequested: boolean }) => Promise<void>;
+  type Switches = CatalogSwitches | 'unreadable' | 'no catalog';
+
+  /**
+   * A crawl of `url`. The fake fetcher asks `beforeHop` of every hop before it goes out, as the
+   * real one does (fetcher.test.ts checks that), and records each request that went out.
+   * `redirectTo`: URL_ redirects there. `embed`: URL_'s page embeds that board.
+   */
+  function crawlOf(
+    url: string,
+    switches: Switches,
+    leads: { redirectTo?: string; embed?: string } = {},
+  ) {
+    const requested: string[] = [];
+    const ctx = setup();
+    ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (u: string) => {
+      await beforeHop?.(new URL(u), { pageRequested: false });
+      requested.push(u);
+      if (u === URL_ && leads.redirectTo !== undefined) {
+        await beforeHop?.(new URL(leads.redirectTo), { pageRequested: true });
+        requested.push(leads.redirectTo);
+        return page({ url: leads.redirectTo });
+      }
+      if (u === URL_) {
+        const html = `<html><body><iframe src="${leads.embed ?? ''}"></iframe></body></html>`;
+        return page({ body: new TextEncoder().encode(html) });
+      }
+      if (new URL(u).hostname === WD_HOST) {
+        return page({
+          url: u,
+          contentType: 'application/json',
+          body: new TextEncoder().encode(workdayList),
+        });
+      }
+      throw new FetchError('not_found', false);
+    });
+    const start = ctx.deps.repo.start.getMockImplementation();
+    ctx.deps.repo.start.mockImplementation(async (...args) => {
+      const crawl = await start?.(...args);
+      return crawl && ({ ...crawl, url } as Crawl);
+    });
+    const read = vi.fn(async () => {
+      if (switches === 'unreadable') throw new Error('SSM is not answering');
+      return switches === 'no catalog' ? CATALOG_OFF : switches;
+    });
+    const catalog = {
+      switches: read,
+      costMode: vi.fn(async () => 'normal' as const),
+      board: vi.fn(async (_key: string) => undefined),
+      jobs: vi.fn(async (_key: string) => [] as CatalogJob[]),
+      matchCandidates: vi.fn(async (_key: string) => ({ jobs: [], complete: true })),
+      addBoard: vi.fn(async () => 'added' as const),
+      countMissing: vi.fn(async (_site: string) => {}),
+    } satisfies CrawlCatalogDeps;
+    const deps = switches === 'no catalog' ? ctx.deps : { ...ctx.deps, catalog };
+    const toWorkday = () =>
+      requested.filter((u) => /myworkday(jobs|site)\.com$/.test(new URL(u).host));
+    return { ...ctx, deps, requested, toWorkday, read };
+  }
+
+  const NEVER_READ = { code: 'never_read', message: CRAWL_ERRORS.never_read };
+  const HELD = [
+    ['off', WD_OFF],
+    ['unreadable', 'unreadable'],
+    ['missing (no catalog)', 'no catalog'],
+  ] as const;
+
+  it.each(HELD)(
+    'refuses the redirect hop to a Workday host before it goes out (switches %s)',
+    async (_why, switches) => {
+      for (const target of [WD_BOARD, 'https://wd3.myworkdaysite.com/recruiting/acme/External']) {
+        const ctx = crawlOf(URL_, switches, { redirectTo: target });
+        expect(await processRecord(record(), ctx.deps)).toBe('failed');
+        expect(ctx.state.error).toEqual(NEVER_READ);
+        // The employer's own page only: no request to any Workday host.
+        expect(ctx.requested).toEqual([URL_]);
+      }
+    },
+  );
+
+  it.each(HELD)(
+    'never follows a Workday board a page embeds (switches %s)',
+    async (_why, switches) => {
+      const ctx = crawlOf(URL_, switches, { embed: `${WD_BOARD}/job/Pune/Engineer_JR1` });
+      expect(await processRecord(record(), ctx.deps)).toBe('failed');
+      expect(ctx.state.error).toEqual(NEVER_READ);
+      expect(ctx.requested).toEqual([URL_]);
+    },
+  );
+
+  it.each(HELD)(
+    'never reads a Workday link that reached the worker (a list company, an older crawl; switches %s)',
+    async (_why, switches) => {
+      const ctx = crawlOf(WD_BOARD, switches);
+      expect(await processRecord(record(), ctx.deps)).toBe('failed');
+      expect(ctx.state.error).toEqual(NEVER_READ);
+      expect(ctx.requested).toEqual([]);
+    },
+  );
+
+  it('reads every path again once the Workday adapter is on, with no deploy', async () => {
+    for (const ctx of [
+      crawlOf(URL_, WD_ON, { redirectTo: WD_BOARD }),
+      crawlOf(URL_, WD_ON, { embed: WD_BOARD }),
+      crawlOf(WD_BOARD, WD_ON),
+    ]) {
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(ctx.toWorkday().length).toBeGreaterThan(0);
+      expect(ctx.deps.saveJobs.mock.calls[0]?.[1]).toHaveLength(3);
+    }
+  });
+
+  it('reads no switch for a crawl that reaches no Workday host', async () => {
+    const ctx = crawlOf(URL_, WD_ON);
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    expect(ctx.read).not.toHaveBeenCalled();
+  });
+});

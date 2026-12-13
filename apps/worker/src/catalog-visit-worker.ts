@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
+import { fixtureAdapter, isNeverRead, ownedByOtherAdapter } from '@jobdeputy/catalog';
 import { createJobReaders } from '@jobdeputy/catalog/classify';
 import {
   CatalogBoardRepository,
@@ -32,7 +32,12 @@ import {
   type VisitFetchHooks,
   type VisitReport,
 } from './catalog-visit.js';
-import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
+import {
+  createFetcher,
+  decodeBody,
+  type FetcherOptions,
+  type FetchLimits,
+} from './fetch/fetcher.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 
 const logger = createLogger('catalog-visit');
@@ -127,10 +132,21 @@ export function switchesOrThrow(
 
 /**
  * One fetcher a visit, with the visit's hooks. It never calls a host on the never-read list, on
- * any hop. #387: the board import's check reads through it too.
+ * any hop, nor (#572) a host another platform adapter owns than the one reading (`adapter`): a
+ * site that redirects to Workday's while its adapter is off (#503) gets no request there. #387:
+ * the board import's check reads through it too.
  */
-export function catalogFetcher(hooks: VisitFetchHooks): VisitFetcher {
-  const fetcher = createFetcher({ limits: VISIT_FETCH_LIMITS, refuseHost: isNeverRead, ...hooks });
+export function catalogFetcher(
+  { adapter, ...hooks }: VisitFetchHooks,
+  /** Tests only: a mock dispatcher. */
+  test: Pick<FetcherOptions, 'dispatcher'> = {},
+): VisitFetcher {
+  const fetcher = createFetcher({
+    limits: VISIT_FETCH_LIMITS,
+    refuseHost: (host) => isNeverRead(host) || ownedByOtherAdapter(host, adapter),
+    ...hooks,
+    ...test,
+  });
   return {
     fetch: async (url, options) => {
       const page = await fetcher.fetch(url, options);
