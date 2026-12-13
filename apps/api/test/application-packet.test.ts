@@ -404,6 +404,28 @@ describe('applicationPacket (#273)', () => {
     expect(d.presignDownload).not.toHaveBeenCalled();
   });
 
+  it('names a Workday job with no name by its tenant; its own name wins; the audit keeps the key (#576)', async () => {
+    const key = 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg';
+    const nameless = (over: Partial<Job> = {}) => {
+      const { companyName: _, ...rest } = job(over);
+      return rest as Job;
+    };
+    const { d, issue } = deps({ jobs: { get: vi.fn(async () => nameless({ companyKey: key })) } });
+    const res = await applicationPacket('u1', JOB, d, 'req-1', agent, ALL);
+    expect(JSON.parse(res.body).job.company).toBe('Cadence');
+    expect(issue.mock.calls[0]?.[0].audit.entry.summary).toBe(
+      `Claude prepared an application packet for ${key}`,
+    );
+    const named = deps({
+      jobs: { get: vi.fn(async () => job({ companyKey: key, companyName: 'Cadence Design' })) },
+    });
+    const own = await applicationPacket('u1', JOB, named.d, 'req-1', agent, ALL);
+    expect(JSON.parse(own.body).job.company).toBe('Cadence Design');
+    const other = deps({ jobs: { get: vi.fn(async () => nameless()) } });
+    const keyed = await applicationPacket('u1', JOB, other.d, 'req-1', agent, ALL);
+    expect(JSON.parse(keyed.body).job.company).toBe('greenhouse:acme');
+  });
+
   it('gives other MCP apps half the day’s packets', async () => {
     const { d, issue } = deps();
     await applicationPacket('u1', JOB, d, 'req-1', { ...agent, platform: 'generic' }, ALL);

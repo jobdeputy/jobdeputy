@@ -34,7 +34,8 @@
     "./resume": "./src/resume.ts",
     "./resume-checks": "./src/resume-checks.ts",
     "./tailoring": "./src/tailoring.ts",
-    "./text": "./src/text.ts"
+    "./text": "./src/text.ts",
+    "./workday-board": "./src/workday-board.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

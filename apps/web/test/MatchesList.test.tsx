@@ -529,6 +529,23 @@ describe('Matches’ table (#52 PR C)', () => {
     expect(companyName({ companyKey: 'greenhouse:acme' })).toBe('acme');
   });
 
+  it('names a Workday company with no name by its tenant, a name it has winning (#576)', () => {
+    expect(
+      companyName({ companyKey: 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg' }),
+    ).toBe('Cadence');
+    expect(
+      companyName({ companyKey: 'workday:wd3.myworkdaysite.com/recruiting/globex/jobs' }),
+    ).toBe('Globex');
+    expect(companyName({ companyKey: 'workday:wd3.myworkdaysite.com/globex/jobs' })).toBe('Globex');
+    expect(
+      companyName({
+        companyKey: 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg',
+        companyName: 'Cadence Design Systems',
+      }),
+    ).toBe('Cadence Design Systems');
+    expect(companyName({ companyKey: 'lever:eu:acme' })).toBe('acme');
+  });
+
   it('says when it shows only the best of more matches than it can', async () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     const request = api.request.bind(api);

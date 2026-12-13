@@ -1,6 +1,16 @@
 import type { CatalogAdapterId } from './catalog-switches.js';
 import { WORKDAY_SITE_HOST } from './job-id.js';
 import { cutAtWord } from './text.js';
+import { tenantName, type WorkdayBoard, workdayBoardOf } from './workday-board.js';
+
+// #576: Workday's link parsing lives apart (the API's packets name a company by it too).
+export {
+  tenantName,
+  WORKDAY_TENANT_HOST,
+  type WorkdayBoard,
+  workdayBoardOf,
+  workdayCompanyName,
+} from './workday-board.js';
 
 /**
  * #498: bridge links. For a job site JobDeputy may not read (its terms forbid it, or a permission
@@ -331,59 +341,6 @@ export const WORKDAY_BRIDGE: EmployerBridgeSite = Object.freeze({
   gate: Object.freeze({ adapter: 'workday' as const }),
 });
 
-/** An employer's Workday career site, from a link to it or one of its postings. */
-export interface WorkdayBoard {
-  /** Lowercase: `nvidia.wd5.myworkdayjobs.com`, or `wd3.myworkdaysite.com`. */
-  host: string;
-  /** The employer's tenant (from the host, or the shared host's path, as written there). */
-  tenant: string;
-  /** The career site, its case as in the link (`NVIDIAExternalCareerSite`). */
-  site: string;
-}
-
-/** As `packages/catalog/src/boards.ts` reads them (the guard test keeps the two in step). */
-export const WORKDAY_TENANT_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
-const WORKDAY_LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
-const WORKDAY_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-
-const decoded = (segment: string) => {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-};
-
-/**
- * The Workday career site a link is on, as `boardFromUrl` parses it:
- * `https://<tenant>.wdN.myworkdayjobs.com/[<locale>/]<site>[/job/…]`, or
- * `https://wdN.myworkdaysite.com/[<locale>/]recruiting/<tenant>/<site>[/…]`. Undefined for any
- * other link. Pure: no request.
- */
-export function workdayBoardOf(link: string | undefined): WorkdayBoard | undefined {
-  if (!link) return undefined;
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-  const host = url.hostname.toLowerCase();
-  const parts = url.pathname.split('/').filter(Boolean).map(decoded);
-  const rest = parts[0] !== undefined && WORKDAY_LOCALE.test(parts[0]) ? parts.slice(1) : parts;
-  const slug = (value: string | undefined) =>
-    value !== undefined && WORKDAY_SLUG.test(value) ? value : undefined;
-  const board = (tenant: string | undefined, site: string | undefined) =>
-    tenant && site && site !== 'wday' ? { host, tenant, site } : undefined;
-  const tenantHost = WORKDAY_TENANT_HOST.exec(host);
-  if (tenantHost) return board(tenantHost[1], slug(rest[0]));
-  if (WORKDAY_SITE_HOST.test(host) && rest[0] === 'recruiting') {
-    return board(slug(rest[1]), slug(rest[2]));
-  }
-  return undefined;
-}
-
 /**
  * The career site's own search for the keywords (the maintainer checked the pattern by hand):
  * `?q=` only, no locale, the site's case kept. No keywords: the plain site.
@@ -456,7 +413,7 @@ export function workdayBoardsFrom(jobs: readonly BridgeJob[]): WorkdayEmployer[]
     const key = workdayKey(board);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ ...board, company: bridgeText(job.companyName, 100) || board.tenant });
+    out.push({ ...board, company: bridgeText(job.companyName, 100) || tenantName(board.tenant) });
     if (out.length === EMPLOYER_BRIDGES_MAX) break;
   }
   return out;
@@ -490,7 +447,7 @@ export function employerBridgesFor(
     const key = workdayKey(given);
     const known = boards.find((board) => workdayKey(board) === key);
     boards = [
-      known ?? { ...given, company: given.tenant },
+      known ?? { ...given, company: tenantName(given.tenant) },
       ...boards.filter((board) => board !== known),
     ].slice(0, EMPLOYER_BRIDGES_MAX);
   }

@@ -167,6 +167,14 @@ export const SCREENS: Screen[] = [
   // #374: a board the catalog cannot read now: its jobs as last read, with the date.
   { name: 'jobs-held', path: '/', open: 'Get started free', still: true, steps: toJobsHeld },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
+  // #576: a Workday board's jobs, which come with no company name: named by the board's tenant.
+  {
+    name: 'matches-workday-tenant',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesWorkdayTenant,
+  },
   // #385: a job brought as its text: saved, with the way to it; then its pane, matched to the
   // catalog's posting (Remove the match), without a link of its own.
   { name: 'search-brought', path: '/', open: 'Get started free', still: true, steps: toBrought },
@@ -953,7 +961,7 @@ async function toEmployerBridges(page: Page) {
 /** #498 part 2: a Workday link in Find jobs: refused before any read, its search instead. */
 async function toWorkdayHeld(page: Page) {
   await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
-  await page.getByRole('link', { name: 'Search jobs at northwind' }).waitFor();
+  await page.getByRole('link', { name: 'Search jobs at Northwind' }).waitFor();
 }
 
 /** `link` given in Search. */
@@ -988,6 +996,16 @@ async function toMatches(page: Page) {
     .getByText('Strong fit')
     .filter({ visible: true })
     .waitFor();
+}
+
+/** #576: Matches after a careers page that leads to a Workday board: its tenant as the company. */
+async function toMatchesWorkdayTenant(page: Page) {
+  await findJobs(page, 'careers.cadence.com');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  const table = page.getByRole('table', { name: 'Your matches' });
+  await table.getByText('Strong fit').filter({ visible: true }).waitFor();
+  await table.getByText('Cadence', { exact: true }).filter({ visible: true }).first().waitFor();
 }
 
 /** #121: Search visited again after a run: the compact header, the run in the history. */
