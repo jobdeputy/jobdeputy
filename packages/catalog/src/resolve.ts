@@ -3,6 +3,7 @@ import { atsJobKey } from '@jobdeputy/shared/job-id';
 import { type BoardRef, isCatalogOnly, type SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
 import { isNeverRead } from './never-read.js';
+import { ownedByOtherAdapter } from './owned-hosts.js';
 import { adapterFor, adapterForUrl } from './registry.js';
 import { DNS_NAME } from './sitemap-adapter.js';
 import { visitBlockedBy } from './visit-gate.js';
@@ -67,8 +68,9 @@ export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
 export function sitemapHostKey(url: URL): string | undefined {
   // `Acme.com.` and `acme.com` are one host: the URL parser lowercases, the dot is dropped here.
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  // A host a sitemap board may have: the sitemap adapter's own check (`sitemapRef`).
-  return DNS_NAME.test(host) ? `sitemap:${host}` : undefined;
+  // A host a sitemap board may have: the sitemap adapter's own check (`sitemapRef`), which
+  // refuses a host another adapter owns.
+  return DNS_NAME.test(host) && !ownedByOtherAdapter(host) ? `sitemap:${host}` : undefined;
 }
 
 /**

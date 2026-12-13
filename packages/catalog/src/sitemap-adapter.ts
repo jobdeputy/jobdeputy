@@ -24,6 +24,7 @@ import {
   safeUrl,
 } from './job.js';
 import { isNeverRead } from './never-read.js';
+import { ownedByOtherAdapter } from './owned-hosts.js';
 import { robotsAllows, robotsWithinLimit } from './robots.js';
 import { type JsonObject, jobPostingsIn, postingToRawJob } from './schema-org.js';
 import { parseSitemap, robotsSitemaps, SITEMAP_LIMITS } from './sitemap.js';
@@ -182,15 +183,17 @@ export const DNS_NAME =
   /^(?=.{4,128}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
- * Any public site's host, except one we never read. Which host a board may call is checked
- * again on every request: its own, and no other (`sameHost`).
+ * Any public site's host, except one we never read or one another adapter owns
+ * (`ownedByOtherAdapter`: that platform is read by its own adapter, under its own switch, or not
+ * at all). Which host a board may call is checked again on every request: its own, and no other
+ * (`sameHost`).
  */
 class SiteHost extends RegExp {
   constructor() {
     super(DNS_NAME.source);
   }
   override test(host: string): boolean {
-    return super.test(host) && !isNeverRead(host);
+    return super.test(host) && !isNeverRead(host) && !ownedByOtherAdapter(host);
   }
 }
 
@@ -224,6 +227,10 @@ export function sitemapRef(ref: unknown): SitemapBoard | undefined {
   if (!Object.hasOwn(SITEMAP_PLATFORMS, platform) || !DNS_NAME.test(host) || !isCatalogLane(host)) {
     return undefined;
   }
+  // A host another adapter owns (Workday's, Greenhouse's) names no sitemap board: read through
+  // here, it would bypass that adapter's switch. A stored row so is the visit's to fail
+  // (`invalid_board`), with no request.
+  if (ownedByOtherAdapter(host)) return undefined;
   const own = PLATFORM_HOST[platform];
   if (own !== undefined && !own.test(host)) return undefined;
   for (const key of ['sitemap', 'jobPath', 'job'] as const) {

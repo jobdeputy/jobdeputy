@@ -1,6 +1,7 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { boardKey } from './boards.js';
 import { NEVER_READ } from './never-read.js';
+import { ADAPTER_SITES } from './owned-hosts.js';
 import { linkTarget } from './resolve.js';
 
 /**
@@ -188,18 +189,6 @@ export const KNOWN_JOB_SITES = [
   'instahyre.com',
   'hirist.tech',
   'cutshort.io',
-] as const;
-
-/** The hosts our adapters read, by registrable domain. */
-const ADAPTER_SITES = [
-  'greenhouse.io',
-  'lever.co',
-  'ashbyhq.com',
-  'workable.com',
-  'myworkdayjobs.com',
-  'myworkdaysite.com',
-  'gem.com',
-  'rippling.com',
 ] as const;
 
 /** Every domain a `MISSING#<host>` item may name; any other site is `MISSING#other`. */
