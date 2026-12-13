@@ -37,7 +37,7 @@ Where two families fit, take the one the role noun names ("Data Platform Enginee
 | Title | Label | Why |
 |---|---|---|
 | Sales engineer, solutions engineer, solutions consultant, pre-sales engineer or consultant, sales/solutions architect in a sales team | `not` | The job is selling. |
-| Solutions architect with nothing else, or with a business word | `unsure` | Pre-sales and delivery architects share the name. With a software, cloud or data word ("AWS Solutions Architect", "Cloud Solutions Architect") it is `it` in that family. |
+| Solutions architect with nothing else | `it`, `software` | The maintainer's scope ruling on #379 (2026-12-12): solutions architects, and professional-services engineers and architects, are software's. With a cloud word ("AWS Solutions Architect") it is `cloud`; pre-sales ("Pre-Sales Solutions Architect"), support and customer success are `not`; with goods, a plant or a network of wires or radio it is `not` too. |
 | Technical recruiter, engineering recruiter, talent partner for tech | `not` | The job is hiring. |
 | Engineering manager, head or director of engineering, VP engineering, technical lead, staff/principal engineer, with no other field's word | `it`, `software` | On a job board these name software teams. With another field's word ("Maintenance Engineering Manager", "Director of Manufacturing Engineering") they are `not`. |
 | Bare "Engineer", "Senior Engineer", "Staff Engineer" with a software team ("- Payments", "Growth", "Backend") | `it`, `software` | |
@@ -90,6 +90,10 @@ Recorded on the issue: [https://github.com/jobdeputy/jobdeputy/issues/379#issuec
 
 - **Product managers of a financial product** are `unsure` (the row above). Four labels changed to match, each `not` before: r0103 "Lead Product Manager - Trading", r0189 "Senior Product Director, Business Banking", r0392 "Senior Product Manager (Lending) - Engine by Starling" and r0912 "Product Director, Flex (Borrowing)". Product *marketing* of a financial product stays `not`.
 - **Engineering leadership:** the labels stay as the table says (`it`, `software`). The ruling is about the IT pack, which now names "Engineering Manager" and "Engineering Team Lead" (with its words of engineering that is not software) and still leaves a bare director, head or VP of engineering, a technical lead and a bare staff or principal engineer `unclassified`. Those rows remain the gate's misses.
+
+### The maintainer's scope ruling (#379, 2026-12-12)
+
+Recorded on [#379](https://github.com/jobdeputy/jobdeputy/issues/379): solutions architects, and professional-services engineers and architects, are software's; support and customer-success engineers and architects stay `not`. One label changed to match: r0420 "Senior Solutions Architect", `unsure` before, is `it`, `software`. A solutions architect with a business segment (r0228 "Senior Solution Architect - Engine by Starling") stays `unsure`: the ruling names no segment.
 
 ## After the measurement
 

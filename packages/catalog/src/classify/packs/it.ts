@@ -155,6 +155,43 @@ const NOT_COMPANY_SYSTEMS = [
   ...['instrumentation', 'dcs'],
 ];
 
+/**
+ * #379's scope ruling (2026-12-12): a solutions architect, or a professional-services engineer
+ * or architect, is software's, unless the title says pre-sales or names goods, a plant, a
+ * building or a network of wires or radio. A support or customer-success engineer stays outside.
+ */
+const NOT_SOFTWARE_SOLUTIONS = [
+  ...NOT_COMPANY_SYSTEMS,
+  ...NOT_DATA_NETWORKS,
+  // Not `service`: the rule's own phrase is "professional service".
+  ...NOT_CYBER.filter((word) => word !== 'service'),
+  ...['pre', 'presale', 'presales', 'supply', 'logistics', 'warehouse', 'packaging', 'print'],
+  ...['insurance', 'payroll', 'medical', 'clinical', 'pharma', 'pharmaceutical', 'device'],
+  ...['lighting', 'landscape', 'interior', 'furniture', 'energy', 'solar', 'hvac', 'support'],
+  ...['success', 'customer', 'audio', 'av', 'surveillance', 'video', '5g', 'lte'],
+  ...['electronic', 'electronics', 'semiconductor', 'silicon', 'optic', 'optics', 'photonic'],
+  ...['photonics', 'automation', 'robotics', 'mining', 'food', 'beverage', 'laboratory', 'lab'],
+  ...['agriculture', 'agricultural', 'manufacturing', 'factory', 'chemical', 'battery'],
+  // The review of #565: radio networks, other forms of the words above, and a team's lead.
+  ...['radio', 'ran', 'microwave', 'cellular', 'broadband', 'telco', 'wifi', 'fi', 'satcom'],
+  ...['printing', 'printer', 'printed', 'warehousing', 'robotic', 'facility', 'facilities'],
+  ...['manager', 'management', 'director', 'head', 'lead', 'vp', 'president', 'chief'],
+  // Pre-sales by its segment.
+  ...['gtm', 'commercial', 'market', 'smb', 'partner', 'alliance', 'channel'],
+];
+
+/**
+ * Another family's solutions architect ("Security Solutions Architect", "Data Solutions
+ * Architect") is not software's, and only the cloud family has its own rule for one: the
+ * software rule refuses these, and the title stays unclassified.
+ */
+const OTHER_FAMILY_SOLUTIONS = [
+  ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'data', 'analytics'],
+  ...['ai', 'ml', 'machine', 'learning', 'genai', 'generative', 'cloud', 'aws', 'azure', 'gcp'],
+  ...['infrastructure', 'identity', 'iam', 'database', 'storage', 'iot', 'datacenter'],
+  ...['datacentre', 'blockchain', 'web3', 'crypto'],
+];
+
 /** #515: print and graphic design, not a website's. */
 const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
@@ -210,6 +247,8 @@ const WEB_ADMINISTRATOR: Codes = { onet: '15-1299.01', isco: '3514' };
 const INTERFACE_DESIGNER: Codes = { onet: '15-1255.00', isco: '2166' };
 const IT_PROJECT_MANAGER: Codes = { onet: '15-1299.09' };
 const BLOCKCHAIN: Codes = { onet: '15-1299.07' };
+/** The title tables' codes for a solutions or enterprise architect. */
+const SOLUTIONS_ARCHITECT: Codes = { onet: '15-1299.08', isco: '2511' };
 const IT_MANAGER: Codes = { onet: '11-3021.00', isco: '1330' };
 
 /** Rules with the codes they stand for, where a rule names none of its own. */
@@ -429,8 +468,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
       { phrase: 'build engineer', none: ['tool'] },
-      // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
-      // the title names what is built.
+      // A cloud solutions architect is cloud's; these come before the software rule for a
+      // solutions architect (#379's scope ruling).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
         all: [cloud, 'solution', 'architect'],
       })),
@@ -588,6 +627,22 @@ const IT_RULES: readonly TitleRule[] = [
         })),
       ),
       { all: ['software', 'solution', 'architect'] },
+      // #379's scope ruling: after the cloud rules, so a cloud solutions architect stays cloud's.
+      // An architect has the title tables' architect codes, as "AWS Solutions Architect" has.
+      {
+        phrase: 'solution architect',
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+        ...SOLUTIONS_ARCHITECT,
+      },
+      ...['architect', 'technical architect'].map((role) => ({
+        phrase: `professional service ${role}`,
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+        ...SOLUTIONS_ARCHITECT,
+      })),
+      {
+        phrase: 'professional service engineer',
+        none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
+      },
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),
