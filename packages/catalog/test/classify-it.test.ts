@@ -6,6 +6,7 @@ import {
   type ItFacts,
   MAX_DESCRIPTION,
   readItFacts,
+  readSponsorship,
   type Sponsorship,
 } from '../src/classify/packs/it-facts.js';
 import {
@@ -202,6 +203,8 @@ describe('the IT facts read from a description (#377)', () => {
     ['Visa: you will travel to client sites.', undefined],
   ])('sponsorship: %s', (text, want) => {
     expect(facts(text).sponsorship).toBe(want);
+    // #399: the sponsorship-only reader says the same.
+    expect(readSponsorship(text)).toBe(want);
   });
 
   it.each<[string, string[] | undefined]>([

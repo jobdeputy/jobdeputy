@@ -223,6 +223,22 @@ const compile = (lists: Readonly<Record<string, readonly SkillWord[]>>) =>
 const SKILLS = compile(IT_SKILLS);
 const CLEARANCES = compile(IT_CLEARANCES);
 
+/** Sponsorship as `text` (lowercased, quotes as spaces) says it outright, or nothing. */
+function sponsorshipIn(text: string): Sponsorship | undefined {
+  if (!VISAS.test(text)) return undefined;
+  if (SPONSOR_NOT.some((pattern) => pattern.test(text))) return 'not_offered';
+  return SPONSOR_OFFERED.some((pattern) => pattern.test(text)) ? 'offered' : undefined;
+}
+
+/**
+ * #399: only what a description says of visa sponsorship, as `readItFacts` reads it, without
+ * the skill and clearance patterns (a crawl reads every job's text for this alone).
+ */
+export function readSponsorship(description: string): Sponsorship | undefined {
+  const written = description.slice(0, MAX_DESCRIPTION).normalize('NFKC').replace(/\s+/g, ' ');
+  return sponsorshipIn(written.toLowerCase().replace(/[‘’`']/g, ' '));
+}
+
 /** The IT facts a description states. Plain text: the description step strips the markup. */
 export function readItFacts(description: string): ItFacts {
   const written = description.slice(0, MAX_DESCRIPTION).normalize('NFKC').replace(/\s+/g, ' ');
@@ -238,14 +254,7 @@ export function readItFacts(description: string): ItFacts {
   const clearances = named.filter(
     (name) => !(NAMED_BY[name] ?? []).some((higher) => named.includes(higher)),
   );
-  const visas = VISAS.test(text);
-  const sponsorship: Sponsorship | undefined = !visas
-    ? undefined
-    : SPONSOR_NOT.some((pattern) => pattern.test(text))
-      ? 'not_offered'
-      : SPONSOR_OFFERED.some((pattern) => pattern.test(text))
-        ? 'offered'
-        : undefined;
+  const sponsorship = sponsorshipIn(text);
   return {
     skills,
     ...(sponsorship !== undefined ? { sponsorship } : {}),

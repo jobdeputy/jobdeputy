@@ -605,7 +605,8 @@ describe('CatalogJobRepository.matchCandidates (#385)', () => {
     expect(input.ConsistentRead).toBeUndefined();
     expect(input.FilterExpression).toBe('attribute_not_exists(#closed)');
     expect(Object.values(input.ExpressionAttributeNames)).toEqual(
-      expect.arrayContaining(['title', 'companyName', 'locations', 'applyUrl']),
+      // #399: `sponsor`, a brought job's match's employer record.
+      expect.arrayContaining(['title', 'companyName', 'locations', 'applyUrl', 'sponsor']),
     );
     expect(Object.values(input.ExpressionAttributeNames)).not.toContain('description');
     const whole = client(() => ({ Items: [] }));

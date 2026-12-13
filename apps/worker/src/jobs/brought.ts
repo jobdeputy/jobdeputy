@@ -10,7 +10,7 @@ import {
   tidy,
   truncate,
 } from '@jobdeputy/catalog';
-import { readItFacts } from '@jobdeputy/catalog/facts';
+import { readSponsorship } from '@jobdeputy/catalog/facts';
 import type { CatalogJob, JobPosting } from '@jobdeputy/db';
 import {
   broughtCompanyKey,
@@ -158,7 +158,8 @@ export async function broughtReading(
   const locations = place !== undefined ? [{ text: place }] : [];
   // #399: the person's text, always read; the match's employer record once the catalog was
   // looked in (else a stored one stays).
-  const said = readItFacts(description.text).sponsorship;
+  // A cut text may have lost the line: nothing read, a stored word stays.
+  const said = description.truncated ? undefined : readSponsorship(description.text);
   const posting: JobPosting = {
     jobId: paste.jobId,
     dedupeKey: broughtDedupeKey(paste),

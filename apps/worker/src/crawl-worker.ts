@@ -12,7 +12,7 @@ import {
   missingSite,
   sitemapHostKey,
 } from '@jobdeputy/catalog';
-import { readItFacts } from '@jobdeputy/catalog/facts';
+import { readSponsorship } from '@jobdeputy/catalog/facts';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -955,7 +955,7 @@ export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
     ) {
       return posting;
     }
-    const said = readItFacts(posting.description).sponsorship;
+    const said = readSponsorship(posting.description);
     return {
       ...posting,
       ...(said !== undefined ? { sponsorshipText: said } : {}),

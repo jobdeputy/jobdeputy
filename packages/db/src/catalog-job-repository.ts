@@ -44,6 +44,8 @@ const MATCH_FIELDS = [
   'applyUrl',
   'closedAt',
   'ttl',
+  // #399: a brought job's match carries its employer's sponsor record.
+  'sponsor',
 ] as const;
 
 function fromItem(item: Record<string, unknown>): CatalogJob {
