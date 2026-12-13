@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRIDGE_SITES } from '@jobdeputy/shared/bridges';
 import { describe, expect, it } from 'vitest';
+import { isNeverRead } from '../src/never-read.js';
 import { ADAPTERS } from '../src/registry.js';
 
 /**
@@ -56,9 +57,11 @@ describe('bridge hosts are never fetched by our servers (#498)', () => {
   /** The host and the site's own domain under it (`amazon.jobs` for `www.amazon.jobs`). */
   const names = hosts.flatMap((host) => [host, host.replace(/^www\./, '')]);
 
-  it('names no bridge host in server or worker code (the bridges module aside)', () => {
-    const hits = SERVER.flatMap((dir) => sources(dir)).filter((path) =>
-      names.some((name) => read(path).includes(name)),
+  it('names no bridge host in server or worker code (the never-read list aside)', () => {
+    // The never-read list names them to refuse them, before any request.
+    const REFUSES = 'packages/catalog/src/never-read.ts';
+    const hits = SERVER.flatMap((dir) => sources(dir)).filter(
+      (path) => path !== REFUSES && names.some((name) => read(path).includes(name)),
     );
     expect(hits).toEqual([]);
   });
@@ -77,13 +80,18 @@ describe('bridge hosts are never fetched by our servers (#498)', () => {
     expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges/);
   });
 
-  it('lets no adapter with a fixed host list reach a bridge host', () => {
-    // The sitemap adapter takes any host but the never-read ones (an employer's own site): it
-    // reads only boards the maintainer adds, and no bridge host is a board (the check above
-    // covers the seed lists). Whether to add the bridge hosts to the never-read list is the
-    // maintainer's call (docs/flows/catalog.md, amazon.jobs).
-    const fixed = ADAPTERS.filter((adapter) => adapter.id !== 'sitemap');
-    for (const adapter of fixed) {
+  it('puts every bridge host and fallback host on the never-read list (#498)', () => {
+    // So no path reads them: a person's pasted link, find_jobs, a redirect, any adapter.
+    for (const host of names) expect(isNeverRead(host), host).toBe(true);
+    // Their subdomains too, and the bare domains.
+    expect(isNeverRead('www.atoz.amazon')).toBe(true);
+    expect(isNeverRead('amazon.jobs')).toBe(true);
+  });
+
+  it('lets no adapter reach a bridge host', () => {
+    // The sitemap adapter takes any host but the never-read ones (an employer's own site), so
+    // it refuses the bridge hosts through the never-read list.
+    for (const adapter of ADAPTERS) {
       for (const host of names) {
         expect(
           adapter.hosts.some((pattern) => pattern.test(host)),

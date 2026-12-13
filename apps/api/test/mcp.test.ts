@@ -2782,6 +2782,15 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
     });
   });
 
+  it('tells assistants to bring a job from a bridges site directly', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/list');
+    const bring = body.result.tools.find((t: { name: string }) => t.name === 'bring_job');
+    expect(bring.description).toContain(
+      'only when JobDeputy doesn’t have it. For a job from a bridges site, use bring_job directly. Give the title',
+    );
+  });
+
   it('describes the field in the maintainer’s words', async () => {
     const { d } = deps();
     const { body } = await rpc(d, 'tools/list');

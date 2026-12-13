@@ -62,6 +62,10 @@ export const NEVER_READ: readonly { domains: readonly string[]; why: string }[] 
   { domains: ['ultipro.com', 'ukg.net'], why: 'robots.txt and terms' },
   { domains: ['governmentjobs.com', 'schooljobs.com'], why: 'terms' },
   { domains: ['civilservicejobs.service.gov.uk'], why: 'a CAPTCHA' },
+  // #498: Amazon's job search (amazon.jobs redirects to A to Z, atoz.amazon): its conditions of use
+  // exclude collecting job postings with robots (docs/flows/catalog.md). Bridged instead: the
+  // person opens its own search; ask for permission (#504).
+  { domains: ['amazon.jobs', 'atoz.amazon'], why: 'terms' },
 ];
 
 const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);

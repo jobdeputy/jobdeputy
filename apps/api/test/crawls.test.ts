@@ -1322,6 +1322,34 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(repo.request).not.toHaveBeenCalled();
   });
 
+  it('refuses Amazon’s job sites, bridged instead (#498), from the app and from find_jobs', async () => {
+    for (const link of [
+      'https://atoz.amazon/en-us/jobs/search?q=software%20engineer',
+      'https://www.amazon.jobs/en/jobs/1234567/software-engineer',
+      'https://amazon.jobs/en/search?base_query=nurse',
+    ]) {
+      // The app's Find jobs (POST /me/crawls).
+      const web = deps();
+      const res = await route(post(link), web.d);
+      expect(res.statusCode).toBe(422);
+      expect(body(res).code).toBe('never_read');
+      expect(web.repo.getSource).not.toHaveBeenCalled();
+      expect(web.repo.request).not.toHaveBeenCalled();
+      // The assistants' find_jobs (the MCP server calls startCrawl with client `mcp`).
+      const mcp = deps();
+      const answered = await startCrawl(
+        { userId: 'user-a', tier: 'free' },
+        { url: link, aiSource: 'none' },
+        'mcp',
+        mcp.d,
+        'req-1',
+      );
+      expect(answered.statusCode).toBe(422);
+      expect(body(answered).code).toBe('never_read');
+      expect(mcp.repo.request).not.toHaveBeenCalled();
+    }
+  });
+
   it('answers a job the catalog holds from the catalog, as a counted crawl', async () => {
     const { d, repo, catalog } = withCatalog(board());
     expect((await route(post(JOB), d)).statusCode).toBe(202);
