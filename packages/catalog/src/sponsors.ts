@@ -261,7 +261,9 @@ export function buildUkMap(csv: string, asOf: string): SponsorMap {
  * (`sponsor-aliases.ts`); or `null`, a brand whose name is also another employer's ("Wise"),
  * which stays `unknown` until reviewed.
  */
-export type SponsorAliases = Readonly<Record<string, readonly string[] | null>>;
+export type SponsorAliases = Readonly<
+  Record<string, readonly string[] | null | { unknownIn: readonly SponsorMap['country'][] }>
+>;
 
 /** A map ready for matching: its keys by first word, for the prefix match. */
 export interface SponsorIndex {
@@ -280,9 +282,18 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
   }
   const cleaned = new Map<string, readonly string[] | null>();
   for (const [brand, legal] of Object.entries(aliases)) {
-    const from = normalizeEmployer(brand);
+    // Keyed as said: "The Alliance" is not "Alliance", as the one-word match reads a name.
+    const from = normalizeEmployer(brand, true);
     if (!from) continue;
-    cleaned.set(from, legal === null ? null : legal.map((name) => normalizeEmployer(name, true)));
+    if (legal === null) cleaned.set(from, null);
+    else if ('unknownIn' in legal) {
+      // Unknown in those countries' sources only; the others match as ever.
+      if (legal.unknownIn.includes(map.country)) cleaned.set(from, null);
+    } else
+      cleaned.set(
+        from,
+        legal.map((name) => normalizeEmployer(name, true)),
+      );
   }
   return { map, aliases: cleaned, byFirstWord };
 }
@@ -313,14 +324,14 @@ export function matchSponsor(
       ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
     };
   // A reviewed alias first: it can also send a brand away from a namesake.
-  const alias = index.aliases.get(key);
+  const said = normalizeEmployer(company, true);
+  const alias = index.aliases.get(said);
   if (alias === null) return undefined;
   const named = alias?.find((legal) => own(map, legal) !== undefined);
   if (named !== undefined) return found('alias', own(map, named));
   // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
   // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
   // someone else's. "The Trade Desk" and "Trade Desk" are the same employer either way.
-  const said = normalizeEmployer(company, true);
   if (!key.includes(' ')) {
     // As said: "The Ramp" is the source's "The Ramp", "Ramp" its "Ramp Inc".
     const exact = own(map, said);

@@ -172,8 +172,57 @@ describe('the reviewed alias file (#399)', () => {
     expect(matchSponsor(words, 'Block')?.record.name).toBe('BLOCK INC');
   });
 
+  it('leaves a name unknown only in the sources its entry names', () => {
+    const aliases = { Archer: { unknownIn: ['GB'] as const } };
+    const usArcher = indexSponsors(
+      buildUscisMap(
+        ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"ARCHER INC",4,CA'].join('\n'),
+        'x',
+      ),
+      aliases,
+    );
+    const ukArcher = indexSponsors(
+      buildUkMap(
+        [
+          'Organisation Name,Town/City,County,Type & Rating,Route',
+          'Archer Limited,London,,A,Skilled Worker',
+        ].join('\n'),
+        'x',
+      ),
+      aliases,
+    );
+    expect(matchSponsor(usArcher, 'Archer')?.record.name).toBe('ARCHER INC');
+    expect(matchSponsor(ukArcher, 'Archer')).toBeUndefined();
+  });
+
+  it('never takes "The X" for an entry about "X"', () => {
+    const map = buildUscisMap(
+      ['"Fiscal Year",Employer,"Initial Approval",State', '2023,"THE ALLIANCE INC",2,OH'].join(
+        '\n',
+      ),
+      'x',
+    );
+    const index = indexSponsors(map, SPONSOR_ALIASES);
+    expect(matchSponsor(index, 'The Alliance')?.record.name).toBe('THE ALLIANCE INC');
+    expect(matchSponsor(index, 'Alliance')).toBeUndefined();
+  });
+
+  it('takes Elastic as Elasticsearch, never another "DBA Elastic"', () => {
+    const map = buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval",State',
+        '2023,"A52 LLC DBA ELASTIC",1,CA',
+        '2023,"ELASTICSEARCH INC",7,CA',
+      ].join('\n'),
+      'x',
+    );
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Elastic')?.record.name).toBe(
+      'ELASTICSEARCH INC',
+    );
+  });
+
   it('names each brand once after cleaning, so no entry hides another', () => {
-    const keys = Object.keys(SPONSOR_ALIASES).map((brand) => normalizeEmployer(brand));
+    const keys = Object.keys(SPONSOR_ALIASES).map((brand) => normalizeEmployer(brand, true));
     expect(keys.filter((key) => !key)).toEqual([]);
     expect(new Set(keys).size).toBe(keys.length);
   });

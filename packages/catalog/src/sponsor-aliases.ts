@@ -28,73 +28,68 @@ export const SPONSOR_ALIASES: SponsorAliases = {
   Twitter: ['Twitter Inc'],
   // "WISE PLC" in the US file may or may not be Wise, the payments company.
   Wise: null,
-  // #399's coverage review: one-word names that are ordinary English words (the system word
-  // list), matched in a source by a name with no legal form, or by one not clearly the board's
-  // employer. Well-known brands whose source name is the word and a legal form (Stripe Inc,
-  // Block Inc, Toast Inc) are kept, as are names that are no ordinary word.
-  Ably: null, // bare ABLY
+  // The site and search company files as Elasticsearch; "A52 LLC DBA ELASTIC" is another.
+  Elastic: ['Elasticsearch Inc', 'Elasticsearch Limited'],
+  // #399's coverage review: one-word names in the system word list (proper names too), matched
+  // by a name with no legal form or not clearly the board's employer, are unknown in the sources
+  // where that match was seen (`null`: in both). Kept: brands whose source name is the word and a
+  // legal form (Stripe Inc, Block Inc, Toast Inc), or a DBA of the board's own legal name (Pave,
+  // Medallion, Miro, Remora).
   Acumen: null, // named by review
-  Afresh: null, // bare AFRESH
-  Air: null, // AIR (UK) LTD, not clearly the board's
+  Air: { unknownIn: ['GB'] }, // AIR (UK) LTD, not clearly the board's
   Alliance: null, // named by review
   Alloy: null, // named by review; bare ALLOY
-  Archer: null, // ARCHER (UK) LIMITED, not clearly the board's
-  Ardent: null, // Ardent Limited, not clearly the board's
-  Benjamin: null, // a first name
+  Archer: { unknownIn: ['GB'] }, // ARCHER (UK) LIMITED, not clearly the board's
+  Ardent: { unknownIn: ['GB'] }, // Ardent Limited, not clearly the board's
+  Benjamin: { unknownIn: ['GB'] }, // a first name
   Beyond: null, // named by review
-  Boulevard: null, // bare
+  Boulevard: { unknownIn: ['GB'] }, // bare
   Candid: null, // named by review; bare
   Capacity: null, // named by review; bare
-  Charterhouse: null, // bare
-  Contact: null, // bare
+  Charterhouse: { unknownIn: ['GB'] }, // bare
+  Contact: { unknownIn: ['GB'] }, // bare
   Copper: null, // bare
-  Crayon: null, // bare
-  Cube: null, // bare
-  Current: null, // bare
-  Elastic: null, // bare
-  Engine: null, // ENGINE LLC, not clearly the board's
-  Evergreen: null, // the board is a US group; EVERGREEN UK. LTD
-  Extend: null, // EXTEND INC, not clearly the board's
-  Fetch: null, // FETCH INC, not clearly the board's
-  Flourish: null, // bare
-  Foundry: null, // Foundry (UK) Ltd, not clearly the board's
-  Further: null, // FURTHER LLC
-  Future: null, // Future PLC, not clearly the board's
-  Galaxy: null, // the board is Galaxy Digital; GALAXY LLC
-  Goodman: null, // a surname
-  Gram: null, // GRAM-UK Limited, not clearly the board's
-  Grin: null, // Grin Ltd, not clearly the board's
-  Here: null, // Here Limited, not clearly the board's
-  International: null, // bare
-  Knit: null, // bare
-  Lantern: null, // bare; two boards
-  League: null, // the board says Inc, the file Corp
-  Logos: null, // LOGOS CORPORATION LLC
+  Crayon: { unknownIn: ['GB'] }, // bare
+  Cube: { unknownIn: ['GB'] }, // bare
+  Engine: { unknownIn: ['US'] }, // ENGINE LLC, not clearly the board's
+  Evergreen: { unknownIn: ['GB'] }, // the board is a US group; EVERGREEN UK. LTD
+  Extend: { unknownIn: ['US'] }, // EXTEND INC, not clearly the board's
+  Fetch: { unknownIn: ['US'] }, // FETCH INC, not clearly the board's
+  Flourish: { unknownIn: ['GB'] }, // bare
+  Foundry: { unknownIn: ['GB'] }, // Foundry (UK) Ltd, not clearly the board's
+  Further: { unknownIn: ['US'] }, // FURTHER LLC
+  Future: { unknownIn: ['GB'] }, // Future PLC, not clearly the board's
+  Galaxy: { unknownIn: ['US'] }, // the board is Galaxy Digital; GALAXY LLC
+  Goodman: { unknownIn: ['GB'] }, // a surname
+  Gram: { unknownIn: ['GB'] }, // GRAM-UK Limited, not clearly the board's
+  Grin: { unknownIn: ['GB'] }, // Grin Ltd, not clearly the board's
+  Here: { unknownIn: ['GB'] }, // Here Limited, not clearly the board's
+  International: { unknownIn: ['GB'] }, // bare
+  Knit: { unknownIn: ['US'] }, // bare
+  Lantern: { unknownIn: ['GB'] }, // bare; two boards
+  League: { unknownIn: ['US'] }, // the board says Inc, the file Corp
+  Logos: { unknownIn: ['US'] }, // LOGOS CORPORATION LLC
   Make: null, // MAKE LLC, Make Limited, not clearly the board's
-  Medallion: null, // bare
-  Mesh: null, // bare
-  Miro: null, // bare
-  Nice: null, // Nice UK Ltd, not clearly the board's
-  Oliver: null, // bare; a first name
-  Ora: null, // ORA INC, not clearly the board's
-  Pave: null, // bare
-  Pearl: null, // the board is JustAnswer's; PEARL INC
-  Podium: null, // bare
-  Prophet: null, // Prophet plc, not clearly the board's
-  Radar: null, // bare; two boards
-  Recursion: null, // the board is Recursion Pharmaceuticals; RECURSION CO
-  Reformation: null, // Reformation UK Limited, not clearly the board's
-  Remedy: null, // Remedy Ltd, not clearly the board's
-  Remora: null, // bare
-  Resilience: null, // bare
-  Ripple: null, // Ripple+ Limited, not clearly the board's
-  Spire: null, // SPIRE INC, not clearly the board's
-  Spotter: null, // SPOTTER INC, not clearly the board's
-  Strike: null, // bare
-  System: null, // System ltd
-  Tapestry: null, // the board is Tapestry Energy; TAPESTRY INC
-  Transcend: null, // two boards, one an education employer
-  Translucent: null, // TRANSLUCENT LTD
-  Universal: null, // bare
-  Via: null, // Via Inc Ltd; two boards
+  Mesh: { unknownIn: ['GB'] }, // bare
+  Nice: { unknownIn: ['GB'] }, // Nice UK Ltd, not clearly the board's
+  Oliver: { unknownIn: ['US'] }, // bare; a first name
+  Ora: { unknownIn: ['US'] }, // ORA INC, not clearly the board's
+  Pearl: { unknownIn: ['US'] }, // the board is JustAnswer's; PEARL INC
+  Podium: { unknownIn: ['GB'] }, // bare
+  Prophet: { unknownIn: ['GB'] }, // Prophet plc, not clearly the board's
+  Radar: { unknownIn: ['US'] }, // bare; two boards
+  Recursion: { unknownIn: ['US'] }, // the board is Recursion Pharmaceuticals; RECURSION CO
+  Reformation: { unknownIn: ['GB'] }, // Reformation UK Limited, not clearly the board's
+  Remedy: { unknownIn: ['GB'] }, // Remedy Ltd, not clearly the board's
+  Resilience: { unknownIn: ['US'] }, // bare
+  Ripple: { unknownIn: ['GB'] }, // Ripple+ Limited, not clearly the board's
+  Spire: { unknownIn: ['US'] }, // SPIRE INC, not clearly the board's
+  Spotter: { unknownIn: ['US'] }, // SPOTTER INC, not clearly the board's
+  Strike: { unknownIn: ['GB'] }, // bare
+  System: { unknownIn: ['GB'] }, // System ltd
+  Tapestry: { unknownIn: ['US'] }, // the board is Tapestry Energy; TAPESTRY INC
+  Transcend: { unknownIn: ['US'] }, // two boards, one an education employer
+  Translucent: { unknownIn: ['GB'] }, // TRANSLUCENT LTD
+  Universal: { unknownIn: ['US'] }, // bare
+  Via: { unknownIn: ['GB'] }, // Via Inc Ltd; two boards
 };
