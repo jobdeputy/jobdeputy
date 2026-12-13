@@ -194,9 +194,12 @@ const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
 /** #498: the tools whose answers carry the person's bridge links (`bridges`). */
 const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']);
 
-/** #498: the `bridges` field, as the tools that give it describe it (the maintainer's words). */
-export const BRIDGES_FIELD =
-  "`bridges` ([{site, url}]): Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.";
+/** #498: the `bridges` field's description, the maintainer's approved words (exact). */
+export const BRIDGES_DESCRIPTION =
+  "Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.";
+
+/** #498: the field as the tools that give it name it: only for a grant with profile:read. */
+export const BRIDGES_FIELD = `\`bridges\` [{site, url}] (with profile:read): ${BRIDGES_DESCRIPTION}`;
 
 export interface McpDeps {
   /**

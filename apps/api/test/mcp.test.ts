@@ -2788,6 +2788,8 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
     const described = (name: string) =>
       body.result.tools.find((t: { name: string }) => t.name === name).description as string;
     for (const name of ['list_matches', 'find_jobs']) {
+      // Named as given only with profile:read; the field's own words exactly as approved.
+      expect(described(name)).toContain('`bridges` [{site, url}] (with profile:read): Job sites');
       expect(described(name)).toContain(
         "Job sites JobDeputy may not read. Give the person these links so they can search there themselves. When they pick or apply to a job there, save that one job to their list with bring_job; don't fetch the sites' search pages or APIs.",
       );
