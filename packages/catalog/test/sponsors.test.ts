@@ -150,7 +150,7 @@ describe('the reviewed alias file (#399)', () => {
     buildUscisMap(
       [
         '"Fiscal Year",Employer,"Initial Approval","Continuing Approval",State',
-        '2023,"CAPACITY",1,0,TX',
+        '2023,"CANDID",1,0,TX',
         '2023,"ALLIANCE INC",2,0,OH',
         '2023,"ALLOY",1,0,NY',
         '2023,"STRIPE INC",7,48,CA',
@@ -162,7 +162,7 @@ describe('the reviewed alias file (#399)', () => {
   );
 
   it('leaves an ordinary word unmatched, however the board writes it', () => {
-    for (const company of ['Capacity', 'Alliance', 'Alliance US', 'Alloy, Inc.']) {
+    for (const company of ['Candid', 'Alliance', 'Alliance US', 'Alloy, Inc.']) {
       expect(matchSponsor(words, company), company).toBeUndefined();
     }
   });
@@ -238,6 +238,20 @@ describe('the reviewed alias file (#399)', () => {
     const index = indexSponsors(map, { 'The Trade Desk': null });
     expect(matchSponsor(index, 'Trade Desk')).toBeUndefined();
     expect(matchSponsor(index, 'The Trade Desk')).toBeUndefined();
+  });
+
+  it('keeps Capacity, the DBA of its own legal name', () => {
+    const map = buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval",State',
+        '2023,"AI SOFTWARE LLC DBA CAPACITY",1,MO',
+      ].join('\n'),
+      'x',
+    );
+    // The DBA's trading name is its own key.
+    expect(matchSponsor(indexSponsors(map, SPONSOR_ALIASES), 'Capacity')?.record.name).toBe(
+      'CAPACITY',
+    );
   });
 
   it('takes Uber in the UK as Uber London', () => {

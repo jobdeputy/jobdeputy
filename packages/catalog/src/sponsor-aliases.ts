@@ -39,7 +39,7 @@ export const SPONSOR_ALIASES: SponsorAliases = {
   // by a name with no legal form or not clearly the board's employer, are unknown in the sources
   // where that match was seen (`null`: in both). Kept: brands whose source name is the word and a
   // legal form (Stripe Inc, Block Inc, Toast Inc), or a DBA of the board's own legal name (Pave,
-  // Medallion, Miro, Remora).
+  // Medallion, Miro, Remora; Capacity: "AI SOFTWARE LLC DBA CAPACITY", in St. Louis as it is).
   Acumen: null, // named by review
   Air: { unknownIn: ['GB'] }, // AIR (UK) LTD, not clearly the board's
   Alliance: null, // named by review
@@ -50,7 +50,6 @@ export const SPONSOR_ALIASES: SponsorAliases = {
   Beyond: null, // named by review
   Boulevard: { unknownIn: ['GB'] }, // bare
   Candid: null, // named by review; bare
-  Capacity: null, // named by review; bare
   Charterhouse: { unknownIn: ['GB'] }, // bare
   Contact: { unknownIn: ['GB'] }, // bare
   Copper: null, // bare
