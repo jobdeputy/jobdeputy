@@ -1317,12 +1317,19 @@ describe('the legs of a run (#382)', () => {
   it('tells, and fails, when the next leg could not be started', async () => {
     const lines = logLines();
     const send = vi.fn(async (_email: { subject: string; text: string }) => {});
-    let failedAt = 0;
+    // The clock is the test's, so the gap between the two lines is the code's wait alone, never
+    // the machine's speed (#584: on a real clock a 5 ms timer can show as 4 ms).
+    vi.useFakeTimers();
     const next = vi.fn(async (_event: NextLeg) => {
-      failedAt = Date.now();
       throw new Error('not allowed to start it');
     });
     const run = runRepair(outOfTimeAtTheFiles(TWO).d, 's', send, undefined, next);
+    run.catch(() => {});
+    try {
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
     await expect(run).rejects.toThrow(RepairFailedError);
     await expect(run).rejects.toThrow('the next leg could not be started: not allowed to start it');
     const text = send.mock.calls[0]?.[0].text ?? '';
@@ -1336,8 +1343,10 @@ describe('the legs of a run (#382)', () => {
     expect(lines()[1]).not.toHaveProperty('goesOn');
     // The run's totals count it as failed: the daily report reads them.
     expect(lines()[1]).toMatchObject({ runFailed: 1 });
-    // Its two lines are at least a few milliseconds apart: the report reads the newest.
-    expect(Date.now() - failedAt).toBeGreaterThanOrEqual(5);
+    // Its second line is stamped after its first, never at the same millisecond: the report
+    // reads the newest.
+    const [first, second] = lines().map((line) => Date.parse(String(line.timestamp)));
+    expect(second).toBeGreaterThan(first ?? Number.NaN);
     // A person is told to look for the next leg first: a start may fail on its answer alone.
     expect(text).toContain(`First look in the log for a line of leg 2 of run `);
   });
