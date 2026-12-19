@@ -1,4 +1,9 @@
-import { CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
+import {
+  CLIENT_DOCUMENTS,
+  codexCallbackIdOf,
+  codexClientDocument,
+  VS_CODE_CLIENT_DOCUMENT,
+} from '@jobdeputy/shared/mcp';
 import { AuthError } from './auth/types.ts';
 
 /**
@@ -29,8 +34,9 @@ export interface McpConnect {
   readonly genericClientId?: string;
   /**
    * #582: the client documents the cell's pool admits, by address (Claude's, Claude Code's, VS
-   * Code's). An app whose document is here connects with the address alone and is shown no
-   * client ID (`admitsDocument`).
+   * Code's; #586: Codex's for this cell's server). An app whose document is here
+   * connects with the address alone and is shown no client ID (`admitsDocument`,
+   * `addressOnlyApps`).
    */
   readonly clientDocuments?: readonly string[];
 }
@@ -38,6 +44,19 @@ export interface McpConnect {
 /** #582: whether the pool admits this client document, so its app needs only the address. */
 export function admitsDocument(connect: McpConnect, document: string): boolean {
   return connect.clientDocuments?.includes(document) ?? false;
+}
+
+/**
+ * #586: the "other apps" that need only the address here, in the order the page names them.
+ * Codex's document is one per server, so one in this cell's list is for this cell's server; the
+ * one Codex has for every server doesn't count (Codex doesn't send it to Cognito today).
+ */
+export function addressOnlyApps(connect: McpConnect): ('vsCode' | 'codex')[] {
+  const admitted = connect.clientDocuments ?? [];
+  return [
+    ...(admitted.includes(VS_CODE_CLIENT_DOCUMENT) ? (['vsCode'] as const) : []),
+    ...(admitted.some((url) => codexCallbackIdOf(url) !== undefined) ? (['codex'] as const) : []),
+  ];
 }
 
 /**
@@ -51,7 +70,11 @@ export async function readMcpConnect(): Promise<McpConnect | null> {
       clientId: 'example-client-id',
       claudeCodeClientId: 'example-claude-code-client-id',
       genericClientId: 'example-generic-client-id',
-      clientDocuments: CLIENT_DOCUMENTS.map((document) => document.url),
+      clientDocuments: [
+        ...CLIENT_DOCUMENTS.map((document) => document.url),
+        // #586: as on dev and prod, Codex's document for the example server.
+        codexClientDocument('example_srvr').url,
+      ],
     };
   }
   return (await readConfig())?.mcp ?? null;

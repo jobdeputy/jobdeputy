@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
+import { CLIENT_DOCUMENTS, codexClientDocument } from '@jobdeputy/shared/mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizeUrl,
@@ -779,6 +779,27 @@ describe('8. checkClientDocuments (#582)', () => {
       expect(result.detail).not.toContain('NOT CHECKED');
       expect(pause).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("asks Codex's document for this stage's server at the return address its own address names (#586)", async () => {
+    // One per server: it is in no list in the code, only in the stage's.
+    const codex = codexClientDocument('vZavSzYCkq-_');
+    const config = {
+      ...CONFIG,
+      mcp: { url: MCP_URL, clientId: 'mcpclient', clientDocuments: [claude.url, codex.url] },
+    };
+    const codexAuthorize = clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, codex);
+    expect(new URL(codexAuthorize).searchParams.get('redirect_uri')).toBe(
+      'http://127.0.0.1:53682/callback/vZavSzYCkq-_',
+    );
+    const routes = healthy();
+    routes[codexAuthorize] = routes[claudeAuthorize] as Route;
+    const f = fakeFetch(routes);
+    const result = await checkClientDocuments(config, f, noPause);
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.detail).toContain('2 of 2 documents lead to sign-in');
+    expect(result.detail).not.toContain('NOT CHECKED');
+    expect(asked(f, codexAuthorize)).toBe(1);
   });
 
   it("asks for the stage's own list, not this code's (after a rollback, newer checks meet an older build)", async () => {

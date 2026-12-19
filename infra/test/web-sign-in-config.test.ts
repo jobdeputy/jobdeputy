@@ -73,8 +73,13 @@ describe("the site's config (#111)", () => {
     expect(value).toMatch(/genericClientId.{0,20}AuthUserPoolGenericMcpClient/);
     // #582: the client documents the pool admits, by address: the page asks their apps for the
     // address alone, and the after-deploy check asks managed login for exactly these.
+    // #586: with Codex's document for this stage's own server, last.
+    const admitted = [
+      ...CLIENT_DOCUMENTS.map((d) => d.url),
+      'https://chatgpt.com/oauth/codex/vZavSzYCkq-_/client.json',
+    ];
     expect(value).toContain(
-      `\\"clientDocuments\\":${JSON.stringify(JSON.stringify(CLIENT_DOCUMENTS.map((d) => d.url))).slice(1, -1)}`,
+      `\\"clientDocuments\\":${JSON.stringify(JSON.stringify(admitted)).slice(1, -1)}`,
     );
   });
 });

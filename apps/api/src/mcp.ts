@@ -81,7 +81,12 @@ import {
   platformShare,
   ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
-import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
+import {
+  isClientDocument,
+  MCP_PATH,
+  MCP_RESOURCE_METADATA_PATH,
+  MCP_SCOPES,
+} from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -498,11 +503,23 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
       body: JSON.stringify({ error: 'temporarily_unavailable' }),
     };
   }
-  // A token bound to another resource (its `aud`) is not for this server; one with no `aud` (a
-  // client that sends no `resource`) is bound by its client ID alone.
+  // A token bound to another resource (its `aud`) is not for this server. One with no `aud` (a
+  // client that sends no `resource`) is bound by its client ID alone, which is enough only for a
+  // client ID someone pasted in for this server. A client document is sent by its app to any
+  // server that names our pool as its sign-in, so its token must name this server (#586's
+  // security review): otherwise a server a person added to that app could be handed a token that
+  // works here. Every app whose document is admitted sends `resource` (the MCP spec requires it).
   // (`aud` as Cognito issues it, a string; an array form, RFC 7519, is read too.)
   const aud = claims?.aud;
-  if (aud !== undefined && !(Array.isArray(aud) ? aud.includes(resource) : aud === resource)) {
+  const named = Array.isArray(aud) ? aud.includes(resource) : aud === resource;
+  const mustName = aud !== undefined || isClientDocument(String(claims?.client_id ?? ''));
+  if (claims && mustName && !named) {
+    // Which app (a document's address, or a client ID: neither is secret), so an app that sends no
+    // `resource` and can't connect shows here at once.
+    logger.warn('MCP token not bound to this server', {
+      bound: aud === undefined ? 'to none' : 'elsewhere',
+      client: String(claims.client_id ?? ''),
+    });
     claims = undefined;
   }
   if (!claims) {

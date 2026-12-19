@@ -9,7 +9,12 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
-import { CLIENT_DOCUMENTS, GENERIC_MCP_CALLBACK_URLS } from '@jobdeputy/shared/mcp';
+import {
+  CLIENT_DOCUMENTS,
+  codexCallbackIdOf,
+  codexClientDocument,
+  GENERIC_MCP_CALLBACK_URLS,
+} from '@jobdeputy/shared/mcp';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
@@ -27,8 +32,13 @@ import {
   signInDomainFromContext,
 } from '../lib/build-app.js';
 import { MAX_RECEIVES, openRouteThrottle, STAGE_THROTTLE } from '../lib/cell-stack.js';
+import { codexCallbackId } from '../lib/constructs/auth.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 import { checkGuards } from '../lib/guards.js';
+
+/** #586: Codex's client document for dev's MCP server and for prod's, as OpenAI serves them. */
+const DEV_CODEX = 'https://chatgpt.com/oauth/codex/vZavSzYCkq-_/client.json';
+const PROD_CODEX = 'https://chatgpt.com/oauth/codex/dNyoyMwpjVSQ/client.json';
 
 /** #122 (decision 0023): the MCP server's routes, open at API Gateway; its Lambda checks tokens. */
 const MCP_OPEN_ROUTES = [
@@ -502,6 +512,10 @@ describe('Cognito (T05)', () => {
     expect(rows.sort()).toEqual([
       ['claude', 'mcp', ['https://claude.ai/oauth/mcp-oauth-client-metadata']],
       ['claude-code', 'claude-code', ['https://claude.ai/oauth/claude-code-client-metadata']],
+      // #586: Codex's, on the shared client too, in a policy of their own (five addresses a
+      // policy at most): the one it has for every server, and the one for this server.
+      // Not the one Codex has for every server: #586's code review (see `CLIENT_DOCUMENTS`).
+      ['codex', 'mcp-generic', [DEV_CODEX]],
       [
         'generic',
         'mcp-generic',
@@ -511,17 +525,22 @@ describe('Cognito (T05)', () => {
         ],
       ],
     ]);
-    expect(rows.flatMap((r) => r[2] as string[]).sort()).toEqual(
-      CLIENT_DOCUMENTS.map((d) => d.url).sort(),
-    );
+    // #586's security review: Zed's document is held out. Zed signs in for whatever server the
+    // server's own metadata names, unchecked, so a server someone added to Zed could be handed a
+    // token that works here. Admit it only once Zed checks (see `CLIENT_DOCUMENTS`).
+    expect(JSON.stringify(t.toJSON())).not.toContain('zed.dev');
+    const admitted = [...CLIENT_DOCUMENTS.map((d) => d.url), DEV_CODEX];
+    expect(rows.flatMap((r) => r[2] as string[]).sort()).toEqual([...admitted].sort());
     // Cognito keeps its copy of a document for a day, the shortest it allows: the figure
     // decision 0023 and security.md give for how late a publisher's change reaches us.
-    expect(policies.map(([, p]) => p.Properties.CacheDuration)).toEqual([86_400, 86_400, 86_400]);
+    expect(policies.map(([, p]) => p.Properties.CacheDuration)).toEqual(Array(4).fill(86_400));
+    // A policy holds five addresses at most, a pool ten policies.
+    expect(rows.every((r) => (r[2] as string[]).length <= 5)).toBe(true);
     // One change to the pool at a time: after managed login's last change, then each in turn.
     const ids = policies.map(([id]) => id);
     const after = policies.map(([, p]) => [p.DependsOn].flat() as string[]);
     expect(after.every((deps) => deps.length === 1)).toBe(true);
-    expect(after.filter(([dep]) => ids.includes(dep as string))).toHaveLength(2);
+    expect(after.filter(([dep]) => ids.includes(dep as string))).toHaveLength(3);
     expect(after.filter(([dep]) => /SsoSession[0-9A-F]{8}$/.test(dep as string))).toHaveLength(1);
     // The MCP server takes a document's address as its token's client, as that platform.
     const mcp = Object.values(t.findResources('AWS::Lambda::Function')).find(
@@ -529,21 +548,61 @@ describe('Cognito (T05)', () => {
     )?.Properties.Environment.Variables;
     const agents = JSON.stringify(mcp?.AGENT_CLIENTS);
     const accepted = JSON.stringify(mcp?.MCP_CLIENT_IDS);
-    for (const { url, platform } of CLIENT_DOCUMENTS) {
+    for (const { url, platform } of [
+      ...CLIENT_DOCUMENTS,
+      { url: DEV_CODEX, platform: 'generic' },
+    ]) {
       expect(agents).toMatch(new RegExp(`${url.replaceAll('.', '\\.')}=${platform}(,|")`));
       expect(accepted).toContain(url);
     }
     // Named in an output, so the integration tests ask a deployed stack for each.
-    t.hasOutput('ClientDocuments', { Value: CLIENT_DOCUMENTS.map((d) => d.url).join(',') });
+    t.hasOutput('ClientDocuments', { Value: admitted.join(',') });
     // Prod's US cell the same. Clients are never registered at run time, on either shared stage.
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
-    prod.resourceCountIs('AWS::Cognito::CIMDPolicy', 3);
+    prod.resourceCountIs('AWS::Cognito::CIMDPolicy', 4);
+    // #586: prod's own Codex document, never dev's (its server has another address).
+    expect(JSON.stringify(prod.toJSON())).toContain(PROD_CODEX);
+    expect(JSON.stringify(prod.toJSON())).not.toContain(DEV_CODEX);
     for (const template of [t, prod]) {
       const pool = Object.values(template.findResources('AWS::Cognito::UserPool'))[0];
       expect(pool?.Properties).not.toHaveProperty('DcrConfiguration');
     }
+  });
+
+  it('finds Codex’s document for a server from the server’s address, as Codex does (#586)', () => {
+    // The two below are what OpenAI serves for our two servers (each read on 2026-12-19: its
+    // `client_id` is its own address, and it returns to `/callback/<the ID>` on a loopback port).
+    expect(codexCallbackId('https://api.dev.jobdeputy.com/mcp')).toBe('vZavSzYCkq-_');
+    expect(codexCallbackId('https://api.jobdeputy.com/mcp')).toBe('dNyoyMwpjVSQ');
+    // The whole address, as a URL parser writes it: a fragment is no part of it, the path is.
+    expect(codexCallbackId('HTTPS://API.jobdeputy.com/mcp#x')).toBe('dNyoyMwpjVSQ');
+    expect(codexCallbackId('https://api.jobdeputy.com/mcp/')).not.toBe('dNyoyMwpjVSQ');
+    // The address hashed for the stack is the one its resource server, its metadata and the
+    // Connect page all give (`mcpUrl` in the cell stack): Codex hashes what the person pasted.
+    const server = Object.values(
+      t.findResources('AWS::Cognito::UserPoolResourceServer', {
+        Properties: { Name: 'JobDeputy MCP server' },
+      }),
+    )[0]?.Properties.Identifier as string;
+    expect(DEV_CODEX).toBe(codexClientDocument(codexCallbackId(server)).url);
+  });
+
+  it('admits no Codex document for one server where AWS picks the address at deploy time (#586)', () => {
+    // A personal stack has no API domain: its address isn't known as the stack is built, so
+    // the document Codex would ask for can't be named. The rest are admitted as on dev.
+    const mine = Template.fromStack(
+      buildApp({ stage: 'dev', env: {}, owner: 'alice' }).node.findChild(
+        'jobdeputy-dev-alice-iad',
+      ) as never,
+    );
+    const patterns = Object.values(mine.findResources('AWS::Cognito::CIMDPolicy')).flatMap(
+      (p) => p.Properties.URLPatterns as string[],
+    );
+    expect([...patterns].sort()).toEqual(CLIENT_DOCUMENTS.map((d) => d.url).sort());
+    expect(patterns.filter((url) => codexCallbackIdOf(url) !== undefined)).toEqual([]);
+    mine.hasOutput('ClientDocuments', { Value: CLIENT_DOCUMENTS.map((d) => d.url).join(',') });
   });
 
   it('admits no client document on a PR stack, whose pool is shared (#582, 0026)', () => {
@@ -555,6 +614,7 @@ describe('Cognito (T05)', () => {
     pr.resourceCountIs('AWS::Cognito::CIMDPolicy', 0);
     expect(pr.findOutputs('ClientDocuments')).toEqual({});
     expect(JSON.stringify(pr.toJSON())).not.toContain('client-metadata');
+    expect(JSON.stringify(pr.toJSON())).not.toContain('chatgpt.com');
   });
 
   it('lets the API accept tokens from the web, extension, (dev) tests and monitor clients only', () => {

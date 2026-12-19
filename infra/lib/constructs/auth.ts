@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   MONITOR_EMAIL,
   MONITOR_GROUP,
@@ -11,6 +12,7 @@ import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extens
 import {
   CLAUDE_CODE_CALLBACK_URLS,
   CLIENT_DOCUMENTS,
+  codexClientDocument,
   GENERIC_MCP_CALLBACK_URLS,
   MCP_CALLBACK_URLS,
   MCP_SCOPES,
@@ -149,6 +151,12 @@ export interface AuthProps {
    * where no MCP server knows them.
    */
   readonly clientDocuments?: boolean;
+  /**
+   * #586: the MCP server's address, where it is known as the stack is built (an API domain of our
+   * own, so dev and prod). Codex's client document is one per server, found from this address
+   * (`codexCallbackId`); a stack whose address AWS picks at deploy time admits none for Codex.
+   */
+  readonly mcpUrl?: string;
 }
 
 /**
@@ -160,6 +168,19 @@ export const CLIENT_DOCUMENT_CACHE_SECONDS = 24 * 60 * 60;
 
 /** #582: a client document the pool admits, and the agent platform its tokens belong to. */
 export type ClientDocument = Pick<(typeof CLIENT_DOCUMENTS)[number], 'url' | 'platform'>;
+
+/**
+ * #586: the "callback ID" Codex gives an MCP server: the first nine bytes of the SHA-256 of the
+ * server's whole address (as a URL parser writes it, without a fragment), in URL-safe base64. Codex
+ * computes it itself (`callback_id_from_server_url` in openai/codex's `rmcp-client`, read
+ * 2026-12-19) and asks for the document at that ID, so ours must be the same to the letter: the
+ * address hashed is the one the Connect page shows.
+ */
+export function codexCallbackId(mcpUrl: string): string {
+  const address = new URL(mcpUrl);
+  address.hash = '';
+  return createHash('sha256').update(address.href).digest().subarray(0, 9).toString('base64url');
+}
 
 /**
  * One Cognito user pool per cell (0004, T05). Email is the only sign-in and
@@ -201,7 +222,8 @@ export class Auth extends Construct {
   readonly genericMcpClient?: UserPoolClient;
   /**
    * #582 (decision 0023, amended 2026-12-18): the client documents this pool admits
-   * (`CLIENT_DOCUMENTS`: Claude's, Claude Code's, VS Code's), each as the platform whose client
+   * (`CLIENT_DOCUMENTS`: Claude's, Claude Code's, VS Code's; #586: Codex's, and Codex's for this
+   * server, where `AuthProps.mcpUrl` says which), each as the platform whose client
    * its policy names. The document's address is the `client_id` of the tokens it gets. None on a
    * shared pool.
    */
@@ -446,7 +468,7 @@ export class Auth extends Construct {
     }
 
     this.clientDocuments = props.clientDocuments
-      ? this.admitClientDocuments(ssoSessions.at(-1))
+      ? this.admitClientDocuments(ssoSessions.at(-1), props.mcpUrl)
       : [];
 
     // #74: higher limits for members; an admin adds a user by hand (runbook crawl-limits.md).
@@ -508,34 +530,45 @@ export class Auth extends Construct {
    * - **One change at a time:** after the last of managed login's own changes, then each in turn.
    * `aws-cdk-lib` 2.271 has no class for it yet (2.279 has `CfnCIMDPolicy`).
    */
-  private admitClientDocuments(after: CfnResource | undefined): ClientDocument[] {
+  private admitClientDocuments(
+    after: CfnResource | undefined,
+    mcpUrl: string | undefined,
+  ): ClientDocument[] {
     const { mcpClient, claudeCodeClient, genericMcpClient } = this;
     if (!this.ownPool || !mcpClient || !claudeCodeClient || !genericMcpClient) return [];
+    const documents = [
+      ...CLIENT_DOCUMENTS,
+      // #586: Codex's document for this one server, where its address is known now.
+      ...(mcpUrl ? [codexClientDocument(codexCallbackId(mcpUrl))] : []),
+    ];
+    // One policy per platform, on that platform's client. #586: and one more for Codex's
+    // documents, on the shared client too (a policy holds five addresses at most).
     const policies = [
-      { id: 'ClaudeClientDocument', platform: 'claude' as const, client: mcpClient },
-      {
-        id: 'ClaudeCodeClientDocument',
-        platform: 'claude-code' as const,
-        client: claudeCodeClient,
-      },
-      { id: 'GenericClientDocuments', platform: 'generic' as const, client: genericMcpClient },
+      { id: 'ClaudeClientDocument', name: 'claude' as const, client: mcpClient },
+      { id: 'ClaudeCodeClientDocument', name: 'claude-code' as const, client: claudeCodeClient },
+      { id: 'GenericClientDocuments', name: 'generic' as const, client: genericMcpClient },
+      { id: 'CodexClientDocuments', name: 'codex' as const, client: genericMcpClient },
     ];
     let previous = after;
-    for (const { id, platform, client } of policies) {
+    for (const { id, name, client } of policies) {
+      const urls = documents.filter((d) => (d.policy ?? d.platform) === name).map((d) => d.url);
+      // #586: Codex's policy holds only this server's document, so a stack that can't name it
+      // has none (a policy needs at least one address).
+      if (urls.length === 0) continue;
       const policy = new CfnResource(this, id, {
         type: 'AWS::Cognito::CIMDPolicy',
         properties: {
           UserPoolId: this.userPool.userPoolId,
           ClientId: client.userPoolClientId,
-          PolicyName: platform,
-          URLPatterns: CLIENT_DOCUMENTS.filter((d) => d.platform === platform).map((d) => d.url),
+          PolicyName: name,
+          URLPatterns: urls,
           CacheDuration: CLIENT_DOCUMENT_CACHE_SECONDS,
         },
       });
       if (previous) policy.addDependency(previous);
       previous = policy;
     }
-    return CLIENT_DOCUMENTS.map(({ url, platform }) => ({ url, platform }));
+    return documents.map(({ url, platform }) => ({ url, platform }));
   }
 
   /**

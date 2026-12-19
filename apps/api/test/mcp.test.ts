@@ -354,11 +354,11 @@ describe('refusedToolCall (#122: every tool call audited)', () => {
 
 describe('a token bound to a resource (#122, Cognito resource binding)', () => {
   it('takes a token bound to this server or to none, and refuses one bound elsewhere', async () => {
-    const bound = (aud: string | undefined): McpDeps => ({
+    const bound = (aud: string | string[] | undefined, clientId = 'mcp-client'): McpDeps => ({
       verify: async () => ({
         sub: 'user-1',
         username: 'u',
-        client_id: 'mcp-client',
+        client_id: clientId,
         ...(aud ? { aud } : {}),
       }),
       issuer: () => 'https://issuer',
@@ -404,6 +404,35 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
     expect(elsewhere.headers['www-authenticate']).toBe(
       'Bearer resource_metadata="https://abc.example/.well-known/oauth-protected-resource/mcp", error="invalid_token"',
     );
+
+    // #586's security review: a client document's token must name this server. Its app sends
+    // that document to any server that names our pool as its sign-in, so a token bound to none
+    // could have been asked for by a server the person added elsewhere, and handed to it.
+    for (const document of [
+      'https://claude.ai/oauth/mcp-oauth-client-metadata',
+      'https://claude.ai/oauth/claude-code-client-metadata',
+      'https://vscode.dev/oauth/client-metadata.json',
+      'https://chatgpt.com/oauth/codex/vZavSzYCkq-_/client.json',
+    ]) {
+      const unbound = await send(bound(undefined, document));
+      expect(`${document}: ${unbound.statusCode}`).toBe(`${document}: 401`);
+      expect(unbound.headers['www-authenticate']).toContain('error="invalid_token"');
+      expect(JSON.parse(unbound.body)).toEqual({ error: 'invalid_token' });
+      expect((await send(bound('https://other.example/api', document))).statusCode).toBe(401);
+      expect((await send(bound(['https://other.example/api'], document))).statusCode).toBe(401);
+      // Bound to this server, it is taken as before.
+      expect((await send(bound('https://abc.example/mcp', document))).statusCode).toBe(200);
+      expect((await send(bound(['https://abc.example/mcp'], document))).statusCode).toBe(200);
+    }
+    // Close is not this server: a trailing slash, the root, another path.
+    for (const near of [
+      'https://abc.example/mcp/',
+      'https://abc.example/',
+      'https://abc.example',
+    ]) {
+      const res = await send(bound(near, 'https://claude.ai/oauth/mcp-oauth-client-metadata'));
+      expect(`${near}: ${res.statusCode}`).toBe(`${near}: 401`);
+    }
   });
 });
 

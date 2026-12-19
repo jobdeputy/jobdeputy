@@ -337,6 +337,11 @@ export class CellStack extends Stack {
       // #582: Claude, Claude Code and VS Code sign in with the address alone, on a pool of this
       // cell's own (dev, prod, a personal stack); never on the pool PR stacks share (0026).
       clientDocuments: !props.sharedTestPool,
+      // #586: Codex's document is one per server address, so only where ours is known now (an
+      // API domain of our own). The same address as `mcpUrl` below; a test holds them equal.
+      ...(props.apiDomain
+        ? { mcpUrl: `https://${props.apiDomain.name}/${MCP_PATH.slice(1)}` }
+        : {}),
       ...(props.googleSignIn ? { google: googleSignInParameters(id) } : {}),
       ...(props.sharedTestPool
         ? {

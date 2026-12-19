@@ -1,10 +1,17 @@
-import { CLIENT_DOCUMENTS, MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
+import { createHash } from 'node:crypto';
+import {
+  CLIENT_DOCUMENTS,
+  clientDocumentReturn,
+  codexClientDocument,
+  MCP_PATH,
+  MCP_RESOURCE_METADATA_PATH,
+} from '@jobdeputy/shared/mcp';
 import { describe, expect, it } from 'vitest';
 import { PREFIX_SIGN_IN_URL, stackOutputs } from './stack.js';
 
 /**
- * #582 (decision 0023, amended 2026-12-18): Claude, Claude Code and VS Code sign in with their own
- * client document as the client ID, as deployed. Asked the way the apps ask (no sign-in, so no
+ * #582 (decision 0023, amended 2026-12-18): Claude, Claude Code and VS Code (#586: and Codex)
+ * sign in with their own client document as the client ID, as deployed. Asked the way the apps ask (no sign-in, so no
  * monthly user). Skipped where the pool admits none (a PR stack, whose pool is shared: 0026).
  * The full sign-in from Claude itself is checked by hand.
  *
@@ -60,16 +67,38 @@ async function discovery(): Promise<Record<string, unknown>> {
 const urlOf = (platform: string) =>
   CLIENT_DOCUMENTS.find((d) => d.platform === platform)?.url ?? '';
 
-/** Documents no policy admits: another app's, and two on a host that has an admitted one. */
+/**
+ * #586: Codex's document for this stack's own MCP server, worked out here as Codex works it out
+ * (the first nine bytes of the SHA-256 of the server's address, in URL-safe base64), not as the
+ * stack did: the two must agree, on the address a person is given. Admitted where the stack knew
+ * its address as it was built, which is where the API has a domain of our own.
+ */
+const codexHere = codexClientDocument(
+  createHash('sha256').update(mcpUrl).digest().subarray(0, 9).toString('base64url'),
+);
+const ownApiDomain = !new URL(outputs.ApiUrl ?? 'https://none.amazonaws.com/').hostname.endsWith(
+  '.amazonaws.com',
+);
+
+/**
+ * Documents no policy admits: Zed's (held out by #586's security review: Zed doesn't check which
+ * server it signs in for), another app's, two on a host that has an admitted one, and Codex's for
+ * a server that is not this one.
+ */
 const OTHER_DOCUMENTS = [
   'https://zed.dev/oauth/client-metadata.json',
+  'https://example.com/oauth/client-metadata.json',
   'https://claude.ai/oauth/another-client-metadata',
   `${urlOf('claude')}/more`,
+  codexClientDocument('not-a-server').url,
+  // The one Codex has for every server: held out until Cognito returns `iss` (#586's review).
+  'https://chatgpt.com/oauth/codex/client.json',
 ];
 
 describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () => {
-  it('admits exactly the documents the code names', () => {
-    expect([...admitted].sort()).toEqual(CLIENT_DOCUMENTS.map((d) => d.url).sort());
+  it('admits exactly the documents the code names, and Codex’s for this server alone', () => {
+    const named = [...CLIENT_DOCUMENTS.map((d) => d.url), ...(ownApiDomain ? [codexHere.url] : [])];
+    expect([...admitted].sort()).toEqual(named.sort());
   });
 
   it('says it takes client documents, and registers no client at run time', async () => {
@@ -125,7 +154,10 @@ describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () =
     });
 
     it('leads each document to sign-in, as that document, at its own return address', async () => {
-      for (const { url, returnsTo } of CLIENT_DOCUMENTS) {
+      // The stack's own list: Codex's document is another for each server (#586).
+      for (const url of admitted) {
+        const returnsTo = clientDocumentReturn(url) ?? '';
+        expect(`${url} returns to ${returnsTo}`).not.toBe(`${url} returns to `);
         const next = await authorize(url, returnsTo);
         expect(`${url} → ${next.pathname}`).toBe(`${url} → /login`);
         expect(next.searchParams.get('client_id')).toBe(url);
@@ -140,6 +172,13 @@ describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () =
       ]) {
         expect((await authorize(urlOf('claude-code'), redirect)).pathname).toBe('/login');
       }
+      // #586: Codex picks its own port too, and its path ends in its ID for the server.
+      if (admitted.includes(codexHere.url)) {
+        const path = new URL(codexHere.returnsTo).pathname;
+        for (const origin of ['http://localhost:41999', 'http://127.0.0.1:52001']) {
+          expect((await authorize(codexHere.url, `${origin}${path}`)).pathname).toBe('/login');
+        }
+      }
     });
 
     it('refuses any return address the document does not name', async () => {
@@ -150,6 +189,16 @@ describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () =
         [urlOf('claude-code'), 'http://localhost:41999/elsewhere'],
         [urlOf('claude-code'), 'https://claude.ai/api/mcp/auth_callback'],
         [urlOf('generic'), 'https://example.com/redirect'],
+        // The same on 127.0.0.1: nothing on this computer may catch a code meant for claude.ai
+        // (its grant alone can be allowed to apply by itself, #243).
+        [urlOf('claude'), 'http://127.0.0.1:41999/callback'],
+        // Codex's for this server returns to its own ID's path, no other.
+        ...(admitted.includes(codexHere.url)
+          ? ([
+              [codexHere.url, 'http://127.0.0.1:41999/callback'],
+              [codexHere.url, 'http://127.0.0.1:41999/callback/not-a-server'],
+            ] as const)
+          : []),
       ] as const) {
         const next = await authorize(url, redirect);
         expect(`${redirect} → ${next.searchParams.get('error')}`).toBe(

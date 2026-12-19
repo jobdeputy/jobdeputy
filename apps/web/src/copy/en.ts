@@ -2158,9 +2158,17 @@ export const en = {
     otherApps: {
       title: 'Other apps.',
       line: 'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
-      /** #582: VS Code signs in by itself (its own client document). */
+      /**
+       * #582, #586: apps that sign in by themselves (their own client document). {apps} is one
+       * of `apps` or several joined with `and`.
+       */
       lineAddressOnly:
-        'VS Code needs only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+        '{apps} needs only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      lineAddressOnlyMany:
+        '{apps} need only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      apps: { vsCode: 'VS Code', codex: 'Codex' },
+      /** "VS Code and Codex": {most} is all but the last, joined with commas. */
+      and: '{most} and {last}',
       shared:
         'They share one connection, with lower limits than Claude’s, so allowing one allows them all. Disconnect it here at any time.',
     },
