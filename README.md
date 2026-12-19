@@ -6,6 +6,16 @@ JobDeputy helps job seekers find relevant roles from any job site and prepare ta
 
 > Status: early development. The first slice being built: create a profile, submit a job-listing URL, and let an asynchronous crawler find and store the relevant jobs.
 
+## Use it from Claude
+
+JobDeputy is a plugin for Claude (claude.ai, Claude Desktop, Cowork and Claude Code). In claude.ai or the desktop app, open **Customize → Plugins → Add → Add marketplace**, enter `jobdeputy/jobdeputy`, install **JobDeputy**, then connect it from the plugin's **Connectors** tab and sign in. In Claude Code:
+
+```text
+/plugin install jobdeputy --marketplace jobdeputy/jobdeputy
+```
+
+Then run `/mcp` to sign in. More in [Help](https://jobdeputy.com/help).
+
 ## Documentation
 
 - [Problem statement](docs/problem-statement.md)

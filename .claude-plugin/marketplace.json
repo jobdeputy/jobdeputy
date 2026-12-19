@@ -1,0 +1,16 @@
+{
+  "name": "jobdeputy",
+  "owner": { "name": "JobDeputy", "url": "https://jobdeputy.com" },
+  "metadata": {
+    "description": "JobDeputy's plugins for Claude."
+  },
+  "plugins": [
+    {
+      "name": "jobdeputy",
+      "source": "./plugins/jobdeputy",
+      "description": "Find jobs that fit you, tailor your résumé and track your applications, with your say on every step.",
+      "category": "productivity",
+      "homepage": "https://jobdeputy.com/help"
+    }
+  ]
+}

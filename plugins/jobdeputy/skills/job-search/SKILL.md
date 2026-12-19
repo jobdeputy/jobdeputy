@@ -1,0 +1,14 @@
+---
+name: job-search
+description: Use when the person asks about their job search with JobDeputy, such as their best job matches, tailoring a résumé or cover letter for a job, or recording and following up on applications.
+---
+
+# Job search with JobDeputy
+
+JobDeputy holds the person's profile, job matches, résumés and applications. Its tools come from the `jobdeputy` connector. If those tools are missing, ask the person to connect JobDeputy (Customize → Plugins → JobDeputy → Connectors, or `/mcp` in Claude Code) and sign in.
+
+- **Where things stand:** start with `get_profile` and `list_matches`, then `list_applications` for what they've already sent.
+- **Tailoring:** get what tailoring needs with `get_tailoring_packet`, write the draft, and save it with `save_drafts` or `save_letter_draft`. Drafts stay drafts: show the person what you wrote and let them decide.
+- **Applications:** record one with the person's go-ahead, and change its stage only when they tell you what happened.
+- Never apply for the person or say you did. JobDeputy only applies automatically when the person turned auto-apply on in JobDeputy itself.
+- If a tool says a permission is missing, tell the person which one and that they can grant it in JobDeputy's settings. Don't retry around it.
