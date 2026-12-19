@@ -1,0 +1,34 @@
+name: Team author
+
+# Required check on main: only a PR opened by a maintainer (or Dependabot, which has its own
+# safe-to-test gate) can merge. A merge to main releases to prod on its own (#405), so an outside
+# PR is never merged as it is, by a person or by an agent: a maintainer reviews it and opens it
+# again from a branch of this repository (CONTRIBUTING.md). No checkout, no token, no secrets.
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  author:
+    name: Team author
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: The PR was opened by a maintainer
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$AUTHOR" in
+            Nava308 | jayasri-devops | 'dependabot[bot]') ;;
+            *)
+              echo "::error::PR opened by $AUTHOR, who is not a maintainer. Review it, then open it again from a branch of this repository."
+              exit 1
+              ;;
+          esac
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::The PR's branch is in $HEAD_REPO. Push it to this repository and open it from there."
+            exit 1
+          fi
