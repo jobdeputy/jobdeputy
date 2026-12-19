@@ -10,6 +10,7 @@ import { ADMIN_GROUP } from '@jobdeputy/shared/admin';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
 import {
   CLAUDE_CODE_CALLBACK_URLS,
+  CLIENT_DOCUMENTS,
   GENERIC_MCP_CALLBACK_URLS,
   MCP_CALLBACK_URLS,
   MCP_SCOPES,
@@ -140,7 +141,25 @@ export interface AuthProps {
    * PR stacks only: never with Google, a sign-in domain or deletion protection.
    */
   readonly sharedPool?: { readonly userPoolId: string; readonly signInUrl: string };
+  /**
+   * #582 (decision 0023, amended 2026-12-18): admit the apps' own client documents
+   * (`CLIENT_DOCUMENTS`), so Claude, Claude Code and VS Code sign in with the address alone. Only
+   * a cell's own pool asks for it: never a stack on a shared pool, and never the shared test pool
+   * itself, whose discovery would then tell those apps to send their documents to every PR stack,
+   * where no MCP server knows them.
+   */
+  readonly clientDocuments?: boolean;
 }
+
+/**
+ * #582: how long Cognito keeps its copy of a client document: a day, the shortest it allows, so a
+ * change at the publisher (a new return address, a document taken down) reaches the pool within
+ * one.
+ */
+export const CLIENT_DOCUMENT_CACHE_SECONDS = 24 * 60 * 60;
+
+/** #582: a client document the pool admits, and the agent platform its tokens belong to. */
+export type ClientDocument = Pick<(typeof CLIENT_DOCUMENTS)[number], 'url' | 'platform'>;
 
 /**
  * One Cognito user pool per cell (0004, T05). Email is the only sign-in and
@@ -180,6 +199,13 @@ export class Auth extends Construct {
   readonly claudeCodeClient?: UserPoolClient;
   /** #246: any other MCP app (one shared grant, half the limits). */
   readonly genericMcpClient?: UserPoolClient;
+  /**
+   * #582 (decision 0023, amended 2026-12-18): the client documents this pool admits
+   * (`CLIENT_DOCUMENTS`: Claude's, Claude Code's, VS Code's), each as the platform whose client
+   * its policy names. The document's address is the `client_id` of the tokens it gets. None on a
+   * shared pool.
+   */
+  readonly clientDocuments: readonly ClientDocument[];
   /** #31: the pool's Google provider (a custom resource), when the stack has one. */
   readonly google?: CustomResource;
   /** #250 (decision 0029): the monitor account, its client, and its password's SecureString. */
@@ -419,6 +445,10 @@ export class Auth extends Construct {
       tracking?.node.addDependency(previous);
     }
 
+    this.clientDocuments = props.clientDocuments
+      ? this.admitClientDocuments(ssoSessions.at(-1))
+      : [];
+
     // #74: higher limits for members; an admin adds a user by hand (runbook crawl-limits.md).
     // A shared pool has its groups already.
     if (!shared) {
@@ -457,6 +487,55 @@ export class Auth extends Construct {
     }
 
     if (props.monitor) this.monitor = this.monitorAccount(props);
+  }
+
+  /**
+   * #582 (decision 0023, amended 2026-12-18): the apps' own client documents (`CLIENT_DOCUMENTS`),
+   * admitted by one policy per platform (Cognito's Client ID Metadata Documents, on the Essentials
+   * plan the pool already has).
+   * - **Why:** Claude, Claude Code and VS Code then sign in with the server's address alone. Nobody
+   *   pastes a client ID, and no client is ever registered at run time (open registration stays
+   *   off).
+   * - **What a policy does:** it maps exact document addresses to one app client, whose scopes and
+   *   grant apply; the return addresses come from the document. So each app stays the platform its
+   *   client ID already was, with the same grant.
+   * - **Exact addresses only:** a pattern would let another document on that host sign in as the
+   *   platform (the infra guard refuses a `*`).
+   * - **A cell's own pool only** (`AuthProps.clientDocuments`): a policy is the whole pool's (10
+   *   at most, the most specific pattern wins), and so is what its discovery then says. PR stacks
+   *   share one pool (0026): policies there would collide, and each PR stack's MCP server would
+   *   be sent documents it doesn't know. So neither they nor the shared test pool have any.
+   * - **One change at a time:** after the last of managed login's own changes, then each in turn.
+   * `aws-cdk-lib` 2.271 has no class for it yet (2.279 has `CfnCIMDPolicy`).
+   */
+  private admitClientDocuments(after: CfnResource | undefined): ClientDocument[] {
+    const { mcpClient, claudeCodeClient, genericMcpClient } = this;
+    if (!this.ownPool || !mcpClient || !claudeCodeClient || !genericMcpClient) return [];
+    const policies = [
+      { id: 'ClaudeClientDocument', platform: 'claude' as const, client: mcpClient },
+      {
+        id: 'ClaudeCodeClientDocument',
+        platform: 'claude-code' as const,
+        client: claudeCodeClient,
+      },
+      { id: 'GenericClientDocuments', platform: 'generic' as const, client: genericMcpClient },
+    ];
+    let previous = after;
+    for (const { id, platform, client } of policies) {
+      const policy = new CfnResource(this, id, {
+        type: 'AWS::Cognito::CIMDPolicy',
+        properties: {
+          UserPoolId: this.userPool.userPoolId,
+          ClientId: client.userPoolClientId,
+          PolicyName: platform,
+          URLPatterns: CLIENT_DOCUMENTS.filter((d) => d.platform === platform).map((d) => d.url),
+          CacheDuration: CLIENT_DOCUMENT_CACHE_SECONDS,
+        },
+      });
+      if (previous) policy.addDependency(previous);
+      previous = policy;
+    }
+    return CLIENT_DOCUMENTS.map(({ url, platform }) => ({ url, platform }));
   }
 
   /**

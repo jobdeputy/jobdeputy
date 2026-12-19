@@ -1,3 +1,4 @@
+import { CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -70,5 +71,10 @@ describe("the site's config (#111)", () => {
     expect(value).toMatch(/claudeCodeClientId.{0,20}AuthUserPoolClaudeCodeClient/);
     // #246: the shared one, for every other MCP app.
     expect(value).toMatch(/genericClientId.{0,20}AuthUserPoolGenericMcpClient/);
+    // #582: the client documents the pool admits, by address: the page asks their apps for the
+    // address alone, and the after-deploy check asks managed login for exactly these.
+    expect(value).toContain(
+      `\\"clientDocuments\\":${JSON.stringify(JSON.stringify(CLIENT_DOCUMENTS.map((d) => d.url))).slice(1, -1)}`,
+    );
   });
 });

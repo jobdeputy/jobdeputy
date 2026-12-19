@@ -1,3 +1,4 @@
+import { CLAUDE_CODE_CLIENT_DOCUMENT, CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +54,80 @@ describe('the Connect page (#122)', () => {
       'claude mcp add --transport http --scope user --client-id code-456 --callback-port 47823 jobdeputy https://api.example/mcp',
     );
     expect(screen.getByRole('region', { name: 'ChatGPT.' }).textContent).toContain('Coming soon');
+  });
+
+  it('asks for nothing but the address where the pool admits the apps’ own client documents (#582)', async () => {
+    await renderPage({ ...VALUES, clientDocuments: CLIENT_DOCUMENTS.map((d) => d.url) });
+    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    // One button opens Claude's own dialog, filled in: the name and this server's address.
+    const add = within(claude).getByRole('link', { name: 'Add to Claude (opens in a new tab)' });
+    const target = new URL(add.getAttribute('href') ?? '');
+    expect(target.origin + target.pathname).toBe('https://claude.ai/customize/connectors');
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      modal: 'add-custom-connector',
+      connectorName: 'JobDeputy',
+      connectorUrl: VALUES.url,
+    });
+    expect(add.getAttribute('target')).toBe('_blank');
+    expect(add.getAttribute('rel')).toBe('noopener noreferrer');
+    // By hand: the address alone. No client ID anywhere in Claude's card.
+    expect(within(claude).getByLabelText<HTMLTextAreaElement>('Server address').value).toBe(
+      VALUES.url,
+    );
+    expect(within(claude).queryByLabelText('OAuth Client ID')).toBeNull();
+    expect(claude.textContent).not.toContain('Advanced settings');
+    expect(claude.textContent).not.toContain(VALUES.clientId);
+    // Claude Code: the address alone, no client ID and no fixed port.
+    const code = screen.getByRole('region', { name: 'Claude Code.' });
+    expect(within(code).getByLabelText<HTMLTextAreaElement>('Command').value).toBe(
+      'claude mcp add --transport http --scope user jobdeputy https://api.example/mcp',
+    );
+    // A Claude Code too old to send its own document can't sign in that way: its own client ID
+    // and port are still offered, below, after removing the first try.
+    expect(code.textContent).toContain('run claude mcp remove jobdeputy, then this command');
+    expect(
+      within(code).getByLabelText<HTMLTextAreaElement>('Command for older versions').value,
+    ).toBe(
+      'claude mcp add --transport http --scope user --client-id code-456 --callback-port 47823 jobdeputy https://api.example/mcp',
+    );
+    // Other apps still get the shared client ID; VS Code is told it needs none.
+    const other = screen.getByRole('region', { name: 'Other apps.' });
+    expect(other.textContent).toContain('VS Code needs only the address.');
+    expect(within(other).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe('gen-789');
+  });
+
+  it('drops the client ID only for an app whose own document the pool admits (#582)', async () => {
+    // Claude Code's alone: Claude's card and VS Code's line keep the client ID.
+    await renderPage({ ...VALUES, clientDocuments: [CLAUDE_CODE_CLIENT_DOCUMENT] });
+    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    expect(within(claude).queryByRole('link', { name: /Add to Claude/ })).toBeNull();
+    expect(within(claude).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe(
+      VALUES.clientId,
+    );
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Claude Code.' }),
+      ).getByLabelText<HTMLTextAreaElement>('Command').value,
+    ).toBe('claude mcp add --transport http --scope user jobdeputy https://api.example/mcp');
+    expect(screen.getByRole('region', { name: 'Other apps.' }).textContent).not.toContain(
+      'VS Code needs only the address.',
+    );
+    // A list with none of them: as before, and one command only.
+    expect(claudeCodeCommand({ ...VALUES, clientDocuments: [] })).toContain('--client-id code-456');
+    cleanup();
+    await renderPage({ ...VALUES, clientDocuments: [] });
+    const plain = await screen.findByRole('region', { name: 'Claude Code.' });
+    expect(within(plain).queryByLabelText('Command for older versions')).toBeNull();
+    // No Claude Code client on the cell: nothing older to offer.
+    cleanup();
+    await renderPage({
+      url: VALUES.url,
+      clientId: VALUES.clientId,
+      clientDocuments: [CLAUDE_CODE_CLIENT_DOCUMENT],
+    });
+    const alone = await screen.findByRole('region', { name: 'Claude Code.' });
+    expect(within(alone).getByLabelText('Command')).toBeTruthy();
+    expect(within(alone).queryByLabelText('Command for older versions')).toBeNull();
   });
 
   it('says Claude Code isn’t available where the cell has no client for it (#243)', async () => {

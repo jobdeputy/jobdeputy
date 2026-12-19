@@ -1,8 +1,12 @@
 # Claude connector directory listing (#244)
 
-Listing JobDeputy in Claude's connector directory lets people add it from Claude (claude.ai, desktop, mobile, Cowork, Duet) without pasting a client ID: Anthropic holds the client for a listed connector (decision [0023](../decisions/0023-mcp-server-sign-in-through-cognito.md)). The maintainer approved submitting it on 2026-12-04. This page has the prerequisites, the text for each step of Anthropic's developer portal, and what only the maintainer can do.
+Listing JobDeputy in Claude's connector directory lets people find it and add it from Claude (claude.ai, desktop, mobile, Cowork) in one step. The maintainer approved submitting it on 2026-12-04. This page has the prerequisites, the text for each step of Anthropic's developer portal, and what only the maintainer can do.
 
-Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.com/docs/connectors/building/submission) and [review criteria](https://claude.com/docs/connectors/building/review-criteria).
+Since #582 (2026-12-18) nobody pastes a client ID, listed or not: Claude signs in through its own client document (decision [0023](../decisions/0023-mcp-server-sign-in-through-cognito.md)). What the listing adds is being found in the directory. Until then, the Connect page's **Add to Claude** button opens Claude's Add custom connector dialog with the name and address filled in.
+
+Claude Duet uses the apps already connected in Claude ([Anthropic's Duet page](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet), read 2026-12-18). That page doesn't say whether a custom connector carries over, so check it from a Claude account once JobDeputy is connected there.
+
+Anthropic's own pages (checked 2026-12-18): [Submit a connector](https://claude.com/docs/connectors/building/submission), [review criteria](https://claude.com/docs/connectors/building/review-criteria), [authentication](https://claude.com/docs/connectors/building/authentication) and [publishing](https://claude.com/docs/directory/publish).
 
 ## Before submitting
 
@@ -10,13 +14,14 @@ Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.
 |---|---|
 | A remote server over HTTPS, at the address people will use | **Waiting for prod's first release** (#305): the account, DNS and CI are set up (2026-12-05), and releases deploy prod after the soak with no approval (#405). Never list the dev server: it's a test stack whose data is wiped |
 | OAuth 2.0 sign-in from Claude's callbacks | Done: the Claude client allows `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (`MCP_CALLBACK_URLS` in `packages/shared/src/mcp.ts`), with PKCE |
+| Claude signs in with no client ID (its client document) | Done (#582): the pool admits `https://claude.ai/oauth/mcp-oauth-client-metadata`, the after-deploy check "Client documents" asks managed login for it on dev and prod, and Nightly proves the whole of it on dev |
 | Every tool has a `title`, `readOnlyHint` and `destructiveHint` | Done, and pinned by a unit test in `apps/api/test/mcp.test.ts` |
 | Separate read and write tools, narrow descriptions, no instructions to Claude in descriptions | Done: each tool does one thing. Re-read the descriptions in `apps/api/src/mcp.ts` against the review criteria before submitting |
 | Every tool tested in Claude as a custom connector and in MCP Inspector | To do on prod, just before submitting |
 | A privacy policy page | Done (#304): `/privacy` on the site (`copy.privacyPage`). The maintainer approved its wording on 2026-12-05 (#328). It names the MCP server, auto-apply and what an assistant may see |
 | A public documentation page (setup and usage) | Done (#304): `/help` on the site: connecting from Claude, what each permission does, the extension, contact |
 | An icon | Built (#304): `apps/web/public/icons/jobdeputy-<size>.png`, 16 to 1024 px (served at `/icons/…`; `pnpm --filter @jobdeputy/web icons` redraws them) |
-| A paid Claude plan account to submit from | Maintainer's (Team or Enterprise: an Owner submits) |
+| A paid Claude plan account to submit from | Maintainer's: Pro, Max, Ultra, Team or Enterprise (a free account can't submit; on Team and Enterprise an Owner submits) |
 
 ## Portal steps and our answers
 
@@ -48,8 +53,8 @@ Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **
 5. **Company:** JobDeputy has no company: it's a personal open-source project. Enter the maintainer as the developer (the name the privacy policy gives), `https://jobdeputy.com` as the website, and `support@jobdeputy.com` as the contact. No postal address (the maintainer's call, 2026-12-05). Only the maintainer enters these.
 6. **Authentication:**
    - **Authentication requirement:** required.
-   - **Method:** OAuth.
-   - **Anthropic-held client:** the prod Claude client's ID. It's a public client (PKCE, no secret, `generateSecret: false` in `infra/lib/constructs/auth.ts`). If the portal insists on a secret, stop: a confidential client is a new Cognito client and a change to decision 0023.
+   - **Method:** OAuth, with Claude's own client document (CIMD), which the portal supports by default (#582). There is no client ID or secret to give Anthropic.
+   - **Only if the portal asks for a client Anthropic holds:** the prod Claude client's ID. It's a public client (PKCE, no secret, `generateSecret: false` in `infra/lib/constructs/auth.ts`). If the portal insists on a secret, stop: a confidential client is a new Cognito client and a change to decision 0023.
 7. **Data handling:**
    - **API:** our own first-party API.
    - **Personal health data:** no.
@@ -61,5 +66,5 @@ Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **
 ## After submitting
 
 - The status and any reviewer feedback appear in the portal. Escalations go to `mcp-review@anthropic.com`.
-- After it's listed, the person's client ID paste (0023) is no longer needed for Claude. Keep the paste path working for people who added JobDeputy by hand before the listing.
+- People who added JobDeputy by hand with a pasted client ID (before #582) keep working: the Claude client and its ID stay.
 - A change to any tool's name, title or hints shows up in the listing's next sync. Keep descriptions accurate, as the directory terms require.

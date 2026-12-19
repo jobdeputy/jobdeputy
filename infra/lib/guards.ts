@@ -116,6 +116,20 @@ export function checkGuards(app: App): GuardViolation[] {
           violations.push({ stack, message: `${logicalId}: Cognito SMS is not allowed.` });
         }
       }
+      // 0023 (#582): a client document is admitted by its exact address. A pattern would let any
+      // other document it matches sign in as that platform.
+      if (resource.Type === 'AWS::Cognito::CIMDPolicy') {
+        const patterns = (props.URLPatterns ?? []) as unknown[];
+        if (
+          patterns.length === 0 ||
+          patterns.some((p) => typeof p !== 'string' || p.includes('*'))
+        ) {
+          violations.push({
+            stack,
+            message: `${logicalId}: a client document policy must name exact addresses, with no "*".`,
+          });
+        }
+      }
       if (resource.Type === 'AWS::Lambda::Alias' && 'ProvisionedConcurrencyConfig' in props) {
         violations.push({
           stack,

@@ -1,3 +1,4 @@
+import { CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
 import { AuthError } from './auth/types.ts';
 
 /**
@@ -26,6 +27,17 @@ export interface McpConnect {
   readonly claudeCodeClientId?: string;
   /** #246: the shared client any other MCP app takes, where the cell has one. */
   readonly genericClientId?: string;
+  /**
+   * #582: the client documents the cell's pool admits, by address (Claude's, Claude Code's, VS
+   * Code's). An app whose document is here connects with the address alone and is shown no
+   * client ID (`admitsDocument`).
+   */
+  readonly clientDocuments?: readonly string[];
+}
+
+/** #582: whether the pool admits this client document, so its app needs only the address. */
+export function admitsDocument(connect: McpConnect, document: string): boolean {
+  return connect.clientDocuments?.includes(document) ?? false;
 }
 
 /**
@@ -39,6 +51,7 @@ export async function readMcpConnect(): Promise<McpConnect | null> {
       clientId: 'example-client-id',
       claudeCodeClientId: 'example-claude-code-client-id',
       genericClientId: 'example-generic-client-id',
+      clientDocuments: CLIENT_DOCUMENTS.map((document) => document.url),
     };
   }
   return (await readConfig())?.mcp ?? null;
@@ -85,11 +98,12 @@ export async function readConfig(): Promise<Config | null> {
 
 /** #122: the config's MCP values, only when whole: an https address and a client ID. */
 function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
-  const { url, clientId, claudeCodeClientId, genericClientId } = (value ?? {}) as {
+  const { url, clientId, claudeCodeClientId, genericClientId, clientDocuments } = (value ?? {}) as {
     url?: unknown;
     clientId?: unknown;
     claudeCodeClientId?: unknown;
     genericClientId?: unknown;
+    clientDocuments?: unknown;
   };
   // They go into a command a person runs in their terminal (Claude Code): a Cognito client ID
   // (letters and digits) and an https address with nothing a shell would read.
@@ -102,9 +116,14 @@ function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
   const local = isClientId(claudeCodeClientId) ? { claudeCodeClientId } : {};
   // #246: the same for the shared client (its card is left out without one).
   const generic = isClientId(genericClientId) ? { genericClientId } : {};
+  // #582: a list of addresses, or nothing. They are only compared, never shown or run.
+  const documents =
+    Array.isArray(clientDocuments) && clientDocuments.every((d) => typeof d === 'string')
+      ? { clientDocuments: clientDocuments as string[] }
+      : {};
   try {
     return new URL(url).protocol === 'https:'
-      ? { mcp: { url, clientId, ...local, ...generic } }
+      ? { mcp: { url, clientId, ...local, ...generic, ...documents } }
       : undefined;
   } catch {
     return undefined;

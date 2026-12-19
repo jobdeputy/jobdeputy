@@ -9,6 +9,7 @@ import {
   ROUTE_ACTIONS,
   SCOPE_LABELS,
 } from '../src/grants.js';
+import { addToClaudeUrl, CLIENT_DOCUMENTS } from '../src/mcp.js';
 
 describe('agent grants: the catalogue (#237)', () => {
   it('has the nine approved scopes, each with its words on the consent page', () => {
@@ -23,6 +24,30 @@ describe('agent grants: the catalogue (#237)', () => {
       ['c2', 'test'],
     ]);
     expect(agentClients(undefined).size).toBe(0);
+  });
+
+  it('reads a client document’s address as a client, for its platform (#582)', () => {
+    const env = ['c1=claude', ...CLIENT_DOCUMENTS.map((d) => `${d.url}=${d.platform}`)].join(',');
+    const clients = agentClients(env);
+    expect(clients.get('https://claude.ai/oauth/mcp-oauth-client-metadata')).toBe('claude');
+    expect(clients.get('https://claude.ai/oauth/claude-code-client-metadata')).toBe('claude-code');
+    expect(clients.get('https://vscode.dev/oauth/client-metadata.json')).toBe('generic');
+    expect(clients.size).toBe(1 + CLIENT_DOCUMENTS.length);
+    // Exact addresses: nothing a pattern, a list or the env's own separators could widen.
+    for (const { url, returnsTo } of CLIENT_DOCUMENTS) {
+      expect(url).toMatch(/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9/._-]+$/);
+      expect(() => new URL(returnsTo)).not.toThrow();
+    }
+  });
+
+  it('links to Claude’s own Add custom connector dialog, filled in (#582)', () => {
+    const link = new URL(addToClaudeUrl('https://api.example/mcp?a=1&b=2'));
+    expect(link.origin + link.pathname).toBe('https://claude.ai/customize/connectors');
+    expect(link.searchParams.get('modal')).toBe('add-custom-connector');
+    expect(link.searchParams.get('connectorName')).toBe('JobDeputy');
+    // The address whole, as one value: nothing of it becomes a parameter of Claude's page.
+    expect(link.searchParams.get('connectorUrl')).toBe('https://api.example/mcp?a=1&b=2');
+    expect([...link.searchParams.keys()]).toEqual(['modal', 'connectorName', 'connectorUrl']);
   });
 
   it('never lets an agent near AI work, keys, self-identification or account deletion', () => {

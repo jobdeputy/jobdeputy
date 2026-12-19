@@ -334,6 +334,9 @@ export class CellStack extends Stack {
       // #250 (decision 0029): the monitor account and its client on shared stacks only (prod,
       // and dev-iad, which Deploy dev checks after every merge); never on PR or personal stacks.
       monitor: !props.owner,
+      // #582: Claude, Claude Code and VS Code sign in with the address alone, on a pool of this
+      // cell's own (dev, prod, a personal stack); never on the pool PR stacks share (0026).
+      clientDocuments: !props.sharedTestPool,
       ...(props.googleSignIn ? { google: googleSignInParameters(id) } : {}),
       ...(props.sharedTestPool
         ? {
@@ -1334,6 +1337,9 @@ export class CellStack extends Stack {
       ...(auth.claudeCodeClient ? [`${auth.claudeCodeClient.userPoolClientId}=claude-code`] : []),
       ...(auth.genericMcpClient ? [`${auth.genericMcpClient.userPoolClientId}=generic`] : []),
       ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
+      // #582: a token got through one of Claude's own client documents names the document's
+      // address as its client: the same platform, and so the same grant, as that app's client ID.
+      ...auth.clientDocuments.map(({ url, platform }) => `${url}=${platform}`),
     ].join(',');
 
     // #238 (0027): the person's grants: list, approve (the consent page), change, revoke. Web
@@ -1614,6 +1620,13 @@ export class CellStack extends Stack {
                   // #246: the one any other MCP app takes.
                   ...(auth.genericMcpClient
                     ? { genericClientId: auth.genericMcpClient.userPoolClientId }
+                    : {}),
+                  // #582: the client documents this pool admits. Their apps sign in with the
+                  // address alone, so the Connect page asks them for no client ID; the
+                  // after-deploy check asks managed login for exactly these, whichever build
+                  // it runs from.
+                  ...(auth.clientDocuments.length > 0
+                    ? { clientDocuments: auth.clientDocuments.map(({ url }) => url) }
                     : {}),
                 },
               }
@@ -1959,13 +1972,15 @@ export class CellStack extends Stack {
         removalPolicy,
         environment: {
           MCP_CLIENT_IDS: [
-            auth.mcpClient,
-            ...(auth.claudeCodeClient ? [auth.claudeCodeClient] : []),
-            ...(auth.genericMcpClient ? [auth.genericMcpClient] : []),
-            ...(auth.testsClient ? [auth.testsClient] : []),
-          ]
-            .map((client) => client.userPoolClientId)
-            .join(','),
+            ...[
+              auth.mcpClient,
+              ...(auth.claudeCodeClient ? [auth.claudeCodeClient] : []),
+              ...(auth.genericMcpClient ? [auth.genericMcpClient] : []),
+              ...(auth.testsClient ? [auth.testsClient] : []),
+            ].map((client) => client.userPoolClientId),
+            // #582: Claude's own client documents (their addresses are their tokens' client).
+            ...auth.clientDocuments.map(({ url }) => url),
+          ].join(','),
           MCP_RESOURCE: mcpResource,
           // #122: the person's searches (get_overview) and starting one (find_jobs), as the
           // searches API does (never with AI, #240: no right to the AI-keys table).
@@ -2218,6 +2233,13 @@ export class CellStack extends Stack {
       if (auth.genericMcpClient) {
         new CfnOutput(this, 'GenericMcpClientId', {
           value: auth.genericMcpClient.userPoolClientId,
+        });
+      }
+      // #582: the client documents this pool admits (the integration tests ask managed login for
+      // each); no output where it admits none (a PR stack).
+      if (auth.clientDocuments.length > 0) {
+        new CfnOutput(this, 'ClientDocuments', {
+          value: auth.clientDocuments.map(({ url }) => url).join(','),
         });
       }
     }
