@@ -1317,9 +1317,7 @@ describe('the legs of a run (#382)', () => {
   it('tells, and fails, when the next leg could not be started', async () => {
     const lines = logLines();
     const send = vi.fn(async (_email: { subject: string; text: string }) => {});
-    let failedAt = 0;
     const next = vi.fn(async (_event: NextLeg) => {
-      failedAt = Date.now();
       throw new Error('not allowed to start it');
     });
     const run = runRepair(outOfTimeAtTheFiles(TWO).d, 's', send, undefined, next);
@@ -1329,15 +1327,18 @@ describe('the legs of a run (#382)', () => {
     expect(text).toContain('- the next leg could not be started: not allowed to start it');
     expect(text).toContain('with the event {"from":"gb/it","family":"software"}');
     // Its line said it goes on, before the next was asked for; the line after says it does not.
-    expect(lines()).toMatchObject([
+    const logged = lines();
+    expect(logged).toMatchObject([
       { level: 'INFO', leg: 1, goesOn: true },
       { level: 'ERROR', leg: 1 },
     ]);
-    expect(lines()[1]).not.toHaveProperty('goesOn');
+    expect(logged[1]).not.toHaveProperty('goesOn');
     // The run's totals count it as failed: the daily report reads them.
-    expect(lines()[1]).toMatchObject({ runFailed: 1 });
-    // Its two lines are at least a few milliseconds apart: the report reads the newest.
-    expect(Date.now() - failedAt).toBeGreaterThanOrEqual(5);
+    expect(logged[1]).toMatchObject({ runFailed: 1 });
+    // Its two lines are never at the same millisecond: the report reads the newest.
+    expect(Date.parse(String(logged[1].timestamp))).toBeGreaterThan(
+      Date.parse(String(logged[0].timestamp)),
+    );
     // A person is told to look for the next leg first: a start may fail on its answer alone.
     expect(text).toContain(`First look in the log for a line of leg 2 of run `);
   });

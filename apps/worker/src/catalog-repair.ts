@@ -508,7 +508,10 @@ export async function runRepair(
       );
       // The line said it goes on: the one that says it does not comes later, never at the
       // same millisecond (the daily report reads the newest).
-      await new Promise((resolve) => setTimeout(resolve, LINE_GAP_MS));
+      const beforeGap = Date.now();
+      do {
+        await new Promise((resolve) => setTimeout(resolve, LINE_GAP_MS));
+      } while (Date.now() <= beforeGap);
     }
   }
   if (!goesOn) log(false);
