@@ -43,6 +43,18 @@ describe('the site’s config: its MCP values (#122)', () => {
     });
     serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', genericClientId: '$(id)' } });
     expect((await readConfig())?.mcp).toEqual({ url, clientId: 'mcpclient1' });
+    // #582: the client documents the pool admits, only as a list of addresses.
+    const documents = ['https://claude.ai/oauth/mcp-oauth-client-metadata'];
+    serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', clientDocuments: documents } });
+    expect((await readConfig())?.mcp).toEqual({
+      url,
+      clientId: 'mcpclient1',
+      clientDocuments: documents,
+    });
+    for (const clientDocuments of [true, 'yes', [1], [documents[0], null], { 0: 'x' }]) {
+      serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', clientDocuments } });
+      expect((await readConfig())?.mcp).toEqual({ url, clientId: 'mcpclient1' });
+    }
   });
 
   it('drops MCP values that aren’t whole, or not over https', async () => {

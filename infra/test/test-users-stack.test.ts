@@ -49,6 +49,13 @@ describe('shared test user pool (#232, decision 0026)', () => {
     expect(template.findResources('AWS::Cognito::UserPoolIdentityProvider')).toEqual({});
   });
 
+  it('admits no client document: every PR stack signs in through this pool (#582)', () => {
+    // A policy here would make the pool's discovery say it takes client documents, so VS Code
+    // and Claude would send theirs to every PR stack, whose MCP server knows none of them.
+    template.resourceCountIs('AWS::Cognito::CIMDPolicy', 0);
+    expect(JSON.stringify(template.toJSON())).not.toContain('client-metadata');
+  });
+
   it('has managed login on its own domain, with session tracking', () => {
     template.resourceCountIs('AWS::Cognito::UserPoolDomain', 1);
     template.resourceCountIs('AWS::Cognito::UserPoolSessionConfigurationAttachment', 1);

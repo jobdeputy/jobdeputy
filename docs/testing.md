@@ -37,8 +37,17 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 5. **The API is up:** `GET {apiUrl}/me` with no token gives 401 (the API answers and its authorizer refuses).
 6. **MCP metadata** (when the config has `mcp`): the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp` on the API) gives 200 JSON whose `resource` is the MCP server's URL.
 7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200, or a redirect to the login page on the same host that then gives 200; never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.
+8. **Client documents** (#582, when the config lists `mcp.clientDocuments`): followed as Claude follows it. The MCP metadata's first authorization server is the pool, and the pool's OpenID discovery must list `client_id_metadata_document_supported: true`. Then managed login is asked for each document the config lists, as a client ID. A failure rolls prod back, so it fails only for what a release of ours can break and a rollback mends:
+   - **Fails** when the pool takes no client document at all though the config lists some (a pool says it does about a second after its first policy is made), or when the metadata, the discovery or the login host doesn't answer. Each is asked 3 times, 3 seconds apart, before it is believed: one slow answer fails no release.
+   - **Passes, with `NOT CHECKED` in its line**, for what is someone else's to keep or can't be told from outside:
+     - A document managed login refuses after 3 tries. Cognito says `invalid_request` both when no policy admits it and when it can't read an admitted one at its publisher (Anthropic, Microsoft), so the two can't be told apart; and the deploy made the policies or would have failed itself.
+     - `none` or `S256` missing from discovery, which are Cognito's own to say.
+   - A document refused with `redirect_mismatch` counts as leading to sign-in: Cognito says that only after it read the document through a policy, so only the return address the check asked with was not the document's.
+   - It asks for the stage's own list, not the code's: after a rollback, newer checks run against an older build.
 
 Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Release prod runs it after each prod deploy, and Rollback after each rollback (#169, [flows/release.md](flows/release.md)). Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`).
+
+**Client documents, on dev** (`tests/integration/src/client-documents.test.ts`, #582), in two parts by who can break it. What is ours runs on every stack that admits documents, so in Deploy dev too: the pool takes client documents, the stack admits the documents the code names, and managed login starts no sign-in for any other (a document no policy admits is refused without being read; how Cognito words the refusal is pinned in Nightly). What the documents' publishers and Cognito keep runs in Nightly only (`JD_NIGHTLY=1`): each document leads to sign-in at the address it returns to, a loopback return passes on any port, any other return address is refused, and discovery lists `none` and `S256`. A change or an outage at Anthropic or Microsoft is then in Nightly's email within a day, and stops no release.
 
 ## Monitor checks (#250, layer 2)
 

@@ -1,4 +1,10 @@
-import { MCP_CALLBACK_PORT } from '@jobdeputy/shared/mcp';
+import {
+  addToClaudeUrl,
+  CLAUDE_CLIENT_DOCUMENT,
+  CLAUDE_CODE_CLIENT_DOCUMENT,
+  MCP_CALLBACK_PORT,
+  VS_CODE_CLIENT_DOCUMENT,
+} from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChatIcon, KeyIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
@@ -9,28 +15,45 @@ import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { type McpConnect, readMcpConnect } from '@/lib/config.ts';
+import { admitsDocument, type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** How long a Copy button says Copied. */
 const COPIED_FOR_MS = 2000;
 
 /**
- * Claude Code's one command: the server, its own client ID (#243: never the hosted Claude
- * client's, which no longer returns to localhost), and the fixed port it signs in back to.
- * None where the cell has no Claude Code client.
+ * Claude Code's one command. #582: where the pool admits Claude Code's own client document, the
+ * server's address is all it takes. Elsewhere `claudeCodeClientCommand`; none where the cell has
+ * no Claude Code client.
  */
-export function claudeCodeCommand({ url, claudeCodeClientId }: McpConnect): string | undefined {
+export function claudeCodeCommand(connect: McpConnect): string | undefined {
+  if (admitsDocument(connect, CLAUDE_CODE_CLIENT_DOCUMENT)) {
+    return `claude mcp add --transport http --scope user jobdeputy ${connect.url}`;
+  }
+  return claudeCodeClientCommand(connect);
+}
+
+/**
+ * The command with Claude Code's own client ID (#243: never the hosted Claude client's, which no
+ * longer returns to localhost) and the fixed port it signs in back to. For a pool that admits no
+ * document, and (#582) for a Claude Code too old to send its own, which the address alone can't
+ * sign in. None where the cell has no Claude Code client.
+ */
+export function claudeCodeClientCommand({
+  url,
+  claudeCodeClientId,
+}: McpConnect): string | undefined {
   if (!claudeCodeClientId) return undefined;
   return `claude mcp add --transport http --scope user --client-id ${claudeCodeClientId} --callback-port ${MCP_CALLBACK_PORT} jobdeputy ${url}`;
 }
 
 /**
  * #122: the Connect page (`/settings/connect`): how to use JobDeputy from an AI assistant through
- * its MCP server. Claude's custom connector takes the server's address and, under Advanced
- * settings, its OAuth Client ID (Cognito registers no clients itself); Claude Code takes one
- * command. Each value has a Copy button. ChatGPT waits on a check from the maintainer's account.
- * Where the cell has no MCP server, the page says so.
+ * its MCP server. #582: where the pool admits the apps' own client documents, Claude takes the
+ * server's address alone (a button opens Claude's own dialog with it filled in), and so do Claude
+ * Code's one command and VS Code. Elsewhere Claude's custom connector also takes, under Advanced
+ * settings, its OAuth Client ID. Each value has a Copy button. ChatGPT waits on a check from the
+ * maintainer's account. Where the cell has no MCP server, the page says so.
  */
 export function ConnectPage({
   read = readMcpConnect,
@@ -93,6 +116,38 @@ export function ConnectPage({
 export function Claude({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
   const text = copy.connectPage;
   const [first, address, client, last] = text.claude.steps;
+  const steps =
+    'm-0 mt-[21px] grid list-decimal gap-4 ps-5 text-[0.9375rem] marker:font-[700] marker:text-ink-soft';
+  if (admitsDocument(connect, CLAUDE_CLIENT_DOCUMENT)) {
+    const [open, finish] = text.claude.addSteps;
+    return (
+      <Section
+        id="connect-claude"
+        icon={<SparkIcon className="size-[22px]" />}
+        title={text.claude.title}
+        line={text.claude.line}
+      >
+        <ol className={steps}>
+          <li>
+            <div className="grid justify-items-start gap-2">
+              {open}
+              <Button asChild>
+                <a href={addToClaudeUrl(connect.url)} target="_blank" rel="noopener noreferrer">
+                  {text.claude.add}
+                  <span className="sr-only"> {text.newTab}</span>
+                </a>
+              </Button>
+            </div>
+          </li>
+          <li>{finish}</li>
+        </ol>
+        <div className="mt-6 grid gap-2">
+          <p className="m-0 text-sm text-muted-foreground">{text.claude.byHand}</p>
+          <Value label={text.address} value={connect.url} say={say} multiline />
+        </div>
+      </Section>
+    );
+  }
   return (
     <Section
       id="connect-claude"
@@ -100,7 +155,7 @@ export function Claude({ connect, say }: { connect: McpConnect; say: (words: str
       title={text.claude.title}
       line={text.claude.line}
     >
-      <ol className="m-0 mt-[21px] grid list-decimal gap-4 ps-5 text-[0.9375rem] marker:font-[700] marker:text-ink-soft">
+      <ol className={steps}>
         <li>{first}</li>
         {/* A list item stays one (its number shows); the value sits in a grid inside it. */}
         <li>
@@ -130,6 +185,10 @@ export function ClaudeCode({
 }) {
   const text = copy.connectPage;
   const command = claudeCodeCommand(connect);
+  // #582: the address alone needs a Claude Code that sends its own client document.
+  const older = admitsDocument(connect, CLAUDE_CODE_CLIENT_DOCUMENT)
+    ? claudeCodeClientCommand(connect)
+    : undefined;
   return (
     <Section
       id="connect-claude-code"
@@ -144,6 +203,12 @@ export function ClaudeCode({
           <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.unavailable}</p>
         )}
       </div>
+      {older ? (
+        <div className="mt-6 grid gap-2">
+          <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.older}</p>
+          <Value label={text.claudeCode.olderCommand} value={older} say={say} multiline />
+        </div>
+      ) : null}
     </Section>
   );
 }
@@ -164,7 +229,7 @@ function OtherApps({
       id="connect-other-apps"
       icon={<KeyIcon className="size-[22px]" />}
       title={text.title}
-      line={text.line}
+      line={admitsDocument(connect, VS_CODE_CLIENT_DOCUMENT) ? text.lineAddressOnly : text.line}
     >
       <div className="mt-[21px] grid gap-4">
         <Value label={copy.connectPage.address} value={connect.url} say={say} multiline />

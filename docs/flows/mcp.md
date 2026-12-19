@@ -16,12 +16,14 @@ sequenceDiagram
   C->>M: GET /.well-known/oauth-protected-resource/mcp
   M-->>C: resource, authorization_servers: [the pool's issuer]
   C->>L: the issuer's OpenID discovery (Cognito has no RFC 8414 document)
-  C->>B: open /oauth2/authorize (MCP client ID, PKCE S256, resource)
+  Note over C,L: #582: the discovery says the pool takes client documents and public clients,<br/>so Claude, Claude Code and VS Code use their own document's address as the client ID
+  C->>B: open /oauth2/authorize (its document's address, or a pasted client ID; PKCE S256, resource)
+  L->>L: #582: a document's address must match a policy exactly (else the error page);<br/>the policy's app client gives the scopes, the document the return addresses
   B->>L: sign in, or reuse the shared session (0022): no password
-  L-->>C: code to claude.ai (or claude.com)/api/mcp/auth_callback (Claude's client),<br/>or localhost:47823/callback (Claude Code's own client, #243),<br/>or where other MCP apps return (the shared generic client, #246)
+  L-->>C: code to claude.ai/api/mcp/auth_callback (Claude),<br/>or a localhost port Claude Code picked (47823 with its pasted client ID, #243),<br/>or where other MCP apps return (the shared generic client, #246)
   C->>L: POST /oauth2/token (code + PKCE verifier, resource)
   Note over L: resource is a registered resource server (the MCP URL), else invalid_grant
-  L-->>C: access token (1 h, aud = the MCP URL), refresh token (30 days)
+  L-->>C: access token (1 h, aud = the MCP URL, client_id = the document's address<br/>or the pasted client ID), refresh token (30 days)
 ```
 
 ## Each tool call
@@ -319,7 +321,17 @@ A key is never typed into the assistant. `get_ai_key_link` answers with a link t
 
 ## Connecting (#122)
 
-The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. The server's address is `https://api.<site>/mcp` on shared stacks (#359, [0033](../decisions/0033-api-at-its-own-domain.md)), and the API's execute-api address plus `/mcp` on personal and PR stacks. Its values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address, the MCP client's ID (a public client, PKCE, no secret; Cognito registers no clients itself, so Claude's custom connector takes it under Advanced settings), and since #243 Claude Code's own client ID (`claudeCodeClientId`). Claude Code takes one command with the address, its own client and the fixed callback port. Its client is the only one that returns to localhost; any program on the machine could listen there, so it is a platform of its own (`claude-code`, its own grant, never eligible for auto-apply), and the consent page says where each assistant signs in (claude.ai, or this computer). Since #246, every other MCP app (Cursor, VS Code, Gemini CLI, MCP Inspector, apps bridged through mcp-remote) takes one shared client (`genericClientId`, the Connect page's "Other apps" card). That client returns to where those apps return (`GENERIC_MCP_CALLBACK_URLS`, at their default ports: Cognito matches return addresses exactly). They are one platform, `generic`: one shared grant, half the per-grant call limits (`platformLimits`), local (never auto-apply). An app that gets popular graduates to its own platform and client, as Claude Code did. Zed (no client ID field), apps on a random port (Codex CLI) and self-hosted apps can't use it; Cognito's new dynamic client registration and client metadata documents would remove the client ID paste, but they need a paid feature plan (parked for the maintainer, #246).
+The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. The server's address is `https://api.<site>/mcp` on shared stacks (#359, [0033](../decisions/0033-api-at-its-own-domain.md)), and the API's execute-api address plus `/mcp` on personal and PR stacks. Its values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address, the MCP client's ID (a public client, PKCE, no secret), and since #243 Claude Code's own client ID (`claudeCodeClientId`).
+
+Since #582 ([0023](../decisions/0023-mcp-server-sign-in-through-cognito.md), amended 2026-12-18), a pool of our own admits the apps' own client documents (`CLIENT_DOCUMENTS` in `packages/shared/src/mcp.ts`: Claude's, Claude Code's, VS Code's), and `/config.json` lists them (`mcp.clientDocuments`). An app whose own document is listed is asked for the address alone:
+
+- **Claude:** an **Add to Claude** button opens Claude's own Add custom connector dialog with the name and address filled in (`addToClaudeUrl`); the person confirms there. The address is also shown to paste by hand. No client ID.
+- **Claude Code:** `claude mcp add --transport http --scope user jobdeputy <address>`, with no client ID and no port. A Claude Code too old to send its own document can't sign in that way, so the card also keeps, below it, the command with its own client ID and port "for older versions".
+- **VS Code:** the address alone; the "Other apps" card says so.
+- **The token's client:** the document's address. The MCP server maps it to the same platform as that app's client ID (`AGENT_CLIENTS`), so the grant is the same either way.
+- **After every deploy** the smoke check "Client documents" follows the path Claude follows (the server's metadata, the pool's discovery, then an authorize request per listed document). It fails only for what a release can break, and reports a refused document; Nightly proves each document leads to sign-in ([testing.md](../testing.md#smoke-checks-250)).
+
+Where the pool admits none (PR stacks, which share a pool), Claude's custom connector takes the client ID under Advanced settings, and Claude Code takes one command with the address, its own client and the fixed callback port. Its client is the only one that returns to localhost; any program on the machine could listen there, so it is a platform of its own (`claude-code`, its own grant, never eligible for auto-apply), and the consent page says where each assistant signs in (claude.ai, or this computer). Since #246, every other MCP app (Cursor, VS Code, Gemini CLI, MCP Inspector, apps bridged through mcp-remote) takes one shared client (`genericClientId`, the Connect page's "Other apps" card). That client returns to where those apps return (`GENERIC_MCP_CALLBACK_URLS`, at their default ports: Cognito matches return addresses exactly). They are one platform, `generic`: one shared grant, half the per-grant call limits (`platformLimits`), local (never auto-apply). An app that gets popular graduates to its own platform and client, as Claude Code did. Zed (no client ID field), apps on a random port (Codex CLI) and self-hosted apps can't use it. Both send a client document of their own, which the pool doesn't admit yet (#582 admits Claude's, Claude Code's and VS Code's only); open client registration stays off (0023).
 
 ## Stored
 

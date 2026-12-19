@@ -2116,20 +2116,39 @@ export const en = {
     address: 'Server address',
     clientId: 'OAuth Client ID',
     command: 'Command',
+    /** Read after a link that leaves for another site (Add to Claude). */
+    newTab: '(opens in a new tab)',
     claude: {
       title: 'Claude.',
       line: 'On the web, desktop and mobile apps.',
+      /** Where Claude must be given a client ID (#582: a stack whose pool admits no document). */
       steps: [
         'In Claude, open Settings, then Connectors, and choose Add custom connector.',
         'Name it JobDeputy, and paste this server address:',
         'Open Advanced settings, and paste this OAuth Client ID:',
         'Choose Add, then Connect, and sign in to JobDeputy.',
       ],
+      /**
+       * #582: Claude signs in by itself (its own client document), so there is nothing to paste.
+       * The button opens Claude's own Add custom connector dialog, filled in.
+       */
+      add: 'Add to Claude',
+      addSteps: [
+        'Choose Add to Claude. Claude opens with JobDeputy and its address filled in.',
+        'In Claude, choose Add, then Connect, and sign in to JobDeputy.',
+      ],
+      byHand:
+        'Or add it yourself: in Claude, open Settings, then Connectors, choose Add custom connector, and paste this server address.',
     },
     claudeCode: {
       title: 'Claude Code.',
-      line: 'In your terminal, run this once, then sign in when it asks.',
+      /** `claude mcp login` opens the browser from the terminal; `/mcp` does the same inside. */
+      line: 'In your terminal, run this once. Then sign in: run claude mcp login jobdeputy, or type /mcp inside Claude Code.',
       unavailable: 'Connecting Claude Code isn’t available here yet.',
+      /** #582: the address alone needs a Claude Code that sends its own client document. */
+      older:
+        'If sign-in fails, update Claude Code and try again. If you can’t update, run claude mcp remove jobdeputy, then this command instead.',
+      olderCommand: 'Command for older versions',
     },
     chatgpt: {
       title: 'ChatGPT.',
@@ -2139,6 +2158,9 @@ export const en = {
     otherApps: {
       title: 'Other apps.',
       line: 'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      /** #582: VS Code signs in by itself (its own client document). */
+      lineAddressOnly:
+        'VS Code needs only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
       shared:
         'They share one connection, with lower limits than Claude’s, so allowing one allows them all. Disconnect it here at any time.',
     },
@@ -2163,7 +2185,7 @@ export const en = {
       disconnected: '{name} disconnected.',
       /** #246: under a shared grant (other MCP apps). */
       shared:
-        'Shared by every MCP app that uses JobDeputy’s shared client ID: disconnecting it disconnects them all.',
+        'Shared by every other MCP app (Cursor, VS Code and others): disconnecting it disconnects them all.',
       atLeastOne: 'Leave at least one ticked, or disconnect it.',
       changed: 'This changed somewhere else. It now shows what is saved.',
       failed: 'That didn’t save. Try again.',
@@ -2284,7 +2306,7 @@ export const en = {
     signsInThrough: 'Signs in through {where}.',
     /** #246: a shared grant (other MCP apps): one yes for all of them. */
     shared:
-      'This one connection is shared: allowing it allows every MCP app that uses JobDeputy’s shared client ID (Cursor, VS Code and others), not just the one you came from. Disconnect it in Settings at any time.',
+      'This one connection is shared: allowing it allows every other MCP app (Cursor, VS Code and others), not just the one you came from. Disconnect it in Settings at any time.',
     loading: 'Loading what it asks for',
     loadFailed: 'This didn’t load.',
     retry: 'Try again',
@@ -2885,10 +2907,10 @@ export const en = {
     claude: {
       title: 'How do I connect JobDeputy to Claude?',
       summary:
-        'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps and the values to paste are below.',
+        'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps are below.',
       /** Where the site has no assistant server (or it didn't load): where the values are. */
       signInForValues:
-        'Sign in to JobDeputy and open Assistants: it shows the server address and OAuth Client ID to paste into Claude.',
+        'Sign in to JobDeputy and open Assistants: it shows how to add JobDeputy to Claude.',
     },
     chatgpt: {
       title: 'Can I use it from ChatGPT?',

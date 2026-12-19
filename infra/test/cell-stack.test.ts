@@ -9,7 +9,7 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
-import { GENERIC_MCP_CALLBACK_URLS } from '@jobdeputy/shared/mcp';
+import { CLIENT_DOCUMENTS, GENERIC_MCP_CALLBACK_URLS } from '@jobdeputy/shared/mcp';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
@@ -488,6 +488,73 @@ describe('Cognito (T05)', () => {
     expect(String(parts[at + 1])).toMatch(/^=generic(,|$)/);
     expect(JSON.stringify(mcp?.MCP_CLIENT_IDS)).toContain('AuthUserPoolGenericMcpClient');
     t.hasOutput('GenericMcpClientId', {});
+  });
+
+  it('admits the apps’ own client documents, each as its platform’s client, by exact address (#582)', () => {
+    const clients = t.findResources('AWS::Cognito::UserPoolClient');
+    const policies = Object.entries(t.findResources('AWS::Cognito::CIMDPolicy'));
+    const rows = policies.map(([, p]) => [
+      p.Properties.PolicyName,
+      clients[(p.Properties.ClientId as { Ref: string }).Ref]?.Properties.ClientName,
+      p.Properties.URLPatterns,
+    ]);
+    // One policy per platform, on that platform's own client: its scopes and its grant.
+    expect(rows.sort()).toEqual([
+      ['claude', 'mcp', ['https://claude.ai/oauth/mcp-oauth-client-metadata']],
+      ['claude-code', 'claude-code', ['https://claude.ai/oauth/claude-code-client-metadata']],
+      [
+        'generic',
+        'mcp-generic',
+        [
+          'https://vscode.dev/oauth/client-metadata.json',
+          'https://insiders.vscode.dev/oauth/client-metadata.json',
+        ],
+      ],
+    ]);
+    expect(rows.flatMap((r) => r[2] as string[]).sort()).toEqual(
+      CLIENT_DOCUMENTS.map((d) => d.url).sort(),
+    );
+    // Cognito keeps its copy of a document for a day, the shortest it allows: the figure
+    // decision 0023 and security.md give for how late a publisher's change reaches us.
+    expect(policies.map(([, p]) => p.Properties.CacheDuration)).toEqual([86_400, 86_400, 86_400]);
+    // One change to the pool at a time: after managed login's last change, then each in turn.
+    const ids = policies.map(([id]) => id);
+    const after = policies.map(([, p]) => [p.DependsOn].flat() as string[]);
+    expect(after.every((deps) => deps.length === 1)).toBe(true);
+    expect(after.filter(([dep]) => ids.includes(dep as string))).toHaveLength(2);
+    expect(after.filter(([dep]) => /SsoSession[0-9A-F]{8}$/.test(dep as string))).toHaveLength(1);
+    // The MCP server takes a document's address as its token's client, as that platform.
+    const mcp = Object.values(t.findResources('AWS::Lambda::Function')).find(
+      (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS !== undefined,
+    )?.Properties.Environment.Variables;
+    const agents = JSON.stringify(mcp?.AGENT_CLIENTS);
+    const accepted = JSON.stringify(mcp?.MCP_CLIENT_IDS);
+    for (const { url, platform } of CLIENT_DOCUMENTS) {
+      expect(agents).toMatch(new RegExp(`${url.replaceAll('.', '\\.')}=${platform}(,|")`));
+      expect(accepted).toContain(url);
+    }
+    // Named in an output, so the integration tests ask a deployed stack for each.
+    t.hasOutput('ClientDocuments', { Value: CLIENT_DOCUMENTS.map((d) => d.url).join(',') });
+    // Prod's US cell the same. Clients are never registered at run time, on either shared stage.
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    prod.resourceCountIs('AWS::Cognito::CIMDPolicy', 3);
+    for (const template of [t, prod]) {
+      const pool = Object.values(template.findResources('AWS::Cognito::UserPool'))[0];
+      expect(pool?.Properties).not.toHaveProperty('DcrConfiguration');
+    }
+  });
+
+  it('admits no client document on a PR stack, whose pool is shared (#582, 0026)', () => {
+    const pr = Template.fromStack(
+      buildApp({ stage: 'dev', env: {}, owner: 'pr123' }).node.findChild(
+        'jobdeputy-dev-pr123-iad',
+      ) as never,
+    );
+    pr.resourceCountIs('AWS::Cognito::CIMDPolicy', 0);
+    expect(pr.findOutputs('ClientDocuments')).toEqual({});
+    expect(JSON.stringify(pr.toJSON())).not.toContain('client-metadata');
   });
 
   it('lets the API accept tokens from the web, extension, (dev) tests and monitor clients only', () => {

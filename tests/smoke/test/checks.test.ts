@@ -1,19 +1,24 @@
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizeUrl,
   checkApi,
+  checkClientDocuments,
   checkConfig,
   checkHttpsRedirect,
   checkManagedLogin,
   checkMcpMetadata,
   checkPage,
   checkScriptAsset,
+  clientDocumentAuthorizeUrl,
+  DOCUMENT_TRIES,
   type Fetch,
   firstScriptSrc,
   mcpMetadataUrl,
+  NO_SUCH_RETURN,
   REQUEST_TIMEOUT_MS,
   runSmokeChecks,
   type SiteConfig,
@@ -25,13 +30,28 @@ const API = 'https://abc123.execute-api.us-east-1.amazonaws.com';
 const MCP_URL = `${API}/mcp`;
 const AUTH = 'auth.dev.example.test';
 const LOGIN_PAGE = `https://${AUTH}/login?client_id=webclient`;
+/** The pool, as the MCP metadata names it, and where its OpenID discovery says to sign in. */
+const ISSUER = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool';
+const DISCOVERY_URL = `${ISSUER}/.well-known/openid-configuration`;
+const AUTHORIZE = `https://${AUTH}/oauth2/authorize`;
+const DISCOVERY = {
+  issuer: ISSUER,
+  authorization_endpoint: AUTHORIZE,
+  client_id_metadata_document_supported: true,
+  token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post', 'none'],
+  code_challenge_methods_supported: ['S256'],
+};
 
 const CONFIG = {
   userPoolId: 'us-east-1_pool',
   userPoolClientId: 'webclient',
   apiUrl: API,
   authDomain: AUTH,
-  mcp: { url: MCP_URL, clientId: 'mcpclient' },
+  mcp: {
+    url: MCP_URL,
+    clientId: 'mcpclient',
+    clientDocuments: CLIENT_DOCUMENTS.map((document) => document.url),
+  },
 } satisfies SiteConfig;
 
 const SECURITY_HEADERS = {
@@ -62,7 +82,14 @@ function healthy(): Record<string, Route> {
       new Response('console.log(1)', { headers: { 'content-type': 'application/javascript' } }),
     [`${API}/me`]: () => Response.json({ message: 'Unauthorized' }, { status: 401 }),
     [`${API}/.well-known/oauth-protected-resource/mcp`]: () =>
-      Response.json({ resource: MCP_URL, authorization_servers: ['x'] }),
+      Response.json({ resource: MCP_URL, authorization_servers: [ISSUER] }),
+    [DISCOVERY_URL]: () => Response.json(DISCOVERY),
+    ...Object.fromEntries(
+      CLIENT_DOCUMENTS.map((document) => [
+        clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, document),
+        () => new Response(null, { status: 302, headers: { location: LOGIN_PAGE } }),
+      ]),
+    ),
     [authorizeUrl(SITE, CONFIG)]: () =>
       new Response(null, {
         status: 302,
@@ -92,7 +119,7 @@ afterEach(() => {
 describe('runSmokeChecks', () => {
   it('passes every check on a healthy stage', async () => {
     const results = await runSmokeChecks(`${SITE}/some/path`, fakeFetch(healthy()));
-    expect(results).toHaveLength(7);
+    expect(results).toHaveLength(8);
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(results.some((r) => r.skipped)).toBe(false);
   });
@@ -116,6 +143,7 @@ describe('runSmokeChecks', () => {
       'API refuses /me without a token',
       'MCP protected-resource metadata',
       'Managed login',
+      'Client documents',
     ]);
     expect(results[4]?.detail).toMatch(/config.json did not load/);
   });
@@ -135,7 +163,7 @@ describe('runSmokeChecks', () => {
       }
       return f(url, init);
     });
-    expect(results).toHaveLength(7);
+    expect(results).toHaveLength(8);
     expect(results.filter((r) => !r.ok)).toEqual([
       {
         name: 'API refuses /me without a token',
@@ -541,6 +569,292 @@ describe('7. checkManagedLogin', () => {
       ok: true,
       skipped: true,
     });
+  });
+});
+
+describe('8. checkClientDocuments (#582)', () => {
+  const claude = CLIENT_DOCUMENTS[0] as (typeof CLIENT_DOCUMENTS)[number];
+  const noPause = async () => {};
+  const asked = (f: ReturnType<typeof fakeFetch>, url: string) =>
+    f.calls.filter(([called]) => called === url).length;
+
+  it('asks as the app does: its document as the client, its own return, PKCE and the server', () => {
+    const url = new URL(clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, claude));
+    expect(url.origin + url.pathname).toBe(AUTHORIZE);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+      response_type: 'code',
+      scope: 'openid email',
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+      code_challenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      code_challenge_method: 'S256',
+      state: 'smoke',
+      resource: MCP_URL,
+    });
+  });
+
+  it('passes when the pool says it takes client documents and each one leads to sign-in', async () => {
+    const f = fakeFetch(healthy());
+    const result = await checkClientDocuments(CONFIG, f);
+    expect(result).toMatchObject({ ok: true });
+    expect(result.skipped).toBeUndefined();
+    // Found as Claude finds it: the server's metadata, the pool's discovery, then each document.
+    expect(f.calls.map(([url]) => url)).toEqual([
+      `${API}/.well-known/oauth-protected-resource/mcp`,
+      DISCOVERY_URL,
+      ...CLIENT_DOCUMENTS.flatMap((d) => [
+        clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, d),
+        LOGIN_PAGE,
+      ]),
+    ]);
+    // Claude Code's return is a loopback address on a port of its own choosing.
+    expect(f.calls.some(([url]) => url.includes('redirect_uri=http%3A%2F%2Flocalhost%3A'))).toBe(
+      true,
+    );
+  });
+
+  it('fails when the pool says it takes no client document, though the config lists some', async () => {
+    for (const value of [undefined, 'true', false]) {
+      const routes = healthy();
+      routes[DISCOVERY_URL] = () =>
+        Response.json({ ...DISCOVERY, client_id_metadata_document_supported: value });
+      const f = fakeFetch(routes);
+      const pause = vi.fn(async () => {});
+      const result = await checkClientDocuments(CONFIG, f, pause);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toBe(
+        `${DISCOVERY_URL} lacks client_id_metadata_document_supported: true`,
+      );
+      // Asked DOCUMENT_TRIES times before it is believed; no document is asked for after that.
+      expect(asked(f, DISCOVERY_URL)).toBe(DOCUMENT_TRIES);
+      expect(pause).toHaveBeenCalledTimes(DOCUMENT_TRIES - 1);
+      expect(f.calls).toHaveLength(1 + DOCUMENT_TRIES);
+    }
+  });
+
+  it('waits for a pool that says so only a moment after its first policy is made', async () => {
+    const routes = healthy();
+    let reads = 0;
+    routes[DISCOVERY_URL] = () => {
+      reads += 1;
+      return Response.json(
+        reads === 1
+          ? { ...DISCOVERY, client_id_metadata_document_supported: undefined }
+          : DISCOVERY,
+      );
+    };
+    const pause = vi.fn(async () => {});
+    const result = await checkClientDocuments(CONFIG, fakeFetch(routes), pause);
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.detail).not.toContain('NOT CHECKED');
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes, saying so, when Cognito no longer lists what is its own to say (no release's doing)", async () => {
+    for (const [change, lacks] of [
+      [
+        { token_endpoint_auth_methods_supported: ['client_secret_basic'] },
+        'lacks "none" in token_endpoint_auth_methods_supported',
+      ],
+      [{ token_endpoint_auth_methods_supported: undefined }, 'lacks "none"'],
+      [{ code_challenge_methods_supported: ['plain'] }, 'lacks "S256"'],
+    ] as const) {
+      const routes = healthy();
+      routes[DISCOVERY_URL] = () => Response.json({ ...DISCOVERY, ...change });
+      const result = await checkClientDocuments(CONFIG, fakeFetch(routes), noPause);
+      expect(result.ok, result.detail).toBe(true);
+      expect(result.detail).toContain(`${CLIENT_DOCUMENTS.length} of ${CLIENT_DOCUMENTS.length}`);
+      expect(result.detail).toContain(`NOT CHECKED: ${DISCOVERY_URL} ${lacks}`);
+    }
+  });
+
+  /** Managed login's error page, naming `error`. */
+  const refusal = (error: string) => () =>
+    new Response(null, {
+      status: 302,
+      headers: { location: `https://${AUTH}/error?error=${error}&client_id=x` },
+    });
+  const claudeAuthorize = clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, claude);
+
+  it('passes, saying which, when managed login keeps refusing a document: from outside, a missing policy and a document Cognito cannot read look the same', async () => {
+    const routes = healthy();
+    routes[claudeAuthorize] = refusal('invalid_request');
+    const f = fakeFetch(routes);
+    const pause = vi.fn(async () => {});
+    const result = await checkClientDocuments(CONFIG, f, pause);
+    // Never a failed release: a rollback mends neither (the deploy made the policy or failed).
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.skipped).toBeUndefined();
+    expect(result.detail).toContain(
+      `${CLIENT_DOCUMENTS.length - 1} of ${CLIENT_DOCUMENTS.length} documents lead to sign-in`,
+    );
+    expect(result.detail).toContain(
+      `NOT CHECKED: managed login refuses it (invalid_request): Cognito can't read ${claude.url} now, or no policy admits it`,
+    );
+    // The others are still asked, and not named.
+    expect(result.detail).not.toContain('claude-code-client-metadata');
+    // Asked DOCUMENT_TRIES times, with a pause between. Its publisher is never asked from here.
+    expect(asked(f, claudeAuthorize)).toBe(DOCUMENT_TRIES);
+    expect(pause).toHaveBeenCalledTimes(DOCUMENT_TRIES - 1);
+    expect(asked(f, claude.url)).toBe(0);
+  });
+
+  it('passes, with nothing to say, when a refusal does not last', async () => {
+    const routes = healthy();
+    const login = routes[claudeAuthorize] as Route;
+    let tries = 0;
+    routes[claudeAuthorize] = () => {
+      tries += 1;
+      return tries === 1 ? refusal('invalid_request')() : login();
+    };
+    const pause = vi.fn(async () => {});
+    const result = await checkClientDocuments(CONFIG, fakeFetch(routes), pause);
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.detail).toContain(`${CLIENT_DOCUMENTS.length} of ${CLIENT_DOCUMENTS.length}`);
+    expect(result.detail).not.toContain('NOT CHECKED');
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a document as known when only the return address asked with is refused', async () => {
+    // `redirect_mismatch` comes only once Cognito has read the document through a policy: the
+    // app still signs in, with the return address it really sends.
+    const routes = healthy();
+    routes[claudeAuthorize] = refusal('redirect_mismatch');
+    const f = fakeFetch(routes);
+    const pause = vi.fn(async () => {});
+    const result = await checkClientDocuments(CONFIG, f, pause);
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.detail).toContain(`${CLIENT_DOCUMENTS.length} of ${CLIENT_DOCUMENTS.length}`);
+    expect(result.detail).not.toContain('NOT CHECKED');
+    expect(asked(f, claudeAuthorize)).toBe(1);
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it("fails when the login host's own fault lasts", async () => {
+    for (const [route, why] of [
+      [() => new Response('down', { status: 503 }), /gave 503/],
+      [
+        () => new Response(null, { status: 302, headers: { location: 'https://evil.example/' } }),
+        /redirects off the login host/,
+      ],
+      [
+        () => {
+          throw new Error('timed out');
+        },
+        /failed: timed out/,
+      ],
+    ] as const) {
+      const routes = healthy();
+      routes[claudeAuthorize] = route;
+      const f = fakeFetch(routes);
+      const pause = vi.fn(async () => {});
+      const result = await checkClientDocuments(CONFIG, f, pause);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toMatch(why);
+      expect(result.detail).toContain(`${claude.url}: `);
+      // Believed only after DOCUMENT_TRIES.
+      expect(asked(f, claudeAuthorize)).toBe(DOCUMENT_TRIES);
+      expect(pause).toHaveBeenCalledTimes(DOCUMENT_TRIES - 1);
+    }
+  });
+
+  it('passes when one slow answer does not last: from the login host, the metadata or the discovery', async () => {
+    for (const url of [
+      claudeAuthorize,
+      LOGIN_PAGE,
+      `${API}/.well-known/oauth-protected-resource/mcp`,
+      DISCOVERY_URL,
+    ]) {
+      const routes = healthy();
+      const answer = routes[url] as Route;
+      let tries = 0;
+      routes[url] = () => {
+        tries += 1;
+        if (tries === 1) throw new DOMException('The operation was aborted', 'TimeoutError');
+        return answer();
+      };
+      const pause = vi.fn(async () => {});
+      const result = await checkClientDocuments(CONFIG, fakeFetch(routes), pause);
+      expect(result.ok, `${url}: ${result.detail}`).toBe(true);
+      expect(result.detail).not.toContain('NOT CHECKED');
+      expect(pause).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("asks for the stage's own list, not this code's (after a rollback, newer checks meet an older build)", async () => {
+    // The stage admits Claude's document and one this code has never heard of; it does not
+    // admit the rest of CLIENT_DOCUMENTS.
+    const unknown = 'https://assistant.example/oauth/client.json';
+    const config = {
+      ...CONFIG,
+      mcp: { url: MCP_URL, clientId: 'mcpclient', clientDocuments: [claude.url, unknown] },
+    };
+    // Asked with a return address no document names: a known document refuses only that.
+    const unknownAuthorize = clientDocumentAuthorizeUrl(AUTHORIZE, MCP_URL, {
+      url: unknown,
+      returnsTo: NO_SUCH_RETURN,
+    });
+    const routes = healthy();
+    routes[unknownAuthorize] = refusal('redirect_mismatch');
+    const f = fakeFetch(routes);
+    const result = await checkClientDocuments(config, f, noPause);
+    expect(result.ok, result.detail).toBe(true);
+    expect(result.detail).toContain('2 of 2 documents lead to sign-in');
+    expect(f.calls.map(([url]) => url)).toEqual([
+      `${API}/.well-known/oauth-protected-resource/mcp`,
+      DISCOVERY_URL,
+      claudeAuthorize,
+      LOGIN_PAGE,
+      unknownAuthorize,
+    ]);
+    // One the stage admits but managed login doesn't know is reported, as any other.
+    routes[unknownAuthorize] = refusal('invalid_request');
+    const refused = await checkClientDocuments(config, fakeFetch(routes), noPause);
+    expect(refused.ok, refused.detail).toBe(true);
+    expect(refused.detail).toContain('1 of 2 documents lead to sign-in');
+    expect(refused.detail).toContain(`Cognito can't read ${unknown} now`);
+  });
+
+  it('fails when the metadata names no pool, or its discovery does not load', async () => {
+    const noIssuer = healthy();
+    noIssuer[`${API}/.well-known/oauth-protected-resource/mcp`] = () =>
+      Response.json({ resource: MCP_URL, authorization_servers: [] });
+    expect((await checkClientDocuments(CONFIG, fakeFetch(noIssuer), noPause)).detail).toMatch(
+      /names no https authorization server/,
+    );
+    const noDiscovery = healthy();
+    noDiscovery[DISCOVERY_URL] = () => new Response('down', { status: 503 });
+    expect((await checkClientDocuments(CONFIG, fakeFetch(noDiscovery), noPause)).detail).toBe(
+      `GET ${DISCOVERY_URL} gave 503`,
+    );
+    const notJson = healthy();
+    notJson[DISCOVERY_URL] = () => new Response('<html>');
+    expect((await checkClientDocuments(CONFIG, fakeFetch(notJson), noPause)).detail).toBe(
+      `GET ${DISCOVERY_URL} is not JSON`,
+    );
+    const noEndpoint = healthy();
+    noEndpoint[DISCOVERY_URL] = () =>
+      Response.json({ ...DISCOVERY, authorization_endpoint: undefined });
+    expect((await checkClientDocuments(CONFIG, fakeFetch(noEndpoint), noPause)).detail).toMatch(
+      /no https authorization_endpoint/,
+    );
+  });
+
+  it('is skipped where the stage admits no client documents, and asks nothing', async () => {
+    const f = fakeFetch(healthy());
+    const config = { ...CONFIG, mcp: { url: MCP_URL, clientId: 'mcpclient' } };
+    expect(await checkClientDocuments(config, f)).toMatchObject({ ok: true, skipped: true });
+    // An empty list, or anything that is no list of addresses.
+    for (const clientDocuments of [[], true, 'all', [1, null]]) {
+      const odd = {
+        ...CONFIG,
+        mcp: { ...config.mcp, clientDocuments },
+      } as unknown as typeof CONFIG;
+      expect(await checkClientDocuments(odd, f)).toMatchObject({ ok: true, skipped: true });
+    }
+    const { mcp: _, ...noMcp } = CONFIG;
+    expect(await checkClientDocuments(noMcp, f)).toMatchObject({ skipped: true });
+    expect(f.calls).toEqual([]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { App, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { App, CfnResource, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { CfnNatGateway } from 'aws-cdk-lib/aws-ec2';
 import { Key } from 'aws-cdk-lib/aws-kms';
@@ -151,6 +151,24 @@ describe('guards catch violations', () => {
       });
     });
     expect(checkGuards(app).some((v) => v.message.includes('on-demand'))).toBe(true);
+  });
+
+  it('rejects a client document policy that names a pattern, or nothing (#582)', () => {
+    const policy = (patterns: string[]) =>
+      appWith((s) => {
+        new CfnResource(s, 'Documents', {
+          type: 'AWS::Cognito::CIMDPolicy',
+          properties: { UserPoolId: 'p', ClientId: 'c', PolicyName: 'n', URLPatterns: patterns },
+        });
+      });
+    const refused = (app: App) =>
+      checkGuards(app).some((v) => v.message.includes('exact addresses'));
+    expect(refused(policy(['https://claude.ai/oauth/*']))).toBe(true);
+    expect(refused(policy(['https://claude.ai/oauth/a', 'https://*.claude.ai/oauth/a']))).toBe(
+      true,
+    );
+    expect(refused(policy([]))).toBe(true);
+    expect(refused(policy(['https://claude.ai/oauth/mcp-oauth-client-metadata']))).toBe(false);
   });
 
   it('rejects S3 replication', () => {
