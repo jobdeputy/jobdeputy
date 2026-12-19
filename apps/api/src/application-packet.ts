@@ -47,6 +47,7 @@ import {
   platformShare,
   SCOPE_LABELS,
 } from '@jobdeputy/shared/grants';
+import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type AgentWrite, consentUrl } from './authorize.js';
 import { pageUrl } from './mcp-overview.js';
@@ -320,7 +321,8 @@ export async function applicationPacket(
     job: {
       jobId,
       title: job.title,
-      company,
+      // #576: a Workday job with no name is named by its tenant here (the audit keeps the key).
+      company: job.companyName ?? workdayCompanyName(job.companyKey) ?? company,
       locations: job.locations,
       // #385: absent on a job the person brought without a link.
       ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),

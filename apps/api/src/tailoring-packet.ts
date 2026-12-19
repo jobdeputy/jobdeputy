@@ -19,6 +19,7 @@ import {
 } from '@jobdeputy/shared';
 import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
 import { LETTER_WORDS, PUFFERY } from '@jobdeputy/shared/letter-checks';
+import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { consentUrl } from './authorize.js';
 import { structuredOf } from './documents.js';
 import { defaultResume } from './generation.js';
@@ -171,7 +172,8 @@ export async function tailoringPacket(
   }
   // Read only once the packet will be given.
   const profile = withSkills ? await deps.profiles.get(userId) : undefined;
-  const company = chosen.find((j) => j.companyName)?.companyName ?? companyKey;
+  const company =
+    chosen.find((j) => j.companyName)?.companyName ?? workdayCompanyName(companyKey) ?? companyKey;
   const missing: AgentScope[] = withSkills ? [] : [SKILLS_SCOPE];
   // As application_packet: where the person allows what was left out.
   const consent = missing.length

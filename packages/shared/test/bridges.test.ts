@@ -13,11 +13,13 @@ import {
   EMPLOYER_BRIDGES_MAX,
   employerBridgesFor,
   managesPeople,
+  tenantName,
   usStateName,
   WORKDAY_BRIDGE,
   type WorkdayBoard,
   workdayBoardOf,
   workdayBoardsFrom,
+  workdayCompanyName,
   workdaySearchUrl,
 } from '../src/bridges.js';
 
@@ -438,13 +440,31 @@ describe('Workday employer links (#498 part 2)', () => {
     ]);
   });
 
+  it('names a Workday company key by its tenant, capitalised (#576)', () => {
+    expect(workdayCompanyName('workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg')).toBe(
+      'Cadence',
+    );
+    // The shared host: the catalog's key, and the form with `recruiting/` as its links write it.
+    expect(workdayCompanyName('workday:wd3.myworkdaysite.com/globex/jobs')).toBe('Globex');
+    expect(workdayCompanyName('workday:wd3.myworkdaysite.com/recruiting/globex/jobs')).toBe(
+      'Globex',
+    );
+    // The per-person key on the shared host names no tenant; other keys aren't Workday's.
+    expect(workdayCompanyName('workday:wd3.myworkdaysite.com/jobs')).toBeUndefined();
+    expect(workdayCompanyName('greenhouse:acme')).toBeUndefined();
+    expect(workdayCompanyName('name:cadence.wd1.myworkdayjobs.com/site')).toBeUndefined();
+    expect(workdayCompanyName('workday:example.com/site')).toBeUndefined();
+    expect(tenantName('cadence')).toBe('Cadence');
+    expect(tenantName('Contoso')).toBe('Contoso');
+  });
+
   it('names each by its job’s company, else its tenant', () => {
     const boards = workdayBoardsFrom([
       job({ jobUrl: 'https://acme.wd5.myworkdayjobs.com/External', companyName: ' Acme\tCorp ' }),
       job({ jobUrl: 'https://wd3.myworkdaysite.com/recruiting/globex/Jobs' }),
       job({ jobUrl: 'https://initech.wd1.myworkdayjobs.com/Jobs', companyName: '   ' }),
     ]);
-    expect(boards.map((b) => b.company)).toEqual(['Acme Corp', 'globex', 'initech']);
+    expect(boards.map((b) => b.company)).toEqual(['Acme Corp', 'Globex', 'Initech']);
   });
 
   it('links each with the person’s keywords, hidden while the Workday adapter is on', () => {
@@ -469,7 +489,7 @@ describe('Workday employer links (#498 part 2)', () => {
     ];
     const given = 'https://globex.wd1.myworkdayjobs.com/en-US/GlobexJobs';
     expect(employerBridgesFor(jobs, {}, { first: given }).map((l) => l.company)).toEqual([
-      'globex',
+      'Globex',
       'Acme',
       'NVIDIA',
     ]);

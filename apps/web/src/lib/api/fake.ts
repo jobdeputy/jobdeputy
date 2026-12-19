@@ -1827,6 +1827,11 @@ export function createFakeApi({
   };
 }
 
+/** #576: careers pages the fake reads as an employer's Workday board (its `companyKey`). */
+const FAKE_WORKDAY_PAGES: Readonly<Record<string, string>> = {
+  'careers.cadence.com': 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg',
+};
+
 /**
  * The companies the fake's finished crawls found (#49), newest crawl first, one per link:
  * named from the link ("boards.greenhouse.io/acme" is Acme), with three jobs, ranked. A link with
@@ -1849,19 +1854,25 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
     const url = new URL(String(crawl.url));
     const slug = url.pathname.split('/').filter(Boolean)[0] ?? url.hostname.split('.')[0] ?? 'x';
     // A Greenhouse board is named as the crawl names it (#54 PR D: Auto apply needs it).
-    const key = `${url.hostname.includes('greenhouse') ? 'greenhouse' : 'fake'}:${slug.toLowerCase()}`;
+    // #576: a careers page that leads to an employer's Workday board, whose lists give no name.
+    const workday = FAKE_WORKDAY_PAGES[url.hostname];
+    const key =
+      workday ??
+      `${url.hostname.includes('greenhouse') ? 'greenhouse' : 'fake'}:${slug.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const name = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, ' ');
+    const named = workday
+      ? {}
+      : { companyName: slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, ' ') };
     const scored = !/no-ai/i.test(url.href);
     companies.push({
       companyKey: key,
-      companyName: name,
+      ...named,
       jobs: FAKE_JOBS.map((job, i) => ({
         jobId: `${String(companies.length)}${String(i)}`.padEnd(32, 'a'),
         title: job.title,
         companyKey: key,
-        companyName: name,
+        ...named,
         locations: [{ text: job.place }],
         ...(job.workplace ? { workplace: job.workplace } : {}),
         jobUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}`,

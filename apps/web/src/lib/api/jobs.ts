@@ -1,5 +1,6 @@
 import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
+import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
@@ -120,9 +121,18 @@ export function useJob(jobId: string | null) {
   });
 }
 
-/** A company's name as people say it: its own, else its board's slug ("greenhouse:acme" → "acme"). */
+/**
+ * A company's name as people say it: its own; else a Workday board's tenant (#576:
+ * "workday:cadence.wd1.myworkdayjobs.com/site" → "Cadence"); else its board's slug
+ * ("greenhouse:acme" → "acme").
+ */
 export function companyName(company: Pick<JobSummary, 'companyKey' | 'companyName'>): string {
-  return company.companyName ?? company.companyKey.split(':').pop() ?? company.companyKey;
+  return (
+    company.companyName ??
+    workdayCompanyName(company.companyKey) ??
+    company.companyKey.split(':').pop() ??
+    company.companyKey
+  );
 }
 
 /** `GET /me/matches` (#52): every shown, not-applied job, best first; `truncated` past 500. */

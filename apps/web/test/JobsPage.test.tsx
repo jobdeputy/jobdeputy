@@ -119,7 +119,7 @@ describe('Job matches: Find jobs (#49)', () => {
     expect(fieldError()).toBe(
       'Your deputy doesn’t read this site, so it can’t bring in jobs from this link.',
     );
-    const link = await screen.findByRole('link', { name: 'Search jobs at nvidia' });
+    const link = await screen.findByRole('link', { name: 'Search jobs at Nvidia' });
     const href = new URL(link.getAttribute('href') ?? '');
     expect(href.origin + href.pathname).toBe(
       'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
@@ -130,7 +130,7 @@ describe('Job matches: Find jobs (#49)', () => {
     expect(hint?.textContent).toBe('Opens nvidia.wd5.myworkdayjobs.com in a new tab');
     // A new link clears it.
     type('boards.greenhouse.io/acme');
-    expect(screen.queryByRole('link', { name: 'Search jobs at nvidia' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Search jobs at Nvidia' })).toBeNull();
   });
 
   it('sends a link (adding https://), follows the deputy through each stage, and says how it went', async () => {

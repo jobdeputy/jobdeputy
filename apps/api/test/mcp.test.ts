@@ -2956,7 +2956,7 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
         SAMPLE,
         {
           site: 'Workday',
-          company: 'globex',
+          company: 'Globex',
           url: 'https://globex.wd1.myworkdayjobs.com/GlobexJobs?q=software%20engineer',
         },
         CONTOSO,

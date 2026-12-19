@@ -37,6 +37,7 @@ const logger = createLogger('catalog-probe');
  * its log line, and its hashes let two runs be compared.
  */
 export const PROBE_BOARDS = {
+  // Run by hand only; don't run the Workday boards until the permission request #503 is answered (#498).
   workday: [
     'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
     'https://workday.wd5.myworkdayjobs.com/Workday',

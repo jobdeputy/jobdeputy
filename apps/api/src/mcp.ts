@@ -203,8 +203,8 @@ const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
 const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']);
 
 /**
- * #399: the `sponsor` filter's and the `sponsorship` field's descriptions. DRAFT, awaiting the
- * maintainer's approval of the exact words.
+ * #399: the `sponsor` filter's and the `sponsorship` field's descriptions, the maintainer's
+ * approved words (exact).
  */
 const SPONSOR_FILTER_WORDS =
   "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or, for jobs JobDeputy's shared catalog holds, whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
