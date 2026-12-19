@@ -96,3 +96,44 @@ describe('a person’s posting from the catalog is a crawl’s (#380)', () => {
     }
   });
 });
+
+describe('a person’s posting carries the catalog job’s sponsorship (#399)', () => {
+  const record = {
+    source: 'uscis_h1b' as const,
+    matchedName: 'ACME INC',
+    approvals: 4,
+    fiscalYear: 2023,
+    asOf: '2026-12-11',
+  };
+  const posting = (over: Partial<CatalogJob>) => {
+    const [one] = postingsFromCatalog([{ ...stored(feed('1', {})), ...over }], BOARD);
+    if (!one) throw new Error('no posting');
+    return one;
+  };
+
+  it('carries the employer’s record, and the text’s word where the catalog read one, never clearing it', () => {
+    const read = posting({ facets: { sponsorship: 'not_offered' }, sponsor: record });
+    expect(read).toMatchObject({
+      sponsorshipText: 'not_offered',
+      employerSponsor: record,
+      employerSponsorRead: true,
+    });
+    // Never cleared from a catalog answer: its text may be cut, and a whole text's word stays.
+    expect(read).not.toHaveProperty('sponsorshipTextRead');
+    expect(posting({ facets: { skills: [] } })).not.toHaveProperty('sponsorshipTextRead');
+  });
+
+  it('never says the text was read when the catalog did not read it (no facets)', () => {
+    const plain = posting({ sponsor: record });
+    expect(plain).not.toHaveProperty('sponsorshipText');
+    expect(plain).not.toHaveProperty('sponsorshipTextRead');
+    expect(plain.employerSponsor).toEqual(record);
+  });
+
+  it('says the catalog was looked in, so no record takes away a stored one; never in the hash', () => {
+    const plain = posting({});
+    expect(plain).not.toHaveProperty('employerSponsor');
+    expect(plain.employerSponsorRead).toBe(true);
+    expect(posting({ sponsor: record }).contentHash).toBe(plain.contentHash);
+  });
+});

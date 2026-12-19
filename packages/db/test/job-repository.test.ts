@@ -131,6 +131,39 @@ describe('JobRepository.save', () => {
     expect(plain).not.toHaveProperty('catalogRef');
   });
 
+  it('writes each sponsorship signal read; removes one only when it was read and silent (#399)', async () => {
+    const employer = {
+      source: 'uscis_h1b' as const,
+      matchedName: 'ACME INC',
+      asOf: '2026-12-11',
+    };
+    const sent = async (over: Partial<JobPosting>) => {
+      const { c, send } = client();
+      await repo(c).save(USER, [posting(over)], CONTEXT);
+      return readable(firstSent<UpdateCommand>(send));
+    };
+    const both = await sent({
+      sponsorshipText: 'not_offered',
+      sponsorshipTextRead: true,
+      employerSponsor: employer,
+      employerSponsorRead: true,
+    });
+    expect(both.byName.sponsorshipText).toEqual({ value: 'not_offered', onlyIfMissing: false });
+    expect(both.byName.employerSponsor).toEqual({ value: employer, onlyIfMissing: false });
+    expect(both.byName).not.toHaveProperty('sponsorshipTextRead');
+    expect(both.byName).not.toHaveProperty('employerSponsorRead');
+    // The text read and silent: its word goes; the employer's record, not looked at, stays.
+    const silent = await sent({ sponsorshipTextRead: true });
+    expect(silent.expression).toMatch(/REMOVE .*#sponsorshipText/);
+    expect(silent.expression).not.toMatch(/employerSponsor/);
+    // The catalog looked, no record: the record goes; the text's word, not read, stays.
+    const noRecord = await sent({ employerSponsorRead: true });
+    expect(noRecord.expression).toMatch(/REMOVE .*#employerSponsor/);
+    expect(noRecord.expression).not.toMatch(/sponsorshipText/);
+    // Neither read: both stay.
+    expect((await sent({})).expression).not.toMatch(/sponsor/i);
+  });
+
   it('never removes or blanks a field this crawl did not read', async () => {
     const { c, send } = client();
     await repo(c).save(USER, [posting({ locations: [] })], CONTEXT);
@@ -2047,7 +2080,8 @@ describe('JobRepository.removeCatalogRef (#385)', () => {
     const tx = transactions(send)[0]?.input.TransactItems ?? [];
     expect(tx[0]?.Update).toMatchObject({
       Key: { userId: USER, jobId: J },
-      UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
+      // #399: the match's employer record goes with it.
+      UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply, #sponsor',
       // #518: while its match (and whether it was applied to) is as read.
       ConditionExpression:
         '#origin IN (:pasted, :agent) AND #ref.#refBoard = :board AND #ref.#refJob = :refJob AND attribute_not_exists(#appliedAt)',
@@ -2159,11 +2193,34 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     expect(updates[0]?.UpdateExpression).not.toMatch(/#jobUrl = /);
     const match = updates.find((u) => u.UpdateExpression?.includes('#ref'));
     expect(match).toMatchObject({
-      UpdateExpression: 'SET #ref = :ref, #apply = :apply',
+      // #399: no employer record with this match: a stored one goes.
+      UpdateExpression: 'SET #ref = :ref, #apply = :apply REMOVE #sponsor',
       // #518: never once it was applied to (it keeps the match it was applied under).
       ConditionExpression:
         'attribute_exists(userId) AND attribute_not_exists(#removed) AND attribute_not_exists(#appliedAt)',
       ExpressionAttributeValues: { ':ref': ref, ':apply': 'https://x.example/apply' },
+    });
+  });
+
+  it('#399: writes a brought job’s employer record only with its match, never in the save', async () => {
+    const { c, send } = client(() => ({ Attributes: {} }));
+    const ref = { boardKey: 'greenhouse:acme', jobId: '11' };
+    const employer = { source: 'uscis_h1b' as const, matchedName: 'ACME INC', asOf: '2026-12-11' };
+    await repo(c).save(
+      USER,
+      [brought({ catalogRef: ref, employerSponsor: employer, employerSponsorRead: true })],
+      CONTEXT,
+    );
+    const updates = send.mock.calls.map((call) => (call[0] as UpdateCommand).input);
+    // The save itself neither writes nor removes it: a removed match must not bring it back.
+    expect(Object.values(updates[0]?.ExpressionAttributeNames ?? {})).not.toContain(
+      'employerSponsor',
+    );
+    const match = updates.find((u) => u.UpdateExpression?.includes('#ref'));
+    expect(match).toMatchObject({
+      UpdateExpression: 'SET #ref = :ref, #sponsor = :sponsor REMOVE #apply',
+      ConditionExpression: expect.stringContaining('attribute_not_exists(#removed)'),
+      ExpressionAttributeValues: { ':ref': ref, ':sponsor': employer },
     });
   });
 
@@ -2184,12 +2241,13 @@ describe('JobRepository.save: a brought job’s match (#385)', () => {
     // #518: on its own, and only while it was never applied to.
     const drop = send.mock.calls
       .map((call) => (call[0] as UpdateCommand).input)
-      .find((u) => u.UpdateExpression === 'REMOVE #ref, #apply');
+      .find((u) => u.UpdateExpression === 'REMOVE #ref, #apply, #sponsor');
     expect(drop).toMatchObject({
       ConditionExpression: 'attribute_exists(#ref) AND attribute_not_exists(#appliedAt)',
       ExpressionAttributeNames: {
         '#ref': 'catalogRef',
         '#apply': 'applyUrl',
+        '#sponsor': 'employerSponsor',
         '#appliedAt': 'appliedAt',
       },
     });

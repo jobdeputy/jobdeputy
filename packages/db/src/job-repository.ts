@@ -3,6 +3,7 @@ import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-s
 import {
   APPLIED_INDEX,
   type BroughtOrigin,
+  type EmployerSponsor,
   JOB_SUMMARY_FIELDS,
   type JobStage,
 } from '@jobdeputy/shared';
@@ -77,6 +78,17 @@ export interface JobPosting {
    * readable): a match it already has is kept, not taken as gone.
    */
   matchUnchecked?: true;
+  /**
+   * #399: the job's text's word on visa sponsorship (`readItFacts`). With `sponsorshipTextRead`
+   * (the text read now) no word removes a stored one; without it the stored word stays.
+   */
+  sponsorshipText?: 'offered' | 'not_offered';
+  /** #399, never stored: the text was read for `sponsorshipText`. */
+  sponsorshipTextRead?: true;
+  /** #399: the employer's record, from the catalog job (`CatalogJob.sponsor`). */
+  employerSponsor?: EmployerSponsor;
+  /** #399, never stored: the catalog was looked in, so no record removes a stored one. */
+  employerSponsorRead?: true;
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -267,6 +279,8 @@ const OPTIONAL_POSTING = [
   'descriptionHash',
   'postedAt',
   'catalogRef',
+  'sponsorshipText',
+  'employerSponsor',
 ] as const;
 
 export interface SaveContext {
@@ -422,7 +436,13 @@ export class JobRepository {
     // #385: a brought job's match is its own write (below): one the person removed stays removed.
     const brought = job.origin === 'pasted' || job.origin === 'agent';
     for (const field of OPTIONAL_POSTING) {
-      if (brought && (field === 'catalogRef' || field === 'applyUrl')) continue;
+      // #399: as is the match's employer record, which follows the match.
+      if (
+        brought &&
+        (field === 'catalogRef' || field === 'applyUrl' || field === 'employerSponsor')
+      ) {
+        continue;
+      }
       if (job[field] !== undefined) bind(field, job[field]);
     }
     bind('lastCrawlId', context.crawlId);
@@ -440,6 +460,15 @@ export class JobRepository {
 
     // Seen again: open (T07c closes jobs a complete crawl no longer lists).
     const remove = ['#closedAt'];
+    // #399: each signal read now and saying nothing: the one stored goes; one not read stays.
+    if (job.sponsorshipText === undefined && job.sponsorshipTextRead) {
+      names['#sponsorshipText'] = 'sponsorshipText';
+      remove.push('#sponsorshipText');
+    }
+    if (job.employerSponsor === undefined && job.employerSponsorRead && !brought) {
+      names['#employerSponsor'] = 'employerSponsor';
+      remove.push('#employerSponsor');
+    }
     // #385: brought again without a link: the earlier link goes (the person's own, as given now).
     if (brought && job.jobUrl === undefined) {
       names['#jobUrl'] = 'jobUrl';
@@ -543,16 +572,27 @@ export class JobRepository {
         new UpdateCommand({
           TableName: this.table,
           Key: { userId, jobId: job.jobId },
-          UpdateExpression:
-            job.applyUrl !== undefined
-              ? 'SET #ref = :ref, #apply = :apply'
-              : 'SET #ref = :ref REMOVE #apply',
+          // #399: the match's employer record with it, or none.
+          UpdateExpression: [
+            `SET #ref = :ref${job.applyUrl !== undefined ? ', #apply = :apply' : ''}${
+              job.employerSponsor !== undefined ? ', #sponsor = :sponsor' : ''
+            }`,
+            [
+              ...(job.applyUrl === undefined ? ['#apply'] : []),
+              ...(job.employerSponsor === undefined ? ['#sponsor'] : []),
+            ]
+              .join(', ')
+              .replace(/^(.+)$/, 'REMOVE $1'),
+          ]
+            .filter(Boolean)
+            .join(' '),
           ConditionExpression:
             'attribute_exists(userId) AND attribute_not_exists(#removed) AND attribute_not_exists(#appliedAt)',
-          ExpressionAttributeNames: names,
+          ExpressionAttributeNames: { ...names, '#sponsor': 'employerSponsor' },
           ExpressionAttributeValues: {
             ':ref': job.catalogRef,
             ...(job.applyUrl !== undefined ? { ':apply': job.applyUrl } : {}),
+            ...(job.employerSponsor !== undefined ? { ':sponsor': job.employerSponsor } : {}),
           },
         }),
       )
@@ -571,11 +611,13 @@ export class JobRepository {
         new UpdateCommand({
           TableName: this.table,
           Key: { userId, jobId },
-          UpdateExpression: 'REMOVE #ref, #apply',
+          // #399: and the match's employer record.
+          UpdateExpression: 'REMOVE #ref, #apply, #sponsor',
           ConditionExpression: 'attribute_exists(#ref) AND attribute_not_exists(#appliedAt)',
           ExpressionAttributeNames: {
             '#ref': 'catalogRef',
             '#apply': 'applyUrl',
+            '#sponsor': 'employerSponsor',
             '#appliedAt': 'appliedAt',
           },
         }),
@@ -1404,7 +1446,9 @@ export class JobRepository {
                 TableName: this.table,
                 Key: { userId, jobId },
                 // #385: removed for good: bringing the job again never matches it again.
-                UpdateExpression: 'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply',
+                // #399: the match's employer record goes with it.
+                UpdateExpression:
+                  'SET updatedAt = :now, #removed = :true REMOVE #ref, #apply, #sponsor',
                 ConditionExpression: [
                   '#origin IN (:pasted, :agent)',
                   '#ref.#refBoard = :board',
@@ -1414,6 +1458,7 @@ export class JobRepository {
                     : '#appliedAt = :appliedAt',
                 ].join(' AND '),
                 ExpressionAttributeNames: {
+                  '#sponsor': 'employerSponsor',
                   '#ref': 'catalogRef',
                   '#apply': 'applyUrl',
                   '#origin': 'origin',

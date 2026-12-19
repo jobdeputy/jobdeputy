@@ -5,6 +5,7 @@ import {
   MAX_APPLY_COOLDOWN_DAYS,
 } from './applications.js';
 import { DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS } from './auto-apply.js';
+import { SPONSOR_FILTERS } from './catalog-job.js';
 import { DERIVED_PREFIX, ulidId } from './documents.js';
 import { DEFAULT_LIST_COMPANIES, DEFAULT_LISTS_PER_DAY } from './lists.js';
 
@@ -156,6 +157,13 @@ export const jobsPageQuery = z.strictObject({
   cursor: jobId.optional(),
   /** T08c: `shown` (default) hides jobs the filter or the company limit dropped; `all` lists them too. */
   view: z.enum(['shown', 'all']).default('shown'),
+  /** #399: `sponsors` keeps known sponsors only; `not_wont` hides a job whose text refuses. */
+  sponsor: z.enum(SPONSOR_FILTERS).optional(),
+});
+
+/** #399: `GET /me/matches` takes only the sponsor filter. */
+export const matchesQuery = z.strictObject({
+  sponsor: z.enum(SPONSOR_FILTERS).optional(),
 });
 
 /**

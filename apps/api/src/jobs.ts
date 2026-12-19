@@ -38,17 +38,21 @@ import {
   type HttpResponse,
   type JobStage,
   jobId as jobIdSchema,
+  jobSponsorship,
   jobStageBody,
   jobsPageQuery,
   json,
   MATCH_SCORE_VERSION,
   MATCHES_MAX,
   MATCHES_WINDOW_DAYS,
+  matchesQuery,
   parseJsonBody,
+  passesSponsorFilter,
   problem,
   type RankedJob,
   rankedJobSchema,
   rankShown,
+  type SponsorFilter,
   sentWithBody,
   setRequestKeys,
   toRankedJob,
@@ -189,6 +193,12 @@ function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'mat
     : rank;
 }
 
+/** #399: the job's two stored signals, combined (the text first), as `{sponsorship}` or none. */
+function sponsorshipOf(j: Pick<JobSummaryItem, 'sponsorshipText' | 'employerSponsor'>) {
+  const sponsorship = jobSponsorship(j.sponsorshipText, j.employerSponsor);
+  return sponsorship ? { sponsorship } : {};
+}
+
 /** What a list shows: everything but the description (which can be long) and internal fields. */
 export function jobSummary(j: JobSummaryItem) {
   const match = currentMatch(j);
@@ -210,6 +220,8 @@ export function jobSummary(j: JobSummaryItem) {
     ...(isBrought(j) && j.catalogRef ? { matched: true } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
+    // #399: what the job's text, else its employer's record, says about visa sponsorship.
+    ...sponsorshipOf(j),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
     firstSeenAt: j.firstSeenAt,
     lastSeenAt: j.lastSeenAt,
@@ -487,7 +499,7 @@ const MATCHES_PARALLEL = 4;
  * recorded). #539: next to it, `coolingDownReason`: `limit` when the applications alone reach the
  * limit, `held` when only the other jobs' running holds bring them to it.
  */
-async function matches(userId: string, deps: JobsDeps) {
+async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
   const [shown, perCompany, applied, limits, on] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
@@ -547,8 +559,11 @@ async function matches(userId: string, deps: JobsDeps) {
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: its own, longer window.
+      // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the
+      // sponsor filter after the company's limit: a job it leaves out is not shown, and none past
+      // the limit comes in; an applied job keeps its place.
       if (
+        passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor) &&
         job.status === 'new' &&
         Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
       ) {
@@ -623,10 +638,14 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
     case 'GET /me/jobs': {
       const query = jobsPageQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
-      const { limit, cursor, view } = query.data;
+      const { limit, cursor, view, sponsor } = query.data;
       const page = await deps.repo.list(caller.userId, limit, cursor, view);
       return json(200, {
-        jobs: page.items.map(jobSummary),
+        // #399: filtered within the page, so a page can hold fewer than `limit` (even none) and
+        // still have a next one.
+        jobs: page.items
+          .filter((j) => passesSponsorFilter(sponsorshipOf(j).sponsorship, sponsor))
+          .map(jobSummary),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
     }
@@ -689,10 +708,9 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       return json(200, jobView(result.job));
     }
     case 'GET /me/matches': {
-      if (Object.keys(event.queryStringParameters ?? {}).length > 0) {
-        return problem(400, 'Invalid request', { detail: 'No query parameters', requestId });
-      }
-      return json(200, await matches(caller.userId, deps));
+      const query = matchesQuery.safeParse(event.queryStringParameters ?? {});
+      if (!query.success) return validationProblem(query.error, requestId);
+      return json(200, await matches(caller.userId, deps, query.data.sponsor));
     }
     case 'GET /me/applications': {
       const query = applicationsPageQuery.safeParse(event.queryStringParameters ?? {});

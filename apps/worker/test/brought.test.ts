@@ -44,3 +44,61 @@ describe('broughtReading: the catalog lookup’s time budget (#385)', () => {
     expect(signal?.aborted).toBe(true);
   });
 });
+
+describe('a brought job’s sponsorship (#399)', () => {
+  const catalog = (match: unknown[]) => ({
+    switches: vi.fn(async () => ({
+      ...CATALOG_OFF,
+      enabled: true,
+      answers: true,
+      adapters: { greenhouse: { enabled: true } },
+    })),
+    costMode: vi.fn(async () => 'normal' as const),
+    board: vi.fn(async () => undefined),
+    jobs: vi.fn(async () => []),
+    matchCandidates: vi.fn(async () => ({ jobs: match, complete: true })),
+    addBoard: vi.fn(async () => 'added' as const),
+    countMissing: vi.fn(async () => {}),
+  });
+  const paste = (description: string) => ({
+    jobId: 'a'.repeat(32),
+    origin: 'pasted' as const,
+    title: 'Backend Engineer',
+    companyName: 'Acme Robotics',
+    description,
+  });
+
+  it('always reads the person’s text; leaves the employer’s record when the catalog was not looked at', async () => {
+    const off = { ...catalog([]), switches: vi.fn(async () => CATALOG_OFF) };
+    const refuses = await broughtReading(
+      paste('Great team. Visa sponsorship is not available for this role.'),
+      off as never,
+    );
+    expect(refuses.looked).toBe(false);
+    expect(refuses.posting.sponsorshipText).toBe('not_offered');
+    expect(refuses.posting.sponsorshipTextRead).toBe(true);
+    expect(refuses.posting).not.toHaveProperty('employerSponsorRead');
+    const silent = await broughtReading(paste('Build the robots that sort parcels.'), off as never);
+    expect(silent.posting).not.toHaveProperty('sponsorshipText');
+    expect(silent.posting.sponsorshipTextRead).toBe(true);
+  });
+
+  it('reads a long text whole, before it is cut to what is stored', async () => {
+    const off = { ...catalog([]), switches: vi.fn(async () => CATALOG_OFF) };
+    const long = `${'Build the robots. '.repeat(3000)} We are unable to sponsor visas.`;
+    const read = await broughtReading(paste(long), off as never);
+    expect(read.posting.descriptionTruncated).toBe(true);
+    expect(read.posting.sponsorshipText).toBe('not_offered');
+    expect(read.posting.sponsorshipTextRead).toBe(true);
+  });
+
+  it('says the employer’s record was read once the catalog was looked in', async () => {
+    const looked = await broughtReading(
+      paste('Build the robots that sort parcels.'),
+      catalog([]) as never,
+    );
+    expect(looked.looked).toBe(true);
+    expect(looked.posting.employerSponsorRead).toBe(true);
+    expect(looked.posting).not.toHaveProperty('employerSponsor');
+  });
+});

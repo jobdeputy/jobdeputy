@@ -10,6 +10,7 @@ import {
   tidy,
   truncate,
 } from '@jobdeputy/catalog';
+import { readSponsorship } from '@jobdeputy/catalog/facts';
 import type { CatalogJob, JobPosting } from '@jobdeputy/db';
 import {
   broughtCompanyKey,
@@ -155,6 +156,10 @@ export async function broughtReading(
   const applyUrl =
     employerLink !== undefined && employerLink !== paste.link ? employerLink : undefined;
   const locations = place !== undefined ? [{ text: place }] : [];
+  // #399: the person's text, always read; the match's employer record once the catalog was
+  // looked in (else a stored one stays).
+  // Read from the whole text, before it is cut to what is stored.
+  const said = readSponsorship(tidy(paste.description));
   const posting: JobPosting = {
     jobId: paste.jobId,
     dedupeKey: broughtDedupeKey(paste),
@@ -174,6 +179,10 @@ export async function broughtReading(
     origin: paste.origin,
     ...(match ? { catalogRef: { boardKey: match.boardKey, jobId: match.jobId } } : {}),
     ...(looked ? {} : { matchUnchecked: true as const }),
+    ...(said !== undefined ? { sponsorshipText: said } : {}),
+    sponsorshipTextRead: true,
+    ...(looked && match?.sponsor !== undefined ? { employerSponsor: match.sponsor } : {}),
+    ...(looked ? { employerSponsorRead: true as const } : {}),
   };
   return { posting, looked, ...(match ? { match } : {}) };
 }

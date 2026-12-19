@@ -18,7 +18,7 @@
  * has at least two words. No edit distance.
  */
 
-import type { EmployerSponsor } from '@jobdeputy/shared';
+import type { EmployerSponsor, TextSponsorship } from '@jobdeputy/shared';
 import { parseCsv } from './board-list.js';
 
 export type SponsorValue = 'sponsors' | 'wont_sponsor' | 'unknown';
@@ -359,9 +359,6 @@ export function matchSponsor(
   );
   return starting.length === 1 ? found('prefix', own(map, starting[0] as string)) : undefined;
 }
-
-/** What a job's own text said about sponsorship (`readItFacts`), if anything. */
-export type TextSponsorship = 'offered' | 'not_offered' | undefined;
 
 /**
  * The job's facet: its own text first, then its employer's record in the source for the job's

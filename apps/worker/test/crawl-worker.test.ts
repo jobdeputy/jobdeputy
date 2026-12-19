@@ -29,6 +29,7 @@ import {
   RETRY_BACKOFF_SECONDS,
   RetryLaterError,
   refusedHost,
+  withTextSponsorship,
 } from '../src/crawl-worker.js';
 import { FetchError, type FetchedPage, RefusedHostError } from '../src/fetch/fetcher.js';
 import type { CrawlCatalogDeps } from '../src/jobs/catalog-answer.js';
@@ -2028,6 +2029,53 @@ describe('crawl worker: a job the person brought (#385)', () => {
     expect(await processRecord(record(), deps)).toBe('succeeded');
     expect(saved(deps)).toMatchObject({ origin: 'agent', extraction: { method: 'agent' } });
     expect(state.extraction).toMatchObject({ method: 'agent' });
+  });
+});
+
+describe('withTextSponsorship (#399)', () => {
+  const posting = (over: Record<string, unknown>) =>
+    ({
+      jobId: 'a'.repeat(32),
+      dedupeKey: 'ats:greenhouse:acme:1',
+      title: 'Backend Engineer',
+      companyKey: 'greenhouse:acme',
+      locations: [],
+      contentHash: 'h',
+      extraction: { method: 'ats_feed', version: 1 },
+      ...over,
+    }) as Parameters<typeof withTextSponsorship>[0][number];
+
+  it('reads a crawled description’s word, and leaves a silent one as it was', () => {
+    const [refuses, silent, none] = withTextSponsorship([
+      posting({ description: 'We are not able to offer visa sponsorship for this role.' }),
+      posting({ description: 'Build the robots.' }),
+      posting({}),
+    ]);
+    expect(refuses).toMatchObject({ sponsorshipText: 'not_offered', sponsorshipTextRead: true });
+    // Read and silent: a stored word goes (the save removes it).
+    expect(silent).not.toHaveProperty('sponsorshipText');
+    expect(silent?.sponsorshipTextRead).toBe(true);
+    // No description: nothing read, a stored word stays.
+    expect(none).not.toHaveProperty('sponsorshipTextRead');
+  });
+
+  it('on a cut description, keeps a word it says but never clears a stored one', () => {
+    const silent = posting({ description: 'Build the robots.', descriptionTruncated: true });
+    expect(withTextSponsorship([silent])[0]).not.toHaveProperty('sponsorshipTextRead');
+    const says = posting({
+      description: 'We are unable to sponsor visas. Build the robots.',
+      descriptionTruncated: true,
+    });
+    expect(withTextSponsorship([says])[0]).toMatchObject({ sponsorshipText: 'not_offered' });
+    expect(withTextSponsorship([says])[0]).not.toHaveProperty('sponsorshipTextRead');
+  });
+
+  it('never reads again a posting whose text was read (a catalog answer, a brought job)', () => {
+    const answer = posting({
+      description: 'Visa sponsorship is available.',
+      sponsorshipTextRead: true,
+    });
+    expect(withTextSponsorship([answer])[0]).toBe(answer);
   });
 });
 

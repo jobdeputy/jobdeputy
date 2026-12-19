@@ -14,6 +14,7 @@ import {
   missingSite,
   sitemapHostKey,
 } from '@jobdeputy/catalog';
+import { readSponsorship } from '@jobdeputy/catalog/facts';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -617,9 +618,11 @@ export async function processRecord(
           board && !answered
             ? await describeCandidates(userId, board, fit, share, fetch, deps)
             : undefined;
-        const found = described
-          ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
-          : fit.jobs;
+        const found = withTextSponsorship(
+          described
+            ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
+            : fit.jobs,
+        );
         const context = {
           sourceId: crawl.sourceId,
           crawlId,
@@ -983,4 +986,23 @@ export async function handler(event: SQSEvent, context: Context): Promise<SQSBat
       context,
     },
   );
+}
+
+/**
+ * #399: a crawled posting's text read for sponsorship, where it has a description and nothing
+ * read it before (a catalog answer, a brought job). Read and silent, a stored word goes; with no
+ * description the stored word stays. The employer's record is never touched here.
+ */
+export function withTextSponsorship(postings: JobPosting[]): JobPosting[] {
+  return postings.map((posting) => {
+    if (posting.sponsorshipTextRead || posting.description === undefined) return posting;
+    const said = readSponsorship(posting.description);
+    return {
+      ...posting,
+      ...(said !== undefined ? { sponsorshipText: said } : {}),
+      // A cut description may have lost the line: a word it says is kept, but its silence never
+      // clears one stored from the whole text.
+      ...(posting.descriptionTruncated ? {} : { sponsorshipTextRead: true as const }),
+    };
+  });
 }
