@@ -16,6 +16,8 @@ function json(path: string): Record<string, unknown> {
 
 describe('Claude plugin', () => {
   it("points at prod's MCP server", () => {
+    const prod = WEB_SITES.prod;
+    if (!prod) throw new Error('WEB_SITES has no prod site');
     const servers = json('plugins/jobdeputy/.mcp.json').mcpServers as Record<
       string,
       { type: string; url: string }
@@ -23,7 +25,7 @@ describe('Claude plugin', () => {
     expect(Object.keys(servers)).toEqual(['jobdeputy']);
     expect(servers.jobdeputy).toEqual({
       type: 'http',
-      url: `https://${apiDomainName(WEB_SITES.prod)}${MCP_PATH}`,
+      url: `https://${apiDomainName(prod)}${MCP_PATH}`,
     });
   });
 
