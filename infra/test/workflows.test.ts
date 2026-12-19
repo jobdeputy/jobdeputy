@@ -44,7 +44,7 @@ describe('the workflows', () => {
     // Nothing of the pull request's runs: no checkout, no token, no secrets.
     expect(text).toContain('permissions: {}');
     expect(text).not.toMatch(/uses:|secrets\./);
-    const allowed = text.match(/^\s+(.+)\) ;;$/m)?.[1].split(' | ');
+    const allowed = text.match(/^\s+(.+)\) ;;$/m)?.[1]?.split(' | ');
     expect(allowed).toEqual(['Nava308', 'jayasri-devops', "'dependabot[bot]'"]);
     // A maintainer's PR from a fork still fails: its code was not pushed by us.
     expect(text).toContain('if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then');
