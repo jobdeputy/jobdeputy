@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "jobdeputy": {
+      "type": "http",
+      "url": "https://api.jobdeputy.com/mcp"
+    }
+  }
+}

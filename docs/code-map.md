@@ -346,6 +346,16 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `pipeline-diagram.ts` | #169: the issue's Mermaid diagrams: the newest commit in flight as boxes, Source → Build → Test (Dev: deploy, smoke · monitor · alarms, integration tests; Soak: the wait with its time left, dev's alarm gate) → Approval (⏳ Approve) → Prod (deploy, checks, 60-minute alarm watch, auto-rollback), each coloured by state with its time; and what runs on dev and prod now. `mermaidText` keeps outside text from ending a label; pure |
 | `pipeline-view-run.ts` | reads the runs, jobs and good builds with `GITHUB_TOKEN` and rewrites the pinned "Release pipeline" issue (label `pipeline`, made and pinned the first time; `JD_PIPELINE_DRY=1` prints it instead). Run by `.github/workflows/pipeline-view.yml` after every Deploy dev, Release prod and Rollback run, and every 30 minutes |
 
+## plugins/jobdeputy: the Claude plugin (#592)
+
+Published from this repo's marketplace, `.claude-plugin/marketplace.json`: anyone can install it in claude.ai, Claude Desktop, Cowork or Claude Code by adding `jobdeputy/jobdeputy` as a marketplace, and a change goes out to them as soon as it's on `main`.
+
+| File | What it does |
+|---|---|
+| `.claude-plugin/plugin.json` | The plugin's name, version and links |
+| `.mcp.json` | Prod's MCP server, `https://api.jobdeputy.com/mcp` (`infra/test/claude-plugin.test.ts` keeps it prod's) |
+| `skills/job-search/SKILL.md` | How Claude uses JobDeputy's tools: drafts stay drafts, never apply for the person |
+
 ## tools/pipeline-site: the live Release pipeline page (#169, GitHub Pages)
 
 | File | Role |

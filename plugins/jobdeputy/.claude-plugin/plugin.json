@@ -1,0 +1,10 @@
+{
+  "name": "jobdeputy",
+  "version": "0.1.0",
+  "description": "Find jobs that fit you, tailor your résumé and track your applications, with your say on every step.",
+  "author": { "name": "JobDeputy", "url": "https://jobdeputy.com" },
+  "homepage": "https://jobdeputy.com/help",
+  "repository": "https://github.com/jobdeputy/jobdeputy",
+  "license": "AGPL-3.0-only",
+  "keywords": ["jobs", "job search", "resume", "applications"]
+}
