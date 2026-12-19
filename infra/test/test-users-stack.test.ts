@@ -54,6 +54,7 @@ describe('shared test user pool (#232, decision 0026)', () => {
     // and Claude would send theirs to every PR stack, whose MCP server knows none of them.
     template.resourceCountIs('AWS::Cognito::CIMDPolicy', 0);
     expect(JSON.stringify(template.toJSON())).not.toContain('client-metadata');
+    expect(JSON.stringify(template.toJSON())).not.toContain('chatgpt.com');
   });
 
   it('has managed login on its own domain, with session tracking', () => {

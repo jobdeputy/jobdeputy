@@ -4,7 +4,7 @@
  * any visitor could send.
  */
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
-import { CLIENT_DOCUMENTS, MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
+import { clientDocumentReturn, MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
 
 /** The part of `fetch` the checks use, so tests can pass a fake. */
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -442,8 +442,9 @@ async function withTries<T>(read: () => Promise<T>, pause: () => Promise<void>):
  * The Nightly integration tests ask all of that of dev, strictly (`client-documents.test.ts`).
  *
  * The documents asked for are the stage's own list, not this code's `CLIENT_DOCUMENTS`: after a
- * rollback, newer checks run against an older build. One this code doesn't know is asked with a
- * return address no document names.
+ * rollback, newer checks run against an older build, and (#586) Codex's document is another for
+ * each stage's server. One this code doesn't know is asked with a return address no document
+ * names.
  */
 export async function checkClientDocuments(
   config: SiteConfig | undefined,
@@ -496,8 +497,8 @@ export async function checkClientDocuments(
     const faults: string[] = [];
     let led = 0;
     for (const url of documents) {
-      const returnsTo =
-        CLIENT_DOCUMENTS.find((known) => known.url === url)?.returnsTo ?? NO_SUCH_RETURN;
+      // #586: Codex's document is one per server, known by the shape of its address.
+      const returnsTo = clientDocumentReturn(url) ?? NO_SUCH_RETURN;
       const authorize = clientDocumentAuthorizeUrl(endpoint, mcpUrl, { url, returnsTo });
       const problem = await documentProblem(url, authorize, host, fetchImpl, pause);
       if (!problem) led += 1;

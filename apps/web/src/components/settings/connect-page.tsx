@@ -3,7 +3,6 @@ import {
   CLAUDE_CLIENT_DOCUMENT,
   CLAUDE_CODE_CLIENT_DOCUMENT,
   MCP_CALLBACK_PORT,
-  VS_CODE_CLIENT_DOCUMENT,
 } from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -15,7 +14,7 @@ import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { admitsDocument, type McpConnect, readMcpConnect } from '@/lib/config.ts';
+import { addressOnlyApps, admitsDocument, type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** How long a Copy button says Copied. */
@@ -213,6 +212,22 @@ export function ClaudeCode({
   );
 }
 
+/**
+ * The "Other apps" card's line. #582, #586: it first names the apps whose own client document
+ * the pool admits (VS Code, Zed, Codex), which need only the address; the rest take the shared
+ * client ID as before.
+ */
+export function otherAppsLine(connect: McpConnect): string {
+  const text = copy.connectPage.otherApps;
+  const names = addressOnlyApps(connect).map((app) => text.apps[app]);
+  const last = names.pop();
+  if (last === undefined) return text.line;
+  if (names.length === 0) return fill(text.lineAddressOnly, { apps: last });
+  return fill(text.lineAddressOnlyMany, {
+    apps: fill(text.and, { most: names.join(', '), last }),
+  });
+}
+
 /** #246: any other MCP app, through the one shared client (one grant for them all). */
 function OtherApps({
   connect,
@@ -229,7 +244,7 @@ function OtherApps({
       id="connect-other-apps"
       icon={<KeyIcon className="size-[22px]" />}
       title={text.title}
-      line={admitsDocument(connect, VS_CODE_CLIENT_DOCUMENT) ? text.lineAddressOnly : text.line}
+      line={otherAppsLine(connect)}
     >
       <div className="mt-[21px] grid gap-4">
         <Value label={copy.connectPage.address} value={connect.url} say={say} multiline />

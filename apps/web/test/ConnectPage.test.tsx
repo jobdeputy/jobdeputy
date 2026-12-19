@@ -1,12 +1,23 @@
-import { CLAUDE_CODE_CLIENT_DOCUMENT, CLIENT_DOCUMENTS } from '@jobdeputy/shared/mcp';
+import {
+  CLAUDE_CODE_CLIENT_DOCUMENT,
+  CLIENT_DOCUMENTS,
+  CODEX_SHARED_CLIENT_DOCUMENT,
+  codexClientDocument,
+  VS_CODE_CLIENT_DOCUMENT,
+  ZED_CLIENT_DOCUMENT,
+} from '@jobdeputy/shared/mcp';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConnectPage, claudeCodeCommand } from '../src/components/settings/connect-page.tsx';
+import {
+  ConnectPage,
+  claudeCodeCommand,
+  otherAppsLine,
+} from '../src/components/settings/connect-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import type { McpConnect } from '../src/lib/config.ts';
+import { addressOnlyApps, type McpConnect } from '../src/lib/config.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -90,10 +101,42 @@ describe('the Connect page (#122)', () => {
     ).toBe(
       'claude mcp add --transport http --scope user --client-id code-456 --callback-port 47823 jobdeputy https://api.example/mcp',
     );
-    // Other apps still get the shared client ID; VS Code is told it needs none.
+    // Other apps still get the shared client ID; VS Code and Zed are told they need none.
+    // (#586: not Codex, whose document for this server isn't in the list.)
     const other = screen.getByRole('region', { name: 'Other apps.' });
-    expect(other.textContent).toContain('VS Code needs only the address.');
+    expect(other.textContent).toContain(
+      'VS Code and Zed need only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+    );
     expect(within(other).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe('gen-789');
+  });
+
+  it('names the other apps that need only the address, by the documents the pool admits (#586)', () => {
+    const line = (clientDocuments: string[]) => otherAppsLine({ ...VALUES, clientDocuments });
+    const rest =
+      ' Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.';
+    const codex = codexClientDocument('vZavSzYCkq-_').url;
+    // None of them: everyone takes the client ID, VS Code among them.
+    expect(line([CLAUDE_CODE_CLIENT_DOCUMENT])).toBe(
+      'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+    );
+    // One, two, three: each by its own document, in a sentence that reads right.
+    expect(line([VS_CODE_CLIENT_DOCUMENT])).toBe(`VS Code needs only the address.${rest}`);
+    expect(line([codex])).toBe(`Codex needs only the address.${rest}`);
+    expect(line([ZED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(
+      `VS Code and Zed need only the address.${rest}`,
+    );
+    expect(line([codex, ZED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(
+      `VS Code, Zed and Codex need only the address.${rest}`,
+    );
+    // Codex's document is one per server. The one it has for every server is not sent to a
+    // sign-in server like ours, so alone it promises nothing.
+    expect(line([CODEX_SHARED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(
+      `VS Code needs only the address.${rest}`,
+    );
+    expect(
+      addressOnlyApps({ ...VALUES, clientDocuments: [codex, 'https://example.com/x'] }),
+    ).toEqual(['codex']);
+    expect(addressOnlyApps(VALUES)).toEqual([]);
   });
 
   it('drops the client ID only for an app whose own document the pool admits (#582)', async () => {
@@ -110,7 +153,7 @@ describe('the Connect page (#122)', () => {
       ).getByLabelText<HTMLTextAreaElement>('Command').value,
     ).toBe('claude mcp add --transport http --scope user jobdeputy https://api.example/mcp');
     expect(screen.getByRole('region', { name: 'Other apps.' }).textContent).not.toContain(
-      'VS Code needs only the address.',
+      'only the address.',
     );
     // A list with none of them: as before, and one command only.
     expect(claudeCodeCommand({ ...VALUES, clientDocuments: [] })).toContain('--client-id code-456');

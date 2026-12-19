@@ -71,20 +71,33 @@ export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
  * - **VS Code** (and Insiders): `generic`, as its pasted client ID is. Once a pool says it takes
  *   client documents, VS Code sends its own instead of asking for a client ID, so leaving it out
  *   would stop new VS Code connections.
+ * - **Zed** (#586): `generic`. It has no field for a client ID, so its document is its only way in.
+ * - **Codex** (#586): `generic`, and OpenAI's document for it is **one per MCP server**
+ *   (`codexClientDocument`): its address and its return path carry a "callback ID" Codex derives
+ *   from the server's address, unless the sign-in server returns `iss` (RFC 9207), which Cognito
+ *   doesn't. Then Codex sends the one document it has for every server
+ *   (`CODEX_SHARED_CLIENT_DOCUMENT`): admitted too, so Codex doesn't stop the day Cognito does.
  * - **Exact addresses only**, never a pattern: whoever serves a matching document signs in as
  *   that platform.
- * - `returnsTo`: where the document says its sign-in returns (read 2026-12-18), which the checks
- *   ask managed login to accept. Only they use it. Claude Code listens on a port it picks at run
- *   time; Cognito ignores a loopback address's port (RFC 8252), so any port must pass.
+ * - `returnsTo`: where the document says its sign-in returns (read 2026-12-18; Zed's and Codex's
+ *   2026-12-19), which the checks ask managed login to accept. Only they use it. Claude Code, Zed
+ *   and Codex listen on a port they pick at run time; Cognito ignores a loopback address's port
+ *   (RFC 8252), so any port must pass.
+ * - `policy`: the Cognito policy that admits it, where not its platform's own: a policy holds
+ *   five addresses at most.
  */
 export const CLAUDE_CLIENT_DOCUMENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 export const CLAUDE_CODE_CLIENT_DOCUMENT = 'https://claude.ai/oauth/claude-code-client-metadata';
 export const VS_CODE_CLIENT_DOCUMENT = 'https://vscode.dev/oauth/client-metadata.json';
-export const CLIENT_DOCUMENTS: readonly {
+export const ZED_CLIENT_DOCUMENT = 'https://zed.dev/oauth/client-metadata.json';
+export const CODEX_SHARED_CLIENT_DOCUMENT = 'https://chatgpt.com/oauth/codex/client.json';
+export type ClientDocument = {
   readonly platform: 'claude' | 'claude-code' | 'generic';
   readonly url: string;
   readonly returnsTo: string;
-}[] = [
+  readonly policy?: 'codex';
+};
+export const CLIENT_DOCUMENTS: readonly ClientDocument[] = [
   {
     platform: 'claude',
     url: CLAUDE_CLIENT_DOCUMENT,
@@ -105,7 +118,51 @@ export const CLIENT_DOCUMENTS: readonly {
     url: 'https://insiders.vscode.dev/oauth/client-metadata.json',
     returnsTo: 'http://127.0.0.1:33418/',
   },
+  {
+    platform: 'generic',
+    url: ZED_CLIENT_DOCUMENT,
+    returnsTo: 'http://127.0.0.1:53682/callback',
+  },
+  {
+    platform: 'generic',
+    url: CODEX_SHARED_CLIENT_DOCUMENT,
+    returnsTo: 'http://127.0.0.1:53682/callback',
+    policy: 'codex',
+  },
 ];
+
+/** A Codex callback ID: nine bytes in URL-safe base64 (`codexCallbackId` in the infra code). */
+const CODEX_DOCUMENT = /^https:\/\/chatgpt\.com\/oauth\/codex\/([A-Za-z0-9_-]{12})\/client\.json$/;
+
+/**
+ * #586: Codex's client document for the one MCP server whose callback ID this is, as OpenAI
+ * serves it (read 2026-12-19): the ID is in the document's address and in the path its sign-in
+ * returns to, on a loopback port Codex picks.
+ */
+export function codexClientDocument(callbackId: string): ClientDocument {
+  return {
+    platform: 'generic',
+    url: `https://chatgpt.com/oauth/codex/${callbackId}/client.json`,
+    returnsTo: `http://127.0.0.1:53682/callback/${callbackId}`,
+    policy: 'codex',
+  };
+}
+
+/** The callback ID in the address of a Codex document for one server; none in any other address. */
+export function codexCallbackIdOf(url: string): string | undefined {
+  return CODEX_DOCUMENT.exec(url)?.[1];
+}
+
+/**
+ * Where a client document's sign-in returns, for the checks: one of `CLIENT_DOCUMENTS`, or Codex's
+ * for one server (its address says which). None for an address this code doesn't know.
+ */
+export function clientDocumentReturn(url: string): string | undefined {
+  const known = CLIENT_DOCUMENTS.find((document) => document.url === url);
+  if (known) return known.returnsTo;
+  const callbackId = codexCallbackIdOf(url);
+  return callbackId === undefined ? undefined : codexClientDocument(callbackId).returnsTo;
+}
 
 /**
  * Claude's own link to its "Add custom connector" dialog, with the name and the server's address

@@ -16,7 +16,7 @@ sequenceDiagram
   C->>M: GET /.well-known/oauth-protected-resource/mcp
   M-->>C: resource, authorization_servers: [the pool's issuer]
   C->>L: the issuer's OpenID discovery (Cognito has no RFC 8414 document)
-  Note over C,L: #582: the discovery says the pool takes client documents and public clients,<br/>so Claude, Claude Code and VS Code use their own document's address as the client ID
+  Note over C,L: #582: the discovery says the pool takes client documents and public clients,<br/>so Claude, Claude Code, VS Code, Zed and Codex use their own document's address as the client ID
   C->>B: open /oauth2/authorize (its document's address, or a pasted client ID; PKCE S256, resource)
   L->>L: #582: a document's address must match a policy exactly (else the error page);<br/>the policy's app client gives the scopes, the document the return addresses
   B->>L: sign in, or reuse the shared session (0022): no password
@@ -323,11 +323,11 @@ A key is never typed into the assistant. `get_ai_key_link` answers with a link t
 
 The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. The server's address is `https://api.<site>/mcp` on shared stacks (#359, [0033](../decisions/0033-api-at-its-own-domain.md)), and the API's execute-api address plus `/mcp` on personal and PR stacks. Its values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address, the MCP client's ID (a public client, PKCE, no secret), and since #243 Claude Code's own client ID (`claudeCodeClientId`).
 
-Since #582 ([0023](../decisions/0023-mcp-server-sign-in-through-cognito.md), amended 2026-12-18), a pool of our own admits the apps' own client documents (`CLIENT_DOCUMENTS` in `packages/shared/src/mcp.ts`: Claude's, Claude Code's, VS Code's), and `/config.json` lists them (`mcp.clientDocuments`). An app whose own document is listed is asked for the address alone:
+Since #582 ([0023](../decisions/0023-mcp-server-sign-in-through-cognito.md), amended 2026-12-18), a pool of our own admits the apps' own client documents (`CLIENT_DOCUMENTS` in `packages/shared/src/mcp.ts`: Claude's, Claude Code's, VS Code's; since #586 Zed's, and on dev and prod Codex's for that stage's own server), and `/config.json` lists them (`mcp.clientDocuments`). An app whose own document is listed is asked for the address alone:
 
 - **Claude:** an **Add to Claude** button opens Claude's own Add custom connector dialog with the name and address filled in (`addToClaudeUrl`); the person confirms there. The address is also shown to paste by hand. No client ID.
 - **Claude Code:** `claude mcp add --transport http --scope user jobdeputy <address>`, with no client ID and no port. A Claude Code too old to send its own document can't sign in that way, so the card also keeps, below it, the command with its own client ID and port "for older versions".
-- **VS Code:** the address alone; the "Other apps" card says so.
+- **VS Code, Zed and Codex:** the address alone; the "Other apps" card names each one whose document is listed (`otherAppsLine`). Codex's document is one per server address (`codexCallbackId` in `infra/lib/constructs/auth.ts`), so the address must be given to Codex exactly as the page shows it.
 - **The token's client:** the document's address. The MCP server maps it to the same platform as that app's client ID (`AGENT_CLIENTS`), so the grant is the same either way.
 - **After every deploy** the smoke check "Client documents" follows the path Claude follows (the server's metadata, the pool's discovery, then an authorize request per listed document). It fails only for what a release can break, and reports a refused document; Nightly proves each document leads to sign-in ([testing.md](../testing.md#smoke-checks-250)).
 
