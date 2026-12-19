@@ -16,7 +16,7 @@ import {
   clientDocumentReturn,
   codexCallbackIdOf,
   codexClientDocument,
-  ZED_CLIENT_DOCUMENT,
+  isClientDocument,
 } from '../src/mcp.js';
 
 describe('agent grants: the catalogue (#237)', () => {
@@ -75,25 +75,39 @@ describe('agent grants: the catalogue (#237)', () => {
     }
     // The checks ask each document at the address it returns to.
     expect(clientDocumentReturn(codex.url)).toBe(codex.returnsTo);
-    expect(clientDocumentReturn(ZED_CLIENT_DOCUMENT)).toBe('http://127.0.0.1:53682/callback');
-    expect(clientDocumentReturn(CODEX_SHARED_CLIENT_DOCUMENT)).toBe(
-      'http://127.0.0.1:53682/callback',
-    );
+    // The one Codex has for every server is not admitted (#586's code review): no return here.
+    expect(CLIENT_DOCUMENTS.map((d) => d.url)).not.toContain(CODEX_SHARED_CLIENT_DOCUMENT);
+    expect(clientDocumentReturn(CODEX_SHARED_CLIENT_DOCUMENT)).toBeUndefined();
     for (const { url, returnsTo } of CLIENT_DOCUMENTS) {
       expect(clientDocumentReturn(url)).toBe(returnsTo);
     }
     expect(clientDocumentReturn('https://assistant.example/oauth/client.json')).toBeUndefined();
-    // Zed's and Codex's sign in as the shared "other apps" platform; Codex's in a policy of
-    // their own (a policy holds five addresses at most).
+    // Codex's sign in as the shared "other apps" platform, in a policy of their own (a policy
+    // holds five addresses at most).
     const byPolicy = (name: string) =>
       [...CLIENT_DOCUMENTS, codex].filter((d) => (d.policy ?? d.platform) === name);
-    expect(byPolicy('codex').map((d) => d.url)).toEqual([CODEX_SHARED_CLIENT_DOCUMENT, codex.url]);
-    expect(byPolicy('generic').map((d) => d.url)).toContain(ZED_CLIENT_DOCUMENT);
+    expect(byPolicy('codex').map((d) => d.url)).toEqual([codex.url]);
     for (const name of ['claude', 'claude-code', 'generic', 'codex']) {
       expect(byPolicy(name).length).toBeGreaterThan(0);
       expect(byPolicy(name).length).toBeLessThanOrEqual(5);
     }
     expect(byPolicy('codex').every((d) => d.platform === 'generic')).toBe(true);
+  });
+
+  it('holds Zed’s document out, and tells a document’s token from a pasted client’s (#586’s security review)', () => {
+    // Zed signs in for whatever server the server's own metadata names, unchecked (RFC 9728
+    // section 3.3), so a server someone added to Zed could be handed a token that works here.
+    // Take this line out only with Zed's check in hand.
+    expect(CLIENT_DOCUMENTS.map((d) => new URL(d.url).hostname)).not.toContain('zed.dev');
+    expect(clientDocumentReturn('https://zed.dev/oauth/client-metadata.json')).toBeUndefined();
+    // Every document's address is known as one; a pool's own client ID never is. The MCP server
+    // asks a document's token to name this server.
+    for (const { url } of [...CLIENT_DOCUMENTS, codexClientDocument('vZavSzYCkq-_')]) {
+      expect(`${url}: ${isClientDocument(url)}`).toBe(`${url}: true`);
+    }
+    for (const pasted of ['4h8k2m9q1r5t7v3x6z0b2d4f6h', 'mcp-client', '']) {
+      expect(`${pasted}: ${isClientDocument(pasted)}`).toBe(`${pasted}: false`);
+    }
   });
 
   it('links to Claude’s own Add custom connector dialog, filled in (#582)', () => {

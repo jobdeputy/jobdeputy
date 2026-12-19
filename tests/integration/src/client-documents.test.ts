@@ -5,13 +5,12 @@ import {
   codexClientDocument,
   MCP_PATH,
   MCP_RESOURCE_METADATA_PATH,
-  ZED_CLIENT_DOCUMENT,
 } from '@jobdeputy/shared/mcp';
 import { describe, expect, it } from 'vitest';
 import { PREFIX_SIGN_IN_URL, stackOutputs } from './stack.js';
 
 /**
- * #582 (decision 0023, amended 2026-12-18): Claude, Claude Code and VS Code (#586: Zed and Codex)
+ * #582 (decision 0023, amended 2026-12-18): Claude, Claude Code and VS Code (#586: and Codex)
  * sign in with their own client document as the client ID, as deployed. Asked the way the apps ask (no sign-in, so no
  * monthly user). Skipped where the pool admits none (a PR stack, whose pool is shared: 0026).
  * The full sign-in from Claude itself is checked by hand.
@@ -82,14 +81,18 @@ const ownApiDomain = !new URL(outputs.ApiUrl ?? 'https://none.amazonaws.com/').h
 );
 
 /**
- * Documents no policy admits: another app's, two on a host that has an admitted one, and Codex's
- * for a server that is not this one.
+ * Documents no policy admits: Zed's (held out by #586's security review: Zed doesn't check which
+ * server it signs in for), another app's, two on a host that has an admitted one, and Codex's for
+ * a server that is not this one.
  */
 const OTHER_DOCUMENTS = [
+  'https://zed.dev/oauth/client-metadata.json',
   'https://example.com/oauth/client-metadata.json',
   'https://claude.ai/oauth/another-client-metadata',
   `${urlOf('claude')}/more`,
   codexClientDocument('not-a-server').url,
+  // The one Codex has for every server: held out until Cognito returns `iss` (#586's review).
+  'https://chatgpt.com/oauth/codex/client.json',
 ];
 
 describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () => {
@@ -169,10 +172,7 @@ describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () =
       ]) {
         expect((await authorize(urlOf('claude-code'), redirect)).pathname).toBe('/login');
       }
-      // #586: Zed and Codex pick their own port too. Codex's path ends in its ID for the server.
-      expect(
-        (await authorize(ZED_CLIENT_DOCUMENT, 'http://127.0.0.1:52001/callback')).pathname,
-      ).toBe('/login');
+      // #586: Codex picks its own port too, and its path ends in its ID for the server.
       if (admitted.includes(codexHere.url)) {
         const path = new URL(codexHere.returnsTo).pathname;
         for (const origin of ['http://localhost:41999', 'http://127.0.0.1:52001']) {
@@ -189,8 +189,9 @@ describe.skipIf(admitted.length === 0)('client documents (deployed, #582)', () =
         [urlOf('claude-code'), 'http://localhost:41999/elsewhere'],
         [urlOf('claude-code'), 'https://claude.ai/api/mcp/auth_callback'],
         [urlOf('generic'), 'https://example.com/redirect'],
-        // #586: Zed's document names 127.0.0.1 alone.
-        [ZED_CLIENT_DOCUMENT, 'http://localhost:41999/callback'],
+        // The same on 127.0.0.1: nothing on this computer may catch a code meant for claude.ai
+        // (its grant alone can be allowed to apply by itself, #243).
+        [urlOf('claude'), 'http://127.0.0.1:41999/callback'],
         // Codex's for this server returns to its own ID's path, no other.
         ...(admitted.includes(codexHere.url)
           ? ([

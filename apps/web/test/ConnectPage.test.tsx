@@ -4,7 +4,6 @@ import {
   CODEX_SHARED_CLIENT_DOCUMENT,
   codexClientDocument,
   VS_CODE_CLIENT_DOCUMENT,
-  ZED_CLIENT_DOCUMENT,
 } from '@jobdeputy/shared/mcp';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -101,11 +100,11 @@ describe('the Connect page (#122)', () => {
     ).toBe(
       'claude mcp add --transport http --scope user --client-id code-456 --callback-port 47823 jobdeputy https://api.example/mcp',
     );
-    // Other apps still get the shared client ID; VS Code and Zed are told they need none.
+    // Other apps still get the shared client ID; VS Code is told it needs none.
     // (#586: not Codex, whose document for this server isn't in the list.)
     const other = screen.getByRole('region', { name: 'Other apps.' });
     expect(other.textContent).toContain(
-      'VS Code and Zed need only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      'VS Code needs only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
     );
     expect(within(other).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe('gen-789');
   });
@@ -119,15 +118,17 @@ describe('the Connect page (#122)', () => {
     expect(line([CLAUDE_CODE_CLIENT_DOCUMENT])).toBe(
       'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
     );
-    // One, two, three: each by its own document, in a sentence that reads right.
+    // One or two: each by its own document, in a sentence that reads right.
     expect(line([VS_CODE_CLIENT_DOCUMENT])).toBe(`VS Code needs only the address.${rest}`);
     expect(line([codex])).toBe(`Codex needs only the address.${rest}`);
-    expect(line([ZED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(
-      `VS Code and Zed need only the address.${rest}`,
+    expect(line([codex, VS_CODE_CLIENT_DOCUMENT])).toBe(
+      `VS Code and Codex need only the address.${rest}`,
     );
-    expect(line([codex, ZED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(
-      `VS Code, Zed and Codex need only the address.${rest}`,
-    );
+    // Zed is promised nothing, even where a list names its document: it isn't admitted (the
+    // security review of #586), so the page must not send its users here.
+    expect(
+      line([codex, 'https://zed.dev/oauth/client-metadata.json', VS_CODE_CLIENT_DOCUMENT]),
+    ).toBe(`VS Code and Codex need only the address.${rest}`);
     // Codex's document is one per server. The one it has for every server is not sent to a
     // sign-in server like ours, so alone it promises nothing.
     expect(line([CODEX_SHARED_CLIENT_DOCUMENT, VS_CODE_CLIENT_DOCUMENT])).toBe(

@@ -514,18 +514,21 @@ describe('Cognito (T05)', () => {
       ['claude-code', 'claude-code', ['https://claude.ai/oauth/claude-code-client-metadata']],
       // #586: Codex's, on the shared client too, in a policy of their own (five addresses a
       // policy at most): the one it has for every server, and the one for this server.
-      ['codex', 'mcp-generic', ['https://chatgpt.com/oauth/codex/client.json', DEV_CODEX]],
+      // Not the one Codex has for every server: #586's code review (see `CLIENT_DOCUMENTS`).
+      ['codex', 'mcp-generic', [DEV_CODEX]],
       [
         'generic',
         'mcp-generic',
         [
           'https://vscode.dev/oauth/client-metadata.json',
           'https://insiders.vscode.dev/oauth/client-metadata.json',
-          // #586: Zed's.
-          'https://zed.dev/oauth/client-metadata.json',
         ],
       ],
     ]);
+    // #586's security review: Zed's document is held out. Zed signs in for whatever server the
+    // server's own metadata names, unchecked, so a server someone added to Zed could be handed a
+    // token that works here. Admit it only once Zed checks (see `CLIENT_DOCUMENTS`).
+    expect(JSON.stringify(t.toJSON())).not.toContain('zed.dev');
     const admitted = [...CLIENT_DOCUMENTS.map((d) => d.url), DEV_CODEX];
     expect(rows.flatMap((r) => r[2] as string[]).sort()).toEqual([...admitted].sort());
     // Cognito keeps its copy of a document for a day, the shortest it allows: the figure

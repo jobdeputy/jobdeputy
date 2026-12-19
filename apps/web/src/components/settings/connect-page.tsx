@@ -214,7 +214,7 @@ export function ClaudeCode({
 
 /**
  * The "Other apps" card's line. #582, #586: it first names the apps whose own client document
- * the pool admits (VS Code, Zed, Codex), which need only the address; the rest take the shared
+ * the pool admits (VS Code, Codex), which need only the address; the rest take the shared
  * client ID as before.
  */
 export function otherAppsLine(connect: McpConnect): string {

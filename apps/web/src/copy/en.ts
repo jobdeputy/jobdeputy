@@ -2166,8 +2166,8 @@ export const en = {
         '{apps} needs only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
       lineAddressOnlyMany:
         '{apps} need only the address. Cursor, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
-      apps: { vsCode: 'VS Code', zed: 'Zed', codex: 'Codex' },
-      /** "VS Code, Zed and Codex": {most} is all but the last, joined with commas. */
+      apps: { vsCode: 'VS Code', codex: 'Codex' },
+      /** "VS Code and Codex": {most} is all but the last, joined with commas. */
       and: '{most} and {last}',
       shared:
         'They share one connection, with lower limits than Claude’s, so allowing one allows them all. Disconnect it here at any time.',

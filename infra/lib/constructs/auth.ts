@@ -222,7 +222,7 @@ export class Auth extends Construct {
   readonly genericMcpClient?: UserPoolClient;
   /**
    * #582 (decision 0023, amended 2026-12-18): the client documents this pool admits
-   * (`CLIENT_DOCUMENTS`: Claude's, Claude Code's, VS Code's, Zed's; #586: and Codex's for this
+   * (`CLIENT_DOCUMENTS`: Claude's, Claude Code's, VS Code's; #586: Codex's, and Codex's for this
    * server, where `AuthProps.mcpUrl` says which), each as the platform whose client
    * its policy names. The document's address is the `client_id` of the tokens it gets. None on a
    * shared pool.
@@ -551,13 +551,17 @@ export class Auth extends Construct {
     ];
     let previous = after;
     for (const { id, name, client } of policies) {
+      const urls = documents.filter((d) => (d.policy ?? d.platform) === name).map((d) => d.url);
+      // #586: Codex's policy holds only this server's document, so a stack that can't name it
+      // has none (a policy needs at least one address).
+      if (urls.length === 0) continue;
       const policy = new CfnResource(this, id, {
         type: 'AWS::Cognito::CIMDPolicy',
         properties: {
           UserPoolId: this.userPool.userPoolId,
           ClientId: client.userPoolClientId,
           PolicyName: name,
-          URLPatterns: documents.filter((d) => (d.policy ?? d.platform) === name).map((d) => d.url),
+          URLPatterns: urls,
           CacheDuration: CLIENT_DOCUMENT_CACHE_SECONDS,
         },
       });

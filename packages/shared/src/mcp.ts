@@ -71,17 +71,24 @@ export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
  * - **VS Code** (and Insiders): `generic`, as its pasted client ID is. Once a pool says it takes
  *   client documents, VS Code sends its own instead of asking for a client ID, so leaving it out
  *   would stop new VS Code connections.
- * - **Zed** (#586): `generic`. It has no field for a client ID, so its document is its only way in.
+ * - **Zed is not here** (#586's security review, 2026-12-19). Zed signs in for whatever server
+ *   address the server's own metadata names, without checking that it is the server it is talking
+ *   to (RFC 9728 section 3.3). A server a person added to Zed could then name ours, be handed a
+ *   token that works here, and use it. The other apps check, so a token asked through them for
+ *   another server names that server, and Cognito refuses it. Admit Zed's document
+ *   (`https://zed.dev/oauth/client-metadata.json`) once Zed checks; tests hold it out until then.
  * - **Codex** (#586): `generic`, and OpenAI's document for it is **one per MCP server**
  *   (`codexClientDocument`): its address and its return path carry a "callback ID" Codex derives
  *   from the server's address, unless the sign-in server returns `iss` (RFC 9207), which Cognito
- *   doesn't. Then Codex sends the one document it has for every server
- *   (`CODEX_SHARED_CLIENT_DOCUMENT`): admitted too, so Codex doesn't stop the day Cognito does.
+ *   doesn't. The one document Codex has for every server (`CODEX_SHARED_CLIENT_DOCUMENT`) is
+ *   **not** admitted (#586's code review): Codex sends it to any server whose sign-in details
+ *   claim `iss`, which a hostile server can claim, and it would make the per-server document's
+ *   stop void. Admit it only once Cognito returns `iss`, when Codex switches to it.
  * - **Exact addresses only**, never a pattern: whoever serves a matching document signs in as
  *   that platform.
- * - `returnsTo`: where the document says its sign-in returns (read 2026-12-18; Zed's and Codex's
- *   2026-12-19), which the checks ask managed login to accept. Only they use it. Claude Code, Zed
- *   and Codex listen on a port they pick at run time; Cognito ignores a loopback address's port
+ * - `returnsTo`: where the document says its sign-in returns (read 2026-12-18; Codex's
+ *   2026-12-19), which the checks ask managed login to accept. Only they use it. Claude Code and
+ *   Codex listen on a port they pick at run time; Cognito ignores a loopback address's port
  *   (RFC 8252), so any port must pass.
  * - `policy`: the Cognito policy that admits it, where not its platform's own: a policy holds
  *   five addresses at most.
@@ -89,7 +96,6 @@ export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
 export const CLAUDE_CLIENT_DOCUMENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 export const CLAUDE_CODE_CLIENT_DOCUMENT = 'https://claude.ai/oauth/claude-code-client-metadata';
 export const VS_CODE_CLIENT_DOCUMENT = 'https://vscode.dev/oauth/client-metadata.json';
-export const ZED_CLIENT_DOCUMENT = 'https://zed.dev/oauth/client-metadata.json';
 export const CODEX_SHARED_CLIENT_DOCUMENT = 'https://chatgpt.com/oauth/codex/client.json';
 export type ClientDocument = {
   readonly platform: 'claude' | 'claude-code' | 'generic';
@@ -118,18 +124,17 @@ export const CLIENT_DOCUMENTS: readonly ClientDocument[] = [
     url: 'https://insiders.vscode.dev/oauth/client-metadata.json',
     returnsTo: 'http://127.0.0.1:33418/',
   },
-  {
-    platform: 'generic',
-    url: ZED_CLIENT_DOCUMENT,
-    returnsTo: 'http://127.0.0.1:53682/callback',
-  },
-  {
-    platform: 'generic',
-    url: CODEX_SHARED_CLIENT_DOCUMENT,
-    returnsTo: 'http://127.0.0.1:53682/callback',
-    policy: 'codex',
-  },
 ];
+
+/**
+ * Whether a token's `client_id` is a client document's address, not a client ID of the pool's own
+ * (Cognito's are letters and digits, never an address). #586's security review: an app sends its
+ * document to any server that names our pool as its sign-in, so the MCP server takes such a token
+ * only when it names this server (its `aud`); a pasted client ID was typed in for this server.
+ */
+export function isClientDocument(clientId: string): boolean {
+  return clientId.includes(':');
+}
 
 /** A Codex callback ID: nine bytes in URL-safe base64 (`codexCallbackId` in the infra code). */
 const CODEX_DOCUMENT = /^https:\/\/chatgpt\.com\/oauth\/codex\/([A-Za-z0-9_-]{12})\/client\.json$/;

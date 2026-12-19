@@ -21,8 +21,8 @@ personal data.
 |---|---|---|
 | Authorization | Every route needs a Cognito token (`defaultAuthorizer`), except the MCP server's, which checks its own (and, on dev only, the separate test-site API). The user comes only from the token's claims; no route takes a userId from the body, path or query. Every user-data table is keyed by `userId` (the dev-only ping tables are keyed by `id` and expire by TTL). | `infra/lib/cell-stack.ts`, `packages/shared/src/auth.ts` |
 | Extension | Its tokens reach only its routes: every other route asks for the web scope (an aspect, so new routes count). Permissions: `identity`, `storage`; hosts: the API, the files origin, Greenhouse. `externally_connectable`: the site only (unpacked, non-store builds also allow the local web origin), and each message's sender is checked again. | `packages/shared/src/extension.ts`, `infra/lib/cell-stack.ts` (the aspect), `apps/extension/src/manifest.ts`, `apps/extension/src/messages.ts` (the sender check) (decision 0020) |
-| MCP server | `aws-jwt-verify`: access tokens of the MCP client only (on dev, the integration-tests client too). `aud`, when present, must be this server; a token without one (a client that sent no `resource`) is bound by its client ID alone. Never given the web scope; no KMS. | `apps/api/src/mcp.ts` (decision 0023) |
-| Client documents (#582, #586) | Claude, Claude Code, VS Code, Zed and Codex sign in with their own client document as the client ID. The pool admits exact addresses only (six, and on dev and prod Codex's document for that stage's own server, found from the server's address), each on its platform's own app client (its scopes; public, PKCE). Never a pattern (the infra guard refuses a `*`), and clients are never registered at run time. A token got that way names the document's address as its client, and the server accepts only the listed addresses. Checked after every deploy, and strictly each night on dev. | `packages/shared/src/mcp.ts` (`CLIENT_DOCUMENTS`), `infra/lib/constructs/auth.ts`, `infra/lib/guards.ts`, `tests/smoke/src/checks.ts`, `tests/integration/src/client-documents.test.ts` (decision 0023, amended 2026-12-18 and 2026-12-19) |
+| MCP server | `aws-jwt-verify`: access tokens of the MCP client only (on dev, the integration-tests client too). `aud`, when present, must be this server. A token without one (a client that sent no `resource`) is bound by its client ID alone only for a pasted client ID; a client document's token must name this server (#586). Never given the web scope; no KMS. | `apps/api/src/mcp.ts` (decision 0023) |
+| Client documents (#582, #586) | Claude, Claude Code, VS Code and Codex sign in with their own client document as the client ID. The pool admits exact addresses only (five, and on dev and prod Codex's document for that stage's own server, found from the server's address), each on its platform's own app client (its scopes; public, PKCE). A token got with a document must name this server (`aud`), or the MCP server refuses it: the app sends its document to any server that names our pool. Zed's document is held out, because Zed doesn't check which server it signs in for. Never a pattern (the infra guard refuses a `*`), and clients are never registered at run time. A token got that way names the document's address as its client, and the server accepts only the listed addresses. Checked after every deploy, and strictly each night on dev. | `packages/shared/src/mcp.ts` (`CLIENT_DOCUMENTS`), `infra/lib/constructs/auth.ts`, `infra/lib/guards.ts`, `tests/smoke/src/checks.ts`, `tests/integration/src/client-documents.test.ts` (decision 0023, amended 2026-12-18 and 2026-12-19) |
 | Person-only actions | `ROUTE_ACTIONS` marks what only a person may do (`{ person: true }`): an agent is refused with `web_only` whatever its grant holds, and no MCP tool reaches those routes. #287: using an assistant's draft (`POST /me/drafts/{documentId}/use`) is one, so an assistant can never make its own draft a job's résumé or letter; the route is web scope only, refused while the account is being deleted, and audited (`tailoring.draft_used`, `cover_letter.draft_used`); once only (a second use writes nothing). The tailoring API's role may update a job only in the attributes the use writes or checks (`DRAFT_USE_JOB_ATTRIBUTES`, `dynamodb:Attributes`, pinned by the infra test). | `packages/shared/src/grants.ts`, `apps/api/src/authorize.ts`, `apps/api/src/draft-use.ts`, `infra/lib/constructs/tailoring.ts` |
 | Input | Zod on every API body, with limits; `/mcp` bodies are checked by the MCP SDK and each tool's input schema (batches refused), bounded by API Gateway's payload limit. Uploads are presigned POSTs that S3 enforces (size range, fixed `Content-Type`). | `packages/shared/src/*.ts`, `apps/api/src/documents.ts` |
 | Own AI keys | KMS, encryption context `{userId, provider}`. Encrypt: the key API; decrypt: the key-check, relevance and tailoring workers only. Never logged. Voluntary self-ID answers use their own context (`purpose`), granted to the profile API alone, so neither opens the other's. | `infra/lib/constructs/ai-keys.ts`, `infra/lib/cell-stack.ts` (the profile API) (decisions 0009, 0019) |
@@ -52,11 +52,23 @@ personal data.
 - **Refresh tokens last 30 days** (decision 0022). Check Cognito's refresh-token rotation when we
   move to prod.
 - **A client document's publisher is trusted as the app (#582, #586).** Whoever serves one of the
-  admitted addresses (on claude.ai and vscode.dev; since #586 zed.dev, and chatgpt.com for Codex)
-  decides where that platform's sign-in returns.
+  admitted addresses (on claude.ai and vscode.dev; since #586 chatgpt.com, for Codex) decides
+  where that platform's sign-in returns.
   If one were taken over, a person with a live session and a grant for that platform could have a
   code sent elsewhere. That is the trust already placed in the app itself; the addresses are exact,
   Cognito keeps a fetched document for a day, and removing a policy stops it (0023).
+- **An admitted app is trusted to name the server it is talking to (#586).** With client
+  documents, a server someone adds to Claude, VS Code or Codex can name our pool as its sign-in.
+  What stops it getting a token that works here: the app names that server, Cognito issues a
+  token for our MCP server alone, and the MCP server refuses a document's token that doesn't
+  name it. An app that named whatever a server told it would defeat this, which is why Zed's
+  document is not admitted (0023, the 2026-12-19 review). Managed login shows no page while a
+  session is live, so the person would see nothing.
+- **A program on the person's computer can sign in as a local app (#582).** Claude Code, VS Code
+  and Codex return to this computer on any port, so another program there can ask for a code
+  while the person's session is live. It gets that platform's grant and no more: never Claude's,
+  whose document returns to claude.ai alone, and never auto-apply (#243). Such a program could
+  read those apps' saved tokens anyway.
 - **The MCP server's skills and answers updates can't be pinned to their items** (#273). IAM
   can't limit a sort key (0024), so its `UpdateItem` on `users` is limited to the attributes
   `skills`, `entries`, `version`, `createdAt`, `updatedAt` and `schemaVersion` (with the keys and

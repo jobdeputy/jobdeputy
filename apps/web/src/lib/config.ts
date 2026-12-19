@@ -3,7 +3,6 @@ import {
   codexCallbackIdOf,
   codexClientDocument,
   VS_CODE_CLIENT_DOCUMENT,
-  ZED_CLIENT_DOCUMENT,
 } from '@jobdeputy/shared/mcp';
 import { AuthError } from './auth/types.ts';
 
@@ -35,7 +34,7 @@ export interface McpConnect {
   readonly genericClientId?: string;
   /**
    * #582: the client documents the cell's pool admits, by address (Claude's, Claude Code's, VS
-   * Code's; #586: Zed's, and Codex's for this cell's server). An app whose document is here
+   * Code's; #586: Codex's for this cell's server). An app whose document is here
    * connects with the address alone and is shown no client ID (`admitsDocument`,
    * `addressOnlyApps`).
    */
@@ -52,11 +51,10 @@ export function admitsDocument(connect: McpConnect, document: string): boolean {
  * Codex's document is one per server, so one in this cell's list is for this cell's server; the
  * one Codex has for every server doesn't count (Codex doesn't send it to Cognito today).
  */
-export function addressOnlyApps(connect: McpConnect): ('vsCode' | 'zed' | 'codex')[] {
+export function addressOnlyApps(connect: McpConnect): ('vsCode' | 'codex')[] {
   const admitted = connect.clientDocuments ?? [];
   return [
     ...(admitted.includes(VS_CODE_CLIENT_DOCUMENT) ? (['vsCode'] as const) : []),
-    ...(admitted.includes(ZED_CLIENT_DOCUMENT) ? (['zed'] as const) : []),
     ...(admitted.some((url) => codexCallbackIdOf(url) !== undefined) ? (['codex'] as const) : []),
   ];
 }
