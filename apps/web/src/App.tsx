@@ -399,13 +399,13 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           minmax(0,1fr) columns keep wide content from widening the page. */}
       <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
         <SiteHeader auth={auth} />
-        {/* The hero's row is at least the screen under the header, so it still fills the first
-            screen; the sections follow in a wrapper of their own (the hero stays main's only
+        {/* #563: the hero is as tall as its content, so no empty band sits around it on large
+            screens; the sections follow in a wrapper of their own (the hero stays main's only
             section). */}
         <main
           ref={main}
           tabIndex={-1}
-          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto] lg:grid-rows-[minmax(calc(100dvh-var(--header-offset,var(--header-height))-0.75rem),auto)_auto] outline-none"
+          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto] outline-none"
         >
           <Hero auth={auth} />
           <div className="grid grid-cols-[minmax(0,1fr)]">

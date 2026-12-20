@@ -90,7 +90,10 @@ test('a slow boot shows the loader, then hands over to the app', async ({ page }
   await expect(loader(page)).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'JobDeputy is ready.' })).toHaveCount(1);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    }),
   ).toBeVisible();
   expect(await fillAtHandOver()).toBe('1.00');
   expect(await page.evaluate(() => document.documentElement.dataset.riseAtHandOver)).toBe(
@@ -119,6 +122,23 @@ test('a boot that stalls offers a reload at the 8 s long wait', async ({ page })
 test('the page rises as the loader hands over', async ({ page }) => {
   await openWithoutScript(page);
   expect(await riseAtDone(page)).toBe('boot-rise');
+});
+
+test('the logo and words leave at once as the loader hands over: no ghost over the page (#563)', async ({
+  page,
+}) => {
+  await openWithoutScript(page);
+  await page.evaluate(() => {
+    (document.getElementById('boot-loader') as HTMLElement).dataset.state = 'done';
+  });
+  // At once, not at the end of the 618 ms fade: only the plain paper fades over the page.
+  for (const part of [
+    loader(page).locator('img').nth(0),
+    loader(page).locator('img').nth(1),
+    loader(page).getByText('Loading…'),
+  ]) {
+    await expect(part).toBeHidden({ timeout: 100 });
+  }
 });
 
 test('the loader appears only once the shared 300 ms delay has passed', async ({ page }) => {

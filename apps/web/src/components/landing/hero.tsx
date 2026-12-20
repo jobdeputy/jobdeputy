@@ -5,12 +5,13 @@ import { AuthButton, type AuthControl } from './auth-button.tsx';
 import { HeroFilm } from './hero-film.tsx';
 
 /**
- * The landing hero (the v3 design): the deputy's film playing in a loop in the middle, and under
- * it the promise and the two ways in, always shown. The hero's colours follow the film: each
- * chapter lights one of the colour fields (finds: blue, tailors: orange, applies: green), and at
- * night the whole hero turns ink, its words turning light with it. The page shell (App.tsx) makes
- * the hero fill the screen under the floating header; the film is sized from the screen's height
- * so the words still fit under it, and the hero grows rather than clips when text is enlarged.
+ * The landing hero (#563, the split hero): what JobDeputy is on the left, the deputy's film playing
+ * in a loop on the right (on phones the words come first, the film under them). The hero's colours
+ * follow the film: each chapter lights one of the colour fields (finds: blue, tailors: orange,
+ * applies: green), and at night the whole hero turns a deep navy, its words turning light with it. The
+ * hero is as tall as its content (#563), with its two columns centred in the page, and starts at the
+ * top of the page, under the floating header, which lets its colours show through until the page
+ * scrolls.
  */
 export function Hero({ auth }: { auth: AuthControl }) {
   const { landing } = copy;
@@ -18,47 +19,45 @@ export function Hero({ auth }: { auth: AuthControl }) {
   /** The colour field lit for the film's chapter. */
   const lit: Lit = LIT[chapter - 1] ?? 'blue';
   const night = lit === 'night';
-  /** The words under the film, measured: the film takes the height they leave (fonts differ). */
-  const text = useRef<HTMLDivElement>(null);
+  /** The words fade with the hero's colour, light at night. */
+  const fade = 'transition-colors duration-1000 motion-reduce:transition-none';
+  const muted = night ? 'text-on-ink-muted' : 'text-muted-foreground';
   const section = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const words = text.current;
-    const hero = section.current;
-    if (!words || !hero || typeof ResizeObserver === 'undefined') return;
-    const measure = () => hero.style.setProperty('--hero-text', `${words.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(words);
-    return () => observer.disconnect();
-  }, []);
+  const words = useRef<HTMLDivElement>(null);
+  useNightHeader(section, night);
+  useWordsEdge(section, words);
   return (
     <section
       ref={section}
       aria-labelledby="hero-title"
-      className="relative isolate flex flex-col items-center justify-center gap-3 overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
+      className="relative isolate flex flex-col items-center justify-center overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] -mt-(--hero-under-header) px-6 pt-[calc(var(--hero-under-header)+1.5rem)] pb-4 [--hero-under-header:calc(var(--header-offset,var(--header-height))+0.75rem)] lg:px-12 lg:pt-[calc(var(--hero-under-header)+4rem)] lg:pb-8"
     >
-      {/* Night (the film's last chapter): the whole hero turns ink, over the colour fields. */}
+      {/* Night (the film's fourth chapter): the whole hero turns a deep navy, over the colour fields. */}
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-0 -z-[5] bg-ink transition-opacity duration-1000 motion-reduce:transition-none',
+          'absolute inset-0 -z-[5] bg-night transition-opacity duration-1000 motion-reduce:transition-none',
           lit === 'night' ? 'opacity-100' : 'opacity-0',
         )}
       >
-        {/* Stars across the whole night sky, twinkling (still under reduced motion). */}
-        {SKY.map(([x, y, size, delay]) => (
-          <span
-            key={`${x}-${y}`}
-            className="absolute rounded-full bg-paper motion-safe:animate-[film-twinkle_2.6s_ease-in-out_infinite]"
-            style={{
-              left: `${x}%`,
-              top: `${y}%`,
-              width: `${size * 2}px`,
-              height: `${size * 2}px`,
-              animationDelay: `-${delay}s`,
-            }}
-          />
-        ))}
+        {/* Stars, twinkling (still under reduced motion), kept off the words: under them on
+            phones and tablets, right of them from laptops up (--words-bottom and --words-right,
+            where the words end, are measured below). */}
+        <div className="absolute inset-0 [mask-image:linear-gradient(to_bottom,transparent_0_var(--words-bottom,60%),black_calc(var(--words-bottom,60%)+2rem))] lg:[mask-image:linear-gradient(to_right,transparent_0_var(--words-right,50%),black_calc(var(--words-right,50%)+2rem))]">
+          {SKY.map(([x, y, size, delay]) => (
+            <span
+              key={`${x}-${y}`}
+              className="absolute rounded-full bg-paper motion-safe:animate-[film-twinkle_2.6s_ease-in-out_infinite]"
+              style={{
+                left: `${x}%`,
+                top: `${y}%`,
+                width: `${size * 2}px`,
+                height: `${size * 2}px`,
+                animationDelay: `-${delay}s`,
+              }}
+            />
+          ))}
+        </div>
       </div>
       {/* The organic colour fields behind everything. While the film plays, the one for its
           chapter lights up (finds: blue, tailors: orange, applies: green) and the others fade
@@ -89,74 +88,115 @@ export function Hero({ auth }: { auth: AuthControl }) {
         )}
       />
 
-      <HeroFilm className="w-full" onChapter={setChapter} />
-
-      <div
-        ref={text}
-        className="relative z-10 mt-4 flex max-w-[760px] flex-col items-center text-center sm:mt-5"
-      >
-        <h1
-          id="hero-title"
-          className={cn(
-            'font-display text-[clamp(2rem,8vw,2.5rem)] leading-[0.98] font-medium tracking-[-0.055em] text-balance transition-colors duration-1000 sm:text-[clamp(2.5rem,6vw,3.5rem)]',
-            night ? 'text-paper' : 'text-ink',
-          )}
-        >
-          {/* Each line stays whole; the space between them is where the title may break. */}
-          {landing.titleLines.map((line, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed two-line title; lines may repeat in a translation.
-            <Fragment key={index}>
-              {index > 0 && ' '}
-              <span className="inline-block">{line}</span>
-            </Fragment>
-          ))}
-        </h1>
-        <p
-          className={cn(
-            'mt-2 max-w-[60ch] text-[0.9375rem] leading-[1.4] tracking-[-0.02em] text-balance transition-colors duration-1000 sm:mt-3 sm:text-lg',
-            night ? 'text-on-ink-muted' : 'text-muted-foreground',
-          )}
-        >
-          <Highlighted text={landing.body} words={landing.bodyHighlight} />
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <AuthButton
-            control={auth}
-            mode="sign-up"
-            size="lg"
-            className={night ? 'bg-paper text-ink hover:bg-white' : undefined}
+      {/* Centred: two equal columns from laptops up, the film beside the words and centred on
+          them; on smaller screens the words first, the film under them. */}
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] items-center gap-8 lg:grid-cols-2 lg:gap-16">
+        <div ref={words} className="flex flex-col gap-6">
+          <p
+            className={cn(
+              'inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1 text-sm font-semibold',
+              fade,
+              night ? 'border-white/25 text-paper' : 'border-ink/10 bg-paper/80 text-ink',
+            )}
           >
-            {landing.getStarted}
-          </AuthButton>
-          <AuthButton
-            control={auth}
-            mode="sign-in"
-            size="lg"
-            variant="outline"
-            className={
-              night ? 'border-white/40 bg-transparent text-paper hover:bg-white/10' : undefined
-            }
+            <span
+              aria-hidden="true"
+              className="size-2 rounded-full bg-green motion-safe:animate-pulse"
+            />
+            {landing.label}
+          </p>
+          <h1
+            id="hero-title"
+            className={cn(
+              'font-display text-[clamp(2.25rem,6vw,3.5rem)] leading-[1.05] font-medium tracking-[-0.05em]',
+              fade,
+              night ? 'text-paper' : 'text-ink',
+            )}
           >
-            {landing.signIn}
-          </AuthButton>
+            {/* Each line its own box, balanced so no word is left alone on a line; the last is
+                in the brand colours. */}
+            {landing.titleLines.map((line, index) => {
+              const last = index === landing.titleLines.length - 1;
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed title; lines may repeat in a translation.
+                <Fragment key={index}>
+                  {index > 0 && ' '}
+                  <span className="inline-block text-balance">
+                    {last ? (
+                      // The brand colours run through the words (finds blue, tailors orange, applies
+                      // green), line by line if the line wraps.
+                      <span
+                        className={cn(
+                          'box-decoration-clone bg-linear-to-r bg-clip-text text-transparent',
+                          // By night lighter stops, so every letter stays clear on the navy.
+                          night
+                            ? 'from-headline-night-from via-headline-night-via to-headline-night-to'
+                            : 'from-blue via-orange to-green-ink',
+                        )}
+                      >
+                        {line}
+                      </span>
+                    ) : (
+                      line
+                    )}
+                  </span>
+                </Fragment>
+              );
+            })}
+          </h1>
+          <p className={cn('-mt-1 max-w-[46ch] text-lg leading-relaxed sm:text-xl', fade, muted)}>
+            {landing.subtitle}
+          </p>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap gap-3">
+              <AuthButton
+                control={auth}
+                mode="sign-up"
+                size="lg"
+                className={night ? 'bg-paper text-ink hover:bg-white' : undefined}
+              >
+                {landing.getStarted}
+              </AuthButton>
+              <AuthButton
+                control={auth}
+                mode="sign-in"
+                size="lg"
+                variant="outline"
+                className={
+                  night ? 'border-white/40 bg-transparent text-paper hover:bg-white/10' : undefined
+                }
+              >
+                {landing.signIn}
+              </AuthButton>
+            </div>
+            <p className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-sm', fade, muted)}>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 font-semibold',
+                  night ? 'text-paper' : 'text-ink',
+                )}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-4 shrink-0 text-green"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+                {landing.youApprove}
+              </span>
+            </p>
+          </div>
         </div>
+        <HeroFilm className="w-full" onChapter={setChapter} />
       </div>
     </section>
-  );
-}
-
-/** `text` with `words` set in a soft orange pill that pops up every 2.5 s (just the text, if they are not in it). */
-function Highlighted({ text, words }: { text: string; words: string }) {
-  const at = text.indexOf(words);
-  if (at < 0) return text;
-  return (
-    <>
-      {text.slice(0, at)}
-      <span className="inline-block rounded-full bg-orange-soft px-2 py-0.5 font-semibold whitespace-nowrap text-danger-ink motion-safe:animate-[hero-pop_2.5s_cubic-bezier(0.34,1.56,0.64,1)_0.8s_infinite_both]">
-        {words}
-      </span>
-      {text.slice(at + words.length)}
-    </>
   );
 }
 
@@ -221,3 +261,52 @@ const SKY: readonly (readonly [number, number, number, number])[] = [
   [35.0, 62.2, 1, 2.4],
   [77.1, 72.0, 2, 2.3],
 ];
+
+/**
+ * #563: while the hero is at night and the floating header is over it, the header turns to dark
+ * glass with light words (site-header.tsx reads `data-hero-night` on the root).
+ */
+function useNightHeader(section: React.RefObject<HTMLElement | null>, night: boolean) {
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => {
+      const hero = section.current?.getBoundingClientRect();
+      const header = document.querySelector('header')?.getBoundingClientRect();
+      const over = Boolean(hero && header && header.bottom > hero.top && header.top < hero.bottom);
+      if (night && over) root.dataset.heroNight = '';
+      else delete root.dataset.heroNight;
+    };
+    update();
+    addEventListener('scroll', update, { passive: true });
+    return () => {
+      removeEventListener('scroll', update);
+      delete root.dataset.heroNight;
+    };
+  }, [section, night]);
+}
+
+/**
+ * #563: where the words end within the hero, for the night's stars to keep off them: their bottom
+ * (`--words-bottom`, when the film is under them) and their right edge (`--words-right`, beside it).
+ */
+function useWordsEdge(
+  section: React.RefObject<HTMLElement | null>,
+  words: React.RefObject<HTMLDivElement | null>,
+) {
+  useEffect(() => {
+    const hero = section.current;
+    const column = words.current;
+    if (!hero || !column || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const outer = hero.getBoundingClientRect();
+      const inner = column.getBoundingClientRect();
+      hero.style.setProperty('--words-bottom', `${Math.round(inner.bottom - outer.top)}px`);
+      hero.style.setProperty('--words-right', `${Math.round(inner.right - outer.left)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(hero);
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [section, words]);
+}

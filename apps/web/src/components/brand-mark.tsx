@@ -1,14 +1,17 @@
 import { copy } from '@/copy/index.ts';
+import { cn } from '@/lib/utils.ts';
 
 /**
  * The logo mark, wordmark and tagline, the same on every screen size and page: the left of the
  * landing header, the app's header and the footer. The caller wraps it (a link home, or plain).
+ * `onDark` (#563: the landing header over the hero's night) uses the light mark (a paper JD, the
+ * same panda) and turns the words light.
  */
-export function BrandMark() {
+export function BrandMark({ onDark = false }: { onDark?: boolean }) {
   return (
     <>
       <img
-        src="/jobdeputy-mark.svg"
+        src={onDark ? '/jobdeputy-mark-light.svg' : '/jobdeputy-mark.svg'}
         alt=""
         width="62"
         height="45"
@@ -19,7 +22,12 @@ export function BrandMark() {
           <span className="font-[620]">{copy.shell.wordmark[0]}</span>
           <span className="font-[720]">{copy.shell.wordmark[1]}</span>
         </span>
-        <span className="block text-[0.53125rem] font-[680] tracking-[0.075em] text-muted-foreground uppercase">
+        <span
+          className={cn(
+            'block text-[0.53125rem] font-[680] tracking-[0.075em] uppercase',
+            onDark ? 'text-on-ink-muted' : 'text-muted-foreground',
+          )}
+        >
           {copy.shell.tagline}
         </span>
       </span>

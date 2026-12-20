@@ -139,7 +139,10 @@ describe('the signed-in app’s pages', () => {
     expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
     // Signing out goes back to the landing page's address, and its title.
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    await screen.findByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    });
     expect(window.location.pathname).toBe('/');
     expect(document.title).toBe('JobDeputy');
   });

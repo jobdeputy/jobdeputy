@@ -12,13 +12,17 @@ export const en = {
     tagline: 'Your job search partner',
   },
   landing: {
-    /** The page title, in the two lines it breaks into. */
-    titleLines: ['You set it up.', 'Your deputy applies.'],
-    body: 'AI already helps you at your job. Now let it find your dream job.',
-    /** The words in `body` shown in a pill. */
-    bodyHighlight: 'dream job',
+    /** #563: the split hero's words, top to bottom (the film is on their right). */
+    /** The small label above the title. */
+    label: 'AI job search partner',
+    /** The page title, in its two lines (each kept whole where it fits; the last underlined). */
+    titleLines: ['Job hunting is a full-time job.', 'Let your deputy do it.'],
+    subtitle:
+      'It finds the jobs that fit you, tailors your résumé for each one and fills in the forms. You just click Submit.',
     getStarted: 'Get started free',
     signIn: 'Sign in',
+    /** The trust signal under the buttons, with a shield: nothing goes without you. */
+    youApprove: 'You approve everything',
     /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
     signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /**

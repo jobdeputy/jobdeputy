@@ -1,5 +1,5 @@
 import { fill } from '@jobdeputy/shared/text';
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -9,10 +9,19 @@ const CHAPTER_SECONDS = [5.2, 5.3, 5.3, 4, 4] as const;
 const CHAPTERS = CHAPTER_SECONDS.length;
 /** The night chapter (works 24/7), when the hero turns ink. */
 export const NIGHT = 4;
-/** The good-morning chapter, whose sun rises above its step. */
+/** #563: the chapter buttons' second row starts here (Works 24/7, Good morning). */
+const ROW_BREAK = 3;
+/** The good-morning chapter, when the sun rises. */
 const MORNING = 5;
-/** How far left of the Good morning step the morning sun ends up. */
+/** How far the rising sun drifts left on its way up. */
 const SUN_DRIFT = 10;
+/**
+ * #563: where the risen sun sits in the film (0 to 640 across, 0 to 360 down): below and right of the mug
+ * the panda raises, where it rose on the full-width film. Fixed, so the tabs wrapping in the hero's
+ * column can't move it.
+ */
+const SUN_X = 562;
+const SUN_Y = 286;
 
 /**
  * The landing hero's film (the v3 design): the deputy finds roles, tailors a résumé, applies once
@@ -37,22 +46,6 @@ export function HeroFilm({
   const score = useCount(chapter === 2 && playing, 62, 97, 2800, 2200);
   const told = useRef(onChapter);
   told.current = onChapter;
-  /** Where, across the film (0 to 640), the Good morning step sits, so the sun rises above it. */
-  const [sunX, setSunX] = useState(482);
-  const svg = useRef<SVGSVGElement>(null);
-  const morningStep = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const frame = svg.current?.getBoundingClientRect();
-      const step = morningStep.current?.getBoundingClientRect();
-      if (!frame || !step || frame.width === 0) return;
-      const x = ((step.left + step.width / 2 - frame.left) / frame.width) * 640;
-      setSunX(Math.round(Math.min(590, Math.max(50, x))));
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
 
   useEffect(() => {
     told.current?.(chapter);
@@ -72,7 +65,6 @@ export function HeroFilm({
     <figure className={cn('relative m-0 flex flex-col items-center', className)}>
       <div className="aspect-video w-[min(100%,1240px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
         <svg
-          ref={svg}
           viewBox="0 0 640 360"
           role="img"
           aria-label={film.label}
@@ -90,7 +82,7 @@ export function HeroFilm({
             {chapter === 2 && <Tailors score={score} />}
             {chapter === 3 && <Applies />}
             {chapter === 4 && <KeepsGoing />}
-            {chapter === MORNING && <Morning sunX={sunX} />}
+            {chapter === MORNING && <Morning />}
           </g>
           <FilmPanda />
           {film.chapters.map((item, index) => (
@@ -106,51 +98,58 @@ export function HeroFilm({
           Choosing one shows that chapter, and the film plays on from there. */}
       <ol
         aria-label={film.chaptersLabel}
-        className="mt-1 flex flex-wrap justify-center gap-x-6 gap-y-2"
+        // #563: two centred rows, never scrolled: the day's work (finds, tailors, applies) above,
+        // the night and the morning below.
+        className="mt-1 flex max-w-full flex-wrap justify-center gap-x-3 gap-y-1 sm:gap-x-6"
       >
         {film.chapters.map((item, index) => {
           const current = chapter === index + 1;
           const night = chapter === NIGHT;
           return (
-            <li key={item.name}>
-              <button
-                ref={index === MORNING - 1 ? morningStep : undefined}
-                type="button"
-                aria-current={current ? 'step' : undefined}
-                onClick={() => setChapter(index + 1)}
-                className={cn(
-                  'grid min-h-10 content-center gap-1.5 rounded-md text-[0.9375rem] transition-colors duration-500 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
-                  current ? 'font-semibold' : 'font-medium',
-                  night
-                    ? current
-                      ? 'text-paper'
-                      : 'text-on-ink-muted'
-                    : current
-                      ? 'text-green-ink'
-                      : 'text-muted-foreground',
-                )}
-              >
-                <span className="flex items-center gap-1.5">
-                  <ChapterIcon index={index} />
-                  {item.name}
-                </span>
-                <span
-                  aria-hidden="true"
+            <Fragment key={item.name}>
+              {/* The break between the two rows (no list item of its own to a screen reader). */}
+              {index === ROW_BREAK && <li aria-hidden="true" className="basis-full" />}
+              <li>
+                <button
+                  type="button"
+                  aria-current={current ? 'step' : undefined}
+                  onClick={() => setChapter(index + 1)}
                   className={cn(
-                    'h-0.5 overflow-hidden rounded-full',
-                    night ? 'bg-white/15' : 'bg-line',
+                    'grid min-h-10 content-center gap-1.5 rounded-md text-[0.8125rem] whitespace-nowrap transition-colors sm:text-[0.9375rem] duration-500 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+                    current ? 'font-semibold' : 'font-medium',
+                    night
+                      ? current
+                        ? 'text-paper'
+                        : 'text-on-ink-muted'
+                      : current
+                        ? 'text-green-ink'
+                        : 'text-muted-foreground',
                   )}
                 >
-                  {current && playing ? (
-                    <span
-                      key={chapter}
-                      className="block h-full origin-left animate-[film-progress_linear_forwards] bg-green"
-                      style={{ animationDuration: `${seconds(chapter)}s` }}
-                    />
-                  ) : null}
-                </span>
-              </button>
-            </li>
+                  <span className="flex items-center gap-1.5">
+                    <ChapterIcon index={index} />
+                    {item.name}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'h-0.5 overflow-hidden rounded-full',
+                      // #563: only the chapter playing has its track; the others are plain words.
+                      !current && 'invisible',
+                      night ? 'bg-white/15' : 'bg-line',
+                    )}
+                  >
+                    {current && playing ? (
+                      <span
+                        key={chapter}
+                        className="block h-full origin-left animate-[film-progress_linear_forwards] bg-green"
+                        style={{ animationDuration: `${seconds(chapter)}s` }}
+                      />
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            </Fragment>
           );
         })}
       </ol>
@@ -164,7 +163,8 @@ function ChapterIcon({ index }: { index: number }) {
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
-      className="size-4 shrink-0"
+      // #563: off on the narrowest phones (under 360 px), so the day's three steps fit one row.
+      className="size-4 shrink-0 max-[22.5rem]:hidden"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -241,7 +241,7 @@ function Defs() {
       </clipPath>
       <mask id="film-moon">
         <rect width="640" height="360" fill="#fff" />
-        <circle cx="410" cy="53" r="20" fill="#000" />
+        <circle cx="530" cy="85" r="20" fill="#000" />
       </mask>
       <radialGradient id="film-felt" cx="0.38" cy="0.3" r="0.62">
         <stop offset="0" stopColor="#2d2b27" />
@@ -273,7 +273,8 @@ function Night() {
           <circle key={`${x}-${y}`} className="star fill-paper" cx={x} cy={y} r="1.8" />
         ))}
       </g>
-      <circle cx="400" cy="60" r="22" mask="url(#film-moon)" className="fill-paper" />
+      {/* #563: in the open sky to the right, clear of his speech bubble and his status pill. */}
+      <circle cx="520" cy="92" r="22" mask="url(#film-moon)" className="fill-paper" />
     </g>
   );
 }
@@ -777,14 +778,14 @@ function MatchCard({ index }: { index: number }) {
 const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-function Morning({ sunX }: { sunX: number }) {
+function Morning() {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
-      {/* The sun rises from below the frame, under the Good morning step, in one smooth movement to
-          its spot a touch to the left (drawn at 556,236, shown at 75%). */}
+      {/* The sun rises from below the frame in one smooth movement to its spot just below the mug,
+          a touch to the left (drawn at 556,236, shown at 75%). */}
       <g className="sun" style={{ '--sun-dx': `${SUN_DRIFT}px` } as CSSProperties}>
-        <g transform={`translate(${sunX - SUN_DRIFT} 272) scale(0.75) translate(-556 -236)`}>
+        <g transform={`translate(${SUN_X - SUN_DRIFT} ${SUN_Y}) scale(0.75) translate(-556 -236)`}>
           {/* A warm yellow glow, slow-turning rays, and a glowing core. */}
           <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
           <g className="sun-rays">

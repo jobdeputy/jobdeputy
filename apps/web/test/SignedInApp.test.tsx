@@ -220,7 +220,10 @@ describe('the signed-in app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() =>
       expect(
-        screen.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+        screen.getByRole('heading', {
+          level: 1,
+          name: 'Job hunting is a full-time job. Let your deputy do it.',
+        }),
       ).toBeTruthy(),
     );
     // The next person in this tab starts clean.

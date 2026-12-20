@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
@@ -10,8 +10,29 @@ describe('App (landing page)', () => {
   it('states the promise in the page heading', async () => {
     await renderApp();
     expect(
-      screen.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'Job hunting is a full-time job. Let your deputy do it.',
+      }),
     ).toBeTruthy();
+  });
+
+  it('says what JobDeputy is: label, one clear message, the two ways in, the trust line (#563)', async () => {
+    await renderApp();
+    const hero = screen.getByRole('region', {
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    });
+    for (const text of [
+      'AI job search partner',
+      'It finds the jobs that fit you, tailors your résumé for each one and fills in the forms. You just click Submit.',
+      'You approve everything',
+    ]) {
+      expect(within(hero).getByText(text)).toBeTruthy();
+    }
+    // One message, no list: the film's chapter buttons show the steps.
+    expect(within(hero).queryByText('You always click Submit.')).toBeNull();
+    expect(within(hero).queryByText(/Free to start/)).toBeNull();
+    expect(within(hero).queryByText(/dream job/)).toBeNull();
   });
 
   it('leaves for managed login: Get started free to sign-up, Sign in to sign-in (#408)', async () => {
