@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } from './checks.ts';
 
-const TITLE = 'You set it up. Your deputy applies.';
+const TITLE = 'Job hunting is a full-time job. Let your deputy do it.';
 
 /** The visible button with this name: phones hide the header's "Get started free". */
 function visibleButton(page: Page, name: string) {
@@ -9,25 +9,18 @@ function visibleButton(page: Page, name: string) {
 }
 
 /**
- * The hero starts under the header. From `lg` up it fills the rest of the screen: exactly when the
- * screen leaves it at least its 600px minimum, at least otherwise. On phones and tablets it is as
- * tall as its content, so no empty band sits under the buttons.
+ * #563: the hero starts at the top of the page, under the floating header (which lets its colours
+ * show through), and is as tall as its content on every screen: no empty band under it.
  */
-async function expectHeroFillsScreen(page: Page) {
-  const header = await page.locator('header').boundingBox();
-  const hero = await page.locator('main > section').boundingBox();
-  const viewport = page.viewportSize();
-  if (!header || !hero || !viewport) throw new Error('No header, hero, or viewport size.');
-  expect(hero.y).toBeCloseTo(header.y + header.height, 0);
-  // Tailwind's lg is 64rem (not overridden in the theme); 600px is the hero's lg:min-h.
-  const isLarge = await page.evaluate(() => matchMedia('(width >= 64rem)').matches);
-  const roomForMinimum = viewport.height - (header.y + header.height) >= 600;
-  if (!isLarge) return;
-  if (roomForMinimum) {
-    expect(hero.y + hero.height).toBeCloseTo(viewport.height, 0);
-  } else {
-    expect(hero.y + hero.height).toBeGreaterThanOrEqual(viewport.height - 0.5);
-  }
+async function expectHeroFitsContent(page: Page) {
+  const hero = page.locator('main > section');
+  const box = await hero.boundingBox();
+  const content = await hero.locator(':scope > div.relative').boundingBox();
+  if (!box || !content) throw new Error('No hero or hero content.');
+  expect(box.y).toBeCloseTo(0, 0);
+  const below = box.y + box.height - (content.y + content.height);
+  expect(below).toBeGreaterThan(0);
+  expect(below).toBeLessThanOrEqual(32.5);
 }
 
 test.describe('landing page', () => {
@@ -52,6 +45,41 @@ test.describe('landing page', () => {
     await expect(steps.and(page.locator('[aria-current="step"]'))).toHaveCount(1);
   });
 
+  test('says what JobDeputy is beside the film: words left, film right; words first below lg (#563)', async ({
+    page,
+  }) => {
+    const hero = page.locator('main > section');
+    for (const text of [
+      'AI job search partner',
+      'It finds the jobs that fit you, tailors your résumé for each one and fills in the forms. You just click Submit.',
+      'You approve everything',
+    ]) {
+      await expect(hero.getByText(text, { exact: true })).toBeVisible();
+    }
+    // The old centred word block is gone.
+    await expect(page.getByText('Now let it find your dream job.')).toHaveCount(0);
+    const words = await page.locator('#hero-title').boundingBox();
+    const film = await page.locator('svg.hero-film').boundingBox();
+    if (!words || !film) throw new Error('No title or film.');
+    const isLarge = await page.evaluate(() => matchMedia('(width >= 64rem)').matches);
+    if (isLarge) {
+      expect(words.x + words.width).toBeLessThanOrEqual(film.x);
+    } else {
+      expect(words.y + words.height).toBeLessThanOrEqual(film.y);
+    }
+    // At most two lines for each half of the title (four in all), never one word alone on a line.
+    const lines = await page.locator('#hero-title > span').evaluateAll((spans) =>
+      spans.map((span) => {
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+        return new Set(tops).size;
+      }),
+    );
+    expect(lines).toHaveLength(2);
+    for (const count of lines) expect(count).toBeLessThanOrEqual(2);
+  });
+
   test('uses the brand tokens from the Tailwind theme', async ({ page }) => {
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 248, 243)');
     await expect(page.locator('body')).toHaveCSS('color', 'rgb(27, 26, 24)');
@@ -61,8 +89,33 @@ test.describe('landing page', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('starts under the header, filling the screen from lg up', async ({ page }) => {
-    await expectHeroFillsScreen(page);
+  test('starts at the top under the header, and is as tall as its content (#563)', async ({
+    page,
+  }) => {
+    await expectHeroFitsContent(page);
+  });
+
+  test('the header melts into the hero at the top, and its surface comes in once scrolled (#563)', async ({
+    page,
+  }) => {
+    const header = page.locator('header');
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await expect(header).toHaveCSS('background-color', 'rgba(250, 248, 243, 0.82)');
+  });
+
+  test('over the hero at night the header turns to dark glass with the light logo (#563)', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await chapters(page).nth(3).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const header = page.locator('header');
+    await expect(header).toHaveCSS('background-color', 'rgba(28, 34, 64, 0.75)');
+    await expect(header.locator('img').first()).toHaveAttribute('src', '/jobdeputy-mark-light.svg');
+    // Back to day: the light logo goes.
+    await chapters(page).nth(0).click();
+    await expect(header.locator('img').first()).toHaveAttribute('src', '/jobdeputy-mark.svg');
   });
 
   test('keeps the header usable with text at 200%', async ({ page }) => {
@@ -227,11 +280,101 @@ test.describe('the film', () => {
     // can't reach the next chapter and catch the colours switching back mid-check.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     expect(await chapterShown(page)).toBe('4');
+    // #563: on phones the film sits under the words, so the click scrolled the page; back at the top
+    // the floating header is over the page, not over the night hero (axe checks the hero here).
+    await page.evaluate(() => window.scrollTo(0, 0));
     // Night turns the hero ink over a second: axe runs once the words have finished turning light,
     // not on the colours halfway through the fade.
     await expect(page.locator('#hero-title')).toHaveCSS('color', 'rgb(250, 248, 243)');
     await page.waitForTimeout(1_100);
     await expectNoAccessibilityViolations(page);
+  });
+  test('its chapter buttons sit in two centred rows: the three day steps, then night and morning (#563)', async ({
+    page,
+  }) => {
+    const rows = await chapters(page).evaluateAll((buttons) => {
+      const byTop = new Map<number, string[]>();
+      for (const button of buttons) {
+        const top = Math.round(button.getBoundingClientRect().top);
+        byTop.set(top, [...(byTop.get(top) ?? []), (button.textContent ?? '').trim()]);
+      }
+      return [...byTop.values()];
+    });
+    expect(rows).toEqual([
+      ['Finds jobs', 'Tailors résumé', 'Quick apply'],
+      ['Works 24/7', 'Good morning'],
+    ]);
+    // Every button whole on the screen; the page never scrolls sideways.
+    for (const index of [0, 1, 2, 3, 4]) {
+      await expect(chapters(page).nth(index)).toBeInViewport({ ratio: 1 });
+    }
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('at night the moon keeps clear of his speech bubble and status pill (#563)', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await chapters(page).nth(3).click();
+    expect(await chapterShown(page)).toBe('4');
+    const overlaps = await page.evaluate(() => {
+      const svg = document.querySelector('svg.hero-film') as SVGSVGElement;
+      const moon = (svg.querySelector('circle[mask]') as SVGElement).getBoundingClientRect();
+      return [...svg.querySelectorAll('.chap.c4 rect')].map((shape) => {
+        const box = shape.getBoundingClientRect();
+        return (
+          moon.left < box.right &&
+          box.left < moon.right &&
+          moon.top < box.bottom &&
+          box.top < moon.bottom
+        );
+      });
+    });
+    expect(overlaps.length).toBeGreaterThan(0);
+    expect(overlaps).not.toContain(true);
+  });
+
+  test('at night no star shows over the words (#563)', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await chapters(page).nth(3).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const onWords = await page.evaluate(() => {
+      const hero = document.querySelector('main > section') as HTMLElement;
+      const box = hero.getBoundingClientRect();
+      const style = getComputedStyle(hero);
+      const bottom = Number.parseFloat(style.getPropertyValue('--words-bottom'));
+      const right = Number.parseFloat(style.getPropertyValue('--words-right'));
+      const large = matchMedia('(width >= 64rem)').matches;
+      const title = document.querySelector('#hero-title') as HTMLElement;
+      const words = (title.parentElement as HTMLElement).getBoundingClientRect();
+      return [...hero.querySelectorAll(':scope > div span.rounded-full')].filter((star) => {
+        const at = star.getBoundingClientRect();
+        // The mask shows a star only past where the words end.
+        const shown = large ? at.left - box.left >= right : at.top - box.top >= bottom;
+        return (
+          shown &&
+          at.left < words.right &&
+          at.right > words.left &&
+          at.top < words.bottom &&
+          at.bottom > words.top
+        );
+      }).length;
+    });
+    expect(onWords).toBe(0);
+  });
+
+  test('the morning sun rises below and right of the mug, wherever the buttons wrap (#563)', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await chapters(page).nth(4).click();
+    expect(await chapterShown(page)).toBe('5');
+    const film = await page.locator('svg.hero-film').boundingBox();
+    const sun = await page.locator('svg.hero-film .sun').boundingBox();
+    if (!film || !sun) throw new Error('No film or sun.');
+    // Drawn at 562, 286 of the film's 640 × 360.
+    expect((sun.x + sun.width / 2 - film.x) / film.width).toBeCloseTo(562 / 640, 1);
+    expect((sun.y + sun.height / 2 - film.y) / film.height).toBeCloseTo(286 / 360, 1);
   });
 });
 

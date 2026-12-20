@@ -269,7 +269,10 @@ describe('the page asked for while signed out (#180)', () => {
     );
     window.history.replaceState(null, '', '/');
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
-    await screen.findByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    });
     expect(JSON.parse(sessionStorage.getItem('jobdeputy.return-to') ?? '{}').address).toBe(
       '/matches/job-1',
     );

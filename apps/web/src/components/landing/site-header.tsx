@@ -31,14 +31,21 @@ export function SiteHeader({
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
   const scrolled = useScrolled();
+  const night = useHeroNight();
   const inView = useSectionInView();
   return (
     <header
       ref={header}
       className={cn(
-        'sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border bg-header-surface px-[17px] py-1.5 shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 transition-colors duration-300 sm:mx-6 sm:px-6',
-        // Once the page scrolls, a faint green edge.
-        scrolled ? 'border-green-line' : 'border-line-soft',
+        'sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border px-[17px] py-1.5 transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 motion-reduce:transition-none sm:mx-6 sm:px-6',
+        // #563: at the top it melts into the page (the hero shows through); once the page
+        // scrolls, its frosted surface, shadow and a faint green edge come in.
+        // Over the hero's night: dark glass and light words, so the brand and links stay clear.
+        night
+          ? 'border-white/15 bg-night-glass text-paper backdrop-blur-[18px] backdrop-saturate-180'
+          : scrolled
+            ? 'border-green-line bg-header-surface shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180'
+            : 'border-transparent bg-transparent',
       )}
     >
       <a
@@ -46,7 +53,7 @@ export function SiteHeader({
         onClick={away ? (event) => followLink(event, '/') : backToTop}
         className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-[15px] py-0.5 pe-2.5 transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
       >
-        <BrandMark />
+        <BrandMark onDark={night} />
       </a>
       {/* #408: not on the public pages, which keep to the brand and signing in. */}
       {!away && (
@@ -55,7 +62,8 @@ export function SiteHeader({
           sign-in). Plain anchors: the address stays `/`, so the app's router is not involved. */}
           <nav
             aria-label={copy.landing.nav.label}
-            className="mx-auto hidden items-center gap-1 lg:flex"
+            // Centred on the header itself, whatever the widths of the brand and the buttons.
+            className="absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-1 lg:flex"
           >
             {SECTIONS.map((id) => (
               <a
@@ -64,7 +72,11 @@ export function SiteHeader({
                 aria-current={inView === id ? 'location' : undefined}
                 className={cn(
                   'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
-                  inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
+                  night
+                    ? 'text-paper hover:bg-white/10'
+                    : inView === id
+                      ? 'text-green-ink'
+                      : 'text-ink-soft hover:text-ink',
                 )}
               >
                 {copy.landing.nav[id]}
@@ -76,10 +88,21 @@ export function SiteHeader({
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
         {!actions ? null : auth ? (
           <>
-            <AuthButton control={auth} mode="sign-in" variant="outline">
+            <AuthButton
+              control={auth}
+              mode="sign-in"
+              variant="outline"
+              className={
+                night ? 'border-white/40 bg-transparent text-paper hover:bg-white/10' : undefined
+              }
+            >
               {copy.landing.signIn}
             </AuthButton>
-            <AuthButton control={auth} mode="sign-up" className="hidden md:inline-flex">
+            <AuthButton
+              control={auth}
+              mode="sign-up"
+              className={cn('hidden md:inline-flex', night && 'bg-paper text-ink hover:bg-white')}
+            >
               {copy.landing.getStarted}
             </AuthButton>
           </>
@@ -133,6 +156,23 @@ function useHeaderOffset(header: React.RefObject<HTMLElement | null>) {
       root.style.removeProperty('--header-offset');
     };
   }, [header]);
+}
+
+/**
+ * #563: whether the header is over the hero at night (the hero marks the root with
+ * `data-hero-night` while it is, hero.tsx).
+ */
+function useHeroNight(): boolean {
+  const [night, setNight] = useState(false);
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => setNight('heroNight' in root.dataset);
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-hero-night'] });
+    return () => observer.disconnect();
+  }, []);
+  return night;
 }
 
 /** Whether the page has scrolled away from the top. */

@@ -34,6 +34,14 @@
   --color-blue: #526fe5;
   --color-blue-soft: #d9def8;
   --color-on-ink-muted: rgba(255, 255, 255, 0.68);
+  /* #563: the hero's night, a deep navy (the panda's black parts stay visible on it), and the
+     header's dark glass over it. */
+  --color-night: #1c2240;
+  --color-night-glass: rgba(28, 34, 64, 0.75);
+  /* #563: the headline's rainbow line by night: lighter stops, each well over 4.5:1 on the navy. */
+  --color-headline-night-from: #9aa6ff;
+  --color-headline-night-via: #ffb37a;
+  --color-headline-night-to: #7fe0b5;
 
   /* The prototype's text colour "--muted" is muted-foreground here: shadcn uses "muted" for a background. */
   --color-muted-foreground: #706d66;

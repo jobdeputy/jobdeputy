@@ -359,7 +359,7 @@
 }
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-/* The sun rises from below the Good morning step in one smooth movement to its spot, a touch left. */
+/* The sun rises from below in one smooth movement to its spot below the mug, a touch left. */
 .hero-film .sun {
   opacity: 0;
 }

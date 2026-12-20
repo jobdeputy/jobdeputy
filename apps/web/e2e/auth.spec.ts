@@ -283,7 +283,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    }),
   ).toBeVisible();
 });
 
@@ -346,7 +349,10 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
   await page.goto('/matches/job-from-a-link');
   // The landing, at its own address.
   await expect(
-    page.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Job hunting is a full-time job. Let your deputy do it.',
+    }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page
