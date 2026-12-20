@@ -509,7 +509,7 @@ function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown'
               : [copy.helpPage.tabTitle, <HelpPage key="help" />];
   return (
     <>
-      <PublicLayout title={title} header={header}>
+      <PublicLayout title={title} header={header} colourFields={page === ATS_PATH}>
         {body}
       </PublicLayout>
       {bar}

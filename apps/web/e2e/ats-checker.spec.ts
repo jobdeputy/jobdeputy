@@ -53,3 +53,22 @@ test('reads a résumé file in the browser, sends and keeps nothing, and stops a
   await expect(page.getByRole('button', { name: 'Check my résumé' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'You’ve used your 3 free checks' })).toBeVisible();
 });
+
+test('the checker sits on the landing hero’s colour fields, the other public pages do not', async ({
+  page,
+}) => {
+  await page.goto('/ats-checker');
+  await expect(page.getByTestId('colour-field')).toHaveCount(3);
+  for (const field of await page.getByTestId('colour-field').all()) {
+    await expect(field).toBeAttached();
+  }
+  // The fields never widen the page.
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
+  await page.goto('/privacy');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByTestId('colour-field')).toHaveCount(0);
+});
