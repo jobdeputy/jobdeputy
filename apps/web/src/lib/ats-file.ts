@@ -7,7 +7,8 @@ export const ATS_FILE_MAX_BYTES = 5 * 1024 * 1024;
 const MAX_PAGES = 20;
 const MAX_UNZIPPED = 50 * 1024 * 1024;
 
-export type AtsFileProblem = 'type' | 'size' | 'empty' | 'unreadable';
+/** `scanned`: a PDF with pages but no text (a scan or a picture). */
+export type AtsFileProblem = 'type' | 'size' | 'empty' | 'scanned' | 'unreadable';
 /** Layouts many ATS readers get wrong (Jobscan's "parsing" warnings), found in the file itself. */
 export type LayoutIssue = 'tables' | 'textBoxes' | 'images' | 'headerContact' | 'columns';
 
@@ -52,11 +53,13 @@ export async function readResumeFile(file: File): Promise<ReadResume | AtsFilePr
   try {
     let text: string;
     let layout: LayoutIssue[] = [];
+    let isPdf = false;
     if (startsWith(bytes, PDF_MAGIC)) {
       const { extractText, getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(bytes.slice());
       if (pdf.numPages > MAX_PAGES) return 'size';
       text = (await extractText(pdf, { mergePages: true })).text;
+      isPdf = true;
     } else if (startsWith(bytes, ZIP_MAGIC)) {
       layout = await docxLayout(bytes);
       const mammoth = (await import('mammoth')).default;
@@ -65,8 +68,35 @@ export async function readResumeFile(file: File): Promise<ReadResume | AtsFilePr
     } else {
       return 'type';
     }
-    return text.trim() ? { text, layout } : 'empty';
+    if (!text.trim()) return isPdf ? 'scanned' : 'empty';
+    return { text, layout };
   } catch {
     return 'unreadable';
+  }
+}
+
+/**
+ * Draws a PDF's first page into `canvas`, `width` px wide, for the checker's preview. In the
+ * browser only; false if it can't (the preview is then left out).
+ */
+export async function drawFirstPage(
+  bytes: Uint8Array,
+  canvas: HTMLCanvasElement,
+  width: number,
+): Promise<boolean> {
+  try {
+    const { getDocumentProxy } = await import('unpdf');
+    const pdf = await getDocumentProxy(bytes.slice());
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: width / base.width });
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    await page.render({ canvasContext: context, viewport, canvas }).promise;
+    return true;
+  } catch {
+    return false;
   }
 }

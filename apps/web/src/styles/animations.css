@@ -23,6 +23,44 @@
   /* The landing strips (strips.tsx): the track holds its items twice and moves right by half its
      width, so the loop has no seam. Each strip sets --marquee-duration. */
   --animate-marquee: marquee var(--marquee-duration, 40s) linear infinite;
+  /* The ATS checker (ats-checker-page.tsx): a scan line crosses the résumé while the deputy reads
+     it, and the deputy bobs gently while he waits. */
+  --animate-ats-scan: ats-scan 1.4s ease-in-out infinite;
+  --animate-ats-bob: ats-bob 2.6s ease-in-out infinite;
+  /* On arrival he pops up from behind the card, overshoots a little and settles. */
+  --animate-ats-pop: ats-pop 900ms cubic-bezier(0.34, 1.56, 0.64, 1) 250ms both;
+
+  @keyframes ats-pop {
+    from {
+      transform: translateY(75%) scale(0.9);
+      opacity: 0;
+    }
+    60% {
+      opacity: 1;
+    }
+    to {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ats-scan {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(400%);
+    }
+  }
+  @keyframes ats-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-6px);
+    }
+  }
 
   @keyframes marquee {
     from {

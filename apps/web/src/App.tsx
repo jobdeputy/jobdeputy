@@ -179,7 +179,8 @@ export function App() {
       // The callback's address (and its one-time code) is never kept, nor offered by Back. #180:
       // signed in, it lands on the page asked for while signed out, if any (else Matches).
       if (returning) {
-        const back = email ? takeReturnTo(isAppPage) : null;
+        // The ATS checker counts too: its free limit sends a check through the sign-up, to run there.
+        const back = email ? takeReturnTo((path) => isAppPage(path) || path === ATS_PATH) : null;
         navigate(back ?? '/', { replace: true });
       }
       // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
@@ -509,7 +510,12 @@ function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown'
               : [copy.helpPage.tabTitle, <HelpPage key="help" />];
   return (
     <>
-      <PublicLayout title={title} header={header}>
+      <PublicLayout
+        title={title}
+        header={header}
+        colourFields={page === ATS_PATH}
+        wide={page === ATS_PATH}
+      >
         {body}
       </PublicLayout>
       {bar}

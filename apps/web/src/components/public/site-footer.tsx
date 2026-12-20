@@ -22,6 +22,9 @@ import { followLink, usePath } from '@/lib/router.ts';
  * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
  * pages they open here.
  */
+/** The landing sections the ATS checker has its own of: there, the footer links to its own. */
+const ATS_SECTIONS = new Set(['how-it-works', 'faq']);
+
 export function SiteFooter({
   newTab = false,
   sections = false,
@@ -67,7 +70,11 @@ export function SiteFooter({
               {text.product.links.map((link) => (
                 <FooterLink
                   key={link.id}
-                  href={sections === true ? `#${link.id}` : `/#${link.id}`}
+                  href={
+                    sections === true || (here === ATS_PATH && ATS_SECTIONS.has(link.id))
+                      ? `#${link.id}`
+                      : `/#${link.id}`
+                  }
                   compact
                 >
                   {link.name}

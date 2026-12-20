@@ -10,11 +10,17 @@ import { copy, fill } from '@/copy/index.ts';
 export function PublicLayout({
   title,
   header,
+  colourFields = false,
+  wide = false,
   children,
 }: {
   title: string;
   /** #408: the landing's header (`SiteHeader away`). */
   header: ReactNode;
+  /** The landing hero's soft colour fields behind the top of the page (the ATS checker). */
+  colourFields?: boolean;
+  /** The landing's width (max-w-6xl) instead of a text page's: the ATS checker's tool. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   // A link to one section (`/privacy#privacy-delete`): shown once the page is up, after its title
@@ -31,12 +37,43 @@ export function PublicLayout({
     };
   }, [title]);
   return (
-    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background">
+    <div className="relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-background">
+      {colourFields && <ColourFields />}
       {header}
-      <main className="mx-auto grid w-full max-w-[880px] content-start gap-8 px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14">
+      <main
+        className={`mx-auto grid w-full ${wide ? 'max-w-6xl gap-16' : 'max-w-[880px] gap-8'} content-start px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14`}
+      >
         {children}
       </main>
       <SiteFooter sections="home" />
     </div>
+  );
+}
+
+const FIELD = 'pointer-events-none absolute -z-10';
+
+/**
+ * The landing hero's three colour fields (orange, blue, green; the same shapes and tokens), at the
+ * hero's resting strength and kept to the top of the page, so a public tool reads as the same site.
+ */
+function ColourFields() {
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        data-testid="colour-field"
+        className={`${FIELD} top-[-12rem] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft opacity-45 sm:right-[-6%] sm:w-[min(42vw,610px)]`}
+      />
+      <div
+        aria-hidden="true"
+        data-testid="colour-field"
+        className={`${FIELD} top-[30rem] left-[-50%] aspect-[1.42] w-[130vw] rotate-8 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-blue-soft opacity-40 sm:left-[-12%] sm:w-[min(52vw,760px)]`}
+      />
+      <div
+        aria-hidden="true"
+        data-testid="colour-field"
+        className={`${FIELD} top-[22rem] right-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft opacity-45 sm:right-[8%] sm:w-[min(23vw,340px)]`}
+      />
+    </>
   );
 }
