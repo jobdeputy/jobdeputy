@@ -31,8 +31,9 @@
           class="grid w-full max-w-[520px] justify-items-center group-data-[state=done]:invisible"
         >
           <div class="relative aspect-[610/377] w-full">
-            <!-- The story plays once; at the end the settled frame (the story's last frame) takes
-                 its place, as it does at once under reduced motion. -->
+            <!-- The story plays once; under reduced motion the settled frame (the story's last
+                 frame) takes its place at once. At the hand-over both go (#563: never shown over
+                 the page, which a frame set visible would be). -->
             <img
               class="size-full group-data-[state=done]:invisible motion-reduce:invisible"
               src="/jobdeputy-animated.svg"
@@ -41,7 +42,7 @@
               height="377"
             />
             <img
-              class="invisible absolute inset-0 size-full group-data-[state=done]:visible motion-reduce:visible"
+              class="invisible absolute inset-0 size-full motion-reduce:visible"
               src="/jobdeputy-animated.svg#settled"
               alt=""
               width="610"

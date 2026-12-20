@@ -163,7 +163,8 @@ function ChapterIcon({ index }: { index: number }) {
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
-      className="size-4 shrink-0"
+      // #563: off on the narrowest phones (under 360 px), so the day's three steps fit one row.
+      className="size-4 shrink-0 max-[22.5rem]:hidden"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"

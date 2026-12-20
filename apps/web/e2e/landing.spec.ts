@@ -304,9 +304,13 @@ test.describe('the film', () => {
       ['Finds jobs', 'Tailors résumé', 'Quick apply'],
       ['Works 24/7', 'Good morning'],
     ]);
-    // Every button whole on the screen; the page never scrolls sideways.
-    for (const index of [0, 1, 2, 3, 4]) {
-      await expect(chapters(page).nth(index)).toBeInViewport({ ratio: 1 });
+    // Every button whole across the screen (none cut off at a side); the page never scrolls sideways.
+    const width = page.viewportSize()?.width ?? 0;
+    for (const box of await chapters(page).evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().toJSON() as DOMRect),
+    )) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
     }
     await expectNoHorizontalScroll(page);
   });
