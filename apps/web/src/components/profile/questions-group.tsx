@@ -23,7 +23,9 @@ import {
   saveQuestions,
   useQuestions,
 } from '@/lib/api/questions.ts';
+import { useAssistantSaves } from '@/lib/api/saved-by.ts';
 import { type Done, EDITOR_BOX, Group, useOpenAtFirstField } from './group.tsx';
+import { SourceNote } from './source-note.tsx';
 
 /**
  * #119: Profile → Application answers → Your questions: the person's own answers to questions
@@ -31,11 +33,14 @@ import { type Done, EDITOR_BOX, Group, useOpenAtFirstField } from './group.tsx';
  * here. Each one can be edited or removed; the list is saved whole at the version read.
  */
 export function QuestionsGroup({ say }: { say: (words: string) => void }) {
+  // #674: marked when an assistant saved answers last (save_answers).
+  const marks = useAssistantSaves(copy.profilePage.source.anAssistant);
   const text = copy.profilePage.answers;
   const questions = useQuestions();
   return (
     <Group
       id="answers-questions"
+      note={<SourceNote assistant={marks.questions} />}
       title={text.questions.title}
       say={say}
       editable={questions.data !== undefined}

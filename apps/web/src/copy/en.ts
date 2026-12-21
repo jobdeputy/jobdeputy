@@ -2805,7 +2805,7 @@ export const en = {
       },
       learning: {
         title: 'Skills you’ll learn',
-        line: 'Never shown as skills you have. If you get an offer, these are what to prepare.',
+        line: 'Shown on your résumés as “Currently learning”, never as skills you have.',
         none: 'None yet.',
       },
       notForMe: {
@@ -2822,6 +2822,98 @@ export const en = {
       removed: '{skill} removed.',
       failed: 'Couldn’t change {skill}. Try again.',
     },
+    /** #674: where something shown came from, when the person didn't type it here. */
+    source: {
+      resume: 'Read from your résumé: check it',
+      assistant: 'Saved by {name} on {day}',
+      /** An assistant through the shared client (#246), whose app isn't known. */
+      anAssistant: 'an assistant',
+    },
+    /** #674: what the deputy read in the résumé. */
+    resume: {
+      title: 'From your résumé',
+      line: 'What your deputy read in your résumé. Drafts and forms use it, so fix anything it got wrong.',
+      readFrom:
+        'From {name}, your default résumé. Edit changes its sections, which every draft starts from.',
+      noResume: 'No résumé yet. Add one on Résumés, and what your deputy reads in it shows here.',
+      reading: 'Your deputy is still reading your résumé.',
+      present: 'present',
+      experience: { title: 'Recent roles', none: 'None found.' },
+      education: { title: 'Education', none: 'None found.' },
+      years: {
+        title: 'Experience',
+        label: 'Years of experience',
+        value: '{years} years',
+        hint: 'A whole number. Forms that ask for it get this.',
+        invalid: 'Enter a whole number of years, from 0 to 70.',
+      },
+    },
+    /** #674: the set-up's answers about the search, and the search settings. */
+    search: {
+      title: 'Your search',
+      line: 'How your deputy searches: what you said in the set-up, and the settings an assistant can save too.',
+      loading: 'Loading your search settings',
+      loadFailed: 'Your search settings couldn’t load.',
+      savedMeanwhile: 'Other settings were saved meanwhile. Press Save to save this too.',
+      changedElsewhere:
+        'These settings changed somewhere else. They show here now: check them, then save.',
+      /**
+       * #549: the set-up's "How actively are you looking?", saved on the profile (`SearchStatusGroup`). Its options are
+       * the set-up's (`getStarted.status.options`) and one more, chosen only here.
+       */
+      status: {
+        title: 'Search status',
+        label: 'How actively you’re looking',
+        hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
+        notLooking: 'Not looking right now',
+        savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
+        changedElsewhere:
+          'This answer changed somewhere else. It shows here now: check it, then save.',
+      },
+      kind: {
+        title: 'Level and how you work',
+        levels: 'Levels',
+        levelsHint: 'Roles at other levels are kept out. None picked: any level.',
+        workplace: 'Where',
+        types: 'Job type',
+      },
+      where: {
+        title: 'Places and pay',
+        places: 'Places',
+        pay: 'Lowest pay',
+        payValue: '{amount} {currency} a {period}',
+        payLabel: 'Lowest pay ({currency} a {period})',
+        payHint: 'Jobs that say they pay less are kept out. Leave it empty for any pay.',
+        payInvalid: 'Enter the pay as a number, such as 120000.',
+        defaultCurrency: 'USD',
+        exclude: 'Leave out jobs that mention',
+        excludeHint: 'One word or phrase a line, up to 50.',
+        excludeInvalid: 'Each line can be up to 60 characters, and up to 50 lines.',
+      },
+      levelNames: {
+        intern: 'Intern',
+        junior: 'Junior',
+        mid: 'Mid-level',
+        senior: 'Senior',
+        lead: 'Lead',
+        principal: 'Principal',
+        manager: 'Manager',
+        director: 'Director',
+        executive: 'Executive',
+      } as Record<string, string>,
+      workplaceNames: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' } as Record<
+        string,
+        string
+      >,
+      typeNames: {
+        full_time: 'Full-time',
+        part_time: 'Part-time',
+        contract: 'Contract',
+        internship: 'Internship',
+        temporary: 'Temporary',
+      } as Record<string, string>,
+      periods: { year: 'year', month: 'month', hour: 'hour' } as Record<string, string>,
+    },
     preferences: {
       title: 'Job preferences',
       line: 'What your deputy looks for.',
@@ -2831,19 +2923,6 @@ export const en = {
         tooMany: 'Up to {max} roles fit, and {count} are chosen. Remove {extra} to save.',
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',
-      },
-      /**
-       * #549: the set-up's "How actively are you looking?", saved on the profile. Its options are
-       * the set-up's (`getStarted.status.options`) and one more, chosen only here.
-       */
-      status: {
-        title: 'Your search',
-        label: 'How actively you’re looking',
-        hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
-        notLooking: 'Not looking right now',
-        savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
-        changedElsewhere:
-          'This answer changed somewhere else. It shows here now: check it, then save.',
       },
       /** #615: the search setting an assistant can save too (save_search_settings). */
       sponsors: {

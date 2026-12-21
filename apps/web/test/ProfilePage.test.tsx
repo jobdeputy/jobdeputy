@@ -649,15 +649,15 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     });
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
-    await screen.findByRole('button', { name: 'Edit Your search' });
+    await screen.findByRole('button', { name: 'Edit Search status' });
     return api;
   }
 
   it('shows the set-up’s answer, and saves Not looking right now with the profile kept', async () => {
     const api = await onProfile({ searchStatus: 'active', headline: 'Staff engineer' });
-    expect(facts('Your search')).toEqual([`${label}: Actively looking`]);
+    expect(facts('Search status')).toEqual([`${label}: Actively looking`]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
     const field = screen.getByLabelText(label) as HTMLSelectElement;
     expect(document.activeElement).toBe(field);
     // The set-up's five answers, and Not looking right now, offered only here.
@@ -672,7 +672,9 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     ]);
     fireEvent.change(field, { target: { value: 'not_looking' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Not looking right now`]));
+    await waitFor(() =>
+      expect(facts('Search status')).toEqual([`${label}: Not looking right now`]),
+    );
     expect(await api.request('GET', '/me/profile')).toMatchObject({
       searchStatus: 'not_looking',
       headline: 'Staff engineer',
@@ -681,16 +683,16 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
 
   it('says Not answered when the set-up was skipped, and clears an answer', async () => {
     const api = await onProfile({});
-    expect(facts('Your search')).toEqual([`${label}: Not answered`]);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    expect(facts('Search status')).toEqual([`${label}: Not answered`]);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
     fireEvent.change(screen.getByLabelText(label), { target: { value: 'exploring' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Just exploring`]));
+    await waitFor(() => expect(facts('Search status')).toEqual([`${label}: Just exploring`]));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
     fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Not answered`]));
+    await waitFor(() => expect(facts('Search status')).toEqual([`${label}: Not answered`]));
     expect(await api.request('GET', '/me/profile')).not.toHaveProperty('searchStatus');
   });
 });

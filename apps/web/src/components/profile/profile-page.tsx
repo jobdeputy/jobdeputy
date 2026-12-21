@@ -5,6 +5,7 @@ import { Section } from '@/components/section.tsx';
 import { Fact, useSaying } from '@/components/setup/parts.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import { useAssistantSaves } from '@/lib/api/saved-by.ts';
 import { ApplicationAnswers } from './answers-section.tsx';
 import { DeleteAccount } from './delete-account.tsx';
 import {
@@ -20,8 +21,9 @@ import {
 } from './fields.ts';
 import { type Done, type FactRow, Facts, Group, GroupForm } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
+import { ResumeSection } from './resume-section.tsx';
 import { RolesGroup } from './roles-group.tsx';
-import { SearchStatusGroup } from './search-status-group.tsx';
+import { SearchSection } from './search-section.tsx';
 import { SkillsSection } from './skills-section.tsx';
 import { SponsorGroup } from './sponsor-group.tsx';
 
@@ -44,12 +46,16 @@ export function ProfilePage({
   const text = copy.profilePage;
   // "Name and headline saved.": said once a group's form closes (focus is back on its Edit).
   const { spoken, say } = useSaying();
+  // #674: which saved things an assistant saved last, marked where they show.
+  const marks = useAssistantSaves(text.source.anAssistant);
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="profile-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
       <AboutYou profile={profile} say={say} />
-      <SkillsSection profile={profile} say={say} />
-      <JobPreferences profile={profile} say={say} />
+      <ResumeSection profile={profile} say={say} />
+      <SkillsSection profile={profile} say={say} marks={marks} />
+      <JobPreferences say={say} />
+      <SearchSection profile={profile} say={say} assistant={marks.search} />
       <ApplicationAnswers say={say} />
       <DeleteAccount onSignedOut={onSignedOut} />
       <p role="status" className="sr-only">
@@ -98,10 +104,10 @@ function AboutYou({ profile, say }: { profile: Profile; say: (words: string) => 
 /**
  * Job preferences (#33 piece 6a3): what the deputy looks for. Its Target roles group lists the
  * titles it searches for; Edit opens the set-up's roles editor in place (`RolesGroup`). #615: then
- * whether to show only employers known to sponsor (`SponsorGroup`). #549: then how actively they
- * are looking (`SearchStatusGroup`).
+ * whether to show only employers known to sponsor (`SponsorGroup`). How actively they are looking
+ * (#549's `SearchStatusGroup`) opens the Your search section (#674).
  */
-function JobPreferences({ profile, say }: { profile: Profile; say: (words: string) => void }) {
+function JobPreferences({ say }: { say: (words: string) => void }) {
   const text = copy.profilePage.preferences;
   return (
     <Section
@@ -112,7 +118,6 @@ function JobPreferences({ profile, say }: { profile: Profile; say: (words: strin
     >
       <RolesGroup id="preferences-roles" title={text.roles.title} say={say} />
       <SponsorGroup say={say} />
-      <SearchStatusGroup profile={profile} say={say} />
     </Section>
   );
 }

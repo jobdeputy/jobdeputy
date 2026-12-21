@@ -1,0 +1,282 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProfilePage } from '../src/components/profile/profile-page.tsx';
+import { ApiError } from '../src/lib/api/client.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { ApiContext } from '../src/lib/api/index.ts';
+import { useProfile } from '../src/lib/api/profile.ts';
+import { type AuditEntry, assistantSaves } from '../src/lib/api/saved-by.ts';
+
+// #674: the Profile shows everything the deputy saved or worked out, and where it came from.
+
+afterEach(() => {
+  cleanup();
+});
+
+function Page() {
+  const profile = useProfile();
+  return profile.data ? <ProfilePage profile={profile.data} onSignedOut={() => undefined} /> : null;
+}
+
+function show(api: ReturnType<typeof createFakeApi>) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApiContext.Provider value={api}>
+        <Page />
+      </ApiContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+/** A group on the page: its heading's head row's parent. */
+function groupOf(name: string): HTMLElement {
+  const heading = screen.getByRole('heading', { level: 3, name });
+  return heading.parentElement?.parentElement as HTMLElement;
+}
+
+function facts(name: string): string[] {
+  return Array.from(groupOf(name).querySelectorAll('dt')).map(
+    (dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`,
+  );
+}
+
+async function withProfile(api: ReturnType<typeof createFakeApi>, more = {}) {
+  await api.request('PUT', '/me/profile', {
+    version: 0,
+    firstName: 'Sam',
+    lastName: 'Example',
+    yearsExperience: 7,
+    searchStatus: 'open',
+    skills: ['Go', 'SQL'],
+    ...more,
+  });
+}
+
+const READY = {
+  documentId: '01RESUME',
+  title: 'Sam résumé',
+  fileName: 'sam.pdf',
+  format: 'pdf',
+  status: 'ready',
+  isDefault: true,
+  version: 1,
+  createdAt: '2026-12-01T00:00:00Z',
+};
+
+/** The fake, with one ready résumé: its sections (`structured`) or, before them, its reading. */
+function withResume(api: ReturnType<typeof createFakeApi>, structured: boolean) {
+  const request = api.request.bind(api);
+  vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+    if (path === '/me/documents' && method === 'GET') return { documents: [READY] } as never;
+    if (path === '/me/documents/01RESUME/structured' && method === 'GET') {
+      if (!structured) throw new ApiError('conflict', { status: 409, code: 'not_structured' });
+      return {
+        savedAt: 'saved-1',
+        edited: false,
+        resume: {
+          contact: { name: 'Sam Example', links: [] },
+          skills: [],
+          experience: [
+            { id: 'e1', employer: 'Acme', title: 'Lead engineer', start: 'Mar 2021', bullets: [] },
+          ],
+          education: [{ id: 's1', school: 'State University', degree: 'BSc', details: [] }],
+          certifications: [],
+          projects: [],
+        },
+      } as never;
+    }
+    if (path === '/me/profile/suggestions') {
+      return {
+        status: 'ready',
+        documentId: '01RESUME',
+        profile: { skills: ['go'] },
+        experience: [{ company: 'Initech', title: 'Engineer', start: '2019-01', end: '2020-06' }],
+        education: [{ school: 'City College', degree: 'BA', end: '2018' }],
+      } as never;
+    }
+    return request(method, path, body);
+  });
+}
+
+describe('From your résumé (#674)', () => {
+  it('lists the roles and schools from the résumé’s sections, said to be read from it', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    withResume(api, true);
+    show(api);
+    await screen.findByRole('heading', { level: 3, name: 'Recent roles' });
+    await within(groupOf('Recent roles')).findByText('Lead engineer, Acme');
+    expect(within(groupOf('Recent roles')).getByText('Mar 2021 – present')).toBeTruthy();
+    expect(within(groupOf('Education')).getByText('BSc, State University')).toBeTruthy();
+    expect(
+      within(groupOf('Recent roles')).getByText('Read from your résumé: check it'),
+    ).toBeTruthy();
+    expect(facts('Experience')).toEqual(['Years of experience: 7 years']);
+    // The résumé's Edit opens its sections.
+    expect(screen.getByRole('button', { name: /Edit\s+Sam résumé/ })).toBeTruthy();
+    // The skills the reading found are said to come from it.
+    const have = screen.getByRole('heading', { level: 3, name: 'Skills you have' }).parentElement;
+    expect(within(have as HTMLElement).getByText('Read from your résumé: check it')).toBeTruthy();
+  });
+
+  it('shows what the reading found before the résumé has sections', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    withResume(api, false);
+    show(api);
+    await screen.findByRole('heading', { level: 3, name: 'Recent roles' });
+    await within(groupOf('Recent roles')).findByText('Engineer, Initech');
+    expect(within(groupOf('Recent roles')).getByText('2019-01 – 2020-06')).toBeTruthy();
+    expect(within(groupOf('Education')).getByText('BA, City College')).toBeTruthy();
+  });
+
+  it('says how to get there when there is no résumé yet', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    show(api);
+    await screen.findByRole('heading', { level: 3, name: 'Recent roles' });
+    const none = 'No résumé yet. Add one on Résumés, and what your deputy reads in it shows here.';
+    expect(await within(groupOf('Recent roles')).findByText(none)).toBeTruthy();
+  });
+
+  it('edits the years of experience, and refuses what isn’t a whole number', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    show(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Experience' }));
+    const field = screen.getByLabelText('Years of experience');
+    fireEvent.change(field, { target: { value: '7.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Enter a whole number of years, from 0 to 70.');
+    fireEvent.change(screen.getByLabelText('Years of experience'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Experience')).toEqual(['Years of experience: 8 years']));
+    expect(await api.request('GET', '/me/profile')).toMatchObject({
+      yearsExperience: 8,
+      firstName: 'Sam',
+    });
+  });
+});
+
+describe('Your search (#674)', () => {
+  it('shows the set-up’s answers and the search settings, and saves a change keeping the rest', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      seniority: ['senior'],
+      workplace: ['remote', 'hybrid'],
+      employmentTypes: ['full_time'],
+      locations: [{ city: 'Austin', country: 'US' }],
+      minSalary: { amount: 150000, currency: 'USD', period: 'year' },
+      sponsorsOnly: true,
+    });
+    show(api);
+    await waitFor(() =>
+      expect(facts('Level and how you work')).toEqual([
+        'Levels: Senior',
+        'Where: Remote, Hybrid',
+        'Job type: Full-time',
+      ]),
+    );
+    // #549's group, first in the section (its editor's tests are in ProfilePage.test.tsx).
+    expect(facts('Search status')).toEqual(['How actively you’re looking: Open to offers']);
+    expect(facts('Places and pay')).toEqual([
+      'Places: Austin, United States',
+      'Lowest pay: 150,000 USD a year',
+      'Leave out jobs that mention: Not added',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Places and pay' }));
+    fireEvent.change(screen.getByLabelText('Lowest pay (USD a year)'), {
+      target: { value: '160,000' },
+    });
+    fireEvent.change(screen.getByLabelText('Leave out jobs that mention'), {
+      target: { value: 'crypto\n\n  gambling ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(facts('Places and pay')).toContain('Leave out jobs that mention: crypto, gambling'),
+    );
+    expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+      version: 2,
+      minSalary: { amount: 160000, currency: 'USD', period: 'year' },
+      excludeKeywords: ['crypto', 'gambling'],
+      seniority: ['senior'],
+      locations: [{ city: 'Austin', country: 'US' }],
+      sponsorsOnly: true,
+    });
+  });
+});
+
+describe('what an assistant saved (#674)', () => {
+  const entry = (name: string, at: string, platform?: string): AuditEntry => ({
+    auditId: at,
+    name,
+    entity: { type: 'x', id: 'X' },
+    actor: 'user',
+    summary: name,
+    ...(platform ? { detail: { client: 'mcp', platform } } : {}),
+    at,
+  });
+
+  it('marks a thing by whoever saved it last, newest first', () => {
+    const marks = assistantSaves(
+      [
+        entry('skill_answers.saved', '2026-12-20T15:00:00Z', 'claude'),
+        entry('search.saved', '2026-12-20T14:00:00Z'),
+        entry('search.saved', '2026-12-19T14:00:00Z', 'claude'),
+        entry('questions.added', '2026-12-18T14:00:00Z', 'generic'),
+      ],
+      'an assistant',
+    );
+    expect(marks).toEqual({
+      skillAnswers: { name: 'Claude', at: '2026-12-20T15:00:00Z' },
+      // The shared client's apps aren't known by name.
+      questions: { name: 'an assistant', at: '2026-12-18T14:00:00Z' },
+    });
+  });
+
+  it('says on the page what Claude saved, and when', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    await api.request('PUT', '/me/skill-answers', {
+      version: 0,
+      entries: [{ skill: 'Kubernetes', answer: 'learning', jobIds: [] }],
+    });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
+      path.startsWith('/me/audit')
+        ? ({
+            entries: [
+              entry('skill_answers.saved', '2026-12-20T15:00:00Z', 'claude'),
+              entry('search.saved', '2026-12-20T15:00:00Z', 'claude'),
+            ],
+          } as never)
+        : request(method, path, body),
+    );
+    show(api);
+    const learning = (await screen.findByRole('list', { name: 'Skills you’ll learn' }))
+      .parentElement as HTMLElement;
+    expect(await within(learning).findByText('Saved by Claude on Dec 20')).toBeTruthy();
+    expect(
+      within(groupOf('Level and how you work')).getByText('Saved by Claude on Dec 20'),
+    ).toBeTruthy();
+    expect(within(groupOf('Search status')).queryByText(/Saved by/)).toBeNull();
+  });
+
+  it('shows no marks when the history can’t be read', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (path.startsWith('/me/audit')) throw new ApiError('server', { status: 500 });
+      return request(method, path, body);
+    });
+    show(api);
+    await screen.findByRole('heading', { level: 3, name: 'Level and how you work' });
+    await waitFor(() => expect(facts('Level and how you work')).toHaveLength(3));
+    expect(screen.queryByText(/Saved by/)).toBeNull();
+  });
+});

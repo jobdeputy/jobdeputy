@@ -26,9 +26,12 @@ export function Group({
   say,
   editor,
   editable = true,
+  note,
 }: {
   id: string;
   title: string;
+  /** #674: where what is shown came from (the résumé, an assistant), under the title. */
+  note?: ReactNode;
   /** What is saved, shown while the form is closed. */
   view: ReactNode;
   say: (words: string) => void;
@@ -84,6 +87,7 @@ export function Group({
           </div>
         )}
       </div>
+      {note}
       {editing
         ? editor({
             labelledBy: `${id}-title`,

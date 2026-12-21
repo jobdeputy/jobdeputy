@@ -71,6 +71,10 @@ import {
   tailoringApprovalInput,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
+import type { AuditEntry } from './saved-by.ts';
+
+/** #674: when the fake's Claude saved for the person: a fixed day, so screenshots hold. */
+const FAKE_ASSISTANT_AT = Date.parse('2026-12-20T15:00:00Z');
 
 /** Where the fake's upload forms point: nothing is sent anywhere. */
 const UPLOAD_URL = 'https://fake-upload.invalid/';
@@ -171,6 +175,25 @@ export function createFakeApi({
   let invites: string[] = ['you@example.org'];
   // #53: each person's application answers and voluntary answers, by path.
   const answers = new Map<string, Record<string, unknown>>();
+  /**
+   * #674: each person's audit history, newest first (`GET /me/audit`), for the saves the
+   * Profile marks: the person's own, and an assistant's (`detail.client` `mcp`).
+   */
+  const audits = new Map<string, AuditEntry[]>();
+  let lastAudit = 0;
+  const audit = (who: string, name: string, type: string, platform?: string, at = Date.now()) => {
+    lastAudit += 1;
+    const entry: AuditEntry = {
+      auditId: String(lastAudit).padStart(26, '0'),
+      name,
+      entity: { type, id: type.toUpperCase() },
+      actor: 'user',
+      summary: name,
+      ...(platform ? { detail: { client: 'mcp', platform } } : {}),
+      at: new Date(at).toISOString(),
+    };
+    audits.set(who, [entry, ...(audits.get(who) ?? [])]);
+  };
   const roles = new Map<string, Record<string, unknown>[]>();
   const documents = new Map<string, FakeDocument[]>();
   /** #479: résumés read on upload (their suggestions asked for), so they have a copy. */
@@ -617,7 +640,11 @@ export function createFakeApi({
           updatedAt: now,
         };
         profiles.set(me, next);
+        audit(me, 'profile.saved', 'profile');
         return next as T;
+      }
+      if (path.startsWith('/me/audit') && method === 'GET') {
+        return { entries: (audits.get(me) ?? []).slice(0, 50) } as T;
       }
       // #197: own AI keys and the default model source, as apps/api/src/ai.ts answers them.
       if (path === '/me/ai-keys' && method === 'GET') {
@@ -925,6 +952,7 @@ export function createFakeApi({
           }
           const next = { version: stored.version + 1, entries };
           answers.set(key, next);
+          audit(me, 'questions.saved', 'questions');
           return next as T;
         }
       }
@@ -948,6 +976,7 @@ export function createFakeApi({
             entries: checked.data.entries.map((entry) => ({ ...entry, at })),
           };
           answers.set(key, next);
+          audit(me, 'skill_answers.saved', 'skill_answers');
           return next as T;
         }
       }
@@ -975,6 +1004,7 @@ export function createFakeApi({
           }
           const next = { ...fields, version: current + 1 };
           answers.set(key, next);
+          audit(me, 'search.saved', 'search');
           return next as T;
         }
       }
@@ -1021,6 +1051,7 @@ export function createFakeApi({
           updatedAt: new Date().toISOString(),
         };
         profiles.set(me, next);
+        audit(me, 'profile.skillAdded', 'profile');
         return next as T;
       }
       const mine = roles.get(me) ?? [];
@@ -1403,6 +1434,37 @@ export function createFakeApi({
             startedAt: now() - 60_000 - 2 * crawlMs,
           });
           myTailorings.sort((a, b) => b.startedAt - a.startedAt);
+          // #674: while drafting, Claude also saved the person's answer to a skill the jobs
+          // asked for (save_skill_answers) and their search settings (save_search_settings).
+          const skillKey = `${me} /me/skill-answers`;
+          const kept = (answers.get(skillKey) as SkillAnswers | undefined) ?? {
+            version: 0,
+            entries: [],
+          };
+          answers.set(skillKey, {
+            version: kept.version + 1,
+            entries: [
+              ...kept.entries.filter((e) => e.skill !== 'Kubernetes'),
+              {
+                skill: 'Kubernetes',
+                answer: 'learning',
+                at: new Date(FAKE_ASSISTANT_AT).toISOString(),
+              },
+            ],
+          });
+          audit(me, 'skill_answers.saved', 'skill_answers', 'claude', FAKE_ASSISTANT_AT);
+          const searchKey = `${me} /me/preferences/search`;
+          const search = answers.get(searchKey);
+          answers.set(searchKey, {
+            locations: [],
+            employmentTypes: [],
+            seniority: [],
+            excludeKeywords: [],
+            ...search,
+            workplace: ['remote'],
+            version: (typeof search?.version === 'number' ? search.version : 0) + 1,
+          });
+          audit(me, 'search.saved', 'search', 'claude', FAKE_ASSISTANT_AT);
         }
         const drafts = query.get('drafts') === 'include';
         return {
