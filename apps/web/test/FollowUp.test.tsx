@@ -29,13 +29,15 @@ async function open(days: number, stage?: string) {
   const original = api.request.bind(api);
   const request = vi.spyOn(api, 'request');
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={queries}>
-      <ApiContext.Provider value={api}>
-        <ApplicationsPage />
-      </ApiContext.Provider>
-    </QueryClientProvider>,
-  );
+  const show = () =>
+    render(
+      <QueryClientProvider client={queries}>
+        <ApiContext.Provider value={api}>
+          <ApplicationsPage />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+  const page = { show, ...show() };
   const row = await screen.findByRole('row', { name: new RegExp(TITLE) });
   const marked = within(row).queryByText('Follow up') !== null;
   fireEvent.click(within(row).getByRole('button', { name: TITLE }));
@@ -58,7 +60,7 @@ async function open(days: number, stage?: string) {
     }) as typeof api.request);
     return (error?: Error) => answer(error);
   };
-  return { api, jobId, marked, section, saves, kept, hold, queries };
+  return { api, jobId, marked, section, saves, kept, hold, queries, page };
 }
 type Section = Awaited<ReturnType<typeof open>>['section'];
 const edit = (section: Section) => section.getByRole('button', { name: /^Edit the follow-up/ });
@@ -214,6 +216,77 @@ describe('Follow-up and contact (#555)', () => {
         /may not have saved/,
       ),
     );
+  });
+
+  const closeJob = async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: /Close|Applications/ })[0] as Element);
+    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
+  };
+  const said = () => document.getElementById('applications-failure')?.textContent;
+
+  it('closed and opened again before the save failed: still said', async () => {
+    const { section, hold } = await open(2);
+    const answer = hold();
+    fireEvent.click(edit(section));
+    press(section, 'Save');
+    await closeJob();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: TITLE }));
+    await screen.findByRole('region', { name: 'Follow-up and contact' });
+    answer(new ApiError('server', { status: 500 }));
+    await waitFor(() => expect(said()).toMatch(/may not have saved/));
+  });
+
+  it('another tab shown before the save failed: said on coming back, once', async () => {
+    const { section, hold, page } = await open(2);
+    const answer = hold();
+    fireEvent.click(edit(section));
+    press(section, 'Save');
+    await closeJob();
+    page.unmount();
+    answer(new ApiError('server', { status: 500 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const back = page.show();
+    expect(said()).toMatch(/may not have saved/);
+    back.unmount();
+    page.show();
+    expect(said()).toBe('');
+  });
+
+  it('saves on an application past the pages read, opened by its address', async () => {
+    const at = Date.now() - 8 * DAY;
+    let clock = at;
+    const api = createFakeApi({ delay: 0, crawlMs: 0, now: () => clock });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<Matches>('GET', '/me/matches');
+    const first = jobs.find((job) => job.title === TITLE) as JobSummary;
+    for (const job of [first, ...jobs.filter((each) => each !== first)].slice(0, 2)) {
+      clock += 60_000;
+      await api.request('PUT', `/me/jobs/${job.jobId}/stage`, { stage: 'applied', from: 'new' });
+    }
+    window.history.replaceState(null, '', `/applications/${first.jobId}`);
+    // The read of the job after the save never answers: only what was saved here is newer.
+    const original = api.request.bind(api);
+    let saved = false;
+    vi.spyOn(api, 'request').mockImplementation((async (...args: Parameters<typeof original>) => {
+      if (saved && args[0] === 'GET' && args[1] === `/me/jobs/${first.jobId}`) {
+        return new Promise(() => {});
+      }
+      if (args[1].endsWith('/follow-up')) saved = true;
+      return original(...args);
+    }) as typeof api.request);
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ApiContext.Provider value={api}>
+          <ApplicationsPage pageSize={1} />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const section = within(await screen.findByRole('region', { name: 'Follow-up and contact' }));
+    press(section, 'I followed up');
+    expect(await section.findByText(/^Reminder on /)).toBeTruthy();
   });
 
   it('nothing can be typed while it saves: it would be lost with the form', async () => {

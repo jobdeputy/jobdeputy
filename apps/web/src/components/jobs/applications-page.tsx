@@ -99,10 +99,14 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   if (missing && alone !== openId) setAlone(openId);
   const readsAlone = openId !== null && alone === openId && !inRows;
   const linked = useJob(readsAlone ? openId : null);
-  const linkedJob =
-    linked.data && linked.data.status !== 'new' && linked.data.appliedAt
-      ? newestFollowUp(linked.data, followUpsHere.get(linked.data.jobId))
-      : null;
+  // Kept between renders, as `rows` is: `lastOpen` below follows it by identity.
+  const linkedJob = useMemo(
+    () =>
+      linked.data && linked.data.status !== 'new' && linked.data.appliedAt
+        ? newestFollowUp(linked.data, followUpsHere.get(linked.data.jobId))
+        : null,
+    [linked.data, followUpsHere],
+  );
   // Which job is open now, for a save that answers after its pane was closed.
   const openNow = useRef(openId);
   useEffect(() => {
@@ -171,7 +175,18 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     count: number;
     /** Which file (`jobId:file`). */
     download?: string;
-  } | null>(null);
+  } | null>(() => {
+    const words = queries.getQueryData<string>(UNSAID);
+    return words ? { words, count: 1 } : null;
+  });
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    queries.removeQueries({ queryKey: UNSAID });
+    return () => {
+      here.current = false;
+    };
+  }, [queries]);
   // After More applications: where the focus goes once that read ends, however it ended.
   const firstNew = useRef<number | null>(null);
   // Only once a read of the next page has run and ended (not on a render before it starts).
@@ -282,6 +297,8 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   }
   /** #555: the application as it is now, wherever it is read (a save, or one that failed). */
   function followUpStale(jobId: string, words?: string) {
+    // Another tab is shown by now: said on coming back to Applications.
+    if (words && !here.current) queries.setQueryData(UNSAID, words);
     sentStale(words);
     void queries.invalidateQueries({ queryKey: ['jobs', jobId] });
   }
@@ -533,6 +550,9 @@ function AppliedOn({ job }: { job: JobSummary }) {
     <p className="m-0 text-sm font-[650] text-ink-soft">{fill(text.appliedOn, { date: day })}</p>
   );
 }
+
+/** #555: a failed save's words, when Applications was left before it answered. */
+const UNSAID = ['applications-unsaid'];
 
 /** How long the status line stays empty before new words (long enough to count as a change). */
 const SAY_AFTER_MS = 100;

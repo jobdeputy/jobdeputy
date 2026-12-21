@@ -408,6 +408,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsFollowUp,
   },
+  // #555: and its row, marked Follow up.
+  {
+    name: 'applications-due',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsDue,
+  },
   // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
   {
     name: 'applications-sent-change',
@@ -1555,6 +1563,14 @@ async function toApplicationsFollowUp(page: Page) {
   const pane = page.getByRole('region', { name: 'Follow-up and contact' });
   await pane.getByRole('button', { name: 'Save' }).click();
   await pane.getByRole('button', { name: 'I followed up' }).waitFor();
+}
+
+/** #555: closed again: the row says it is time to follow up. */
+async function toApplicationsDue(page: Page) {
+  await toApplicationsFollowUp(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.getByRole('table').getByText('Follow up', { exact: true }).waitFor();
 }
 
 /** A link that could not be read, its reason beside it. */

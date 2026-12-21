@@ -57,6 +57,14 @@ export function FollowUpSection({
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const edit = useRef<HTMLButtonElement>(null);
+  // The same job closed and opened again is another section: this one can say nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The button pressed goes with its form (or its reminder): Edit takes the focus.
   const [toEdit, setToEdit] = useState(0);
   useEffect(() => {
@@ -84,7 +92,7 @@ export function FollowUpSection({
       if (kind === 'not-found') onStale(fill(text.missing, named));
       else if (code === 'not-applied') onStale(fill(text.undone, named));
       // Closed meanwhile: nothing here to say it on, so the page says it.
-      else if (!isOpen()) onStale(fill(text.lost, named));
+      else if (!mounted.current || !isOpen()) onStale(fill(text.lost, named));
       else if (code === 'try-again') setError(text.busy);
       else if (kind === 'conflict' || kind === 'unsure' || kind === 'server') {
         onStale();
