@@ -809,3 +809,16 @@ describe('reconcile', () => {
     expect(reconcile(['A', 'B'], ['B'], ['B'])).toEqual({ titles: ['B'], changed: false });
   });
 });
+
+describe('Set it up, the search status (#546)', () => {
+  it('offers no daily-matches email: none is sent yet', async () => {
+    sessionStorage.clear();
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    await passResumeScreen();
+    expect(screen.queryByRole('checkbox', { name: /new matches/i })).toBeNull();
+    expect(screen.queryByText(/every day/i)).toBeNull();
+    // The other tick on this screen stays.
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+});

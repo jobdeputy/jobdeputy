@@ -92,7 +92,7 @@ export type GetStartedAnswers = {
   types: (typeof TYPES)[number][];
   city?: string | undefined;
   right?: (typeof RIGHTS)[number] | undefined;
-  /** #473: how soon they can start (days), and daily match alerts (not saved until they exist). */
+  /** #473: how soon they can start (days). */
   start?: (typeof STARTS)[number] | undefined;
   /** #473: from the résumé, as checked on the last screen. */
   headline?: string | undefined;
@@ -102,7 +102,6 @@ export type GetStartedAnswers = {
   education?: SuggestedSchool[] | undefined;
   /** #479: the résumé whose experience and education were changed (only when they were). */
   historyOf?: string | undefined;
-  alerts?: boolean | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
   /** The final step: job tips by email (optional), and when the terms were agreed. */
@@ -141,7 +140,7 @@ function keep(answers: GetStartedAnswers) {
 
 /** The set-up's screens, in order (#408). */
 const FLOW = [
-  // #473: six screens, the résumé first. Then how actively they look (with daily alerts), the
+  // #473: six screens, the résumé first. Then how actively they look, the
   // kind of roles (level by experience, then titles), the right to work, when they can start,
   // and last the name with the terms: a profile save needs the name, so the profile's answers
   // (the search status, the terms) are saved with it.
@@ -446,14 +445,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                     update({ status: answers.status === value ? undefined : value })
                   }
                 />
-                {/* #473: daily alerts, a quiet opt-in (kept with the answers until alerts exist). */}
-                <Tick
-                  id="get-started-alerts"
-                  checked={answers.alerts === true}
-                  onChange={(on) => update({ alerts: on })}
-                >
-                  {text.status.alerts}
-                </Tick>
+                {/* #546: no daily-matches email tick until that email exists. */}
                 <Tick
                   id="get-started-news"
                   checked={answers.marketing === true}
