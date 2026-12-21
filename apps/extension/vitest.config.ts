@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { coverage } from '../../vitest.shared.ts';
 
 export default defineConfig({
   test: {
+    coverage,
     environment: 'happy-dom',
     include: ['test/**/*.test.{ts,tsx}'],
     setupFiles: ['test/setup.ts'],

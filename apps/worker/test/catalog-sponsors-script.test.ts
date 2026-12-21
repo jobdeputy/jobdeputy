@@ -108,12 +108,30 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
         matched: 3,
         how: { exact: 1, alias: 1, prefix: 1 },
         oneWord: [{ boardKey: 'greenhouse:stripe', employer: 'Stripe', matchedName: 'STRIPE INC' }],
+        unnamed: [],
       },
-      gb: { matched: 1, how: { exact: 1, alias: 0, prefix: 0 }, oneWord: [] },
+      gb: { matched: 1, how: { exact: 1, alias: 0, prefix: 0 }, oneWord: [], unnamed: [] },
     });
     expect(formatCoverage(coverage)).toContain(
       'US (USCIS H-1B): 3 matched (exact 1, alias 1, prefix 1)',
     );
+  });
+
+  it('lists a board with no name whose address is an employer’s, and never matches it (#623)', () => {
+    const coverage = sponsorCoverage(
+      [
+        check('ashby:stripe', 'pass'),
+        check('ashby:nobody', 'pass'),
+        // Reviewed, though this source does not hold it: not to review again.
+        check('ashby:snowflake', 'pass'),
+      ],
+      maps,
+    );
+    expect(coverage.us).toMatchObject({
+      matched: 0,
+      unnamed: [{ boardKey: 'ashby:stripe', sourceName: 'STRIPE INC' }],
+    });
+    expect(formatCoverage(coverage)).toContain('    ashby:stripe: "STRIPE INC"?');
   });
 
   it('counts a board checked twice once, by its latest check', () => {

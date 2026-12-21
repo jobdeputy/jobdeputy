@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { coverage } from '../vitest.shared.js';
 
 export default defineConfig({
   test: {
+    coverage,
     // Template tests do not need real Lambda bundles. Skipping esbuild bundling
     // (the CDK "bundling-stacks" context, read from CDK_CONTEXT_JSON) keeps
     // synth fast and deterministic on cold CI runners. `pnpm synth` and
