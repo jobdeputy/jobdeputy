@@ -132,6 +132,31 @@ export const searchWords = (text: string): string[] =>
     .toLowerCase()
     .match(/\.?[\p{L}\p{N}]+[+#]*/gu) ?? [];
 
+/**
+ * Short forms people type and employers write, as the words they stand for, read the same on both
+ * sides: "sr sde" finds "Senior Software Engineer", and "software engineer" finds "SDE II". An SDE
+ * is a "software engineer" here, not a "software development engineer" as in the IT pack: every
+ * word asked for must be there, and most employers leave "development" out.
+ */
+const SHORT_FORMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['sr', ['senior']],
+  ['snr', ['senior']],
+  ['jr', ['junior']],
+  ['swe', ['software', 'engineer']],
+  ['sde', ['software', 'engineer']],
+  ['sdet', ['software', 'engineer', 'test']],
+  ['sre', ['site', 'reliability', 'engineer']],
+  ['mle', ['machine', 'learning', 'engineer']],
+  ['ml', ['machine', 'learning']],
+  ['ai', ['artificial', 'intelligence']],
+  ['fullstack', ['full', 'stack']],
+  ['k8s', ['kubernetes']],
+]);
+
+/** A title's, a company's or a query's words, its short forms written out. */
+export const titleWords = (text: string): string[] =>
+  searchWords(text).flatMap((word) => SHORT_FORMS.get(word) ?? [word]);
+
 /** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
 const holds = (text: readonly string[], asked: readonly string[]) =>
   asked.every((word) =>
@@ -148,7 +173,7 @@ function kept(line: SnapshotLine): Kept | undefined {
   const sponsorship = jobSponsorship(line.facets?.sponsorship as TextSponsorship, line.sponsor);
   const posted = Date.parse(line.postedAt ?? '');
   const seen = Date.parse(line.firstSeenAt);
-  const title = searchWords(line.title);
+  const title = titleWords(line.title);
   return {
     job: {
       title: line.title,
@@ -168,7 +193,7 @@ function kept(line: SnapshotLine): Kept | undefined {
     },
     adapter: line.source.adapter,
     title,
-    text: [...title, ...searchWords(companyName)],
+    text: [...title, ...titleWords(companyName)],
     places: line.locations.map((p) =>
       searchWords([p.text, p.city ?? '', p.region ?? ''].join(' ')),
     ),
@@ -244,7 +269,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const country = asked === 'UK' ? 'GB' : asked;
     if (!countries.includes(country)) return { jobs: [], total: 0, countries };
 
-    const words = searchWords(search.query ?? '');
+    const words = titleWords(search.query ?? '');
     const place = searchWords(search.place ?? '');
     const matches = ({ job, ...have }: Kept) =>
       on.has(have.adapter) &&

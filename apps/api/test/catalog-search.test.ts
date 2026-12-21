@@ -9,6 +9,7 @@ import {
   SEARCH_CACHE_MS,
   SEARCH_FAMILIES,
   searchWords,
+  titleWords,
 } from '../src/catalog-search.js';
 
 const line = (id: string, over: Partial<SnapshotLine> = {}): SnapshotLine => ({
@@ -283,6 +284,41 @@ describe('the catalog search (#608)', () => {
       now: () => 0,
     });
     await expect(search({ country: 'US' })).rejects.toBeInstanceOf(CatalogUnavailableError);
+  });
+
+  it('reads short forms as the words they stand for, asked for or written in a title', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Software Engineer' }),
+          line('2', { title: 'Sr. Software Development Engineer' }),
+          line('3', { title: 'SDE II' }),
+          line('4', { title: 'Senior Product Designer' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sr sde')).toEqual(['1', '2']);
+    expect(await ids('Sr. SWE')).toEqual(['1', '2']);
+    expect(await ids('software engineer')).toEqual(['1', '2', '3']);
+    expect(await ids('sr')).toEqual(['1', '2', '4']);
+  });
+
+  it('writes out short forms as whole words only', () => {
+    expect(titleWords('Sr. ML/AI Engineer, Fullstack')).toEqual([
+      'senior',
+      'machine',
+      'learning',
+      'artificial',
+      'intelligence',
+      'engineer',
+      'full',
+      'stack',
+    ]);
+    expect(titleWords('Email SDEs')).toEqual(['email', 'sdes']);
   });
 
   it('splits words as they are asked for', () => {
