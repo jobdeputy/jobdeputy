@@ -267,14 +267,20 @@ jobs:
         # [1, 2, … total], from the lint job: 8 on a PR, 16 on main.
         shard: ${{ fromJSON(needs.lint.outputs.shards) }}
     steps:
-      # The runner's disk filled during the suite (ENOSPC on #23, #25, #38). The image carries
-      # toolchains this job never uses; removing them frees about 20 GB. The space is logged before
-      # and after the suite, so a run that fills it again shows by how much.
-      - name: Free disk space
+      # The disk filled during the suite when it ran in one job (ENOSPC on #23, #25, #38), so each
+      # part first removed toolchains it never uses, which took 1 to 3 minutes. Now (#622,
+      # measured 2026-12-21) a runner starts with 85 GB free and a part uses about 3, so that is
+      # done only on a runner that starts with little. The space is logged before and after the
+      # suite, so a run that fills it again shows by how much.
+      - name: Free disk space, only if there is little
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+          free=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
+          if [ "${free:-0}" -lt 20 ]; then
+            echo "Only ${free:-?} GB free: removing toolchains this job never uses."
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -328,13 +334,26 @@ jobs:
           SETUP: ${{ needs.lint.outputs.setup }}
           E2E_DEVICES: ${{ needs.lint.outputs.devices }}
           TOTAL: ${{ needs.lint.outputs.total }}
+          SHARD: ${{ matrix.shard }}
         run: |
           # Not here: the look comparisons (the "Looks as approved" job runs them), and the
           # set-up's own tests (@set-up) when the PR leaves the set-up alone.
           skip=("looks as approved")
           [ "$SETUP" = "false" ] && skip+=("@set-up")
-          pnpm --filter @jobdeputy/web test:e2e --shard="${{ matrix.shard }}/$TOTAL" \
-            --grep-invert "$(IFS='|'; echo "${skip[*]}")"
+          invert="$(IFS='|'; echo "${skip[*]}")"
+          # #622: every TOTALth test of Playwright's own list (scripts/browser-test-part.mjs), not
+          # --shard: that gives a part tests in a row, and the slow ones (the screenshot proof)
+          # come in a row, so one part took 85 seconds and another 613.
+          list="$RUNNER_TEMP/part-tests.txt"
+          pnpm --filter @jobdeputy/web exec playwright test --list --grep-invert "$invert" \
+            > "$RUNNER_TEMP/all-tests.txt"
+          node scripts/browser-test-part.mjs "$SHARD" "$TOTAL" < "$RUNNER_TEMP/all-tests.txt" > "$list"
+          # Playwright must find every test of the part in the list it is given (a title with
+          # "›" in it would be left out without a word).
+          pnpm --filter @jobdeputy/web exec playwright test --list --test-list="$list" \
+            --grep-invert "$invert" > "$RUNNER_TEMP/part-found.txt"
+          node scripts/browser-test-part.mjs check "$list" < "$RUNNER_TEMP/part-found.txt"
+          pnpm --filter @jobdeputy/web test:e2e --test-list="$list" --grep-invert "$invert"
       - name: Keep this part's failed tests for the PR's next run
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -419,7 +438,10 @@ jobs:
   baseline:
     name: Keep main's screenshots
     needs: browser-tests
-    if: github.event_name == 'push'
+    # !cancelled(): without a status check of its own, this job is skipped whenever a job above
+    # it was (GitHub's rule), and on main "Last run's failures first" always is. So it never ran
+    # after 2026-12-06, and PRs were compared with that day's screenshots (#622).
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.browser-tests.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

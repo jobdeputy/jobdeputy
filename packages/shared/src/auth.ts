@@ -188,21 +188,40 @@ export type FixedTestRole = keyof typeof FIXED_TEST_ACCOUNTS;
  */
 export const INTEGRATION_SLOTS = 3;
 
-/** A fixed account's address in a slot: slot 1 is `fixed-main@…`, slot 2 `fixed-main-s2@…`. */
-export function fixedTestAccount(role: FixedTestRole, slot = 1): string {
+/**
+ * Decision 0026, amended 2026-12-21 (#622): how many test files of one integration run go at
+ * once. Each file wipes its accounts before it starts, so files that run side by side need
+ * accounts of their own: each lane has its own four, in every slot. Lane 1's are the slot's
+ * addresses as they were.
+ */
+export const INTEGRATION_LANES = 3;
+
+/**
+ * A fixed account's address in a slot and a lane: slot 1, lane 1 is `fixed-main@…`; slot 2
+ * `fixed-main-s2@…`; lane 3 `fixed-main-l3@…`; slot 2, lane 3 `fixed-main-s2-l3@…`.
+ */
+export function fixedTestAccount(role: FixedTestRole, slot = 1, lane = 1): string {
   if (!Number.isInteger(slot) || slot < 1 || slot > INTEGRATION_SLOTS) {
     throw new Error(`No Integration slot ${slot}: slots are 1 to ${INTEGRATION_SLOTS}`);
   }
-  const address = FIXED_TEST_ACCOUNTS[role];
-  return slot === 1 ? address : address.replace('@', `-s${slot}@`);
+  if (!Number.isInteger(lane) || lane < 1 || lane > INTEGRATION_LANES) {
+    throw new Error(`No Integration lane ${lane}: lanes are 1 to ${INTEGRATION_LANES}`);
+  }
+  const tag = `${slot === 1 ? '' : `-s${slot}`}${lane === 1 ? '' : `-l${lane}`}`;
+  return FIXED_TEST_ACCOUNTS[role].replace('@', `${tag}@`);
 }
 
-/** Every slot's fixed accounts: `DELETE /me` refuses them and only they may `POST /test/reset`. */
+/**
+ * Every slot's and lane's fixed accounts: `DELETE /me` refuses them and only they may
+ * `POST /test/reset`.
+ */
 export function isFixedTestAccount(email: string): boolean {
   const normalized = email.trim().toLowerCase();
   const roles = Object.keys(FIXED_TEST_ACCOUNTS) as FixedTestRole[];
   for (let slot = 1; slot <= INTEGRATION_SLOTS; slot += 1) {
-    if (roles.some((role) => fixedTestAccount(role, slot) === normalized)) return true;
+    for (let lane = 1; lane <= INTEGRATION_LANES; lane += 1) {
+      if (roles.some((role) => fixedTestAccount(role, slot, lane) === normalized)) return true;
+    }
   }
   return false;
 }
