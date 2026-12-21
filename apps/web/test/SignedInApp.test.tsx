@@ -270,7 +270,8 @@ describe('the signed-in app', () => {
     await back();
     // Still there: Continue works at once, with no second upload.
     const list = await screen.findByRole('list', { name: 'Your résumé' });
-    expect(await within(list).findByText('Ready')).toBeTruthy();
+    // Ready from its first frame: not checked, or said to be ready, again.
+    expect(within(list).getByText('Ready')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
     expect(
@@ -287,6 +288,38 @@ describe('the signed-in app', () => {
       (await api.request<{ documents: unknown[] }>('GET', '/me/documents')).documents,
     ).toHaveLength(1);
   });
+
+  it('keeps “Any level” after a look back at the same résumé (#682)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    let ready = false;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
+      path === '/me/profile/suggestions' && !ready
+        ? ({ status: 'reading' } as never)
+        : request(method, path, body),
+    );
+    await toStatus(api);
+    const toKind = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+      await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    };
+    await toKind();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Software engineer' }));
+    ready = true;
+    await screen.findByRole('checkbox', { name: 'Senior software engineer' }, { timeout: 5_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { level: 1, name: FIRST });
+    await screen.findByRole('list', { name: 'Your résumé' });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    await toKind();
+    await screen.findByRole('checkbox', { name: 'Senior software engineer' });
+    expect((screen.getByLabelText('Your level, by experience') as HTMLSelectElement).value).toBe(
+      '',
+    );
+  }, 10_000);
 
   it('forgets what the last résumé said when another is given (#547)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });

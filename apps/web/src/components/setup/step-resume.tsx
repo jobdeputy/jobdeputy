@@ -239,6 +239,12 @@ function ResumeForm({
 
   const polled = useDocument(held.kind === 'document' ? held.document : null, checkEvery);
   const document = held.kind === 'document' ? (polled.data ?? held.document) : null;
+  // Its latest status too: a ready résumé is still ready on Back, not being checked again.
+  const latest = polled.data;
+  useEffect(() => {
+    if (!latest) return;
+    listed((list) => list.map((each) => (each.documentId === latest.documentId ? latest : each)));
+  }, [latest, listed]);
   // The polling stopped because asking again can't help: nothing is being followed any more.
   const pollEnded = isFinal(polled.error) ? refusalText(polled.error) : null;
   const checking = document !== null && isChecking(document) && pollEnded === null;
