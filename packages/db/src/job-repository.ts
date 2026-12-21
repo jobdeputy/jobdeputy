@@ -1143,6 +1143,13 @@ export class JobRepository {
         values[key] = was;
       }
     }
+    // #555: and its follow-up, so one saved meanwhile is never erased by an undo unseen, nor missing
+    // from the job returned: the change is tried again on the job as it is now.
+    if (job.followUp === undefined) conditions.push('attribute_not_exists(followUp)');
+    else {
+      conditions.push('followUp.savedAt = :wasFollowUp');
+      values[':wasFollowUp'] = job.followUp.savedAt;
+    }
     // #518: a matched brought job's cooldown items include its board's, chosen by its match as
     // read: that match changed meanwhile fails the write, and the change is tried again from a
     // fresh read (each value a scalar, as dropMatchedApply compares them). Without a board item

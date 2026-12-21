@@ -832,7 +832,7 @@ describe('JobRepository.setStage (#52)', () => {
       'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume REMOVE #ttl',
     );
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp)',
     );
     expect(u?.ExpressionAttributeValues).toEqual({
       ':stage': 'applied',
@@ -939,6 +939,36 @@ describe('JobRepository.setStage (#52)', () => {
     const items = (txs[1] as TransactWriteCommand).input.TransactItems;
     expect(items?.at(-2)?.Put?.TableName).toBe('Usage');
     expect(items?.at(-1)).toBe(guard);
+  });
+
+  it('#555: a follow-up saved between the read and the write is read again, never lost unseen', async () => {
+    const job = { jobId: J, status: 'applied', appliedAt: NOW.toISOString() };
+    const followUp = { contact: { name: 'Robin' }, savedAt: '2026-10-10T11:59:59.000Z' };
+    let writes = 0;
+    const { c, send } = client((cmd) => {
+      if (cmd instanceof GetCommand) return { Item: writes === 0 ? job : { ...job, followUp } };
+      if (cmd instanceof TransactWriteCommand) {
+        writes += 1;
+        // As DynamoDB answers: only a write that checks the follow-up as read is refused.
+        const condition = cmd.input.TransactItems?.[0]?.Update?.ConditionExpression ?? '';
+        if (writes === 1 && condition.includes('attribute_not_exists(followUp)')) {
+          throw Object.assign(new Error('cancelled'), {
+            name: 'TransactionCanceledException',
+            CancellationReasons: [{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }],
+          });
+        }
+        return {};
+      }
+      throw new Error('unexpected command');
+    });
+    const change = { stage: 'interviewing', from: 'applied' } as const;
+    const r = await repo(c).setStage(USER, J, change, audit, async () => 999);
+    expect(r).toMatchObject({ kind: 'ok', job: { status: 'interviewing', followUp } });
+    const last = send.mock.calls.map((x) => x[0]).filter((x) => x instanceof TransactWriteCommand);
+    expect(last).toHaveLength(2);
+    expect(
+      (last[1] as TransactWriteCommand).input.TransactItems?.[0]?.Update?.ExpressionAttributeValues,
+    ).toMatchObject({ ':wasFollowUp': followUp.savedAt });
   });
 
   it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
@@ -1524,7 +1554,7 @@ describe('JobRepository.setStage (#52)', () => {
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
     );
     expect(u?.ExpressionAttributeNames).not.toHaveProperty('#ttl');
   });

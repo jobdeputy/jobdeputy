@@ -90,18 +90,35 @@ export interface FollowUp {
 
 /**
  * #555: the day (yyyy-mm-dd) to follow up on a job, or undefined when there is none: only a job
- * still at `applied` waits for a reply, and the person can turn the reminder off.
+ * still at `applied` waits for a reply, and the person can turn the reminder off. The default counts
+ * from the day they applied where they are (`timeZone`, an IANA name), not the UTC day.
  */
-export function followUpDate(job: {
-  status: JobStage;
-  appliedAt?: string | undefined;
-  followUp?: Pick<FollowUp, 'on'> | undefined;
-}): string | undefined {
+export function followUpDate(
+  job: {
+    status: JobStage;
+    appliedAt?: string | undefined;
+    followUp?: Pick<FollowUp, 'on'> | undefined;
+  },
+  timeZone: string,
+): string | undefined {
   if (job.status !== 'applied' || !job.appliedAt) return undefined;
   const on = job.followUp?.on;
   if (on !== undefined) return on === 'none' ? undefined : on;
-  const due = Date.parse(job.appliedAt) + FOLLOW_UP_DAYS * 86_400_000;
-  return Number.isFinite(due) ? new Date(due).toISOString().slice(0, 10) : undefined;
+  const applied = new Date(job.appliedAt);
+  if (Number.isNaN(applied.getTime())) return undefined;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(applied);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  // Days added on the calendar (UTC has no clock changes), so never one off over a DST change.
+  return new Date(Date.UTC(part('year'), part('month') - 1, part('day') + FOLLOW_UP_DAYS))
+    .toISOString()
+    .slice(0, 10);
 }
 
 /**
