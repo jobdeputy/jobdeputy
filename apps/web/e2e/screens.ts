@@ -667,6 +667,17 @@ function showsLoader(screen: Screen): boolean {
   return Boolean(screen.blockScript) || screen.clockUpTo !== undefined;
 }
 
+/**
+ * #650: the boot loader has left the page. A screen with little to wait for (the credits, the
+ * help page) was ready under the loader, which stays 500 ms once it has been seen and then fades:
+ * on a slow runner it was shot with the loader over it, on a quick one without, and the PR's
+ * comment listed it as changed. At once when the boot was too quick for the loader to be seen.
+ */
+async function loaderGone(page: Page, screen: Screen) {
+  if (showsLoader(screen)) return;
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
+}
+
 export async function showScreen(page: Page, screen: Screen) {
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -696,13 +707,8 @@ export async function showScreen(page: Page, screen: Screen) {
       await page.clock.runFor(CLOCK_STEP);
     }
   }
-  if (showsLoader(screen) === false) {
-    // #650: a screen with little to wait for (the credits, the help page) was ready under the
-    // boot loader, which stays 500 ms once it has been seen and then fades: on a slow runner it
-    // was shot with the loader over it, on a quick one without, and the PR's comment listed it
-    // as changed. Gone before the walk goes on (at once, when the boot was too quick to show it).
-    await page.locator('#boot-loader').waitFor({ state: 'detached' });
-  }
+  // Before the walk goes on: its steps may stop the clock, which the loader's timers need.
+  await loaderGone(page, screen);
   if (screen.firstStep) {
     await page
       .getByRole('list', { name: 'How your deputy works' })
@@ -733,6 +739,9 @@ export async function showScreen(page: Page, screen: Screen) {
   for (const ready of [screen.ready ?? []].flat()) {
     await page.locator(ready).first().waitFor();
   }
+  // And again at the end: the test build's sign-up (`open`) loads the page a second time, with
+  // a loader of its own.
+  await loaderGone(page, screen);
   await page.evaluate(() => document.fonts.ready);
 }
 
