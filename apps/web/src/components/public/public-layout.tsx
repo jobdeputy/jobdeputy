@@ -1,20 +1,20 @@
 import { type ReactNode, useEffect } from 'react';
+import { HOME_HEAD, type PageHead, showHead } from '@/components/public/page-head.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
-import { copy, fill } from '@/copy/index.ts';
 
 /**
  * #304: the frame of a public page (privacy, help): the brand and a way into the app over the
  * page, the footer under it. The same for everyone, signed in or not, so a store's reviewer and a
- * signed-in person see one page. The tab's title names the page.
+ * signed-in person see one page. The tab's title and the description name the page.
  */
 export function PublicLayout({
-  title,
+  head,
   header,
   colourFields = false,
   wide = false,
   children,
 }: {
-  title: string;
+  head: PageHead;
   /** #408: the landing's header (`SiteHeader away`). */
   header: ReactNode;
   /** The landing hero's soft colour fields behind the top of the page (the ATS checker). */
@@ -30,12 +30,10 @@ export function PublicLayout({
     if (id) document.getElementById(id)?.scrollIntoView?.();
   }, []);
   useEffect(() => {
-    const before = document.title;
-    document.title = fill(copy.nav.pageTitle, { page: title });
-    return () => {
-      document.title = before;
-    };
-  }, [title]);
+    showHead(head);
+    // Not what was there before: opened at this page, that is this page's own (#603).
+    return () => showHead(HOME_HEAD);
+  }, [head]);
   return (
     <div className="relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-background">
       {colourFields && <ColourFields />}

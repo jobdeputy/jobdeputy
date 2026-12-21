@@ -10,7 +10,7 @@ import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
 import { WebDnsStack } from '../lib/web-dns-stack.js';
-import { CLOSED_ROBOTS_TXT, redirectFunctionCode, WebStack, webCsp } from '../lib/web-stack.js';
+import { CLOSED_ROBOTS_TXT, viewerRequestCode, WebStack, webCsp } from '../lib/web-stack.js';
 
 function stack(name: string, webContentDir?: string): Template {
   const app = buildApp({ stage: 'dev', env: {}, ...(webContentDir ? { webContentDir } : {}) });
@@ -71,13 +71,13 @@ describe('web app hosting (decision 0011)', () => {
       expect(records.some((r) => new RegExp(`^${id}[0-9A-F]{8}$`).test(r))).toBe(true);
     }
     expect(Object.keys(prodWeb.findResources('AWS::CloudFront::Function'))).toHaveLength(1);
-    // Dev has no redirect: no function.
-    expect(Object.keys(web.findResources('AWS::CloudFront::Function'))).toHaveLength(0);
+    // Prod's function keeps its id, so a deploy changes its code and never replaces it.
+    expect(Object.keys(prodWeb.findResources('AWS::CloudFront::Function'))[0]).toMatch(/^Redirect/);
   });
 
   it('the redirect keeps the path and query, and lets the site itself through', () => {
     // biome-ignore lint/security/noGlobalEval: the function's own source, run as CloudFront would.
-    const handler = new Function(`${redirectFunctionCode('jobdeputy.com')}; return handler;`)() as (
+    const handler = new Function(`${viewerRequestCode('jobdeputy.com')}; return handler;`)() as (
       e: unknown,
     ) => { statusCode?: number; headers?: { location?: { value: string } } };
     const request = (host: string, uri: string, querystring = {}) => ({
@@ -97,6 +97,38 @@ describe('web app hosting (decision 0011)', () => {
     expect(handler(request('www.jobdeputy.com', '/')).headers?.location?.value).toBe(
       'https://jobdeputy.com/',
     );
+  });
+
+  it('asks for the page the build rendered at a path without an extension (#603)', () => {
+    for (const [stage, domain] of [
+      ['dev', 'dev.jobdeputy.com'],
+      ['prod', 'jobdeputy.com'],
+    ] as const) {
+      const app = buildApp({ stage, env: {} });
+      const site = Template.fromStack(app.node.findChild(`jobdeputy-${stage}-web`) as never);
+      const [fn] = Object.values(site.findResources('AWS::CloudFront::Function'));
+      site.hasResourceProperties('AWS::CloudFront::Distribution', {
+        DistributionConfig: Match.objectLike({
+          DefaultCacheBehavior: Match.objectLike({
+            FunctionAssociations: [Match.objectLike({ EventType: 'viewer-request' })],
+          }),
+        }),
+      });
+      // The deployed source itself, run as CloudFront would.
+      const handler = new Function(`${fn?.Properties.FunctionCode}; return handler;`)() as (
+        e: unknown,
+      ) => { uri: string };
+      const asked = (uri: string) =>
+        handler({ request: { uri, querystring: {}, headers: { host: { value: domain } } } }).uri;
+      expect(asked('/')).toBe('/home.html');
+      expect(asked('/ats-checker')).toBe('/ats-checker.html');
+      expect(asked('/help/')).toBe('/help.html');
+      // An app page: no such file, so index.html answers (the 403 and 404 rule below).
+      expect(asked('/matches/abc')).toBe('/matches/abc.html');
+      for (const file of ['/index.html', '/config.json', '/robots.txt', '/assets/app-1a.js']) {
+        expect(asked(file)).toBe(file);
+      }
+    }
   });
 
   it('leaves managed login’s own address out of prod’s first deploy (#305, decision 0021)', () => {

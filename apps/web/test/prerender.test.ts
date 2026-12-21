@@ -1,0 +1,87 @@
+// @vitest-environment node
+// The build renders these pages in Node: with no window here, a page that needs one fails the test.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { fillHtmlCopy } from '../html-copy.ts';
+import { pageHtml } from '../prerender.ts';
+import { PUBLIC_PATHS } from '../src/components/public/public-paths.ts';
+import { copy } from '../src/copy/index.ts';
+import { plainMarkup, prerenderedPages } from '../src/prerender.tsx';
+
+const shell = fillHtmlCopy(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
+const pages = prerenderedPages();
+const file = (name: string) => {
+  const page = pages.find((one) => one.file === name);
+  if (!page) throw new Error(`No ${name}`);
+  return pageHtml(shell, page);
+};
+const text = (html: string) => html.replace(/<[^>]+>/g, '');
+
+describe('the public pages’ own HTML (#603)', () => {
+  it('is written for the landing and every public page', () => {
+    expect(pages.map((page) => page.file)).toEqual([
+      'home.html',
+      ...PUBLIC_PATHS.map((path) => `${path.slice(1)}.html`),
+    ]);
+  });
+
+  it('gives each page its own title and description, one h1, and the app’s script', () => {
+    const heads = pages.map((page) => {
+      const html = pageHtml(shell, page);
+      expect(html.match(/<h1>/g)).toHaveLength(1);
+      expect(html.match(/<title>/g)).toHaveLength(1);
+      expect(html.match(/<meta name="description"/g)).toHaveLength(1);
+      expect(html).toContain('src="/src/main.tsx"');
+      return `${page.title}|${page.description}`;
+    });
+    expect(new Set(heads).size).toBe(pages.length);
+  });
+
+  it('carries the ATS checker’s words and questions', () => {
+    const html = file('ats-checker.html');
+    expect(html).toContain(`<title>${copy.atsPage.tabTitle} · JobDeputy</title>`);
+    expect(text(/<h1>.*?<\/h1>/.exec(html)?.[0] ?? '')).toContain(copy.atsPage.titleLines[0]);
+    const data = JSON.parse(
+      /<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)?.[1] ?? '',
+    );
+    expect(data['@type']).toBe('FAQPage');
+    expect(data.mainEntity).toHaveLength(copy.atsPage.faq.length);
+    expect(file('help.html')).not.toContain('ld+json');
+  });
+
+  it('keeps the text out of sight and free of what the CSP refuses', () => {
+    for (const page of pages) {
+      expect(pageHtml(shell, page)).toMatch(/<div id="root"[^>]*><div class="hidden">/);
+      expect(page.body).not.toMatch(/<[^>]+ (?:style|on\w+)=|<script|<svg|<img/);
+    }
+  });
+
+  it('fails the build when index.html lacks a place to write to', () => {
+    const [page] = pages;
+    if (!page) throw new Error('No pages');
+    expect(() => pageHtml(shell.replace('id="root"', 'id="app"'), page)).toThrow('has no #root');
+    expect(() => pageHtml('<title>x</title>', page)).toThrow('has no description');
+  });
+
+  it('writes text as text: a title cannot close its tag, nor the data its script', () => {
+    const html = pageHtml(shell, {
+      file: 'x.html',
+      title: 'a </title><b>',
+      description: '"><b>',
+      body: '<p>$& $1</p>',
+      jsonLd: '{"a":"</script><b>"}',
+    });
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('<p>$& $1</p>');
+  });
+});
+
+describe('plainMarkup', () => {
+  it('keeps text, headings and links, and drops the rest', () => {
+    expect(
+      plainMarkup(
+        '<h2 class="a" id="b">Hi<!-- --> &lt;you&gt;</h2><div><span style="x"><svg a="1"><path d=""></path></svg></span></div><img src="/a.png"/><a class="c" href="/help">Help</a>',
+      ),
+    ).toBe('<h2>Hi &lt;you&gt;</h2><a href="/help">Help</a>');
+  });
+});

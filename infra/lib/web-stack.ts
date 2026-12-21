@@ -77,14 +77,25 @@ export interface WebRedirectTarget {
 }
 
 /**
- * Decision 0032: a CloudFront Function (viewer request) that sends any other host to `domain`
- * with a 301, keeping the path and query. The site's own host passes through untouched.
+ * The site's CloudFront Function (viewer request; a behaviour takes only one).
+ *
+ * Decision 0032: it sends any other host to `domain` with a 301, keeping the path and query.
+ *
+ * #603: on the site's own host, a path without an extension asks S3 for the page the build
+ * rendered for it (`/help` for `/help.html`, `/` for `/home.html`). A path with no such file still
+ * gets index.html, the app (`errorResponses`), so this needs no list of pages, and works with a
+ * build that has none.
  */
-export function redirectFunctionCode(domain: string): string {
+export function viewerRequestCode(domain: string): string {
   return `function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value : '';
-  if (host === ${JSON.stringify(domain)}) return request;
+  if (host === ${JSON.stringify(domain)}) {
+    var path = request.uri.replace(/\\/+$/, '');
+    if (path === '') request.uri = '/home.html';
+    else if (path.slice(path.lastIndexOf('/')).indexOf('.') === -1) request.uri = path + '.html';
+    return request;
+  }
   var parts = [];
   var query = request.querystring;
   for (var key in query) {
@@ -189,14 +200,12 @@ export class WebStack extends Stack {
           }
         : { validation: CertificateValidation.fromDns(props.zone) }),
     });
-    const redirectFunction =
-      redirects.length > 0
-        ? new EdgeFunction(this, 'Redirect', {
-            comment: `301 to ${props.domain} (decision 0032)`,
-            runtime: FunctionRuntime.JS_2_0,
-            code: FunctionCode.fromInline(redirectFunctionCode(props.domain)),
-          })
-        : undefined;
+    // Its id is from when it only redirected; a new one would replace prod's function.
+    const viewerRequest = new EdgeFunction(this, 'Redirect', {
+      comment: `Rendered pages (#603), and 301 to ${props.domain} (decision 0032)`,
+      runtime: FunctionRuntime.JS_2_0,
+      code: FunctionCode.fromInline(viewerRequestCode(props.domain)),
+    });
 
     const headers = new ResponseHeadersPolicy(this, 'SecurityHeaders', {
       securityHeadersBehavior: {
@@ -248,13 +257,9 @@ export class WebStack extends Stack {
         allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
         responseHeadersPolicy: headers,
         compress: true,
-        ...(redirectFunction
-          ? {
-              functionAssociations: [
-                { function: redirectFunction, eventType: FunctionEventType.VIEWER_REQUEST },
-              ],
-            }
-          : {}),
+        functionAssociations: [
+          { function: viewerRequest, eventType: FunctionEventType.VIEWER_REQUEST },
+        ],
       },
       // A single-page app: an unknown path is a client-side route, so serve index.html.
       // The bucket is private, so a missing object answers 403, not 404.

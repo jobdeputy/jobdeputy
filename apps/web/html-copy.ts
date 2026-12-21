@@ -9,6 +9,11 @@ const ESCAPES: Record<string, string> = {
   "'": '&#39;',
 };
 
+/** `text` for an HTML text or attribute. */
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (character) => ESCAPES[character] ?? character);
+}
+
 /**
  * Fills an HTML page's `{{copy.<path>}}` slots from en.ts, escaped, so words the page shows before
  * any script runs (the boot loader's) live with the rest of the copy. A slot naming no text fails
@@ -22,7 +27,7 @@ export function fillHtmlCopy(html: string, page = 'index.html', copy: object = e
     if (typeof value !== 'string') {
       throw new Error(`${page} names {{copy.${path}}}, which is not a text in en.ts.`);
     }
-    return value.replace(/[&<>"']/g, (character) => ESCAPES[character] ?? character);
+    return escapeHtml(value);
   });
 }
 
