@@ -1,5 +1,6 @@
 import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
+import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
@@ -68,6 +69,11 @@ export interface JobSummary {
   materials?: { coverLetterDocumentId?: string };
   /** #551: the day (`yyyy-mm-dd`) it was one of the person's daily top 3. */
   pickedOn?: string;
+  /**
+   * #399, #554: what the job's text says about visa sponsorship, else its employer's government
+   * record (only a job the catalog holds has one); absent when nothing is known.
+   */
+  sponsorship?: JobSponsorship;
 }
 
 /**

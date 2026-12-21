@@ -28,6 +28,7 @@ import {
   ROW_BUTTON_CLASS,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
+import { shownSponsorship, sponsorShort, useSponsorNeeds } from '@/components/jobs/sponsor-text.ts';
 import { HOME_TAB, jobAt, jobPath, SEARCH_TAB } from '@/components/jobs/tabs.ts';
 import {
   ResumeMatch,
@@ -321,7 +322,9 @@ export function MatchesList({
       );
     }
   }
-  const columns = columnsFor(openId, show);
+  // #554: a job's visa sponsorship shows only to a person who needs it in its country.
+  const needs = useSponsorNeeds();
+  const columns = columnsFor(openId, show, needs);
   return (
     <section
       ref={section}
@@ -387,7 +390,7 @@ export function MatchesList({
                   rowKey={(job) => job.jobId}
                   openKey={open?.jobId}
                   sort={{ key: 'fit', direction: 'descending' }}
-                  compact={compactLine}
+                  compact={(job) => compactLine(job, needs)}
                   empty={
                     <TableEmpty
                       title={text.emptyTitle}
@@ -450,8 +453,15 @@ export function MatchesList({
   );
 }
 
-/** Matches' columns: the job (it opens the pane), its company, where, its fit, and when posted. */
-function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
+/**
+ * Matches' columns: the job (it opens the pane), its company (#554: and its visa sponsorship, for
+ * a person who needs it, `needs`), where, its fit, and when posted.
+ */
+function columnsFor(
+  openId: string | null,
+  onOpen: (job: JobSummary) => void,
+  needs: ReadonlySet<string>,
+) {
   const columns: JobsColumn<JobSummary>[] = [
     {
       key: 'job',
@@ -475,17 +485,24 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       key: 'company',
       label: text.columns.company,
       sortValue: (job) => companyName(job),
-      // #52 PR E: a company that had the most applications for now says until when.
+      // #52 PR E: a company that had the most applications for now says until when; #554: what
+      // is known of its visa sponsorship, under it.
       cell: (job) => {
         const until = coolingUntil(job);
-        return until === undefined ? (
+        const sponsorship = shownSponsorship(job, needs);
+        return until === undefined && sponsorship === undefined ? (
           companyName(job)
         ) : (
           <span className="grid gap-0.5">
             <span>{companyName(job)}</span>
-            <span className="text-xs text-muted-foreground">
-              {fill(text.coolingDown, { date: momentHere(until) })}
-            </span>
+            {until !== undefined && (
+              <span className="text-xs text-muted-foreground">
+                {fill(text.coolingDown, { date: momentHere(until) })}
+              </span>
+            )}
+            {sponsorship && (
+              <span className="text-xs text-muted-foreground">{sponsorShort(sponsorship)}</span>
+            )}
           </span>
         );
       },
@@ -570,18 +587,21 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 
 /**
  * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
- * the résumé match once tailored, its cover letter once ready (#188), when it was posted, and the
- * day it was a daily pick (#551), on one line (the cells it stands for
+ * its visa sponsorship (#554, as the company's cell), the résumé match once tailored, its cover
+ * letter once ready (#188), when it was posted, and the day it was a daily pick (#551), on one line (the cells it stands for
  * are hidden there).
  */
-function compactLine(job: JobSummary) {
+function compactLine(job: JobSummary, needs: ReadonlySet<string>) {
   const until = coolingUntil(job);
+  const sponsorship = shownSponsorship(job, needs);
   const posted = postedDay(job);
   const picked = pickedDay(job);
   // Each part in its slot (its key); a value the board didn't give is left out.
   const parts = Object.entries({
     company: companyName(job),
     cooling: until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+    // #554: for a person who needs visa sponsorship in the job's country.
+    sponsor: sponsorship ? sponsorShort(sponsorship) : null,
     where: whereText(job) || null,
     match: !job.match
       ? text.scoreNone

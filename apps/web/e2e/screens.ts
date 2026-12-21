@@ -211,6 +211,15 @@ export const SCREENS: Screen[] = [
   },
   // #385: a job brought as its text: saved, with the way to it; then its pane, matched to the
   // catalog's posting (Remove the match), without a link of its own.
+  // #554: for a person who needs sponsorship, a job's employer's H-1B record (or its posting's
+  // word) under the company, and in full in the job's pane, with its source.
+  {
+    name: 'matches-sponsor',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesSponsor,
+  },
   { name: 'search-brought', path: '/', open: 'Get started free', still: true, steps: toBrought },
   {
     name: 'matches-brought',
@@ -1125,6 +1134,33 @@ async function toMatchesDailyPick(page: Page) {
   await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByText('Daily pick, Dec 20').filter({ visible: true }).first().waitFor();
+}
+
+/**
+ * #554: needs sponsorship in the US (Profile's work authorization), then Matches after a board
+ * whose jobs say something of it, the first job open at its sponsorship.
+ */
+async function toMatchesSponsor(page: Page) {
+  await toSignedIn(page);
+  await page.getByRole('button', { name: 'Edit Work authorization' }).click();
+  await page.getByLabel('Can you legally work in the United States?').selectOption('no');
+  await page
+    .getByLabel('Will you need visa sponsorship, now or in the future?')
+    .selectOption('yes');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Work authorization saved.').waitFor();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Jobs' })
+    .click();
+  await openTab(page, 'Search');
+  await page.getByLabel('Careers page link').fill('boards.greenhouse.io/sponsors');
+  await page.getByRole('button', { name: 'Find jobs' }).click();
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await openTab(page, 'Matches');
+  await page.getByText('H-1B: 24 approvals, FY2025').filter({ visible: true }).first().waitFor();
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('region', { name: 'Visa sponsorship' }).scrollIntoViewIfNeeded();
 }
 
 /** #121: Search visited again after a run: the compact header, the run in the history. */

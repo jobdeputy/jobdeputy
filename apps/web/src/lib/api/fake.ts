@@ -1924,6 +1924,9 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
         ...(job.posted ? { postedAt: job.posted } : {}),
         // #551: a link with "daily-picks" in it: its first job was one of the day's top 3.
         ...(i === 0 && /daily-picks/i.test(url.href) ? { pickedOn: '2026-12-20' } : {}),
+        // #554: a link with "sponsors" in it: its first job's employer has an H-1B record, its
+        // second's posting offers sponsorship (the third: nothing known).
+        ...(/sponsors/i.test(url.href) ? fakeSponsorship(i, named.companyName ?? slug) : {}),
         firstSeenAt: String(crawl.createdAt),
         // The third job's board shared no text.
         hasDescription: !job.title.startsWith('Staff'),
@@ -1932,6 +1935,24 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
     });
   }
   return companies;
+}
+
+/** #554: what the API says of a fake job's visa sponsorship, by its place on the board. */
+function fakeSponsorship(index: number, company: string): Record<string, unknown> {
+  if (index === 0) {
+    return {
+      sponsorship: {
+        value: 'sponsors',
+        from: 'uscis_h1b',
+        matchedName: `${company.toUpperCase()} INC`,
+        approvals: 24,
+        fiscalYear: 2025,
+        asOf: '2026-11-02',
+      },
+    };
+  }
+  if (index === 1) return { sponsorship: { value: 'sponsors', from: 'job_text' } };
+  return {};
 }
 
 const FAKE_DESCRIPTION = `About the role
