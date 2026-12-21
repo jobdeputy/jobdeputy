@@ -4,6 +4,7 @@ import {
   CREDITS_PATH,
   PRIVACY_PATH,
   type PublicPath,
+  SITE_ORIGIN,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { copy, fill } from '@/copy/index.ts';
@@ -12,15 +13,26 @@ import { copy, fill } from '@/copy/index.ts';
 export interface PageHead {
   readonly title: string;
   readonly description: string;
+  /** #605: its one address, on prod, whatever address it was opened at. */
+  readonly url: string;
+  /** The picture a shared link shows (in public/social/). */
+  readonly image: { readonly url: string; readonly alt: string };
 }
+
+const SITE_CARD = {
+  url: `${SITE_ORIGIN}/social/jobdeputy.png`,
+  alt: copy.landing.socialImageAlt,
+};
 
 /** The landing's, which index.html carries too (its `{{copy.landing.*}}` slots). */
 export const HOME_HEAD: PageHead = {
   title: copy.landing.tabTitle,
   description: copy.landing.metaDescription,
+  url: `${SITE_ORIGIN}/`,
+  image: SITE_CARD,
 };
 
-/** #603: the title and description of the landing (`/`) or a public page. */
+/** #603: what is said of the landing (`/`) or a public page. */
 export function pageHead(path: '/' | PublicPath): PageHead {
   if (path === '/') return HOME_HEAD;
   const [title, description] =
@@ -35,13 +47,25 @@ export function pageHead(path: '/' | PublicPath): PageHead {
             : path === CREDITS_PATH
               ? [copy.creditsPage.tabTitle, copy.creditsPage.intro]
               : [copy.helpPage.tabTitle, copy.helpPage.intro];
-  return { title: fill(copy.nav.pageTitle, { page: title }), description };
+  return {
+    title: fill(copy.nav.pageTitle, { page: title }),
+    description,
+    url: `${SITE_ORIGIN}${path}`,
+    image:
+      path === ATS_PATH
+        ? { url: `${SITE_ORIGIN}/social/ats-checker.png`, alt: copy.atsPage.socialImageAlt }
+        : SITE_CARD,
+  };
 }
 
-/** Puts `head` in the open page's tab title and description. */
-export function showHead({ title, description }: PageHead): void {
+/**
+ * Puts `head` in the open page's tab title, description and, where the page came with one (a page
+ * the build rendered, #605), canonical link.
+ */
+export function showHead({ title, description, url }: PageHead): void {
   document.title = title;
   document.querySelector('meta[name="description"]')?.setAttribute('content', description);
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href', url);
 }
 
 /** The ATS checker's questions as schema.org data (JSON-LD). */

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:pr": "E2E_DEVICES=pr playwright test",
-    "icons": "tsx scripts/make-icons.ts"
+    "icons": "tsx scripts/make-icons.ts",
+    "social-card": "tsx scripts/make-social-card.ts"
   },
   "dependencies": {
     "@jobdeputy/catalog": "workspace:*",

@@ -1,4 +1,4 @@
-import { CRAWLER_PAGE_PATH } from '@jobdeputy/shared/crawler';
+import { CRAWLER_PAGE_PATH, CRAWLER_PAGE_URL } from '@jobdeputy/shared/crawler';
 
 /**
  * #304: the public pages, open to anyone, signed in or not: the privacy policy, the terms (#408) and help (the
@@ -21,6 +21,9 @@ export const BOT_PATH = CRAWLER_PAGE_PATH;
 export const CREDITS_PATH = '/credits';
 /** #561: the free ATS checker. */
 export const ATS_PATH = '/ats-checker';
+
+/** Prod's address, the only site search engines may list (an infra test ties it to prod's domain). */
+export const SITE_ORIGIN = new URL(CRAWLER_PAGE_URL).origin;
 
 /** Every public page but the landing (`/`); the sitemap lists them too (#604, search-files.ts). */
 export const PUBLIC_PATHS = [
