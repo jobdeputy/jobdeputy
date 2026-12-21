@@ -9,6 +9,7 @@ import {
   ProfileRepository,
   QuestionsRepository,
   RoleLimitError,
+  SkillAnswersRepository,
   VersionConflictError,
   VoluntaryRepository,
 } from '@jobdeputy/db';
@@ -31,6 +32,7 @@ import {
   roleId as roleIdSchema,
   searchInput,
   setRequestKeys,
+  skillAnswersInput,
   updateRoleInput,
   validationProblem,
   voluntaryInput,
@@ -46,6 +48,7 @@ import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { fillIn } from './fill-ins.js';
 import { addAnswers, type QuestionsDeps, readQuestions, saveQuestions } from './questions.js';
+import { readSkillAnswers, saveSkillAnswers } from './skill-answers.js';
 import { kmsVoluntaryStore, type VoluntaryStore } from './voluntary.js';
 
 const logger = createLogger('api-profile');
@@ -57,6 +60,8 @@ export interface ProfileDeps {
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
   /** #119: the person's own answers to other questions (`QUESTIONS`). */
   questions: Pick<QuestionsRepository, 'get' | 'save'>;
+  /** #614: the person's answers to missing skills (`SKILL_ANSWERS`): learning, not for me. */
+  skillAnswers: Pick<SkillAnswersRepository, 'get' | 'save'>;
   /** #273: an assistant's new answers (save_answers), with its grant's guard and day count. */
   addForAgent?: NonNullable<QuestionsDeps['addForAgent']>;
   now: () => Date;
@@ -113,6 +118,7 @@ export function defaultDeps(): ProfileDeps {
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
     questions: new QuestionsRepository(client, USERS_TABLE_NAME, now),
+    skillAnswers: new SkillAnswersRepository(client, USERS_TABLE_NAME, now),
     autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME, now),
     addForAgent: ({ userId, at, current, entries, added, audit, agent }) =>
       addAgentAnswers(
@@ -282,6 +288,14 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
         const input = body(newAnswersInput);
         if (!input.ok) return input.res;
         return await addAnswers(userId, input.data, deps, requestId);
+      }
+      // #614: answers to missing skills: never a held skill, never the profile's.
+      case 'GET /me/skill-answers':
+        return await readSkillAnswers(userId, deps);
+      case 'PUT /me/skill-answers': {
+        const input = body(skillAnswersInput);
+        if (!input.ok) return input.res;
+        return await saveSkillAnswers(userId, input.data, deps);
       }
       // Never logged and never audited with their values (decision 0019).
       case 'GET /me/voluntary':

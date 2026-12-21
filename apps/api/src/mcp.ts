@@ -1,3 +1,4 @@
+import { draftKeywords } from '@jobdeputy/catalog/skill-keywords';
 import {
   AgentDayLimitError,
   type AgentPacket,
@@ -32,17 +33,24 @@ import {
   jobStage,
   jobStageBody,
   json,
+  learningForJob,
   letterParagraphs,
   limitsForTier,
   MAX_SKILLS,
   MAX_URL_LENGTH,
+  type MissingKeywords,
   type NewAnswersResult,
+  type NewSkillAnswersInput,
+  newSkillAnswersInput,
+  openAnswers,
   problem,
   QUESTION_MAX,
   questionKey,
   SKILL_MAX,
+  type SkillAnswer,
   SPONSOR_FILTERS,
   setRequestKeys,
+  sortMissing,
   type Tier,
   tailoredParts,
   tailoringId as tailoringIdSchema,
@@ -126,6 +134,7 @@ import { type LetterDraftInput, saveLetterDraft } from './letter-drafts.js';
 import { type OverviewReads, overview, type Page, pageUrl, searchView } from './mcp-overview.js';
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
+import { addSkillAnswers } from './skill-answers.js';
 import * as tailoring from './tailoring.js';
 import { type ResumeDraftInput, saveResumeDraft } from './tailoring-drafts.js';
 import { tailoringPacket } from './tailoring-packet.js';
@@ -206,6 +215,13 @@ const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
 
 /** #498: the tools whose answers carry the person's bridge links (`bridges`). */
 const BRIDGED_TOOLS: ReadonlySet<string> = new Set(['find_jobs', 'list_matches']);
+
+/** #614: a write whose answer may read the profile (an offer's learning list), noted when it does. */
+const LEARNING_TOOLS: ReadonlySet<string> = new Set(['set_application_stage']);
+
+/** #614: what an offer's `toLearn` is, so it is never told as something the person knows. */
+const TO_LEARN_NOTE =
+  'The person has an offer for this job, and said they will learn these skills it asks for. They do not have them yet: remind them, and offer to help them prepare.';
 
 /**
  * #399: the `sponsor` filter's and the `sponsorship` field's descriptions, the maintainer's
@@ -289,6 +305,20 @@ export interface McpDeps {
     requestId: string,
     agent?: AgentWrite,
   ) => Promise<HttpResponse>;
+  /**
+   * #614: the person's answers to missing skills (will learn, not for me), recorded by an
+   * assistant after they gave each (`addSkillAnswers`): never the profile's skills.
+   */
+  saveSkillAnswers?: (
+    userId: string,
+    answers: NewSkillAnswersInput['answers'],
+    requestId: string,
+    agent?: AgentWrite,
+  ) => Promise<HttpResponse>;
+  /** #614: those answers and the profile's skills, for sorting what a job still lacks. */
+  skillContext?: (userId: string) => Promise<{ answers: SkillAnswer[]; held: string[] }>;
+  /** #614: the skills one of the person's jobs asks for (its keywords), for an offer's list. */
+  jobSkills?: (userId: string, jobId: string) => Promise<string[]>;
   /**
    * #273: answers to the person's own questions, added as the extension's "Save N new answers"
    * adds them (`addAnswers`: never changing one already saved), counted per grant.
@@ -782,7 +812,11 @@ function toolsFor(
           granted = decision.grant?.scopes;
           grantSeen = decision.grant;
           const kind = 'scope' in needs ? READ_KINDS[needs.scope ?? ''] : undefined;
-          if ((kind || BRIDGED_TOOLS.has(name)) && decision.grant && deps.grants.noteRead) {
+          if (
+            (kind || BRIDGED_TOOLS.has(name) || LEARNING_TOOLS.has(name)) &&
+            decision.grant &&
+            deps.grants.noteRead
+          ) {
             const grant = decision.grant;
             const note = deps.grants.noteRead;
             alsoRead = [];
@@ -1064,16 +1098,72 @@ function toolsFor(
     }
   };
 
+  /**
+   * #614: an answer with the person's skill answers worked in, where the grant may read the
+   * profile (`profile:read`). `change` gives the new body (undefined: as it was). A failed read
+   * never fails the call (a write may already be done): the answer goes as it was.
+   */
+  const withSkillAnswers = async (
+    result: CallToolResult,
+    change: (
+      body: Record<string, unknown>,
+      context: { answers: SkillAnswer[]; held: string[] },
+    ) => Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined,
+  ): Promise<CallToolResult> => {
+    const first = result.content[0];
+    if (!deps.skillContext || result.isError || first?.type !== 'text') return result;
+    if (granted && !granted.has('profile:read')) return result;
+    try {
+      const context = await deps.skillContext(userId);
+      const body = await change(JSON.parse(first.text) as Record<string, unknown>, context);
+      if (!body) return result;
+      alsoRead.push('profile');
+      return {
+        ...result,
+        content: [{ type: 'text', text: JSON.stringify(body) }, ...result.content.slice(1)],
+      };
+    } catch (error) {
+      logger.warn('Skill answers left out', { error: error as Error });
+      return result;
+    }
+  };
+  /** A tailored version with each score's missing keywords sorted by the person's answers. */
+  const sortedScores = (
+    version: Record<string, unknown>,
+    { answers, held }: { answers: SkillAnswer[]; held: string[] },
+  ) =>
+    Array.isArray(version.scores)
+      ? {
+          ...version,
+          scores: (version.scores as MissingKeywords[]).map((s) => sortMissing(s, answers, held)),
+        }
+      : version;
+
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
   register(
     'get_profile',
     {
       title: 'Your profile',
       description:
-        'The person’s JobDeputy profile: name, contact details, links, skills, languages, experience and education.',
+        'The person’s JobDeputy profile: name, contact details, links, skills, languages, experience and education. `skillAnswers`: skills jobs asked for that they don’t have: `learning`, the ones they said they will learn (with the jobIds that asked), and `notForMe`. Neither is a skill they have: never say or write that it is, and don’t ask about them again.',
       annotations: readOnly,
     },
-    () => call('get_profile', deps.profile, 'GET /me/profile', undefined, 'profile'),
+    async () =>
+      withSkillAnswers(
+        await call('get_profile', deps.profile, 'GET /me/profile', undefined, 'profile'),
+        (body, { answers, held }) => {
+          const open = openAnswers(answers, held);
+          return {
+            ...body,
+            skillAnswers: {
+              learning: open
+                .filter((a) => a.answer === 'learning')
+                .map(({ skill, jobIds, at }) => ({ skill, jobIds: jobIds ?? [], at })),
+              notForMe: open.filter((a) => a.answer === 'not_for_me').map((a) => a.skill),
+            },
+          };
+        },
+      ),
   );
   register(
     'list_matches',
@@ -1174,14 +1264,25 @@ function toolsFor(
       },
       annotations: readOnly,
     },
-    ({ companyKey }) =>
-      // #273: with the assistants' drafts (the app's own list leaves them out).
-      call(
-        'list_tailorings',
-        deps.tailoring,
-        'GET /me/tailorings',
-        { companyKey, drafts: 'include' },
-        'matches',
+    async ({ companyKey }) =>
+      withSkillAnswers(
+        // #273: with the assistants' drafts (the app's own list leaves them out).
+        await call(
+          'list_tailorings',
+          deps.tailoring,
+          'GET /me/tailorings',
+          { companyKey, drafts: 'include' },
+          'matches',
+        ),
+        (body, context) =>
+          Array.isArray(body.tailorings)
+            ? {
+                ...body,
+                tailorings: (body.tailorings as Record<string, unknown>[]).map((v) =>
+                  sortedScores(v, context),
+                ),
+              }
+            : undefined,
       ),
   );
   register(
@@ -1189,7 +1290,7 @@ function toolsFor(
     {
       title: 'A tailored résumé',
       description:
-        'One tailored version, asked for by the person in the app (list_tailorings gives its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks, with `keywordSource`: `ai`, the full match score from the keywords an AI run found; `word_list`, an assistant’s draft scored against the technical skills JobDeputy found in code because no AI run has read the job, a skills match only, not the full match score: say so to the person), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
+        'One tailored version, asked for by the person in the app (list_tailorings gives its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks, with `keywordSource`: `ai`, the full match score from the keywords an AI run found; `word_list`, an assistant’s draft scored against the technical skills JobDeputy found in code because no AI run has read the job, a skills match only, not the full match score: say so to the person; `missingUnproven` are the ones to ask the person about, once each; `missingLearning` are ones they said they will learn, which they do NOT have: don’t ask again; ones they answered “Not for me” are left out), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
       inputSchema: {
         documentId: tailoringIdSchema.describe(
           'The version’s documentId, as list_tailorings gives it.',
@@ -1197,14 +1298,17 @@ function toolsFor(
       },
       annotations: readOnly,
     },
-    ({ documentId }) =>
-      call(
-        'get_tailoring',
-        deps.tailoring,
-        'GET /me/tailorings/{documentId}',
-        undefined,
-        'matches',
-        { documentId },
+    async ({ documentId }) =>
+      withSkillAnswers(
+        await call(
+          'get_tailoring',
+          deps.tailoring,
+          'GET /me/tailorings/{documentId}',
+          undefined,
+          'matches',
+          { documentId },
+        ),
+        (body, context) => (Array.isArray(body.scores) ? sortedScores(body, context) : undefined),
       ),
   );
   if (deps.tailoringPacket) {
@@ -1214,7 +1318,7 @@ function toolsFor(
       {
         title: 'Get what tailoring a résumé needs',
         description:
-          'Everything to tailor the person’s résumé for one company yourself (`companyKey`, as list_matches shows it): the company’s top jobs (the ones JobDeputy would tailor for), each with where to apply, its posting’s text and the keywords JobDeputy found in it, with `keywordSource` (`ai`: an AI run read it; `word_list`: no AI run has yet, so only the technical skills JobDeputy found in code from a fixed list, none marked required; null when too few were found; `guidelines.keywords` says more); the person’s default résumé as structured sections, each experience and project entry with its id, and its `savedAt`; the skills the person confirmed; and `guidelines`: the rules a tailored résumé must keep (only what the résumé or the confirmed skills show, no new numbers or links, no keyword stuffing) and the shape it takes, and under `letter` the rules a cover letter keeps. For a cover letter, pass the job’s jobId too: the jobs are then that job alone (any of the company’s open jobs shown to the person). Nothing is saved. A company with no jobs shown is not found; a résumé JobDeputy hasn’t read into sections yet is refused with `not_structured`, naming where the person tailors one once in the app.',
+          'Everything to tailor the person’s résumé for one company yourself (`companyKey`, as list_matches shows it): the company’s top jobs (the ones JobDeputy would tailor for), each with where to apply, its posting’s text and the keywords JobDeputy found in it, with `keywordSource` (`ai`: an AI run read it; `word_list`: no AI run has yet, so only the technical skills JobDeputy found in code from a fixed list, none marked required; null when too few were found; `guidelines.keywords` says more); the person’s default résumé as structured sections, each experience and project entry with its id, and its `savedAt`; the skills the person confirmed; each job’s `missingSkills` (`toAsk`: what to ask the person about, once each; `learning`: what they said they will learn, which they do NOT have); and `guidelines`: the rules a tailored résumé must keep (only what the résumé or the confirmed skills show, no new numbers or links, no keyword stuffing) and the shape it takes, and under `letter` the rules a cover letter keeps. For a cover letter, pass the job’s jobId too: the jobs are then that job alone (any of the company’s open jobs shown to the person). Nothing is saved. A company with no jobs shown is not found; a résumé JobDeputy hasn’t read into sections yet is refused with `not_structured`, naming where the person tailors one once in the app.',
         inputSchema: {
           companyKey: tailoringsQuery.shape.companyKey.describe(
             'The company, as list_matches shows it (its companyKey).',
@@ -1426,7 +1530,7 @@ function toolsFor(
     {
       title: 'Change an application’s stage',
       description:
-        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job. To record that the person applied to a new job, use record_application (with the packetId if you used application_packet).',
+        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job. To record that the person applied to a new job, use record_application (with the packetId if you used application_packet). For an offer, the answer’s `toLearn` lists the skills this job asks for that the person said they will learn: remind them, so they can prepare.',
       inputSchema: { jobId: jobIdSchema, stage: jobStage, from: jobStage },
       // Destructive: undoing an apply erases its date and what it was sent with. Idempotent: the
       // same change again finds the job where it was asked to be, and says so.
@@ -1453,7 +1557,7 @@ function toolsFor(
       if (change.data.stage === change.data.from) {
         return refuse(400, 'Nothing to change', `The job is already ${stage}: nothing changed.`);
       }
-      return answer(
+      const answered = await answer(
         'set_application_stage',
         'set_application_stage',
         async (agent) => {
@@ -1480,6 +1584,16 @@ function toolsFor(
         // An apply undone: the job may be back in Matches, hidden or closed, so no page is named.
         change.data.stage === 'new' ? undefined : 'applications',
       );
+      if (change.data.stage !== 'offer') return answered;
+      // #614: the skills this job asks for that they said they would learn, to prepare.
+      return withSkillAnswers(answered, async (body, { answers, held }) => {
+        if (!answers.some((a) => a.answer === 'learning')) return undefined;
+        const asked = (await deps.jobSkills?.(caller.userId, jobId)) ?? [];
+        const skills = learningForJob(answers, { jobId, asked }, held);
+        return skills.length > 0
+          ? { ...body, toLearn: { skills, note: TO_LEARN_NOTE } }
+          : undefined;
+      });
     },
   );
   // #273: "the person says they submitted it": new → applied as set_application_stage moves it
@@ -1789,7 +1903,7 @@ function toolsFor(
       'save_skills',
       {
         title: 'Add skills to the profile',
-        description: `Adds skills to the person’s profile, after they confirm each one is theirs (for example ones a job asks for that they have). Up to 10 at a time, in their words. A skill already on the profile (in any case) is left as it is; the profile holds at most ${MAX_SKILLS}, and a full one is refused. Nothing else on the profile changes. Tailored résumés use profile skills as evidence, so add only what the person confirmed.`,
+        description: `Adds skills to the person’s profile, after they confirm each one is theirs (for example ones a job asks for that they have). Up to 10 at a time, in their words. A skill already on the profile (in any case) is left as it is; the profile holds at most ${MAX_SKILLS}, and a full one is refused. Nothing else on the profile changes. Tailored résumés use profile skills as evidence, so add only what the person confirmed they have, never one they only mean to learn (save_skill_answers keeps those).`,
         inputSchema: {
           skills: z
             .array(z.string().trim().min(1).max(SKILL_MAX))
@@ -1854,6 +1968,36 @@ function toolsFor(
             }
             return json(200, { added, alreadyThere, skills: skills_ });
           },
+          'profile',
+        );
+      },
+    );
+  }
+  if (deps.saveSkillAnswers) {
+    const saveSkillAnswers = deps.saveSkillAnswers;
+    register(
+      'save_skill_answers',
+      {
+        title: 'Remember answers about missing skills',
+        description:
+          'Remembers what the person answered about skills a job asks for that they don’t have, after they answer each one, so they aren’t asked again: `learning` (“I will learn it”: kept on their learning list; pass the jobId of the job that asked), `not_for_me` (left out of later missing-skills lists), or `clear` (undo an answer: it is asked again). Up to 10 at a time; a new answer replaces the old one. This never adds a skill to the profile: a skill they say they have goes to save_skills instead, and one already on the profile is left alone (`alreadyHave`). A learning skill is NOT one they have: never write it in a résumé, cover letter or application answer. The person sees and undoes these on their Profile page.',
+        inputSchema: { answers: newSkillAnswersInput.shape.answers },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async ({ answers }) => {
+        const caller = callerFromEvent(apiEvent('PUT /me/skill-answers', asMcp, requestId));
+        return answer(
+          'save_skill_answers',
+          'save_skill_answers',
+          async (agent) =>
+            caller
+              ? saveSkillAnswers(caller.userId, answers, requestId, agent)
+              : problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
           'profile',
         );
       },
@@ -2345,6 +2489,19 @@ function defaultDeps(): McpDeps {
     adaptersOn: () => jobs.stageAdaptersOn(jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
+    saveSkillAnswers: (userId, answers, requestId, agent) =>
+      addSkillAnswers(userId, { answers }, profileDeps, requestId, agent),
+    skillContext: async (userId) => {
+      const [kept, p] = await Promise.all([
+        profileDeps.skillAnswers.get(userId),
+        profileDeps.profiles.get(userId),
+      ]);
+      return { answers: kept?.entries ?? [], held: p?.skills ?? [] };
+    },
+    jobSkills: async (userId, jobId) => {
+      const job = await jobsDeps.repo.get(userId, jobId);
+      return job ? (draftKeywords(job)?.terms ?? []).map((k) => k.term) : [];
+    },
     saveAnswers: (userId, answers, requestId, agent) =>
       addAnswers(userId, { answers }, profileDeps, requestId, agent),
     // #273: an assistant's ratings, in the person's jobs, counted per grant.
@@ -2451,6 +2608,7 @@ function defaultDeps(): McpDeps {
           companyJobsLimit: tailoringDeps.companyJobsLimit,
           jobs: jobsDeps.repo,
           profiles: profileDeps.profiles,
+          skillAnswers: profileDeps.skillAnswers,
           ...(SITE_URL ? { site: SITE_URL } : {}),
         },
         requestId,

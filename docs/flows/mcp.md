@@ -120,6 +120,32 @@ sequenceDiagram
 
 `save_skills` adds up to 10 skills the person confirmed to their profile (scope `skills:write`). It reads the profile once, skips any skill already there (in any case), and adds the rest one at a time through the profile API's own `addSkill`, which refuses while the account is being deleted. Each add is one transaction: an update of the profile's `skills` alone at the version read (`ProfileRepository.setSkills`, never a put of the item), its `profile.skillAdded` audit entry (`client` `mcp`, the platform and grant), and the grant's write guard last; a failed guard answers `consent_required`. A full profile (`MAX_SKILLS`) or no profile yet stops it; when some went in first, the answer lists `added`, `notAdded` and the reason.
 
+## Answers to missing skills (#614)
+
+A person answers each skill a job asks for that they don't have once. "I have it" is `save_skills`, above. The other two are kept by `save_skill_answers` (scope `skills:write`) in `users` `SKILL_ANSWERS`, never in the profile: `learning` ("I will learn it", with the `jobId` that asked) and `not_for_me`; `clear` undoes an answer. Up to 10 at a time, each after the person gave it.
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant M as MCP server
+  participant U as users
+  A->>M: get_tailoring_packet or get_tailoring
+  M->>U: SKILL_ANSWERS and PROFILE.skills (profile:read only)
+  M-->>A: what to ask about, and the learning skills apart
+  Note over A: asks the person about each, once
+  A->>M: save_skills (they have it)
+  M->>U: PROFILE.skills
+  A->>M: save_skill_answers (will learn, not for me)
+  M->>U: SKILL_ANSWERS, never PROFILE
+  A->>M: set_application_stage {stage: offer}
+  M-->>A: the job, and toLearn (its learning skills)
+```
+
+- **A learning skill is not a skill they have.** Nothing that writes or checks a draft reads `SKILL_ANSWERS`: `save_drafts` and `save_letter_draft` still refuse a skill the résumé and `PROFILE.skills` don't show.
+- **Lists:** `get_tailoring` and `list_tailorings` sort each score's missing keywords as they answer (`sortMissing`): a skill now on the profile moves to `missingProven`, a learning one to `missingLearning`, one not for them is left out. The stored score never changes. `get_tailoring_packet` gives each job's `missingSkills` (`toAsk`, `learning`). `get_profile` gives the whole list as `skillAnswers`.
+- **Offer:** `set_application_stage` to `offer` answers with `toLearn`: the learning skills kept with that job, or among its keywords. A failed read leaves it out; the stage change stands.
+- **Without `profile:read`** the answers are neither read nor given, and the lists are as stored. A read that used them is noted as a profile read.
+
 ## Rating jobs (#273)
 
 `save_ratings` saves the assistant's own 0–100 rating of up to 50 of the person's jobs, with up to 3 short reasons each (scope `ratings:write`). One transaction: `SET agentRating` on each job (only one of the person's that exists; jobs not found are left out and the rest written again, before the day's limit is judged), `ADD ratings` on the grant's `GRANT#<grantId>#RATINGS#<date>` item in `usage` (its own, so the call counters never meet a transaction) on condition the day stays within 500 (a generic app's share: half), the `agent.rated` audit entry ("Claude rated 3 jobs"), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: ratings_per_day, resetAt}` (midnight UTC); a changed grant, `consent_required`. The rating is the assistant's, beside the app's own `relevance`: it never hides a job, reorders Matches or spends a platform run. `list_matches` and `GET /me/jobs/{jobId}` show it as `agentRating`.
@@ -335,7 +361,7 @@ Where the pool admits none (PR stacks, which share a pool), Claude's custom conn
 
 ## Stored
 
-Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `save_drafts` only a queued draft (with `tailoring.agent`, no `aiSource` or `platformRun`), its day count, lock and the `tailoring.agent_draft` audit entry, `save_letter_draft` the same for a letter (with its `draftLetter`) and the `cover_letter.agent_draft` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `bring_job` (#386) only what the app's Bring a job writes (the crawl of kind `paste` with `aiSource` `none`, its source, the day's counts, `job.brought` with `client` `mcp`; then the job, `origin` `agent`). The grants themselves are in `agent-grants` (0027).
+Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_skill_answers` only the skill answers' `entries` (with its version) and the `skill_answers.saved` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `save_drafts` only a queued draft (with `tailoring.agent`, no `aiSource` or `platformRun`), its day count, lock and the `tailoring.agent_draft` audit entry, `save_letter_draft` the same for a letter (with its `draftLetter`) and the `cover_letter.agent_draft` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `bring_job` (#386) only what the app's Bring a job writes (the crawl of kind `paste` with `aiSource` `none`, its source, the day's counts, `job.brought` with `client` `mcp`; then the job, `origin` `agent`). The grants themselves are in `agent-grants` (0027).
 
 ## Auto-apply: the clean streak and the unlock (#248)
 

@@ -1,3 +1,4 @@
+import type { SkillAnswerKind } from '@jobdeputy/shared/skill-answers';
 import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
@@ -23,6 +24,12 @@ import { useGrants } from '@/lib/api/grants.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
+import {
+  answerFor,
+  answerSkill,
+  SKILL_ANSWERS_KEY,
+  useSkillAnswers,
+} from '@/lib/api/skill-answers.ts';
 import {
   addSkill,
   approveTailoring,
@@ -571,12 +578,15 @@ function ReadyVersion({
           <MissingSkills
             key={version.documentId}
             keywords={score.missingUnproven}
+            jobId={job.jobId}
             working={working}
-            frame={(unproven) => (
-              <Gaps count={gaps} proven={score.missingProven}>
-                {unproven}
-              </Gaps>
-            )}
+            frame={(unproven, hidden) =>
+              gaps > hidden && (
+                <Gaps count={gaps - hidden} proven={score.missingProven}>
+                  {unproven}
+                </Gaps>
+              )
+            }
           />
         ) : (
           <Gaps count={gaps} proven={score.missingProven} />
@@ -934,13 +944,16 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
  */
 function MissingSkills({
   keywords,
+  jobId,
   working,
   frame,
 }: {
   keywords: string[];
+  /** #614: the job that asks, kept with a skill they'll learn. */
+  jobId: string;
   working: boolean;
   /** #121: what holds the list (the collapsible gaps); what an add says follows it, outside. */
-  frame: (list: ReactNode) => ReactNode;
+  frame: (list: ReactNode, hidden: number) => ReactNode;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -956,6 +969,46 @@ function MissingSkills({
   const [said, setSaid] = useState<Said | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const lineId = useId();
+  // #614: what they answered: a skill they'll learn says so, one not for them is left out (but
+  // for one answered here, which stays with its Undo until the pane is opened again).
+  const answers = useSkillAnswers();
+  const entries = answers.data?.entries;
+  const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(new Set());
+  const shown = keywords.filter(
+    (k) => added(k) || answeredHere.has(k) || answerFor(entries, k) !== 'not_for_me',
+  );
+  const box = useRef<HTMLDivElement>(null);
+  /** The button that takes the pressed one's place, focused once it shows. */
+  const focusOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusOn.current === null) return;
+    const next = Array.from(box.current?.querySelectorAll<HTMLElement>('[data-answer]') ?? []).find(
+      (el) => el.dataset.answer === focusOn.current,
+    );
+    if (!next) return;
+    focusOn.current = null;
+    next.focus();
+  });
+  async function answer(skill: string, kind: SkillAnswerKind | undefined, words: string) {
+    if (adding !== null) return;
+    setAdding(skill);
+    setSaid(null);
+    try {
+      const next = await answerSkill(api, skill, kind, kind === 'learning' ? jobId : undefined);
+      focusOn.current = `${skill}:${kind ?? ''}`;
+      setAnsweredHere((was) => new Set(was).add(skill));
+      queries.setQueryData(SKILL_ANSWERS_KEY, next);
+      setDone(fill(words, { skill }));
+    } catch {
+      setDone(null);
+      setSaid((was) => ({
+        words: fill(text.answerFailed, { skill }),
+        count: (was?.count ?? 0) + 1,
+      }));
+    } finally {
+      setAdding(null);
+    }
+  }
   async function have(skill: string) {
     if (adding !== null) return;
     setAdding(skill);
@@ -973,7 +1026,7 @@ function MissingSkills({
     }
   }
   return (
-    <div className="grid gap-2">
+    <div ref={box} className="grid gap-2">
       {frame(
         <div className="grid gap-2">
           <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
@@ -981,11 +1034,11 @@ function MissingSkills({
             {text.missingUnprovenLine}
           </p>
           {/* #121: chips, not a row each, so a long posting's list stays short. */}
-          <Chips items={keywords}>
+          <Chips items={shown}>
             {(skill) => (
               <li
                 key={skill}
-                className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-paper py-1 ps-3 pe-1"
+                className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-[22px] border border-line bg-paper py-1 ps-3 pe-1"
               >
                 <span className="text-[0.8125rem] font-[650] [overflow-wrap:anywhere]">
                   {skill}
@@ -994,23 +1047,58 @@ function MissingSkills({
                   <span className="pe-2 text-[0.8125rem] font-[650] text-green-ink">
                     {text.addedShort}
                   </span>
+                ) : answerFor(entries, skill) ? (
+                  <>
+                    <span className="text-[0.8125rem] text-ink-soft">
+                      {answerFor(entries, skill) === 'learning' ? text.learning : text.skipped}
+                    </span>
+                    <Button
+                      variant="outline"
+                      data-answer={`${skill}:${answerFor(entries, skill)}`}
+                      aria-disabled={adding !== null || undefined}
+                      aria-label={fill(text.undoName, { skill })}
+                      onClick={() => void answer(skill, undefined, text.undoSaid)}
+                    >
+                      {text.undo}
+                    </Button>
+                  </>
                 ) : (
-                  <Button
-                    variant="outline"
-                    pending={adding === skill}
-                    pendingLabel={text.adding}
-                    aria-disabled={(adding !== null && adding !== skill) || undefined}
-                    aria-describedby={lineId}
-                    aria-label={fill(text.haveName, { skill })}
-                    onClick={() => void have(skill)}
-                  >
-                    {text.have}
-                  </Button>
+                  <>
+                    <Button
+                      variant="outline"
+                      data-answer={`${skill}:`}
+                      pending={adding === skill}
+                      pendingLabel={text.adding}
+                      aria-disabled={(adding !== null && adding !== skill) || undefined}
+                      aria-describedby={lineId}
+                      aria-label={fill(text.haveName, { skill })}
+                      onClick={() => void have(skill)}
+                    >
+                      {text.have}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      aria-disabled={adding !== null || undefined}
+                      aria-label={fill(text.learnName, { skill })}
+                      onClick={() => void answer(skill, 'learning', text.learnSaid)}
+                    >
+                      {text.learn}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      aria-disabled={adding !== null || undefined}
+                      aria-label={fill(text.skipName, { skill })}
+                      onClick={() => void answer(skill, 'not_for_me', text.skipSaid)}
+                    >
+                      {text.skip}
+                    </Button>
+                  </>
                 )}
               </li>
             )}
           </Chips>
         </div>,
+        keywords.length - shown.length,
       )}
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={done && !working ? 'm-0 text-sm text-green-ink' : 'sr-only'}>

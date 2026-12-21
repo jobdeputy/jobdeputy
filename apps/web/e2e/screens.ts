@@ -413,6 +413,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileQuestions,
   },
+  // #614: Skills, one of each answer given in a job's pane.
+  {
+    name: 'profile-skills',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileSkills,
+  },
   // #535: Delete account's drawer, the words typed (the red button ready).
   {
     name: 'profile-delete-account',
@@ -873,6 +881,23 @@ async function toProfileAnswers(page: Page) {
   await page.getByText('Work authorization saved.').waitFor();
   await page.getByRole('button', { name: 'Edit Voluntary self-identification' }).click();
   await page.getByLabel('Race').waitFor();
+}
+
+async function toProfileSkills(page: Page) {
+  await toMatchesTailored(page, 'Platform Engineer, Developer Experience', '72%', { gaps: true });
+  await page.getByRole('button', { name: 'I’ll learn it: Kafka' }).click();
+  await page.getByRole('button', { name: 'Undo: Kafka' }).waitFor();
+  await page.getByRole('button', { name: 'Not for me: Terraform' }).click();
+  await page.getByRole('button', { name: 'Undo: Terraform' }).waitFor();
+  // The job is a sheet over the page: closed (Back to Matches on a phone) to reach the navigation.
+  await page.getByRole('button', { name: /^Close$|Back to Matches/ }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Profile' })
+    .click();
+  await page.getByRole('button', { name: 'Remove Kafka' }).waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Skills' }).scrollIntoViewIfNeeded();
 }
 
 async function toProfileQuestions(page: Page) {

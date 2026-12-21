@@ -1688,6 +1688,7 @@ export class CellStack extends Stack {
       ['/me/voluntary', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/questions', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/questions/answers', [HttpMethod.POST]],
+      ['/me/skill-answers', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/preferences/search', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/roles', [HttpMethod.GET, HttpMethod.POST]],
       ['/me/roles/{roleId}', [HttpMethod.PUT, HttpMethod.DELETE]],
@@ -2064,7 +2065,8 @@ export class CellStack extends Stack {
       // save_skills and save_answers (#273): an update of a profile's `skills`, conditioned on
       // `type` being `profile` (ProfileRepository.setSkills), or of the questions' `entries`,
       // conditioned on `type` being `questions` or on there being no item yet (addAgentAnswers:
-      // the first save sets `type`, `createdAt` and `schemaVersion`). Never a put or a delete: no
+      // the first save sets `type`, `createdAt` and `schemaVersion`). save_skill_answers (#614):
+      // the same update of the skill answers' `entries` (`type` `skill_answers`). Never a put or a delete: no
       // write from here can replace or erase an item (self-ID, the applicant answers, a
       // deletion's marker), and no other attribute can be set. IAM can't pin the sort key (0024).
       // Never `status`: a DELETION item starts a deletion only with `status` `queued`.

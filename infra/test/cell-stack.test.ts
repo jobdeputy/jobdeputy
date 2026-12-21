@@ -1198,6 +1198,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/profile/suggestions',
       'GET /me/questions',
       'GET /me/roles',
+      'GET /me/skill-answers',
       'GET /me/tailorings',
       'GET /me/tailorings/{documentId}',
       'GET /me/voluntary',
@@ -1241,6 +1242,7 @@ describe('HTTP API (T04)', () => {
       'PUT /me/profile',
       'PUT /me/questions',
       'PUT /me/roles/{roleId}',
+      'PUT /me/skill-answers',
       'PUT /me/tailorings/{documentId}/approval',
       'PUT /me/voluntary',
     ]);

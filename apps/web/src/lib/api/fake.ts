@@ -62,6 +62,7 @@ import {
 } from '@jobdeputy/shared/questions';
 import { createReportInput, REPORTS_PER_DAY } from '@jobdeputy/shared/reports';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
+import { type SkillAnswers, skillAnswersInput } from '@jobdeputy/shared/skill-answers';
 import {
   createTailoringInput,
   editStructuredBody,
@@ -923,6 +924,29 @@ export function createFakeApi({
             return stored as T;
           }
           const next = { version: stored.version + 1, entries };
+          answers.set(key, next);
+          return next as T;
+        }
+      }
+      if (path === '/me/skill-answers') {
+        // As the API (apps/api/src/skill-answers.ts): one list, versioned, replaced whole.
+        const key = `${me} ${path}`;
+        const stored = (answers.get(key) as SkillAnswers | undefined) ?? {
+          version: 0,
+          entries: [],
+        };
+        if (method === 'GET') return stored as T;
+        if (method === 'PUT') {
+          const checked = skillAnswersInput.safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          if (checked.data.version !== stored.version) {
+            throw new ApiError('conflict', { status: 409, code: 'conflict' });
+          }
+          const at = new Date().toISOString();
+          const next = {
+            version: stored.version + 1,
+            entries: checked.data.entries.map((entry) => ({ ...entry, at })),
+          };
           answers.set(key, next);
           return next as T;
         }
