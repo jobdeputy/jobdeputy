@@ -659,6 +659,14 @@ export const SCREENS: Screen[] = [
 ];
 
 /** Opens a screen and brings it to the frame its shot shows. */
+/**
+ * Whether the boot loader may be in the screen's shot: on the loader's own screens (the app's
+ * script never arrives), and under a stopped clock (the loader's timers would not run).
+ */
+function showsLoader(screen: Screen): boolean {
+  return Boolean(screen.blockScript) || screen.clockUpTo !== undefined;
+}
+
 export async function showScreen(page: Page, screen: Screen) {
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -687,6 +695,13 @@ export async function showScreen(page: Page, screen: Screen) {
     for (let ran = 0; ran < screen.clockUpTo && !(await reached()); ran += CLOCK_STEP) {
       await page.clock.runFor(CLOCK_STEP);
     }
+  }
+  if (showsLoader(screen) === false) {
+    // #650: a screen with little to wait for (the credits, the help page) was ready under the
+    // boot loader, which stays 500 ms once it has been seen and then fades: on a slow runner it
+    // was shot with the loader over it, on a quick one without, and the PR's comment listed it
+    // as changed. Gone before the walk goes on (at once, when the boot was too quick to show it).
+    await page.locator('#boot-loader').waitFor({ state: 'detached' });
   }
   if (screen.firstStep) {
     await page

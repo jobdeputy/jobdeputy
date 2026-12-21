@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import { SCREENS, showScreen } from './screens.ts';
 
 /**
  * The boot loader (index.html, lib/boot-loader.ts). A real boot is too quick to catch reliably, so
@@ -104,6 +105,36 @@ test('a slow boot shows the loader, then hands over to the app', async ({ page }
   expect(await page.evaluate(() => document.getElementById('root')?.inert)).toBe(false);
   // The hand-over never moves focus.
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+test('a screen is shot only once the loader has gone (#650)', async ({ page }) => {
+  // The credits page has nothing to wait for but its heading, which is in the page while the
+  // loader is still over it. On a slow runner the shot showed the loader, on a quick one the
+  // page, and the PR's comment listed the screen as changed (20 of 356 shots, 2026-12-21).
+  const credits = SCREENS.find((screen) => screen.name === 'credits');
+  if (!credits) throw new Error('No credits screen.');
+  let asked = () => {};
+  const scriptAsked = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(APP_SCRIPT, async (route) => {
+    asked();
+    await held;
+    await route.continue();
+  });
+  // A slow boot: the app's script comes only after the loader has been seen.
+  const shown = showScreen(page, credits);
+  await scriptAsked;
+  await waitForReveal(page);
+  release();
+  await shown;
+  // No waiting here: where the walk ends is where the shot is taken.
+  expect(await loader(page).count()).toBe(0);
+  await expect(page.locator('#credits-title')).toBeVisible();
 });
 
 test('a boot that stalls offers a reload at the 8 s long wait', async ({ page }) => {
