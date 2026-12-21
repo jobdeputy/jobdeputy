@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./classify": "./src/classify/index.ts",
-    "./facts": "./src/classify/packs/it-facts.ts"
+    "./facts": "./src/classify/packs/it-facts.ts",
+    "./skill-keywords": "./src/skill-keywords.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -1397,6 +1397,13 @@ export const en = {
       baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
       below: 'Below 80%. You can still apply.',
+      /**
+       * #611: an assistant's draft scored against the skills JobDeputy found in code (no AI has
+       * read the job): a skills match, never called the Résumé match or held to its 80%.
+       */
+      scoreSkillsLabel: 'Skills match',
+      scoreSkillsOnly:
+        'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
       notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
       /** #121: the skill gaps, collapsed under one line. */
@@ -1613,6 +1620,8 @@ export const en = {
       line: 'Drafted {date}. JobDeputy checked it, but only you know it’s all true: read it before you use it.',
       /** A résumé draft's own match for this job (its scores, made with no AI). */
       score: 'Résumé match for this job: {score}%.',
+      /** #611: scored against the skills JobDeputy found in code: skills only. */
+      scoreSkills: 'Skills match for this job: {score}%. Skills only, not the full résumé match.',
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       previewName: 'Preview {name}’s draft résumé',
       previewLetterName: 'Preview {name}’s draft cover letter',
