@@ -60,14 +60,14 @@ export function Group({
         >
           {title}
         </h3>
-        {((saved && !editing) || (!editing && editable)) && (
+        {!editing && (saved || editable) && (
           <div className="ms-auto flex shrink-0 items-center gap-[13px]">
-            {saved && !editing && (
+            {saved && (
               <p className="m-0 flex shrink-0 items-center gap-1.5 text-xs font-[650] text-green-ink before:font-[800] before:content-['✓']">
                 {text.saved}
               </p>
             )}
-            {!editing && editable && (
+            {editable && (
               <Button
                 ref={edit}
                 variant="outline"

@@ -17,7 +17,6 @@ import type { CatalogBoard, CatalogJob, CrawlCatalog, JobPosting } from '@jobdep
 import {
   type CatalogSwitches,
   type CostMode,
-  CRAWL_ERRORS,
   createLogger,
   TEST_BOARD_PREFIX,
   type TextSponsorship,

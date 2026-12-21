@@ -16,7 +16,6 @@ import {
   type PipelineInput,
   type Run,
   releasedSha,
-  type State,
   type Step,
   splitTitle,
   stepState,

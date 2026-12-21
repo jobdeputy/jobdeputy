@@ -121,7 +121,7 @@ if (process.argv[1]?.endsWith('web-deps-changed.mjs')) {
     console.error('Usage: node scripts/web-deps-changed.mjs <base lockfile> <head lockfile>');
     process.exit(2);
   }
-  let changed = true;
+  let changed;
   try {
     changed = webDepsChanged(readFileSync(base, 'utf8'), readFileSync(head, 'utf8'));
   } catch {
