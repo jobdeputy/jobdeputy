@@ -87,7 +87,9 @@ test('a slow boot shows the loader, then hands over to the app', async ({ page }
   const fillAtHandOver = await recordFillAtHandOver(page);
 
   release();
-  await expect(loader(page)).toHaveCount(0);
+  // Generous (docs/testing.md): on a busy runner the iPad took over 5 s to start the app once
+  // its script arrived (#648's first run), and a passing hand-over still ends as soon as it can.
+  await expect(loader(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByRole('status').filter({ hasText: 'JobDeputy is ready.' })).toHaveCount(1);
   await expect(
     page.getByRole('heading', {

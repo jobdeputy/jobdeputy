@@ -51,7 +51,7 @@ describe('reading Playwright’s list', () => {
 describe('dealing the tests out', () => {
   const tests = part.parseList(listing(DEVICES, 60, 86));
 
-  it.each([8, 16])('gives every test to exactly one of %i parts', (parts) => {
+  it.each([5, 8, 10, 16])('gives every test to exactly one of %i parts', (parts) => {
     const dealt = Array.from({ length: parts }, (_, i) => part.partOf(tests, i + 1, parts));
     expect(dealt.flat().sort()).toEqual([...tests].sort());
     expect(new Set(dealt.flat()).size).toBe(tests.length);
@@ -59,7 +59,7 @@ describe('dealing the tests out', () => {
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
   });
 
-  it.each([8, 16])('gives each of %i parts its share of the slow tests', (parts) => {
+  it.each([5, 8, 10, 16])('gives each of %i parts its share of the slow tests', (parts) => {
     const slow = Array.from(
       { length: parts },
       (_, i) =>
@@ -158,6 +158,19 @@ describe('as the workflow runs it', () => {
     );
     expect(check).toBeLessThan(job.indexOf('test:e2e --test-list="$list"'));
     expect(job).not.toContain('--shard=');
+  });
+
+  it('runs in 5 parts on a pull request and 10 on main, which fit beside each other (#648)', () => {
+    const web = readFileSync(join(ROOT, '.github', 'workflows', 'web.yml'), 'utf8');
+    const totals = web.match(/devices="pr"; total=(\d+); else devices="all"; total=(\d+); fi/);
+    const [pr, main] = [Number(totals?.[1]), Number(totals?.[2])];
+    expect([pr, main]).toEqual([5, 10]);
+    // The organisation runs 20 jobs at once. Measured on 2026-12-21, with 8 and 16 parts, the
+    // places were all taken 40% of the time and a PR waited 8 minutes of its 18 for a runner.
+    // main's parts and two PRs' leave none over; more parts than this bring the waiting back.
+    expect(main + 2 * pr).toBeLessThanOrEqual(20);
+    // main runs about twice a PR's tests, so twice the parts end at about the same time.
+    expect(main).toBe(2 * pr);
   });
 });
 

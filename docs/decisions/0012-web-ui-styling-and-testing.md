@@ -45,7 +45,7 @@ The prototype is a custom design, so a kit with its own look would fight it; Tai
 
 **Change** (the maintainer's call, 2026-12-20).
 
-- **A pull request** runs every test on desktop Chrome, the iPhone and the 320px phone: a desktop on Chromium, a phone on WebKit, and the narrowest screen. The iPad runs only the screenshot proof and the look comparisons, so a PR's comment still shows phone, tablet and desktop. That is about half the tests, in 8 parts instead of 16.
+- **A pull request** runs every test on desktop Chrome, the iPhone and the 320px phone: a desktop on Chromium, a phone on WebKit, and the narrowest screen. The iPad runs only the screenshot proof and the look comparisons, so a PR's comment still shows phone, tablet and desktop. That is about half the tests, in 8 parts instead of 16 (5, and `main` in 10, since #648 on 2026-12-21: the tests take 58% of their time, and fewer parts leave runner places to other runs).
 - **`main`** runs every test on all seven devices after each merge that changes the web app, as before. Firefox, desktop Safari and the Pixel are tested there first.
 - **Unless `main`'s browser tests pass, the release to prod is held** (a `release-hold` issue, opened and closed by the Web workflow; Release prod waits for a run still going on its build before it reads the holds), so a break on a device a PR did not test does not reach prod by itself. Dev gets the build.
 - **The look comparisons are a job of their own** and hold no release: on `main` they fail whenever baselines are out of date, which is a reminder, not a broken app.

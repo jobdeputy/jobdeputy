@@ -4,7 +4,7 @@ name: Web
 # that changes it. On a PR it always starts, so its gate (Web checks passed, a required check)
 # always reports; the browser tests and screenshots run only when the web app or its
 # dependencies change. On main it runs only then.
-# #622: a PR is tested on three of the seven devices, in 8 parts; main on all seven, in 16
+# #622: a PR is tested on three of the seven devices, in 5 parts; main on all seven, in 10
 # (apps/web/e2e/devices.ts). A failed test on main holds the release to prod (the last job).
 # CI tries a failed test once more and names each test that needed it.
 
@@ -54,13 +54,15 @@ jobs:
         with:
           persist-credentials: false
       # #622: a PR runs every test on three devices and the screenshot proof on the tablet
-      # (apps/web/e2e/devices.ts), about half of main's tests, so in half as many parts.
+      # (apps/web/e2e/devices.ts), about half of main's tests, so in half as many parts. Five and
+      # ten since the walks stopped waiting for the test build's server (#648): the tests took 58%
+      # of their time, so fewer, fuller parts end as soon and leave runner places to other runs.
       - name: Which devices, in how many parts
         id: parts
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = "pull_request" ]; then devices="pr"; total=8; else devices="all"; total=16; fi
+          if [ "$EVENT" = "pull_request" ]; then devices="pr"; total=5; else devices="all"; total=10; fi
           {
             echo "devices=$devices"
             echo "total=$total"
@@ -281,16 +283,17 @@ jobs:
     runs-on: ubuntu-24.04
     # The whole suite on one runner reached 23 to 30+ minutes (#43: cut off at the 30-minute limit
     # about 90% through, every test passing), so it runs in parts side by side (Playwright's
-    # --shard; free on the public repo). Sixteen on main: the free plan runs 20 jobs at once across
-    # the organisation. Eight on a PR (#622), which runs about half the tests (three devices), so
-    # two PRs' parts fit side by side. Each part pays about 4 minutes of setup. Still a limit, so a
-    # hung run fails.
+    # --shard; free on the public repo). Ten on main: the free plan runs 20 jobs at once across
+    # the organisation, and measured on 2026-12-21 its places were all taken 40% of the time, the
+    # browser parts holding 69% of them. Five on a PR (#622), which runs about half the tests
+    # (three devices), so main's parts and two PRs' fit side by side. Each part pays about 80
+    # seconds of setup. Still a limit, so a hung run fails.
     timeout-minutes: 30
     strategy:
       # Every part always finishes, so one run shows every failure.
       fail-fast: false
       matrix:
-        # [1, 2, … total], from the lint job: 8 on a PR, 16 on main.
+        # [1, 2, … total], from the lint job: 5 on a PR, 10 on main.
         shard: ${{ fromJSON(needs.lint.outputs.shards) }}
     steps:
       # The disk filled during the suite when it ran in one job (ENOSPC on #23, #25, #38), so each
@@ -431,7 +434,7 @@ jobs:
         with:
           name: ui-screenshots-${{ matrix.shard }}
           path: apps/web/screenshots/
-          # A part may hold no screenshot tests (16 parts); Post screenshots checks there are some.
+          # A part may hold no screenshot tests; Post screenshots checks there are some.
           if-no-files-found: ignore
           retention-days: 7
 
