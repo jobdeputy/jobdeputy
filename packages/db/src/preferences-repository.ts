@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { CreateRoleInput, SearchInput } from '@jobdeputy/shared';
 import { ulid } from 'ulid';
 import { type AuditWrite, auditPut } from './audit-repository.js';
@@ -76,6 +76,27 @@ export class PreferencesRepository {
       }),
     );
     return (res.Items ?? []) as Role[];
+  }
+
+  /** #551: everyone with an active role (IDs only), for the daily run: one scan a day. */
+  async peopleWithActiveRole(): Promise<Set<string>> {
+    const people = new Set<string>();
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.client.send(
+        new ScanCommand({
+          TableName: this.tableName,
+          FilterExpression: 'begins_with(sk, :p) AND #active = :yes',
+          ExpressionAttributeNames: { '#active': 'active' },
+          ExpressionAttributeValues: { ':p': ROLE_PREFIX, ':yes': true },
+          ProjectionExpression: 'userId',
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      for (const item of res.Items ?? []) people.add(String(item.userId));
+      start = res.LastEvaluatedKey;
+    } while (start);
+    return people;
   }
 
   getRole(userId: string, roleId: string): Promise<Role | undefined> {
