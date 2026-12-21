@@ -166,7 +166,7 @@ Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 
 
 ## Nightly integration failed
 
-Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; GitHub may still start it late). The email says **"JobDeputy nightly PASSED (dev-iad)"** when everything passed. Otherwise the subject is **"JobDeputy nightly: integration FAILED, model check PASSED, audit PASSED (dev-iad)"**, with FAILED or DID NOT RUN for each part. The email has a link to the run.
+Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; GitHub may still start it late). The email says **"JobDeputy nightly PASSED (dev-iad)"** when everything passed. Otherwise the subject names the parts that did not pass, for example **"JobDeputy nightly FAILED: audit, secret scan (dev-iad)"**, and the message says PASSED, FAILED or DID NOT RUN for each part (the subject is short on purpose: the email service refuses one of 100 characters or more, `infra/test/nightly-email.test.ts`). The email has a link to the run.
 
 - **DID NOT RUN:** the tests were cancelled or never started, usually because two deploys queued while Nightly waited (it never overlaps a deploy of the same stack). Re-run it (step 4). If it happens often, look at what deploys at that hour.
 

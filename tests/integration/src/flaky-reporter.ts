@@ -2,6 +2,14 @@ import { appendFileSync } from 'node:fs';
 import type { Reporter, TestCase } from 'vitest/node';
 
 /**
+ * #622: in CI a failed integration test gets one more try (vitest.config.ts), except after a
+ * wait that ran out: `waitFor`'s "Timed out after …" or the test's own limit ("Test timed out
+ * in …"). Such a test already took minutes, and a PR that breaks the worker fails many of them,
+ * so trying each again could run the job past its limit before it reports anything.
+ */
+export const RETRY = { count: 1, condition: /^(?![\s\S]*timed out)/i };
+
+/**
  * #622: CI tries a failed integration test once more (vitest.config.ts). This names every test
  * that passed only on its second try: a warning on the run and a list in its summary, so the
  * flaky test is seen and fixed (docs/testing.md) though it no longer fails the run.

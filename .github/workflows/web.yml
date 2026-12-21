@@ -515,18 +515,17 @@ jobs:
           fi
 
   # #622: a PR is tested on three of the seven devices, so this run on main is the first on
-  # Firefox, desktop Safari and the Pixel (and the tablet, beyond its screenshots). If a test
-  # fails here, the build must not go on to prod by itself: this opens a release-hold issue, as a
-  # person would to block releases (scripts/prod-hold.sh; Release prod reads the holds after its
-  # 60-minute soak, long after this run ends), and closes it when a later run on main passes.
-  # The look comparisons are not part of it. A run cancelled for a newer one changes nothing:
-  # the newer run tests the same code and more.
+  # Firefox, desktop Safari and the Pixel (and the tablet, beyond its screenshots). Unless the
+  # tests pass here, the build must not go on to prod by itself: this opens a release-hold issue,
+  # as a person would to block releases (scripts/prod-hold.sh), and closes it when a later run on
+  # main passes. Every result but a pass holds: a failure, a part that ran out of time or a run
+  # stopped by hand (both "cancelled"), and tests that never ran because lint failed ("skipped").
+  # Release prod waits for this run to end before it reads the holds (release-prod.yml).
+  # The look comparisons are not part of it.
   release-hold:
     name: Hold the release if main's browser tests failed
     needs: browser-tests
-    if: >-
-      always() && github.event_name == 'push' &&
-      (needs.browser-tests.result == 'failure' || needs.browser-tests.result == 'success')
+    if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

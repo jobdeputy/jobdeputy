@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -88,7 +89,7 @@ describe('a failed run of main’s browser tests', () => {
     expect(calls).toEqual([
       'compare a...b',
       'update #7',
-      `comment #7: Failed again at ${B}: ${RUN}`,
+      `comment #7: The browser tests failed at ${B}: ${RUN}`,
     ]);
     expect(hold.failedAt(issues[0])).toBe(B);
   });
@@ -98,7 +99,7 @@ describe('a failed run of main’s browser tests', () => {
     await hold.holdRelease({ result: 'failure', sha: A, runUrl: RUN }, api);
     expect(calls).toEqual([
       'compare b...a',
-      `comment #7: Failed at ${A} too (not newer than ${B}): ${RUN}`,
+      `comment #7: The browser tests failed at ${A} too (not newer than ${B}): ${RUN}`,
     ]);
     expect(hold.failedAt(issues[0])).toBe(B);
   });
@@ -106,7 +107,7 @@ describe('a failed run of main’s browser tests', () => {
   it('says so on the issue when the same commit fails again', async () => {
     const { api, calls } = github([own(A)]);
     await hold.holdRelease({ result: 'failure', sha: A, runUrl: RUN }, api);
-    expect(calls).toEqual(['update #7', `comment #7: Failed again at ${A}: ${RUN}`]);
+    expect(calls).toEqual(['update #7', `comment #7: The browser tests failed at ${A}: ${RUN}`]);
   });
 });
 
@@ -159,11 +160,124 @@ describe('a passed run of main’s browser tests', () => {
   });
 });
 
-describe('any other result (cancelled by a newer run, skipped)', () => {
-  it.each(['cancelled', 'skipped', ''])('changes nothing: "%s"', async (result) => {
-    const { api, calls } = github([own(A)]);
-    await hold.holdRelease({ result, sha: B, runUrl: RUN }, api);
-    expect(calls).toEqual([]);
+describe('main’s browser tests ended without passing or failing', () => {
+  // "cancelled": a part ran out of its time (a test that hangs on a device no PR runs), or the
+  // run was stopped by hand. "skipped": lint failed first, so no test ran.
+  it.each(['cancelled', 'skipped', 'timed_out'])('holds the release too: "%s"', async (result) => {
+    const { api, calls, issues } = github();
+    const said = await hold.holdRelease({ result, sha: A, runUrl: RUN }, api);
+    expect(calls).toEqual([`create ${hold.TITLE} (aaaaaaa) [release-hold]`]);
+    expect(issues[0]?.body).toContain(`did not pass (${result})`);
+    expect(hold.failedAt(issues[0])).toBe(A);
+    expect(said).toMatch(/held/);
+  });
+
+  it('keeps an open hold open, and never closes it', async () => {
+    const { api, calls, issues } = github([own(A)], { [`${A}...${B}`]: 'ahead' });
+    await hold.holdRelease({ result: 'cancelled', sha: B, runUrl: RUN }, api);
+    expect(calls.some((call) => call.startsWith('close'))).toBe(false);
+    expect(hold.failedAt(issues[0])).toBe(B);
+  });
+});
+
+describe('Release prod waits for main’s browser tests before it reads the holds', () => {
+  const C = 'c'.repeat(40);
+  const run = (sha: string, n: number) => ({ sha, url: `https://example.test/runs/${n}` });
+
+  /** GitHub where each read of the unfinished runs gives the next list (the last one repeats). */
+  function waiting(reads: { sha: string; url: string }[][], order: Record<string, string> = {}) {
+    let at = 0;
+    let time = 0;
+    const log: string[] = [];
+    const compared: string[] = [];
+    const api = {
+      unfinishedRuns: async () => reads[Math.min(at++, reads.length - 1)] ?? [],
+      compare: async (base: string, head: string) => {
+        compared.push(`${base.slice(0, 1)}...${head.slice(0, 1)}`);
+        return order[`${base}...${head}`] ?? 'diverged';
+      },
+    };
+    const clock = {
+      now: () => time,
+      sleep: async (ms: number) => {
+        time += ms;
+      },
+      log: (line: string) => log.push(line),
+    };
+    return { api, clock, log, compared, minutesPassed: () => time / 60_000, reads: () => at };
+  }
+
+  it('goes on at once when no run of main’s browser tests is still going', async () => {
+    const { api, clock, minutesPassed } = waiting([[]]);
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock)).toBe('');
+    expect(minutesPassed()).toBe(0);
+  });
+
+  it('waits for a run on the build’s own commit, then goes on', async () => {
+    const { api, clock, log, minutesPassed } = waiting([[run(B, 1)], [run(B, 1)], []]);
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock)).toBe('');
+    expect(minutesPassed()).toBe(2);
+    expect(log[0]).toContain('https://example.test/runs/1');
+  });
+
+  it('waits for a run on an older commit the build contains', async () => {
+    const { api, clock, compared, minutesPassed } = waiting([[run(A, 1)], [run(A, 1)], []], {
+      [`${A}...${B}`]: 'ahead',
+    });
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock)).toBe('');
+    expect(minutesPassed()).toBe(2);
+    // Asked once for the commit, not on every read.
+    expect(compared).toEqual(['a...b']);
+  });
+
+  it('does not wait for a run on a newer commit, which this build does not contain', async () => {
+    const { api, clock, minutesPassed } = waiting([[run(C, 2)]], { [`${C}...${B}`]: 'behind' });
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock)).toBe('');
+    expect(minutesPassed()).toBe(0);
+  });
+
+  it('waits when it cannot tell whether the build contains the run’s commit', async () => {
+    const { api, clock, minutesPassed } = waiting([[run(C, 2)], []]);
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock)).toBe('');
+    expect(minutesPassed()).toBe(1);
+  });
+
+  it('says why a person must look when the run is still going after the time allowed', async () => {
+    const { api, clock, minutesPassed } = waiting([[run(B, 1)]]);
+    const why = await hold.browserTestsEnded({ sha: B, minutes: 30 }, api, clock);
+    expect(why).toMatch(/have not ended after 30 minutes/);
+    expect(why).toContain('https://example.test/runs/1');
+    expect(why).not.toContain('\n');
+    expect(minutesPassed()).toBe(30);
+  });
+
+  it('with no time allowed, answers on the first read', async () => {
+    const { api, clock, reads } = waiting([[run(B, 1)]]);
+    expect(await hold.browserTestsEnded({ sha: B, minutes: 0 }, api, clock)).toMatch(/not ended/);
+    expect(reads()).toBe(1);
+  });
+
+  it('is asked by Release prod before prod-hold.sh reads the holds, for the build’s commit', () => {
+    const release = readFileSync(
+      join(__dirname, '..', '..', '.github', 'workflows', 'release-prod.yml'),
+      'utf8',
+    );
+    const step = release.slice(release.indexOf('- name: Hold for a person?'));
+    const wait = step.indexOf('why=$(node scripts/web-release-hold.mjs wait)');
+    const read = step.indexOf('scripts/prod-hold.sh "$THIS_RUN"');
+    expect(wait).toBeGreaterThan(0);
+    expect(read).toBeGreaterThan(wait);
+    expect(step.slice(0, wait)).toContain('SHA: ${' + '{ github.event.workflow_run.head_sha }}');
+  });
+
+  it('and the Web workflow reports every result of main’s browser tests, not only a failure', () => {
+    const web = readFileSync(
+      join(__dirname, '..', '..', '.github', 'workflows', 'web.yml'),
+      'utf8',
+    );
+    const job = web.slice(web.indexOf('\n  release-hold:\n'));
+    expect(job).toContain("if: always() && github.event_name == 'push'");
+    expect(job).toContain('RESULT: ${' + '{ needs.browser-tests.result }}');
   });
 });
 
@@ -208,6 +322,28 @@ describe('the calls to GitHub', () => {
       labels: ['release-hold'],
     });
     expect(JSON.parse(seen[3]?.body ?? '{}')).toEqual({ state: 'closed' });
+  });
+
+  it('list main’s runs of the Web workflow that have not ended', async () => {
+    const urls: string[] = [];
+    const fetcher = async (url: string) => {
+      urls.push(url);
+      return answer(200, {
+        workflow_runs: [
+          { status: 'completed', head_sha: A, html_url: 'u1' },
+          { status: 'in_progress', head_sha: B, html_url: 'u2' },
+          { status: 'queued', head_sha: A, html_url: 'u3' },
+        ],
+      });
+    };
+    const api = hold.githubApi('o/r', 'token-1', fetcher);
+    expect(await api.unfinishedRuns()).toEqual([
+      { sha: B, url: 'u2' },
+      { sha: A, url: 'u3' },
+    ]);
+    expect(urls).toEqual([
+      'https://api.github.com/repos/o/r/actions/workflows/web.yml/runs?branch=main&event=push&per_page=100',
+    ]);
   });
 
   it('fail on an answer that is not a success, so the job fails and is seen', async () => {

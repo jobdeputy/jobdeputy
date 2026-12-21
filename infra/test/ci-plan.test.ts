@@ -1,4 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -76,96 +78,51 @@ describe('deploysNothing: a PR with nothing for a stack or the integration tests
   });
 });
 
-describe('skippedFiles: the slow files a catalog-only PR leaves to the run after its merge', () => {
-  const catalog = [
-    'packages/catalog/src/sources/workday.ts',
-    'apps/worker/src/catalog-visit.ts',
-    'apps/api/src/catalog-search.ts',
-    'apps/api/src/test-catalog-plan.ts',
-    'packages/db/src/catalog-job-repository.ts',
-    'tests/integration/src/catalog-planner.test.ts',
-  ];
+describe('a moved file (integration.yml asks git for both of its paths)', () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8' });
 
-  it('leaves them out when everything deployed is the catalog’s', () => {
-    expect(plan.skippedFiles(catalog)).toEqual(plan.SLOW_FILES);
-    // With its unit tests and docs, as every catalog PR has.
-    expect(
-      plan.skippedFiles([
-        ...catalog,
-        'packages/catalog/test/workday.test.ts',
-        'docs/flows/catalog.md',
-        'apps/worker/test/catalog-visit.test.ts',
-      ]),
-    ).toEqual(plan.SLOW_FILES);
+  it('still deploys when a deployed file moves into a folder no stack holds', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ci-plan-'));
+    try {
+      git(repo, 'init', '-q');
+      git(repo, 'config', 'user.email', 'test@example.com');
+      git(repo, 'config', 'user.name', 'Test');
+      mkdirSync(join(repo, 'apps/worker/src'), { recursive: true });
+      mkdirSync(join(repo, 'apps/worker/test'), { recursive: true });
+      writeFileSync(join(repo, 'apps/worker/src/template.html'), '<p>read at run time</p>\n');
+      git(repo, 'add', '-A');
+      git(repo, 'commit', '-q', '-m', 'one');
+      git(repo, 'mv', 'apps/worker/src/template.html', 'apps/worker/test/template.html');
+      git(repo, 'commit', '-q', '-m', 'two');
+
+      // What git lists by default: only the new path, which nothing deploys.
+      const renamed = plan.parseFiles(git(repo, 'diff', '--name-only', '-M', 'HEAD~1', 'HEAD'));
+      expect(renamed).toEqual(['apps/worker/test/template.html']);
+      expect(plan.deploysNothing(renamed)).toBe(true);
+
+      // What the workflow asks for: the old path too.
+      const both = plan.parseFiles(
+        git(repo, 'diff', '--name-only', '--no-renames', 'HEAD~1', 'HEAD'),
+      );
+      expect(both).toContain('apps/worker/src/template.html');
+      expect(plan.deploysNothing(both)).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
-  it.each([
-    ['a shared package', 'packages/shared/src/jobs.ts'],
-    ['the stack', 'infra/lib/cell-stack.ts'],
-    ['the database package’s own code', 'packages/db/src/client.ts'],
-    ['another worker', 'apps/worker/src/tailoring-worker.ts'],
-    ['the MCP server', 'apps/api/src/mcp.ts'],
-    ['a slow file itself', 'tests/integration/src/grants.test.ts'],
-    ['an integration helper', 'tests/integration/src/stack.ts'],
-    ['the lockfile', 'pnpm-lock.yaml'],
-    ['this plan', 'scripts/ci-plan.mjs'],
-    ['a folder named for the catalog (not one file)', 'apps/worker/src/catalog-new/index.ts'],
-  ])('leaves nothing out when the PR also changes %s', (_what, file) => {
-    expect(plan.skippedFiles([...catalog, file])).toEqual([]);
-    expect(plan.skippedFiles([file])).toEqual([]);
-  });
-
-  it('leaves nothing out when nothing is deployed (that run deploys nothing anyway) or the list is empty', () => {
-    expect(plan.skippedFiles(['README.md', 'apps/web/src/App.tsx'])).toEqual([]);
-    expect(plan.skippedFiles([])).toEqual([]);
-  });
-
-  it('gives the caller its own copy of the list', () => {
-    plan.skippedFiles(catalog).pop();
-    expect(plan.skippedFiles(catalog)).toHaveLength(plan.SLOW_FILES.length);
+  it('is how every list of changed files in integration.yml is read', () => {
+    const diffs = workflow('integration.yml').match(/git diff --name-only[^\n]*/g) ?? [];
+    expect(diffs.length).toBeGreaterThanOrEqual(2);
+    for (const diff of diffs) expect(diff, diff).toContain('--name-only --no-renames');
   });
 });
 
-describe('the slow files', () => {
-  const tests = join(ROOT, 'tests', 'integration', 'src');
-
-  it('each name a test file', () => {
-    for (const name of plan.SLOW_FILES) {
-      expect(existsSync(join(tests, `${name}.test.ts`)), name).toBe(true);
-    }
-  });
-
-  // Why a catalog-only PR may leave them out: neither the tests nor the code they exercise
-  // (their handlers, workers and repositories) reads the catalog's.
-  it('run no catalog code', () => {
-    const named = (dir: string, pattern: RegExp) =>
-      readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })
-        .filter((file) => file.endsWith('.ts') && pattern.test(file))
-        .map((file) => join(dir, file));
-    const area = /^(tailoring|grants?|ping)[-./]/;
-    const files = [
-      ...plan.SLOW_FILES.map((name: string) =>
-        join('tests', 'integration', 'src', `${name}.test.ts`),
-      ),
-      ...named('apps/api/src', area),
-      ...named('apps/worker/src', area),
-      ...named('packages/db/src', area),
-    ];
-    expect(files.length).toBeGreaterThan(8);
-    for (const file of files) {
-      const text = readFileSync(join(ROOT, file), 'utf8');
-      expect(text, file).not.toMatch(/from '@jobdeputy\/catalog|from '\.{1,2}\/(.*\/)?catalog-/);
-    }
-  });
-
-  it('are left out only by PR Integration: never after a merge, never at night', () => {
-    expect(workflow('integration.yml')).toMatch(
-      /JD_SKIP: \$\{\{ steps\.changes\.outputs\.skip \}\}/,
-    );
-    for (const name of ['deploy-dev.yml', 'nightly.yml', 'release-prod.yml', 'rollback.yml']) {
-      expect(workflow(name), name).not.toContain('JD_SKIP');
-    }
-  });
+it('no workflow leaves an integration test file out of a run (JD_SKIP is gone)', () => {
+  for (const name of readdirSync(join(ROOT, '.github', 'workflows'))) {
+    expect(workflow(name), name).not.toContain('JD_SKIP');
+  }
 });
 
 describe('the PR stack’s delete (integration.yml)', () => {
@@ -177,11 +134,43 @@ describe('the PR stack’s delete (integration.yml)', () => {
     expect(job('integration')).not.toContain('delete-pr-stack.sh');
     const del = job('delete-stack');
     expect(del).toContain('needs: [lock, integration]');
-    expect(del).toMatch(
-      /if: always\(\) && needs\.lock\.result == 'success' && needs\.integration\.outputs\.deployed != 'false'/,
-    );
+    expect(del).toMatch(/if: >-\n\s+always\(\) && needs\.lock\.result == 'success' &&/);
+    expect(del).toContain("needs.integration.outputs.deployed != 'false'");
     expect(del).toContain('scripts/delete-pr-stack.sh "$STACK"');
     expect(del).toContain('scripts/cleanup-log-groups.sh stack "$STACK"');
+  });
+
+  it('never runs for a PR that Integration’s gates refused (it runs the PR’s scripts with AWS access)', () => {
+    expect(job('delete-stack')).toContain("needs.integration.outputs.gates == 'true'");
+    const run = job('integration');
+    expect(run).toContain('gates: ${' + '{ steps.changes.outputs.gates }}');
+    // The output is written only after every gate: a refused run ends before this line.
+    const written = run.indexOf('echo "gates=true" >> "$GITHUB_OUTPUT"');
+    expect(written).toBeGreaterThan(0);
+    expect(run.match(/gates=true/g)).toHaveLength(1);
+    for (const gate of [
+      'Refuse PRs from forks',
+      "Dependabot PRs need a maintainer's safe-to-test label",
+      'Check this run holds its Integration slot',
+    ]) {
+      const at = run.indexOf(`- name: ${gate}`);
+      expect(at, gate).toBeGreaterThan(0);
+      expect(at, gate).toBeLessThan(written);
+    }
+    // And no step before it reaches AWS.
+    expect(run.slice(0, written)).not.toContain('configure-aws-credentials');
+  });
+
+  it('has time for every try of the delete, inside the time a slot is held', () => {
+    const minutes = (text: string) => Number(text.match(/timeout-minutes: (\d+)/)?.[1]);
+    const script = readFileSync(join(ROOT, 'scripts', 'delete-pr-stack.sh'), 'utf8');
+    const attempts = Number(script.match(/^ATTEMPTS=(\d+)$/m)?.[1]);
+    expect(attempts).toBeGreaterThan(0);
+    // A delete takes about 4 minutes and a failed one about 5; then a 30-second pause.
+    expect(minutes(job('delete-stack'))).toBeGreaterThanOrEqual(attempts * 6);
+    const lock = readFileSync(join(ROOT, 'scripts', 'integration-lock.sh'), 'utf8');
+    const stale = Number(lock.match(/LOCK_STALE_MINUTES:-(\d+)/)?.[1]);
+    expect(minutes(job('integration')) + minutes(job('delete-stack'))).toBeLessThan(stale);
   });
 
   it('holds the run’s slot until the stack is gone', () => {

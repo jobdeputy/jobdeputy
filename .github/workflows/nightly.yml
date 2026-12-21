@@ -225,11 +225,21 @@ jobs:
           secrets=$(verdict "$SECRETS")
           # The raw result only when a part did not run (for example "cancelled").
           why() { case "$1" in success|failure) ;; *) echo " ($1)" ;; esac; }
-          if [ "$INTEGRATION" = "success" ] && [ "$MODEL" = "success" ] && [ "$AUDIT" = "success" ] && [ "$BOARDS" = "success" ] && [ "$SECRETS" = "success" ]; then
+          # The subject names only the parts that did not pass: SNS refuses a subject of 100
+          # characters or more, and with every part's verdict in it no failed night's email
+          # was sent (2026-12-17 and 18). The verdicts are in the message.
+          failed=()
+          [ "$INTEGRATION" = "success" ] || failed+=("integration")
+          [ "$MODEL" = "success" ] || failed+=("model check")
+          [ "$AUDIT" = "success" ] || failed+=("audit")
+          [ "$BOARDS" = "success" ] || failed+=("real boards")
+          [ "$SECRETS" = "success" ] || failed+=("secret scan")
+          if [ ${#failed[@]} -eq 0 ]; then
             SUBJECT="JobDeputy nightly PASSED (dev-iad)"
             TODO="Nothing to do."
           else
-            SUBJECT="JobDeputy nightly: integration ${integration}, model check ${model}, audit ${audit}, real boards ${boards}, secret scan ${secrets} (dev-iad)"
+            list=$(IFS=,; echo "${failed[*]}")
+            SUBJECT="JobDeputy nightly FAILED: ${list//,/, } (dev-iad)"
             TODO="What to do: docs/runbooks/alarms.md (Nightly integration failed; Nightly model check failed; Nightly dependency audit failed; Nightly real-board check failed; Nightly secret scan failed)."
           fi
           MESSAGE=$(printf '%s\n\n%s\n%s\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n%s\n' \

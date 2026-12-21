@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestCase } from 'vitest/node';
-import FlakyReporter from './flaky-reporter.js';
+import FlakyReporter, { RETRY } from './flaky-reporter.js';
 
 // #622: CI tries a failed integration test once more; one that needed it is named, not hidden.
 const testCase = (name: string, state: 'passed' | 'failed', flaky: boolean) =>
@@ -54,5 +54,25 @@ describe('the flaky-test reporter', () => {
     expect(lines).toEqual([
       '::warning title=Flaky test::Passed only on its second try: src/crawls.test.ts > a: b',
     ]);
+  });
+});
+
+describe('which failures get a second try', () => {
+  it('one more try for a failure that came at once', () => {
+    expect(RETRY.count).toBe(1);
+    for (const message of ['expected 502 to be 200', 'Upload start failed: 503', '']) {
+      expect(RETRY.condition.test(message), message).toBe(true);
+    }
+  });
+
+  it('none after a wait that ran out, which already took minutes', () => {
+    for (const message of [
+      'Timed out after 180000 ms: last seen {"status":"queued"}',
+      'Test timed out in 600000ms.',
+      'Hook timed out in 120000ms.',
+      'expected the crawl to end\nTimed out after 300000 ms',
+    ]) {
+      expect(RETRY.condition.test(message), message).toBe(false);
+    }
   });
 });

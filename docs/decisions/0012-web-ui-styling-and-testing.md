@@ -47,7 +47,7 @@ The prototype is a custom design, so a kit with its own look would fight it; Tai
 
 - **A pull request** runs every test on desktop Chrome, the iPhone and the 320px phone: a desktop on Chromium, a phone on WebKit, and the narrowest screen. The iPad runs only the screenshot proof and the look comparisons, so a PR's comment still shows phone, tablet and desktop. That is about half the tests, in 8 parts instead of 16.
 - **`main`** runs every test on all seven devices after each merge that changes the web app, as before. Firefox, desktop Safari and the Pixel are tested there first.
-- **A failed test on `main` holds the release to prod** (a `release-hold` issue, opened and closed by the Web workflow), so a break on a device a PR did not test does not reach prod by itself. Dev gets the build.
+- **Unless `main`'s browser tests pass, the release to prod is held** (a `release-hold` issue, opened and closed by the Web workflow; Release prod waits for a run still going on its build before it reads the holds), so a break on a device a PR did not test does not reach prod by itself. Dev gets the build.
 - **The look comparisons are a job of their own** and hold no release: on `main` they fail whenever baselines are out of date, which is a reminder, not a broken app.
 - **CI tries a failed test once more** and names every test that needed it. This replaces "no retries" for CI only: a flaky test is still fixed at its cause.
 
