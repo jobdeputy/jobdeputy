@@ -1316,6 +1316,22 @@ export const en = {
   matchesPage: {
     title: 'The best jobs at each company.',
     intro: 'The 3 roles that fit you best at each company your deputy has read.',
+    /**
+     * #548: on an empty Matches (right after the set-up): what the deputy looks for, from the
+     * set-up's answers. The job titles are edited here; the level and country on the set-up's
+     * screens and in Profile.
+     */
+    lookingFor: {
+      title: 'Your deputy is looking for',
+      line: 'Matches land here as soon as your deputy finds jobs like these.',
+      level: 'Level',
+      anyLevel: 'Any level',
+      country: 'Country',
+      roles: 'Job titles',
+      loadFailed: 'What your deputy looks for didn’t load.',
+      retry: 'Try again',
+      loading: 'Loading what your deputy looks for',
+    },
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */
     list: {
       title: 'Your matches',
