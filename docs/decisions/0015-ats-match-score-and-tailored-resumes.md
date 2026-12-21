@@ -89,3 +89,12 @@ Code scoring makes 80% mean the same for every model and every run, and keeps th
 - **Never compared with a full score.** It never makes a draft `ok`, and it never becomes a job's `match`: using the draft gives its jobs no score, so the fit is never capped by it (#170) and auto-apply never reads it. A person's own edit (#124) keeps to AI keywords, since its scores become the jobs' match.
 
 **Why.** A skills score from code is less than the full score but honest and free, and it lets a person without an AI key see which of a job's skills their résumé shows.
+
+## Amended 2026-12-21 (#635): skills being learned, on a line of their own
+
+The maintainer decided on 2026-12-20 that skills a person marked "I will learn it" (#614) may go on a tailored résumé as "Currently learning".
+
+- **Always labelled and apart:** one last line in Skills, "Currently learning: …", at most 5. Never in the summary, a skill group, a bullet or a letter: the checks refuse it there as before.
+- **Only with the person's yes for that résumé,** and only skills on their learning list that they have not since confirmed. `save_drafts` checks the list in code.
+- **Never counted:** `resumeText` leaves the line out, so it changes no score and proves no skill. An employer's own system may still count the words; the label says what is true.
+- **Only an assistant's draft adds it for now.** Our own tailoring runs don't. The person can remove the line when they edit the résumé.
