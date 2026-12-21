@@ -198,6 +198,7 @@ describe('the MCP server (#122)', () => {
       'get_tailoring',
       'get_tailoring_packet',
       'list_applications',
+      'list_employer_links',
       'list_matches',
       'list_resumes',
       'list_tailorings',
@@ -3398,6 +3399,68 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
         arguments: { url: 'https://www.amazon.jobs/en/jobs/1' },
       });
       expect(amazon.body.result.content[0].text).not.toContain('bridges');
+    });
+  });
+
+  describe('list_employer_links (#634)', () => {
+    const PAGE = {
+      employers: [
+        { company: 'Fabrikam', url: 'https://fabrikam.wd5.myworkdayjobs.com/Careers' },
+        { company: 'Northwind', url: 'https://northwind.wd5.myworkdayjobs.com/External' },
+      ],
+      nextOffset: 6,
+    };
+    const FABRIKAM = {
+      company: 'Fabrikam',
+      url: 'https://fabrikam.wd5.myworkdayjobs.com/Careers?q=software%20engineer',
+    };
+    const ask = async (over: Partial<McpDeps>, args: object = {}) => {
+      const { d } = deps({ bridgeSources: sources, ...over });
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'list_employer_links',
+        arguments: args,
+      });
+      return body.result;
+    };
+
+    it('gives each employer’s own search for the person’s role, and where to go on', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      const result = await ask({ employerLinks }, { offset: 12 });
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        links: [
+          FABRIKAM,
+          {
+            company: 'Northwind',
+            url: 'https://northwind.wd5.myworkdayjobs.com/External?q=software%20engineer',
+          },
+        ],
+        nextOffset: 6,
+      });
+      expect(employerLinks).toHaveBeenCalledWith(12);
+    });
+
+    it('leaves out an employer list_matches’ bridges already link', async () => {
+      const own = [
+        { jobUrl: 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers/job/x/Dev_R1' },
+      ];
+      const result = await ask({
+        employerLinks: async () => PAGE,
+        jobs: (async () => ok({ jobs: own })) as unknown as McpDeps['jobs'],
+      });
+      expect(JSON.parse(result.content[0].text).links).toEqual([FABRIKAM]);
+    });
+
+    it('gives none, and asks for none, for a person who searches only outside the US', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      const result = await ask({
+        employerLinks,
+        bridgeSources: async () => ({
+          profile: { location: { country: 'US' } },
+          search: { locations: [{ city: 'London', country: 'GB' }] },
+        }),
+      });
+      expect(JSON.parse(result.content[0].text)).toEqual({ links: [] });
+      expect(employerLinks).not.toHaveBeenCalled();
     });
   });
 

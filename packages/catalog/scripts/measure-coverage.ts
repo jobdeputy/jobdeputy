@@ -3,13 +3,16 @@
  *
  *   pnpm --filter @jobdeputy/catalog measure:coverage --uscis <h1b_datahubexport-2023.csv> \
  *     --lists <folder of the open list's CSVs> --checks <the import's results.jsonl> \
- *     --snapshots <folder with a copy of catalog/snapshots/v1/us/> [--sample 60] [--all]
+ *     --snapshots <folder with a copy of catalog/snapshots/v1/us/> [--sample 60] [--all] \
+ *     [--workday-links]
  *
  * The employers, the hand-checked findings and the checked sample of code matches are in
  * `data/us-employers/` (its README says how each was made). `--sample N` prints N random code matches
- * to check by hand instead of the tables; `--all` prints every employer.
+ * to check by hand instead of the tables; `--all` prints every employer. `--workday-links` (#634) writes
+ * `packages/shared/src/workday-employers.ts`, the Workday career sites everyone in the US is linked
+ * to: the study's Workday employers as `workday-links.tsv` reviews them (run `pnpm format` after).
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
@@ -36,6 +39,8 @@ import {
   type Tally,
   tallyBy,
   today,
+  type WorkdayReview,
+  workdayLinks,
 } from './coverage.js';
 
 const { values } = parseArgs({
@@ -46,6 +51,7 @@ const { values } = parseArgs({
     snapshots: { type: 'string' },
     sample: { type: 'string' },
     all: { type: 'boolean' },
+    'workday-links': { type: 'boolean' },
   },
 });
 const { uscis, lists, checks, snapshots } = values;
@@ -123,10 +129,20 @@ for (const file of readdirSync(lists).sort()) {
   }
 }
 
-const rows = assess(employers, findings, matched, (url) => {
-  const key = boardKeyOf(url);
-  return key !== undefined && held.has(key);
-});
+const { rows, linked } = workdayLinks(
+  assess(employers, findings, matched, (url) => {
+    const key = boardKeyOf(url);
+    return key !== undefined && held.has(key);
+  }),
+  data('workday-links.tsv') as unknown as WorkdayReview[],
+);
+if (values['workday-links']) {
+  const file = new URL('../../shared/src/workday-employers.ts', import.meta.url);
+  const head = readFileSync(file, 'utf8').split('= [')[0];
+  writeFileSync(file, `${head}= ${JSON.stringify(linked, null, 2)};\n`);
+  console.log(`${linked.length} Workday career sites written.`);
+  process.exit(0);
+}
 
 const line = (...cells: (string | number)[]) => console.log(`| ${cells.join(' | ')} |`);
 const head = (...cells: string[]) => {

@@ -4,14 +4,16 @@ import {
   bridgeFilters,
   bridgesFor,
   employerBridgesFor,
+  largeEmployerBridges,
+  searchesIn,
 } from '@jobdeputy/shared/bridges';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
 import { Section } from '@/components/section.tsx';
-import { buttonVariants } from '@/components/ui/button.tsx';
+import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useSearchPreferences } from '@/lib/api/answers.ts';
-import { useApplications, useMatches } from '@/lib/api/jobs.ts';
+import { useApplications, useEmployerLinks, useMatches } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import { useRoles } from '@/lib/api/roles.ts';
 import { cn } from '@/lib/utils.ts';
@@ -22,12 +24,16 @@ const text = copy.searchPage.bridges;
  * The person's filters, from what the app already reads (their profile's place, their search
  * settings, their target roles). Undefined until all three are read, and when one fails.
  */
-export function useBridgeFilters(): (BridgeFilters & { country?: string }) | undefined {
+export function useBridgeFilters():
+  | (BridgeFilters & { country?: string; searchesUs: boolean })
+  | undefined {
   const profile = useProfile();
   const search = useSearchPreferences();
   const roles = useRoles();
   if (!profile.data || !search.data || !roles.data) return undefined;
-  return bridgeFilters({ profile: profile.data, search: search.data, roles: roles.data });
+  const sources = { profile: profile.data, search: search.data, roles: roles.data };
+  // #634: whether they look for work in the US, where the large employers' links are for.
+  return { ...bridgeFilters(sources), searchesUs: searchesIn('US', sources) };
 }
 
 /**
@@ -36,16 +42,19 @@ export function useBridgeFilters(): (BridgeFilters & { country?: string }) | und
  * one per Workday career site in their own jobs (Matches and their applications' first page),
  * while the Workday adapter is off (Matches' `adaptersOn`). Each list is empty until what it
  * needs is read, and when a read fails. Matches is read for the list's `listVersion` (as the
- * Matches tab reads it, so the two share it); none given, no employers.
+ * Matches tab reads it, so the two share it); none given, no employers. `searchesUs` (#634): set
+ * once `employers` is settled, so a large employer is never shown and then taken back.
  */
 export function useBridges(listVersion?: string): {
   sites: BridgeLink[];
   employers: BridgeLink[];
+  keywords?: string | undefined;
+  searchesUs: boolean;
 } {
   const filters = useBridgeFilters();
   const matches = useMatches(listVersion);
   const applications = useApplications(undefined, listVersion !== undefined);
-  if (!filters) return { sites: [], employers: [] };
+  if (!filters) return { sites: [], employers: [], searchesUs: false };
   const adaptersOn = matches.data?.adaptersOn ?? [];
   return {
     sites: bridgesFor(filters, { adaptersOn }),
@@ -57,6 +66,8 @@ export function useBridges(listVersion?: string): {
             adaptersOn,
           })
         : [],
+    keywords: filters.keywords,
+    searchesUs: filters.searchesUs && !matches.isPending && !applications.isPending,
   };
 }
 
@@ -66,12 +77,18 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
 /**
  * #498: Search's Also search here: job sites JobDeputy may not read, each a link to the site's own
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
- * career sites JobDeputy may not read yet, from the person's own jobs. Nothing shows when there
- * is neither; an empty group is left out.
+ * career sites JobDeputy may not read yet, from the person's own jobs; then (#634) large US
+ * employers' own, a few at a time, for a person who searches in the US. Nothing shows when there
+ * is none; an empty group is left out.
  */
 export function BridgeLinks({ listVersion }: { listVersion?: string | undefined } = {}) {
-  const { sites, employers } = useBridges(listVersion);
-  if (sites.length === 0 && employers.length === 0) return null;
+  const { sites, employers, keywords, searchesUs } = useBridges(listVersion);
+  const large = useEmployerLinks(searchesUs);
+  const listed = searchesUs ? (large.data?.pages.flatMap((page) => page.employers) ?? []) : [];
+  const largeLinks = largeEmployerBridges(listed, keywords ? { keywords } : {}, employers);
+  const more = searchesUs && large.hasNextPage;
+  const showLarge = largeLinks.length > 0 || more;
+  if (sites.length === 0 && employers.length === 0 && !showLarge) return null;
   return (
     <Section
       id="bridges"
@@ -106,7 +123,93 @@ export function BridgeLinks({ listVersion }: { listVersion?: string | undefined 
           </BridgeList>
         </section>
       )}
+      {showLarge && (
+        <LargeEmployers
+          links={largeLinks}
+          more={more}
+          loading={large.isFetchingNextPage}
+          failed={large.isFetchNextPageError && !large.isFetchingNextPage}
+          onMore={() => void large.fetchNextPage({ cancelRefetch: false })}
+        />
+      )}
     </Section>
+  );
+}
+
+/**
+ * #634: large US employers' own career sites, with More employers for the next few. The focus is
+ * never dropped: after More employers it moves to the first new link, or, when none came and the
+ * button is gone, to the heading.
+ */
+function LargeEmployers({
+  links,
+  more,
+  loading,
+  failed,
+  onMore,
+}: {
+  links: BridgeLink[];
+  more: boolean;
+  loading: boolean;
+  failed: boolean;
+  onMore: () => void;
+}) {
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const firstNew = useRef<number | null>(null);
+  const count = links.length;
+  useEffect(() => {
+    if (loading) return;
+    const wanted = firstNew.current;
+    firstNew.current = null;
+    if (wanted === null) return;
+    if (wanted < count) section.current?.querySelectorAll<HTMLElement>('li a')[wanted]?.focus();
+    else if (!more) heading.current?.focus();
+  }, [loading, count, more]);
+  return (
+    <section ref={section} aria-labelledby="bridges-large-title" className="mt-8 grid">
+      <h3
+        id="bridges-large-title"
+        ref={heading}
+        tabIndex={-1}
+        className="m-0 text-base font-[650] outline-none"
+      >
+        {text.large.title}
+      </h3>
+      {count > 0 && (
+        <BridgeList className="mt-4">
+          {links.map((bridge) => (
+            <BridgeItem
+              key={bridge.url}
+              bridge={bridge}
+              label={fill(text.employers.link, { company: bridge.company ?? bridge.site })}
+            />
+          ))}
+        </BridgeList>
+      )}
+      {more && (
+        <div className="mt-5 grid justify-items-start">
+          <Button
+            variant="outline"
+            pending={loading}
+            pendingLabel={text.large.loadingMore}
+            onClick={() => {
+              firstNew.current = count;
+              onMore();
+            }}
+          >
+            {text.large.more}
+          </Button>
+        </div>
+      )}
+      {/* Always there, so a failed More employers is read out when it comes. */}
+      <p
+        role="alert"
+        className={failed ? 'm-0 mt-3 text-sm font-[650] text-danger-ink' : 'sr-only'}
+      >
+        {failed ? text.large.moreFailed : ''}
+      </p>
+    </section>
   );
 }
 
@@ -122,7 +225,7 @@ function BridgeList({ className, children }: { className?: string; children: Rea
 export function BridgeItem({ bridge, label }: { bridge: BridgeLink; label: string }) {
   const hint = useId();
   return (
-    <li className="grid min-w-0 justify-items-start gap-1.5">
+    <li className="grid min-w-0 content-start justify-items-start gap-1.5">
       <a
         href={bridge.url}
         target="_blank"

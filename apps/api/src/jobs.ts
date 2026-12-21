@@ -66,6 +66,7 @@ import { type UserAudit, userAudit } from './audited.js';
 import type { AgentWrite } from './authorize.js';
 import { autoApplyStageItem } from './auto-apply.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
+import { employerLinksPage, employerLinksQuery } from './employer-links.js';
 import { concurrentUpdateProblem } from './errors.js';
 
 const logger = createLogger('api-jobs');
@@ -604,6 +605,16 @@ export async function stageAdaptersOn(
   );
 }
 
+/** #634: a few large US employers' career sites to link to (also the MCP server's). */
+export const stageEmployerLinks = (
+  offset: number,
+  deps: Pick<JobsDeps, 'catalogSwitches' | 'catalogBoardStatus'>,
+) =>
+  employerLinksPage(offset, {
+    adaptersOn: () => stageAdaptersOn(deps),
+    boardStatus: deps.catalogBoardStatus,
+  });
+
 type CompanyView = {
   companyKey: string;
   companyName?: string;
@@ -711,6 +722,12 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       const query = matchesQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       return json(200, await matches(caller.userId, deps, query.data.sponsor));
+    }
+    case 'GET /me/employer-links': {
+      // #634: the web app adds the person's keywords, and asks only for a search in the US.
+      const query = employerLinksQuery.safeParse(event.queryStringParameters ?? {});
+      if (!query.success) return validationProblem(query.error, requestId);
+      return json(200, await stageEmployerLinks(query.data.offset, deps));
     }
     case 'GET /me/applications': {
       const query = applicationsPageQuery.safeParse(event.queryStringParameters ?? {});

@@ -277,6 +277,14 @@ describe('jobs (deployed)', () => {
     expect(matches.status, JSON.stringify(matches.body)).toBe(200);
     expect(titlesOf(matches.body)).toEqual(['Backend Engineer', 'Data Engineer']);
     expect(matches.body.truncated).toBe(false);
+    // #634: large employers' career sites to link to, their boards checked with the function's own
+    // rights (one it could not check would be left out). Only links: no request goes to them.
+    const links = await callApi(api, 'GET', 'me/employer-links', token);
+    expect(links.status, JSON.stringify(links.body)).toBe(200);
+    if (!matches.body.adaptersOn.includes('workday')) {
+      expect(links.body.employers.length).toBeGreaterThan(0);
+      expect(links.body.nextOffset).toBe(6);
+    }
     // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON responses.
     const backend = matches.body.jobs.find((j: any) => j.title === 'Backend Engineer');
     const stage = (stage: string, from: string, as = token) =>

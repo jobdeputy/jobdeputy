@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BridgeLinks } from '../src/components/jobs/bridge-links.tsx';
 import { copy } from '../src/copy/index.ts';
@@ -108,6 +108,12 @@ describe('Also search here (#498)', () => {
         title: 'Employers you’ve saved or applied to',
         link: 'Search jobs at {company}',
       },
+      large: {
+        title: 'Large US employers',
+        more: 'More employers',
+        loadingMore: 'Loading more employers',
+        moreFailed: 'More employers didn’t load. Press More employers to try again.',
+      },
     });
   });
 });
@@ -158,6 +164,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     ...ALL,
     '/me/matches': MATCHES,
     '/me/applications?limit=50': APPLIED,
+    '/me/employer-links?offset=0': { employers: [] },
   };
   const GROUP = 'Employers you’ve saved or applied to';
 
@@ -204,7 +211,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     const api = stubApi({ ...JOBS, '/me/matches': { ...MATCHES, adaptersOn: ['workday'] } });
     renderWith(api);
     await screen.findByRole('link', { name: 'Search on Amazon' });
-    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(6));
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('region', { name: GROUP })).toBeNull();
     expect(screen.queryByRole('link', { name: /^Search jobs at/ })).toBeNull();
@@ -218,7 +225,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     });
     renderWith(api);
     await screen.findByRole('link', { name: 'Search on Amazon' });
-    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(6));
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
   });
@@ -255,6 +262,99 @@ describe('Also search here: employers (#498 part 2)', () => {
       '/me/profile',
       '/me/roles',
     ]);
+  });
+
+  describe('large US employers (#634)', () => {
+    const LARGE = 'Large US employers';
+    const FIRST = {
+      employers: [
+        { company: 'Fabrikam', url: 'https://fabrikam.wd5.myworkdayjobs.com/Careers' },
+        // An employer the person already has a job at, on another of its sites.
+        { company: 'Northwind Traders', url: 'https://northwind.wd5.myworkdayjobs.com/External' },
+      ],
+      nextOffset: 6,
+    };
+    const NEXT = {
+      employers: [{ company: 'Litware', url: 'https://litware.wd1.myworkdayjobs.com/Jobs' }],
+    };
+    const WITH = {
+      ...JOBS,
+      '/me/employer-links?offset=0': FIRST,
+      '/me/employer-links?offset=6': NEXT,
+    };
+    const asked = (api: ReturnType<typeof stubApi>) =>
+      api.request.mock.calls.map((call) => call[1]).filter((p) => p.includes('employer-links'));
+
+    it('links them last, searched for the person’s role, never one linked above', async () => {
+      renderWith(stubApi(WITH));
+      const group = await screen.findByRole('region', { name: LARGE });
+      expect([...group.querySelectorAll('a')].map((a) => [a.textContent, a.href])).toEqual([
+        [
+          'Search jobs at Fabrikam',
+          'https://fabrikam.wd5.myworkdayjobs.com/Careers?q=software%20engineer',
+        ],
+      ]);
+      expect(
+        screen.getAllByRole('link', { name: 'Search jobs at Northwind Traders' }),
+      ).toHaveLength(1);
+    });
+
+    it('shows the next few on More employers, and moves the focus to the first', async () => {
+      renderWith(stubApi(WITH));
+      fireEvent.click(await screen.findByRole('button', { name: 'More employers' }));
+      const added = await screen.findByRole('link', { name: 'Search jobs at Litware' });
+      await waitFor(() => expect(document.activeElement).toBe(added));
+      expect(screen.queryByRole('button', { name: 'More employers' })).toBeNull();
+    });
+
+    it('says when the next few didn’t load, and keeps what is shown', async () => {
+      renderWith(
+        stubApi({
+          ...WITH,
+          '/me/employer-links?offset=6': new ApiError('server', { status: 500 }),
+        }),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'More employers' }));
+      await screen.findByText(copy.searchPage.bridges.large.moreFailed);
+      expect(screen.getByRole('link', { name: 'Search jobs at Fabrikam' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'More employers' })).toBeTruthy();
+    });
+
+    it('shows them to a person with no Workday job of their own', async () => {
+      renderWith(
+        stubApi({
+          ...WITH,
+          '/me/matches': { ...MATCHES, jobs: [] },
+          '/me/applications?limit=50': { jobs: [] },
+        }),
+      );
+      await screen.findByRole('link', { name: 'Search jobs at Northwind Traders' });
+      expect(screen.queryByRole('region', { name: GROUP })).toBeNull();
+    });
+
+    it('asks for none for a person who searches only outside the US', async () => {
+      const api = stubApi({
+        ...WITH,
+        '/me/preferences/search': { ...SEARCH, locations: [{ city: 'London', country: 'GB' }] },
+      });
+      renderWith(api);
+      await screen.findByRole('region', { name: GROUP });
+      await new Promise((done) => setTimeout(done, 20));
+      expect(screen.queryByRole('region', { name: LARGE })).toBeNull();
+      expect(asked(api)).toEqual([]);
+    });
+
+    it('leaves the rest of the block when they can’t be read', async () => {
+      const api = stubApi({
+        ...WITH,
+        '/me/employer-links?offset=0': new ApiError('server', { status: 500 }),
+      });
+      renderWith(api);
+      await screen.findByRole('region', { name: GROUP });
+      await waitFor(() => expect(asked(api)).toHaveLength(1));
+      await new Promise((done) => setTimeout(done, 20));
+      expect(screen.queryByRole('region', { name: LARGE })).toBeNull();
+    });
   });
 
   it('keeps the maintainer’s words for the group', () => {

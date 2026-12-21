@@ -1259,6 +1259,13 @@ export const en = {
         title: 'Employers you’ve saved or applied to',
         link: 'Search jobs at {company}',
       },
+      /** #634: large US employers' own Workday career sites, for a person who searches in the US. */
+      large: {
+        title: 'Large US employers',
+        more: 'More employers',
+        loadingMore: 'Loading more employers',
+        moreFailed: 'More employers didn’t load. Press More employers to try again.',
+      },
     },
     eyebrow: 'Search',
     title: 'Point your deputy at a company.',

@@ -1,26 +1,25 @@
 # US coverage: how many US IT employers we reach
 
-Measured 2026-12-20 for #557, on the dev catalog. In prod the catalog is off, so there the "read" part is zero.
+Measured 2026-12-20 for #557, on the dev catalog, and again on 2026-12-21 from the same files with Workday's links shown to everyone (#634). In prod the catalog is off, so there the "read" part is zero.
 
-**JobDeputy reads or links to 2.7% of US IT employers today; weighted by approved H-1B petitions, 7.7%. Using everything already built, it would be 19.0%, or 30.3% weighted. The target is 95%.**
+**JobDeputy reads or links to 14.5% of US IT employers; weighted by approved H-1B petitions, 27.7%. Before #634 it was 2.7%, or 7.7% weighted. Using everything already built, it would be 18.0%, or 29.1% weighted. The target is 95%.**
 
 | | Employers | Share | Weighted | With what is built: employers | Share | Weighted |
 |---|---|---|---|---|---|---|
 | **Read** | 45 | 2.7% | 1.9% | 105 | 6.2% | 3.4% |
-| **Link** | 1 (Amazon) | 0.1% | 5.7% | 217 | 12.8% | 26.9% |
-| **Ask** permission first | 352 | 20.8% | 29.4% | 136 | 8.0% | 8.2% |
+| **Link** (Amazon, and 199 on Workday) | 200 | 11.8% | 25.7% | 200 | 11.8% | 25.7% |
+| **Ask** permission first | 153 | 9.0% | 9.4% | 153 | 9.0% | 9.4% |
 | **Not reached** | 282 | 16.7% | 45.2% | 222 | 13.1% | 43.8% |
 | **Unknown** | 1,012 | 59.8% | 17.8% | 1,012 | 59.8% | 17.8% |
 
-"With what is built" means three things: add the boards on the open list for adapters that are on, switch on the reviewed adapters that are off, and show Workday links to everyone. Workday is under "ask" today because its adapter waits for permission (#503) and its link shows only to a person who already has one of its jobs.
+"With what is built" means two things: add the boards on the open list for adapters that are on, and switch on the reviewed adapters that are off. Of the study's 216 employers on Workday, 17 are not linked, because their site could not be confirmed, is for one part of the employer, or refused our check ([`workday-links.tsv`](../../packages/catalog/data/us-employers/workday-links.tsv) says why for each). They count under "ask": reading Workday waits for permission (#503).
 
-Among the 100 largest employers, the share is 2.0% today and 38.0% with what is built.
+Among the 100 largest employers, the share is 36.0% today and 37.0% with what is built.
 
 ## What adds the most
 
 | Action | Employers | Adds | Weighted |
 |---|---|---|---|
-| Show Workday links to everyone (#503) | 216 | 12.8% | 21.2% |
 | Build links to the 10 largest own sites, one each | 10 | 0.6% | 19.5% |
 | Build a SuccessFactors link (then review terms to read it) | 27 | 1.6% | 5.9% |
 | Build an Oracle link (then permission to read it, #507) | 42 | 2.5% | 5.6% |
@@ -30,6 +29,7 @@ Among the 100 largest employers, the share is 2.0% today and 38.0% with what is 
 | Build an Eightfold link | 7 | 0.4% | 2.3% |
 | Build links to the other 58 own sites, one each | 58 | 3.4% | 5.4% |
 | Add the listed boards for adapters that are on | 50 | 3.0% | 1.2% |
+| Check the 17 Workday sites left out, then link them | 17 | 1.0% | 1.2% |
 | Switch on Zoho Recruit and Pinpoint | 10 | 0.6% | 0.2% |
 
 The 10 largest own sites: Cognizant, Tata Consultancy Services, Infosys, Google, Apple, Meta, Capgemini, IBM, Compunnel, Tech Mahindra.
@@ -41,7 +41,7 @@ The 10 largest own sites: Cognizant, Tata Consultancy Services, Infosys, Google,
 | Platform | Our way in today | Employers | Share | Weighted |
 |---|---|---|---|---|
 | Own site | no adapter, no link | 68 | 4.0% | 25.0% |
-| Workday | link checked; shown only to a person who has one of its jobs | 216 | 12.8% | 21.2% |
+| Workday | link shown to everyone who searches in the US, for 199 of them (#634) | 216 | 12.8% | 21.2% |
 | SuccessFactors | reader built, terms not reviewed | 27 | 1.6% | 5.9% |
 | Amazon | link shown to everyone | 1 | 0.1% | 5.7% |
 | Oracle | needs permission (#507) | 42 | 2.5% | 5.6% |
@@ -74,13 +74,13 @@ How to run it again: [`packages/catalog/data/us-employers/README.md`](../../pack
 - **The weighted number leans to outsourcing firms.** 14 large ones hold 19% of the petitions. Petitions are also not openings: many are renewals.
 - **The petition file is partial and from 2023.** Some employers have since merged, closed or changed platform.
 - **Some own sites can only ever be a link.** Infosys refused our bot (#560), and a refusal is kept: we never read a site that said no, under any client name. Amazon's terms forbid it too.
-- **"Link" and "own site" are not tested one by one.** A link needs a checked search address for each platform or site before it can be shown.
+- **"Link" and "own site" are not tested one by one.** A link needs a checked search address for each platform or site before it can be shown. Workday's was checked on one employer's site, and no request is made to the others, so a Workday site that has moved is not noticed.
 - **Many findings rest on the open list, not on opening the board.** Those rows say `list`. Some careers pages refused the check, and their notes say so.
-- **"With what is built" is a plan, not a promise.** It needs a larger catalog stage, and a decision on #503.
+- **"With what is built" is a plan, not a promise.** It needs a larger catalog stage.
 
 ## The 50 largest employers not covered
 
-"Adds" is the share of petitions; "Total" adds them up from the top. All but PayPal and Elevance Health were checked by hand.
+"Adds" is the share of petitions; "Total" adds them up from the top. All were checked by hand.
 
 | # | Employer | Petitions | Platform | Action | Adds | Total |
 |---|---|---|---|---|---|---|
@@ -95,42 +95,42 @@ How to run it again: [`packages/catalog/data/us-employers/README.md`](../../pack
 | 9 | JPMorgan Chase | 1,525 | Oracle | build a link; ask permission to read (#507) | 1.4% | 21.0% |
 | 10 | HCLTech | 1,455 | SuccessFactors | build a link; review terms to read | 1.3% | 22.4% |
 | 11 | Capgemini | 1,427 | own site | build a link; an adapter would be new work | 1.3% | 23.7% |
-| 12 | Walmart | 1,327 | Workday | show its Workday link to everyone (#503) | 1.2% | 24.9% |
-| 13 | EY | 1,220 | SuccessFactors | build a link; review terms to read | 1.1% | 26.1% |
-| 14 | IBM | 1,131 | own site | build a link; an adapter would be new work | 1.0% | 27.1% |
-| 15 | Intel | 1,112 | Workday | show its Workday link to everyone (#503) | 1.0% | 28.2% |
-| 16 | LTIMindtree | 1,087 | SuccessFactors | build a link; review terms to read | 1.0% | 29.2% |
-| 17 | Oracle | 1,015 | Oracle | build a link; ask permission to read (#507) | 0.9% | 30.1% |
-| 18 | Accenture | 998 | Workday | show its Workday link to everyone (#503) | 0.9% | 31.0% |
-| 19 | Wipro | 906 | SuccessFactors | build a link; review terms to read | 0.8% | 31.9% |
-| 20 | Cisco | 884 | Phenom | build a link; review terms to read | 0.8% | 32.7% |
-| 21 | Compunnel | 738 | own site | build a link; an adapter would be new work | 0.7% | 33.4% |
-| 22 | Fidelity Investments | 735 | Workday | show its Workday link to everyone (#503) | 0.7% | 34.1% |
-| 23 | Qualcomm | 721 | Workday | show its Workday link to everyone (#503) | 0.7% | 34.7% |
-| 24 | Tech Mahindra | 716 | own site | build a link; an adapter would be new work | 0.7% | 35.4% |
-| 25 | Capital One | 685 | Workday | show its Workday link to everyone (#503) | 0.6% | 36.0% |
-| 26 | PwC | 608 | Phenom | build a link; review terms to read | 0.6% | 36.6% |
-| 27 | Citi | 587 | Workday | show its Workday link to everyone (#503) | 0.5% | 37.1% |
-| 28 | CVS Health | 554 | Workday | show its Workday link to everyone (#503) | 0.5% | 37.6% |
-| 29 | Salesforce | 498 | Workday | show its Workday link to everyone (#503) | 0.5% | 38.1% |
-| 30 | Tesla | 497 | own site | build a link; an adapter would be new work | 0.5% | 38.6% |
-| 31 | ByteDance | 474 | own site | build a link; an adapter would be new work | 0.4% | 39.0% |
-| 32 | Mphasis | 434 | RippleHire | build a link; an adapter would be new work | 0.4% | 39.4% |
-| 33 | Visa | 420 | Workday | show its Workday link to everyone (#503) | 0.4% | 39.8% |
-| 34 | General Motors | 402 | own site | build a link; an adapter would be new work | 0.4% | 40.2% |
-| 35 | NVIDIA | 394 | Workday | show its Workday link to everyone (#503) | 0.4% | 40.5% |
-| 36 | Virtusa | 387 | Phenom | build a link; review terms to read | 0.4% | 40.9% |
-| 37 | Broadcom | 382 | Workday | show its Workday link to everyone (#503) | 0.4% | 41.2% |
-| 38 | Eviden (Atos Syntel) | 373 | SuccessFactors | build a link; review terms to read | 0.3% | 41.6% |
-| 39 | CGI | 368 | Njoyn | build a link; an adapter would be new work | 0.3% | 41.9% |
-| 40 | UnitedHealth Group (Optum) | 361 | TalentBrew | build a link; an adapter would be new work | 0.3% | 42.3% |
-| 41 | Charter Communications | 355 | TalentBrew | build a link; an adapter would be new work | 0.3% | 42.6% |
-| 42 | PayPal | 332 | Workday | show its Workday link to everyone (#503) | 0.3% | 42.9% |
-| 43 | Intuit | 322 | TalentBrew | build a link; an adapter would be new work | 0.3% | 43.2% |
-| 44 | Bank of America | 320 | Workday | show its Workday link to everyone (#503) | 0.3% | 43.5% |
-| 45 | Elevance Health | 320 | Workday | show its Workday link to everyone (#503) | 0.3% | 43.8% |
-| 46 | Barclays | 319 | Workday | show its Workday link to everyone (#503) | 0.3% | 44.1% |
-| 47 | eBay | 314 | Workday | show its Workday link to everyone (#503) | 0.3% | 44.4% |
-| 48 | Dell Technologies | 309 | Oracle | build a link; ask permission to read (#507) | 0.3% | 44.7% |
-| 49 | Hewlett Packard Enterprise | 307 | Workday | show its Workday link to everyone (#503) | 0.3% | 45.0% |
-| 50 | Bloomberg | 296 | Avature | build a link; an adapter would be new work | 0.3% | 45.2% |
+| 12 | EY | 1,220 | SuccessFactors | build a link; review terms to read | 1.1% | 24.8% |
+| 13 | IBM | 1,131 | own site | build a link; an adapter would be new work | 1.0% | 25.9% |
+| 14 | LTIMindtree | 1,087 | SuccessFactors | build a link; review terms to read | 1.0% | 26.9% |
+| 15 | Oracle | 1,015 | Oracle | build a link; ask permission to read (#507) | 0.9% | 27.8% |
+| 16 | Wipro | 906 | SuccessFactors | build a link; review terms to read | 0.8% | 28.7% |
+| 17 | Cisco | 884 | Phenom | build a link; review terms to read | 0.8% | 29.5% |
+| 18 | Compunnel | 738 | own site | build a link; an adapter would be new work | 0.7% | 30.2% |
+| 19 | Tech Mahindra | 716 | own site | build a link; an adapter would be new work | 0.7% | 30.8% |
+| 20 | PwC | 608 | Phenom | build a link; review terms to read | 0.6% | 31.4% |
+| 21 | Tesla | 497 | own site | build a link; an adapter would be new work | 0.5% | 31.9% |
+| 22 | ByteDance | 474 | own site | build a link; an adapter would be new work | 0.4% | 32.3% |
+| 23 | Mphasis | 434 | RippleHire | build a link; an adapter would be new work | 0.4% | 32.7% |
+| 24 | General Motors | 402 | own site | build a link; an adapter would be new work | 0.4% | 33.1% |
+| 25 | Virtusa | 387 | Phenom | build a link; review terms to read | 0.4% | 33.4% |
+| 26 | Eviden (Atos Syntel) | 373 | SuccessFactors | build a link; review terms to read | 0.3% | 33.8% |
+| 27 | CGI | 368 | Njoyn | build a link; an adapter would be new work | 0.3% | 34.1% |
+| 28 | UnitedHealth Group (Optum) | 361 | TalentBrew | build a link; an adapter would be new work | 0.3% | 34.5% |
+| 29 | Charter Communications | 355 | TalentBrew | build a link; an adapter would be new work | 0.3% | 34.8% |
+| 30 | Intuit | 322 | TalentBrew | build a link; an adapter would be new work | 0.3% | 35.1% |
+| 31 | eBay | 314 | Workday | check its Workday site by hand, then link it | 0.3% | 35.4% |
+| 32 | Dell Technologies | 309 | Oracle | build a link; ask permission to read (#507) | 0.3% | 35.7% |
+| 33 | Bloomberg | 296 | Avature | build a link; an adapter would be new work | 0.3% | 35.9% |
+| 34 | Goldman Sachs | 290 | Oracle | build a link; ask permission to read (#507) | 0.3% | 36.2% |
+| 35 | NTT DATA | 281 | Phenom | build a link; review terms to read | 0.3% | 36.5% |
+| 36 | L&T Technology Services | 278 | unknown | look it up by hand | 0.3% | 36.7% |
+| 37 | Birlasoft | 277 | SuccessFactors | build a link; review terms to read | 0.3% | 37.0% |
+| 38 | UST | 277 | own site | build a link; an adapter would be new work | 0.3% | 37.2% |
+| 39 | Hexaware | 268 | Oracle | build a link; ask permission to read (#507) | 0.2% | 37.5% |
+| 40 | Ford | 262 | TalentBrew | build a link; an adapter would be new work | 0.2% | 37.7% |
+| 41 | LinkedIn | 254 | own site | build a link; an adapter would be new work | 0.2% | 38.0% |
+| 42 | Stanford University | 254 | Oracle | build a link; ask permission to read (#507) | 0.2% | 38.2% |
+| 43 | Kforce | 253 | own site | build a link; an adapter would be new work | 0.2% | 38.4% |
+| 44 | Randstad Digital | 248 | own site | build a link; an adapter would be new work | 0.2% | 38.7% |
+| 45 | Cummins | 245 | Oracle | build a link; ask permission to read (#507) | 0.2% | 38.9% |
+| 46 | University of Michigan | 233 | own site | build a link; an adapter would be new work | 0.2% | 39.1% |
+| 47 | Uber | 207 | Oracle | build a link; ask permission to read (#507) | 0.2% | 39.3% |
+| 48 | AMD | 201 | iCIMS | build a link; review terms to read | 0.2% | 39.5% |
+| 49 | Charles Schwab | 199 | iCIMS | build a link; review terms to read | 0.2% | 39.7% |
+| 50 | American Express | 196 | Oracle | build a link; ask permission to read (#507) | 0.2% | 39.9% |

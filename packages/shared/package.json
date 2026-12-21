@@ -12,6 +12,7 @@
     "./auto-apply": "./src/auto-apply.ts",
     "./auth": "./src/auth.ts",
     "./bridges": "./src/bridges.ts",
+    "./workday-employers": "./src/workday-employers.ts",
     "./brought-job": "./src/brought-job.ts",
     "./cover-letter": "./src/cover-letter.ts",
     "./crawl": "./src/crawl.ts",
