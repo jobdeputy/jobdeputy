@@ -7,6 +7,7 @@ import {
   platformLimits,
   platformShare,
   ROUTE_ACTIONS,
+  SCOPE_CATALOG_VERSION,
   SCOPE_LABELS,
 } from '../src/grants.js';
 import {
@@ -20,8 +21,10 @@ import {
 } from '../src/mcp.js';
 
 describe('agent grants: the catalogue (#237)', () => {
-  it('has the nine approved scopes, each with its words on the consent page', () => {
-    expect(AGENT_SCOPES).toHaveLength(9);
+  it('has the nine approved scopes and #615’s, each with its words on the consent page', () => {
+    expect(AGENT_SCOPES).toHaveLength(10);
+    // A grant approved before `preferences:write` records version 1.
+    expect(SCOPE_CATALOG_VERSION).toBe(2);
     expect(Object.keys(SCOPE_LABELS).sort()).toEqual([...AGENT_SCOPES].sort());
   });
 

@@ -15,6 +15,7 @@ import {
 import {
   addSkillInput,
   applicantInput,
+  type CreateRoleInput,
   callerFromEvent,
   createLogger,
   createRoleInput,
@@ -29,8 +30,10 @@ import {
   profileInput,
   questionsInput,
   roleId as roleIdSchema,
+  type SearchInput,
   searchInput,
   setRequestKeys,
+  type UpdateRoleInput,
   updateRoleInput,
   validationProblem,
   voluntaryInput,
@@ -322,16 +325,7 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
       case 'PUT /me/preferences/search': {
         const input = body(searchInput);
         if (!input.ok) return input.res;
-        const { version, ...fields } = input.data;
-        const saved = await deps.preferences.saveSearch(
-          userId,
-          fields,
-          version,
-          deps.audit('search.saved', { type: 'search', id: 'SEARCH' }, 'Search settings saved', {
-            version: version + 1,
-          }),
-        );
-        return json(200, view(saved));
+        return await saveSearch(userId, input.data, deps, requestId);
       }
       case 'GET /me/roles': {
         const roles = await deps.preferences.listRoles(userId);
@@ -340,63 +334,189 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
       case 'POST /me/roles': {
         const input = body(createRoleInput);
         if (!input.ok) return input.res;
-        const created = await deps.preferences.createRole(userId, input.data, MAX_ROLES, (roleId) =>
-          deps.audit(
-            'role.created',
-            { type: 'role', id: roleId },
-            `Target role added: ${input.data.title}`,
-          ),
-        );
-        return json(201, view(created));
+        return await createRole(userId, input.data, deps, requestId);
       }
       case 'PUT /me/roles/{roleId}':
       case 'DELETE /me/roles/{roleId}': {
         const id = roleIdSchema.safeParse(event.pathParameters?.roleId);
         if (!id.success) return validationProblem(id.error, requestId);
         if (event.routeKey.startsWith('DELETE')) {
-          const deleted = await deps.preferences.deleteRole(
-            userId,
-            id.data,
-            deps.audit('role.deleted', { type: 'role', id: id.data }, 'Target role removed'),
-          );
-          return deleted
-            ? { statusCode: 204, headers: {}, body: '' }
-            : problem(404, 'Not found', { requestId });
+          return await deleteRole(userId, id.data, deps, requestId);
         }
         const input = body(updateRoleInput);
         if (!input.ok) return input.res;
-        const { version, ...fields } = input.data;
-        const updated = await deps.preferences.updateRole(
-          userId,
-          id.data,
-          fields,
-          version,
-          deps.audit(
-            'role.updated',
-            { type: 'role', id: id.data },
-            `Target role updated: ${fields.title}`,
-          ),
-        );
-        return updated ? json(200, view(updated)) : problem(404, 'Not found', { requestId });
+        return await updateRole(userId, id.data, input.data, deps, requestId);
       }
       default:
         return problem(404, 'Not found', { requestId });
     }
   } catch (error) {
-    if (error instanceof VersionConflictError) {
-      return problem(409, 'Conflict', {
-        detail: 'This was changed elsewhere. Reload, then save again.',
-        requestId,
-      });
-    }
-    if (error instanceof RoleLimitError) {
-      return problem(422, 'Role limit reached', {
-        detail: `You can have at most ${MAX_ROLES} target roles.`,
-        requestId,
-      });
-    }
+    const refused = preferencesProblem(error, requestId);
+    if (refused) return refused;
     throw error;
   }
+}
+
+/** A save refused as out of date (409) or past the roles' limit (422), as the routes answer. */
+function preferencesProblem(error: unknown, requestId: string): HttpResponse | undefined {
+  if (error instanceof VersionConflictError) {
+    return problem(409, 'Conflict', {
+      detail: 'This was changed elsewhere. Reload, then save again.',
+      requestId,
+    });
+  }
+  if (error instanceof RoleLimitError) {
+    return problem(422, 'Role limit reached', {
+      detail: `You can have at most ${MAX_ROLES} target roles.`,
+      requestId,
+    });
+  }
+  return undefined;
+}
+
+/** #615: who made a change, in its audit entry: an assistant's grant, or the person (nothing). */
+function agentDetail(agent: AgentWrite | undefined) {
+  return agent ? { client: 'mcp', platform: agent.platform, grantId: agent.grantId } : {};
+}
+
+/**
+ * #615: a write to the search settings or roles, as the route makes it. An assistant's
+ * (save_search_settings, save_target_roles) calls it directly, so it is refused here while the
+ * account is being deleted, and the route's refusals (409, 422) are answered here too.
+ */
+async function preferencesWrite(
+  routeKey: string,
+  userId: string,
+  deps: Pick<ProfileDeps, 'isBeingDeleted'>,
+  requestId: string,
+  agent: AgentWrite | undefined,
+  write: () => Promise<HttpResponse>,
+): Promise<HttpResponse> {
+  if (!agent) return write();
+  const blocked = await refuseWritesWhileDeleting(routeKey, userId, deps.isBeingDeleted, requestId);
+  if (blocked) return blocked;
+  try {
+    return await write();
+  } catch (error) {
+    const refused = preferencesProblem(error, requestId);
+    if (refused) return refused;
+    throw error;
+  }
+}
+
+/**
+ * `PUT /me/preferences/search`: the search settings replaced whole at the version read (T05b).
+ * #615: also an assistant's save (save_search_settings), with its grant's guard and its name in
+ * the audit entry.
+ */
+export function saveSearch(
+  userId: string,
+  input: SearchInput,
+  deps: ProfileDeps,
+  requestId: string,
+  agent?: AgentWrite,
+): Promise<HttpResponse> {
+  return preferencesWrite(
+    'PUT /me/preferences/search',
+    userId,
+    deps,
+    requestId,
+    agent,
+    async () => {
+      const { version, ...fields } = input;
+      const saved = await deps.preferences.saveSearch(
+        userId,
+        fields,
+        version,
+        deps.audit('search.saved', { type: 'search', id: 'SEARCH' }, 'Search settings saved', {
+          version: version + 1,
+          ...agentDetail(agent),
+        }),
+        ...(agent ? ([agent.guard] as const) : []),
+      );
+      return json(200, view(saved));
+    },
+  );
+}
+
+/** `POST /me/roles`: a target role added, within MAX_ROLES (#615: also an assistant's). */
+export function createRole(
+  userId: string,
+  input: CreateRoleInput,
+  deps: ProfileDeps,
+  requestId: string,
+  agent?: AgentWrite,
+): Promise<HttpResponse> {
+  return preferencesWrite('POST /me/roles', userId, deps, requestId, agent, async () => {
+    const created = await deps.preferences.createRole(
+      userId,
+      input,
+      MAX_ROLES,
+      (roleId) =>
+        deps.audit(
+          'role.created',
+          { type: 'role', id: roleId },
+          `Target role added: ${input.title}`,
+          ...(agent ? [agentDetail(agent)] : []),
+        ),
+      ...(agent ? ([agent.guard] as const) : []),
+    );
+    return json(201, view(created));
+  });
+}
+
+/** `PUT /me/roles/{roleId}`: a target role replaced at its version (#615: also an assistant's). */
+export function updateRole(
+  userId: string,
+  roleId: string,
+  input: UpdateRoleInput,
+  deps: ProfileDeps,
+  requestId: string,
+  agent?: AgentWrite,
+): Promise<HttpResponse> {
+  return preferencesWrite('PUT /me/roles/{roleId}', userId, deps, requestId, agent, async () => {
+    const { version, ...fields } = input;
+    const updated = await deps.preferences.updateRole(
+      userId,
+      roleId,
+      fields,
+      version,
+      deps.audit(
+        'role.updated',
+        { type: 'role', id: roleId },
+        `Target role updated: ${fields.title}`,
+        ...(agent ? [agentDetail(agent)] : []),
+      ),
+      ...(agent ? ([agent.guard] as const) : []),
+    );
+    return updated ? json(200, view(updated)) : problem(404, 'Not found', { requestId });
+  });
+}
+
+/** `DELETE /me/roles/{roleId}`: a target role removed (#615: also an assistant's). */
+export function deleteRole(
+  userId: string,
+  roleId: string,
+  deps: ProfileDeps,
+  requestId: string,
+  agent?: AgentWrite,
+): Promise<HttpResponse> {
+  return preferencesWrite('DELETE /me/roles/{roleId}', userId, deps, requestId, agent, async () => {
+    const deleted = await deps.preferences.deleteRole(
+      userId,
+      roleId,
+      deps.audit(
+        'role.deleted',
+        { type: 'role', id: roleId },
+        'Target role removed',
+        ...(agent ? [agentDetail(agent)] : []),
+      ),
+      ...(agent ? ([agent.guard] as const) : []),
+    );
+    return deleted
+      ? { statusCode: 204, headers: {}, body: '' }
+      : problem(404, 'Not found', { requestId });
+  });
 }
 
 /** Tries of `POST /me/profile/skills` when another save lands between its read and its write. */

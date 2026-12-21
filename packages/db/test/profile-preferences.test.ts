@@ -310,3 +310,74 @@ describe('ProfileRepository.setSkills (#273, an agent’s save_skills)', () => {
     ).rejects.toBeInstanceOf(VersionConflictError);
   });
 });
+
+describe('PreferencesRepository: an assistant’s writes carry its grant’s guard (#615)', () => {
+  const guard: GrantGuardItem = {
+    ConditionCheck: {
+      TableName: 'agent-grants',
+      Key: { userId: 'u1' },
+      ConditionExpression: 'attribute_exists(userId)',
+    },
+  };
+  const search = {
+    locations: [],
+    workplace: [],
+    employmentTypes: [],
+    seniority: [],
+    excludeKeywords: [],
+  };
+  /** A client holding one role; a transaction is cancelled with `codes`, or goes through. */
+  const repo = (codes?: string[]) => {
+    const sent: TransactWriteCommand[] = [];
+    const send = async (command: { constructor: { name: string }; input: object }) => {
+      if (command.constructor.name === 'QueryCommand') return { Items: [] };
+      if (command.constructor.name === 'GetCommand') {
+        // Saved once: the search settings and role R1 (a new role's ID is a ULID).
+        const { sk } = (command.input as { Key: { sk: string } }).Key;
+        return ['SEARCH', 'ROLE#R1'].includes(sk) ? { Item: { version: 1 } } : {};
+      }
+      sent.push(command as unknown as TransactWriteCommand);
+      if (!codes) return {};
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: codes.map((Code) => ({ Code })),
+      });
+    };
+    const client = { send } as unknown as DynamoDBDocumentClient;
+    return { repo: new PreferencesRepository(client, 'prefs', () => NOW, 'usage'), sent };
+  };
+  const writes: [string, number, (r: PreferencesRepository) => Promise<unknown>][] = [
+    ['saveSearch', 3, (r) => r.saveSearch('u1', search, 1, audit('a'), guard)],
+    ['createRole', 4, (r) => r.createRole('u1', role, 10, () => audit('a'), guard)],
+    ['updateRole', 3, (r) => r.updateRole('u1', 'R1', role, 1, audit('a'), guard)],
+    ['deleteRole', 4, (r) => r.deleteRole('u1', 'R1', audit('a'), guard)],
+  ];
+
+  it.each(writes)(
+    '%s sends the guard last, in the same transaction',
+    async (_name, size, write) => {
+      const { repo: r, sent } = repo();
+      await write(r);
+      const items = sent[0]?.input.TransactItems ?? [];
+      expect(items).toHaveLength(size);
+      expect(items.at(-1)).toBe(guard);
+    },
+  );
+
+  it.each(writes)(
+    '%s: a changed grant is GrantGuardError, whatever else failed',
+    async (_name, size, write) => {
+      const { repo: r } = repo(Array.from({ length: size }, () => 'ConditionalCheckFailed'));
+      await expect(write(r)).rejects.toBeInstanceOf(GrantGuardError);
+    },
+  );
+
+  it('deletes a role only, never another item of the table', async () => {
+    const { repo: r, sent } = repo();
+    await r.deleteRole('u1', 'R1', audit('a'));
+    expect(sent[0]?.input.TransactItems?.[0]?.Delete).toMatchObject({
+      ConditionExpression: 'attribute_exists(userId) AND #type = :role',
+      ExpressionAttributeValues: { ':role': 'role' },
+    });
+  });
+});

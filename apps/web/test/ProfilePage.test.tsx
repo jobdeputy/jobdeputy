@@ -510,6 +510,31 @@ describe('Target roles on the Profile page', () => {
   });
 });
 
+describe('Visa sponsorship on the Profile page (#615)', () => {
+  it('shows the setting, off by default, and saves it with the other search settings kept', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    await api.request('PUT', '/me/preferences/search', { version: 0, workplace: ['remote'] });
+    window.history.replaceState(null, '', '/profile');
+    await renderApp(auth, {}, api);
+    const label = 'Only employers known to sponsor';
+    await screen.findByRole('button', { name: 'Edit Visa sponsorship' });
+    expect(facts('Visa sponsorship')).toEqual([`${label}: No, show every job`]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Visa sponsorship' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'yes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Visa sponsorship')).toEqual([`${label}: Yes`]));
+    expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+      version: 2,
+      workplace: ['remote'],
+      sponsorsOnly: true,
+    });
+  });
+});
+
 describe('the jobs tabs (#52)', () => {
   it('shows each tab at its own address, with Jobs marked in the sidebar on each', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });

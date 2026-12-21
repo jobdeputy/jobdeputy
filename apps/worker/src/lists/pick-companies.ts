@@ -112,13 +112,18 @@ export function pickCompanies(
   options: { country?: string; testHost?: string; adaptersOn?: readonly string[] } = {},
 ): Picked {
   const country = options.country ?? LIST_COUNTRY;
+  // #615: a list's rows say nothing of sponsorship, so "only known sponsors" would skip every
+  // company; each picked company's own crawl applies it to the jobs it reads.
+  const wants: FilterProfile = profile.search
+    ? { ...profile, search: { ...profile.search, sponsorsOnly: false } }
+    : profile;
   const byCompany = new Map<string, Tally>();
   let matched = 0;
   for (const row of rows) {
     if (!inCountry(row, country)) continue;
     const verdict = filterJob(
       { title: row.title, locations: row.locations.map((text) => ({ text })) },
-      profile,
+      wants,
     );
     if (verdict.state !== 'candidate') continue;
     matched += 1;

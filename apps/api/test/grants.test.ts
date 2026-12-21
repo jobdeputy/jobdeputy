@@ -191,7 +191,7 @@ describe('POST /me/grants: the consent page’s yes (#238)', () => {
         grantId: 'G9',
         platform: 'claude',
         clientId: 'mcp-client',
-        catalogVersion: 1,
+        catalogVersion: 2,
         scopes: ['jobs:read', 'search:run'],
       },
       {
@@ -262,7 +262,7 @@ describe('PATCH /me/grants/{platform}: what it may do (#238)', () => {
     expect(d.repo.changeScopes).toHaveBeenCalledWith(
       'user-a',
       'claude',
-      { scopes: ['profile:read'], catalogVersion: 1, grantId: 'G1', expectedVersion: 1 },
+      { scopes: ['profile:read'], catalogVersion: 2, grantId: 'G1', expectedVersion: 1 },
       expect.objectContaining({
         entry: expect.objectContaining({
           name: 'grant.scopes_changed',

@@ -2353,6 +2353,7 @@ export const en = {
     'documents:read': 'See your résumés and tailored versions',
     'drafts:write': 'Save answer, résumé and cover letter drafts',
     'skills:write': 'Add skills to your profile',
+    'preferences:write': 'Save your target roles and search settings',
     'applications:read': 'See your applications',
     'applications:write': 'Record and update your applications',
   },
@@ -2685,6 +2686,19 @@ export const en = {
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',
       },
+      /** #615: the search setting an assistant can save too (save_search_settings). */
+      sponsors: {
+        title: 'Visa sponsorship',
+        label: 'Only employers known to sponsor',
+        hint: 'Shows a job only if its text offers sponsorship or its employer is on a government record of visa sponsors. Jobs where neither is known are hidden. Applies to your next searches.',
+        yes: 'Yes',
+        no: 'No, show every job',
+        loading: 'Loading your search settings',
+        loadFailed: 'Your search settings couldn’t load.',
+        savedMeanwhile: 'Other settings were saved meanwhile. Press Save to save this too.',
+        changedElsewhere:
+          'This setting changed somewhere else. It shows here now: check it, then save.',
+      },
     },
     /** #53: the answers application forms ask for, and the voluntary self-identification. */
     answers: {
@@ -2977,6 +2991,8 @@ export const en = {
         'drafts:write':
           'Save drafts of answers, résumés and cover letters. A draft stays a draft until you use it.',
         'skills:write': 'Add skills to your profile.',
+        'preferences:write':
+          'Save the roles you are looking for and your search settings (places, how you work, level, pay, visa sponsorship), once you have said what you want.',
         'applications:read': 'Read your applications and their stages.',
         'applications:write':
           'Record an application you sent, move it through its stages (interviewing, offer, and so on), and prepare the packet of what it will send for one.',
