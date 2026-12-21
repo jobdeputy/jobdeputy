@@ -69,7 +69,10 @@ const APIS =
 
 /** The n-th task call gets the n-th reply; each call's prompt is kept. */
 function perCall(
-  replies: ({ tool: { answers: { id: string; answer: string | null }[] } } | { text: string })[],
+  replies: (
+    | { tool: { answers: { id: string; answer: string | null }[] } }
+    | { text: string; cutOff?: boolean }
+  )[],
 ) {
   const prompts: string[] = [];
   const source = stubSource((_, messages) => {
@@ -289,6 +292,12 @@ describe('writeAnswerDrafts (#160)', () => {
     expect(source.model.calls).toBe(2);
     expect(run.answers.q_why).toBe(WHY);
     expect(prompts[1]).toContain('answer this question');
+  });
+
+  it('stops after a reply cut off at the output limit (#550)', async () => {
+    const { source } = perCall([{ text: 'a', cutOff: true }, reply([{ id: 'q1', answer: WHY }])]);
+    const run = await writeAnswerDrafts(input, source);
+    expect(run.attempts).toHaveLength(1);
   });
 
   it('asks each form field once, by a non-empty ID', async () => {

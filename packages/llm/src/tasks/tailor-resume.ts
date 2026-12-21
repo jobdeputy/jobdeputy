@@ -30,7 +30,7 @@ const issueKey = (message: string) =>
   message.replace(/appears \d+ times: at most \d+/, 'appears too often');
 
 /** Partial reasons that end the run rather than trying again. */
-const STOPPING = new Set(['cancelled', 'timeout']);
+const STOPPING = new Set(['cancelled', 'timeout', 'output-limit']);
 
 /** Tailoring iterations per run (decision 0002): a draft, then at most two repairs. */
 export const TAILOR_MAX_ITERATIONS = 3;

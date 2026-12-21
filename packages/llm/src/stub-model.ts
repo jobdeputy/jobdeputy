@@ -8,8 +8,12 @@ export const SCHEMA_TOOL = 'strands_structured_output';
 /** One scripted reply: a call to a tool (the schema tool by default), plain text, or a hang. */
 export type StubReply =
   | { tool: unknown; name?: string; tokens?: { input: number; output: number } }
-  | { text: string; tokens?: { input: number; output: number } }
+  /** `cutOff`: stopped at the output limit. */
+  | { text: string; cutOff?: boolean; tokens?: { input: number; output: number } }
   | { hangMs: number };
+
+const stopReasonOf = (reply: StubReply) =>
+  'text' in reply ? (reply.cutOff ? 'maxTokens' : 'endTurn') : 'toolUse';
 
 export type StubScript = (call: number, messages: Message[]) => StubReply;
 
@@ -64,7 +68,7 @@ export class StubModel extends Model {
       };
       yield { type: 'modelContentBlockStopEvent' };
     }
-    yield { type: 'modelMessageStopEvent', stopReason: 'text' in reply ? 'endTurn' : 'toolUse' };
+    yield { type: 'modelMessageStopEvent', stopReason: stopReasonOf(reply) };
     yield {
       type: 'modelMetadataEvent',
       usage: {

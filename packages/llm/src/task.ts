@@ -1,5 +1,11 @@
 import type { Message, ModelStreamEvent, StreamOptions } from '@strands-agents/sdk';
-import { Agent, Model, StructuredOutputError } from '@strands-agents/sdk';
+import {
+  Agent,
+  MaxTokensError,
+  Model,
+  ModelError,
+  StructuredOutputError,
+} from '@strands-agents/sdk';
 import type { z } from 'zod';
 import type { KeySource, ModelSource } from './models.js';
 import { DATA_RULES } from './prompt.js';
@@ -53,6 +59,8 @@ export function promptVersion(task: Task<unknown, unknown>): string {
 export type PartialReason =
   | 'turn-limit'
   | 'token-limit'
+  /** #550: one reply was cut off at maxTokens; the same input would end the same way. */
+  | 'output-limit'
   | 'timeout'
   | 'cancelled'
   | 'no-structured-output';
@@ -72,6 +80,11 @@ interface ResultBase {
   usage: TaskUsage;
   /** Replies that were not valid output (prompt-injection rule 7 counts these). */
   rejectedOutputs: number;
+  /**
+   * #550: which fields made those replies invalid (`experience[].title: too_small`), so a run that
+   * failed can be explained from its log. Field names and codes only, never what the model wrote.
+   */
+  rejectedFields?: string[];
   durationMs: number;
 }
 
@@ -79,12 +92,88 @@ export type TaskResult<O> =
   | (ResultBase & { status: 'ok'; output: O })
   | (ResultBase & { status: 'partial'; reason: PartialReason });
 
+const NOT_JSON = 'not JSON';
+const CUT_OFF = 'cut off at the output limit';
+
+/**
+ * The stream, ended as soon as the signal aborts, whatever the provider does: Strands' Anthropic
+ * model never passes the signal on, so a stalled reply would outlive the call's timeout (#550).
+ */
+async function* untilAborted<T>(stream: AsyncIterable<T>, signal?: AbortSignal): AsyncIterable<T> {
+  if (!signal) {
+    yield* stream;
+    return;
+  }
+  let stop = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(new Error('The model call was stopped'));
+  });
+  // Handled in the race; an abort after the stream ended must not be an unhandled rejection.
+  aborted.catch(() => {});
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  const iterator = stream[Symbol.asyncIterator]();
+  let ended = false;
+  try {
+    while (true) {
+      const next = await Promise.race([iterator.next(), aborted]);
+      if (next.done) {
+        ended = true;
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+    // Not awaited: a stalled stream may never answer.
+    if (!ended) void Promise.resolve(iterator.return?.()).catch(() => {});
+  }
+}
+
+/** At most this many rejected fields are kept for the log (a broken or cut-off reply always is). */
+const REJECTED_FIELDS_MAX = 10;
+
 /** Counts every model call and its tokens, whatever way the call ends. */
 class MeteredModel extends Model {
   readonly usage: TaskUsage = { calls: 0, inputTokens: 0, outputTokens: 0 };
+  /** Why replies were not valid output (ResultBase.rejectedFields). */
+  readonly rejected = new Set<string>();
+  /** The last reply's tool input so far: '' when it wrote none (plain text, reasoning). */
+  private reply = '';
+  /** The last reply filled in the schema tool, but not with JSON. */
+  notJson = false;
 
-  constructor(private readonly inner: Model) {
+  constructor(
+    private readonly inner: Model,
+    private readonly schema: z.ZodType,
+  ) {
     super();
+  }
+
+  private check(reply: string): void {
+    this.notJson = false;
+    let value: unknown;
+    try {
+      value = JSON.parse(reply);
+    } catch {
+      this.notJson = true;
+      this.reject(NOT_JSON);
+      return;
+    }
+    for (const { path, code } of this.schema.safeParse(value).error?.issues ?? []) {
+      const field = path.map((p) => (typeof p === 'number' ? '[]' : `.${String(p)}`)).join('');
+      this.reject(`${field.replace(/^\./, '') || 'reply'}: ${code}`);
+    }
+  }
+
+  /** The reply was cut off: named only when it was filling in the fields, not writing text. */
+  cutOff(): void {
+    if (this.reply !== '') this.reject(CUT_OFF);
+  }
+
+  private reject(why: string): void {
+    const whole = why === NOT_JSON || why === CUT_OFF;
+    if (whole || this.rejected.size < REJECTED_FIELDS_MAX) this.rejected.add(why);
   }
 
   override get modelId(): string | undefined {
@@ -101,11 +190,18 @@ class MeteredModel extends Model {
 
   async *stream(messages: Message[], options?: StreamOptions): AsyncIterable<ModelStreamEvent> {
     this.usage.calls += 1;
-    for await (const event of this.inner.stream(messages, options)) {
+    this.reply = '';
+    for await (const event of untilAborted(
+      this.inner.stream(messages, options),
+      options?.cancelSignal,
+    )) {
       if (event.type === 'modelMetadataEvent' && event.usage) {
         this.usage.inputTokens += event.usage.inputTokens ?? 0;
         this.usage.outputTokens += event.usage.outputTokens ?? 0;
       }
+      if (event.type === 'modelContentBlockDeltaEvent' && event.delta.type === 'toolUseInputDelta')
+        this.reply += event.delta.input;
+      if (event.type === 'modelContentBlockStopEvent' && this.reply !== '') this.check(this.reply);
       yield event;
     }
   }
@@ -133,7 +229,7 @@ export async function runTask<I, O>(
   options: { signal?: AbortSignal } = {},
 ): Promise<TaskResult<O>> {
   const started = Date.now();
-  const model = new MeteredModel(source.create({ maxTokens: task.limits.maxTokens }));
+  const model = new MeteredModel(source.create({ maxTokens: task.limits.maxTokens }), task.schema);
   const timeout = AbortSignal.timeout(task.limits.timeoutMs);
   const cancelSignal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   const agent = new Agent({
@@ -153,6 +249,7 @@ export async function runTask<I, O>(
     modelId: source.modelId,
     usage: { ...model.usage },
     rejectedOutputs: 0,
+    ...(model.rejected.size > 0 ? { rejectedFields: [...model.rejected] } : {}),
     durationMs: Date.now() - started,
   });
   const partial = (reason: PartialReason): TaskResult<O> => {
@@ -182,6 +279,13 @@ export async function runTask<I, O>(
   } catch (error) {
     if (cancelSignal.aborted) return partial(timeout.aborted ? 'timeout' : 'cancelled');
     if (error instanceof StructuredOutputError) return partial('no-structured-output');
+    // #550: the model answered, but its reply was cut off or broken. The same input would end the
+    // same way, so this is a result (counted and stored), not an error for the queue to repeat.
+    if (error instanceof MaxTokensError) {
+      model.cutOff();
+      return partial('output-limit');
+    }
+    if (error instanceof ModelError && model.notJson) return partial('no-structured-output');
     throw error;
   }
 }

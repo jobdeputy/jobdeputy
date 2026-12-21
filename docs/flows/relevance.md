@@ -171,6 +171,7 @@ stateDiagram-v2
 | Prompt injection | Job text is untrusted. Code accepts only the job IDs sent, once each, and only the user's real roles. Injection cases are in the eval ([0010](../decisions/0010-platform-ai-model.md)). |
 | No silent fallback | A missing or invalid own key ends the run (`key_missing`, `key_invalid`); a key the provider rejects ends it at once (`key_rejected`). It never switches to the platform model. |
 | Provider outage | The queue retries; the last attempt ends the run (`model_unavailable`). Unscored jobs keep their keyword verdict. |
+| The model answers, but no reply is usable and no job was scored (#550) | The run ends `failed` (`model_unavailable`), not `done` with no scores. |
 | Data residency | The platform model runs in the user's Region. Own keys send data to that provider, with consent. |
 | Readable reasons (#62) | Reasons name roles by title; a reason quoting an internal ID such as `r1` is dropped and counted. |
 | Honest reasons (#170) | A reason that names a skill the job has and the profile and résumé do not ("ML frameworks (e.g., PyTorch, JAX) are directly relevant") is dropped and counted, unless it says the skill is missing (`unbackedNames`). |

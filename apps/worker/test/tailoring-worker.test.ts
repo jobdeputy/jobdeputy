@@ -448,7 +448,7 @@ describe('tailoring worker', () => {
     const first = setup({ model: async () => failing });
     await expect(processRecord(record(), first.deps)).rejects.toThrow('Throttled');
     expect(first.runs.finish).not.toHaveBeenCalled();
-    // Soon, not after the queue's 72-minute visibility timeout.
+    // Soon, not after the queue's 48-minute visibility timeout.
     expect(first.deps.delayRetry).toHaveBeenCalledWith(expect.anything(), RETRY_DELAY_SECONDS[0]);
     const second = setup({ model: async () => failing });
     await expect(processRecord(record(undefined, 2), second.deps)).rejects.toThrow('Throttled');
@@ -463,6 +463,48 @@ describe('tailoring worker', () => {
       error: 'model_unavailable',
       giveBack: true,
     });
+  });
+
+  it('ends a run whose model hangs at the call’s own timeout, with no other call (#550)', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const asked: number[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      asked.push(ms);
+      return timeout(50);
+    });
+    try {
+      const hanging = stubSource(() => ({ hangMs: 30_000 }));
+      const { deps, runs } = setup({ model: async () => hanging });
+      expect(await processRecord(record(), deps)).toBe('failed');
+      expect(finished(runs).outcome.error).toBe('model_unavailable');
+      expect(asked).toEqual([120_000]);
+      expect(hanging.model.calls).toBe(1);
+      expect(deps.delayRetry).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('says the résumé could not be read, not that the model was unavailable, when its replies are invalid (#550)', async () => {
+    const invalid = stubSource(() => ({
+      tool: { contact: {}, experience: [{ employer: 'Example Co', title: '' }] },
+    }));
+    const { deps, runs } = setup({ model: async () => invalid });
+    expect(await processRecord(record(), deps)).toBe('failed');
+    expect(finished(runs).outcome.error).toBe('resume_unreadable');
+    // One task call: at most 3 model calls, none repeated by a retry.
+    expect(invalid.model.calls).toBe(3);
+    expect(runs.saveCall).toHaveBeenCalledTimes(1);
+    expect(deps.recordMetrics).toHaveBeenCalledWith(
+      expect.objectContaining({ rejectedFields: ['experience[].title: too_small'] }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps "try again" when the model wrote plain text instead of the résumé’s fields (#550)', async () => {
+    const { deps, runs } = setup({ model: async () => stubSource(() => ({ text: 'Sorry.' })) });
+    expect(await processRecord(record(), deps)).toBe('failed');
+    expect(finished(runs).outcome.error).toBe('model_unavailable');
   });
 
   it('fails at once when the provider rejects the user’s own key', async () => {

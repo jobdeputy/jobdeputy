@@ -225,6 +225,9 @@ export async function processRecord(
     outputTokens: 0,
   };
   let scored = scoredBefore;
+  /** Task calls this delivery made, and how many of them gave valid output. */
+  let asked = 0;
+  let answered = 0;
   // Errors while storing a call are ours, not the model's: the queue retries them, and
   // the last one goes to the dead-letter queue.
   let storing = false;
@@ -239,6 +242,8 @@ export async function processRecord(
           calls < RELEVANCE_MAX_CALLS &&
           deps.remainingMs() > relevanceTask.limits.timeoutMs + SAFETY_MARGIN_MS,
         onCall: async (call) => {
+          asked += 1;
+          if (call.result.status === 'ok') answered += 1;
           const values = call.scored.map((s) => s.score);
           deps.recordMetrics(call.result, {
             groundingRejections: call.groundingRejections,
@@ -313,6 +318,9 @@ export async function processRecord(
     }
     return end('failed', scored, 'model_unavailable');
   }
+  // #550: every reply was cut off, broken, or too slow: say so, rather than done with no scores.
+  if (asked > 0 && answered === 0 && scored === 0)
+    return end('failed', scored, 'model_unavailable');
   return end('done', scored);
 }
 

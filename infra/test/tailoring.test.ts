@@ -1,6 +1,12 @@
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/tailoring-worker.js';
+import {
+  SAFETY_MARGIN_MS,
+  MAX_RECEIVES as WORKER_MAX_RECEIVES,
+} from '../../apps/worker/src/tailoring-worker.js';
+import { jobKeywordsTask } from '../../packages/llm/src/tasks/job-keywords.js';
+import { structureResumeTask } from '../../packages/llm/src/tasks/structure-resume.js';
+import { tailorResumeTask } from '../../packages/llm/src/tasks/tailor-resume.js';
 import { buildApp } from '../lib/build-app.js';
 import { MAX_RECEIVES } from '../lib/cell-stack.js';
 
@@ -62,6 +68,16 @@ describe('résumé reading (#479)', () => {
 });
 
 describe('tailoring (#51)', () => {
+  it('one attempt has 8 minutes at most, enough for the three calls every run needs and a repair (#550)', () => {
+    const [fn] = Object.entries(template.findResources('AWS::Lambda::Function'))
+      .filter(([id]) => id.startsWith('TailoringTailoringWorkerFn'))
+      .map(([, f]) => f);
+    expect(fn?.Properties.Timeout).toBe(480);
+    const calls = [structureResumeTask, jobKeywordsTask, tailorResumeTask, tailorResumeTask];
+    const needed = calls.reduce((sum, t) => sum + t.limits.timeoutMs, 0);
+    expect(needed + SAFETY_MARGIN_MS).toBeLessThan(480_000);
+  });
+
   it('a Pipe on the documents stream passes only generated versions inserted queued, IDs only', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       TableName: 'jobdeputy-dev-iad-documents',

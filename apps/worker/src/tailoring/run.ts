@@ -45,8 +45,8 @@ export const logger = createLogger('tailoring-worker');
 
 /** Structure 1 + keywords 1 + tailoring (or the letter) 3 (decision 0015). */
 export const TAILORING_MAX_CALLS = 5;
-/** Stop starting task calls this long before Lambda's own timeout. */
-export const SAFETY_MARGIN_MS = 10_000;
+/** Stop starting task calls this long before Lambda's own timeout: room to render and store. */
+export const SAFETY_MARGIN_MS = 20_000;
 
 export const PDF = 'application/pdf';
 export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -379,7 +379,14 @@ export async function structuredBase(
   const text = await deps.files.readText(base.parsed.textS3Key);
   const call = await calls.asking(() => structureResume(text, profileName, model));
   await calls.store(call.result, call.grounded?.rejections ?? 0);
-  if (!call.grounded) return 'model_unavailable';
+  if (!call.grounded) {
+    // #550: the model answered with this résumé's fields, but never in a usable form. Saying it was
+    // unavailable would send the person to try the same file again, for the same end. A slow model,
+    // or one that wrote plain text instead, may still do better on another try.
+    const { result } = call;
+    const slow = result.status === 'partial' && result.reason === 'timeout';
+    return result.rejectedFields && !slow ? 'resume_unreadable' : 'model_unavailable';
+  }
   if (call.grounded.empty) return 'resume_unreadable';
   const at = await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
   return { resume: call.grounded.resume, coverage: call.grounded.coverage, at };
