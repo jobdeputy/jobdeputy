@@ -10,6 +10,8 @@ export interface QueueWorkerProps {
   readonly worker: IFunction;
   /** The worker's own timeout; the queue's visibility timeout is 6× this (AWS guidance). */
   readonly workerTimeout: Duration;
+  /** #551: how long every message waits before the worker sees it. Default: not at all. */
+  readonly deliveryDelay?: Duration;
   /** Receives before a message goes to the dead-letter queue. */
   readonly maxReceives: number;
   /** Maximum concurrent worker invocations (SQS event source, minimum 2). */
@@ -47,6 +49,7 @@ export function addQueueWorker(scope: Construct, props: QueueWorkerProps): Queue
     queueName: props.queueName,
     visibilityTimeout: Duration.seconds(props.workerTimeout.toSeconds() * 6),
     retentionPeriod: Duration.days(4),
+    ...(props.deliveryDelay ? { deliveryDelay: props.deliveryDelay } : {}),
     encryption: QueueEncryption.SQS_MANAGED,
     enforceSSL: true,
     deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: props.maxReceives },

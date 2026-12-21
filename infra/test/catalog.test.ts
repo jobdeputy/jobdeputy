@@ -207,6 +207,11 @@ describe('the catalog tables (#369)', () => {
           attributes: ['adapter', 'boardKey', 'status'],
         },
       ],
+      // #551: a job about to be picked, and its board, read again; nothing of the catalog written.
+      DailyPicksWorkerFnServiceRoleDefaultPolicy: [
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
+      ],
     };
     const order = (a: Pinned, b: Pinned) =>
       String(a.table).localeCompare(String(b.table)) ||
@@ -987,6 +992,8 @@ describe('the catalog tables (#369)', () => {
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',
       'CrawlsApiFnServiceRoleDefaultPolicy',
+      // #551: the daily picks do nothing while the catalog is off.
+      'DailyPicksWorkerFnServiceRoleDefaultPolicy',
       // #385: whether a brought job's match may be shown.
       'JobsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',

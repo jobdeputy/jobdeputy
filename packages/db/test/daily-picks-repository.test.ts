@@ -39,6 +39,7 @@ const pick = (id: string, over: Partial<PickToSave> = {}): PickToSave => ({
     priority: 60,
     version: 4,
   },
+  employers: [`board:greenhouse:${id}`, `name:${id}`],
   company: { shown: {}, version: 0 },
   ...over,
 });
@@ -77,7 +78,14 @@ describe('DailyPicksRepository (#551)', () => {
     expect(of('usage')).toEqual([
       expect.objectContaining({
         sk: 'PICKS#2026-12-20',
-        jobs: [{ jobId: 'a', role: 'Backend Engineer', pay: 'meets' }],
+        jobs: [
+          {
+            jobId: 'a',
+            role: 'Backend Engineer',
+            pay: 'meets',
+            employers: ['board:greenhouse:a', 'name:a'],
+          },
+        ],
         ttl: NOW.getTime() / 1000 + 365 * 86_400,
       }),
       expect.objectContaining({
@@ -139,13 +147,19 @@ describe('DailyPicksRepository (#551)', () => {
     });
   });
 
-  it('gives the newest day, and every job picked before', async () => {
-    const { repo } = setUp();
+  it('gives the newest day, and every day’s picks before, with their employers', async () => {
+    const { repo, set } = setUp();
     expect(await repo.latest(USER)).toBeUndefined();
     await repo.save(USER, '2026-12-19', [pick('a')], { stoppedEarly: false, audit: audit('1') });
     await repo.save(USER, DAY, [pick('b')], { stoppedEarly: false, audit: audit('2') });
     expect((await repo.latest(USER))?.day).toBe(DAY);
-    expect([...(await repo.pickedBefore(USER))].sort()).toEqual(['a', 'b']);
+    // A day saved before the names were kept.
+    set('usage', { userId: USER, sk: 'PICKS#2026-12-01', jobs: [{ jobId: 'old' }] });
+    expect((await repo.pickedBefore(USER)).sort((x, y) => x.day.localeCompare(y.day))).toEqual([
+      { day: '2026-12-01', jobs: [{ jobId: 'old' }] },
+      { day: '2026-12-19', jobs: [{ jobId: 'a', employers: ['board:greenhouse:a', 'name:a'] }] },
+      { day: DAY, jobs: [{ jobId: 'b', employers: ['board:greenhouse:b', 'name:b'] }] },
+    ]);
   });
 
   it('passes on an error that is no answer', async () => {
