@@ -250,8 +250,9 @@ export interface Row {
 /** The commit's first line, and the PR number squash merges end it with: "Title (#123)". */
 export function splitTitle(message: string): { title: string; pr?: number } {
   const first = message.split('\n', 1)[0]?.trim() ?? '';
-  const m = first.match(/^(.*?)\s*\(#(\d+)\)$/);
-  return m ? { title: m[1] as string, pr: Number(m[2]) } : { title: first };
+  // Only the number is matched, and the spaces before it trimmed: linear on any title.
+  const m = /\(#(\d+)\)$/.exec(first);
+  return m ? { title: first.slice(0, m.index).trimEnd(), pr: Number(m[1]) } : { title: first };
 }
 
 export function rows(input: PipelineInput): Row[] {

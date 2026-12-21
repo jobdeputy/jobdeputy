@@ -86,7 +86,10 @@ export function stubKeywords(prompt: string): JobKeywordsOutput {
     /^id: (j[123])\ntitle: (.*)\ndescription: ([\s\S]*?)(?=\n\nid: j|(?![\s\S]))/gm,
   )) {
     const id = m[1] as keyof JobKeywordsOutput;
-    const words = [...new Set((m[3] ?? '').match(/\b[A-Z][A-Za-z]*[A-Z][A-Za-z]*\b/g) ?? [])];
+    // Whole words first, then those with a second capital: linear on any text.
+    const words = [...new Set((m[3] ?? '').match(/\b[A-Z][A-Za-z]*\b/g) ?? [])].filter((word) =>
+      /[A-Z]/.test(word.slice(1)),
+    );
     output[id] = [
       { term: m[2] ?? '', kind: 'title', required: true },
       ...words.map((term) => ({ term, kind: 'hard_skill' as const, required: true })),
@@ -95,12 +98,24 @@ export function stubKeywords(prompt: string): JobKeywordsOutput {
   return output;
 }
 
+/** The `  group: item, item` lines right under `skills:`. */
+function stubSkills(lines: string[]): { group: string; items: string[] }[] {
+  const skills: { group: string; items: string[] }[] = [];
+  const start = lines.indexOf('skills:');
+  if (start === -1) return skills;
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith('  ')) break;
+    const [group, ...rest] = line.slice(2).split(': ');
+    const items = rest.join(': ');
+    if (group && items) skills.push({ group, items: items.split(', ') });
+  }
+  return skills;
+}
+
 export function stubTailor(prompt: string): TailorResumeOutput {
   const resume = block(prompt, 'resume');
   const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(resume)?.[1];
-  const skills = [
-    ...(/^skills:\n((?: {2}.+\n?)+)/m.exec(resume)?.[1] ?? '').matchAll(/^ {2}(.+?): (.+)$/gm),
-  ].map((m) => ({ group: m[1] ?? '', items: (m[2] ?? '').split(', ') }));
+  const skills = stubSkills(resume.split('\n'));
   const entries = (prefix: string) =>
     [...resume.matchAll(new RegExp(`^(${prefix}\\d+): .*\\n((?: {2}- .+\\n?)*)`, 'gm'))].map(
       (m) => ({
