@@ -4,9 +4,10 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { coverage } from '../../vitest.shared.ts';
 import { htmlCopy } from './html-copy.ts';
+import { searchFiles } from './search-files.ts';
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), htmlCopy()],
+  plugins: [react(), tailwindcss(), htmlCopy(), searchFiles()],
   // #164: the build's commit (CI sets GITHUB_SHA), which a report of a problem attaches; the
   // test build's is fixed, so its screenshots never differ by commit.
   define: {

@@ -22,7 +22,8 @@ export const CREDITS_PATH = '/credits';
 /** #561: the free ATS checker. */
 export const ATS_PATH = '/ats-checker';
 
-const PUBLIC_PATHS = [
+/** Every public page but the landing (`/`); the sitemap lists them too (#604, search-files.ts). */
+export const PUBLIC_PATHS = [
   PRIVACY_PATH,
   TERMS_PATH,
   HELP_PATH,

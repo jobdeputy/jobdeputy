@@ -221,6 +221,7 @@ function addWebStack(
     ...(redirects.length > 0 ? { redirects } : {}),
     env: siteStackEnv(stage, env),
     ...(contentDir !== undefined ? { contentDir } : {}),
+    searchable: site.searchable ?? false,
     signIn: siteCell,
   });
 }

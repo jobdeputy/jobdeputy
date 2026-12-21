@@ -38,6 +38,11 @@ export interface WebSite {
    * `scripts/google-sign-in.sh` for the stack: the deploy reads its SSM parameters.
    */
   readonly googleSignIn?: boolean;
+  /**
+   * #604: search engines may list this site (prod only). Left out, its robots.txt turns every
+   * crawler away.
+   */
+  readonly searchable?: boolean;
 }
 
 /**
@@ -77,6 +82,7 @@ export const WEB_SITES: Partial<Record<StageName, WebSite>> = {
       { domain: 'www.jobdeputy.com' },
     ],
     signInDomain: true,
+    searchable: true,
   },
 };
 
