@@ -559,16 +559,25 @@ export function RolesForm({
             {place.flow ? count : `· ${count}`}
           </span>
         </legend>
-        {chips.map((title) => (
-          <Chip
-            key={title}
-            title={title}
-            checked={includes(chosen, title)}
-            locked={pending}
-            compact={place.flow}
-            onChange={(checked) => toggle(title, checked)}
-          />
-        ))}
+        {/* #547: on a short laptop window the set-up's chips keep to one row, so it never scrolls. */}
+        <div
+          className={cn(
+            'contents',
+            place.flow &&
+              '[@media(min-width:1024px)_and_(max-height:700px)]:-m-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:flex [@media(min-width:1024px)_and_(max-height:700px)]:gap-2 [@media(min-width:1024px)_and_(max-height:700px)]:overflow-x-auto [@media(min-width:1024px)_and_(max-height:700px)]:p-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:shrink-0 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:whitespace-nowrap',
+          )}
+        >
+          {chips.map((title) => (
+            <Chip
+              key={title}
+              title={title}
+              checked={includes(chosen, title)}
+              locked={pending}
+              compact={place.flow}
+              onChange={(checked) => toggle(title, checked)}
+            />
+          ))}
+        </div>
       </fieldset>
       <p
         id={listErrorId}

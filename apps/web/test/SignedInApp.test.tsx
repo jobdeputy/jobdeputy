@@ -241,7 +241,8 @@ describe('the signed-in app', () => {
     await toStatus(api);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
-    fireEvent.focus(await screen.findByRole('checkbox', { name: 'Software engineer' }));
+    // A click with no focus, as Safari's tap on a checkbox.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Software engineer' }));
     ready = true;
     // The résumé's titles arrive, after the examples; the level stays as shown.
     fireEvent.click(
@@ -258,6 +259,24 @@ describe('the signed-in app', () => {
       }),
     );
   }, 10_000);
+
+  it('saves a level picked after the titles were begun (#547)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    stillReading(api);
+    await toStatus(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Software engineer' }));
+    const level = screen.getByLabelText('Your level, by experience') as HTMLSelectElement;
+    fireEvent.change(level, { target: { value: 'junior' } });
+    expect(level.value).toBe('junior');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+        seniority: ['junior'],
+      }),
+    );
+  });
 
   it('takes someone with a profile straight to Job matches (#49)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });

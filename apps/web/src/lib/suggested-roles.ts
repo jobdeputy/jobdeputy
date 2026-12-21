@@ -1,5 +1,5 @@
 import type { LEVELS } from '@/components/setup/get-started.tsx';
-import type { ResumeSuggestions, SuggestedJob } from './api/resume-suggestions.ts';
+import type { ResumeSuggestions } from './api/resume-suggestions.ts';
 
 /**
  * #547: the job titles and the level the set-up's roles screen starts from, read from what the
@@ -13,10 +13,8 @@ const MAX_TITLES = 3;
 /** Longer than this is a sentence, not a title to search for. */
 const TITLE_MAX = 60;
 /** A training post itself, not the work of running one ("Internship Coordinator"). */
-const TRAINING = /\b(?:intern|internship|trainee|apprentice|apprenticeship)\b/i;
-const RUNS_TRAINING =
-  /\b(?:coordinator|manager|lead|director|officer|supervisor|recruiter|specialist|program(?:me)?)\b/i;
-const isTraining = (title: string) => TRAINING.test(title) && !RUNS_TRAINING.test(title);
+const TRAINING =
+  /\b(?:intern|internship|trainee|apprentice|apprenticeship)\b(?! (?:program(?:me)? )?(?:coordinator|manager|lead|director|officer|supervisor|recruiter|specialist))/i;
 
 /** Words that name no field: on their own ("Director") they are no job to search for. */
 const FIELDLESS = new Set(
@@ -33,12 +31,6 @@ const fieldless = (title: string) =>
     .toLowerCase()
     .split(/[\s.]+/)
     .every((word) => word === '' || FIELDLESS.has(word));
-
-/** Newest first when every job has its start; otherwise in the résumé's own order. */
-function newestFirst(jobs: readonly SuggestedJob[]): SuggestedJob[] {
-  if (jobs.some((job) => !job.start)) return [...jobs];
-  return [...jobs].sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''));
-}
 
 /**
  * A title as people search for it: without the "(Contract)", the employer ("at Acme") or the team
@@ -57,81 +49,83 @@ function searchable(title: string): string {
   return second && !fieldless(second) ? `${first}, ${second}` : '';
 }
 
-/** The résumé's most recent job titles, each once. Internships only when there is nothing else. */
+/**
+ * The résumé's first three job titles, each once: a résumé lists its jobs newest first, and its
+ * dates can't always be read. Internships only when there is nothing else.
+ */
 export function suggestedTitles(read: ResumeSuggestions | undefined): string[] {
   const titles: string[] = [];
-  for (const job of newestFirst(read?.experience ?? [])) {
+  for (const job of read?.experience ?? []) {
     const title = searchable(job.title);
     if (!title || title.length > TITLE_MAX) continue;
     if (!titles.some((each) => each.toLowerCase() === title.toLowerCase())) titles.push(title);
   }
-  const jobs = titles.filter((title) => !isTraining(title));
+  const jobs = titles.filter((title) => !TRAINING.test(title));
   return (jobs.length > 0 ? jobs : titles).slice(0, MAX_TITLES);
 }
 
 /**
- * What a title says of its level, the first that matches; the words follow the job filter's
- * (`LEVEL_OF`, packages/catalog/src/job-filter.ts). `unclear`: it says one the set-up can't place
- * (an executive's, an assistant's, "Associate", most managers'), so nothing is guessed.
+ * A title that ends in IT's building work, with or without a grade: "Data Engineer", "Software
+ * Engineer II". Only these are read for a level: the level leaves jobs out, and the same words
+ * elsewhere mean other things ("Vice Principal", "Art Director", "Graduate Admissions").
  */
-const TITLE_LEVELS: readonly [RegExp, Level | 'unclear'][] = [
-  [/\b(?:assistant|deputy|associate|to the)\b/i, 'unclear'],
-  [/\b(?:president|[se]?vp|chief|c[etfoi]o|founder|owner|partner)\b/i, 'unclear'],
-  [/\b(?:director|head of)\b/i, 'director'],
+const FIELD =
+  'software|web|front[ -]?end|back[ -]?end|full[ -]?stack|mobile|ios|android|cloud|devops|platform|' +
+  'infrastructure|security|network|systems?|data|database|machine learning|ml|ai|qa|test|automation|' +
+  'site reliability|java|python|javascript|typescript|react|node\\.js|\\.net|salesforce';
+const RANK = 'principal|senior staff|staff|lead|senior|sr\\.?|mid|mid-level|junior|jr\\.?|graduate';
+const CRAFT = new RegExp(
+  `(?:^|\\s)(?:${FIELD}|${RANK})(?: development)? (?:engineer|developer|programmer|scientist|architect)(?: (i|ii|iii|iv|v|[1-9]))?$`,
+  'i',
+);
+/** The words before the craft that place it, and those that say a level the set-up can't. */
+const RANKS: readonly [RegExp, Level][] = [
+  [/^principal /i, 'principal'],
+  [/^(?:senior )?staff /i, 'lead'],
+  [/^(?:tech |technical )?lead /i, 'lead'],
+  [/^(?:senior|sr\.?) /i, 'senior'],
+  [/^mid(?:[ -]level)? /i, 'mid'],
+  [/^(?:junior|jr\.?|graduate|entry[ -]level) /i, 'junior'],
+];
+const UNPLACED = /\b(?:associate|assistant|deputy|vice|chief|head|distinguished|fellow|sales)\b/i;
+/** IT's managers and directors, in the forms that say so. */
+const LEADERS: readonly [RegExp, Level][] = [
+  [/^(?:tech|technical) lead$/i, 'lead'],
   [
-    /\b(?:engineering|software development|people) manager\b|\bmanager of\b|\bmanager\s*[-–—,]\s*(?:[\w.+#-]+ )*(?:engineering|development)\b/i,
+    /^(?:senior )?(?:(?:software|data|platform) )?engineering manager$|^(?:senior )?manager, software engineering$|^software development manager$/i,
     'manager',
   ],
-  [/\bprincipal\b/i, 'principal'],
-  // "Staff engineer", not "Staff nurse" or "Support staff".
-  [/\bstaff (?:[\w.+#-]+ ){0,3}(?:engineer|developer|scientist|designer|architect)\b/i, 'lead'],
-  [/\blead\b(?![ -]gen)/i, 'lead'],
-  [/\b(?:senior|sr)\b/i, 'senior'],
-  [/\b(?:mid|intermediate)\b/i, 'mid'],
-  [/\b(?:junior|jr|graduate|entry[ -]level)\b/i, 'junior'],
-  [/\b(?:manager|supervisor|head)\b/i, 'unclear'],
-  // Grades: companies differ on III and up.
-  [/ (?:ii|2)$/i, 'mid'],
-  [/ (?:i|1)$/i, 'junior'],
-  [/ (?:i{3}|iv|v|[3-9])$/i, 'unclear'],
+  [/^(?:director|head)(?: of|,) (?:software |data |platform )?engineering$/i, 'director'],
 ];
 
-function levelSaid(title: string): Level | 'unclear' | undefined {
-  if (isTraining(title)) return 'unclear';
-  const words = title
-    .replace(/\([^()]*\)/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return TITLE_LEVELS.find(([pattern]) => pattern.test(words))?.[1];
-}
-
-/** The words that say what a title's work is: developers and programmers are engineers. */
-function workWords(title: string): Set<string> {
-  const words = searchable(title)
-    .toLowerCase()
-    .split(/[\s,/]+/);
-  return new Set(
-    words
-      .map((word) => (/^(?:developer|programmer)$/.test(word) ? 'engineer' : word))
-      .filter((word) => word !== '' && !FIELDLESS.has(word)),
-  );
+/** `none`: an IT title that says no level. Undefined: not a title to read one from. */
+function levelSaid(title: string): Level | 'none' | undefined {
+  const role = searchable(title);
+  const leads = LEADERS.find(([form]) => form.test(role))?.[1];
+  if (leads) return leads;
+  const craft = CRAFT.exec(role);
+  if (!craft || TRAINING.test(role) || UNPLACED.test(role)) return undefined;
+  const rank = RANKS.find(([words]) => words.test(role))?.[1];
+  if (rank) return rank;
+  const grade = craft[1]?.toLowerCase();
+  if (!grade) return 'none';
+  // Companies differ on III and up.
+  if (grade === 'i' || grade === '1') return 'junior';
+  return grade === 'ii' || grade === '2' ? 'mid' : undefined;
 }
 
 /**
- * The level to start from: what the most recent title says, else the years since the first job
- * when every job is the same kind of work (a chef's years make no senior engineer). Undefined (the
- * screen's "Any level") whenever that is unclear: the level leaves jobs out, so a wrong one costs
- * more than none.
+ * The level to start from, for IT titles only: what the latest one says, else the years since the
+ * first job when every job is IT's (a chef's years make no senior engineer). Undefined (the
+ * screen's "Any level") for anything else: a wrong level costs more than none.
  */
 export function suggestedLevel(read: ResumeSuggestions | undefined): Level | undefined {
-  const [latest, ...earlier] = newestFirst(read?.experience ?? []);
+  const [latest, ...earlier] = read?.experience ?? [];
   if (!latest) return undefined;
   const said = levelSaid(latest.title);
-  if (said) return said === 'unclear' ? undefined : said;
-  const work = workWords(latest.title);
-  const same = earlier.every((job) => [...workWords(job.title)].some((word) => work.has(word)));
+  if (said !== 'none') return said;
   const years = read?.profile?.yearsExperience;
-  if (!same || years === undefined) return undefined;
+  if (years === undefined || earlier.some((job) => !levelSaid(job.title))) return undefined;
   if (years < 2) return 'junior';
   return years < 5 ? 'mid' : 'senior';
 }
@@ -139,10 +133,13 @@ export function suggestedLevel(read: ResumeSuggestions | undefined): Level | und
 /**
  * The levels saved for a guessed level and the titles chosen with it. A title that says its own
  * level adds it: with only "Lead" saved, someone who picks "Senior engineer" would see no senior
- * job. One whose level can't be placed leaves the guess out.
+ * job.
  */
 export function levelsWith(guess: Level, titles: readonly string[]): Level[] {
-  const said = titles.map(levelSaid);
-  if (said.includes('unclear')) return [];
-  return [...new Set([guess, ...said.filter((level) => level !== undefined)])] as Level[];
+  const levels = new Set<Level>([guess]);
+  for (const title of titles) {
+    const said = levelSaid(title);
+    if (said && said !== 'none') levels.add(said);
+  }
+  return [...levels];
 }

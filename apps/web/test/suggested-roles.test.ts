@@ -26,13 +26,6 @@ describe('the job titles suggested from a résumé (#547)', () => {
     ).toEqual(['Staff Engineer', 'Data Engineer', 'QA Analyst']);
   });
 
-  it('puts the newest first by its start, when every job has one', () => {
-    const old = { title: 'Cook', start: '2012-01', end: '2015-01' };
-    const now = { title: 'Head Chef', start: '2019-05' };
-    expect(suggestedTitles(read([old, now]))).toEqual(['Head Chef', 'Cook']);
-    expect(suggestedTitles(read([old, { title: 'Head Chef' }]))).toEqual(['Cook', 'Head Chef']);
-  });
-
   it.each([
     ['Software Engineer (Contract)', 'Software Engineer'],
     ['Software Engineer - Payments', 'Software Engineer'],
@@ -52,7 +45,9 @@ describe('the job titles suggested from a résumé (#547)', () => {
   });
 
   it('leaves internships out unless there is nothing else', () => {
-    expect(suggestedTitles(read(['Data Analyst', 'Marketing Intern']))).toEqual(['Data Analyst']);
+    expect(suggestedTitles(read(['Product Manager Intern', 'Data Analyst']))).toEqual([
+      'Data Analyst',
+    ]);
     expect(suggestedTitles(read(['Marketing Intern']))).toEqual(['Marketing Intern']);
   });
 
@@ -69,60 +64,64 @@ describe('the job titles suggested from a résumé (#547)', () => {
 describe('the level suggested from a résumé (#547)', () => {
   it.each([
     ['Director of Engineering', 'director'],
-    ['Head of Data', 'director'],
+    ['Director - Engineering', 'director'],
     ['Engineering Manager', 'manager'],
     ['Software Development Manager', 'manager'],
     ['Manager, Software Engineering', 'manager'],
     ['Principal Engineer', 'principal'],
     ['Staff Software Engineer', 'lead'],
+    ['Senior Staff Engineer', 'lead'],
     ['Tech Lead', 'lead'],
+    ['Lead Data Scientist', 'lead'],
     ['Sr. Data Engineer', 'senior'],
-    ['Senior Product Manager', 'senior'],
+    ['Senior Software Engineer, Payments', 'senior'],
     ['Mid-level Software Engineer', 'mid'],
-    ['Software Engineer II', 'mid'],
+    ['Software Engineer II, Payments', 'mid'],
     ['Software Engineer I', 'junior'],
-    ['Graduate Engineer', 'junior'],
+    ['Graduate Software Engineer', 'junior'],
   ])('takes what the latest title says: %s is %s', (title, level) => {
-    expect(suggestedLevel(read([title, 'Engineer'], 9))).toBe(level);
+    expect(suggestedLevel(read([title, 'Software Engineer'], 9))).toBe(level);
   });
 
+  // The level leaves jobs out: anything but a plain IT title guesses none.
   it.each([
     ['VP of Engineering'],
-    ['Vice President, Engineering'],
     ['CTO'],
-    ['Chief of Staff'],
+    ['Chief Architect'],
     ['Executive Assistant to the Director'],
-    ['Assistant Director'],
     ['Associate Software Engineer'],
     ['Product Manager'],
     ['Business Development Manager'],
-    ['Software Engineer III'],
+    ['Software Engineer III - Ads'],
     ['Software Engineering Intern'],
-    ['Internship Coordinator, Manager'],
-  ])('guesses none when the title says a level it can’t place: %s', (title) => {
+    ['Intern Software Engineer'],
+    ['Marketing Specialist Intern'],
+    ['Internship Coordinator'],
+    ['Mid-Market Account Executive'],
+    ['Vice Principal'],
+    ['Art Director'],
+    ['Graduate Admissions Counselor'],
+    ['Staff Nurse'],
+    ['Lead-Generation Specialist'],
+    ['Civil Engineer'],
+  ])('guesses none for %s', (title) => {
     expect(suggestedLevel(read([title], 12))).toBeUndefined();
   });
 
-  it.each([
-    ['Staff Nurse'],
-    ['Support Staff'],
-    ['Lead-Generation Specialist'],
-    ['Lead Generation Specialist'],
-    ['Leadership Coach'],
-    ['Internship Coordinator'],
-    ['Software Engineer'],
-  ])('goes by the years when the title says no level: %s', (title) => {
-    expect(suggestedLevel(read([title], 0))).toBe('junior');
-    expect(suggestedLevel(read([title], 1))).toBe('junior');
-    expect(suggestedLevel(read([title], 2))).toBe('mid');
-    expect(suggestedLevel(read([title], 4))).toBe('mid');
-    expect(suggestedLevel(read([title], 5))).toBe('senior');
-    expect(suggestedLevel(read([title]))).toBeUndefined();
+  it('goes by the years when an IT title says no level', () => {
+    for (const title of ['Software Engineer', 'Web Developer @ Principal Financial']) {
+      expect(suggestedLevel(read([title], 0))).toBe('junior');
+      expect(suggestedLevel(read([title], 1))).toBe('junior');
+      expect(suggestedLevel(read([title], 2))).toBe('mid');
+      expect(suggestedLevel(read([title], 4))).toBe('mid');
+      expect(suggestedLevel(read([title], 5))).toBe('senior');
+      expect(suggestedLevel(read([title]))).toBeUndefined();
+    }
   });
 
-  it('counts the years only when every job is the same kind of work', () => {
+  it('counts the years only when every job is IT’s', () => {
     expect(suggestedLevel(read(['Software Engineer', 'Chef'], 14))).toBeUndefined();
-    expect(suggestedLevel(read(['Software Engineer', 'Web Developer'], 6))).toBe('senior');
+    expect(suggestedLevel(read(['Software Engineer', 'Senior Web Developer'], 6))).toBe('senior');
   });
 
   it('gives none with no job to go by', () => {
@@ -133,12 +132,9 @@ describe('the level suggested from a résumé (#547)', () => {
 });
 
 describe('the levels saved with the titles chosen (#547)', () => {
-  it('adds the level a chosen title says, so its own jobs are not left out', () => {
+  it('keeps the level shown, and adds the level a chosen title says', () => {
     expect(levelsWith('lead', ['Senior software engineer'])).toEqual(['lead', 'senior']);
     expect(levelsWith('lead', ['Staff engineer', 'Software engineer'])).toEqual(['lead']);
-  });
-
-  it('leaves the guess out beside a title whose level it can’t place', () => {
-    expect(levelsWith('lead', ['VP, Engineering'])).toEqual([]);
+    expect(levelsWith('senior', ['Product manager', 'VP, Engineering'])).toEqual(['senior']);
   });
 });

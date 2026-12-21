@@ -353,18 +353,24 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     window.addEventListener(SET_UP_HELP_EVENT, open);
     return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
   }, []);
-  const back = () => setIndex((current) => Math.max(current - 1, 0));
+  const [anyLevelSeen, setAnyLevelSeen] = useState(false);
+  const back = () => {
+    // Back at the résumé, another may be given: its level is then shown from the start.
+    if (index === 1) setAnyLevelSeen(false);
+    setIndex(Math.max(index - 1, 0));
+  };
   // #417: the résumé is read while the questions are answered: its location or phone number
   // names the country by the right-to-work screen.
   const read = useResumeSuggestions({ enabled: index > 0 });
   const country = homeCountry(profile, read.data?.profile);
   // #547: until a level is picked, the roles screen shows the résumé's; Continue saves what it shows.
-  const picked = answers.levelPicked || (answers.levels.length > 0 && !answers.levelGuessed);
+  const picked =
+    anyLevelSeen || answers.levelPicked || (answers.levels.length > 0 && !answers.levelGuessed);
   const guess = picked ? undefined : suggestedLevel(read.data);
-  const levels = picked ? answers.levels : guess ? [guess] : [];
+  const levels = guess ? [guess] : answers.levelGuessed ? [] : answers.levels;
   // "Any level" shown as they start on the titles stays: one read later never replaces it unseen.
   const settleLevel = () => {
-    if (!picked && !guess) setAnswers({ ...answers, levels: [], levelPicked: true });
+    if (!picked && !guess) setAnyLevelSeen(true);
   };
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
@@ -501,7 +507,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               <p role="status" className="sr-only">
                 {guess && fill(text.kind.levelSaid, { level: text.level.options[guess] })}
               </p>
-              <div className="contents" onFocusCapture={settleLevel}>
+              {/* A tap in Safari focuses no checkbox: a change to one counts too. */}
+              <div className="contents" onFocusCapture={settleLevel} onChangeCapture={settleLevel}>
                 <StepRoles
                   intro={false}
                   labelledBy="get-started-title"
@@ -515,9 +522,9 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                       ...answers,
                       roles,
                       levels: guess ? levelsWith(guess, roles) : levels,
-                      levelPicked: !guess,
                       levelGuessed: Boolean(guess),
                     };
+                    settleLevel();
                     setAnswers(snapshot);
                     saveBehind('roles', snapshot);
                     saveBehind('level', snapshot);
