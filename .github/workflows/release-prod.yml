@@ -115,8 +115,18 @@ jobs:
           JD_PROD_HOLD: ${{ vars.JD_PROD_HOLD }}
           THIS_RUN: ${{ github.run_id }}
           REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          JD_WEB_WAIT_MINUTES: ${{ vars.JD_WEB_WAIT_MINUTES }}
         run: |
-          why=$(scripts/prod-hold.sh "$THIS_RUN" | tr -d '\n')
+          # #622: a pull request's browser tests run on three of the seven devices, and main's
+          # run of the rest opens a release-hold issue unless it passes. So first wait while
+          # that run is still going on a commit in this build (scripts/web-release-hold.mjs, up
+          # to 30 minutes; after that a person looks): the holds are read only once it could
+          # have opened one. A build from before #622 has no such script: every PR in it was
+          # tested on all seven devices.
+          why=""
+          if [ -f scripts/web-release-hold.mjs ]; then why=$(node scripts/web-release-hold.mjs wait); fi
+          [ -n "$why" ] || why=$(scripts/prod-hold.sh "$THIS_RUN" | tr -d '\n')
           if [ -n "$why" ]; then
             # A hold only holds if prod-hold has a reviewer (GitHub makes a missing environment
             # without one): refuse rather than deploy unreviewed.

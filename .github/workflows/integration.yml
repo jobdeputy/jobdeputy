@@ -1,8 +1,10 @@
 name: Integration
 
-# T11: every PR deploys its own stack from its code, runs the full integration
-# suite, and deletes the stack. Required check, so a PR cannot merge if any
-# feature (new or old) is broken. See docs/testing.md.
+# T11: every PR deploys its own stack from its code, runs the integration suite, and deletes
+# the stack. Required check, so a PR cannot merge if any feature (new or old) is broken. See
+# docs/testing.md.
+# #622: the stack is deleted in a job of its own, after the required check has reported.
+# scripts/ci-plan.mjs says which changed files need a stack at all.
 
 on:
   pull_request:
@@ -58,6 +60,13 @@ jobs:
     runs-on: ubuntu-24.04
     environment: pr
     timeout-minutes: 45
+    outputs:
+      # 'true' once this run passed every gate above its first AWS call (not a fork, a labeled
+      # Dependabot PR, its slot held); empty when one refused it.
+      gates: ${{ steps.changes.outputs.gates }}
+      # 'true' when this run deployed the PR's stack, 'false' when it had nothing to deploy;
+      # empty when the job ended before it knew (the delete job then looks for a stack anyway).
+      deployed: ${{ steps.changes.outputs.code }}
     env:
       STACK: jobdeputy-dev-pr${{ github.event.pull_request.number }}-iad
       OWNER: pr${{ github.event.pull_request.number }}
@@ -123,14 +132,19 @@ jobs:
           ACTION: ${{ github.event.action }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          # True only if every file changed between two commits is outside the deployed
-          # stack: Markdown, or the web app (apps/web/), which CI builds and tests and no
-          # stack deploys yet. Fails safe: a missing commit or an empty diff counts as "deploys".
+          # For the delete job: this run was let in (every gate above passed).
+          echo "gates=true" >> "$GITHUB_OUTPUT"
+
+          # True only if every file changed between two commits is outside the deployed stack
+          # and the integration tests (scripts/ci-plan.mjs lists them: Markdown, the web app, the
+          # extension, unit tests, other workflows). Fails safe: a missing commit, an empty diff
+          # or a failed read counts as "deploys". --no-renames: a moved file is listed under its
+          # old path too, so moving a deployed file into a folder no stack holds still deploys.
           deploys_nothing() {
-            local files
-            files=$(git diff --name-only "$1" "$2") || return 1
-            [ -n "$files" ] || return 1
-            ! grep -qvE '(\.md$|^apps/web/)' <<< "$files"
+            local files answer
+            files=$(git diff --name-only --no-renames "$1" "$2") || return 1
+            answer=$(node scripts/ci-plan.mjs deploys-nothing <<< "$files") || return 1
+            [ "$answer" = "true" ]
           }
 
           # 0. A label added to a (non-Dependabot) PR does not change code: if this
@@ -146,7 +160,7 @@ jobs:
 
           # 1. Nothing the stack deploys changed in the whole PR: nothing to test.
           if deploys_nothing "$BASE" "$HEAD_SHA"; then
-            echo "Only Markdown or the web app changed in this PR: no deploy needed."
+            echo "This PR changes nothing a stack deploys or the integration tests read: no deploy needed."
             echo "code=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
 
@@ -157,7 +171,7 @@ jobs:
             previous=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?check_name=Integration" \
               --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion // ""')
             if [ "$previous" = "success" ]; then
-              echo "Only Markdown or the web app changed since ${BEFORE:0:7}, which passed Integration: reusing that result."
+              echo "Nothing deployed or tested here changed since ${BEFORE:0:7}, which passed Integration: reusing that result."
               echo "code=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
             echo "Previous commit's Integration result was '${previous:-none}': running in full."
@@ -167,7 +181,7 @@ jobs:
 
           # #232: the account-deletion test runs nightly (it makes a new login), and also here
           # when this PR changes the deletion path, so a break there can't merge untested.
-          if git diff --name-only "$BASE" "$HEAD_SHA" | grep -qE \
+          if git diff --name-only --no-renames "$BASE" "$HEAD_SHA" | grep -qE \
             '^(apps/worker/src/deletion-worker\.ts|apps/api/src/me\.ts|packages/db/src/(account-repository|user-files)\.ts|tests/integration/src/account-deletion\.test\.ts)$'; then
             echo "This PR changes account deletion: running its test too."
             echo "deletion=true" >> "$GITHUB_OUTPUT"
@@ -200,7 +214,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if ! git diff --name-only "$BASE" "$HEAD_SHA" \
+          if ! git diff --name-only --no-renames "$BASE" "$HEAD_SHA" \
                | grep -qE '^packages/llm/(src/|eval/|package\.json$)|^packages/shared/src/ai\.ts$'; then
             echo "No LLM change in this PR: eval skipped."; exit 0
           fi
@@ -250,8 +264,39 @@ jobs:
           JD_SLOT: ${{ needs.lock.outputs.slot }}
         run: pnpm test:integration
 
+  # #622: the stack is deleted here, not in the Integration job, so the required check reports
+  # as soon as the tests end (deleting takes about 4 minutes). Not a required check: a stack this
+  # leaves behind is deleted when the PR closes, and daily (integration-cleanup.yml). The run
+  # still holds its slot and its place in the PR's concurrency group until this ends, so the PR's
+  # next push never deploys into a stack being deleted.
+  delete-stack:
+    name: Delete the PR stack
+    needs: [lock, integration]
+    # After a run that deployed, or that was let in and ended before it knew (deleting a stack
+    # that isn't there passes at once). Never after one a gate refused (a fork, an unlabeled
+    # Dependabot PR, a lost slot): this job runs the PR's own scripts with the PR role, so it
+    # needs the same gates. Not after one that had nothing to deploy.
+    if: >-
+      always() && needs.lock.result == 'success' &&
+      needs.integration.outputs.gates == 'true' &&
+      needs.integration.outputs.deployed != 'false'
+    runs-on: ubuntu-24.04
+    environment: pr
+    # Time for all three tries of scripts/delete-pr-stack.sh (about 5 minutes each): cut off
+    # part way, it would leave a stack mid-delete for the PR's next push to deploy into. With
+    # Integration's 45 this stays under the 75 minutes after which a slot is taken over
+    # (integration-lock.sh); this job uses none of the slot's accounts.
+    timeout-minutes: 25
+    env:
+      STACK: jobdeputy-dev-pr${{ github.event.pull_request.number }}-iad
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_PR_ROLE_ARN }}
+          aws-region: us-east-1
       - name: Delete the PR stack
-        if: always() && steps.changes.outputs.code == 'true'
         run: |
           scripts/delete-pr-stack.sh "$STACK"
           scripts/cleanup-log-groups.sh stack "$STACK"
@@ -259,7 +304,7 @@ jobs:
   # Gives the slot back however Integration ended (a slot left behind is taken over after 75 minutes).
   unlock:
     name: Integration unlock
-    needs: [lock, integration]
+    needs: [lock, integration, delete-stack]
     # Also after a failed or cancelled lock job: it may have taken a slot just before it ended.
     # Release finds the slot by this run's ID (not the lock job's output) and frees only that.
     if: always() && needs.lock.result != 'skipped'

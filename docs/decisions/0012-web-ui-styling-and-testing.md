@@ -1,6 +1,6 @@
 # 0012: Web UI styling (Tailwind + shadcn/ui) and browser testing (Playwright)
 
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-12-20 (a pull request tests three of the seven devices, [below](#amended-2026-12-20-a-pull-request-tests-three-devices-622))
 - **Date:** 2026-11-13
 - **Task:** #14
 
@@ -38,3 +38,19 @@ The prototype is a custom design, so a kit with its own look would fight it; Tai
 - **Screenshot proof on every UI PR:** CI screenshots each screen in `e2e/screenshots.spec.ts` on all seven devices and posts them as one PR comment. The images live on the `ui-screenshots` branch, rewritten as a single commit holding each PR's last 3 pushes, kept until 30 days after the PR closes, so it stays small. The URLs carry the push, so a browser never shows stale shots. Shots are posted only when the browser tests pass. The posting job has a write token, so it never installs or runs dependency code, and it is skipped for forks and Dependabot.
 - Automatic screenshot *comparison* (failing on visual change) is not set up yet. Font rendering differs between macOS and Linux, so baselines must come from CI's Linux browsers; it arrives with the landing page (#14, part B).
 - Every UI change gets a senior UI review against the prototype before handover (spacing, tokens, breakpoints, accessibility), and any inconsistencies are fixed in the same PR.
+
+## Amended 2026-12-20: a pull request tests three devices (#622)
+
+**Why.** Measured over 9 days (1,000 workflow runs): the browser tests were 75% of all CI time, and one run held 16 of the organisation's 20 job places for about 15 minutes. That is why agents were held to 2 open PRs. Most of what the tests catch shows on any device.
+
+**Change** (the maintainer's call, 2026-12-20).
+
+- **A pull request** runs every test on desktop Chrome, the iPhone and the 320px phone: a desktop on Chromium, a phone on WebKit, and the narrowest screen. The iPad runs only the screenshot proof and the look comparisons, so a PR's comment still shows phone, tablet and desktop. That is about half the tests, in 8 parts instead of 16.
+- **`main`** runs every test on all seven devices after each merge that changes the web app, as before. Firefox, desktop Safari and the Pixel are tested there first.
+- **Unless `main`'s browser tests pass, the release to prod is held** (a `release-hold` issue, opened and closed by the Web workflow; Release prod waits for a run still going on its build before it reads the holds), so a break on a device a PR did not test does not reach prod by itself. Dev gets the build.
+- **The look comparisons are a job of their own** and hold no release: on `main` they fail whenever baselines are out of date, which is a reminder, not a broken app.
+- **CI tries a failed test once more** and names every test that needed it. This replaces "no retries" for CI only: a flaky test is still fixed at its cause.
+
+**Given up.** A break only on Firefox, desktop Safari, the Pixel or (beyond its screenshots) the iPad is found after the merge, not before. It costs a fix-forward PR and a held release instead of a red PR.
+
+Where it lives: `apps/web/e2e/devices.ts`, `.github/workflows/web.yml`, `scripts/web-release-hold.mjs`; what runs where is in [testing.md](../testing.md#browser-tests-what-runs-where-622).

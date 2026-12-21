@@ -12,6 +12,7 @@ import {
   type ListFrom,
   type ListResult,
   SPONSOR_ALIASES,
+  type SponsorLookup,
   servesText,
   sitemapAdapter,
   TEXT_TRIES,
@@ -134,6 +135,12 @@ const NO_TEXT = { supports: { descriptionInList: false, etag: false, postedAt: '
 
 /** #380: the real classifier and country packs, made once for the file. */
 const READERS = createJobReaders();
+/**
+ * Readers with the sponsor sources a test sets in `sponsorsNow`. Made here, not in the test: making
+ * them checks every pack, which took over the 5 s a test has on a loaded CI machine.
+ */
+let sponsorsNow: SponsorLookup | undefined;
+const SPONSOR_READERS = createJobReaders({ sponsors: () => sponsorsNow });
 
 const NOW = Date.parse('2026-12-08T04:30:00.000Z');
 const DAY = 86_400_000;
@@ -3030,7 +3037,8 @@ describe('a reclassify visit (#380)', () => {
       SPONSOR_ALIASES,
     );
     const w = world({ jobs, board: { visit: reclassify } });
-    w.deps.readers = createJobReaders({ sponsors: () => ({ gb: register }) });
+    sponsorsNow = { gb: register };
+    w.deps.readers = SPONSOR_READERS;
     await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', reclassified: 2 });
     for (const old of jobs) {
       expect(w.jobs.get(old.jobId)).toEqual({
