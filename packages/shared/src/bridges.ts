@@ -310,6 +310,8 @@ export interface SiteSearch {
   with?: Readonly<Record<string, string>> | undefined;
   /** For a site that takes the keywords in its path: what comes before them (`q-`). */
   path?: string | undefined;
+  /** Or, for one that takes them in its path as they are: the path, with `{words}` for them. */
+  inPath?: string | undefined;
 }
 
 /**
@@ -326,12 +328,15 @@ function siteSearchUrl(page: string, search: SiteSearch, keywords: string | unde
   const words = bridgeText(keywords, BRIDGE_KEYWORDS_MAX);
   const inPath = search.path === undefined ? undefined : pathWords(words);
   if (inPath) return `${page}${search.path}${inPath}/`;
+  // Words with a letter or digit only: `..` would name another page.
+  const asIs = search.inPath !== undefined && /[a-z0-9]/i.test(words) ? search.inPath : '';
+  const at = page + asIs.replace('{words}', () => encodeURIComponent(words));
   const query = {
     ...(words && search.keywords ? { [search.keywords]: words } : {}),
     ...search.with,
   };
   const pairs = Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`);
-  return pairs.length > 0 ? `${page}?${pairs.join('&')}` : page;
+  return pairs.length > 0 ? `${at}?${pairs.join('&')}` : at;
 }
 
 /**

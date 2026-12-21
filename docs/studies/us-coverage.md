@@ -16,6 +16,8 @@ Measured 2026-12-20 for #557, on the dev catalog, and again on 2026-12-21 from t
 
 Among the 100 largest employers, the share is 36.0% today and 37.0% with what is built.
 
+**After this measurement (2026-12-21):** links to the largest employers' own searches (#636, #653, #657, #660) bring the 100 largest to 93, counting two whose boards the catalog reads once they are added. This is a count by hand; the tables here are not measured again. The other 7: CitiusTech and Mphasis listed no US job that day, Persistent Systems showed no job list, and Mastech Digital, HTC Global Services, Eficens Systems and L&T Technology Services have none we could find. eBay and Verizon are now linked too, so 15 of the study's Workday employers are not.
+
 ## What adds the most
 
 | Action | Employers | Adds | Weighted |

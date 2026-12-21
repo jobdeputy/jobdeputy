@@ -7,10 +7,10 @@ import type { LinkedEmployer } from './bridges.js';
  * is read, and no server code requests these hosts (`bridges-guard.test.ts`).
  *
  * Each address was opened in a browser on 2026-12-21 (never by our bot): by the maintainer, or at
- * the maintainer's request by Claude (#657). Add one only after the same check. `with` holds the
+ * the maintainer's request by Claude (#657, #660). Add one only after the same check. `with` holds the
  * United States as that site writes it; where it is absent, the address takes the keywords only, and
  * the person picks the place there. An empty `search`: the address takes nothing, and the person
- * searches there.
+ * searches there. ADP's `lat` and `lng` are the middle of the United States, as its own search writes it.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (LinkedEmployer &
@@ -20,6 +20,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     url: 'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
     search: {},
     weight: 3739,
+  },
+  {
+    company: 'Deloitte',
+    url: 'https://apply.deloitte.com/en_US/careers/SearchJobs',
+    search: { inPath: '/{words}' },
+    weight: 1522,
   },
   {
     company: 'Capgemini',
@@ -47,6 +53,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     url: 'https://www.ibm.com/careers/search',
     search: { keywords: 'q', with: { 'field_keyword_05[0]': 'United States' } },
     weight: 1105,
+  },
+  {
+    company: 'LTIMindtree',
+    url: 'https://ltm.ripplehire.com/ripplehire/careers',
+    search: {},
+    weight: 1054,
   },
   {
     company: 'Oracle',
@@ -86,10 +98,34 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 393,
   },
   {
+    company: 'Virtusa',
+    url: 'https://www.virtusa.com/careers/job-search/global/en/search-results',
+    search: { keywords: 'keywords' },
+    weight: 384,
+  },
+  {
+    company: 'Eviden (Atos)',
+    url: 'https://jobs.atos.net/search/',
+    search: { keywords: 'q', with: { locationsearch: 'US' } },
+    weight: 368,
+  },
+  {
     company: 'CGI',
     url: 'https://cgi.njoyn.com/CORP/xweb/xweb.asp?page=joblisting&CLID=21001',
     search: {},
     weight: 364,
+  },
+  {
+    company: 'Charter Communications',
+    url: 'https://jobs.spectrum.com/search-jobs',
+    search: { keywords: 'k', with: { l: 'United States', orgIds: '4673' } },
+    weight: 351,
+  },
+  {
+    company: 'UnitedHealth Group',
+    url: 'https://careers.unitedhealthgroup.com/search-jobs',
+    search: { keywords: 'k', with: { l: 'United States', orgIds: '34088' } },
+    weight: 349,
   },
   {
     company: 'PwC',
@@ -117,10 +153,22 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
   },
   { company: 'UST', url: 'https://www.ust.com/en/jobsearch', search: {}, weight: 260 },
   {
+    company: 'Bloomberg',
+    url: 'https://bloomberg.avature.net/careers/SearchJobs',
+    search: { inPath: '/{words}' },
+    weight: 258,
+  },
+  {
     company: 'Randstad',
     url: 'https://www.randstadusa.com/jobs/',
     search: { path: 'q-' },
     weight: 246,
+  },
+  {
+    company: 'Intuit',
+    url: 'https://jobs.intuit.com/search-jobs',
+    search: { inPath: '/{words}' },
+    weight: 237,
   },
   {
     company: 'Dell Technologies',
@@ -135,10 +183,34 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 218,
   },
   {
+    company: 'LinkedIn',
+    url: 'https://www.linkedin.com/company/linkedin/jobs/',
+    search: {},
+    weight: 211,
+  },
+  {
+    company: 'General Motors',
+    url: 'https://search-careers.gm.com/en/jobs/',
+    search: { keywords: 'search', with: { country: 'United States of America' } },
+    weight: 202,
+  },
+  {
+    company: 'Charles Schwab',
+    url: 'https://www.schwabjobs.com/search-jobs',
+    search: { keywords: 'k', with: { l: 'United States', orgIds: '27326' } },
+    weight: 193,
+  },
+  {
     company: 'HCL Global Systems',
     url: 'https://www.hclglobal.com/openings/',
     search: {},
     weight: 177,
+  },
+  {
+    company: 'American Express',
+    url: 'https://careers.americanexpress.com/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 176,
   },
   {
     company: 'Ford',
@@ -151,6 +223,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     url: 'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 156,
+  },
+  {
+    company: 'DISH (EchoStar)',
+    url: 'https://echostar.directapply.one/jobs/search',
+    search: { inPath: '/q-{words}/l-United%20States', keywords: 'keywords' },
+    weight: 152,
   },
   {
     company: 'Zensar',
@@ -167,6 +245,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 143,
   },
+  {
+    company: 'ServiceNow',
+    url: 'https://careers.servicenow.com/jobs/',
+    search: { keywords: 'search', with: { country: 'United States of America' } },
+    weight: 139,
+  },
   { company: 'Coforge', url: 'https://careers.coforge.com/coforge/', search: {}, weight: 136 },
   {
     company: 'Fiserv',
@@ -181,9 +265,30 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 132,
   },
   {
+    company: 'ADP',
+    url: 'https://jobs.adp.com/en/jobs/',
+    search: {
+      keywords: 'search',
+      with: { mylocation: 'United States', lat: '38.7945952', lng: '-106.5348379' },
+    },
+    weight: 131,
+  },
+  {
+    company: 'SAP',
+    url: 'https://jobs.sap.com/en/jobs/',
+    search: { keywords: 'search', with: { location: 'All cities' } },
+    weight: 124,
+  },
+  {
     company: 'FedEx',
     url: 'https://careers.fedex.com/jobs',
     search: { keywords: 'keyword' },
     weight: 115,
+  },
+  {
+    company: 'Humana',
+    url: 'https://careers.humana.com/us/en/search-results',
+    search: { keywords: 'keywords' },
+    weight: 114,
   },
 ];
