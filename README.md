@@ -126,8 +126,17 @@ To run the whole product, deploy your own stack to your AWS account: see [CONTRI
 
 Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) says. AI agents start from [CLAUDE.md](CLAUDE.md).
 
+### Contributors
+
+<a href="https://github.com/Nava308"><img src="https://github.com/Nava308.png?size=96" width="48" height="48" alt="Nava308"></a>
+<a href="https://github.com/jayasri-devops"><img src="https://github.com/jayasri-devops.png?size=96" width="48" height="48" alt="jayasri-devops"></a>
+
+The people whose work is in `main`, most commits first. AI assistants help with many changes, and a person reviews and answers for each one, so the list names people only.
+
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE). If you run a modified version as a network service, you must make its source code available to its users.
+
+The license covers the code, not the name: the JobDeputy name and the panda logo may not be used for another product or service. See [TRADEMARKS.md](TRADEMARKS.md).
 
 <sub>Product names and logos belong to their owners, who do not sponsor or endorse JobDeputy. The architecture diagram uses the AWS Architecture Icons.</sub>
