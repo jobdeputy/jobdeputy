@@ -193,6 +193,44 @@ describe('POST /me/drafts/{documentId}/use (#287)', () => {
     });
   });
 
+  it("#611: gives a job no match from a skills score: it stays the draft's own", async () => {
+    const skills = { ...score(job(1), 90), keywordSource: 'word_list' as const };
+    const { deps, runs } = setup(
+      draft({
+        tailoring: {
+          ...draft().tailoring,
+          scores: [skills, { ...score(job(2), 70), keywordSource: 'ai' as const }],
+        },
+      }),
+    );
+    const res = await route(use(), deps);
+    expect(res.statusCode).toBe(200);
+    expect(runs.useDraft.mock.calls[0]?.[0].jobs).toEqual([
+      // As a draft scored against no keywords: no number to cap the job's fit or to apply by.
+      {
+        jobId: job(1),
+        hasMaterials: true,
+        score: {
+          jobId: job(1),
+          base: null,
+          tailored: null,
+          missingProven: [],
+          missingUnproven: [],
+        },
+      },
+      {
+        jobId: job(2),
+        hasMaterials: false,
+        score: { ...score(job(2), 70), keywordSource: 'ai' },
+      },
+    ]);
+    // The draft's view still says its skills score, and what it was made from.
+    expect(body(res).tailoring.scores[0]).toMatchObject({
+      tailored: 90,
+      keywordSource: 'word_list',
+    });
+  });
+
   it('makes a letter draft the job’s letter', async () => {
     const letter = draft({
       kind: 'cover_letter',

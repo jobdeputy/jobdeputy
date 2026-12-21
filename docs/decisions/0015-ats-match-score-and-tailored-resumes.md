@@ -76,3 +76,16 @@ Code scoring makes 80% mean the same for every model and every run, and keeps th
 - The alias list and weights are code. Changing them changes scores, so stored scores keep the version that computed them (from the PR that stores them). Score version 3 (#170) hides every version-2 score until the résumé is tailored again (accepted: re-scoring needs each stored résumé read back, and tailoring again costs one run).
 - A future model change re-runs both evals. Tailoring is judged by its runs (runs with no honest draft, labels, the mean tailored score within 5 points of the baseline), not by single calls, since a run repairs a call that gave no valid output.
 - Revisit: the repeat cap, if users find résumés repetitive; a per-entry evidence check for confirmed skills, if users want them in bullets.
+
+## Amended 2026-12-20 (#611): a skills score from a word list when no AI run has read the job
+
+**Context.** Only the AI tailoring run writes a job's keywords, with the person's own key or a free run. A person with no key, or a job no run has read, got no keywords at all: an assistant's draft (`save_drafts`) had no score and no missing list.
+
+**Decision.** For an assistant's draft only, when a job has no current AI keywords, code finds the job's skills in its description with the catalog's IT skills list (`readItFacts`), with no model call (option 2 above, for skills alone). AI keywords always win. The list's keywords are never cached on the job: `jobs.keywords` still means "the current prompt read this description".
+
+- **Skills only, not required.** They are hard skills, `required: false`: the list cannot tell must-haves from nice-to-haves, so it doesn't claim one. All weigh the same, so the score is the share of the skills the résumé shows.
+- **At least 3.** Fewer give no keywords and no score, as before: one or two skills move the score by 50 points each.
+- **Said as a skills score, everywhere.** Each stored score carries `keywordSource` (`ai` or `word_list`) beside `scoreVersion`, not in it: the score code is the same, only its input differs, and one draft can score one job each way. The packet, `get_tailoring` and the app say a `word_list` score is a skills match, not the full match score; the app calls it **Skills match** and never holds it to the 80% line.
+- **Never compared with a full score.** It never makes a draft `ok`, and it never becomes a job's `match`: using the draft gives its jobs no score, so the fit is never capped by it (#170) and auto-apply never reads it. A person's own edit (#124) keeps to AI keywords, since its scores become the jobs' match.
+
+**Why.** A skills score from code is less than the full score but honest and free, and it lets a person without an AI key see which of a job's skills their résumé shows.

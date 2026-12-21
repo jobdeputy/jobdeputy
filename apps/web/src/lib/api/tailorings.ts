@@ -1,4 +1,4 @@
-import { MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
+import { type KeywordSource, MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
@@ -18,6 +18,11 @@ export interface JobScore {
   missingProven: string[];
   /** Keywords the résumé doesn't show: added only when the user says they have them. */
   missingUnproven: string[];
+  /**
+   * #611: what it was scored against: `ai` (the full match), or `word_list` (an assistant's
+   * draft, against the skills found in code: a skills match only). Absent: no score.
+   */
+  keywordSource?: KeywordSource;
 }
 
 export type TailoringStatus = 'queued' | 'processing' | 'ready' | 'failed';

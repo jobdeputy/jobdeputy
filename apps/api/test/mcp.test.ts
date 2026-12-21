@@ -2081,6 +2081,18 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  it('#611: says a word-list score is a skills match, not the full match score', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const described = (name: string) =>
+      (body.result.tools as { name: string; description: string }[]).find((t) => t.name === name)
+        ?.description;
+    expect(described('get_tailoring_packet')).toContain('`word_list`');
+    for (const name of ['get_tailoring', 'save_drafts']) {
+      expect(described(name)).toContain('word_list');
+      expect(described(name)).toContain('not the full match score');
+    }
+  });
+
   describe('save_drafts (#273)', () => {
     const DRAFT = {
       companyKey: 'greenhouse:acme',

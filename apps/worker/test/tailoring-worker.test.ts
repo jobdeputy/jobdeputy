@@ -986,7 +986,11 @@ describe('tailoring worker: an edited version (#124)', () => {
     expect(resume).toEqual(edited);
     expect(draft.promptVersion).toBe('agent-draft');
     expect(draft.scores).toEqual([
-      expect.objectContaining({ jobId: 'job-1', missingUnproven: ['Kubernetes'] }),
+      expect.objectContaining({
+        jobId: 'job-1',
+        missingUnproven: ['Kubernetes'],
+        keywordSource: 'ai',
+      }),
     ]);
     expect(ctx.deps.render.pdf).toHaveBeenCalledWith(
       expect.objectContaining({ contact: expect.objectContaining({ name: 'Sam Edited' }) }),
@@ -997,6 +1001,78 @@ describe('tailoring worker: an edited version (#124)', () => {
     // résumé (materials, which applying hands out) are never set by a draft.
     expect(finished(ctx.runs).outcome.tailoring.scores).toEqual(draft.scores);
     expect(ctx.runs.saveMatches).not.toHaveBeenCalled();
+  });
+
+  /** #611: a posting no AI run has read, with enough skills for the IT word list. */
+  const unread = (over: Partial<Job> = {}) =>
+    job({
+      description: 'Build the APIs of Example Test Co in TypeScript on Kubernetes, AWS and Kafka.',
+      ...over,
+    });
+
+  it("#611: scores an assistant's draft against the word list's skills when no AI run read the job", async () => {
+    const ctx = setup({ jobs: { getMany: vi.fn(async () => [unread()]) } }, agentDraft());
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
+      result: string;
+      scores: {
+        jobId: string;
+        tailored: number | null;
+        missingUnproven: string[];
+        keywordSource?: string;
+      }[];
+    };
+    // TypeScript of four skills: a skills score, said as one, with the skills it lacks.
+    expect(draft.scores).toEqual([
+      expect.objectContaining({
+        jobId: 'job-1',
+        tailored: 25,
+        missingUnproven: ['Kafka', 'AWS', 'Kubernetes'],
+        keywordSource: 'word_list',
+      }),
+    ]);
+    expect(draft.result).toBe('partial');
+    // On the version only: never the job's match (nor its cached keywords).
+    expect(ctx.runs.saveMatches).not.toHaveBeenCalled();
+    expect(ctx.runs.saveKeywords).not.toHaveBeenCalled();
+  });
+
+  it('#611: a skills score never makes a draft `ok`, however high', async () => {
+    const all = 'TypeScript, Node.js and REST on Kubernetes.';
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [unread({ description: all })]) } },
+      agentDraft({
+        tailoring: {
+          calls: 0,
+          attempts: 0,
+          agent: { grantId: 'G1', platform: 'claude' },
+          draftResume: {
+            ...edited,
+            skills: [{ group: 'Skills', items: ['TypeScript', 'Node.js', 'Kubernetes'] }],
+          } as never,
+          baseETag: 'etag-1',
+          baseAt: NOW.toISOString(),
+        },
+      }),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
+      result: string;
+      scores: { tailored: number | null; keywordSource?: string }[];
+    };
+    expect(draft.scores[0]).toMatchObject({ tailored: 100, keywordSource: 'word_list' });
+    expect(draft.result).toBe('partial');
+  });
+
+  it("#611: a user's edit stays on the AI's keywords: no word-list score on the jobs' match", async () => {
+    const ctx = setup({ jobs: { getMany: vi.fn(async () => [unread()]) } }, editedVersion());
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
+      scores: { tailored: number | null; keywordSource?: string }[];
+    };
+    expect(draft.scores).toEqual([expect.objectContaining({ base: null, tailored: null })]);
+    expect(draft.scores[0]).not.toHaveProperty('keywordSource');
   });
 
   it('prunes an assistant’s drafts only among themselves, never the person’s versions (#273)', async () => {
