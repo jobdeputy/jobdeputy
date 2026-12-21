@@ -12,9 +12,9 @@ A crawl can find hundreds of jobs. T08 decides which few a person sees, each wit
 |---|---|---|
 | Runs in | the crawl worker, on every crawl (T08c) | the relevance worker, after AI crawls only (T08d) |
 | Costs | nothing | model tokens (platform allowance or the user's key) |
-| Looks at | title, place, workplace, type, salary against the target roles and search settings; the right to work (#417): a listing that says outright it won't sponsor, or needs a citizen, resident or someone already authorized, when the person needs sponsorship in that country | the profile and résumé excerpt next to up to 50 candidates |
+| Looks at | title, place, workplace, type, salary against the target roles and search settings; the right to work (#417): a listing that says outright it won't sponsor, or needs a citizen, resident or someone already authorized, when the person needs sponsorship in that country; only known sponsors (#615), when the person asks for that | the profile and résumé excerpt next to up to 50 candidates |
 | Gives | `candidate` or `not_relevant`, with reasons | a score 0–100, the best role, up to 3 reasons |
-| Hides | only on evidence (lenient: what a list does not say never counts against a job) | a score below 30 |
+| Hides | only on evidence (lenient: what a list does not say never counts against a job, except whether it sponsors while the person sees only known sponsors) | a score below 30 |
 
 On top of both, each company shows at most **10 jobs** (the user can change it), and hidden jobs expire after **7 days**.
 
@@ -61,7 +61,7 @@ flowchart TD
   B --> C{Keyword filter<br/>per job}
   C -->|title matches a role,<br/>or the headline, or a skill| K[candidate<br/>title_match, headline_match, skill_in_title]
   C -->|no roles set yet| K2[candidate<br/>no_target_roles]
-  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417)| N[not_relevant<br/>hidden, expires in 7 days]
+  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417),<br/>not a known sponsor (#615, if asked)| N[not_relevant<br/>hidden, expires in 7 days]
   K --> R[Rank each company's candidates:<br/>AI score if known, role priority, date]
   K2 --> R
   R --> T{Within the company limit?<br/>default 3}
@@ -73,6 +73,10 @@ flowchart TD
   D --> SV[(Save to jobs)]
   SV --> F[Finish the crawl with candidates:<br/>the top 50 ranked, if aiSource is not none]
 ```
+
+**Only employers known to sponsor (#615).** `SEARCH` `sponsorsOnly`, off by default, set on the Profile page (Job preferences, Visa sponsorship) or by an assistant. On, a job is kept only when its text offers sponsorship (reason `sponsor_in_text`) or its employer has a sponsor record (`sponsor_record`: USCIS H-1B approvals, or the UK register). The text wins: one that refuses is hidden whatever the record. Every other job is hidden as `not_known_sponsor`, including one where nothing is known. The filter has only what the crawl read: an employer's record comes with a catalog answer, never with a read of the site itself, and a board whose list carries no descriptions gives no text at this step, so more of those jobs are hidden. A GitHub list's rows say nothing of sponsorship, so picking its companies ignores the setting and each company's own crawl applies it.
+
+**A minimum pay and a job that states none (#615).** Kept, with the reason `pay_not_stated` beside why it matched. It is not ranked below jobs that meet the minimum: the order is the AI score, then the role's priority, then the date. A job is hidden (`salary_below`) only when its stated top is below the minimum in the same currency.
 
 The company limit is a snapshot in `usage` `COMPANY#<companyKey>`: the jobs shown for that company and their rank. A crawl replaces it only if nobody changed it since it was read (a version check), so two crawls cannot both take the same places. A job that closes frees its place.
 

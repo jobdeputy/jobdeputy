@@ -9,9 +9,14 @@
  */
 
 import { readItFacts } from '@jobdeputy/catalog/facts';
+import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
 
-/** #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. */
-export const FILTER_VERSION = 2;
+/**
+ * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
+ * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
+ * `pay_not_stated`.
+ */
+export const FILTER_VERSION = 3;
 
 export type Seniority =
   | 'intern'
@@ -47,6 +52,8 @@ export interface FilterSearch {
   minSalary?: { amount: number; currency: string; period: string } | undefined;
   seniority: Seniority[];
   excludeKeywords: string[];
+  /** #615: only jobs whose text offers sponsorship, or whose employer has a sponsor record. */
+  sponsorsOnly?: boolean | undefined;
 }
 
 /** What the filter knows about the user: active roles only. */
@@ -73,8 +80,12 @@ export interface FilterJob {
   }[];
   workplace?: string | undefined;
   employmentType?: string | undefined;
-  /** #417: read only for the right to work (`no_sponsorship`). */
+  /** #417: read for the right to work (`no_sponsorship`), and #615 for only known sponsors. */
   description?: string | undefined;
+  /** #399: the text's word on sponsorship, where it was already read (a catalog job's facet). */
+  sponsorshipText?: 'offered' | 'not_offered' | undefined;
+  /** #399: the employer's sponsor record, from the catalog. */
+  employerSponsor?: EmployerSponsor | undefined;
   salary?:
     | { min?: number | undefined; max?: number | undefined; currency: string; period: string }
     | undefined;
@@ -94,9 +105,27 @@ export type FilterReason =
   | 'salary_below'
   /** #417: needs sponsorship in the job's country, and the listing says it won't sponsor. */
   | 'no_sponsorship'
+  /** #615: only known sponsors are wanted, and neither the text nor a record says it is one. */
+  | 'not_known_sponsor'
+  /** #615: kept while only known sponsors are wanted: its text offers sponsorship. */
+  | 'sponsor_in_text'
+  /** #615: kept while only known sponsors are wanted: its employer has a sponsor record. */
+  | 'sponsor_record'
+  /** #615: a minimum pay is wanted and the job states none: kept, and said. */
+  | 'pay_not_stated'
   /** #385: a job the person brought: always kept (relevance/fit.ts). */
   | 'brought'
   | `excluded_word:${string}`;
+
+/**
+ * #615: what a kept job's reasons add beside its match (never why it matched): the model that
+ * scores it doesn't get them as hints.
+ */
+export const NOTE_REASONS: ReadonlySet<string> = new Set<FilterReason>([
+  'sponsor_in_text',
+  'sponsor_record',
+  'pay_not_stated',
+]);
 
 export interface JobFilter {
   state: 'candidate' | 'not_relevant';
@@ -417,6 +446,11 @@ function salaryBelow(job: FilterJob, min: FilterSearch['minSalary']): boolean {
   return top * jobRate < min.amount * minRate;
 }
 
+/** #615: no pay at all, or none that says an amount. */
+function statesPay(job: FilterJob): boolean {
+  return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
+}
+
 // --- The filter ---
 
 interface Candidate {
@@ -469,6 +503,19 @@ export function refusesSponsorship(job: FilterJob, needsSponsorshipIn?: string[]
   return readItFacts(job.description).sponsorship === 'not_offered';
 }
 
+/**
+ * #615: which source says the job sponsors: its text first (read already, or read here from its
+ * description), then its employer's record, as `jobSponsorship` combines them wherever a job is
+ * read. `undefined`: neither says so (its text refusing counts as not).
+ */
+export function knownSponsor(job: FilterJob): 'sponsor_in_text' | 'sponsor_record' | undefined {
+  const text =
+    job.sponsorshipText ?? (job.description ? readItFacts(job.description).sponsorship : undefined);
+  const said = jobSponsorship(text, job.employerSponsor);
+  if (said?.value !== 'sponsors') return undefined;
+  return said.from === 'job_text' ? 'sponsor_in_text' : 'sponsor_record';
+}
+
 export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   const search = profile.search;
   const jobWords = tokens(job.title);
@@ -502,6 +549,14 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   }
   if (salaryBelow(job, search?.minSalary)) global.push('salary_below');
   if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');
+  // #615: what a kept job says beside why it matched.
+  const notes: FilterReason[] = [];
+  if (search?.sponsorsOnly) {
+    const sponsor = knownSponsor(job);
+    if (sponsor) notes.push(sponsor);
+    else global.push('not_known_sponsor');
+  }
+  if (search?.minSalary && !statesPay(job)) notes.push('pay_not_stated');
 
   const candidates = candidatesFrom(profile);
   if (candidates.length === 0) {
@@ -510,7 +565,7 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
     if (placesMatch(job, search?.locations ?? []) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
     const skill = profile.skills.some((s) => containsPhrase(jobWords, s));
-    return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles']);
+    return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
   }
 
   const matched: Candidate[] = [];
@@ -551,6 +606,6 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   }
   if (global.length > 0) return result('not_relevant', global);
   const roleIds = matched.flatMap((c) => (c.roleId ? [c.roleId] : []));
-  const reasons = [...new Set(matched.map((c) => c.matchedBy))];
+  const reasons = [...new Set(matched.map((c) => c.matchedBy)), ...notes];
   return result('candidate', reasons, roleIds, Math.max(...matched.map((c) => c.priority)));
 }

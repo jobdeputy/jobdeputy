@@ -172,8 +172,11 @@ export type ListedValues = Pick<
   'locations' | 'workplace' | 'employmentType' | 'salary'
 >;
 
-/** How the visit reads a listed job: the employer is the board's name (`dupKey`'s). */
-export type JobReader = (job: ExtractedJob, employer: string) => JobReading;
+/**
+ * How the visit reads a listed job: the employer is the board's name (`dupKey`'s), and the board's
+ * key finds its reviewed sponsor names (#623).
+ */
+export type JobReader = (job: ExtractedJob, employer: string, boardKey?: string) => JobReading;
 
 /** The countries named by a list of places: sorted, each once. */
 export function countriesIn(places: readonly { country?: string | undefined }[]): string[] {
@@ -337,7 +340,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
   // `undefined`: the readers threw on it (`diffListed` writes nothing of it).
   let reading: JobReading;
   try {
-    reading = (options.classify ?? feedReading)(job, employer);
+    reading = (options.classify ?? feedReading)(job, employer, source.boardKey);
   } catch {
     return undefined;
   }

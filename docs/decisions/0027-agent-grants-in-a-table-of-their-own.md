@@ -12,7 +12,7 @@ Decided on 2026-12-01 with the design:
 
 - **One live grant per person per agent platform.** The grant is the only record of what an agent may do. The sign-in token says only who the person is and which app (client) is calling; there is no pre-token trigger copying scopes into it, since those copies would go stale for up to an hour.
 - **Grants expire after 90 days unused**, checked on each call (no sweeper job).
-- **Nine scopes:** the seven approved in the auth and agent access design, plus `applications:read` (seeing applications without the right to change them) and `search:run` (a search costs money, so it is chosen on its own).
+- **Nine scopes:** the seven approved in the auth and agent access design, plus `applications:read` (seeing applications without the right to change them) and `search:run` (a search costs money, so it is chosen on its own). **Amended 2026-12-20 (#615):** a tenth, `preferences:write` (save target roles and search settings), and scope catalogue version 2. It is its own scope because it changes which jobs the person sees. A grant approved before it never holds it: the first save asks the person once.
 
 Where to store it: as items in `users` (`sk = GRANT#<platform>`), or in a table of its own. 0024 already found that IAM can't limit a role to some sort-key values of a table (`dynamodb:LeadingKeys` covers the partition key only). The MCP function needs to read grants and update when one was last used, but must never write one: a bug or a prompt-injected call there must not be able to widen an agent's own grant. In `users` that can't be expressed.
 

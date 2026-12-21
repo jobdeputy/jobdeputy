@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { coverage } from '../../vitest.shared.ts';
 import { htmlCopy } from './html-copy.ts';
 
 export default defineConfig(({ mode }) => ({
@@ -38,6 +39,7 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'e2e' ? { outDir: 'dist-e2e' } : {}),
   },
   test: {
+    coverage,
     environment: 'happy-dom',
     // A US time zone, as most of the launch's users are in (and never UTC, which hides bugs that
     // read a UTC date in the viewer's zone, #49). Workers inherit it.

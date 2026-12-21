@@ -128,6 +128,11 @@ export const searchInput = z.strictObject({
   minSalary: money.optional(),
   seniority: list(z.enum(SENIORITY), SENIORITY.length),
   excludeKeywords: list(text(60), 50),
+  /**
+   * #615: only employers known to sponsor a work visa: the relevance filter keeps a job only when
+   * its text offers sponsorship or its employer has a sponsor record. Absent or false: off.
+   */
+  sponsorsOnly: z.boolean().optional(),
 });
 export type SearchInput = z.infer<typeof searchInput>;
 
@@ -153,3 +158,22 @@ export type UpdateRoleInput = z.infer<typeof updateRoleInput>;
 
 /** Role IDs are ULIDs (docs/data-model.md). */
 export const roleId = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Invalid role ID');
+
+/**
+ * #615: every attribute of a saved `SEARCH` or `ROLE#` item: all the MCP server's role may put in
+ * `preferences` (infra), so no put of its can carry another item's settings (`AI_SETTINGS`'
+ * `defaultSource`, `CRAWL_SETTINGS`' limits).
+ */
+export const PREFERENCE_ATTRIBUTES: readonly string[] = [
+  ...new Set([
+    'userId',
+    'sk',
+    'type',
+    'roleId',
+    'createdAt',
+    'updatedAt',
+    'schemaVersion',
+    ...searchInput.keyof().options,
+    ...updateRoleInput.keyof().options,
+  ]),
+];

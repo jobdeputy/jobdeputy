@@ -118,6 +118,15 @@ Every new Cognito login counts as a monthly active user, and the free tier is 10
 
 `tests/integration/load/` (#168) runs k6 against a dev stack. `load.test.ts` signs in up to 3 of the stack's fixed accounts (`main`, `other`, `spare`: it makes no new logins, #232), wipes them, and seeds each with a realistic account through the app's own routes (`seed.ts`): a profile and role, one list run of the test site's `list-load` (20 companies, 5 roles each, crawled with `aiSource: none`, so no model call), 10 jobs applied to, and the `test` assistant allowed every scope. Then `mix.k6.js` sends the web app's and the extension's reads at one fixed rate and an assistant's MCP read tools at another (at most users × 15 calls a minute, under each grant's 20). The accounts are wiped again afterwards, so the fixed accounts' next user starts clean. It passes only if k6's thresholds hold per kind: under 1% failed requests (a gateway 429 counts), p95 under 1 s, p99 under 2 s, no 5xx at all, every planned request sent. It reports p50, p95 and p99 per route and per tool. Run it with the **Load test** workflow (by hand: stack, rate, MCP calls a minute, duration, users), or locally with k6 installed: `JD_STACK=<dev stack> JD_LOAD_RATE=3 JD_LOAD_MCP_PER_MINUTE=0 AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/integration-tests test:load`. Dev stages allow 5 requests a second, so on the shared stack it is a smoke test. The numbers that matter come from a personal stack deployed with prod's limits (`-c throttle=prod`, personal stacks only), as [the load-test runbook](runbooks/load-test.md) says, which also holds the latest results. Against the shared stack the workflow stops if a deploy or Nightly is under way; on a personal stack, announce it as for a deploy (it uses the stack's request budget).
 
+## Room in the cell stack
+
+CloudFormation allows 500 resources in a stack, so `infra/test/resource-budget.test.ts` fails when any stack passes 450 (#626). A large feature adds about 13, so there is still room to finish one while someone makes more. Don't raise the budget to pass. Look here first:
+
+- **Lambdas behind an API** go through `lambdaIntegration` (`infra/lib/constructs/api-integration.ts`): one permission for each API and Lambda, not one for every route.
+- **Queue policies:** each queue has its own policy that only refuses plain HTTP. One policy can cover them all (17 fewer in prod, 19 in dev). When changing it, check that deleting an old policy doesn't clear the new one: a queue holds only one.
+- **Role policies:** most functions have a role and a separate policy. Written into the role, that is about 29 fewer in prod and 33 in dev, but it changes every role.
+- **A stack of its own** for a feature that holds no data of its own. Moving a table to another stack is a migration, not a clean-up.
+
 ## Running
 
 | Command | What |

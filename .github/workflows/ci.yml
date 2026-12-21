@@ -27,11 +27,48 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
       - name: Unit and guard tests
-        run: pnpm test
+        run: pnpm test --coverage
+      - name: Merge coverage reports (one Cobertura report for every workspace)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set -euo pipefail
+          mkdir -p coverage-raw coverage-merged/temp
+          find . -path '*/node_modules/*' -prune -o -path '*/coverage/coverage-final.json' -print |
+            while read -r report; do
+              name=$(dirname "$(dirname "$report")" | sed 's#^\./##; s#/#-#g')
+              cp "$report" "coverage-raw/$name.json"
+            done
+          pnpm exec nyc merge coverage-raw coverage-merged/temp/merged.json
+          pnpm exec nyc report --temp-dir "$PWD/coverage-merged/temp" --report-dir "$PWD/coverage-merged/report" \
+            --reporter cobertura --cwd "$PWD"
+      - name: Upload coverage artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report-typescript
+          path: coverage-merged/report/cobertura-coverage.xml
       - name: Build the web app
         run: pnpm --filter @jobdeputy/web build
       - name: Synthesize all cells (dev and prod)
         run: pnpm synth
+
+  upload-coverage-typescript:
+    name: Upload coverage (TypeScript)
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      code-quality: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-report-typescript
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
+        with:
+          file: cobertura-coverage.xml
+          language: TypeScript
+          label: code-coverage-agent
 
   docs-lint:
     name: Markdown lint

@@ -5,6 +5,7 @@ import {
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
   MONITOR_CLIENT_ID_ENV,
+  PREFERENCE_ATTRIBUTES,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
   TEST_FIXTURES_PREFIX,
@@ -49,7 +50,6 @@ import {
   HttpStage,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
   Alarm,
@@ -80,6 +80,7 @@ import type { Construct } from 'constructs';
 import { CELLS, type CellId } from '../config/cells.js';
 import type { StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
+import { lambdaIntegration } from './constructs/api-integration.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
 import { Auth, googleSignInParameters } from './constructs/auth.js';
 import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
@@ -1518,7 +1519,7 @@ export class CellStack extends Stack {
       if (auth.monitor) {
         fn.addEnvironment(MONITOR_CLIENT_ID_ENV, auth.monitor.client.userPoolClientId);
       }
-      return new HttpLambdaIntegration(id, fn);
+      return lambdaIntegration(id, fn);
     };
     // #54 (decision 0020): the extension's tokens reach only the routes it uses. Every other
     // route with a token asks for the scope a direct sign-in gives (the web app's and the tests'),
@@ -1939,7 +1940,7 @@ export class CellStack extends Stack {
       testSiteApi.addRoutes({
         path: '/test-site/{page}',
         methods: [HttpMethod.GET],
-        integration: new HttpLambdaIntegration('TestSiteIntegration', testSite.fn),
+        integration: lambdaIntegration('TestSiteIntegration', testSite.fn),
       });
       // #373: the fake catalog board's list, on a route of its own: its throttle is apart from the
       // crawl tests' pages, whose bursts would otherwise answer a visit 429 and hold its lane.
@@ -1947,7 +1948,7 @@ export class CellStack extends Stack {
         testSiteApi.addRoutes({
           path: '/test-site/catalog/{slug}',
           methods: [HttpMethod.GET],
-          integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
+          integration: lambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
         });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
       // #373: the visit worker reads the fake board (test boards only) on this site, and the test
@@ -2048,9 +2049,24 @@ export class CellStack extends Stack {
         }),
       );
       usersTable.grant(mcpApi.fn, 'dynamodb:GetItem');
-      // #498: Query too, for the person's target roles (their bridge links' keywords). Reads only.
-      preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:Query');
-      usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
+      // #498: Query too, for the person's target roles (their bridge links' keywords). #615: and
+      // DeleteItem, for a role removed (save_target_roles). IAM can't pin the sort key (0024): the
+      // delete's own condition (`type` is `role`, PreferencesRepository.deleteRole) keeps it to roles.
+      preferencesTable.grant(
+        mcpApi.fn,
+        'dynamodb:GetItem',
+        'dynamodb:Query',
+        'dynamodb:DeleteItem',
+      );
+      // One grant for all it does with `usage` (each write is explained below): a statement each
+      // would take the role past an inline policy's size, and CDK would add a managed policy.
+      usageTable.grant(
+        mcpApi.fn,
+        'dynamodb:Query',
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:UpdateItem',
+      );
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       crawlsTable.grant(mcpApi.fn, 'dynamodb:Query');
@@ -2062,7 +2078,6 @@ export class CellStack extends Stack {
       // usage GetItem of the packet: no new right.
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
-      usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       // save_skills and save_answers (#273): an update of a profile's `skills`, conditioned on
       // `type` being `profile` (ProfileRepository.setSkills), or of the questions' `entries`,
       // conditioned on `type` being `questions` or on there being no item yet (addAgentAnswers:
@@ -2104,6 +2119,20 @@ export class CellStack extends Stack {
           },
         }),
       );
+      // #615 save_search_settings and save_target_roles: the profile API's own transactions on
+      // `preferences`: a put of the search settings or a role, only with their attributes (never
+      // `AI_SETTINGS`' or `CRAWL_SETTINGS`'), a role's delete (above), the roles' count (usage
+      // UpdateItem, above), the audit entry (PutItem, above) and the grant's guard.
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [preferencesTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PREFERENCE_ATTRIBUTES] },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       // find_jobs: starting a search is the searches API's own transaction (crawls.startCrawl):
       // the crawl (PutItem; GetItem and UpdateItem to find and end a stale one), the page it
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
@@ -2133,7 +2162,6 @@ export class CellStack extends Stack {
         }),
       );
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-      usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // #240 (0027): no right to the AI-keys table at all, nor KMS: an agent never uses the
       // person's own key (or the platform's model), so this server never asks whether one works.
       mcpApi.fn.addToRolePolicy(

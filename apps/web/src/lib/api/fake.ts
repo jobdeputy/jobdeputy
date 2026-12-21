@@ -1367,6 +1367,11 @@ export function createFakeApi({
             scores: jobs.map((job, at) => ({
               ...fakeScore(String(job.jobId), at, []),
               ...(at === 0 ? { tailored: 91 } : {}),
+              // #611: a "skills-drafted" board's draft was scored against the skills found in
+              // code (no AI read its jobs): a skills match.
+              ...(/skills-drafted/i.test(companyKey)
+                ? { keywordSource: 'word_list' as const }
+                : {}),
             })),
             resume: fakeResume(name, []),
             draftedBy: 'claude',
@@ -1951,6 +1956,7 @@ interface FakeScore {
   tailored: number | null;
   missingProven: string[];
   missingUnproven: string[];
+  keywordSource?: 'ai' | 'word_list';
 }
 
 interface FakeTailoring {

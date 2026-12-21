@@ -245,6 +245,26 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
     expect(d.runs.request).not.toHaveBeenCalled();
   });
 
+  it("#611: checks against the word list's skills when no AI run has read the jobs", async () => {
+    const listed = (n: number) =>
+      job(n, { keywords: undefined, description: 'Systems in Rust, with Kafka on AWS.' });
+    const d = deps();
+    vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
+      id === job(1).jobId ? listed(1) : id === job(2).jobId ? listed(2) : undefined,
+    );
+    const res = await saveResumeDraft(
+      'u1',
+      { ...DRAFT, summary: 'Backend engineer who built APIs in TypeScript and Rust.' },
+      d,
+      'req-1',
+      AGENT,
+    );
+    expect(res.statusCode).toBe(422);
+    // As the packet gave it: a listed skill the résumé doesn't show is refused as an AI one is.
+    expect(body(res).issues).toContain('"Rust" is not shown to be true: remove it');
+    expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
   it('allows digits inside a name, as the checks do (the base writes no 2 or 8)', async () => {
     const d = deps();
     const res = await saveResumeDraft(

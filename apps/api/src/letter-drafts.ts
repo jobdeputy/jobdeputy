@@ -1,3 +1,4 @@
+import { draftKeywords } from '@jobdeputy/catalog/skill-keywords';
 import {
   type DocumentRepository,
   isHidden,
@@ -11,7 +12,6 @@ import {
 import {
   COVER_LETTER_ERRORS,
   type CoverLetter,
-  cachedKeywords,
   coverLetter,
   cutAtWord,
   FALLBACK_RESUME_NAME,
@@ -38,7 +38,8 @@ import { pageUrl } from './mcp-overview.js';
  * get_tailoring_packet with no model call of ours. Checked at once by the automatic checks our
  * own letters pass (`checkLetter`: numbers, links, names, the job's keywords, length, the
  * company named), against the default résumé's structured copy, the confirmed skills where the
- * grant may read them, and the job's cached keywords. The checks don't prove a letter true: the
+ * grant may read them, and the job's keywords as get_tailoring_packet gives them (the cached AI
+ * ones, else #611 the IT word list's, `draftKeywords`). The checks don't prove a letter true: the
  * person's review in the app is the safeguard. A letter with any issue is refused, its issues
  * listed, and nothing is saved. A passing letter becomes a new letter version through the
  * letter's request transaction (the job's `LETTER#` lock, an audit entry), without `aiSource`
@@ -203,7 +204,8 @@ export async function saveLetterDraft(
             job: {
               title: jobTitle,
               description: job?.description ?? '',
-              keywords: (job && cachedKeywords(job)) ?? [],
+              // #611: the keywords the packet gave: the AI's, else the word list's.
+              keywords: (job && draftKeywords(job)?.terms) ?? [],
             },
           },
           paragraphs,

@@ -2,6 +2,7 @@ import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt } from './client.js';
+import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import { transactWrite } from './transact.js';
 
 /** The item changed since the caller read it (another tab or device saved first). */
@@ -52,6 +53,8 @@ export async function putVersioned<T extends object>(
   audit: AuditWrite,
   /** More writes in the same transaction (for example a counter); they follow item and audit. */
   extra: NonNullable<TransactWriteCommandInput['TransactItems']> = [],
+  /** #615: an agent's write: its grant's guard, last in the transaction (GrantGuardError). */
+  guard?: GrantGuardItem,
 ): Promise<Versioned<T>> {
   const existing = await getItem<T>(client, table, key.userId, key.sk);
   const currentVersion = existing?.version ?? 0;
@@ -66,8 +69,8 @@ export async function putVersioned<T extends object>(
     schemaVersion: 1,
   } as Versioned<T>;
   try {
-    await transactWrite(client, {
-      TransactItems: [
+    await withGrantGuard(
+      [
         {
           Put: {
             TableName: table,
@@ -82,7 +85,9 @@ export async function putVersioned<T extends object>(
         auditPut(audit, key.userId, now),
         ...extra,
       ],
-    });
+      guard,
+      (all) => transactWrite(client, { TransactItems: all }),
+    );
   } catch (error) {
     // Someone saved between our read and write.
     if (cancelledAt(error, 0)) throw new VersionConflictError(-1);

@@ -249,7 +249,22 @@ describe('code filter: search settings', () => {
     expect(verdict(paid(9_000, 10_000, 'USD', 'month'), p)).toBe('candidate title_match');
     // Another currency: not compared (no exchange rates), so kept.
     expect(verdict(paid(10, 20, 'INR'), p)).toBe('candidate title_match');
-    expect(verdict(paid(undefined, undefined), p)).toBe('candidate title_match');
+    // #615: no pay stated is kept, and said so.
+    expect(verdict(paid(undefined, undefined), p)).toMatch(
+      /^candidate title_match.pay_not_stated$/,
+    );
+  });
+
+  it('#615: keeps a job that states no pay under a minimum, and says so; silent without one', () => {
+    const minSalary = { amount: 150_000, currency: 'USD', period: 'year' };
+    const wanted = profile({ search: search({ minSalary }) });
+    expect(filterJob(job('Backend Engineer'), wanted)).toMatchObject({
+      state: 'candidate',
+      reasons: ['title_match', 'pay_not_stated'],
+    });
+    expect(filterJob(job('Backend Engineer'), profile()).reasons).toEqual(['title_match']);
+    // Dropped for something else: only why it was dropped.
+    expect(filterJob(job('Office Manager'), wanted).reasons).toEqual(['title_no_match']);
   });
 
   it('excluded words and phrases drop a job by its title only, and say which', () => {
@@ -381,5 +396,65 @@ describe('right to work (#417)', () => {
   it('keeps a job with no country (it can’t tell where the work is)', () => {
     const j = job('Backend Engineer', { locations: [{ text: 'Remote' }], description: refuses });
     expect(verdict(j, needsUs)).toBe('candidate title_match');
+  });
+});
+
+describe('only employers known to sponsor (#615)', () => {
+  const on = profile({ search: search({ sponsorsOnly: true }) });
+  const record = {
+    source: 'uscis_h1b' as const,
+    matchedName: 'ACME ROBOTICS INC',
+    approvals: 42,
+    fiscalYear: 2026,
+    asOf: '2026-12-01',
+  };
+  const offers = 'We will sponsor H-1B visas for the right candidate.';
+  const refuses = 'We cannot sponsor visas.';
+  const reasons = (over: Partial<FilterJob>, p = on) => filterJob(job('Backend Engineer', over), p);
+
+  it('keeps a job whose text offers sponsorship, and says it was the text', () => {
+    for (const over of [{ description: offers }, { sponsorshipText: 'offered' as const }]) {
+      expect(reasons(over)).toMatchObject({
+        state: 'candidate',
+        reasons: ['title_match', 'sponsor_in_text'],
+      });
+    }
+  });
+
+  it('keeps a job whose employer has a record, and says it was the record', () => {
+    expect(reasons({ employerSponsor: record, description: 'Build APIs.' })).toMatchObject({
+      state: 'candidate',
+      reasons: ['title_match', 'sponsor_record'],
+    });
+    // Both: the job's own text is the one said.
+    expect(reasons({ employerSponsor: record, description: offers }).reasons).toContain(
+      'sponsor_in_text',
+    );
+  });
+
+  it('hides a job with nothing known, and one whose text refuses whatever its employer’s record', () => {
+    for (const over of [{}, { description: refuses, employerSponsor: record }]) {
+      expect(reasons(over)).toMatchObject({
+        state: 'not_relevant',
+        reasons: ['not_known_sponsor'],
+      });
+    }
+  });
+
+  it('off (the default), hides nothing and says nothing', () => {
+    for (const p of [profile(), profile({ search: search({ sponsorsOnly: false }) })]) {
+      for (const over of [{}, { employerSponsor: record }, { description: offers }]) {
+        expect(reasons(over, p)).toMatchObject({ state: 'candidate', reasons: ['title_match'] });
+      }
+    }
+  });
+
+  it('applies with no target roles too', () => {
+    const p = profile({ roles: [], search: search({ sponsorsOnly: true }) });
+    expect(reasons({}, p).state).toBe('not_relevant');
+    expect(reasons({ employerSponsor: record }, p).reasons).toEqual([
+      'no_target_roles',
+      'sponsor_record',
+    ]);
   });
 });
