@@ -1,14 +1,16 @@
 import { parseArgs } from 'node:util';
 import {
+  boardNameSaid,
   buildUkMap,
   buildUscisMap,
   fromNewerFile,
   indexSponsors,
   isSponsorMap,
   jobEmployer,
-  matchSponsor,
+  matchBoard,
   normalizeEmployer,
   SPONSOR_ALIASES,
+  SPONSOR_BOARDS,
   type SponsorIndex,
   type SponsorMap,
   type SponsorMatch,
@@ -115,8 +117,9 @@ export function describeMap(map: SponsorMap): string {
 /**
  * The name a board's employer is matched by, as a visit names it (`jobEmployer`): the name its
  * feed gave (`check.name`, which the import stores as the board's name), else its whole key,
- * which matches no employer. A visit would name an unnamed board by a job's company first; this
- * counts the board's own name only, so it can only undercount.
+ * which matches no employer by name (#623: only its entry in `SPONSOR_BOARDS`). A visit would
+ * name an unnamed board by a job's company first; this counts the board's own name only, so it
+ * can only undercount.
  */
 export function boardEmployer(record: Pick<CheckRecord, 'boardKey' | 'check'>): string {
   const { name } = record.check;
@@ -131,6 +134,11 @@ export interface SourceCoverage {
   how: Record<SponsorMatch['how'], number>;
   /** One-word names matched exactly: to review (a word is often someone else's). */
   oneWord: { boardKey: string; employer: string; matchedName: string }[];
+  /**
+   * #623: boards with no name and no entry in `SPONSOR_BOARDS` whose address is an employer's
+   * name in the source: to review, never matched on their own (an address is not a name).
+   */
+  unnamed: { boardKey: string; sourceName: string }[];
 }
 
 export interface SponsorCoverage {
@@ -148,13 +156,23 @@ function coverageOf(
     matched: 0,
     how: { exact: 0, alias: 0, prefix: 0 },
     oneWord: [],
+    unnamed: [],
   };
   for (const { boardKey, employer } of boards) {
-    const match = matchSponsor(index, employer);
-    if (!match) continue;
+    const match = matchBoard(index, boardKey, employer);
+    if (!match) {
+      if (employer === boardKey && !index.boards.has(boardKey)) {
+        const slug = normalizeEmployer(boardKey.slice(boardKey.indexOf(':') + 1), true);
+        const record = Object.hasOwn(index.map.employers, slug)
+          ? index.map.employers[slug]
+          : undefined;
+        if (record) result.unnamed.push({ boardKey, sourceName: record.name });
+      }
+      continue;
+    }
     result.matched += 1;
     result.how[match.how] += 1;
-    if (match.how === 'exact' && !normalizeEmployer(employer).includes(' ')) {
+    if (match.how === 'exact' && !normalizeEmployer(boardNameSaid(employer)).includes(' ')) {
       result.oneWord.push({ boardKey, employer, matchedName: match.record.name });
     }
   }
@@ -180,8 +198,12 @@ export function sponsorCoverage(
     .sort((a, b) => (a.boardKey < b.boardKey ? -1 : 1));
   return {
     boards: boards.length,
-    ...(maps.us ? { us: coverageOf(boards, indexSponsors(maps.us, SPONSOR_ALIASES)) } : {}),
-    ...(maps.gb ? { gb: coverageOf(boards, indexSponsors(maps.gb, SPONSOR_ALIASES)) } : {}),
+    ...(maps.us
+      ? { us: coverageOf(boards, indexSponsors(maps.us, SPONSOR_ALIASES, SPONSOR_BOARDS)) }
+      : {}),
+    ...(maps.gb
+      ? { gb: coverageOf(boards, indexSponsors(maps.gb, SPONSOR_ALIASES, SPONSOR_BOARDS)) }
+      : {}),
   };
 }
 
@@ -202,6 +224,12 @@ export function formatCoverage(coverage: SponsorCoverage): string[] {
       for (const one of source.oneWord) {
         lines.push(`    ${one.boardKey}: "${one.employer}" → "${one.matchedName}"`);
       }
+    }
+    if (source.unnamed.length > 0) {
+      lines.push(
+        `  Boards with no name whose address is an employer's name, not matched, to review (${source.unnamed.length}):`,
+      );
+      for (const one of source.unnamed) lines.push(`    ${one.boardKey}: "${one.sourceName}"?`);
     }
   }
   return lines;
