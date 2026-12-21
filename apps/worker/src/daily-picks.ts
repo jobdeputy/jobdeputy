@@ -24,6 +24,7 @@ import {
   type CrawlLimitsConfig,
   DAILY_PICKS_MAX,
   type DailyPicksSwitch,
+  isRecentPicksDay,
   mayGetPicks,
   picksDay,
 } from '@jobdeputy/shared';
@@ -134,10 +135,26 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
   }
   if (pools.length === 0) return ended('not_published');
   const pool = pools.flat();
-  const ranked = rankPool(pool, inputs.profile, { now, adapters });
+  // Only this day's save adds to them, and it is made once: read once, whatever is tried again.
+  const earlier = await deps.picks.pickedBefore(userId);
+  const picked = new Set(earlier.flatMap(({ jobs }) => jobs.map(({ jobId }) => jobId)));
+  const recent = new EmployersOut();
+  for (const { day: past, jobs } of earlier) {
+    if (isRecentPicksDay(past, day)) for (const job of jobs) recent.add(job.employers ?? []);
+  }
+  const ranked = rankPool(pool, inputs.profile, { now, adapters, recent });
 
   for (let attempt = 1; ; attempt += 1) {
-    const { picks, stoppedEarly } = await choose(userId, ranked, pool, inputs, limits, now, deps);
+    const { picks, stoppedEarly } = await choose(
+      userId,
+      ranked,
+      pool,
+      picked,
+      inputs,
+      limits,
+      now,
+      deps,
+    );
     const saved = await deps.picks.save(userId, day, picks, {
       stoppedEarly,
       audit: {
@@ -174,13 +191,14 @@ async function choose(
   userId: string,
   ranked: readonly PoolJob[],
   pool: readonly PoolJob[],
+  picked: ReadonlySet<string>,
   inputs: FitInputs,
   limits: CrawlLimitsConfig,
   now: Date,
   deps: DailyPicksDeps,
 ): Promise<{ picks: PickToSave[]; stoppedEarly: boolean }> {
-  const [before, applications, shown] = await Promise.all([
-    deps.picks.pickedBefore(userId),
+  const before = new Set(picked);
+  const [applications, shown] = await Promise.all([
     deps.applications.list(userId),
     deps.companies.listShown(userId),
   ]);
@@ -287,6 +305,7 @@ async function checkedPick(
     filter,
     role: role?.title,
     pay: pickPay(posting, inputs.profile),
+    employers: job.employers,
     readAt: board.lastCompleteAt,
     company,
   };

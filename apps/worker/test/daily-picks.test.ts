@@ -7,7 +7,12 @@ import {
   DailyPicksRepository,
   JobRepository,
 } from '@jobdeputy/db';
-import { catalogSwitches, DEFAULT_CRAWL_LIMITS, dailyPicksSwitch } from '@jobdeputy/shared';
+import {
+  catalogSwitches,
+  DEFAULT_CRAWL_LIMITS,
+  dailyPicksSwitch,
+  picksDay,
+} from '@jobdeputy/shared';
 import { broughtCompanyKey } from '@jobdeputy/shared/brought-job';
 import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
 import { describe, expect, it, vi } from 'vitest';
@@ -209,7 +214,13 @@ describe('the daily top 3 (#551)', () => {
     expect(
       (await new DailyPicksRepository(w.client, { usage: 'usage', jobs: 'jobs' }).latest(USER))
         ?.jobs,
-    ).toEqual(jobs.map(() => ({ jobId: expect.any(String), role: 'Backend Engineer' })));
+    ).toEqual(
+      jobs.map((job) => ({
+        jobId: expect.any(String),
+        role: 'Backend Engineer',
+        employers: [`board:${job.companyKey}`, `name:${String(job.companyKey).split(':')[1]}`],
+      })),
+    );
     // Each has its place in its company's shown jobs, which is what Matches lists.
     const shown = await w.deps.companies.listShown(USER);
     expect(shown.flatMap((c) => Object.keys(c.shown)).sort()).toEqual(
@@ -413,6 +424,68 @@ describe('once a day (#551)', () => {
     w.clock.now = new Date('2026-12-21T07:59:59Z');
     expect(await w.run()).toEqual({ outcome: 'day_done', day: '2026-12-20' });
     expect([...w.items]).toEqual(before);
+  });
+
+  it('gives an employer picked in the last 7 days after others, on any of its boards', async () => {
+    const w = await world([
+      { slug: 'acme', over: { postedAt: '2026-12-19' } },
+      // Its second job, on another board, and newer than anyone else's.
+      { slug: 'acmehq', over: { dupKey: 'acme inc|backend engineer|x', postedAt: '2026-12-18' } },
+      ...['b', 'c', 'd', 'e', 'f'].map((slug, i) => ({
+        slug,
+        over: { postedAt: `2026-12-1${5 - i}` },
+      })),
+    ]);
+    await w.run();
+    const day = () => w.of('jobs').filter((job) => job.pickedOn === picksDay(w.clock.now));
+    const keys = () =>
+      day()
+        .map((job) => job.companyKey)
+        .sort();
+    expect(keys()).toEqual(['greenhouse:acme', 'greenhouse:b', 'greenhouse:c']);
+    w.clock.now = new Date('2026-12-21T08:36:00Z');
+    await w.run();
+    expect(keys()).toEqual(['greenhouse:d', 'greenhouse:e', 'greenhouse:f']);
+    // Nothing else fits: it is given all the same.
+    w.clock.now = new Date('2026-12-22T08:36:00Z');
+    await w.run();
+    expect(keys()).toEqual(['greenhouse:acmehq']);
+  });
+
+  it.each([
+    ['2026-12-13', 'greenhouse:other'],
+    ['2026-12-12', 'greenhouse:acme'],
+  ])('an employer picked on %s: %s comes first on the 20th', async (past, first) => {
+    const w = await world([
+      { slug: 'acme', over: { postedAt: '2026-12-19' } },
+      { slug: 'other', over: { postedAt: '2026-12-11' } },
+      // One pick is left to give: the other two places go to a role of a higher priority.
+      { slug: 'x', over: { title: 'Data Engineer' } },
+      { slug: 'y', over: { title: 'Data Engineer' } },
+    ]);
+    const { profile } = inputs();
+    w.deps.inputs = async () =>
+      inputs({
+        roles: [
+          ...profile.roles,
+          {
+            roleId: 'R2',
+            title: 'Data Engineer',
+            altTitles: [],
+            seniority: [],
+            exclude: [],
+            priority: 90,
+          },
+        ],
+      });
+    w.set('usage', {
+      userId: USER,
+      sk: `PICKS#${past}`,
+      jobs: [{ jobId: 'gone', employers: ['board:lever:acme', 'name:acme'] }],
+    });
+    await w.run();
+    expect(w.companies()).toContain(first);
+    expect(w.companies()).toHaveLength(3);
   });
 
   it('a new day starts at 08:00 UTC, with other jobs', async () => {

@@ -35,8 +35,16 @@ A day is made once. Changing a role or a setting changes the next day's picks.
    - a job picked before;
    - a company at the application limit, on every board it is known by;
    - a company with all its places in Matches taken: a pick there would be hidden, or would hide another job.
-4. **The order:** the matched role's priority, then a stated pay that meets the minimum, then a known sponsor (the job's text or the employer's record), then the newest (posted, else first seen). The job's ID settles a tie.
-5. **One an employer:** jobs share an employer when they share a board, the employer's name (no case, accents or legal suffix) or a government sponsor record.
+4. **The order.** Each line only decides between jobs that are equal on the ones above it. None of them leaves a job out:
+   1. the matched role's priority;
+   2. the level the person asked for: the saved one, else the one in the role's title. A job of that level first, then one whose title says none, then one of another level the filter let through. "Staff" can mean senior, so the filter keeps it for a person who asked for senior, but here it goes last. A role that asks for no level is answered by any;
+   3. an employer not picked for the person in the last 7 picks days;
+   4. a stated pay that meets the minimum;
+   5. how sure a sponsor it is: its text offers it, or the employer is on the UK register or has a US record of 5 approved petitions or more; then a US record of fewer, or with no count; then neither. "Only known sponsors" keeps all of the first two;
+   6. the newest (posted, else first seen).
+
+   The job's ID settles a tie.
+5. **One an employer:** jobs share an employer when they share a board, the employer's name (no case, accents or legal suffix) or a government sponsor record. The day's record keeps these names for each pick, which is how the next 7 days know the employer again.
 6. **Each pick is read again** from the catalog's tables as it is taken: still open, its board still giving out, and still passing the filter as the job Matches will hold.
 
 Fewer than 3 fit: those are saved, and the day's record says how many. None is made up.
@@ -67,7 +75,7 @@ For 1,000 people a day, an estimate from list prices, not a measurement:
 | Part | A person | 1,000 people |
 |---|---|---|
 | Lambda (1 GB, ARM): about 0.3 s, ranking included | 0.3 GB-s | about $0.004 (within the free tier) |
-| DynamoDB reads: roles, settings, limits (about 10), 50 jobs asked about, 3 picks read again | about 75 units | about $0.009 |
+| DynamoDB reads: roles, settings, earlier picks, limits (about 10), 50 jobs asked about, 3 picks read again | about 75 units | about $0.009 |
 | DynamoDB writes: the day, 3 jobs, 3 companies, the audit entry, in a transaction | about 22 units | about $0.014 |
 | SQS, S3 (each container reads about 11 files), the scan of `preferences` | | under $0.002 |
 | **Total** | | **about $0.03 a day, $0.90 a month** |

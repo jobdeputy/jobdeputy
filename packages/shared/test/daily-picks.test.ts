@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DAILY_PICKS_OFF, dailyPicksSwitch, mayGetPicks, picksDay } from '../src/daily-picks.js';
+import {
+  DAILY_PICKS_OFF,
+  dailyPicksSwitch,
+  isRecentPicksDay,
+  mayGetPicks,
+  picksDay,
+} from '../src/daily-picks.js';
 
 describe('the picks day (#551)', () => {
   it('starts at 08:00 UTC, not at midnight', () => {
@@ -20,6 +26,19 @@ describe('the picks day (#551)', () => {
     expect(picksDay(new Date('2026-12-01T21:00:00-08:00'))).not.toBe(run('2026-12-02'));
     // 9 am in India is before that day's run too.
     expect(picksDay(new Date('2026-12-02T09:00:00+05:30'))).not.toBe(run('2026-12-02'));
+  });
+});
+
+describe('the last 7 picks days (#551)', () => {
+  it('are the 7 before today, over a month’s end, and not today', () => {
+    const days = ['2027-01-02', '2027-01-01', '2026-12-26', '2026-12-25', '2027-01-03'];
+    expect(days.map((day) => isRecentPicksDay(day, '2027-01-02'))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });
 
