@@ -433,7 +433,10 @@ jobs:
   baseline:
     name: Keep main's screenshots
     needs: browser-tests
-    if: github.event_name == 'push'
+    # !cancelled(): without a status check of its own, this job is skipped whenever a job above
+    # it was (GitHub's rule), and on main "Last run's failures first" always is. So it never ran
+    # after 2026-12-06, and PRs were compared with that day's screenshots (#622).
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.browser-tests.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

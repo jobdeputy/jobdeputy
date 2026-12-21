@@ -132,3 +132,40 @@ describe('as the workflow runs it', () => {
     expect(job).not.toContain('--shard=');
   });
 });
+
+// "Last run's failures first" is skipped on every push to main and on a PR's first push. GitHub
+// then skips every job below it that has no status check of its own in its `if`, however its
+// own needs ended: "Keep main's screenshots" never ran after 2026-12-06 for that reason, and
+// PRs were compared with screenshots two weeks old.
+describe('jobs below one that is often skipped (web.yml)', () => {
+  const web = readFileSync(join(ROOT, '.github', 'workflows', 'web.yml'), 'utf8');
+  const jobs = web
+    .slice(web.indexOf('\njobs:\n'))
+    .split(/\n {2}(?=[a-z-]+:\n)/)
+    .slice(1);
+  const named = (name: string) => jobs.find((job) => job.startsWith(`${name}:\n`)) ?? '';
+  /** The job's own `if:`, with a folded one's lines joined. */
+  const condition = (job: string) =>
+    job.match(/\n {4}if: (>-\n(?: {6}.*\n)+|.*\n)/)?.[1]?.replace(/\s+/g, ' ') ?? '';
+
+  it('finds the jobs', () => {
+    expect(named('last-failed')).toContain("github.event_name == 'pull_request'");
+    expect(named('browser-tests')).toContain('needs: [lint, last-failed]');
+  });
+
+  it('each say for themselves when they run', () => {
+    const below = jobs.filter((job) => /\n {4}needs: .*\b(browser-tests|last-failed)\b/.test(job));
+    expect(below.map((job) => job.split(':')[0]).sort()).toEqual(
+      ['baseline', 'browser-tests', 'gate', 'release-hold', 'screenshots'].sort(),
+    );
+    for (const job of below) {
+      expect(condition(job), job.split(':')[0]).toMatch(/always\(\)|!cancelled\(\)/);
+    }
+  });
+
+  it('main’s screenshots are kept after a run whose every part passed, and only then', () => {
+    const keep = condition(named('baseline'));
+    expect(keep).toContain("github.event_name == 'push'");
+    expect(keep).toContain("needs.browser-tests.result == 'success'");
+  });
+});
