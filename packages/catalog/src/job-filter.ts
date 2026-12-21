@@ -252,6 +252,19 @@ const LEVEL_OF: Record<string, Seniority[]> = {
   coo: ['executive'],
 };
 
+/**
+ * A word without the dots and dashes around it. Read from each end, not with a pattern: a title is
+ * written by strangers, and `[.-]+$` tries a long run of dashes again from every one of them.
+ */
+function bareWord(word: string): string {
+  const mark = (at: number) => word[at] === '.' || word[at] === '-';
+  let start = 0;
+  let end = word.length;
+  while (start < end && mark(start)) start += 1;
+  while (end > start && mark(end - 1)) end -= 1;
+  return word.slice(start, end);
+}
+
 export function tokens(text: string): string[] {
   const words = text
     .normalize('NFKD')
@@ -260,7 +273,7 @@ export function tokens(text: string): string[] {
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
-    .map((w) => w.replace(/^[.-]+|[.-]+$/g, ''))
+    .map(bareWord)
     .filter(Boolean);
   const out: string[] = [];
   for (const word of words) {
