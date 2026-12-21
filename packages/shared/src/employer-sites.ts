@@ -6,13 +6,21 @@ import type { LinkedEmployer } from './bridges.js';
  * petitions, fiscal year 2023, from `packages/catalog/data/us-employers`). Links only: nothing here
  * is read, and no server code requests these hosts (`bridges-guard.test.ts`).
  *
- * The maintainer opened each address by hand on 2026-12-21 (never our bot): add one only after the
- * same check. `with` holds the United States as that site writes it; where it is absent, the
- * address the maintainer confirmed takes the keywords only, and the person picks the place there.
+ * Each address was opened in a browser on 2026-12-21 (never by our bot): by the maintainer, or at
+ * the maintainer's request by Claude (#657). Add one only after the same check. `with` holds the
+ * United States as that site writes it; where it is absent, the address takes the keywords only, and
+ * the person picks the place there. An empty `search`: the address takes nothing, and the person
+ * searches there.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (LinkedEmployer &
   Required<Pick<LinkedEmployer, 'search'>> & { weight: number })[] = [
+  {
+    company: 'Tata Consultancy Services',
+    url: 'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
+    search: {},
+    weight: 3739,
+  },
   {
     company: 'Capgemini',
     url: 'https://www.capgemini.com/us-en/careers/join-capgemini/job-search/',
@@ -35,6 +43,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 1281,
   },
   {
+    company: 'IBM',
+    url: 'https://www.ibm.com/careers/search',
+    search: { keywords: 'q', with: { 'field_keyword_05[0]': 'United States' } },
+    weight: 1105,
+  },
+  {
     company: 'Oracle',
     url: 'https://careers.oracle.com/en/sites/jobsearch/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
@@ -47,16 +61,35 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 834,
   },
   {
+    company: 'Compunnel',
+    url: 'https://www.compunnel.com/job-search/',
+    search: { keywords: 'keyword' },
+    weight: 738,
+  },
+  {
     company: 'Cisco',
     url: 'https://careers.cisco.com/global/en/search-results',
     search: { keywords: 'keywords' },
     weight: 673,
   },
+  { company: 'Tech Mahindra', url: 'https://careers.techmahindra.com/', search: {}, weight: 652 },
   {
     company: 'EY',
     url: 'https://careers.ey.com/ey/search/',
     search: { keywords: 'q', with: { optionsFacetsDD_country: 'US' } },
     weight: 512,
+  },
+  {
+    company: 'ByteDance',
+    url: 'https://joinbytedance.com/search',
+    search: { keywords: 'keyword' },
+    weight: 393,
+  },
+  {
+    company: 'CGI',
+    url: 'https://cgi.njoyn.com/CORP/xweb/xweb.asp?page=joblisting&CLID=21001',
+    search: {},
+    weight: 364,
   },
   {
     company: 'PwC',
@@ -77,10 +110,35 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     weight: 275,
   },
   {
+    company: 'Hexaware',
+    url: 'https://jobs.hexaware.com/#en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 265,
+  },
+  { company: 'UST', url: 'https://www.ust.com/en/jobsearch', search: {}, weight: 260 },
+  {
+    company: 'Randstad',
+    url: 'https://www.randstadusa.com/jobs/',
+    search: { path: 'q-' },
+    weight: 246,
+  },
+  {
     company: 'Dell Technologies',
     url: 'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 231,
+  },
+  {
+    company: 'Kforce',
+    url: 'https://www.kforce.com/find-work/search-jobs/#/',
+    search: { keywords: 't', with: { l: '[]' } },
+    weight: 218,
+  },
+  {
+    company: 'HCL Global Systems',
+    url: 'https://www.hclglobal.com/openings/',
+    search: {},
+    weight: 177,
   },
   {
     company: 'Ford',
@@ -109,10 +167,23 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 143,
   },
+  { company: 'Coforge', url: 'https://careers.coforge.com/coforge/', search: {}, weight: 136 },
   {
     company: 'Fiserv',
     url: 'https://careers.fiserv.com/us/en/search-results',
     search: { keywords: 'keywords' },
     weight: 133,
+  },
+  {
+    company: 'Infinite Computer Solutions',
+    url: 'https://careers.infinite.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008',
+    search: {},
+    weight: 132,
+  },
+  {
+    company: 'FedEx',
+    url: 'https://careers.fedex.com/jobs',
+    search: { keywords: 'keyword' },
+    weight: 115,
   },
 ];
