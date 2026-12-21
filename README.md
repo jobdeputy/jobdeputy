@@ -18,7 +18,7 @@ Ask your AI assistant to find the jobs that fit you, tailor your résumé and tr
 **Works today with** Claude, Claude Code, OpenAI Codex, VS Code, Cursor and Gemini CLI. **Coming soon:** ChatGPT, Meta AI, Gemini, GitHub Copilot and Perplexity.
 
 <div align="center">
-<img src="docs/assets/assistant-chat.png" alt="An example chat: someone asks their AI assistant which backend jobs fit them best and to tailor their résumé. The assistant uses JobDeputy to read their matches and save a draft résumé, then lists three jobs. The person reviews the résumé and clicks Submit." width="720">
+<img src="docs/assets/assistant-chat.svg" alt="An example chat, shown step by step: someone asks their AI assistant which backend jobs fit them best and to tailor their résumé. The assistant uses JobDeputy to read their matches and save a draft résumé, then lists three jobs. The person reviews the résumé and clicks Submit." width="720">
 </div>
 
 > [!NOTE]
