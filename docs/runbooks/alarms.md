@@ -165,6 +165,17 @@ Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 
    - Any other error: the reaper itself is broken. Fix it in a PR. Nothing is lost; the next day's run catches up.
 2. The alarm returns to OK after a clean run (the next day, or invoke the reaper by hand to confirm).
 
+## Too many logins in a dev user pool
+
+An email from the daily reaper, not an alarm (#303): **"JobDeputy dev: too many logins in a user pool"**, with the pool, its count (Cognito's estimate) and its limit. Something is making logins, and each is a Cognito monthly user: free until the month's 10,000 are gone, then billed. It comes once a day until the pool is back under its limit (up to three times on a day the reaper also fails, since its retries check again).
+
+1. In the Cognito console, sort the pool's users by creation time. What made the newest: match their times to workflow runs (a new test, a script, a PR that adds test accounts), or a sign-up bot on the dev site.
+2. Stop the cause first. If the sign-ups can't be stopped quickly, turn on [low-cost mode](#budget-alerts-5-10-15-and-the-20-block).
+3. **Remove the extra logins**, never in the console:
+   - The shared dev pool: `scripts/request-account-deletion.sh jobdeputy-dev-iad <sub>`.
+   - The test pool (`jobdeputy-dev-iad-test-users`) has no tables or deletion worker of its own. Use a live PR stack's, which works on that pool: `scripts/request-account-deletion.sh jobdeputy-dev-pr<N>-iad <sub>`, while the stack is up. With `jobdeputy-dev-iad` the script says it is requested, but the login stays.
+4. If the team or the Integration slots simply grew, raise the limit in a PR (`DEV_POOL_MAX_LOGINS`, `packages/shared/src/auth.ts`). The test pool's follows the slots and lanes by itself.
+
 ## Nightly integration failed
 
 Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; GitHub may still start it late). The email says **"JobDeputy nightly PASSED (dev-iad)"** when everything passed. Otherwise the subject names the parts that did not pass, for example **"JobDeputy nightly FAILED: audit, secret scan (dev-iad)"**, and the message says PASSED, FAILED or DID NOT RUN for each part (the subject is short on purpose: the email service refuses one of 100 characters or more, `infra/test/nightly-email.test.ts`). The email has a link to the run.

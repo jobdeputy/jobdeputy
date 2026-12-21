@@ -1,9 +1,11 @@
 import {
   CognitoIdentityProviderClient,
+  DescribeUserPoolCommand,
   ListUsersCommand,
   ListUsersInGroupCommand,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { AccountRepository, DELETION_SK, documentClient, type UserTable } from '@jobdeputy/db';
 import { createLogger, TEST_USERS_GROUP } from '@jobdeputy/shared';
@@ -22,6 +24,20 @@ export interface Login {
   username: string;
   email?: string;
   createdAt: Date;
+}
+
+/** #303: a pool, and the most logins it should hold (DEV_POOL_MAX_LOGINS). */
+export interface PoolLimit {
+  name: string;
+  userPoolId: string;
+  max: number;
+}
+
+export interface PoolCheckDeps {
+  pools: PoolLimit[];
+  /** How many logins a pool holds (Cognito's own estimate). */
+  countLogins: (userPoolId: string) => Promise<number>;
+  email: (subject: string, message: string) => Promise<void>;
 }
 
 export interface ReaperDeps {
@@ -91,6 +107,51 @@ export async function reap(deps: ReaperDeps): Promise<ReaperResult> {
   return result;
 }
 
+/**
+ * #303: emails when a pool holds more logins than it should: something is making them, and it is
+ * seen days before Cognito's free monthly users run out. An email, not this function's alarm: it
+ * would come back every day until someone acts, and the release gate holds prod while any alarm of
+ * this stack is on.
+ * Every pool is counted whatever happens to another; a count that failed is thrown at the end.
+ */
+export async function checkPools(deps: PoolCheckDeps): Promise<void> {
+  const over: string[] = [];
+  const failures: unknown[] = [];
+  for (const { name, userPoolId, max } of deps.pools) {
+    try {
+      const logins = await deps.countLogins(userPoolId);
+      logger.info('Logins in a user pool', { pool: name, logins, max });
+      if (logins > max) over.push(`${name} has ${logins} logins (at most ${max} expected).`);
+    } catch (error) {
+      logger.error('Logins not counted', { pool: name, error: (error as Error).name });
+      failures.push(error);
+    }
+  }
+  if (over.length > 0) {
+    await deps.email(
+      'JobDeputy dev: too many logins in a user pool',
+      [
+        ...over,
+        'Something is making logins, and each one is a Cognito monthly user.',
+        'What to do: docs/runbooks/alarms.md (Too many logins in a dev user pool).',
+      ].join('\n\n'),
+    );
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
+/**
+ * The daily run: the pools first, since a leak too large to reap (MAX_REQUESTS_PER_RUN) is the
+ * one most worth the email, then the reaping whatever the check did. The reaper's own error comes
+ * first: it says what was already asked to be deleted, which a retry can no longer see.
+ */
+export async function run(deps: ReaperDeps & PoolCheckDeps): Promise<ReaperResult> {
+  const [checked] = await Promise.allSettled([checkPools(deps)]);
+  const result = await reap(deps);
+  if (checked.status === 'rejected') throw checked.reason;
+  return result;
+}
+
 /** Every member of the test group, page by page (Cognito returns at most 60 at a time). */
 export async function listTestLogins(
   cognito: Pick<CognitoIdentityProviderClient, 'send'>,
@@ -128,16 +189,33 @@ function toLogin(u: UserType): Login | undefined {
   };
 }
 
-function defaultDeps(): ReaperDeps {
-  const { USERS_TABLE_NAME, USER_TABLES, USER_POOL_ID } = process.env;
-  if (!USERS_TABLE_NAME || !USER_TABLES || !USER_POOL_ID)
+function defaultDeps(): ReaperDeps & PoolCheckDeps {
+  const { USERS_TABLE_NAME, USER_TABLES, USER_POOL_ID, POOL_LIMITS, ALARM_TOPIC_ARN } = process.env;
+  if (!USERS_TABLE_NAME || !USER_TABLES || !USER_POOL_ID || !POOL_LIMITS || !ALARM_TOPIC_ARN)
     throw new Error('Reaper environment is incomplete');
   const tables = JSON.parse(USER_TABLES) as UserTable[];
   const client = documentClient();
   const cognito = new CognitoIdentityProviderClient({});
+  const sns = new SNSClient({});
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
     now: () => new Date(),
+    pools: JSON.parse(POOL_LIMITS) as PoolLimit[],
+    email: async (subject, message) => {
+      await sns.send(
+        new PublishCommand({ TopicArn: ALARM_TOPIC_ARN, Subject: subject, Message: message }),
+      );
+    },
+    countLogins: async (userPoolId) => {
+      const { UserPool } = await cognito.send(
+        new DescribeUserPoolCommand({ UserPoolId: userPoolId }),
+      );
+      // Missing would read as "fine" forever: fail, so the alarm says the check is broken.
+      if (UserPool?.EstimatedNumberOfUsers === undefined) {
+        throw new Error('Cognito gave no number of users');
+      }
+      return UserPool.EstimatedNumberOfUsers;
+    },
     listTestLogins: () => listTestLogins(cognito, USER_POOL_ID),
     loginExists: async (userId) => {
       const page = await cognito.send(
@@ -175,10 +253,10 @@ function defaultDeps(): ReaperDeps {
   };
 }
 
-let deps: ReaperDeps | undefined;
+let deps: (ReaperDeps & PoolCheckDeps) | undefined;
 
 export async function handler(_event: unknown, context: Context): Promise<ReaperResult> {
   logger.addContext(context);
   deps ??= defaultDeps();
-  return reap(deps);
+  return run(deps);
 }
