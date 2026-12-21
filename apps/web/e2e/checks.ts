@@ -9,6 +9,22 @@ export async function expectNoHorizontalScroll(page: Page) {
   expect(overflow, 'page is wider than the screen').toBeLessThanOrEqual(0);
 }
 
+/**
+ * Waits until no CSS transition is running, however long that takes: on a busy machine WebKit can
+ * draw almost no frames, so a fade is still at its start after its duration on the clock.
+ */
+export async function transitionsDone(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.getAnimations().filter((a) => a instanceof CSSTransition).length,
+        ),
+      { message: 'CSS transitions still running', timeout: 15_000 },
+    )
+    .toBe(0);
+}
+
 /** No WCAG 2.2 A or AA violations that axe can detect. */
 export async function expectNoAccessibilityViolations(page: Page) {
   const results = await new AxeBuilder({ page })
