@@ -37,22 +37,24 @@
         font: 400 66px / 1.08 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
         letter-spacing: -0.03em;
       }
-      h1 span {
-        white-space: nowrap;
-      }
       p {
         margin: 0;
         font-size: 27px;
         line-height: 1.45;
         color: #706d66;
       }
+      .apps {
+        display: flex;
+        gap: 14px;
+        margin-top: 32px;
+      }
       .foot {
-        margin-top: 36px;
+        margin-top: 14px;
         font-size: 22px;
         font-weight: 650;
         color: #23795b;
       }
-      img {
+      .mark {
         position: absolute;
         right: 56px;
         top: 50%;
@@ -69,10 +71,17 @@
   <body>
     <div class="words">
       <div class="name"><b>JobDeputy</b></div>
-      <h1>Job hunting is a <span>full-time job.</span> Let your deputy do it.</h1>
-      <p>Finds the jobs that fit you, tailors your résumé and fills in the forms. You click Submit.</p>
-      <div class="foot">Open source · AGPL-3.0 · jobdeputy.com</div>
+      <h1>Your job search, from the AI you already use.</h1>
+      <p>Finds jobs that fit, tailors your résumé and tracks your applications. You click Submit.</p>
+      <div class="apps">
+        <img src="ai/claude.svg" alt="" />
+        <img src="ai/codex.svg" alt="" />
+        <img src="ai/vs-code.svg" alt="" />
+        <img src="ai/cursor.svg" alt="" />
+        <img src="ai/gemini-cli.svg" alt="" />
+      </div>
+      <div class="foot">Claude · OpenAI Codex · VS Code · Cursor · Gemini CLI</div>
     </div>
-    <img src="../../apps/web/public/jobdeputy-mark.svg" alt="" />
+    <img class="mark" src="../../apps/web/public/jobdeputy-mark.svg" alt="" />
   </body>
 </html>
