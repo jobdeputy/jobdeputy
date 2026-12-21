@@ -34,3 +34,11 @@ overrides:
   # only fixed release and newer than two weeks. Remove once css-select's own range starts at
   # 8.1.0 or later.
   'css-what@>=2.0.0 <8.1.0': 8.1.0
+  # glob and minimatch advisories, Dec 2026: moderate GHSA-g3hv-75wg-m249 (minimatch, fixed in
+  # 11.0.1), GHSA-c859-jr93-m5j4 (minimatch, fixed in 11.0.8) and GHSA-qxr8-q827-836c (glob, fixed
+  # in 14.0.6), and low GHSA-3924-r96c-gp9w (minimatch, fixed in 11.0.10), through nyc only (CI's
+  # coverage merge): never in a shipped bundle or a Lambda. nyc 18.0.0 and its test-exclude 8.0.0,
+  # the newest of each, still ask for glob 13 and minimatch 10, which have no fix. Remove once
+  # their own ranges start at the fixed versions or later.
+  'glob@>=13.0.5 <14.0.6': 14.0.6
+  'minimatch@>=7.0.0 <11.0.10': 11.0.10

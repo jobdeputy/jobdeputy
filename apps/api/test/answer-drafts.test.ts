@@ -115,7 +115,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
 
 describe('POST /me/answer-drafts (#160)', () => {
   it('asks for drafts of a posting not in the list, as one free AI run, with the posting kept', async () => {
-    const { deps, runs, answers } = setup();
+    const { deps, answers } = setup();
     const res = await route(post(BODY), deps);
     expect(res.statusCode).toBe(202);
     const [doc, , limits] = answers.request.mock.calls[0] ?? [];
@@ -239,7 +239,7 @@ describe('POST /me/answer-drafts (#160)', () => {
 
 describe('GET /me/answer-drafts/{documentId} (#160)', () => {
   it('gives the drafts once ready, and only for a drafting run', async () => {
-    const { deps, runs, answers } = setup();
+    const { deps, runs } = setup();
     runs.get.mockResolvedValueOnce(
       draft({
         status: 'ready',
@@ -274,7 +274,7 @@ describe('GET /me/answer-drafts/{documentId} (#160)', () => {
   });
 
   it('says a run that went quiet has stopped', async () => {
-    const { deps, runs, answers } = setup();
+    const { deps, runs } = setup();
     runs.get.mockResolvedValueOnce(
       draft({
         status: 'processing',

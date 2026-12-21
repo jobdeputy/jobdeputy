@@ -8,7 +8,7 @@ import {
   structuredResume,
 } from '@jobdeputy/shared';
 import type { KeywordSource } from '@jobdeputy/shared/match-score';
-import { fail, logger, type Run, type TailoringOutcome, type TailoringWorkerDeps } from './run.js';
+import { fail, type Run, type TailoringOutcome, type TailoringWorkerDeps } from './run.js';
 
 /** The base résumé's structured copy, if cached (never made here: that is a model call). */
 async function cachedBase(

@@ -9,7 +9,6 @@ import {
   type CrawlStatus,
   isoWeek,
   type ListSource,
-  type RelevanceError,
   utcDay,
   utcMonth,
 } from '@jobdeputy/shared';

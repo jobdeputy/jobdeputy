@@ -92,7 +92,7 @@ describe('JobsTable (#52)', () => {
     renderTable([]);
     const cell = screen.getByRole('cell');
     expect(cell.getAttribute('colspan')).toBe('3');
-    expect(cell.textContent).toBe('Nothing yet' + 'They land here.');
+    expect(cell.textContent).toBe(['Nothing yet', 'They land here.'].join(''));
     // The header row stays, so the table still says what it would hold.
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
   });
