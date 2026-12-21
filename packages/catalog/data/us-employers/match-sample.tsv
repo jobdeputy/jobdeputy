@@ -1,0 +1,61 @@
+key	platform	board	url	verdict	evidence	checkedOn	note
+equifax	workday	Equifax	https://equifax.wd5.myworkdayjobs.com/campus	unsure	https://careers.equifax.com/en/jobs/	2026-12-20	Its pages do not name the platform
+block	greenhouse	Block	https://job-boards.greenhouse.io/block	right	https://block.xyz/careers/jobs	2026-12-20	
+hubspot	greenhouse	HubSpot	https://job-boards.greenhouse.io/hubspotjobs	right	https://boards-api.greenhouse.io/v1/boards/hubspotjobs/jobs	2026-12-20	Its jobs open on careers.hubspot.com
+ncr	workday	NCR	https://ncr.wd1.myworkdayjobs.com/ext_apac	part	https://www.ncrvoyix.com/about/careers	2026-12-20	The matched site is Asia-Pacific only
+qualys	workday	Qualys	https://qualys.wd5.myworkdayjobs.com/careers	right	https://www.qualys.com/careers	2026-12-20	
+egrove systems	careerplug	EGROVE SYSTEMS CORPORATION	https://egrove-systems-corporation.careerplug.com/jobs	right	https://egrove-systems-corporation.careerplug.com/account	2026-12-20	The page gives its legal name
+axway	icims	Axway	https://careers-axway.icims.com	right	https://www.axway.com/en/company/careers	2026-12-20	
+becton dickinson	workday	Becton, Dickinson and Company	https://bdx.wd1.myworkdayjobs.com/external_career_site_malaysia	part	https://jobs.bd.com/en	2026-12-20	The matched site is Malaysia only; its US site is on the same Workday
+new era technology	greenhouse	New Era Technology	https://job-boards.greenhouse.io/neweratech	right	https://boards-api.greenhouse.io/v1/boards/neweratech/jobs	2026-12-20	Its careers page links to a Greenhouse form; the board is in its name
+rockwell automation	workday	Rockwell Automation	https://rockwellautomation.wd1.myworkdayjobs.com/external_rockwell_automation	right	https://www.rockwellautomation.com/en-us/careers.html	2026-12-20	
+dropbox	greenhouse	Dropbox	https://job-boards.greenhouse.io/dropbox	right	https://boards-api.greenhouse.io/v1/boards/dropbox/jobs	2026-12-20	Its jobs open on jobs.dropbox.com
+zoetis	workday	Zoetis	https://zoetis.wd5.myworkdayjobs.com/zoetis	right	https://www.zoetis.com/join-us	2026-12-20	
+fast enterprises	icims	Fast Enterprises	https://careers-fastenterprises.icims.com	unsure	https://www.fastenterprises.com/careers/usa-positions/	2026-12-20	Its job page did not answer
+cyberthink	smartrecruiters	cyberThink	https://careers.smartrecruiters.com/CyberThink2	right	https://careers.smartrecruiters.com/CyberThink2	2026-12-20	By web search: the same state (NJ)
+the kroger	oracle	The Kroger Co.	https://eluq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001	right	https://www.krogerfamilycareers.com/en/sites/CX_2001	2026-12-20	
+chime financial	greenhouse	Chime Financial, Inc	https://job-boards.greenhouse.io/chime	unsure	https://careers.chime.com/	2026-12-20	Refused: robots.txt answered 403
+jade global	workday	Jade Global	https://jadeglobal.wd5.myworkdayjobs.com/jade_careers	right	https://www.jadeglobal.com/careers	2026-12-20	
+physicians mutual insurance	icims	Physicians Mutual Insurance Company, Inc.	https://careers-physiciansmutual.icims.com	right	https://www.physiciansmutual.com/web/about/careers	2026-12-20	
+stripe	greenhouse	Stripe	https://job-boards.greenhouse.io/stripe	right	https://boards-api.greenhouse.io/v1/boards/stripe/jobs	2026-12-20	Its jobs open on stripe.com
+northwestern mutual life insurance	workday	Northwestern Mutual	https://northwesternmutual.wd5.myworkdayjobs.com/corporate-careers	unsure	https://www.northwesternmutual.com/careers/	2026-12-20	Its page names iCIMS (adviser jobs), not Workday
+cloudera	workday	Cloudera	https://cloudera.wd5.myworkdayjobs.com/external_career	right	https://www.cloudera.com/careers.html	2026-12-20	
+humana	workday	Humana	https://humana.wd5.myworkdayjobs.com/humana_external_career_site	unsure	https://careers.humana.com/us/en	2026-12-20	Its page names Phenom, not Workday
+gartner	workday	Gartner	https://gartner.wd5.myworkdayjobs.com/ext	unsure	https://jobs.gartner.com/how-to-join-us/	2026-12-20	Its pages do not name the platform
+affirm	greenhouse	Affirm	https://job-boards.greenhouse.io/affirm	right	https://boards-api.greenhouse.io/v1/boards/affirm/jobs	2026-12-20	218 jobs in the name of Affirm and Affirm Bank
+bio rad laboratories	icims	Bio-Rad Laboratories, Inc.	https://careers-biorad.icims.com	unsure	https://careers.bio-rad.com/jobs/search	2026-12-20	Its pages do not name the platform
+saxon global	smartrecruiters	Saxon Global	https://careers.smartrecruiters.com/SaxonGlobal	right	https://careers.smartrecruiters.com/SaxonGlobal	2026-12-20	By web search: the same city (Irving, TX); its postings may be old
+palo alto networks	workday	Palo Alto Networks	https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers	right	https://jobs.paloaltonetworks.com/en/	2026-12-20	
+zebra technologies	workday	Zebra Technologies	https://zebra.wd501.myworkdayjobs.com/Zebra_careers	unsure	https://careers.zebra.com/	2026-12-20	Its page was not found
+fortna	workday	FORTNA	https://mhs.wd1.myworkdayjobs.com/careers	right	https://www.fortna.com/about/careers/	2026-12-20	
+airbnb	greenhouse	Airbnb	https://job-boards.greenhouse.io/airbnb	right	https://boards-api.greenhouse.io/v1/boards/airbnb/jobs	2026-12-20	Its jobs open on careers.airbnb.com
+orchestra technology	smartrecruiters	Orchestra Technology	https://careers.smartrecruiters.com/OrchestraTechnology1	unsure	https://www.orchestratechnology.com/	2026-12-20	Its site did not answer
+premier it solutions	smartrecruiters	premier it Solutions	https://careers.smartrecruiters.com/PremierItSolutions	unsure	http://www.premieritsolutions.com/job-opportunities-in-usa/	2026-12-20	Its pages do not name the platform
+lennox international	icims	Lennox International	https://frenchcacareers-lennox.icims.com	part	https://frenchcacareers-lennox.icims.com	2026-12-20	A French-language Canadian site; the list has its US site too
+gainwell technologies	successfactors	Gainwell Technologies	https://jobs.gainwelltechnologies.com	right	https://jobs.gainwelltechnologies.com/	2026-12-20	
+st jude children s research hospital	workday	St. Jude Children’s Research Hospital	https://stjude.wd1.myworkdayjobs.com/stjude	unsure	https://www.stjude.org/jobs.html	2026-12-20	Its page does not name the platform
+highmark health	workday	Highmark Health	https://highmarkhealth.wd1.myworkdayjobs.com/highmark	right	https://careers.highmarkhealth.org/	2026-12-20	
+roku	greenhouse	Roku	https://job-boards.greenhouse.io/roku	right	https://boards-api.greenhouse.io/v1/boards/roku/jobs	2026-12-20	Its jobs open on weareroku.com
+softpath system	smartrecruiters	Softpath System LLC	https://careers.smartrecruiters.com/SoftpathSystemLLC	unsure	https://www.softpath.net/careers.html	2026-12-20	Its page does not name the platform; three employers share the name
+bluecross blueshield of tennessee	workday	BlueCross BlueShield of Tennessee	https://bcbst.wd1.myworkdayjobs.com/external	right	https://careers.bcbst.com/	2026-12-20	
+srs consulting	smartrecruiters	SRS Consulting, Inc.	https://careers.smartrecruiters.com/SRSConsultingInc4	right	https://careers.smartrecruiters.com/SRSConsultingInc4	2026-12-20	By web search: the same city (Fremont, CA); its postings may be old
+sonata software north america	darwinbox	Sonata Software	https://sonataone.darwinbox.in/ms/candidate/careers	right	https://www.sonata-software.com/careers	2026-12-20	
+finthrive	dayforce	FinThrive	https://jobs.dayforcehcm.com/finthrive/CANDIDATEPORTAL	right	https://finthrive.com/careers	2026-12-20	
+svk systems	smartrecruiters	SVK Systems Inc	https://careers.smartrecruiters.com/SVKSystemsInc4	right	https://careers.smartrecruiters.com/SVKSystemsInc4	2026-12-20	By web search: the same city (Duluth, GA)
+uber freight	greenhouse	Uber Freight	https://job-boards.greenhouse.io/uberfreight	right	https://www.uberfreight.com/en-US/careers	2026-12-20	
+the sherwin williams	oracle	Sherwin-Williams	https://ejhp.fa.us6.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2	right	https://careers.sherwin-williams.com/us/en/home.html	2026-12-20	
+illumina	workday	Illumina	https://illumina.wd1.myworkdayjobs.com/illumina-careers	right	https://www.illumina.com/company/careers.html	2026-12-20	
+happiest minds technologies	smartrecruiters	Happiest Minds Technologies	https://careers.smartrecruiters.com/HappiestMindsTechnologies1	unsure	https://careers.happiestminds.com/	2026-12-20	Refused by robots.txt
+northwestern memorial healthcare	smartrecruiters	Northwestern Memorial Healthcare	https://careers.smartrecruiters.com/northwesternmedicine	right	https://jobs.nm.org/	2026-12-20	
+econtenti	smartrecruiters	Econtenti	https://careers.smartrecruiters.com/Econtenti	unsure	https://econtenti.com/careers.html	2026-12-20	Its page does not name the platform
+startekk	smartrecruiters	Startekk Inc	https://careers.smartrecruiters.com/StartekkInc	unsure	https://www.startekk.net/	2026-12-20	Its site has no careers page
+red hat	workday	Red Hat	https://redhat.wd5.myworkdayjobs.com/jobs	right	https://www.redhat.com/en/jobs	2026-12-20	
+stanley black and decker	workday	Stanley Black & Decker	https://sbdinc.wd1.myworkdayjobs.com/stanley_black_decker_career_site	right	https://www.stanleyblackanddecker.com/careers	2026-12-20	
+noblesoft solutions	smartrecruiters	Noblesoft Solutions	https://careers.smartrecruiters.com/NoblesoftSolutions1	unsure	https://www.noblesoft.com/careers.html	2026-12-20	The site found belongs to Noblesoft Technologies, another employer
+the university of chicago	greenhouse	University of Chicago	https://job-boards.greenhouse.io/universityofchicagoeconomics	part	https://boards-api.greenhouse.io/v1/boards/universityofchicagoeconomics/jobs	2026-12-20	2 jobs, one unit; corrected in findings.tsv
+accion labs	smartrecruiters	Accion Labs	https://careers.smartrecruiters.com/AccionLabs	unsure	https://www.accionlabs.com/careers	2026-12-20	Its page does not name the platform; it has two SmartRecruiters pages
+tripadvisor	greenhouse	Tripadvisor	https://job-boards.greenhouse.io/tripadvisor	right	https://careers.tripadvisor.com/	2026-12-20	
+align technology	pinpoint	Align Technology	https://jobs-aligntech.pinpointhq.com	unsure	https://jobs.aligntech.com/	2026-12-20	The board refused by robots.txt; its own site does not name the platform
+nordstrom	workday	Nordstrom	https://nordstrom.wd501.myworkdayjobs.com/nordstrom_careers	right	https://careers.nordstrom.com/	2026-12-20	
+h e b	icims	H-E-B, L.P.	https://jobs-centralmarket.icims.com	part	https://jobs-centralmarket.icims.com	2026-12-20	Its Central Market stores only
+robert half international	workday	Robert Half	https://roberthalf.wd1.myworkdayjobs.com/roberthalfstaffingcareers	unsure	https://www.roberthalf.com/us/en/about/careers-roberthalf	2026-12-20	Its page was not found
