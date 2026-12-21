@@ -1,6 +1,6 @@
 # 0026: One shared test user pool for PR stacks, and one PR Integration run at a time
 
-- **Status:** Accepted; amended 2026-12-10 (three Integration slots, [below](#amended-2026-12-10-three-integration-slots-456); reviewed before launch, #456)
+- **Status:** Accepted; amended 2026-12-10 (three Integration slots, [below](#amended-2026-12-10-three-integration-slots-456); reviewed before launch, #456) and 2026-12-21 (three test files at a time, [below](#amended-2026-12-21-three-test-files-at-a-time-622))
 - **Date:** 2026-12-03
 - **Task:** #232
 
@@ -55,3 +55,19 @@ Option 2.
 **To undo.** Set `INTEGRATION_SLOTS` to 1 (one line); the tags `integration-lock-2` and `-3` are then never taken, and a leftover one can be deleted. The 8 extra accounts are then ordinary test logins (no longer refused by `DELETE /me`): remove them through `scripts/request-account-deletion.sh`, as #456 asks. A PR run uses the lock script and the slot count of its merge commit (the PR merged into the current main), so remove them only once the runs already under way have ended, and no open PR changes that line itself; otherwise one of them would make them again. (The shared pool, if ever undone as above, then holds twelve accounts, not four.)
 
 **What else the slots share.** Up to 3 PR stacks now change the one pool's app clients and resource servers at once. If Cognito refuses a deploy because another stack is changing the pool, Integration deploys once more. `delete-pr-stack.sh` already retries deletes, and the tests retry throttled Cognito calls with backoff.
+
+## Amended 2026-12-21: three test files at a time (#622)
+
+**Change.** One integration run now runs `INTEGRATION_LANES` test files at once instead of one. The number is one line in `packages/shared/src/auth.ts`, 3 for now (the maintainer's call on #622, 2026-12-20). The files of a run still share one stack; a file's own tests still run one after another.
+
+- **One account set per lane.** Every file wipes its four fixed accounts before it starts, so two files running together need accounts of their own. Lane 1 keeps the slot's addresses as they were; lane n adds `-l<n>` after the slot (`fixed-main-l2@example.com`, `fixed-main-s2-l3@example.com`). `DELETE /me` refuses every lane's accounts, and only they may use `POST /test/reset`.
+- **A file's lane** is the number Vitest gives the workers that run at the same time (`VITEST_POOL_ID`, 1 to 3: no two files running together share one). `tests/integration/src/lane-setup.ts` hands it to the file as `JD_LANE` before its accounts are signed in. A number past the lanes fails the file.
+- **The new accounts are made the same way:** by the run's global set-up, on the first run that needs them. That is 24 more logins once in the shared PR test pool (36 in all: 3 slots, 3 lanes, 4 roles), 8 more in dev-iad's own pool (Deploy dev's checks and Nightly use lanes too), and 8 in a personal stack's pool when its owner runs the suite. None per run (the #234 guard is unchanged). Nothing in prod.
+
+**Why.** The test files took 11 of the required check's 15 minutes, one after another, and nearly all of that time is waiting for the stack to answer. Measured 2026-12-21: 26 files, 692 seconds, the longest 133. Three at a time is about 4 minutes.
+
+**Why it is safe.** Every file works on its own accounts' data (`me/…` routes), or on records it makes under its own keys and removes (the catalog route's test boards, the ping queue's own jobs). No file changes a setting of the whole stack. A stack has no reserved concurrency (decision 0005's guards forbid it), so three files' crawls at once are three users at once, which the app is built for.
+
+**Cost and limits.** Nothing that costs money while idle. 44 fixed accounts in dev are far below Cognito's free 10,000 monthly users and the 2,000 budget alert (#234). Before each file a lane signs four accounts in; with three slots that is up to nine lanes at once on the shared pool, and the tests already retry a throttled Cognito call with backoff.
+
+**To undo.** Set `INTEGRATION_LANES` to 1 and `maxWorkers` in `tests/integration/vitest.config.ts` to 1 (a unit test keeps the two the same). The lane accounts are then ordinary test logins: remove them through `scripts/request-account-deletion.sh`, with the slots' accounts when #456 reviews those.
