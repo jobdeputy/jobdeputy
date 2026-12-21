@@ -1,4 +1,5 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig } from '@playwright/test';
+import { deviceTier, projectsFor } from './e2e/devices.ts';
 
 // Not vite preview's default (4173), so a preview someone left running is never tested by mistake.
 const port = 4319;
@@ -7,6 +8,9 @@ const port = 4319;
  * End-to-end tests run against the production build (vite preview) on every device class we
  * support. `--mode e2e` builds the same production bundle and adds the component gallery
  * (gallery.html), which the shipped build leaves out, in its own `dist-e2e/`. See docs/testing.md and decision 0012.
+ *
+ * #622: a pull request is tested on three of the seven devices (`E2E_DEVICES=pr`,
+ * `pnpm test:e2e:pr`); `main` on all seven (e2e/devices.ts says which and why).
  */
 export default defineConfig({
   testDir: './e2e',
@@ -15,9 +19,17 @@ export default defineConfig({
   globalTeardown: './e2e/compare-screenshots.ts',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  // No retries: a test that needs a second try is flaky, and flaky tests get fixed, not retried.
-  retries: 0,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  // #622: in CI a failed test is tried once more, so one slow page doesn't cost a whole run. A
+  // test that needed it is still a bug to fix: e2e/flaky-reporter.ts names each one on the run.
+  // Locally there is no second try: a flaky test shows as it is.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI
+    ? [
+        ['github'],
+        ['html', { open: 'never' }],
+        ['./e2e/flaky-reporter.ts', { flakyFile: 'test-results/flaky.txt' }],
+      ]
+    : 'list',
   // Visual baselines (e2e/visual.spec.ts): one PNG per screen and device, made on Linux by the
   // "Update screenshot baselines" workflow. A shot may differ from its baseline in 0.1% of its
   // pixels (anti-aliasing), no more.
@@ -33,16 +45,7 @@ export default defineConfig({
     // #217: one zone wherever it runs (CI's is UTC), so a time on a screen reads the same.
     timezoneId: 'UTC',
   },
-  projects: [
-    { name: 'desktop-chrome', use: { ...devices['Desktop Chrome'] } },
-    { name: 'desktop-firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'desktop-safari', use: { ...devices['Desktop Safari'] } },
-    { name: 'ipad', use: { ...devices['iPad (gen 11)'] } },
-    { name: 'iphone', use: { ...devices['iPhone 15'] } },
-    { name: 'pixel', use: { ...devices['Pixel 7'] } },
-    // The narrowest screen still in use (320px): where layouts overflow first.
-    { name: 'small-phone', use: { ...devices['Pixel 7'], viewport: { width: 320, height: 640 } } },
-  ],
+  projects: projectsFor(deviceTier(process.env.E2E_DEVICES)),
   webServer: {
     command: `vite build --mode e2e && vite preview --outDir dist-e2e --host 127.0.0.1 --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}`,

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import FlakyReporter, { RETRY } from './src/flaky-reporter.js';
 
 export default defineConfig({
   test: {
@@ -12,5 +13,11 @@ export default defineConfig({
     hookTimeout: 120_000,
     // Tests share one deployed stack; run them one file at a time.
     fileParallelism: false,
+    // #622: in CI a failed test is tried once more, so one slow answer from AWS doesn't cost a
+    // whole run; not after a wait that ran out (src/flaky-reporter.ts, RETRY). A test that
+    // needed it is still a bug: the reporter names each one in the run's summary
+    // (docs/testing.md, "Rules against flaky tests").
+    retry: process.env.CI ? RETRY : 0,
+    reporters: ['default', new FlakyReporter()],
   },
 });
