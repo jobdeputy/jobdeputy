@@ -456,6 +456,14 @@ describe('relevance worker: retries and the fixed worst case', () => {
     expect(deps.runs.saveCall).not.toHaveBeenCalled();
   });
 
+  it('ends failed, not done with no scores, when no reply was usable (#550)', async () => {
+    const { deps } = setup({ script: () => ({ text: 'Sorry.' }) });
+    expect(await processRecord(record(), deps)).toBe('failed');
+    expect(deps.runs.finish).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', reason: 'model_unavailable' }),
+    );
+  });
+
   it('a provider error is retried by the queue, and on the last attempt ends the run', async () => {
     const throttled = () => {
       throw Object.assign(new Error('Too many requests'), { name: 'ThrottlingException' });

@@ -33,7 +33,7 @@ export const ANSWER_MAX_CHARS = 1_500;
 export const VOICE_MAX = 5;
 
 /** Partial reasons that end the run rather than trying again. */
-const STOPPING = new Set(['cancelled', 'timeout']);
+const STOPPING = new Set(['cancelled', 'timeout', 'output-limit']);
 
 export interface DraftQuestion {
   /** The form field's ID: drafts come back by it. */

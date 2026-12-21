@@ -465,7 +465,9 @@ describe('coverLetterTask prompt', () => {
 });
 
 /** Answers the n-th task call with the n-th reply, and records each call's first prompt. */
-function perTaskCall(replies: ({ tool: { paragraphs: string[] } } | { text: string })[]) {
+function perTaskCall(
+  replies: ({ tool: { paragraphs: string[] } } | { text: string; cutOff?: boolean })[],
+) {
   const prompts: string[] = [];
   const source = stubSource((_, messages) => {
     const n = source.maxTokensSeen.length - 1;
@@ -528,6 +530,11 @@ describe('writeCoverLetter', () => {
     const run = await writeCoverLetter(context, twice.source);
     expect(run.attempts.map((a) => a.result.status)).toEqual(['partial', 'partial']);
     expect(run.status).toBe('failed');
+  });
+
+  it('stops after a reply cut off at the output limit (#550)', async () => {
+    const { source } = perTaskCall([{ text: 'a', cutOff: true }, letter()]);
+    expect((await writeCoverLetter(context, source)).attempts).toHaveLength(1);
   });
 
   it('stops after a cancelled call, and before a call when canStart says no', async () => {

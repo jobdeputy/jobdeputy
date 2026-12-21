@@ -59,6 +59,8 @@ export function promptVersion(task: Task<unknown, unknown>): string {
 export type PartialReason =
   | 'turn-limit'
   | 'token-limit'
+  /** #550: one reply was cut off at maxTokens; the same input would end the same way. */
+  | 'output-limit'
   | 'timeout'
   | 'cancelled'
   | 'no-structured-output';
@@ -128,7 +130,7 @@ async function* untilAborted<T>(stream: AsyncIterable<T>, signal?: AbortSignal):
   }
 }
 
-/** At most this many rejected fields are kept for the log. */
+/** At most this many rejected fields are kept for the log (a broken or cut-off reply always is). */
 const REJECTED_FIELDS_MAX = 10;
 
 /** Counts every model call and its tokens, whatever way the call ends. */
@@ -136,6 +138,10 @@ class MeteredModel extends Model {
   readonly usage: TaskUsage = { calls: 0, inputTokens: 0, outputTokens: 0 };
   /** Why replies were not valid output (ResultBase.rejectedFields). */
   readonly rejected = new Set<string>();
+  /** The last reply's tool input so far: '' when it wrote none (plain text, reasoning). */
+  private reply = '';
+  /** The last reply filled in the schema tool, but not with JSON. */
+  notJson = false;
 
   constructor(
     private readonly inner: Model,
@@ -145,10 +151,12 @@ class MeteredModel extends Model {
   }
 
   private check(reply: string): void {
+    this.notJson = false;
     let value: unknown;
     try {
       value = JSON.parse(reply);
     } catch {
+      this.notJson = true;
       this.reject(NOT_JSON);
       return;
     }
@@ -158,8 +166,14 @@ class MeteredModel extends Model {
     }
   }
 
-  reject(why: string): void {
-    if (this.rejected.size < REJECTED_FIELDS_MAX) this.rejected.add(why);
+  /** The reply was cut off: named only when it was filling in the fields, not writing text. */
+  cutOff(): void {
+    if (this.reply !== '') this.reject(CUT_OFF);
+  }
+
+  private reject(why: string): void {
+    const whole = why === NOT_JSON || why === CUT_OFF;
+    if (whole || this.rejected.size < REJECTED_FIELDS_MAX) this.rejected.add(why);
   }
 
   override get modelId(): string | undefined {
@@ -176,7 +190,7 @@ class MeteredModel extends Model {
 
   async *stream(messages: Message[], options?: StreamOptions): AsyncIterable<ModelStreamEvent> {
     this.usage.calls += 1;
-    let reply = '';
+    this.reply = '';
     for await (const event of untilAborted(
       this.inner.stream(messages, options),
       options?.cancelSignal,
@@ -186,11 +200,8 @@ class MeteredModel extends Model {
         this.usage.outputTokens += event.usage.outputTokens ?? 0;
       }
       if (event.type === 'modelContentBlockDeltaEvent' && event.delta.type === 'toolUseInputDelta')
-        reply += event.delta.input;
-      if (event.type === 'modelContentBlockStopEvent' && reply !== '') {
-        this.check(reply);
-        reply = '';
-      }
+        this.reply += event.delta.input;
+      if (event.type === 'modelContentBlockStopEvent' && this.reply !== '') this.check(this.reply);
       yield event;
     }
   }
@@ -271,11 +282,10 @@ export async function runTask<I, O>(
     // #550: the model answered, but its reply was cut off or broken. The same input would end the
     // same way, so this is a result (counted and stored), not an error for the queue to repeat.
     if (error instanceof MaxTokensError) {
-      model.reject(CUT_OFF);
-      return partial('token-limit');
+      model.cutOff();
+      return partial('output-limit');
     }
-    if (error instanceof ModelError && model.rejected.has(NOT_JSON))
-      return partial('no-structured-output');
+    if (error instanceof ModelError && model.notJson) return partial('no-structured-output');
     throw error;
   }
 }

@@ -154,8 +154,8 @@ describe('runTask', () => {
   });
 
   it.each([
-    ['cut off at the output limit', '{"score":10}', 'maxTokens', 'token-limit'],
-    ['cut off at the output limit', '{"score": 1', 'maxTokens', 'token-limit'],
+    ['cut off at the output limit', '{"score":10}', 'maxTokens', 'output-limit'],
+    ['cut off at the output limit', '{"score": 1', 'maxTokens', 'output-limit'],
     ['not JSON', '{"score": 1', 'toolUse', 'no-structured-output'],
   ] as const)(
     'ends partial, never thrown to the queue: %s (%s, %s) (#550)',
@@ -168,6 +168,31 @@ describe('runTask', () => {
       expect(calls()).toBe(1);
     },
   );
+
+  it('ends a broken reply partial however many fields were wrong before it (#550)', async () => {
+    const fields = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, z.string()]));
+    const wide = defineTask({ ...task, schema: z.object(fields) as never });
+    const replies = [toolReply('{}', 'toolUse'), toolReply('{"f0": ', 'toolUse')];
+    const { source, calls } = streaming(() => (replies.shift() as (typeof replies)[number])());
+    const result = await runTask(wide, 'x', source);
+    expect(result).toMatchObject({ status: 'partial', reason: 'no-structured-output' });
+    expect(result.rejectedFields).toHaveLength(11);
+    expect(result.rejectedFields).toContain('not JSON');
+    expect(calls()).toBe(2);
+  });
+
+  it('names no field when plain text was cut off (#550)', async () => {
+    const { source } = streaming(async function* () {
+      yield { type: 'modelMessageStartEvent', role: 'assistant' };
+      yield { type: 'modelContentBlockStartEvent' };
+      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text: 'Well' } };
+      yield { type: 'modelContentBlockStopEvent' };
+      yield { type: 'modelMessageStopEvent', stopReason: 'maxTokens' };
+    });
+    const result = await runTask(task, 'x', source);
+    expect(result).toMatchObject({ status: 'partial', reason: 'output-limit' });
+    expect(result).not.toHaveProperty('rejectedFields');
+  });
 
   it('stops when the caller cancels', async () => {
     const controller = new AbortController();

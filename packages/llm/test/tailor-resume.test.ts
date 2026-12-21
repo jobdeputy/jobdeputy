@@ -311,7 +311,7 @@ describe('tailorResumeTask prompt', () => {
  * A stub that answers every model call of the n-th task call with the n-th reply (the source
  * builds one model per task call), and records each task call's first prompt.
  */
-function perTaskCall(replies: ({ tool: TailoredParts } | { text: string })[]) {
+function perTaskCall(replies: ({ tool: TailoredParts } | { text: string; cutOff?: boolean })[]) {
   const prompts: string[] = [];
   const source = stubSource((_, messages) => {
     const n = source.maxTokensSeen.length - 1;
@@ -433,6 +433,14 @@ describe('tailorResume', () => {
     const run = await tailorResume(input, source);
     expect(run.attempts.map((a) => a.result.status)).toEqual(['partial', 'ok']);
     expect(run.status).toBe('ok');
+  });
+
+  it('stops after a reply cut off at the output limit: the same call would end the same way (#550)', async () => {
+    const { source } = perTaskCall([{ text: 'a', cutOff: true }, { tool: clean() }]);
+    const run = await tailorResume(input, source);
+    expect(run.attempts.map((a) => a.result)).toEqual([
+      expect.objectContaining({ status: 'partial', reason: 'output-limit' }),
+    ]);
   });
 
   it('stops after a call that was cancelled, keeping nothing', async () => {

@@ -23,7 +23,7 @@ export const COVER_LETTER_MAX_ITERATIONS = 3;
 export const LETTER_DESCRIPTION_CHARS = 6_000;
 
 /** Partial reasons that end the run rather than trying again. */
-const STOPPING = new Set(['cancelled', 'timeout']);
+const STOPPING = new Set(['cancelled', 'timeout', 'output-limit']);
 
 export interface CoverLetterInput extends LetterContext {
   /** A repair: the previous draft and what was wrong with it. */
