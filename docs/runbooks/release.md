@@ -26,6 +26,9 @@ A pull request's browser tests run on three devices; `main` runs all seven ([tes
 3. **A broken runner or a stopped run** (browsers not installed, a cancelled part): **Re-run failed jobs** on that run. When it passes, the issue closes by itself. A part that ran out of time twice is a test that hangs on that device: treat it as a real break.
 4. **A release held with "main's browser tests on this build have not ended after 30 minutes":** the release read the holds while that run was still going (runners busy, or a short soak). Wait for the run the message links, then approve the release if it passed, or reject it if it opened a hold. The wait is the repository variable `JD_WEB_WAIT_MINUTES` (default 30).
 5. **To release anyway:** close the issue by hand. The next run on `main` that does not pass opens a new one.
+6. **A release that reached *Hold for review* while the issue was open keeps waiting after it closes** (seen 2026-12-21: the issue closed 79 seconds after a release read it). Approve that release, or leave it: the next release carries the same changes, and an older run does not put its build back over a newer one.
+
+A part that runs out of time is most often not the tests: until 2026-12-21 a slow Ubuntu mirror could keep a part 20 minutes in *Install the browsers' system libraries*. The packages are now kept in the Actions cache (`scripts/playwright-deps.sh`), so that step downloads only what changed.
 
 The job touches only its own issue. A block you made yourself (the page's **Block releases**) stays until you close it. The **Looks as approved** job is not part of this: it fails on `main` when baselines are out of date, and holds nothing.
 
