@@ -60,6 +60,47 @@ async function continueOn() {
   fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
 }
 
+describe('titles from the résumé (#547)', () => {
+  const queries = new QueryClient();
+  const api = createFakeApi({ delay: 0, checkMs: 0 });
+  const step = (suggested: string[]) => (
+    <QueryClientProvider client={queries}>
+      <ApiContext.Provider value={api}>
+        <StepRoles intro={false} onSaved={vi.fn()} onBack={vi.fn()} suggested={suggested} />
+      </ApiContext.Provider>
+    </QueryClientProvider>
+  );
+  const names = () =>
+    (screen.getAllByRole('checkbox') as HTMLInputElement[]).map((each) => each.value);
+
+  it('offers them, unchecked, in place of the examples', async () => {
+    render(step(['Staff nurse', 'Ward nurse']));
+    await screen.findByLabelText('Job title');
+    expect(names()).toEqual(['Staff nurse', 'Ward nurse']);
+    expect(chip('Staff nurse').checked).toBe(false);
+  });
+
+  it('keeps the examples when there are none', async () => {
+    render(step([]));
+    await screen.findByLabelText('Job title');
+    expect(names()).toEqual(['Software engineer', 'Product engineer', 'Engineering manager']);
+  });
+
+  it('puts them after the chips already there when they arrive late, so none moves', async () => {
+    const view = render(step([]));
+    await screen.findByLabelText('Job title');
+    fireEvent.click(chip('Product engineer'));
+    view.rerender(step(['Staff nurse', 'Software Engineer']));
+    expect(names()).toEqual([
+      'Software engineer',
+      'Product engineer',
+      'Engineering manager',
+      'Staff nurse',
+    ]);
+    expect(chip('Product engineer').checked).toBe(true);
+  });
+});
+
 /** What the status lines say (the step's own, and the loading region's). */
 function statusText(): string {
   return screen
@@ -87,12 +128,13 @@ describe('Set it up, step 2: target roles', () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByLabelText('Job title');
     // The set-up shows three picks; the titles save behind as the next screen opens.
-    fireEvent.click(chip('Engineering manager'));
+    // #547: the résumé's titles, read by now, are the chips.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Senior software engineer' }));
     add('Staff engineer');
     await continueOn();
     expect(await screen.findByRole('heading', { level: 1, name: /Can you work/ })).toBeTruthy();
     await waitFor(async () =>
-      expect(await savedTitles(api)).toEqual(['Engineering manager', 'Staff engineer']),
+      expect(await savedTitles(api)).toEqual(['Senior software engineer', 'Staff engineer']),
     );
   });
 

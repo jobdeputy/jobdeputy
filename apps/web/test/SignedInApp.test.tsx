@@ -185,6 +185,49 @@ describe('the signed-in app', () => {
     expect(save.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(0);
   });
 
+  it('starts the roles from the résumé: its titles to pick, its level already set (#547)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await toStatus(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    const level = (await screen.findByLabelText(
+      'Your level, from your résumé',
+    )) as HTMLSelectElement;
+    expect(level.value).toBe('lead');
+    expect(screen.getByText(/^Level set to Lead/)).toBeTruthy();
+    const title = await screen.findByRole('checkbox', { name: 'Senior software engineer' });
+    // Offered, not chosen for them.
+    expect((title as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(title);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+        seniority: ['lead'],
+      }),
+    );
+  });
+
+  it('keeps “Any level” when the person picks it over the résumé’s (#547)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await toStatus(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    fireEvent.change(await screen.findByLabelText('Your level, from your résumé'), {
+      target: { value: '' },
+    });
+    const level = screen.getByLabelText('Your level, by experience') as HTMLSelectElement;
+    expect(level.value).toBe('');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Senior software engineer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+        version: 1,
+        seniority: [],
+      }),
+    );
+  });
+
   it('takes someone with a profile straight to Job matches (#49)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
@@ -547,10 +590,11 @@ async function toRoles(api: ReturnType<typeof createFakeApi>) {
   await toStatus(api);
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
   await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
-  fireEvent.change(screen.getByLabelText('Your level, by experience'), {
+  fireEvent.change(screen.getByLabelText(/^Your level/), {
     target: { value: 'senior' },
   });
-  fireEvent.click(await screen.findByText('Engineering manager'));
+  // The first title offered: the résumé's own, or an example while it is still being read.
+  fireEvent.click((await screen.findAllByRole('checkbox'))[0] as HTMLElement);
 }
 
 /** The last screen with no résumé read: it asks the name. */

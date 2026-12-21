@@ -31,6 +31,7 @@ import {
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { withHistory } from '@/lib/resume-history.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
+import { suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
@@ -88,6 +89,8 @@ export type GetStartedAnswers = {
   roles?: string[] | undefined;
   status?: (typeof STATUSES)[number] | undefined;
   levels: (typeof LEVELS)[number][];
+  /** #547: the level was picked here ("Any level" too), so the résumé's no longer stands in. */
+  levelPicked?: boolean | undefined;
   setups: (typeof SETUPS)[number][];
   types: (typeof TYPES)[number][];
   city?: string | undefined;
@@ -353,6 +356,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   // names the country by the right-to-work screen.
   const read = useResumeSuggestions({ enabled: index > 0 });
   const country = homeCountry(profile, read.data?.profile);
+  // #547: until a level is picked, the roles screen shows the résumé's; Continue saves what it shows.
+  const guess =
+    answers.levelPicked || answers.levels.length > 0 ? undefined : suggestedLevel(read.data);
+  const levels = guess ? [guess] : answers.levels;
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'
@@ -468,10 +475,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               {/* One dropdown, so the job titles below stay on the same screen. */}
               <SelectField
                 name="level"
-                label={text.kind.level}
-                value={answers.levels[0] ?? ''}
+                label={guess ? text.kind.levelRead : text.kind.level}
+                value={levels[0] ?? ''}
                 onChange={(event) =>
                   update({
+                    levelPicked: true,
                     levels: event.target.value
                       ? [event.target.value as (typeof LEVELS)[number]]
                       : [],
@@ -482,15 +490,20 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   ...LEVELS.map((level) => ({ value: level, label: text.level.options[level] })),
                 ]}
               />
+              {/* It may arrive after the screen opened: said, as nothing else moves. */}
+              <p role="status" className="sr-only">
+                {guess && fill(text.kind.levelSaid, { level: text.level.options[guess] })}
+              </p>
               <StepRoles
                 intro={false}
                 labelledBy="get-started-title"
+                suggested={suggestedTitles(read.data)}
                 onSaved={() => {
-                  saveBehind('level', answers);
+                  saveBehind('level', { ...answers, levels });
                   next();
                 }}
                 onChosen={(roles) => {
-                  const snapshot = { ...answers, roles };
+                  const snapshot = { ...answers, levels, roles };
                   setAnswers(snapshot);
                   saveBehind('roles', snapshot);
                   saveBehind('level', snapshot);
