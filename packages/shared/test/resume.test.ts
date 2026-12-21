@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   displayDate,
+  LEARNING_LABEL,
+  MAX_RESUME_LEARNING,
   printable,
   RESUME_HEADINGS,
   resumeBlocks,
+  resumeText,
   type StructuredResume,
+  structuredResume,
 } from '../src/resume.js';
 import { cutAtWord } from '../src/text.js';
 
@@ -54,6 +58,40 @@ const full: StructuredResume = {
   certifications: [{ id: 'c1', name: 'AWS Certified Developer', issuer: 'AWS', date: '2023' }],
   projects: [{ id: 'p1', name: 'Queue monitor', link: 'github.com/sam/qm', bullets: ['A CLI.'] }],
 };
+
+describe('skills being learned (#635)', () => {
+  const learner = { ...full, learning: ['Rust', 'Kubernetes'] };
+
+  it('stand on a line of their own, last among the skills, labelled', () => {
+    const blocks = resumeBlocks(learner);
+    const at = blocks.findIndex((b) => b.kind === 'skills' && b.group === LEARNING_LABEL);
+    expect(blocks[at]).toEqual({
+      kind: 'skills',
+      group: 'Currently learning',
+      items: 'Rust, Kubernetes',
+    });
+    expect(blocks[at - 1]).toMatchObject({ kind: 'skills', group: 'Cloud' });
+    // The rest of the file is as it is without them.
+    expect(blocks.filter((_, i) => i !== at)).toEqual(resumeBlocks(full));
+  });
+
+  it('show under the Skills heading even with no other skill', () => {
+    const blocks = resumeBlocks({ ...learner, skills: [] });
+    const at = blocks.findIndex((b) => b.kind === 'heading' && b.text === RESUME_HEADINGS.skills);
+    expect(blocks[at + 1]).toMatchObject({ kind: 'skills', group: LEARNING_LABEL });
+  });
+
+  it('are never in the text a score or a check reads', () => {
+    expect(resumeText(learner)).toBe(resumeText(full));
+  });
+
+  it('are at most five, and none is no empty list', () => {
+    const many = Array.from({ length: MAX_RESUME_LEARNING + 1 }, (_, i) => `skill ${i}`);
+    expect(structuredResume.safeParse(learner).success).toBe(true);
+    expect(structuredResume.safeParse({ ...full, learning: many }).success).toBe(false);
+    expect(structuredResume.safeParse({ ...full, learning: [] }).success).toBe(false);
+  });
+});
 
 describe('resumeBlocks', () => {
   it('lays out every section in order, one block per line', () => {

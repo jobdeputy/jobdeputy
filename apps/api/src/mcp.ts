@@ -39,6 +39,7 @@ import {
   learningForJob,
   letterParagraphs,
   limitsForTier,
+  MAX_RESUME_LEARNING,
   MAX_SKILLS,
   MAX_URL_LENGTH,
   type MissingKeywords,
@@ -1462,6 +1463,13 @@ function toolsFor(
             .datetime()
             .describe('The packet’s resume.savedAt: the résumé the draft was written from.'),
           ...tailoredParts.shape,
+          learning: z
+            .array(z.string().trim().min(1).max(60))
+            .max(MAX_RESUME_LEARNING)
+            .optional()
+            .describe(
+              'Only if the person said yes to it for this résumé: skills from the packet’s `missingSkills.learning` for a line of their own, "Currently learning: …". They never count as skills the person has, nor in the score. Leave it out otherwise.',
+            ),
         },
         // A new version each time (and counted): never idempotent.
         annotations: {
@@ -2839,6 +2847,7 @@ function defaultDeps(): McpDeps {
           companyJobsLimit: tailoringDeps.companyJobsLimit,
           jobs: jobsDeps.repo,
           profiles: profileDeps.profiles,
+          skillAnswers: profileDeps.skillAnswers,
           runs: tailoringDeps.runs,
           perDay: profile.agentDraftsPerDay,
           isBeingDeleted: tailoringDeps.isBeingDeleted,

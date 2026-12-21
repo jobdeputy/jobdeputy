@@ -1490,6 +1490,9 @@ export const en = {
         groupN: 'Group {n}',
         itemsUnnamed: 'Skills in group {n}',
         addGroup: 'Add a group',
+        /** #635: the skills being learned, as the file shows them; removed whole. */
+        learning: 'Currently learning: {skills}',
+        removeLearning: 'Remove currently learning',
         removeGroup: 'Remove {group}',
         /** Each group's remove, read out with its name (removeGroup). */
         remove: 'Remove',

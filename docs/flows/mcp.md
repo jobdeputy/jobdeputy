@@ -141,7 +141,7 @@ sequenceDiagram
   M-->>A: the job, and toLearn (its learning skills)
 ```
 
-- **A learning skill is not a skill they have.** Nothing that writes or checks a draft reads `SKILL_ANSWERS`: `save_drafts` and `save_letter_draft` still refuse a skill the résumé and `PROFILE.skills` don't show.
+- **A learning skill is not a skill they have.** `save_drafts` and `save_letter_draft` refuse a skill the résumé and `PROFILE.skills` don't show, wherever a draft claims it. The one place for it is the résumé's own "Currently learning" line (#635, [0015](../decisions/0015-ats-match-score-and-tailored-resumes.md)): with the person's yes, `save_drafts` takes `learning` (at most 5), checks each against `SKILL_ANSWERS` (with `profile:read`) and never counts it in the score.
 - **Lists:** `get_tailoring` and `list_tailorings` sort each score's missing keywords as they answer (`sortMissing`): a skill now on the profile moves to `missingProven`, a learning one to `missingLearning`, one not for them is left out. The stored score never changes. `get_tailoring_packet` gives each job's `missingSkills` (`toAsk`, `learning`). `get_profile` gives the whole list as `skillAnswers`.
 - **Offer:** `set_application_stage` to `offer` answers with `toLearn`: the learning skills kept with that job, or among its keywords. A failed read leaves it out; the stage change stands.
 - **Without `profile:read`** the answers are neither read nor given, and the lists are as stored. A read that used them is noted as a profile read.

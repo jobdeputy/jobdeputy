@@ -16,6 +16,7 @@ import {
   KEYWORD_REPEAT_CAP,
   LETTER_GREETING,
   LETTER_SIGN_OFF,
+  MAX_RESUME_LEARNING,
   problem,
   sortMissing,
   TAILORED_LIMITS,
@@ -68,7 +69,7 @@ export const KEYWORDS_NOTE =
 
 /** #614: what a job's `missingSkills` are for, and that a learning skill is not one they have. */
 export const MISSING_SKILLS_NOTE =
-  'Each job\'s `missingSkills` are the skills among its `keywords` that neither the résumé nor the confirmed skills show. Ask the person only about `toAsk`, each once, and record what they say: "I have it" with save_skills, "I will learn it" or "Not for me" with save_skill_answers. Skills they answered "Not for me" are left out: don\'t ask about them. `learning` are the ones they said they will learn: they do NOT have them, so don\'t ask again and never put one in a résumé or letter, not even as something they are learning.' as const;
+  'Each job\'s `missingSkills` are the skills among its `keywords` that neither the résumé nor the confirmed skills show. Ask the person only about `toAsk`, each once, and record what they say: "I have it" with save_skills, "I will learn it" or "Not for me" with save_skill_answers. Skills they answered "Not for me" are left out: don\'t ask about them. `learning` are the ones they said they will learn: they do NOT have them, so don\'t ask again whether they do, and never write one in a summary, a skill group, a bullet or a letter. A résumé may show them only on its own "Currently learning" line: ask the person whether they want that for this résumé, and only on a yes send the ones they chose as save_drafts\' `learning`. They add nothing to the score.' as const;
 
 /**
  * #273: the rules a cover letter is held to, in plain words: the same as `checkLetter`
@@ -115,7 +116,7 @@ export const TAILORING_GUIDELINES = {
   postings: JOB_TEXT_NOTE,
   keywords: KEYWORDS_NOTE,
   missingSkills: MISSING_SKILLS_NOTE,
-  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. Show the draft to the person, then send it with save_drafts (with this packet's companyKey and resume.savedAt): JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords) run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks use the jobs' keywords as they are when you save (they may have been found since this packet): a refusal lists each issue, so fix them and send it again. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.`,
+  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters; and, only if the person said yes to it, \`learning\` (at most ${MAX_RESUME_LEARNING} skills they said they will learn, for the "Currently learning" line). Everything else comes from the résumé unchanged. Show the draft to the person, then send it with save_drafts (with this packet's companyKey and resume.savedAt): JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords) run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks use the jobs' keywords as they are when you save (they may have been found since this packet): a refusal lists each issue, so fix them and send it again. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.`,
   letter: LETTER_GUIDELINES,
 } as const;
 

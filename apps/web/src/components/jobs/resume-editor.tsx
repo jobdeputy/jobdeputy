@@ -49,6 +49,8 @@ export interface Draft {
     items: string;
     original?: { text: string; items: string[] };
   }[];
+  /** #635: the "Currently learning" skills: kept as they are, or removed. */
+  learning?: string[] | undefined;
   experience: { id: string; label: string; bullets: Point[] }[];
   projects: { id: string; label: string; bullets: Point[] }[];
 }
@@ -83,6 +85,7 @@ export function draftOf(resume: StructuredResume): Draft {
       const items = g.items.join(', ');
       return { key: nextKey(), group: g.group, items, original: { text: items, items: g.items } };
     }),
+    learning: resume.learning,
     experience: distinct(
       resume.experience.map((e) => ({
         id: e.id,
@@ -198,6 +201,7 @@ export function resumeOf(
     })),
   };
   if (!summary) delete resume.summary;
+  if (!draft.learning) delete resume.learning;
   const parsed = structuredResume.safeParse(resume);
   return parsed.success ? { resume: parsed.data } : { problem: text.invalid };
 }
@@ -546,6 +550,23 @@ export function ResumeForm({
               }}
             >
               {text.addGroup}
+            </Button>
+          </div>
+        )}
+        {draft.learning && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-line p-3">
+            <p className="m-0 min-w-0 break-words">
+              {fill(text.learning, { skills: draft.learning.join(', ') })}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={text.removeLearning}
+              onClick={() => {
+                setDraft((was) => ({ ...was, learning: undefined }));
+              }}
+            >
+              {text.remove}
             </Button>
           </div>
         )}
