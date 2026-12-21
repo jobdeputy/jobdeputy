@@ -1373,6 +1373,20 @@ export const en = {
       whereNone: 'Not given',
       /** #52 PR E: under the company's name while applying there waits (0013). */
       coolingDown: 'Cooling down until {date}',
+      /**
+       * #554: under the company's name, for a person who needs visa sponsorship in the job's
+       * country: the posting's word, else its employer's government record (never a promise; no
+       * record shows nothing). The pane says it in full, with its source.
+       */
+      sponsor: {
+        uscis_h1b: 'H-1B: {count} approvals, FY{year}',
+        uscis_h1b_one: 'H-1B: 1 approval, FY{year}',
+        /** A US record with no count or year (not expected). */
+        uscis_h1b_plain: 'Has sponsored H-1B visas',
+        uk_sponsor_register: 'Licensed UK visa sponsor',
+        offered: 'Posting offers sponsorship',
+        not_offered: 'Posting says no sponsorship',
+      },
       /** A job opened here left Matches without this page's doing (another tab, or a crawl). */
       left: '{title} at {company} is no longer in Matches: it was marked as applied elsewhere, or its posting closed.',
     },
@@ -2011,6 +2025,41 @@ export const en = {
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
       /** The AI scored it, and gave no reasons. */
       whyNoReasons: 'The AI scored it without giving its reasons.',
+      /**
+       * #554: visa sponsorship, for a person who needs it in the job's country: the posting's own
+       * word, else its employer's government record, with its source and date. Careful words: a
+       * record is the past, never a promise, and no record shows nothing (never "doesn't sponsor").
+       */
+      sponsor: {
+        title: 'Visa sponsorship',
+        uscis_h1b: 'H-1B: {count} approvals in fiscal year {year} (USCIS)',
+        uscis_h1b_one: 'H-1B: 1 approval in fiscal year {year} (USCIS)',
+        uscis_h1b_plain: 'Has sponsored H-1B visas (USCIS)',
+        uk_sponsor_register: 'Licensed UK visa sponsor (Home Office register)',
+        offered: 'The posting says it offers visa sponsorship.',
+        not_offered: 'The posting says it won’t sponsor a visa.',
+        /** Which employer in the record, and the record's date. */
+        matched: 'Matched to “{name}” in the record, as of {date}.',
+        note: 'Past sponsorship doesn’t promise sponsorship for this job. Ask the employer before you apply.',
+        /** The record's source, a link, then its licence where it asks for a credit. */
+        sourceLabel: 'Source:',
+        sources: {
+          uscis_h1b: {
+            label: 'USCIS H-1B Employer Data Hub',
+            href: 'https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub',
+          },
+          uk_sponsor_register: {
+            label: 'Home Office, Register of licensed sponsors: workers',
+            href: 'https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers',
+          },
+        },
+        /** The Open Government Licence's own attribution words (the UK register's licence). */
+        oglCredit: 'Contains public sector information licensed under the {licence}.',
+        oglLicence: {
+          label: 'Open Government Licence v3.0',
+          href: 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/',
+        },
+      },
       postingTitle: 'What the posting says',
       postingNone: 'The job board didn’t share this posting’s text. Open it on their site.',
       postingCut: 'The posting is longer: the rest is on their site.',

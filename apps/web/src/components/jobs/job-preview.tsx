@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { dayHere, postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -25,7 +26,7 @@ const text = copy.jobsPage.preview;
  * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
  * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
  * #121: first), then one score block (Job fit and its `match`), the steps (`actions`), one
- * About the job group (why it fits, the AI's reasons; the posting's own text, read when it opens
+ * About the job group (why it fits, the AI's reasons; its visa sponsorship, #554; the posting's own text, read when it opens
  * and cut to 10 lines when longer; Open the posting), and its `footer`. Its title takes the focus
  * when it opens, so the change is announced; closing hands the focus back (the caller's job, to
  * the row that opened it).
@@ -168,6 +169,8 @@ export function JobPreview({
               </p>
             )}
           </section>
+          {/* #554: visa sponsorship, for a person who needs it in the job's country. */}
+          <SponsorHistory job={summary} />
           <section aria-labelledby={heads.posting} className="grid gap-3">
             <h4 id={heads.posting} className="m-0 text-sm font-[700]">
               {text.postingTitle}

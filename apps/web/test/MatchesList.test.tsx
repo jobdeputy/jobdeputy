@@ -1186,3 +1186,38 @@ describe('the company cooldown (#52 PR E)', () => {
     ).rejects.toMatchObject({ kind: 'conflict', code: 'cooling-down' });
   });
 });
+
+describe('visa sponsorship on Matches (#554)', () => {
+  /** Matches after a board whose jobs say something of sponsorship (the fake's "sponsors"). */
+  async function renderSponsors(needs: boolean) {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    if (needs) {
+      await api.request('PUT', '/me/applicant', {
+        version: 0,
+        workAuthorization: [{ country: 'US', authorized: false, needsSponsorship: true }],
+      });
+    }
+    await renderList(api, 'https://boards.greenhouse.io/sponsors');
+    await waitFor(() => expect(lastQueries?.getQueryState(['applicant'])?.status).toBe('success'));
+  }
+
+  it('says it under the company, and in full in the pane, for a person who needs it', async () => {
+    await renderSponsors(true);
+    const table = within(screen.getByRole('table', { name: 'Your matches' }));
+    expect(table.getAllByText('H-1B: 24 approvals, FY2025').length).toBeGreaterThan(0);
+    expect(table.getAllByText('Posting offers sponsorship').length).toBeGreaterThan(0);
+    openJob('Senior Backend Engineer');
+    const pane = within(await screen.findByRole('region', { name: 'Visa sponsorship' }));
+    pane.getByText('H-1B: 24 approvals in fiscal year 2025 (USCIS)');
+    pane.getByText(/Matched to “SPONSORS INC” in the record/);
+  });
+
+  it('shows none of it to a person who hasn’t said they need sponsorship', async () => {
+    await renderSponsors(false);
+    expect(screen.queryByText('H-1B: 24 approvals, FY2025')).toBeNull();
+    expect(screen.queryByText('Posting offers sponsorship')).toBeNull();
+    openJob('Senior Backend Engineer');
+    await screen.findByRole('region', { name: 'Senior Backend Engineer' });
+    expect(screen.queryByRole('region', { name: 'Visa sponsorship' })).toBeNull();
+  });
+});
