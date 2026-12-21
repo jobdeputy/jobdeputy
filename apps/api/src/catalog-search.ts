@@ -1,0 +1,290 @@
+import {
+  manifestKey,
+  readLines,
+  readManifest,
+  readShard,
+  type SnapshotLine,
+  shardKey,
+  shardNames,
+} from '@jobdeputy/catalog';
+import type { CatalogSnapshotStore } from '@jobdeputy/db';
+import {
+  adaptersOn,
+  type CatalogSwitches,
+  createLogger,
+  type JobLevel,
+  type JobSponsorship,
+  jobSponsorship,
+  passesSponsorFilter,
+  type SponsorFilter,
+  type TextSponsorship,
+} from '@jobdeputy/shared';
+
+const logger = createLogger('api-catalog-search');
+
+/**
+ * #608 (docs/flows/catalog.md, "Searching the catalog"): the shared catalog's open jobs, searched
+ * for an assistant. It reads the published snapshots only (never a catalog table, never an
+ * employer's site) and nothing about the person. No description text (#517).
+ */
+export interface CatalogSearchDeps {
+  /** Throws while the switches cannot be read: nothing is shown on a guess. */
+  switches: () => Promise<CatalogSwitches>;
+  store: Pick<CatalogSnapshotStore, 'get'>;
+  now: () => number;
+}
+
+/** The switches could not be read: the assistant is told to try again (a 503, not a fault). */
+export class CatalogUnavailableError extends Error {}
+
+/** The IT pack's job families (a test keeps them equal to the pack's). */
+export const SEARCH_FAMILIES = [
+  'software',
+  'data',
+  'cloud',
+  'security',
+  'qa',
+  'it-support',
+  'product',
+  'design',
+  'tpm',
+] as const;
+export type SearchFamily = (typeof SEARCH_FAMILIES)[number];
+
+export const SEARCH_LEVELS = [
+  'intern',
+  'junior',
+  'mid',
+  'senior',
+  'lead',
+  'principal',
+  'manager',
+  'director',
+  'executive',
+] as const satisfies readonly JobLevel[];
+
+export const SEARCH_PAGE = 20;
+export const SEARCH_PAGE_MAX = 50;
+/** How long a container keeps a file it read: a closed job leaves an answer within this. */
+export const SEARCH_CACHE_MS = 5 * 60_000;
+/** The most jobs a container keeps between calls; past it, files are read again. */
+export const SEARCH_CACHE_JOBS = 30_000;
+
+export interface CatalogSearch {
+  /** ISO 3166-1 alpha-2; "UK" is read as GB. */
+  country: string;
+  query?: string | undefined;
+  place?: string | undefined;
+  family?: SearchFamily | undefined;
+  level?: JobLevel | undefined;
+  remote?: boolean | undefined;
+  sponsor?: SponsorFilter | undefined;
+  offset?: number | undefined;
+  limit?: number | undefined;
+}
+
+export interface FoundJob {
+  title: string;
+  companyName: string;
+  jobUrl: string;
+  applyUrl?: string;
+  locations: string[];
+  workplace?: string;
+  employmentType?: string;
+  salary?: SnapshotLine['salary'];
+  postedAt?: string;
+  firstSeenAt: string;
+  family?: string;
+  level?: JobLevel;
+  sponsorship?: JobSponsorship;
+  /** A credit the job's source requires shown. */
+  credit?: string;
+}
+
+export interface CatalogSearchAnswer {
+  jobs: FoundJob[];
+  total: number;
+  nextOffset?: number;
+  /** The countries whose jobs may be shown now. Empty: the catalog shows nothing yet. */
+  countries: string[];
+  /** Some files could not be read: there may be more jobs than these. */
+  partial?: true;
+}
+
+/** A job as the container keeps it: the answer's fields, and what the filters read. */
+interface Kept {
+  job: FoundJob;
+  adapter: string;
+  title: string[];
+  text: string[];
+  place: string[];
+  at: number;
+}
+
+type Cache = Map<string, { at: number; jobs: Kept[] }>;
+
+/** Words as they are compared: lowercase, no accents; "c++", "c#" and ".net" stay whole. */
+export const searchWords = (text: string): string[] =>
+  text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .match(/\.?[\p{L}\p{N}]+[+#]*/gu) ?? [];
+
+/** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
+const holds = (text: readonly string[], asked: readonly string[]) =>
+  asked.every((word) =>
+    text.some((have) => (word.length <= 2 ? have === word : have.startsWith(word))),
+  );
+
+const LINK = /^https?:\/\//i;
+
+function kept(line: SnapshotLine): Kept | undefined {
+  // Only what a person can open: a link that is no web address is never given to an assistant.
+  if (typeof line.title !== 'string' || !LINK.test(line.jobUrl ?? '')) return undefined;
+  const companyName = line.companyName ?? line.boardKey.slice(line.boardKey.indexOf(':') + 1);
+  const locations = line.locations.map((place) => place.text);
+  const sponsorship = jobSponsorship(line.facets?.sponsorship as TextSponsorship, line.sponsor);
+  const posted = Date.parse(line.postedAt ?? '');
+  const seen = Date.parse(line.firstSeenAt);
+  const title = searchWords(line.title);
+  return {
+    job: {
+      title: line.title,
+      companyName,
+      jobUrl: line.jobUrl,
+      ...(line.applyUrl && LINK.test(line.applyUrl) ? { applyUrl: line.applyUrl } : {}),
+      locations,
+      ...(line.workplace ? { workplace: line.workplace } : {}),
+      ...(line.employmentType ? { employmentType: line.employmentType } : {}),
+      ...(line.salary ? { salary: line.salary } : {}),
+      ...(line.postedAt ? { postedAt: line.postedAt } : {}),
+      firstSeenAt: line.firstSeenAt,
+      ...(line.family ? { family: line.family } : {}),
+      ...(line.level ? { level: line.level } : {}),
+      ...(sponsorship ? { sponsorship } : {}),
+      ...(line.source.credit ? { credit: line.source.credit } : {}),
+    },
+    adapter: line.source.adapter,
+    title,
+    text: [...title, ...searchWords(companyName)],
+    place: searchWords(
+      line.locations.flatMap((p) => [p.text, p.city ?? '', p.region ?? '']).join(' '),
+    ),
+    at: Number.isNaN(posted) ? (Number.isNaN(seen) ? 0 : seen) : posted,
+  };
+}
+
+/** A family's open jobs, or `undefined` when a file of it could not be read. */
+async function familyJobs(
+  store: CatalogSearchDeps['store'],
+  placement: { country: string; field: string; family: string },
+  family: { shards: number; files: Record<string, { seq: number }> },
+): Promise<Kept[] | undefined> {
+  const jobs: Kept[] = [];
+  // One file at a time: a file's text is let go before the next is read.
+  for (const name of shardNames(family.shards)) {
+    const committed = family.files[name];
+    // Never written: no job of the family falls in it.
+    if (committed === undefined) continue;
+    const key = shardKey(placement, name);
+    try {
+      const stored = await store.get(key);
+      if (stored === undefined) throw new Error('The manifest names a file that is not there');
+      for (const line of readLines(readShard(stored.text), committed.seq, 0).jobs) {
+        const job = kept(line);
+        if (job) jobs.push(job);
+      }
+    } catch (error) {
+      logger.error('Could not read a catalog snapshot', { key, error: error as Error });
+      return undefined;
+    }
+  }
+  return jobs;
+}
+
+/** Keeps a family's jobs for the next calls, dropping the oldest kept past the cap. */
+function keep(cache: Cache, key: string, jobs: Kept[], at: number): void {
+  cache.delete(key);
+  if (jobs.length > SEARCH_CACHE_JOBS) return;
+  let held = jobs.length;
+  for (const entry of cache.values()) held += entry.jobs.length;
+  for (const [oldest, entry] of cache) {
+    if (held <= SEARCH_CACHE_JOBS) break;
+    held -= entry.jobs.length;
+    cache.delete(oldest);
+  }
+  cache.set(key, { at, jobs });
+}
+
+/**
+ * The search, with its container's cache. Only launched fields and countries are shown, and only
+ * sources whose adapter is on (the switches are asked at every call, never cached with the jobs).
+ */
+export function catalogSearcher(deps: CatalogSearchDeps) {
+  const cache: Cache = new Map();
+
+  return async (search: CatalogSearch): Promise<CatalogSearchAnswer> => {
+    const switches = await deps.switches().catch((error: unknown) => {
+      throw new CatalogUnavailableError('Could not read the catalog switches', { cause: error });
+    });
+    const on = new Set<string>(adaptersOn(switches));
+    const countries =
+      on.size > 0 && switches.launched.fields.length > 0 ? [...switches.launched.countries] : [];
+    const asked = search.country.toUpperCase();
+    const country = asked === 'UK' ? 'GB' : asked;
+    if (!countries.includes(country)) return { jobs: [], total: 0, countries };
+
+    const words = searchWords(search.query ?? '');
+    const place = searchWords(search.place ?? '');
+    const matches = ({ job, ...have }: Kept) =>
+      on.has(have.adapter) &&
+      (search.level === undefined || job.level === search.level) &&
+      (search.remote !== true || job.workplace === 'remote') &&
+      passesSponsorFilter(job.sponsorship, search.sponsor) &&
+      holds(have.place, place) &&
+      holds(have.text, words);
+
+    const found: Kept[] = [];
+    let partial = false;
+    for (const field of switches.launched.fields) {
+      const stored = await deps.store.get(manifestKey(country.toLowerCase(), field));
+      if (stored === undefined) continue;
+      const { families } = readManifest(stored.text);
+      for (const [name, family] of Object.entries(families)) {
+        if (search.family !== undefined && name !== search.family) continue;
+        const placement = { country: country.toLowerCase(), field, family: name };
+        const key = `${placement.country}/${field}/${name}`;
+        const held = cache.get(key);
+        let jobs = held && deps.now() - held.at < SEARCH_CACHE_MS ? held.jobs : undefined;
+        if (jobs === undefined) {
+          jobs = await familyJobs(deps.store, placement, family);
+          if (jobs === undefined) {
+            partial = true;
+            continue;
+          }
+          keep(cache, key, jobs, deps.now());
+        }
+        for (const job of jobs) if (matches(job)) found.push(job);
+      }
+    }
+    // Every word in the title first, then the newest; the link settles a tie, so pages hold still.
+    const ranked = found
+      .map((entry) => ({ entry, inTitle: holds(entry.title, words) ? 0 : 1 }))
+      .sort(
+        (a, b) =>
+          a.inTitle - b.inTitle ||
+          b.entry.at - a.entry.at ||
+          (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
+      );
+    const offset = search.offset ?? 0;
+    const end = offset + Math.min(search.limit ?? SEARCH_PAGE, SEARCH_PAGE_MAX);
+    return {
+      jobs: ranked.slice(offset, end).map(({ entry }) => entry.job),
+      total: ranked.length,
+      ...(end < ranked.length ? { nextOffset: end } : {}),
+      countries,
+      ...(partial ? { partial: true as const } : {}),
+    };
+  };
+}

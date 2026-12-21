@@ -1,0 +1,246 @@
+import { manifestKey, type SnapshotLine, shardKey, shardText } from '@jobdeputy/catalog';
+import { type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js';
+import {
+  CatalogUnavailableError,
+  catalogSearcher,
+  SEARCH_CACHE_MS,
+  SEARCH_FAMILIES,
+  searchWords,
+} from '../src/catalog-search.js';
+
+const line = (id: string, over: Partial<SnapshotLine> = {}): SnapshotLine => ({
+  boardKey: 'greenhouse:acme',
+  jobId: id,
+  title: 'Backend Engineer',
+  jobUrl: `https://boards.greenhouse.io/acme/jobs/${id}`,
+  companyName: 'Acme',
+  locations: [{ text: 'Seattle, WA', city: 'Seattle', region: 'WA', country: 'US' }],
+  countries: ['US'],
+  field: 'it',
+  family: 'software',
+  occ: { method: 'rule', confidence: 1 },
+  classifierVersion: 5,
+  firstSeenAt: '2026-12-01T00:00:00.000Z',
+  changedAt: '2026-12-01T00:00:00.000Z',
+  rev: 1,
+  dupKey: id,
+  hasDescription: false,
+  source: { adapter: 'greenhouse' },
+  seq: 1,
+  ...over,
+});
+
+const ON = catalogSwitches.parse({
+  enabled: true,
+  adapters: { greenhouse: { enabled: true } },
+  launched: { fields: ['it'], countries: ['US', 'GB'] },
+});
+
+/** A published country: each family one file, as the publisher writes it. */
+function published(families: Record<string, SnapshotLine[]>, country = 'us') {
+  const files = new Map<string, string>();
+  const manifest = {
+    v: 1,
+    country,
+    field: 'it',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    families: Object.fromEntries(
+      Object.entries(families).map(([family, lines]) => {
+        files.set(
+          shardKey({ country, field: 'it', family }, '1-0'),
+          shardText({ seq: 1, lines, gone: [] }),
+        );
+        const jobs = lines.length;
+        return [
+          family,
+          { seq: 1, shards: 1, files: { '1-0': { seq: 1, jobs } }, jobs, updatedAt: 'x' },
+        ];
+      }),
+    ),
+  };
+  files.set(manifestKey(country, 'it'), JSON.stringify(manifest));
+  return files;
+}
+
+function searcher(files: Map<string, string>, switches: CatalogSwitches = ON) {
+  const state = { now: 0, switches };
+  const get = vi.fn(async (key: string) => {
+    const text = files.get(key);
+    return text === undefined ? undefined : { text, version: 'v' };
+  });
+  const search = catalogSearcher({
+    switches: async () => state.switches,
+    store: { get },
+    now: () => state.now,
+  });
+  return { search, get, state };
+}
+
+const ids = (answer: { jobs: { jobUrl: string }[] }) =>
+  answer.jobs.map((job) => job.jobUrl.split('/').pop());
+
+describe('the catalog search (#608)', () => {
+  it('offers exactly the IT pack’s families', () => {
+    expect([...SEARCH_FAMILIES].sort()).toEqual([...IT_FAMILIES].sort());
+  });
+
+  it('gives a job’s summary and links, never the catalog’s own fields', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { level: 'senior', source: { adapter: 'greenhouse', credit: 'Via X' } }),
+        ],
+      }),
+    );
+    expect(await search({ country: 'us' })).toEqual({
+      jobs: [
+        {
+          title: 'Backend Engineer',
+          companyName: 'Acme',
+          jobUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+          locations: ['Seattle, WA'],
+          firstSeenAt: '2026-12-01T00:00:00.000Z',
+          family: 'software',
+          level: 'senior',
+          credit: 'Via X',
+        },
+      ],
+      total: 1,
+      countries: ['US', 'GB'],
+    });
+  });
+
+  it('filters by words, place, family, level, remote and sponsorship', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1'),
+          line('2', { title: 'C++ Engineer', workplace: 'remote', level: 'senior' }),
+          line('3', { companyName: 'Zürich Labs', locations: [{ text: 'Austin, TX' }] }),
+          line('4', { facets: { sponsorship: 'not_offered' }, title: 'Go Developer' }),
+          line('5', { facets: { sponsorship: 'offered' }, title: 'Google Ads Developer' }),
+        ],
+        data: [line('6', { family: 'data', title: 'Data Engineer' })],
+      }),
+    );
+    const found = async (filters: object) =>
+      ids(await search({ country: 'US', ...filters })).sort();
+    expect(await found({})).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(await found({ query: 'engin' })).toEqual(['1', '2', '3', '6']);
+    expect(await found({ query: 'c++' })).toEqual(['2']);
+    expect(await found({ query: 'go' })).toEqual(['4']);
+    expect(await found({ query: 'zurich backend' })).toEqual(['3']);
+    expect(await found({ place: 'austin' })).toEqual(['3']);
+    expect(await found({ family: 'data' })).toEqual(['6']);
+    expect(await found({ level: 'senior' })).toEqual(['2']);
+    expect(await found({ remote: true })).toEqual(['2']);
+    expect(await found({ sponsor: 'sponsors' })).toEqual(['5']);
+    expect(await found({ sponsor: 'not_wont' })).toEqual(['1', '2', '3', '5', '6']);
+  });
+
+  it('puts a match in the title first, then the newest, and pages without gaps', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { postedAt: '2026-12-01T00:00:00Z' }),
+          line('2', { postedAt: '2026-12-05T00:00:00Z' }),
+          line('3', { title: 'Developer', companyName: 'Backend Co', postedAt: '2026-12-09' }),
+        ],
+      }),
+    );
+    const first = await search({ country: 'US', query: 'backend', limit: 2 });
+    expect([ids(first), first.total, first.nextOffset]).toEqual([['2', '1'], 3, 2]);
+    const rest = await search({ country: 'US', query: 'backend', limit: 2, offset: 2 });
+    expect([ids(rest), rest.nextOffset]).toEqual([['3'], undefined]);
+  });
+
+  it('leaves out duplicates, and links that are no web address', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1'),
+          line('2', { dupOf: 'lever:acme#1' }),
+          line('3', { jobUrl: 'javascript:alert(1)' }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US' }))).toEqual(['1']);
+  });
+
+  it('shows nothing, and reads nothing, where the catalog is off or not launched', async () => {
+    const files = published({ software: [line('1')] });
+    const off = searcher(files, { ...ON, enabled: false });
+    expect(await off.search({ country: 'US' })).toEqual({ jobs: [], total: 0, countries: [] });
+    const unlaunched = searcher(files, { ...ON, launched: { fields: [], countries: ['US'] } });
+    expect((await unlaunched.search({ country: 'US' })).countries).toEqual([]);
+    const elsewhere = searcher(files);
+    expect(await elsewhere.search({ country: 'IN' })).toEqual({
+      jobs: [],
+      total: 0,
+      countries: ['US', 'GB'],
+    });
+    for (const { get } of [off, unlaunched, elsewhere]) expect(get).not.toHaveBeenCalled();
+  });
+
+  it('hides a source as soon as its adapter is switched off, cached jobs included', async () => {
+    const { search, state } = searcher(
+      published({
+        software: [line('1'), line('2', { source: { adapter: 'lever' } })],
+      }),
+      { ...ON, adapters: { greenhouse: { enabled: true }, lever: { enabled: true } } },
+    );
+    expect((await search({ country: 'US' })).total).toBe(2);
+    state.switches = ON;
+    expect(ids(await search({ country: 'US' }))).toEqual(['1']);
+  });
+
+  it('reads a file again only once its time is up', async () => {
+    const files = published({ software: [line('1')] });
+    const { search, get, state } = searcher(files);
+    const shard = shardKey({ country: 'us', field: 'it', family: 'software' }, '1-0');
+    const reads = () => get.mock.calls.filter(([key]) => key === shard).length;
+    await search({ country: 'US' });
+    await search({ country: 'US' });
+    expect(reads()).toBe(1);
+    files.set(shard, shardText({ seq: 1, lines: [], gone: [] }));
+    state.now = SEARCH_CACHE_MS;
+    expect((await search({ country: 'US' })).total).toBe(0);
+    expect(reads()).toBe(2);
+  });
+
+  it('answers from the other families when a file cannot be read, and says so', async () => {
+    const files = published({ software: [line('1')], data: [line('2', { family: 'data' })] });
+    files.set(shardKey({ country: 'us', field: 'it', family: 'data' }, '1-0'), 'not a file');
+    const { search } = searcher(files);
+    const answer = await search({ country: 'US' });
+    expect([ids(answer), answer.partial]).toEqual([['1'], true]);
+  });
+
+  it('reads "UK" as GB, and a launched country with no file yet as no jobs', async () => {
+    const { search } = searcher(published({ software: [line('1')] }, 'gb'));
+    expect((await search({ country: 'uk' })).total).toBe(1);
+    expect((await search({ country: 'US' })).total).toBe(0);
+  });
+
+  it('is unavailable while the switches can’t be read', async () => {
+    const search = catalogSearcher({
+      switches: async () => Promise.reject(new Error('ssm')),
+      store: { get: async () => undefined },
+      now: () => 0,
+    });
+    await expect(search({ country: 'US' })).rejects.toBeInstanceOf(CatalogUnavailableError);
+  });
+
+  it('splits words as they are asked for', () => {
+    expect(searchWords('Sr. C#/.NET Engineer (São Paulo)')).toEqual([
+      'sr',
+      'c#',
+      '.net',
+      'engineer',
+      'sao',
+      'paulo',
+    ]);
+  });
+});

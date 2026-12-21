@@ -1974,6 +1974,8 @@ export class CellStack extends Stack {
       const mcpApi = new AppFunction(this, 'McpApi', {
         entry: 'apps/api/src/mcp.ts',
         timeout: Duration.seconds(15),
+        // #608: search_jobs holds a country's published jobs in memory while it filters them.
+        memorySize: 1024,
         removalPolicy,
         environment: {
           MCP_CLIENT_IDS: [
@@ -2158,6 +2160,22 @@ export class CellStack extends Stack {
             ...tailoring.letterFiles,
             documents.bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/structured-*`),
           ],
+        }),
+      );
+      // #608: search_jobs reads the catalog's published files, and nothing else of the catalog in
+      // S3. Listing that prefix alone tells a file that is not there yet from a real refusal
+      // (`CatalogSnapshotStore`).
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:GetObject'],
+          resources: [documents.bucket.arnForObjects('catalog/snapshots/v1/*')],
+        }),
+      );
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [documents.bucket.bucketArn],
+          conditions: { StringLike: { 's3:prefix': ['catalog/snapshots/v1/*'] } },
         }),
       );
       // A profile not saved yet shows the sign-in email (as GET /me/profile does).

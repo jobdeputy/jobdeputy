@@ -4,6 +4,7 @@ import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import type { Decision } from '../src/authorize.js';
+import { CatalogUnavailableError } from '../src/catalog-search.js';
 import {
   agentRatingsAudit,
   agentReadAudit,
@@ -60,6 +61,7 @@ function deps(over: Partial<McpDeps> = {}) {
     resource: `https://${DOMAIN}/mcp`,
     profile: api({ version: 1, firstName: 'Ada' }),
     jobs: api({ companies: [] }),
+    searchCatalog: vi.fn(async () => ({ jobs: [], total: 0, countries: ['US'] })),
     documents: api({ documents: [] }),
     crawls: api({ crawls: [] }),
     tailoring: api({ tailorings: [] }),
@@ -193,6 +195,7 @@ describe('the MCP server (#122)', () => {
       'save_letter_draft',
       'save_ratings',
       'save_skills',
+      'search_jobs',
       'set_application_stage',
     ]);
     // #244: Claude's directory refuses a tool without a title and an explicit read-only or
@@ -916,6 +919,48 @@ describe('bring_job (#386)', () => {
       'location',
       'title',
     ]);
+  });
+});
+
+describe('search_jobs (#608)', () => {
+  const search = (d: McpDeps, args: unknown) =>
+    rpc(d, 'tools/call', { name: 'search_jobs', arguments: args });
+
+  it('answers with the catalog’s jobs, as asked, and starts no search', async () => {
+    const found = { jobs: [{ title: 'Backend Engineer' }], total: 1, countries: ['US'] };
+    const searchCatalog = vi.fn(async () => found as never);
+    const { d, seen } = deps({ searchCatalog });
+    const { body } = await search(d, { country: 'US', query: 'backend', remote: true });
+    expect(JSON.parse(body.result.content[0].text)).toEqual(found);
+    expect(searchCatalog).toHaveBeenCalledWith({ country: 'US', query: 'backend', remote: true });
+    expect(d.startCrawl).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses a bad filter before it searches', async () => {
+    const { d } = deps();
+    for (const args of [{}, { country: 'USA' }, { country: 'US', limit: 500 }]) {
+      expect((await search(d, args)).body.result.isError).toBe(true);
+    }
+    expect(d.searchCatalog).not.toHaveBeenCalled();
+  });
+
+  it('says to try again while the switches can’t be read; any other failure is a fault', async () => {
+    const down = deps({
+      searchCatalog: async () => Promise.reject(new CatalogUnavailableError('ssm down')),
+    });
+    const { res, body } = await search(down.d, { country: 'US' });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code: 'catalog-unavailable' });
+    const broken = deps({ searchCatalog: async () => Promise.reject(new Error('denied')) });
+    expect((await search(broken.d, { country: 'US' })).res.statusCode).toBe(500);
+  });
+
+  it('is not offered where the stack has no catalog', async () => {
+    const { d } = deps();
+    delete d.searchCatalog;
+    const { body } = await rpc(d, 'tools/list');
+    expect(body.result.tools.map((t: { name: string }) => t.name)).not.toContain('search_jobs');
   });
 });
 
@@ -2507,6 +2552,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    search_jobs: { country: 'US' },
     bring_job: {
       title: 'Backend Engineer',
       companyName: 'Acme',
@@ -2535,6 +2581,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       for (const dep of [
         d.profile,
         d.jobs,
+        d.searchCatalog,
         d.documents,
         d.crawls,
         d.tailoring,
