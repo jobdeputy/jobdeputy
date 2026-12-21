@@ -7,6 +7,7 @@ import {
   WORKDAY_TENANT_HOST,
   workdayBoardOf,
 } from '@jobdeputy/shared/bridges';
+import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { describe, expect, it } from 'vitest';
 import { boardFromUrl, WORKDAY_HOST } from '../src/boards.js';
 import { isNeverRead } from '../src/never-read.js';
@@ -55,8 +56,9 @@ const MAY_IMPORT = (path: string) =>
   path === 'apps/api/src/mcp.ts' ||
   // #634: which large employers may be linked to (it asks the catalog's own table, no site).
   path === 'apps/api/src/employer-links.ts' ||
-  // Its list: the type only.
-  path === 'packages/shared/src/workday-employers.ts';
+  // Its lists: the type only.
+  path === 'packages/shared/src/workday-employers.ts' ||
+  path === 'packages/shared/src/employer-sites.ts';
 
 const BRIDGE_IMPORT =
   /from\s+['"](?:@jobdeputy\/shared\/bridges|[./]+(?:shared\/src\/)?bridges\.js)['"]/;
@@ -148,6 +150,14 @@ describe('link-only bridge hosts are never named in server or worker code (#636)
         ).toBe(false);
       }
     }
+  });
+});
+
+describe('large employers’ own sites are never named in server or worker code (#653)', () => {
+  const hosts = EMPLOYER_SITES.map((employer) => new URL(employer.url).host);
+
+  it.each(hosts)('%s', (host) => {
+    expect(serverSources().filter((path) => read(path).includes(host))).toEqual([]);
   });
 });
 
@@ -244,14 +254,18 @@ describe('the bridges module (#498)', () => {
   });
 
   it('is kept out of the shared package’s main entry (only its own path)', () => {
-    expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges|workday-employers/);
+    expect(read('packages/shared/src/index.ts')).not.toMatch(
+      /bridges|workday-employers|employer-sites/,
+    );
   });
 
-  it('gives the large employers’ list to the API only, never to the web app’s bundle (#634)', () => {
+  it('gives the large employers’ lists to the API only, never to the web app’s bundle (#634)', () => {
     const importers = ['apps', 'packages']
       .flatMap((dir) => sources(dir))
       .filter(
-        (path) => /\.tsx?$/.test(path) && /from\s+['"][^'"]*workday-employers/.test(read(path)),
+        (path) =>
+          /\.tsx?$/.test(path) &&
+          /from\s+['"][^'"]*(?:workday-employers|employer-sites)/.test(read(path)),
       );
     expect(importers).toEqual(['apps/api/src/employer-links.ts']);
   });

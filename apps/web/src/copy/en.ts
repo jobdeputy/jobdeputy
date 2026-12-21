@@ -1259,7 +1259,7 @@ export const en = {
         title: 'Employers you’ve saved or applied to',
         link: 'Search jobs at {company}',
       },
-      /** #634: large US employers' own Workday career sites, for a person who searches in the US. */
+      /** #634, #653: large US employers' own career sites, for a person who searches in the US. */
       large: {
         title: 'Large US employers',
         more: 'More employers',

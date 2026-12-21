@@ -298,18 +298,28 @@ const employerSite = (search: EmployerSearch): BridgeSite => ({
   checkedOn: '2026-12-21',
   notes: search.notes ?? 'Keywords and the United States, both applied.',
   gate: 'link_only',
-  url: (filters) => {
-    const words = bridgeText(filters.keywords, BRIDGE_KEYWORDS_MAX);
-    const query = {
-      ...(words && search.keywords ? { [search.keywords]: words } : {}),
-      ...search.us,
-    };
-    const pairs = Object.entries(query).map(
-      ([key, value]) => `${key}=${encodeURIComponent(value)}`,
-    );
-    return pairs.length > 0 ? `${search.page}?${pairs.join('&')}` : search.page;
-  },
+  url: (filters) =>
+    siteSearchUrl(search.page, { keywords: search.keywords, with: search.us }, filters.keywords),
 });
+
+/** What an employer's own search takes in its address. */
+export interface SiteSearch {
+  /** The parameter the keywords go in; none where the address takes none. */
+  keywords?: string | undefined;
+  /** What always goes with them: the United States, as the site writes it. */
+  with?: Readonly<Record<string, string>> | undefined;
+}
+
+/** An employer's own search page, for the keywords. */
+function siteSearchUrl(page: string, search: SiteSearch, keywords: string | undefined): string {
+  const words = bridgeText(keywords, BRIDGE_KEYWORDS_MAX);
+  const query = {
+    ...(words && search.keywords ? { [search.keywords]: words } : {}),
+    ...search.with,
+  };
+  const pairs = Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`);
+  return pairs.length > 0 ? `${page}?${pairs.join('&')}` : page;
+}
 
 /**
  * The bridge sites. Each URL pattern is checked by hand on the site's own search page. When a
@@ -556,13 +566,16 @@ export function employerBridgesFor(
 }
 
 /**
- * #634: a large US employer's Workday career site, as `GET /me/employer-links` gives it (from
- * `workday-employers.ts`, which only the API holds: the web app is sent a few at a time).
+ * #634: a large US employer's career site, as `GET /me/employer-links` gives it (from
+ * `workday-employers.ts` and `employer-sites.ts`, which only the API holds: the web app is sent a
+ * few at a time).
  */
 export interface LinkedEmployer {
   company: string;
   /** The career site, without a search. */
   url: string;
+  /** #653: how a site that is not on Workday takes a search. Absent: a Workday site. */
+  search?: SiteSearch;
 }
 
 /**
@@ -577,7 +590,17 @@ export function largeEmployerBridges(
 ): BridgeLink[] {
   const tenantOf = (url: string) => workdayBoardOf(url)?.tenant.toLowerCase();
   const linked = new Set(personal.map((link) => tenantOf(link.url)));
-  return employers.flatMap(({ company, url }) => {
+  return employers.flatMap(({ company, url, search }) => {
+    if (search) {
+      return [
+        {
+          site: company,
+          company,
+          host: new URL(url).host,
+          url: siteSearchUrl(url, search, filters.keywords),
+        },
+      ];
+    }
     const board = workdayBoardOf(url);
     if (!board || linked.has(board.tenant.toLowerCase())) return [];
     return [

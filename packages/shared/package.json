@@ -13,6 +13,7 @@
     "./auth": "./src/auth.ts",
     "./bridges": "./src/bridges.ts",
     "./workday-employers": "./src/workday-employers.ts",
+    "./employer-sites": "./src/employer-sites.ts",
     "./brought-job": "./src/brought-job.ts",
     "./cover-letter": "./src/cover-letter.ts",
     "./crawl": "./src/crawl.ts",

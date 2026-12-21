@@ -1,3 +1,4 @@
+import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { describe, expect, it, vi } from 'vitest';
 import { EMPLOYER_LINKS_PAGE, employerLinksPage } from '../src/employer-links.js';
@@ -57,13 +58,46 @@ describe('large employers to link to (#634)', () => {
     expect(names(page)).toEqual([0, 1, 2, 3, 5]);
   });
 
-  it('can give every employer of the reviewed list, the largest first', async () => {
+  /** #653: employers whose own search is not on Workday, one of them between two on Workday. */
+  const SITE = {
+    company: 'Employer 9',
+    url: 'https://careers.employer9.example/search/',
+    search: { keywords: 'q', with: { country: 'US' } },
+  };
+
+  it('keeps an employer’s own site, with how it is searched, while the catalog reads Workday', async () => {
+    const employers = [...EMPLOYERS.slice(0, 7), SITE];
+    const on = { adaptersOn: async () => ['workday'], employers };
+    // On the first page, though seven Workday employers come before it.
+    expect(await employerLinksPage(0, on)).toEqual({ employers: [SITE] });
+    const rest = await employerLinksPage(6, { adaptersOn: off, employers });
+    expect(rest).toEqual({ employers: [EMPLOYERS[6], SITE] });
+  });
+
+  it('never gives an own site whose host opted out, nor one whose status can’t be read', async () => {
+    const boardStatus = vi.fn(async () => ({ status: 'opted_out' }));
+    const deps = { adaptersOn: off, employers: [SITE] };
+    expect(await employerLinksPage(0, { ...deps, boardStatus })).toEqual({ employers: [] });
+    expect(boardStatus).toHaveBeenCalledWith('sitemap:careers.employer9.example');
+    const failing = async () => {
+      throw new Error('throttled');
+    };
+    expect(await employerLinksPage(0, { ...deps, boardStatus: failing })).toEqual({
+      employers: [],
+    });
+  });
+
+  it('can give every employer of the reviewed lists, the largest first', async () => {
     const given: string[] = [];
     for (let offset: number | undefined = 0; offset !== undefined; ) {
       const page = await employerLinksPage(offset, { adaptersOn: off });
       given.push(...page.employers.map((e) => e.url));
       offset = page.nextOffset;
     }
-    expect(given).toEqual(WORKDAY_EMPLOYERS.map((e) => e.url));
+    const listed = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES];
+    expect(new Set(given)).toEqual(new Set(listed.map((e) => e.url)));
+    expect(given).toHaveLength(listed.length);
+    const weights = given.map((url) => listed.find((e) => e.url === url)?.weight ?? 0);
+    expect(weights).toEqual([...weights].sort((a, b) => b - a));
   });
 });
