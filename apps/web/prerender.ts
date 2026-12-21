@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'vite';
 import { escapeHtml } from './html-copy.ts';
+import { SOCIAL_CARD_SIZE } from './scripts/social-card-size.ts';
+import type { PageHead } from './src/components/public/page-head.ts';
+import { en } from './src/copy/en.ts';
 import type { PrerenderedPage } from './src/prerender.tsx';
 
 /** Replaces the one match of `pattern`; a page without it fails the build, never ships half done. */
@@ -11,8 +14,31 @@ function replaceOne(html: string, pattern: RegExp, by: string, what: string): st
   return html.replace(pattern, () => by);
 }
 
+/** #605: a page's canonical link, and what a link to it shows in Slack, LinkedIn, X and others. */
+function linkTags({ title, description, url, image }: PageHead): string {
+  const og = {
+    site_name: en.shell.wordmark.join(''),
+    type: 'website',
+    title,
+    description,
+    url,
+    image: image.url,
+    'image:width': String(SOCIAL_CARD_SIZE.width),
+    'image:height': String(SOCIAL_CARD_SIZE.height),
+    'image:alt': image.alt,
+  };
+  return [
+    `<link rel="canonical" href="${escapeHtml(url)}" />`,
+    ...Object.entries(og).map(
+      ([name, value]) => `<meta property="og:${name}" content="${escapeHtml(value)}" />`,
+    ),
+    // X takes the rest from the Open Graph tags.
+    '<meta name="twitter:card" content="summary_large_image" />',
+  ].join('\n    ');
+}
+
 /**
- * The built index.html as one page's own file: its title, description and text. The text is not
+ * The built index.html as one page's own file: its title, description, link tags and text. The text is not
  * displayed (the boot loader shows, as on any page), and the app replaces it as it starts.
  */
 export function pageHtml(shell: string, page: PrerenderedPage): string {
@@ -23,7 +49,7 @@ export function pageHtml(shell: string, page: PrerenderedPage): string {
   let html = replaceOne(
     shell,
     /<title>[^<]*<\/title>/,
-    `<title>${escapeHtml(page.title)}</title>${jsonLd}`,
+    `<title>${escapeHtml(page.title)}</title>\n    ${linkTags(page)}${jsonLd}`,
     'title',
   );
   html = replaceOne(

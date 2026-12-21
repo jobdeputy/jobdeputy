@@ -23,6 +23,10 @@ for (const { path, title, h1 } of PAGES) {
     await expect(page.getByRole('heading', { level: 1, name: h1 })).toBeVisible();
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page).toHaveTitle(title);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      `https://jobdeputy.com${path}`,
+    );
     expect(await page.locator('script[type="application/ld+json"]').count()).toBe(
       path === '/ats-checker' ? 1 : 0,
     );
@@ -36,6 +40,10 @@ test('leaving a page opened from its own file gives the home page its own title'
   await page.getByRole('banner').getByRole('link').first().click();
   await expect(page.getByRole('heading', { level: 1, name: /full-time job/ })).toBeVisible();
   await expect(page).toHaveTitle('JobDeputy: your AI job search partner');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    'https://jobdeputy.com/',
+  );
 });
 
 test('the landing’s own file starts the app at /', async ({ page }) => {

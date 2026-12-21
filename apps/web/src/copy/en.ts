@@ -15,6 +15,9 @@ export const en = {
     /** #563: the split hero's words, top to bottom (the film is on their right). */
     /** #603: the home page's title and description, in the browser tab and search results. */
     tabTitle: 'JobDeputy: your AI job search partner',
+    /** #605: what the picture on a shared link shows (public/social/jobdeputy.png). */
+    socialImageAlt:
+      'JobDeputy: your job search, from the AI you already use. The panda sits on the JobDeputy logo.',
     metaDescription:
       'Use JobDeputy from Claude and other AI assistants, or on the web. It finds the jobs that fit you, tailors your résumé for each one and fills in the forms. You click Submit.',
     /** The small label above the title. */
@@ -3158,6 +3161,8 @@ export const en = {
     tabTitle: 'Free ATS résumé checker: see what the ATS sees',
     metaDescription:
       'Free ATS résumé checker. See your résumé the way an applicant tracking system reads it, your match score for a job, and what to fix first. Read on your device, never uploaded.',
+    /** #605: what the picture on a shared link shows (public/social/ats-checker.png). */
+    socialImageAlt: 'JobDeputy’s free ATS checker. The panda sits on the JobDeputy logo.',
     eyebrow: 'Free ATS checker',
     titleLines: ['Will an ATS read your résumé?', 'Let your deputy check.'],
     subline:

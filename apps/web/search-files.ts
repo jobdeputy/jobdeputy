@@ -1,9 +1,5 @@
-import { CRAWLER_PAGE_URL } from '@jobdeputy/shared/crawler';
 import type { Plugin } from 'vite';
-import { PUBLIC_PATHS } from './src/components/public/public-paths.ts';
-
-/** Prod's address, the only site search engines may list (an infra test ties it to prod's domain). */
-const SITE_ORIGIN = new URL(CRAWLER_PAGE_URL).origin;
+import { PUBLIC_PATHS, SITE_ORIGIN } from './src/components/public/public-paths.ts';
 
 /**
  * The signed-in app's addresses, which hold nothing for a search engine. Each covers what lies

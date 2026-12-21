@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 import { describe, expect, it } from 'vitest';
 import { fillHtmlCopy } from '../html-copy.ts';
 import { pageHtml } from '../prerender.ts';
+import { APP_ONLY_PATHS } from '../search-files.ts';
 import { PUBLIC_PATHS } from '../src/components/public/public-paths.ts';
 import { copy } from '../src/copy/index.ts';
 import { plainMarkup, prerenderedPages } from '../src/prerender.tsx';
@@ -38,6 +39,40 @@ describe('the public pages’ own HTML (#603)', () => {
       return `${page.title}|${page.description}`;
     });
     expect(new Set(heads).size).toBe(pages.length);
+  });
+
+  it('names its one address on prod, and what a shared link to it shows (#605)', () => {
+    const paths = ['/', ...PUBLIC_PATHS];
+    pages.forEach((page, i) => {
+      const html = pageHtml(shell, page);
+      const url = `https://jobdeputy.com${paths[i]}`;
+      const og = (name: string) => {
+        const found = [
+          ...html.matchAll(new RegExp(`<meta property="og:${name}" content="([^"]*)"`, 'g')),
+        ];
+        expect(found, `${page.file} og:${name}`).toHaveLength(1);
+        return found[0]?.[1];
+      };
+      expect(html.match(/<link rel="canonical"/g)).toHaveLength(1);
+      expect(html).toContain(`<link rel="canonical" href="${url}" />`);
+      expect(og('url')).toBe(url);
+      expect(og('title')).toBe(/<title>(.*?)<\/title>/.exec(html)?.[1]);
+      expect(og('description')).toBeTruthy();
+      expect(og('type')).toBe('website');
+      expect(og('image:alt')).toBeTruthy();
+      expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
+      // The picture is one we ship, at the size the tags say, and robots.txt leaves it open.
+      const image = new URL(og('image') ?? '');
+      expect(image.origin).toBe('https://jobdeputy.com');
+      const png = readFileSync(new URL(`../public${image.pathname}`, import.meta.url));
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)].map(String)).toEqual([
+        og('image:width'),
+        og('image:height'),
+      ]);
+      expect(APP_ONLY_PATHS.some((path) => image.pathname.startsWith(path))).toBe(false);
+    });
+    expect(shell).not.toContain('canonical');
   });
 
   it('carries the ATS checker’s words and questions', () => {
@@ -89,7 +124,10 @@ describe('the public pages’ own HTML (#603)', () => {
   });
 
   it('writes text as text: a title cannot close its tag, nor the data its script', () => {
+    const [landing] = pages;
+    if (!landing) throw new Error('No pages');
     const html = pageHtml(shell, {
+      ...landing,
       file: 'x.html',
       title: 'a </title><b>',
       description: '"><b>',

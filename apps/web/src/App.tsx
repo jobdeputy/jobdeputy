@@ -338,6 +338,14 @@ function usePageAddress(pages: boolean, path: string, label: string) {
       document.title = before;
     };
   }, [pages, label]);
+  // #605: the landing's own file names the home page as its one address (canonical), and a browser
+  // may share that address instead of the open one: never while an app page (a job) shows.
+  useEffect(() => {
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (!pages || !canonical) return;
+    canonical.remove();
+    return () => document.head.append(canonical);
+  }, [pages]);
 }
 
 /**
