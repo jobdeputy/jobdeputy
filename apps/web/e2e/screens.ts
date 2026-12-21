@@ -1,6 +1,14 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import type { Page } from '@playwright/test';
-import { confirmProfile, FIRST_STEP, moveToStep, passResumeStep, skipToReview } from './checks.ts';
+import {
+  confirmProfile,
+  FIRST_STEP,
+  hasOwnClock,
+  moveToStep,
+  passResumeStep,
+  serverWork,
+  skipToReview,
+} from './checks.ts';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -651,6 +659,25 @@ export const SCREENS: Screen[] = [
 ];
 
 /** Opens a screen and brings it to the frame its shot shows. */
+/**
+ * Whether the boot loader may be in the screen's shot: on the loader's own screens (the app's
+ * script never arrives), and under a stopped clock (the loader's timers would not run).
+ */
+function showsLoader(screen: Screen): boolean {
+  return Boolean(screen.blockScript) || screen.clockUpTo !== undefined;
+}
+
+/**
+ * #650: the boot loader has left the page. A screen with little to wait for (the credits, the
+ * help page) was ready under the loader, which stays 500 ms once it has been seen and then fades:
+ * on a slow runner it was shot with the loader over it, on a quick one without, and the PR's
+ * comment listed it as changed. At once when the boot was too quick for the loader to be seen.
+ */
+async function loaderGone(page: Page, screen: Screen) {
+  if (showsLoader(screen)) return;
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
+}
+
 export async function showScreen(page: Page, screen: Screen) {
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -663,6 +690,8 @@ export async function showScreen(page: Page, screen: Screen) {
     await page.clock.pauseAt(CLOCK_START);
   } else {
     await page.clock.install({ time: SCREEN_TIME });
+    // #622: the test build's server work passes on this clock, not the wall's (serverWork).
+    hasOwnClock(page);
   }
   await page.goto(screen.path);
   if (screen.clockUpTo !== undefined) {
@@ -678,6 +707,8 @@ export async function showScreen(page: Page, screen: Screen) {
       await page.clock.runFor(CLOCK_STEP);
     }
   }
+  // Before the walk goes on: its steps may stop the clock, which the loader's timers need.
+  await loaderGone(page, screen);
   if (screen.firstStep) {
     await page
       .getByRole('list', { name: 'How your deputy works' })
@@ -708,6 +739,9 @@ export async function showScreen(page: Page, screen: Screen) {
   for (const ready of [screen.ready ?? []].flat()) {
     await page.locator(ready).first().waitFor();
   }
+  // And again at the end: the test build's sign-up (`open`) loads the page a second time, with
+  // a loader of its own.
+  await loaderGone(page, screen);
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -788,11 +822,10 @@ async function uploadResume(page: Page, name: string, stage: string) {
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.alloc(184_320, 'a') });
-  await page
-    .getByRole('list', { name: 'Your résumé' })
-    .getByText(stage)
-    .first()
-    .waitFor({ timeout: 15_000 });
+  const line = page.getByRole('list', { name: 'Your résumé' }).getByText(stage).first();
+  // Only the end of the server's check is hurried (serverWork): a stage on the way shows as it
+  // does to a person, at the wall clock's pace (moved on in steps, the row was caught focused).
+  await (stage === 'Ready' ? serverWork(page, line) : line.waitFor({ timeout: 15_000 }));
 }
 
 /** #124: tailored once (so its sections exist), then the résumé's Edit on Résumés. */
@@ -814,7 +847,7 @@ async function toResumesEdit(page: Page) {
   });
   // Its own row, once it is ready (the only one, so the default): never a row mid-upload.
   const list = page.getByRole('list', { name: 'Your résumés' });
-  await list.getByText('Default').waitFor({ timeout: 20_000 });
+  await serverWork(page, list.getByText('Default'), 20_000);
   await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
 }
@@ -979,7 +1012,7 @@ async function bringWorkdayJob(page: Page, title: string, company: string, link:
   await page.getByLabel('Link to the job (optional)').fill(link);
   await page.getByLabel('The job’s text').fill('Build the services our customers use every day.');
   await page.getByRole('button', { name: 'Add the job' }).click();
-  await page.getByText(`Saved “${title}”. It’s in Matches.`).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText(`Saved “${title}”. It’s in Matches.`));
 }
 
 /** #498 part 2: Also search here with its employers, from three brought Workday jobs. */
@@ -1040,9 +1073,7 @@ async function toJobsWorking(page: Page) {
 /** Search after a link was read: how it went, and its run in the history. */
 async function toJobsDone(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/acme');
-  await page
-    .getByText('Done with boards.greenhouse.io: 12 jobs read.')
-    .waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
   await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
 }
 
@@ -1060,7 +1091,7 @@ async function toMatches(page: Page) {
 /** #576: Matches after a careers page that leads to a Workday board: its tenant as the company. */
 async function toMatchesWorkdayTenant(page: Page) {
   await findJobs(page, 'careers.cadence.com');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   const table = page.getByRole('table', { name: 'Your matches' });
   await table.getByText('Strong fit').filter({ visible: true }).waitFor();
@@ -1070,7 +1101,7 @@ async function toMatchesWorkdayTenant(page: Page) {
 /** #551: Matches with a job that was one of the day's top 3. */
 async function toMatchesDailyPick(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/daily-picks');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByText('Daily pick, Dec 20').filter({ visible: true }).first().waitFor();
 }
@@ -1092,30 +1123,30 @@ async function toBrought(page: Page) {
     .getByLabel('The job’s text')
     .fill('Build the robots that sort parcels. Five years of TypeScript, some Rust.');
   await page.getByRole('button', { name: 'Add the job' }).click();
-  await page.getByText('Saved “Backend Engineer”. It’s in Matches.').waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText('Saved “Backend Engineer”. It’s in Matches.'));
 }
 
 /** #385: the brought job open in Matches: its match to the catalog's posting. */
 async function toBroughtPreview(page: Page) {
   await toBrought(page);
   await page.getByRole('link', { name: 'Open the job' }).click();
-  await page.getByText(/^Matched to “Backend Engineer” at Acme/).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText(/^Matched to “Backend Engineer” at Acme/));
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */
 async function toJobsListWorking(page: Page) {
   await findJobs(page, 'github.com/acme/still-crawling');
-  await page
-    .getByRole('progressbar', { name: '1 of 5 companies read' })
-    .waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('progressbar', { name: '1 of 5 companies read' }));
 }
 
 /** #50: a GitHub list read: its jobs at its companies, and what it passed over. */
 async function toJobsListDone(page: Page) {
   await findJobs(page, 'github.com/SimplifyJobs/New-Grad-Positions');
-  await page
-    .getByText('Done with SimplifyJobs/New-Grad-Positions: 46 jobs read at 4 companies.')
-    .waitFor({ timeout: 30_000 });
+  await serverWork(
+    page,
+    page.getByText('Done with SimplifyJobs/New-Grad-Positions: 46 jobs read at 4 companies.'),
+    30_000,
+  );
   await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
 }
 
@@ -1141,10 +1172,11 @@ async function toMatchesTailored(
   const section = page.getByRole('region', { name: 'Your résumé for Acme' });
   await section.getByRole('button', { name: 'Tailor résumé' }).click();
   // #121: the score is in the Résumé match box, beside Job fit.
-  await page
-    .getByRole('region', { name: 'Résumé match' })
-    .getByText(score, { exact: true })
-    .waitFor({ timeout: 30_000 });
+  await serverWork(
+    page,
+    page.getByRole('region', { name: 'Résumé match' }).getByText(score, { exact: true }),
+    30_000,
+  );
   // The skill gaps, collapsed under one line, opened (I have this).
   if (gaps) {
     await section.getByText(/^Raise your score:/).click();
@@ -1183,16 +1215,16 @@ async function toResumeApproved(page: Page) {
 /** #170: a "skills-gap" company's job tailored: a 4% match, its fit lowered to a stretch. */
 async function toMatchesFitCapped(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/skills-gap');
-  await page
-    .getByText('Done with boards.greenhouse.io: 12 jobs read.')
-    .waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   const section = page.getByRole('region', { name: 'Your résumé for Skills gap' });
   await section.getByRole('button', { name: 'Tailor résumé' }).click();
-  await page.getByText(/lowered to 49: your résumé has 4% of this job’s keywords/).waitFor({
-    timeout: 30_000,
-  });
+  await serverWork(
+    page,
+    page.getByText(/lowered to 49: your résumé has 4% of this job’s keywords/),
+    30_000,
+  );
 }
 
 /** #124: the ready version's Edit opened: the summary, skills, and each entry's points. */
@@ -1238,7 +1270,7 @@ async function toCoverLetter(page: Page) {
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   const section = page.getByRole('region', { name: 'Cover letter', exact: true });
   await section.getByRole('button', { name: 'Write cover letter' }).click();
-  await section.getByText(/from your base résumé\.$/).waitFor({ timeout: 15_000 });
+  await serverWork(page, section.getByText(/from your base résumé\.$/));
   await section.getByRole('button', { name: 'Rewrite' }).waitFor();
 }
 
@@ -1295,7 +1327,7 @@ async function toMatchesApplied(page: Page) {
 /** #287: a job whose company Claude drafted for (the fake's "drafted" board): both drafts shown. */
 async function toAssistantDrafts(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/drafted');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByRole('article', { name: 'Claude drafted a résumé for this company' }).waitFor();
@@ -1316,7 +1348,7 @@ async function toAssistantDraftUsed(page: Page) {
 /** #611: the fake's "skills-drafted" board: Claude's draft has a skills score; it is used. */
 async function toAssistantDraftSkillsUsed(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/skills-drafted');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   const card = page.getByRole('article', { name: 'Claude drafted a résumé for this company' });
@@ -1331,7 +1363,7 @@ async function toAssistantDraftSkillsUsed(page: Page) {
  */
 async function toMatchesCooling(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/cooling-co');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^You reached the limit of 3 applications to Cooling co/).waitFor();
@@ -1341,7 +1373,7 @@ async function toMatchesCooling(page: Page) {
 /** #539: a company held by another job's automatic packet (the fake's "packet"), not the limit. */
 async function toMatchesCoolingHeld(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/packet-co');
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
   await openTab(page, 'Matches');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^Your deputy is applying to Packet co now\./).waitFor();
@@ -1405,25 +1437,27 @@ async function toApplicationsJob(page: Page) {
 /** A link that could not be read, its reason beside it. */
 async function toJobsFailed(page: Page) {
   await findJobs(page, 'unreachable.example.com/careers');
-  await page.getByText('Couldn’t read unreachable.example.com.', { exact: false }).waitFor({
-    timeout: 15_000,
-  });
+  await serverWork(
+    page,
+    page.getByText('Couldn’t read unreachable.example.com.', { exact: false }),
+  );
 }
 
 /** #300: a page read, but nothing on it in a form the deputy reads, and the links it does read. */
 async function toJobsUnreadable(page: Page) {
   await findJobs(page, 'no-readable-jobs.example.com/careers');
-  await page
-    .getByText('Done with no-readable-jobs.example.com, but your deputy can’t read the jobs on')
-    .waitFor({ timeout: 15_000 });
+  await serverWork(
+    page,
+    page.getByText(
+      'Done with no-readable-jobs.example.com, but your deputy can’t read the jobs on',
+    ),
+  );
 }
 
 /** #374: answered from the catalog's last read of a board it cannot read now. */
 async function toJobsHeld(page: Page) {
   await findJobs(page, 'held-board.example.com/careers');
-  await page
-    .getByText('Your deputy can’t read this job board right now.')
-    .waitFor({ timeout: 15_000 });
+  await serverWork(page, page.getByText('Your deputy can’t read this job board right now.'));
 }
 
 /** The free AI runs used up: the reason, and the way on (keywords only). */

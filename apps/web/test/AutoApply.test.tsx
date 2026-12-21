@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchesList } from '../src/components/jobs/matches-list.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
@@ -89,12 +89,18 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     expect(auto.getAttribute('aria-disabled')).toBeNull();
     expect(auto.textContent).not.toContain('Soon');
     const request = vi.spyOn(api, 'request');
+    const listens = vi.spyOn(window, 'addEventListener');
     fireEvent.click(auto);
     expect(await pane.findByText('Did you apply on the employer site?')).toBeTruthy();
     // The board's own form, built from the posting's ID, not the job's stored address.
     const [jobId, url] = link.autoApply.mock.calls[0] ?? [];
     expect(jobId).toMatch(/^[0-9a-f]{32}$/);
     expect(url).toBe('https://job-boards.greenhouse.io/acme/jobs/1');
+    // #649: the page listens for the return from an effect, which React runs a moment after it
+    // draws the question. On a busy runner the event below was sent in that moment, nobody
+    // heard it, and the count was 0 (Deploy dev on main, 2026-12-21). A person is away for
+    // seconds; the test waits until the page listens.
+    await waitFor(() => expect(listens).toHaveBeenCalledWith('focus', expect.any(Function)));
     // Back on the page: Matches read again (the extension may have recorded the job).
     request.mockClear();
     await act(async () => {
