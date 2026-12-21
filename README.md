@@ -81,18 +81,13 @@ JobDeputy is serverless on AWS and written in TypeScript. Slow work, such as rea
 
 ```mermaid
 flowchart TB
-  you([You]) --> web[Web app]
-  you --> ext[Browser extension]
-  you --> ai[AI assistant]
-  web --> api[API<br/>Lambda]
-  ext --> api
-  ai -->|MCP| api
+  web[Web app] --> api[API<br/>Lambda]
+  ext[Browser extension] --> api
+  ai[AI assistant] -->|MCP| api
   api --> db[(DynamoDB<br/>and S3)]
-  db -->|new work| queue[[Queues<br/>SQS]]
-  queue --> workers[Workers<br/>Lambda]
-  workers --> db
-  workers --> sites((Careers<br/>sites))
-  workers --> models((AI<br/>models))
+  db <-->|new work, results| workers[Background workers<br/>SQS and Lambda]
+  workers --> sites[Careers sites]
+  workers --> models[AI models]
 ```
 
 | Folder | What is in it |
