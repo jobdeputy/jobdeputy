@@ -51,7 +51,12 @@ const serverSources = () => SERVER.flatMap((dir) => sources(dir));
 
 /** Where the bridges may be imported: the web app, and the MCP server's answers. */
 const MAY_IMPORT = (path: string) =>
-  path.startsWith('apps/web/src/') || path === 'apps/api/src/mcp.ts';
+  path.startsWith('apps/web/src/') ||
+  path === 'apps/api/src/mcp.ts' ||
+  // #634: which large employers may be linked to (it asks the catalog's own table, no site).
+  path === 'apps/api/src/employer-links.ts' ||
+  // Its list: the type only.
+  path === 'packages/shared/src/workday-employers.ts';
 
 const BRIDGE_IMPORT =
   /from\s+['"](?:@jobdeputy\/shared\/bridges|[./]+(?:shared\/src\/)?bridges\.js)['"]/;
@@ -239,6 +244,15 @@ describe('the bridges module (#498)', () => {
   });
 
   it('is kept out of the shared package’s main entry (only its own path)', () => {
-    expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges/);
+    expect(read('packages/shared/src/index.ts')).not.toMatch(/bridges|workday-employers/);
+  });
+
+  it('gives the large employers’ list to the API only, never to the web app’s bundle (#634)', () => {
+    const importers = ['apps', 'packages']
+      .flatMap((dir) => sources(dir))
+      .filter(
+        (path) => /\.tsx?$/.test(path) && /from\s+['"][^'"]*workday-employers/.test(read(path)),
+      );
+    expect(importers).toEqual(['apps/api/src/employer-links.ts']);
   });
 });

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { describe, expect, it } from 'vitest';
 import {
   type Assessed,
@@ -20,7 +21,9 @@ import {
   sampleOf,
   tallyBy,
   today,
+  type WorkdayReview,
   wantedColumns,
+  workdayLinks,
 } from '../scripts/coverage.js';
 
 const listed = (key: string, approvals = 100): ListedEmployer => ({
@@ -162,7 +165,7 @@ describe('the way in (#557)', () => {
       ['add', 'not reached', 'read'],
       ['switch', 'not reached', 'read'],
       ['bridge', 'link', 'link'],
-      ['link', 'ask', 'link'],
+      ['link', 'ask', 'ask'],
       ['review', 'not reached', 'not reached'],
       ['ask', 'ask', 'ask'],
       ['build', 'not reached', 'not reached'],
@@ -187,6 +190,61 @@ describe('the way in (#557)', () => {
     expect(picked).toEqual(sampleOf(all, 20, 557));
     expect(new Set(picked).size).toBe(20);
     expect(sampleOf([1, 2], 5, 1).sort()).toEqual([1, 2]);
+  });
+});
+
+describe('the Workday employers everyone is linked to (#634)', () => {
+  const row = (key: string, itApprovals = 10): Assessed => ({
+    employer: key,
+    keys: [key],
+    approvals: itApprovals * 2,
+    itApprovals,
+    reach: 'link',
+    platform: 'workday',
+    url: `https://${key}.wd1.myworkdayjobs.com/jobs`,
+    by: 'code',
+    why: 'code',
+  });
+  const review = (key: string, over: Partial<WorkdayReview> = {}): WorkdayReview => ({
+    key,
+    company: key.toUpperCase(),
+    link: 'yes',
+    board: '',
+    why: '',
+    ...over,
+  });
+
+  it('links the reviewed ones, largest first, one per site, and counts them as linked', () => {
+    const shared = 'https://acme.wd1.myworkdayjobs.com/JOBS';
+    const { rows, linked } = workdayLinks(
+      [
+        row('acme', 10.4),
+        row('zeta', 15),
+        row('labs', 9),
+        row('uncertain'),
+        { ...row('x'), reach: 'ask' },
+      ],
+      [
+        review('acme'),
+        review('zeta', { board: 'https://zeta.wd1.myworkdayjobs.com/us' }),
+        review('labs', { company: 'ACME', board: shared }),
+        review('uncertain', { link: 'no', why: 'uncertain' }),
+      ],
+    );
+    expect(linked).toEqual([
+      { company: 'ACME', url: 'https://acme.wd1.myworkdayjobs.com/jobs', weight: 19 },
+      { company: 'ZETA', url: 'https://zeta.wd1.myworkdayjobs.com/us', weight: 15 },
+    ]);
+    expect(rows.map((r) => r.reach)).toEqual(['bridge', 'bridge', 'bridge', 'link', 'ask']);
+  });
+
+  it.each([
+    ['not reviewed', []],
+    ['no why', [review('acme', { link: 'no' })]],
+    ['named twice', [review('acme'), review('acme')]],
+    ['no such Workday employer', [review('acme'), review('gone')]],
+  ])('refuses a review out of step: %s', (why, reviews) => {
+    expect(() => workdayLinks([row('acme')], reviews)).toThrow(why);
   });
 });
 
@@ -215,6 +273,34 @@ describe('the committed data (#557)', () => {
       expect(['right', 'part', 'wrong', 'unsure'], row.key).toContain(row.verdict);
       expect(row.evidence, row.key).toMatch(/^https:\/\/|^http:\/\//);
       expect(row.checkedOn, row.key).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it('links the Workday employers as reviewed, and none left out (#634)', () => {
+    const reviews = data('workday-links.tsv') as unknown as WorkdayReview[];
+    const yes = reviews.filter((r) => r.link === 'yes');
+    const companies = new Set(WORKDAY_EMPLOYERS.map((e) => e.company));
+    expect(new Set(yes.map((r) => r.company))).toEqual(companies);
+    const urls = new Set(WORKDAY_EMPLOYERS.map((e) => e.url));
+    for (const r of reviews) {
+      expect(keys, r.key).toContain(r.key);
+      if (r.board) expect(urls, r.key).toContain(r.board);
+      if (r.link === 'yes') continue;
+      expect(r.link, r.key).toBe('no');
+      expect(r.why, r.key).toMatch(/^(uncertain|part|refused): /);
+      expect(companies, r.key).not.toContain(r.company);
+    }
+    // No link rests on a match the hand check could not confirm, or found to be a part, unless
+    // another site was chosen.
+    const checked = new Map(
+      data('match-sample.tsv')
+        .filter((r) => r.platform === 'workday')
+        .map((r) => [r.key, r.verdict]),
+    );
+    for (const r of yes) {
+      if (['unsure', 'part', 'wrong'].includes(checked.get(r.key) ?? '')) {
+        expect(r.board, r.key).not.toBe('');
+      }
     }
   });
 

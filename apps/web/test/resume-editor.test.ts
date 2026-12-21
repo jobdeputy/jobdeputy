@@ -23,6 +23,12 @@ describe('resumeOf (#124)', () => {
     expect(made).toEqual({ resume });
   });
 
+  it('keeps the skills being learned as they are, or leaves them out once removed (#635)', () => {
+    const learner = { ...resume, learning: ['Rust', 'Kubernetes'] };
+    expect(resumeOf(learner, draftOf(learner))).toEqual({ resume: learner });
+    expect(resumeOf(learner, { ...draftOf(learner), learning: undefined })).toEqual({ resume });
+  });
+
   it('splits a typed group at its commas, and leaves out empty points', () => {
     const draft = draftOf(resume);
     draft.skills[1] = {

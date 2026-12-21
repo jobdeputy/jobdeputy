@@ -70,11 +70,21 @@ export const resumeProject = z
   })
   .strict();
 
+/** #635: at most this many skills on a résumé's "Currently learning" line. */
+export const MAX_RESUME_LEARNING = 5;
+/** #635: the label those skills always stand under. */
+export const LEARNING_LABEL = 'Currently learning';
+
 export const structuredResume = z
   .object({
     contact: resumeContact,
     summary: text(800).optional(),
     skills: z.array(resumeSkillGroup).max(8),
+    /**
+     * #635: skills the person is learning, shown apart under "Currently learning". Not skills they
+     * have: `resumeText` leaves them out, so no score or check ever counts one.
+     */
+    learning: z.array(text(60)).min(1).max(MAX_RESUME_LEARNING).optional(),
     experience: z.array(resumeExperience).max(12),
     education: z.array(resumeEducation).max(6),
     certifications: z.array(resumeCertification).max(10),
@@ -124,7 +134,8 @@ export type ResumeSkillGroup = z.infer<typeof resumeSkillGroup>;
 
 /**
  * The words a reader (or an ATS) sees, one piece per line, contact excluded: what the match
- * score reads and what the honesty checks compare against.
+ * score reads and what the honesty checks compare against. #635: never `learning`: the person
+ * doesn't have those skills yet, so none of them scores or proves anything.
  */
 export function resumeText(resume: StructuredResume): string {
   const optional = (...values: (string | undefined)[]) =>
@@ -321,11 +332,19 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
   );
   section(
     RESUME_HEADINGS.skills,
-    resume.skills.map((g) => ({
-      kind: 'skills',
-      group: joined('', g.group) || RESUME_HEADINGS.skills,
-      items: joined(', ', ...g.items),
-    })),
+    resume.skills
+      .map(
+        (g): ResumeBlock => ({
+          kind: 'skills',
+          group: joined('', g.group) || RESUME_HEADINGS.skills,
+          items: joined(', ', ...g.items),
+        }),
+      )
+      .concat(
+        resume.learning
+          ? [{ kind: 'skills', group: LEARNING_LABEL, items: joined(', ', ...resume.learning) }]
+          : [],
+      ),
   );
   section(
     RESUME_HEADINGS.experience,

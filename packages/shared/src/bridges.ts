@@ -555,6 +555,42 @@ export function employerBridgesFor(
   }));
 }
 
+/**
+ * #634: a large US employer's Workday career site, as `GET /me/employer-links` gives it (from
+ * `workday-employers.ts`, which only the API holds: the web app is sent a few at a time).
+ */
+export interface LinkedEmployer {
+  company: string;
+  /** The career site, without a search. */
+  url: string;
+}
+
+/**
+ * #634: a few of those employers' links, searched for the person's keywords. One whose Workday
+ * tenant already has a link from the person's own jobs (`personal`) is left out: an employer is
+ * never linked twice.
+ */
+export function largeEmployerBridges(
+  employers: readonly LinkedEmployer[],
+  filters: Pick<BridgeFilters, 'keywords'>,
+  personal: readonly BridgeLink[] = [],
+): BridgeLink[] {
+  const tenantOf = (url: string) => workdayBoardOf(url)?.tenant.toLowerCase();
+  const linked = new Set(personal.map((link) => tenantOf(link.url)));
+  return employers.flatMap(({ company, url }) => {
+    const board = workdayBoardOf(url);
+    if (!board || linked.has(board.tenant.toLowerCase())) return [];
+    return [
+      {
+        site: WORKDAY_BRIDGE.name,
+        company,
+        host: board.host,
+        url: workdaySearchUrl(board, filters.keywords),
+      },
+    ];
+  });
+}
+
 /** What the person's saved details look like, as the API stores and returns them (loosely). */
 interface PlaceLike {
   city?: unknown;
@@ -583,6 +619,28 @@ const asPlace = (value: unknown): BridgePlace | undefined => {
   };
   return place.city || place.region ? place : undefined;
 };
+
+/**
+ * #634: whether the person looks for work in a country: a place they search in is there (each
+ * active target role's own places, else the search settings'), or, with no place saved, they
+ * live there.
+ */
+export function searchesIn(country: string, { profile, search, roles }: BridgeSources): boolean {
+  const countriesOf = (places: unknown) =>
+    (Array.isArray(places) ? (places as (PlaceLike | null)[]) : []).flatMap(
+      (place) => str(place?.country) ?? [],
+    );
+  const saved = countriesOf(search?.locations);
+  const active = (roles ?? []).filter((role) => role.active !== false);
+  const wanted = active.length
+    ? active.flatMap((role) => {
+        const own = countriesOf(role.locations);
+        return own.length ? own : saved;
+      })
+    : saved;
+  if (wanted.length) return wanted.includes(country);
+  return str((profile?.location as PlaceLike | undefined)?.country) === country;
+}
 
 /** Seniorities that manage people (packages/shared/src/profile.ts `SENIORITY`). */
 const MANAGING = new Set(['manager', 'director', 'executive']);

@@ -87,6 +87,7 @@ import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
 import { CatalogPublisher } from './constructs/catalog-publisher.js';
 import { CatalogRepair } from './constructs/catalog-repair.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
+import { DailyPicks } from './constructs/daily-picks.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
 import { AppFunction } from './constructs/node-function.js';
@@ -403,7 +404,8 @@ export class CellStack extends Stack {
       });
     // Stream: a DELETION item starts the account-deletion worker (T12); ttl expires that item.
     const usersTable = userTable('UsersTable', 'users', 'sk', 'ttl', true);
-    const preferencesTable = userTable('PreferencesTable', 'preferences');
+    // #551: stream → the daily picks (only a new role, or the first search settings).
+    const preferencesTable = userTable('PreferencesTable', 'preferences', 'sk', undefined, true);
     // Pending uploads that never arrive expire (ttl). #51: stream → the tailoring worker (only
     // generated versions inserted `queued`; decision 0015).
     const documentsTable = userTable('DocumentsTable', 'documents', 'documentId', 'ttl', true);
@@ -1236,6 +1238,27 @@ export class CellStack extends Stack {
       queueName: `${id}-crawls`,
     });
 
+    // #551 (0035): the daily top 3, off until its own setting switches it on.
+    new DailyPicks(this, 'DailyPicks', {
+      namePrefix: id,
+      tables: {
+        preferences: preferencesTable,
+        users: usersTable,
+        usage: usageTable,
+        jobs: jobsTable,
+        audit: auditTable,
+        catalogJobs: catalogJobsTable,
+        catalogBoards: catalogBoardsTable,
+      },
+      bucket: documents.bucket,
+      userPool: auth.userPool,
+      catalogSwitches,
+      crawlLimits,
+      maxReceives: MAX_RECEIVES,
+      health: queueHealth,
+      removalPolicy,
+    });
+
     // T08d: LLM scoring of each AI crawl's candidates (a second Pipe on the crawls stream).
     new Relevance(this, 'Relevance', {
       namePrefix: id,
@@ -1817,6 +1840,12 @@ export class CellStack extends Stack {
     // #52: the Matches and Applications tabs, and a job's stage.
     httpApi.addRoutes({
       path: '/me/matches',
+      methods: [HttpMethod.GET],
+      integration: jobsIntegration,
+    });
+    // #634: large US employers' own career sites to link to, a few at a time (web only).
+    httpApi.addRoutes({
+      path: '/me/employer-links',
       methods: [HttpMethod.GET],
       integration: jobsIntegration,
     });

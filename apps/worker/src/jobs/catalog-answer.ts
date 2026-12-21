@@ -10,6 +10,7 @@ import {
   catalogOnlyRefusal,
   contentHash,
   type ExtractedJob,
+  isCatalogOnly,
   listedValues,
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, CrawlCatalog, JobPosting } from '@jobdeputy/db';
@@ -224,11 +225,14 @@ function oncePer<A, T>(keyOf: (a: A) => string, gate: (a: A) => Promise<T>) {
  * The catalog's jobs as the person's `jobs` postings: the same `jobId` and `dedupeKey` a crawl
  * of the board makes (the board's per-person key, which on Workday's shared host differs from
  * the catalog's: 0034), with `catalogRef` to the catalog job. No description: it stays in S3.
- * A job without an external ID cannot be matched to a crawl's, and is left out.
+ * A job without an external ID cannot be matched to a crawl's, and is left out. #551: a board only
+ * the catalog reads (Gem, a sitemap) has no per-person key: its jobs keep the catalog's, and no
+ * `ats` (a crawl of their links reads a page).
  */
-export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPosting[] {
-  const companyKey = boardKey(board);
+export function postingsFromCatalog(jobs: CatalogJob[], board: BoardRef): JobPosting[] {
+  const own = isCatalogOnly(board) || board.ats === 'sitemap' ? undefined : board;
   return jobs.flatMap((job) => {
+    const companyKey = own ? boardKey(own) : job.boardKey;
     if (job.externalId === undefined || job.closedAt !== undefined) return [];
     const dedupeKey = atsJobKey(companyKey, job.externalId);
     // #380: the stored places, workplace, type and pay are the classifier's reading; a crawl's
@@ -259,7 +263,7 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
           ...feed,
           ...(salary !== undefined ? { salary } : {}),
         } as ExtractedJob),
-        ats: board.ats,
+        ...(own ? { ats: own.ats } : {}),
         externalId: job.externalId,
         ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
         ...(job.applyUrl !== undefined ? { applyUrl: job.applyUrl } : {}),

@@ -25,7 +25,8 @@ import type { AgentWrite } from './authorize.js';
  * #614: the person's answers to skills a job asks for that their résumé lacks (`users` →
  * `SKILL_ANSWERS`): `learning` (they mean to learn it) and `not_for_me`. Neither is a skill they
  * have: nothing here writes the profile's skills (that is `addSkill`, "I have it"), and the
- * tailoring and draft checks never read this item. Audited by how many, never by name.
+ * tailoring and draft checks never take one as shown (#635: a draft's "Currently learning" line
+ * may only name a `learning` one). Audited by how many, never by name.
  */
 export interface SkillAnswersDeps {
   skillAnswers: Pick<SkillAnswersRepository, 'get' | 'save'>;

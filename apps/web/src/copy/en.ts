@@ -1259,6 +1259,13 @@ export const en = {
         title: 'Employers you’ve saved or applied to',
         link: 'Search jobs at {company}',
       },
+      /** #634: large US employers' own Workday career sites, for a person who searches in the US. */
+      large: {
+        title: 'Large US employers',
+        more: 'More employers',
+        loadingMore: 'Loading more employers',
+        moreFailed: 'More employers didn’t load. Press More employers to try again.',
+      },
     },
     eyebrow: 'Search',
     title: 'Point your deputy at a company.',
@@ -1334,6 +1341,8 @@ export const en = {
       letterReady: 'Cover letter ready',
       /** #121: a phone's row line: when posted. */
       compactPosted: 'Posted {date}',
+      /** #551: one of the day's top 3 (under when it was posted, and on the phone line). */
+      dailyPick: 'Daily pick, {date}',
       /** The board gave no date. */
       postedNone: 'Not given',
       /** The board gave no place. */
@@ -1488,6 +1497,9 @@ export const en = {
         groupN: 'Group {n}',
         itemsUnnamed: 'Skills in group {n}',
         addGroup: 'Add a group',
+        /** #635: the skills being learned, as the file shows them; removed whole. */
+        learning: 'Currently learning: {skills}',
+        removeLearning: 'Remove currently learning',
         removeGroup: 'Remove {group}',
         /** Each group's remove, read out with its name (removeGroup). */
         remove: 'Remove',

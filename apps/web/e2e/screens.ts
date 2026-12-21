@@ -125,6 +125,15 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toEmployerBridges,
   },
+  // #634: large US employers' own career sites, a few at a time.
+  {
+    name: 'search-large-employers',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toLargeEmployers,
+  },
   // #498 part 2: a Workday link in Find jobs, not read until #503: the reason, and the
   // employer's own search instead.
   {
@@ -174,6 +183,14 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toMatchesWorkdayTenant,
+  },
+  // #551: a job that was one of the day's top 3, marked under when it was posted.
+  {
+    name: 'matches-daily-pick',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesDailyPick,
   },
   // #385: a job brought as its text: saved, with the way to it; then its pane, matched to the
   // catalog's posting (Remove the match), without a link of its own.
@@ -992,6 +1009,14 @@ async function toEmployerBridges(page: Page) {
   await group.scrollIntoViewIfNeeded();
 }
 
+/** #634: Search's large US employers: the first few, and More employers. */
+async function toLargeEmployers(page: Page) {
+  await toSearch(page);
+  const group = page.getByRole('region', { name: 'Large US employers' });
+  await group.getByRole('link', { name: 'Search jobs at Fabrikam' }).waitFor();
+  await group.getByRole('button', { name: 'More employers' }).scrollIntoViewIfNeeded();
+}
+
 /** #498 part 2: a Workday link in Find jobs: refused before any read, its search instead. */
 async function toWorkdayHeld(page: Page) {
   await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
@@ -1040,6 +1065,14 @@ async function toMatchesWorkdayTenant(page: Page) {
   const table = page.getByRole('table', { name: 'Your matches' });
   await table.getByText('Strong fit').filter({ visible: true }).waitFor();
   await table.getByText('Cadence', { exact: true }).filter({ visible: true }).first().waitFor();
+}
+
+/** #551: Matches with a job that was one of the day's top 3. */
+async function toMatchesDailyPick(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/daily-picks');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByText('Daily pick, Dec 20').filter({ visible: true }).first().waitFor();
 }
 
 /** #121: Search visited again after a run: the compact header, the run in the history. */

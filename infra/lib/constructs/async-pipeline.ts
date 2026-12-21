@@ -24,8 +24,11 @@ export interface AsyncPipelineProps extends QueueWorkerProps {
    */
   readonly startWhen?: {
     readonly eventNames: readonly ('INSERT' | 'MODIFY')[];
-    readonly status: string;
-  };
+  } & (
+    | { readonly status: string }
+    /** #551: for items with no `status`: the `type`s of item that start work. */
+    | { readonly types: readonly string[] }
+  );
 }
 
 /**
@@ -76,6 +79,11 @@ export class AsyncPipeline extends Construct {
       },
     });
 
+    const { startWhen } = props;
+    const starts =
+      startWhen && 'types' in startWhen
+        ? { type: { S: startWhen.types } }
+        : { status: { S: [startWhen?.status ?? 'queued'] } };
     const pipe = new CfnPipe(this, 'Pipe', {
       roleArn: role.roleArn,
       source: props.table.tableStreamArn,
@@ -94,10 +102,10 @@ export class AsyncPipeline extends Construct {
           filters: [
             {
               pattern: JSON.stringify({
-                eventName: props.startWhen?.eventNames ?? ['INSERT'],
+                eventName: startWhen?.eventNames ?? ['INSERT'],
                 dynamodb: {
                   NewImage: {
-                    status: { S: [props.startWhen?.status ?? 'queued'] },
+                    ...starts,
                     ...props.newImageFilter,
                   },
                 },

@@ -360,6 +360,7 @@ The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`pack
 
 What an opt-out covers: our catalog never visits the board again (the visit worker's closing visit closes its listings in the catalog; copies people already saved are not touched), a link a person pastes to that board is refused (409 `not_read`, whatever the switches say), a person's crawl never reads it, whichever way it reaches the board (the link, a list run's company, a page that redirects to or embeds it, #374 PR B), and a board the catalog did not hold is recorded (`--new-board`) so that no crawl adds it. What it does not cover:
 
+- **The employer's other Workday sites, and links from the person's own jobs.** Search's large US employers (#634) stop linking to the exact board key opted out or paused, at once. If the employer wants no link at all, also set its row in `packages/catalog/data/us-employers/workday-links.tsv` to `no` and write the list again (that folder's README). A link built from a job the person already has (#498 part 2) still shows.
 - **An address on a board's host that names no board** (a Workday tenant's root, `boards.greenhouse.io/`) is requested, with its host's robots.txt, before the hop to the board it redirects to is asked ([flows/catalog.md](../flows/catalog.md), the crawl worker's known gap). The board itself is then not read.
 - **Another host of the same employer**, until it has its own `sitemap:<host>` row (above).
 

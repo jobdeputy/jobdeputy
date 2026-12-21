@@ -1,4 +1,5 @@
 import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -64,6 +65,8 @@ export interface JobSummary {
    * Matches says a letter is ready.
    */
   materials?: { coverLetterDocumentId?: string };
+  /** #551: the day (`yyyy-mm-dd`) it was one of the person's daily top 3. */
+  pickedOn?: string;
 }
 
 /**
@@ -172,6 +175,28 @@ export function useMatches(version: string | undefined) {
     refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/** `GET /me/employer-links` (#634): a few employers' own career sites, largest first. */
+export interface EmployerLinks {
+  employers: LinkedEmployer[];
+  /** Where the next few start; absent: no more. */
+  nextOffset?: number;
+}
+
+/** #634: large US employers' career sites to link to, a few at a time, once `enabled`. */
+export function useEmployerLinks(enabled: boolean) {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: ['employer-links'],
+    queryFn: ({ pageParam }) =>
+      api.request<EmployerLinks>('GET', `/me/employer-links?offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (page: EmployerLinks) => page.nextOffset,
+    enabled,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
 }
 

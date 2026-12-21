@@ -12,7 +12,9 @@ import {
   bridgeText,
   EMPLOYER_BRIDGES_MAX,
   employerBridgesFor,
+  largeEmployerBridges,
   managesPeople,
+  searchesIn,
   tenantName,
   usStateName,
   WORKDAY_BRIDGE,
@@ -22,6 +24,7 @@ import {
   workdayCompanyName,
   workdaySearchUrl,
 } from '../src/bridges.js';
+import { WORKDAY_EMPLOYERS } from '../src/workday-employers.js';
 
 const amazon = BRIDGE_SITES.find((site) => site.id === 'amazon') as BridgeSite;
 const SEATTLE = { city: 'Seattle', region: 'WA', country: 'US' };
@@ -566,5 +569,104 @@ describe('Workday employer links (#498 part 2)', () => {
     const gated: BridgeSite = { ...amazon, id: 'gated', gate: { adapter: 'lever' } };
     expect(bridgesFor(person, { sites: [gated] })).toHaveLength(1);
     expect(bridgesFor(person, { sites: [gated], adaptersOn: ['lever'] })).toEqual([]);
+  });
+});
+
+describe('large US employers (#634)', () => {
+  const US = { city: 'Austin', region: 'TX', country: 'US' };
+  const GB = { city: 'London', country: 'GB' };
+  const HOME = { profile: { location: US } };
+  const EMPLOYERS = [
+    { company: 'Fabrikam', url: 'https://fabrikam.wd5.myworkdayjobs.com/Careers' },
+    { company: 'Contoso', url: 'https://wd3.myworkdaysite.com/recruiting/contoso/Jobs' },
+  ];
+
+  it('links each employer’s own search for the keywords, or its plain site', () => {
+    expect(largeEmployerBridges(EMPLOYERS, { keywords: 'data engineer' })).toEqual([
+      {
+        site: 'Workday',
+        company: 'Fabrikam',
+        host: 'fabrikam.wd5.myworkdayjobs.com',
+        url: 'https://fabrikam.wd5.myworkdayjobs.com/Careers?q=data%20engineer',
+      },
+      {
+        site: 'Workday',
+        company: 'Contoso',
+        host: 'wd3.myworkdaysite.com',
+        url: 'https://wd3.myworkdaysite.com/recruiting/contoso/Jobs?q=data%20engineer',
+      },
+    ]);
+    expect(largeEmployerBridges(EMPLOYERS, {}).map((link) => link.url)).toEqual(
+      EMPLOYERS.map((employer) => employer.url),
+    );
+  });
+
+  it('never links an employer the person’s own jobs already link, whichever its site', () => {
+    const personal = employerBridgesFor(
+      [{ jobUrl: 'https://Fabrikam.wd5.myworkdayjobs.com/en-US/Campus/job/x/Dev_R1' }],
+      {},
+    );
+    expect(personal).toHaveLength(1);
+    expect(largeEmployerBridges(EMPLOYERS, {}, personal).map((link) => link.company)).toEqual([
+      'Contoso',
+    ]);
+  });
+
+  it('drops a link that is no Workday career site', () => {
+    expect(
+      largeEmployerBridges([{ company: 'X', url: 'https://boards.greenhouse.io/x' }], {}),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['a place they search in is in the US', { search: { locations: [GB, US] } }, true],
+    [
+      'they search only elsewhere, and live in the US',
+      { ...HOME, search: { locations: [GB] } },
+      false,
+    ],
+    ['they saved no place and live in the US', HOME, true],
+    ['they saved no place and live elsewhere', { profile: { location: GB } }, false],
+    ['nothing is saved', {}, false],
+    [
+      'their only active role is elsewhere, whatever the settings say',
+      { search: { locations: [US] }, roles: [{ title: 'a', locations: [GB] }] },
+      false,
+    ],
+    [
+      'one active role is in the US',
+      { search: { locations: [GB] }, roles: [{ title: 'a' }, { title: 'b', locations: [US] }] },
+      true,
+    ],
+    [
+      'only an inactive role is in the US',
+      { search: { locations: [GB] }, roles: [{ title: 'b', active: false, locations: [US] }] },
+      false,
+    ],
+  ])('searches in the US when %s', (_why, sources, expected) => {
+    expect(searchesIn('US', sources)).toBe(expected);
+  });
+});
+
+describe('the reviewed Workday employers (#634)', () => {
+  it('has each a name, one career site on a Workday host, and a weight, largest first', () => {
+    expect(WORKDAY_EMPLOYERS.length).toBeGreaterThan(150);
+    const sites = new Set<string>();
+    let last = Number.POSITIVE_INFINITY;
+    for (const { company, url, weight } of WORKDAY_EMPLOYERS) {
+      expect(company.trim(), url).toBe(company);
+      expect(company, url).not.toBe('');
+      const board = workdayBoardOf(url);
+      expect(board, url).toBeDefined();
+      // Exactly the site: no search, posting or locale in it.
+      expect(board && workdaySearchUrl(board), url).toBe(url);
+      expect(url, company).not.toMatch(/campus|nonpublic|confidential|private/i);
+      expect(weight, company).toBeGreaterThan(0);
+      expect(weight, company).toBeLessThanOrEqual(last);
+      last = weight;
+      sites.add(url.toLowerCase());
+    }
+    expect(sites.size).toBe(WORKDAY_EMPLOYERS.length);
+    expect(new Set(WORKDAY_EMPLOYERS.map((e) => e.company)).size).toBe(WORKDAY_EMPLOYERS.length);
   });
 });

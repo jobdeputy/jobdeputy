@@ -1581,6 +1581,18 @@ export function createFakeApi({
           cooldown: { limit: DEFAULT_APPLY_COMPANY_LIMIT, days: DEFAULT_APPLY_COOLDOWN_DAYS },
         } as T;
       }
+      if (path.startsWith('/me/employer-links?') && method === 'GET') {
+        // #634: large employers to link to, six at a time, as the API (synthetic ones).
+        const offset = Number(new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('offset'));
+        const end = offset + 6;
+        return {
+          employers: LARGE_EMPLOYERS.slice(offset, end).map((company) => ({
+            company,
+            url: `https://${company.toLowerCase().replace(/[^a-z]/g, '')}.wd5.myworkdayjobs.com/Careers`,
+          })),
+          ...(end < LARGE_EMPLOYERS.length ? { nextOffset: end } : {}),
+        } as T;
+      }
       if (path.startsWith('/me/applications?') && method === 'GET') {
         // Applied to, newest applied first, a page at a time (`?limit=&cursor=`), as the API.
         const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
@@ -1910,6 +1922,8 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
           ? { applyUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}/apply` }
           : {}),
         ...(job.posted ? { postedAt: job.posted } : {}),
+        // #551: a link with "daily-picks" in it: its first job was one of the day's top 3.
+        ...(i === 0 && /daily-picks/i.test(url.href) ? { pickedOn: '2026-12-20' } : {}),
         firstSeenAt: String(crawl.createdAt),
         // The third job's board shared no text.
         hasDescription: !job.title.startsWith('Staff'),
@@ -1932,6 +1946,18 @@ What we look for
 - 5+ years building backend systems
 - Experience with TypeScript, Node.js and AWS
 - Clear writing, and care for the people who use what you build`;
+
+/** #634: `GET /me/employer-links`' employers (synthetic). */
+const LARGE_EMPLOYERS = [
+  'Fabrikam',
+  'Adventure Works Cycles',
+  'Woodgrove Bank',
+  'Litware',
+  'Proseware',
+  'Wide World Importers',
+  'Tailspin Toys',
+  'Fourth Coffee',
+];
 
 const FAKE_JOBS = [
   {

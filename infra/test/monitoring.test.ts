@@ -96,6 +96,7 @@ describe('monitoring (T13)', () => {
       'catalog-visits',
       'catalog-visits-pipe',
       'crawls',
+      'daily-picks',
       'document-scans',
       'key-checks',
       'ping-jobs',
@@ -107,6 +108,8 @@ describe('monitoring (T13)', () => {
     expect(backlogs).toEqual([
       ['account-deletions', 60 * 60],
       ['crawls', 15 * 60],
+      // #551: a day's run for a few thousand people.
+      ['daily-picks', 2 * 60 * 60],
       ['document-scans', 30 * 60],
       ['relevance', 30 * 60],
       ['resume-reading', 15 * 60],
@@ -142,7 +145,8 @@ describe('monitoring (T13)', () => {
     // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
     // #383: and the catalog report's failure queue. #382: the publisher's, and the repair's.
     // #479: the résumé-reading queue and its dead-letter queue.
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(22);
+    // #551: the daily picks' queue and its dead-letter queue.
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(24);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {
