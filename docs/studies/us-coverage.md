@@ -73,6 +73,7 @@ How to run it again: [`packages/catalog/data/us-employers/README.md`](../../pack
 - **Only employers who sponsor H-1B visas are on the list.** Employers that never sponsor, most of government and defence, and most small firms are missing.
 - **The weighted number leans to outsourcing firms.** 14 large ones hold 19% of the petitions. Petitions are also not openings: many are renewals.
 - **The petition file is partial and from 2023.** Some employers have since merged, closed or changed platform.
+- **Some own sites can only ever be a link.** Infosys refused our bot (#560), and a refusal is kept: we never read a site that said no, under any client name. Amazon's terms forbid it too.
 - **"Link" and "own site" are not tested one by one.** A link needs a checked search address for each platform or site before it can be shown.
 - **Many findings rest on the open list, not on opening the board.** Those rows say `list`. Some careers pages refused the check, and their notes say so.
 - **"With what is built" is a plan, not a promise.** It needs a larger catalog stage, and a decision on #503.
@@ -85,7 +86,7 @@ How to run it again: [`packages/catalog/data/us-employers/README.md`](../../pack
 |---|---|---|---|---|---|---|
 | 1 | Cognizant | 3,989 | own site | build a link; an adapter would be new work | 3.7% | 3.7% |
 | 2 | Tata Consultancy Services | 3,777 | own site | build a link; an adapter would be new work | 3.5% | 7.2% |
-| 3 | Infosys | 3,472 | own site | build a link; an adapter would be new work | 3.2% | 10.4% |
+| 3 | Infosys | 3,472 | own site | build a link; its site refused our bot (#560), so never read | 3.2% | 10.4% |
 | 4 | Google | 2,460 | own site | build a link; an adapter would be new work | 2.3% | 12.7% |
 | 5 | Microsoft | 2,066 | Eightfold | build a link; an adapter would be new work | 1.9% | 14.6% |
 | 6 | Deloitte | 2,054 | Avature | build a link; an adapter would be new work | 1.9% | 16.5% |
