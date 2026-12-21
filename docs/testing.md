@@ -78,7 +78,8 @@ No AI, no crawl (layer 3, after launch), no write. **Deploy dev** runs it after 
 4. **Clean up what you read from shared queues** (for example, delete the dead-letter message you found).
 5. **A flaky test is a bug.** Fix it or delete it in the next PR; never retry a whole suite to make it pass.
 6. **Size a unit test's limit to its work under load.** `pnpm verify` runs every package's tests at once, so a test doing real work (real renders, a PDF read back) can run tens of times slower than alone. Give it its own limit with the reason (#144); never raise it to hide a test that waits for something that doesn't come.
-7. **Integration calls wait out API Gateway's throttle** (dev stacks: 5 requests a second, burst 10): `callApi` sends again after a gateway 429, never after the app's own limits (#118).
+7. **A test that code is not slow on hostile text measures growth, not milliseconds** (#517): the CPU time of one long input against the same length read in short ones (`growth` in `packages/catalog/test/scaling.ts`). A loaded machine breaks a limit in milliseconds, and a fast one hides a quadratic pattern.
+8. **Integration calls wait out API Gateway's throttle** (dev stacks: 5 requests a second, burst 10): `callApi` sends again after a gateway 429, never after the app's own limits (#118).
 
 ## Regressions
 

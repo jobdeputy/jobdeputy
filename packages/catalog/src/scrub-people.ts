@@ -2,7 +2,8 @@
  * The scrubber's people (`scrub.ts`): where a text names a person in a contact or reporting role.
  */
 
-import { NOT_LOWERCASE_NAMES, NOT_NAMES } from './scrub-words.js';
+import { isLabelLine, isPersonName, onlyPeople, roleSpans } from './scrub-roles.js';
+import { ACRONYMS, NOT_LOWERCASE_NAMES, NOT_NAMES } from './scrub-words.js';
 
 /** Before a name: a title of address, in English, German, Spanish, French or Italian. */
 const HONORIFIC =
@@ -40,7 +41,7 @@ const NAME_AFTER = new RegExp(
  * read once.
  */
 const ASKING_BEFORE =
-  /(?:(?:^|\b(?:please|can|may|free to|kindly|questions|details|information))[\s\p{P}]*|(?<![\s\p{P}])(?=[\s\p{P}]*$)[\s\p{P}]*?[.!?,;:][\s\p{P}]*)$/iu;
+  /(?:(?:^|\b(?:please|can|may|should|free to|kindly|questions|details|information))[\s\p{P}]*|(?<![\s\p{P}])(?=[\s\p{P}]*$)[\s\p{P}]*?[.!?,;:][\s\p{P}]*)$/iu;
 /** Words that ask the reader to write to someone (a title before a name needs a colon). */
 const ASKS = /^(?:contact|reach out to|questions to|send|(?:be|are|is) (?:sent|addressed) to)/i;
 /** Verbs that ask only as a sentence's request ("Questions? Email Jane Doe."), never inside one. */
@@ -73,9 +74,13 @@ const IS_CONTACT = new RegExp(
   `(?<![\\p{L}'’-])${HONORIFIC}(${NAME})(?: (?:is|will be) (?:your|the|our) |, (?:our|your|the) | \\()(?:main |primary )?([Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact|[Cc]ontact(?: [Pp]erson)?)(?![\\p{L}])`,
   'gu',
 );
-/** "This role reports directly to the CEO, Jane Doe": whom it reports to, by title then name. */
+/**
+ * "This role reports directly to the CEO, Jane Doe": a title one person holds, then the name.
+ * After another title a name needs a common first name (`scrub-roles.ts`): "the Vice President,
+ * Total Rewards" and "the Senior Director, Procurement" name a team.
+ */
 const REPORTS_TO_TITLED = new RegExp(
-  `\\breport(?:s|ing)? (?:directly )?to (?:the|our|your) (?:[\\p{L}&-]{1,30} ){0,3}[\\p{L}&-]{1,30}, ${HONORIFIC}(${NAME})(?=[\\s,.;!?(]|$)`,
+  `\\b[Rr]eport(?:s|ing)? (?:directly )?to (?:the|our|your) (?:[\\p{L}&-]{1,30} ){0,2}(?:C[A-Z]O|[Ff]ounder|[Oo]wner|(?<!Vice |vice )[Pp]resident), ${HONORIFIC}(${NAME})(?=[\\s,.;!?(]|$)`,
   'gu',
 );
 /** "Contact the hiring team: Jane Doe (Talent)": a contact label, then two or more name words. */
@@ -87,13 +92,13 @@ const CONTACT_LABEL = new RegExp(
 const LOWERCASE_LABELLED =
   /^[\s\p{P}]*(?:[Cc]ontact(?: [Pp]erson)?|[Rr]ecruiter|[Hh]iring [Mm]anager|[Tt]alent [Pp]artner|[Pp]oint of [Cc]ontact|SPOC|spoc) ?[:\u2013\u2014-] ?(\p{Ll}[\p{Ll}'’-]{1,30}(?: \p{Ll}[\p{Ll}'’-]{1,30}){1,2})[\s.]*$/u;
 /** A line that is only a contact label, its name on the next line ("Recruiter:", "Contact"). */
-export const LABEL_LINE = new RegExp(
+const LABEL_LINE = new RegExp(
   `^[\\s\\p{P}]*(?:(?:your|our|ihr|ihre) )?(?:${ROLE_WORDS}|posted by|reports? to) ?[:\\u2013\\u2014-]?\\s*$`,
   'iu',
 );
 /** A letter's sign-off, its writer's name on the next line. */
 export const SIGN_OFF =
-  /^(?:(?:best|kind|warm|warmest|many) (?:regards|wishes|thanks)|best|warmly|greetings|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|talk soon|speak soon|mit freundlichen grüßen|mfg|viele grüße|saludos|un saludo|cordialement|bien à vous|cordiali saluti)[\s,.!]*$/iu;
+  /^(?:(?:with )?(?:(?:best|kind|kindest|warm|warmest|many) )?(?:regards|wishes|thanks)|thanks (?:and|&) (?:(?:best|kind|warm) )?regards|looking forward to (?:hearing from|meeting|speaking (?:to|with)|talking (?:to|with)) you(?: soon)?|(?:hope to )?(?:see|hear from) you soon|best|warmly|greetings|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|talk soon|speak soon|mit freundlichen grüßen|mfg|viele grüße|saludos|un saludo|cordialement|bien à vous|cordiali saluti)[\s,.!]*$/iu;
 /** "(she/her)": a person's pronouns, read past when looking for a name. */
 export const PRONOUNS = /\((?:she|he|they|ze|xe)\/[a-z]{2,5}\)/giu;
 /**
@@ -113,17 +118,31 @@ const NAME_WINDOW = 300;
 export const LABEL_ONLY =
   /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|mob|cell|ph|fax|call|whatsapp|contact|number|direct|line|reach|write|text|connect|follow|twitter|instagram|dm|x|p|t|m|ruf|an|at|or|and|on|us|me|to)(?![\p{L}\p{N}])[\s\p{P}]*)*$/iu;
 
-/** Whether every word of a capitalised name is a name's ("Engineering Leadership" is not). */
-export function isPersonName(name: string): boolean {
-  return name
-    .split(' ')
-    .map((word) => word.replace(/[.'’-]/g, '').toLowerCase())
-    .every(
-      (word) =>
-        word.length >= 2 &&
-        !NOT_NAMES.has(word) &&
-        !(word.endsWith('s') && NOT_NAMES.has(word.slice(0, -1))),
+/** Small words of a line written in capitals. */
+const SMALL =
+  /^(?:for|or|and|to|at|on|with|via|in|the|of|a|an|is|be|will|by|if|your|our|as|from|about|please|von|van|der|den|de|da|del|la|le)$/i;
+const SHOUTED = /(?<![\p{L}\p{N}.'’-])\p{Lu}[\p{Lu}'’-]{1,40}(?![\p{L}\p{N}])/gu;
+/** Two words in capitals side by side. */
+const SHOUTED_PAIR =
+  /(?<![\p{L}\p{N}'’-])\p{Lu}[\p{Lu}'’-]{1,40} \p{Lu}[\p{Lu}'’-]{1,40}(?![\p{L}\p{N}])/u;
+
+/**
+ * The line as it would be written without capitals, of the same length ("RECRUITER: JANE DOE" →
+ * "Recruiter: Jane Doe"), to look for names in. Abbreviations ("CTO") and a state's code after a
+ * comma stay, and so does a word in capitals alone in a line of small letters, unless `everyWord`.
+ */
+export function unshout(line: string, everyWord = false): string {
+  if (!everyWord && /\p{Ll}/u.test(line) && !SHOUTED_PAIR.test(line)) return line;
+  return line.replace(SHOUTED, (word: string, offset: number) => {
+    if (ACRONYMS.has(word.toLowerCase())) return word;
+    if (word.length === 2 && /,\s?$/.test(line.slice(Math.max(0, offset - 2), offset))) return word;
+    const lower = word.toLowerCase();
+    if (lower.length !== word.length) return word;
+    if (SMALL.test(lower)) return lower;
+    return lower.replace(/(?<=^|['’-])\p{Ll}/gu, (letter) =>
+      letter.toUpperCase().length === 1 ? letter.toUpperCase() : letter,
     );
+  });
 }
 
 /** A line that is only a name, or a recruiter's title, as under a signature's contact line. */
@@ -135,10 +154,16 @@ const ONE_NAME = /^\p{Lu}\p{Ll}[\p{L}'’-]{1,30}$/u;
 export const TITLE_LINE =
   /^(?:(?:Senior|Lead|Principal|Technical|Tech|Executive|Global|Campus|University|IT|HR|Talent|Acquisition|Recruiting|People|Hiring|Corporate)[ ,&/-]+){0,4}(?:Recruiter|Recruiting Partner|Talent Partner|Acquisition Partner|Acquisition Specialist|Acquisition Manager|Acquisition|Sourcer|HR Business Partner|People Partner|Recruiting Coordinator|Hiring Manager)(?:(?:,| at| [|–—-]) [\p{L}\p{N}&.' -]{1,40})?$/u;
 
+/** A title of people who hire, that may as well head a job of its own: only under a common name. */
+const HIRING_TITLE =
+  /^(?:(?:Senior|Lead|Global|Regional|Corporate|Chief) ){0,2}(?:(?:HR|Human Resources|Talent|People|Recruitment|Recruiting|Hiring)(?: (?:&|and) \p{Lu}\p{Ll}+| Operations| Acquisition)? (?:Manager|Director|Lead|Partner|Specialist|Consultant|Coordinator|Generalist|Officer|Representative|Executive)|(?:Head|Director|VP) of (?:Talent(?: Acquisition)?|People|HR|Human Resources|Recruiting|Recruitment))(?:(?:,| at| [|–—-]) [\p{L}\p{N}&.' -]{1,40})?$/u;
+export const isHiringTitle = (line: string) => TITLE_LINE.test(line) || HIRING_TITLE.test(line);
+
 /** A line that is only a person's name (and maybe pronouns): two to four capitalised words. */
 export function isNameLine(line: string | undefined, oneWord = false): boolean {
-  const text = (line ?? '').replace(PRONOUNS, '').trim().replace(/[,.]$/u, '');
+  const text = unshout((line ?? '').replace(PRONOUNS, '').trim()).replace(/[,.]$/u, '');
   return (
+    onlyPeople(text) ||
     ((NAME_LINE.test(text) || (oneWord && ONE_NAME.test(text))) && isPersonName(text)) ||
     namesAndTitlesOnly(text)
   );
@@ -149,8 +174,8 @@ export function isNameLine(line: string | undefined, oneWord = false): boolean {
  * titles (`Jane Doe | Recruiter |`, `Jane Doe,`): the name goes with it.
  */
 export function namesAndTitlesOnly(text: string, titled = false): boolean {
-  const parts = text
-    .replace(/^[\s\p{P}]+/u, '')
+  const parts = unshout(text)
+    .replace(/^[\s\p{P}]+|(?<=\s)[–—-]\s*$/gu, '')
     .split(/[|·•,;/]|\s[–—-]\s/u)
     .map((part) => part.trim())
     .filter((part) => part !== '' && !LABEL_ONLY.test(part));
@@ -158,7 +183,7 @@ export function namesAndTitlesOnly(text: string, titled = false): boolean {
   let name = false;
   let title = false;
   for (const part of parts) {
-    if (TITLE_LINE.test(part)) {
+    if (titled ? isHiringTitle(part) : TITLE_LINE.test(part)) {
       title = true;
       continue;
     }
@@ -194,7 +219,7 @@ function personTail(name: string): string | undefined {
  * keyword to the name's end. A name made only of a team's, a title's, an organisation's or a
  * place's words ("contact Human Resources", "Contact Us", "Contact: New York, NY") is no person.
  */
-function* contactSpans(original: string): Generator<[number, number]> {
+function* namedSpans(original: string): Generator<[number, number]> {
   // Pronouns are read as spaces, so the spans still match the line's own.
   const line = original.replace(PRONOUNS, (pronouns) => ' '.repeat(pronouns.length));
   // Named as who the contact is, after a label that names one ("Contact the hiring team:"), or
@@ -287,7 +312,7 @@ function* contactSpans(original: string): Generator<[number, number]> {
     // ("Hiring Manager: Jane Doe will review…").
     if (
       /^ \p{Ll}/u.test(rest) &&
-      !/^ (?:for|about|regarding|with|at|on|via|if|or|in)\b/u.test(rest)
+      !/^ (?:for|about|regarding|with|at|on|via|if|or|in|directly|today|now|here)\b/u.test(rest)
     ) {
       continue;
     }
@@ -306,10 +331,21 @@ function* contactSpans(original: string): Generator<[number, number]> {
       yield span;
       continue;
     }
-    if (!reports && /^ (?:on|via|at|with|for)\b/u.test(rest) && ASKING_BEFORE.test(before)) {
+    if (
+      !reports &&
+      /^ (?:on|via|at|with|for|if|directly|today|now|here)\b/u.test(rest) &&
+      ASKING_BEFORE.test(before)
+    ) {
       yield span;
     }
   }
+}
+
+/** Both readers' spans; the second also reads names written in capitals (`unshout`). */
+function* contactSpans(original: string): Generator<[number, number]> {
+  yield* namedSpans(original);
+  const read = unshout(original).replace(PRONOUNS, (pronouns) => ' '.repeat(pronouns.length));
+  yield* roleSpans(read);
 }
 
 export const namesContact = (line: string) => !contactSpans(line).next().done;
@@ -334,3 +370,6 @@ export function cutContacts(sentence: string): string {
     .filter((part) => part !== '')
     .join(' ');
 }
+
+/** A line that is only a contact label, its name on the next line. */
+export const labelsNextLine = (line: string) => LABEL_LINE.test(line) || isLabelLine(line);
