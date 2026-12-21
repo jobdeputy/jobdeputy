@@ -820,6 +820,7 @@ export class CellStack extends Stack {
           USERS_TABLE_NAME: usersTable.tableName,
           USER_TABLES: userTablesJson,
           USER_POOL_ID: auth.userPool.userPoolId,
+          ALARM_TOPIC_ARN: alarmTopic.topicArn,
           POOL_LIMITS: this.toJsonString([
             {
               name: `${id}-users`,
@@ -844,6 +845,7 @@ export class CellStack extends Stack {
         'cognito-idp:ListUsers',
         'cognito-idp:DescribeUserPool',
       );
+      alarmTopic.grantPublish(reaper.fn);
       if (testPoolId) {
         reaper.fn.addToRolePolicy(
           new PolicyStatement({
@@ -869,7 +871,7 @@ export class CellStack extends Stack {
         alarm(
           'TestDataReaperAlarm',
           reaper.fn.metricErrors({ period: Duration.minutes(5) }),
-          'The test-data reaper failed, or found leftover data or too many logins. See docs/runbooks/alarms.md.',
+          'The test-data reaper failed or found leftover data. See docs/runbooks/alarms.md.',
         );
       }
     }

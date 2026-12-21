@@ -110,7 +110,7 @@ describe('account deletion (T12)', () => {
     }
   });
 
-  it('counts the logins of the shared dev pool and of the test pool, whose limit is its fixed accounts (#303)', () => {
+  it('counts the logins of the shared dev pool and of the test pool, whose limit follows its fixed accounts (#303)', () => {
     const reaper = (template: Template) => {
       const [fn] = Object.entries(template.findResources('AWS::Lambda::Function'))
         .filter(([id]) => id.startsWith('TestDataReaperFn'))
@@ -120,7 +120,7 @@ describe('account deletion (T12)', () => {
     const shared = reaper(t);
     expect(shared).toContain('jobdeputy-dev-iad-users');
     expect(shared).toContain('jobdeputy-dev-iad-test-users');
-    expect(shared).toMatch(/max\\+":36/);
+    expect(shared).toMatch(/max\\+":48/);
     expect(shared).toMatch(/max\\+":60/);
     // A personal stack counts its own pool only, against a lower limit.
     const own = reaper(
@@ -155,6 +155,7 @@ describe('account deletion (T12)', () => {
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:Scan',
+      'sns:Publish',
     ]);
     // It can only request deletions, never delete.
     expect(actions.some((a) => /Delete|BatchWrite/.test(a))).toBe(false);

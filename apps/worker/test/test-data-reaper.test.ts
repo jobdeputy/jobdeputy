@@ -7,7 +7,7 @@ import {
   MAX_REQUESTS_PER_RUN,
   type ReaperDeps,
   reap,
-  TooManyLoginsError,
+  run,
 } from '../src/test-data-reaper.js';
 
 const NOW = new Date('2026-09-29T12:00:00.000Z');
@@ -20,11 +20,6 @@ function deps(testLogins: Login[], owners: string[], marked: string[] = [], live
   const alive = new Set([...live, ...testLogins.map((l) => l.userId)]);
   const d = {
     now: () => NOW,
-    pools: [
-      { name: 'dev-users', userPoolId: 'POOL', max: 60 },
-      { name: 'dev-test-users', userPoolId: 'TEST_POOL', max: 36 },
-    ],
-    countLogins: vi.fn(async (_userPoolId: string) => 36),
     listTestLogins: vi.fn(async () => testLogins),
     loginExists: vi.fn(async (id: string) => alive.has(id)),
     scanDataOwners: vi.fn(async () => ({ owners: new Set(owners), marked: new Set(marked) })),
@@ -79,35 +74,62 @@ describe('test-data reaper', () => {
     expect(d.requestDeletion).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a pool with more logins than it should hold, and names it (#303)', async () => {
-    const d = deps([], []);
-    d.countLogins.mockImplementation(async (pool) => (pool === 'TEST_POOL' ? 37 : 60));
-    const failed = reap(d);
-    await expect(failed).rejects.toBeInstanceOf(TooManyLoginsError);
-    await expect(failed).rejects.toThrow('dev-test-users has 37 logins (at most 36 expected).');
-    await expect(failed).rejects.not.toThrow('dev-users');
-  });
-
-  it('still requests the deletions, and reports both, when a pool is over its limit (#303)', async () => {
-    const d = deps([], [id(7)]);
-    d.countLogins.mockResolvedValue(700);
-    const failed = reap(d);
-    await expect(failed).rejects.toThrow('dev-users has 700 logins');
-    await expect(failed).rejects.toThrow('1 orphaned account');
-    expect(d.requestDeletion).toHaveBeenCalledWith(id(7), id(7));
-  });
-
-  it('fails when the logins cannot be counted, so a broken check is seen (#303)', async () => {
-    const d = deps([], []);
-    d.countLogins.mockRejectedValue(new Error('denied'));
-    await expect(reap(d)).rejects.toThrow('denied');
-  });
-
   it('refuses an unexpectedly large run instead of deleting en masse', async () => {
     const orphans = Array.from({ length: MAX_REQUESTS_PER_RUN + 1 }, (_, i) => id(100 + i));
     const d = deps([], orphans);
     await expect(reap(d)).rejects.toThrow('Refusing');
     expect(d.requestDeletion).not.toHaveBeenCalled();
+  });
+});
+
+describe('the logins in each pool (#303)', () => {
+  const pools = [
+    { name: 'dev-users', userPoolId: 'POOL', max: 60 },
+    { name: 'dev-test-users', userPoolId: 'TEST_POOL', max: 48 },
+  ];
+  const counting = (d: ReaperDeps, counts: Record<string, number | Error>) => ({
+    ...d,
+    pools,
+    countLogins: async (pool: string) => {
+      const count = counts[pool];
+      if (typeof count !== 'number') throw count;
+      return count;
+    },
+    email: vi.fn(async (_subject: string, _message: string) => {}),
+  });
+  const clean = { staleTestLogins: 0, orphanedAccounts: 0 };
+
+  it('sends nothing while every pool is at its limit or under it', async () => {
+    const d = counting(deps([], []), { POOL: 60, TEST_POOL: 48 });
+    await expect(run(d)).resolves.toEqual(clean);
+    expect(d.email).not.toHaveBeenCalled();
+  });
+
+  it('emails the pool that is over, and does not fail: the alarm would hold releases', async () => {
+    const d = counting(deps([], []), { POOL: 60, TEST_POOL: 49 });
+    await expect(run(d)).resolves.toEqual(clean);
+    expect(d.email).toHaveBeenCalledTimes(1);
+    const [subject, message] = d.email.mock.calls[0] as [string, string];
+    expect(subject.length).toBeLessThan(100);
+    expect(message).toContain('dev-test-users has 49 logins (at most 48 expected).');
+    expect(message).not.toContain('dev-users');
+  });
+
+  it('still emails when there is too much to reap', async () => {
+    const orphans = Array.from({ length: MAX_REQUESTS_PER_RUN + 1 }, (_, i) => id(100 + i));
+    const d = counting(deps([], orphans), { POOL: 700, TEST_POOL: 36 });
+    await expect(run(d)).rejects.toThrow('Refusing');
+    expect(d.email).toHaveBeenCalledTimes(1);
+  });
+
+  it('a count that fails hides neither another pool nor the leftovers', async () => {
+    const failed = { POOL: new Error('denied'), TEST_POOL: 49 };
+    const d = counting(deps([], [id(7)]), failed);
+    await expect(run(d)).rejects.toBeInstanceOf(LeftoversFoundError);
+    expect(d.requestDeletion).toHaveBeenCalledWith(id(7), id(7));
+    expect(d.email).toHaveBeenCalledTimes(1);
+    // Nothing left to reap: the broken check itself is what fails the run.
+    await expect(run(counting(deps([], []), failed))).rejects.toThrow('denied');
   });
 });
 
