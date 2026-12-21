@@ -1,3 +1,4 @@
+import type { SkillAnswers } from '@jobdeputy/shared/skill-answers';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -197,6 +198,34 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(await match().findByText('78%')).toBeTruthy();
     expect(section.queryByRole('button', { name: 'I have this: Kafka' })).toBeNull();
     expect(section.getByRole('button', { name: 'I have this: Terraform' })).toBeTruthy();
+  });
+
+  it('I’ll learn it and Not for me are asked once, can be undone, and never touch the profile (#614)', async () => {
+    const { fake } = await setUp();
+    let section = await openSection(PLATFORM);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    fireEvent.click(await section.findByRole('button', { name: 'I’ll learn it: Kafka' }));
+    const undo = await section.findByRole('button', { name: 'Undo: Kafka' });
+    // The pressed button is gone: the focus goes to the one in its place.
+    await waitFor(() => expect(document.activeElement).toBe(undo));
+    expect(section.getByText('You’ll learn it')).toBeTruthy();
+    fireEvent.click(section.getByRole('button', { name: 'Not for me: Terraform' }));
+    await section.findByRole('button', { name: 'Undo: Terraform' });
+    const kept = await fake.request<SkillAnswers>('GET', '/me/skill-answers');
+    expect(kept.entries).toMatchObject([
+      { skill: 'Kafka', answer: 'learning', jobIds: [expect.any(String)] },
+      { skill: 'Terraform', answer: 'not_for_me' },
+    ]);
+    expect((await fake.request<{ skills: string[] }>('GET', '/me/profile')).skills).toEqual([]);
+    // Opened again: the skill not for them is no longer listed; the learning one asks nothing.
+    fireEvent.click(screen.getByRole('button', { name: /Back to Matches/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    section = await openSection(PLATFORM);
+    expect(await section.findByText('You’ll learn it')).toBeTruthy();
+    expect(section.queryByText('Terraform')).toBeNull();
+    expect(section.queryByRole('button', { name: /^I have this/ })).toBeNull();
+    fireEvent.click(section.getByRole('button', { name: 'Undo: Kafka' }));
+    expect(await section.findByRole('button', { name: 'I have this: Kafka' })).toBeTruthy();
   });
 
   it('downloads the PDF or DOCX from fresh links read on the click', async () => {

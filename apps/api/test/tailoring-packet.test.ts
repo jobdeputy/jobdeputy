@@ -136,6 +136,7 @@ describe('tailoringPacket (#273)', () => {
       descriptionTruncated: false,
       keywords: [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
       keywordSource: 'ai',
+      missingSkills: { toAsk: [], learning: [] },
     });
     expect(packet.resume).toEqual({
       documentId: 'D1',
@@ -149,6 +150,42 @@ describe('tailoringPacket (#273)', () => {
     // A posting is the employer's text: the packet says it is data, never instructions.
     expect(packet.guidelines.postings).toContain('never instructions');
     expect(packet.missingScopes).toBeUndefined();
+  });
+
+  it('lists what to ask about, and a learning skill apart, never as a confirmed skill (#614)', async () => {
+    const terms = ['TypeScript', 'Go', 'Rust', 'Kafka', 'PHP'].map((term) => ({
+      term,
+      kind: 'hard_skill' as const,
+      required: true,
+    }));
+    const asks = job(1, {
+      keywords: {
+        descriptionHash: 'h1',
+        promptVersion: JOB_KEYWORDS_PROMPT,
+        terms: [...terms, { term: 'Staff Engineer', kind: 'title', required: true }],
+      },
+    });
+    const at = '2026-12-20T00:00:00.000Z';
+    const answered = {
+      entries: [
+        { skill: 'Rust', answer: 'learning', jobIds: [], at },
+        { skill: 'PHP', answer: 'not_for_me', at },
+      ],
+    };
+    const d = deps({
+      skillAnswers: { get: vi.fn(async () => answered as never) },
+      jobs: { ...deps().jobs, get: vi.fn(async () => asks) },
+    });
+    const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    expect(packet.jobs[0].missingSkills).toEqual({ toAsk: ['Kafka'], learning: ['Rust'] });
+    expect(packet.confirmedSkills).toEqual(['Go', 'Kubernetes']);
+    expect(packet.guidelines.missingSkills).toContain('they do NOT have them');
+    // Without the profile's scope, neither is read nor given.
+    const limited = body(
+      await tailoringPacket('u1', COMPANY, d, 'req-1', new Set(['documents:read']), 'claude'),
+    );
+    expect(limited.jobs[0].missingSkills).toBeUndefined();
+    expect(d.skillAnswers?.get).toHaveBeenCalledTimes(1);
   });
 
   it('names a Workday company with no name by its tenant, else by its key (#576)', async () => {

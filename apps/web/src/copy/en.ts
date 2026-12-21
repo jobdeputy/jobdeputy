@@ -1439,6 +1439,19 @@ export const en = {
       have: 'I have this',
       /** The button's name: its visible words first (WCAG label in name), then the skill. */
       haveName: 'I have this: {skill}',
+      /** #614: the other two answers, each asked once; Undo takes one back. */
+      learn: 'I’ll learn it',
+      learnName: 'I’ll learn it: {skill}',
+      skip: 'Not for me',
+      skipName: 'Not for me: {skill}',
+      learning: 'You’ll learn it',
+      skipped: 'Not for you',
+      undo: 'Undo',
+      undoName: 'Undo: {skill}',
+      learnSaid: '{skill} is on your learning list. It won’t be shown as a skill you have.',
+      skipSaid: '{skill} won’t be listed as missing again.',
+      undoSaid: 'Your answer for {skill} was removed.',
+      answerFailed: 'Couldn’t save your answer for {skill}. Try again.',
       adding: 'Adding…',
       addedShort: 'Added',
       added: '{skill} was added to your profile. Re-tailor to use it.',
@@ -2684,6 +2697,37 @@ export const en = {
         'Something else in your profile was saved meanwhile. Press Save to save this too.',
       changedElsewhere:
         'Your profile changed somewhere else. It shows here now: check it, then save.',
+    },
+    /** #614: the skills they have, and their answers to ones jobs asked for that they don't. */
+    skills: {
+      title: 'Skills',
+      line: 'What you have, and what you said about skills jobs asked for.',
+      loading: 'Loading your skill answers',
+      loadFailed: 'Your skill answers didn’t load.',
+      retry: 'Try again',
+      have: {
+        title: 'Skills you have',
+        line: 'Used in your tailored résumés and letters.',
+        none: 'None yet.',
+      },
+      learning: {
+        title: 'Skills you’ll learn',
+        line: 'Never shown as skills you have. If you get an offer, these are what to prepare.',
+        none: 'None yet.',
+      },
+      notForMe: {
+        title: 'Not for you',
+        line: 'Left out when a job asks for them. Remove one to be asked again.',
+        none: 'None.',
+      },
+      haveNow: 'I have it now',
+      haveNowName: 'I have it now: {skill}',
+      haveSaid: '{skill} was added to the skills you have.',
+      remove: 'Remove',
+      removeName: 'Remove {skill}',
+      removing: 'Removing…',
+      removed: '{skill} removed.',
+      failed: 'Couldn’t change {skill}. Try again.',
     },
     preferences: {
       title: 'Job preferences',

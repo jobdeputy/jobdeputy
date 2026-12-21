@@ -7,7 +7,7 @@ import { ProfilePage } from '../src/components/profile/profile-page.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
-import type { Profile } from '../src/lib/api/profile.ts';
+import { type Profile, useProfile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { navigate } from '../src/lib/router.ts';
 import { renderApp } from './render-app.tsx';
@@ -79,6 +79,79 @@ describe('ProfilePage', () => {
       'Website: Not added',
       'Other links: Not added',
     ]);
+  });
+});
+
+describe('Skills on the Profile page (#614)', () => {
+  /** The page over the fake, its profile read as the app reads it. */
+  function Page() {
+    const profile = useProfile();
+    return profile.data ? (
+      <ProfilePage profile={profile.data} onSignedOut={() => undefined} />
+    ) : null;
+  }
+  const list = (name: string) => within(screen.getByRole('list', { name }));
+
+  it('lists each answer apart, and undoes any of them', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', {
+      version: 0,
+      firstName: 'Sam',
+      lastName: 'Example',
+      skills: ['Go', 'SQL'],
+    });
+    await api.request('PUT', '/me/skill-answers', {
+      version: 0,
+      entries: [
+        { skill: 'Rust', answer: 'learning', jobIds: [] },
+        { skill: 'Kafka', answer: 'learning', jobIds: [] },
+        { skill: 'PHP', answer: 'not_for_me' },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={api}>
+          <Page />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('list', { name: 'Skills you’ll learn' });
+    expect(list('Skills you have').queryByText('Rust')).toBeNull();
+    fireEvent.click(list('Skills you have').getByRole('button', { name: 'Remove SQL' }));
+    await waitFor(() => expect(screen.queryByText('SQL')).toBeNull());
+    fireEvent.click(list('Not for you').getByRole('button', { name: 'Remove PHP' }));
+    await waitFor(() => expect(screen.queryByText('PHP')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Kafka' }));
+    await waitFor(() => expect(screen.queryByText('Kafka')).toBeNull());
+    // Learned: only now is it a skill they have.
+    fireEvent.click(screen.getByRole('button', { name: 'I have it now: Rust' }));
+    await waitFor(() => expect(list('Skills you have').getByText('Rust')).toBeTruthy());
+    const profile = await api.request<Profile>('GET', '/me/profile');
+    expect(profile.skills).toEqual(['Go', 'Rust']);
+    expect(profile.firstName).toBe('Sam');
+  });
+
+  it('says so when a change could not be saved, and keeps the skill', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/skill-answers', {
+      version: 0,
+      entries: [{ skill: 'PHP', answer: 'not_for_me' }],
+    });
+    const request = api.request.bind(api);
+    api.request = (async (method: 'GET' | 'PUT', path: `/${string}`, sent?: unknown) => {
+      if (method === 'PUT') throw new ApiError('server', { status: 500 });
+      return request(method, path, sent);
+    }) as typeof api.request;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={api}>
+          <ProfilePage profile={saved} onSignedOut={() => undefined} />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove PHP' }));
+    expect(await screen.findByText('Couldn’t change PHP. Try again.')).toBeTruthy();
+    expect(screen.getByText('PHP')).toBeTruthy();
   });
 });
 
