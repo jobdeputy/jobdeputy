@@ -64,6 +64,8 @@ export interface JobSummary {
    * Matches says a letter is ready.
    */
   materials?: { coverLetterDocumentId?: string };
+  /** #551: the day (`yyyy-mm-dd`) it was one of the person's daily top 3. */
+  pickedOn?: string;
 }
 
 /**

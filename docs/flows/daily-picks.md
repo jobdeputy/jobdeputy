@@ -59,6 +59,11 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 | A crawl saved one of the jobs, or changed a company's places, meanwhile | Chooses again from what is there now, 3 times at most |
 | The account is being deleted | Ends, writing nothing. The picks and their records are in `usage`, `jobs` and `audit`, which deletion erases; its final sweep, 15 minutes later, takes what a run already under way wrote |
 
+## Where they show
+
+- **Matches** lists a pick as any other job, with "Daily pick" and its day under when it was posted (`pickedOn`).
+- **An assistant** asks `list_matches` with `picks: "latest"` ([mcp.md](mcp.md#the-daily-top-3-551)).
+
 ## What a pick does not have
 
 **No description** (#517). The job says so (`hasDescription: false`), and tailoring and drafting for it work from the title alone. Once #517 allows it, the text goes in at `checkedPick` (`apps/worker/src/daily-picks.ts`), from `catalog/descriptions/<boardKey>/<jobId>.txt.gz`, as the job's `description`, `descriptionTruncated` and `descriptionHash`; the worker then needs `s3:GetObject` on that prefix, and `jobItem` (`packages/db/src/daily-picks-repository.ts`), which drops all three today, must keep them.
