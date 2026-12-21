@@ -130,6 +130,43 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     expect(match.getByText('Use the draft below, or tailor your résumé, to see it.')).toBeTruthy();
   });
 
+  it("#611: labels a draft's skills score as skills only, in its card and once used", async () => {
+    // Every score the API answers made from the skills found in code (no AI read the job).
+    const skillsOnly = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        const answer = await api.request<T>(m, p, body);
+        const mark = (v: unknown) => {
+          const scores = (v as { scores?: Record<string, unknown>[] } | undefined)?.scores;
+          for (const s of scores ?? []) s.keywordSource = 'word_list';
+        };
+        const read = answer as { tailorings?: unknown[]; tailoring?: unknown } | undefined;
+        read?.tailorings?.forEach(mark);
+        mark(read?.tailoring);
+        mark(read);
+        return answer;
+      },
+    });
+    await setUp('drafted', skillsOnly);
+    const { resume } = await openJob('Drafted');
+    const card = await resume.findByRole('article', {
+      name: 'Claude drafted a résumé for this company',
+    });
+    expect(
+      within(card).getByText(
+        'Skills match for this job: 91%. Skills only, not the full résumé match.',
+      ),
+    ).toBeTruthy();
+    expect(within(card).queryByText('Résumé match for this job: 91%.')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: /^Use this draft/ }));
+    // Once used, the match box names it a skills match, never held to the 80% line.
+    const match = within(await screen.findByRole('region', { name: 'Skills match' }));
+    expect(await match.findByText('91%')).toBeTruthy();
+    expect(match.getByText(/^Skills only: no AI has read this job yet/)).toBeTruthy();
+    expect(match.queryByText('Ready to apply: 80% or more.')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Résumé match' })).toBeNull();
+  });
+
   it('never offers a draft older than the person’s own version, ready or being made', async () => {
     await setUp('drafted');
     const { resume } = await openJob('Drafted');

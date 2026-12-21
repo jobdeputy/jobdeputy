@@ -67,6 +67,9 @@ function deps(over: Partial<McpDeps> = {}) {
     tailoring: api({ tailorings: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
+    saveSkillAnswers: vi.fn(async () => ok({ recorded: [], cleared: [], alreadyHave: [] })),
+    skillContext: vi.fn(async () => ({ answers: [], held: [] })),
+    jobSkills: vi.fn(async () => []),
     preferences: {
       saveSearch: vi.fn(async (_u, input) => ok({ ...input, version: 2 })),
       createRole: vi.fn(async (_u, input) => ({
@@ -205,6 +208,7 @@ describe('the MCP server (#122)', () => {
       'save_letter_draft',
       'save_ratings',
       'save_search_settings',
+      'save_skill_answers',
       'save_skills',
       'save_target_roles',
       'search_jobs',
@@ -244,6 +248,7 @@ describe('the MCP server (#122)', () => {
       'save_letter_draft',
       'save_ratings',
       'save_search_settings',
+      'save_skill_answers',
       'save_skills',
       'save_target_roles',
       'set_application_stage',
@@ -719,6 +724,139 @@ describe('overview (#122 review)', () => {
     expect(pageUrl('https://dev.jobdeputy.com', 'matches')).toBe(
       'https://dev.jobdeputy.com/matches',
     );
+  });
+});
+
+describe('answers to missing skills (#614)', () => {
+  const JOB = 'a'.repeat(32);
+  const ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+  const at = '2026-12-20T00:00:00.000Z';
+  const context = {
+    answers: [
+      { skill: 'Kubernetes', answer: 'learning' as const, jobIds: [JOB], at },
+      { skill: 'PHP', answer: 'not_for_me' as const, at },
+    ],
+    held: ['Go'],
+  };
+  const score = {
+    jobId: JOB,
+    base: 20,
+    tailored: 40,
+    missingProven: [],
+    missingUnproven: ['Kubernetes', 'PHP', 'Go', 'Rust'],
+  };
+  const sorted = {
+    ...score,
+    missingProven: ['Go'],
+    missingUnproven: ['Rust'],
+    missingLearning: ['Kubernetes'],
+  };
+  const read = async (over: Partial<McpDeps>, name: string, args: unknown = {}) => {
+    const { d } = deps({ skillContext: vi.fn(async () => context), ...over });
+    const { body } = await rpc(d, 'tools/call', { name, arguments: args });
+    expect(body.result.isError).toBeUndefined();
+    return JSON.parse(body.result.content[0].text);
+  };
+
+  it('get_tailoring and list_tailorings leave answered skills out, the learning ones apart, the score as it was', async () => {
+    const one = await read(
+      { tailoring: vi.fn(async () => ok({ scores: [score] })) },
+      'get_tailoring',
+      {
+        documentId: ID,
+      },
+    );
+    expect(one.scores).toEqual([sorted]);
+    const list = await read(
+      {
+        tailoring: vi.fn(async () =>
+          ok({ tailorings: [{ scores: [score] }, { status: 'queued' }] }),
+        ),
+      },
+      'list_tailorings',
+      { companyKey: 'greenhouse:acme' },
+    );
+    expect(list.tailorings).toEqual([{ scores: [sorted] }, { status: 'queued' }]);
+  });
+
+  it('get_profile gives the learning list apart from the skills they have', async () => {
+    const profile = await read(
+      { profile: vi.fn(async () => ok({ skills: ['Go'] })) },
+      'get_profile',
+    );
+    expect(profile.skills).toEqual(['Go']);
+    expect(profile.skillAnswers).toEqual({
+      learning: [{ skill: 'Kubernetes', jobIds: [JOB], at }],
+      notForMe: ['PHP'],
+    });
+  });
+
+  it('an offer answers with the job’s learning skills; another stage, or none, says nothing', async () => {
+    const stage = (to: string, over: Partial<McpDeps> = {}) =>
+      read({ setStage: vi.fn(async () => ok({ status: to })), ...over }, 'set_application_stage', {
+        jobId: JOB,
+        stage: to,
+        from: 'applied',
+      });
+    const offer = await stage('offer');
+    expect(offer.status).toBe('offer');
+    expect(offer.toLearn.skills).toEqual(['Kubernetes']);
+    expect(offer.toLearn.note).toContain('do not have them yet');
+    expect((await stage('interviewing')).toLearn).toBeUndefined();
+    const none = { skillContext: vi.fn(async () => ({ answers: [], held: [] })) };
+    expect((await stage('offer', none)).toLearn).toBeUndefined();
+  });
+
+  it('a failed read of the answers never fails an offer already recorded', async () => {
+    const { d } = deps({
+      setStage: vi.fn(async () => ok({ status: 'offer' })),
+      skillContext: vi.fn(async () => {
+        throw new Error('down');
+      }),
+    });
+    const { res, body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'offer', from: 'applied' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ status: 'offer' });
+  });
+
+  it('save_skill_answers never adds a skill to the profile', async () => {
+    const { d } = deps();
+    const answers = [{ skill: 'Rust', answer: 'learning', jobId: JOB }];
+    await rpc(d, 'tools/call', { name: 'save_skill_answers', arguments: { answers } });
+    expect(d.saveSkillAnswers).toHaveBeenCalledWith('user-1', answers, 'req-1', undefined);
+    expect(d.addSkill).not.toHaveBeenCalled();
+  });
+
+  it('a grant without profile:read gets the lists as they were, the answers unread', async () => {
+    const skillContext = vi.fn(async () => context);
+    const { d } = deps({
+      skillContext,
+      tailoring: vi.fn(async () => ok({ scores: [score] })),
+      grants: {
+        enforce: true,
+        platformFor: () => 'claude',
+        authorize: vi.fn(async () => ({
+          allow: true as const,
+          grant: {
+            userId: 'user-1',
+            platform: 'claude',
+            grantId: 'G1',
+            version: 1,
+            scopes: new Set(['documents:read']),
+          } as unknown as import('@jobdeputy/db').Grant,
+        })),
+        table: 'Grants',
+      },
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_tailoring',
+      arguments: { documentId: ID },
+    });
+    expect(JSON.parse(body.result.content[0].text).scores).toEqual([score]);
+    expect(skillContext).not.toHaveBeenCalled();
   });
 });
 
@@ -2157,6 +2295,18 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  it('#611: says a word-list score is a skills match, not the full match score', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const described = (name: string) =>
+      (body.result.tools as { name: string; description: string }[]).find((t) => t.name === name)
+        ?.description;
+    expect(described('get_tailoring_packet')).toContain('`word_list`');
+    for (const name of ['get_tailoring', 'save_drafts']) {
+      expect(described(name)).toContain('word_list');
+      expect(described(name)).toContain('not the full match score');
+    }
+  });
+
   describe('save_drafts (#273)', () => {
     const DRAFT = {
       companyKey: 'greenhouse:acme',
@@ -2775,6 +2925,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     save_answers: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
+    save_skill_answers: { answers: [{ skill: 'Rust', answer: 'learning' }] },
     save_search_settings: { sponsorsOnly: true },
     save_target_roles: { add: [{ title: 'Software Engineer' }] },
     application_packet: { jobId: JOB },
@@ -2805,6 +2956,9 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.startCrawl,
         d.bringJob,
         d.addSkill,
+        d.saveSkillAnswers,
+        d.skillContext,
+        d.jobSkills,
         d.preferences?.saveSearch,
         d.preferences?.createRole,
         d.saveRatings,

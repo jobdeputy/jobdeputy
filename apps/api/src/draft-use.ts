@@ -5,6 +5,7 @@ import {
   type GeneratedDocument,
   isHidden,
   isUnusedDraft,
+  type JobScoreRecord,
   madeFromCurrentBase,
 } from '@jobdeputy/db';
 import {
@@ -122,7 +123,9 @@ async function useDraft(
     ? open.map((j) => ({ jobId: j.jobId, hasMaterials: j.materials !== undefined }))
     : open.flatMap((j) => {
         const score = scores.get(j.jobId);
-        return score ? [{ jobId: j.jobId, hasMaterials: j.materials !== undefined, score }] : [];
+        return score
+          ? [{ jobId: j.jobId, hasMaterials: j.materials !== undefined, score: jobScore(score) }]
+          : [];
       });
   if (jobs.length === 0) {
     return problem(422, 'No job to use it for', {
@@ -193,4 +196,15 @@ function usedView(used: GeneratedDocument, now: Date): HttpResponse {
       ? { coverLetter: coverLetterView(used, now) }
       : { tailoring: tailoringView(used, now) },
   );
+}
+
+/**
+ * #611: a draft's score as a job's `match` takes it. A skills score (the IT word list's keywords,
+ * `word_list`) is not the full match score, so the job gets none, as a draft scored against no
+ * keywords gives: the job's fit is never capped by it (`fitScore`), and auto-apply never reads it
+ * as the ATS match. The draft keeps its skills score on its own view.
+ */
+export function jobScore(score: JobScoreRecord): JobScoreRecord {
+  if (score.keywordSource !== 'word_list') return score;
+  return { jobId: score.jobId, base: null, tailored: null, missingProven: [], missingUnproven: [] };
 }

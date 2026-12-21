@@ -35,7 +35,7 @@ Matches fills only when a person starts a search. The shared catalog ([0034](003
 ## Consequences
 
 - The `preferences` table gets a stream.
-- The shared dev stack had 485 of CloudFormation's 500 resources; this adds 13 (498; prod has 437). The next feature with a function or a queue needs room made first (for example one API permission per function instead of one per route).
+- This adds 13 resources to each cell stack: the shared dev stack has 436, prod 376, under the budget of 450 that #626 made room for ([Room in the cell stack](../testing.md#room-in-the-cell-stack)).
 - The worker may list the premium group: a worker has no token to read a tier from.
 - A pick whose posting closes stays in Matches until it leaves the 30-day window: no page the person saved lists it, so no crawl closes it. A follow-up.
 - An employer with two boards under different names, and no government record in common, can still take two places (#528).

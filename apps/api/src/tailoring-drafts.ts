@@ -1,3 +1,4 @@
+import { draftKeywords } from '@jobdeputy/catalog/skill-keywords';
 import {
   type DocumentRepository,
   type Job,
@@ -8,7 +9,6 @@ import {
 } from '@jobdeputy/db';
 import {
   assembleResume,
-  cachedKeywords,
   checkTailored,
   type HttpResponse,
   json,
@@ -32,7 +32,8 @@ import { type TailoringDeps, tailoringJobs, tailoringView } from './tailoring.js
  * get_tailoring_packet with no model call of ours. Checked at once by the automatic checks our
  * own runs pass (`checkTailored`: entries, numbers, links, skills and the jobs' keywords, against
  * the default résumé's structured copy, the confirmed skills where the grant may read them, and
- * the jobs' cached keywords). The checks don't prove a draft true: the person's review in the
+ * the jobs' keywords as get_tailoring_packet gives them: the cached AI ones, else #611 the IT
+ * word list's, `draftKeywords`). The checks don't prove a draft true: the person's review in the
  * app is the safeguard. A draft with any issue is refused, its issues listed, and nothing is
  * saved. A passing draft becomes a new version through the edit path's transaction (the
  * company's lock, an audit entry), without `aiSource` or `platformRun`, counted in the grant's
@@ -147,7 +148,8 @@ export async function saveResumeDraft(
         structured,
         parts,
         confirmed,
-        jobs.flatMap((job) => cachedKeywords(job) ?? []),
+        // #611: the keywords the packet gave: the AI's, else the word list's (never cached).
+        jobs.flatMap((job) => draftKeywords(job)?.terms ?? []),
       ).map((i) => i.message)
     : ['the summary is empty once formatting is removed'];
   if (issues.length > 0) {

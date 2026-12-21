@@ -261,6 +261,33 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
     expect(d.runs.request).not.toHaveBeenCalled();
   });
 
+  it("#611: checks against the word list's skills when no AI run has read the job", async () => {
+    const d = deps();
+    const listed = job(1, {
+      keywords: undefined,
+      description: 'Systems in Rust, with Kafka on AWS.',
+    });
+    vi.mocked(d.jobs.get).mockImplementation(async (u, id) =>
+      u === 'u1' && id === listed.jobId ? listed : undefined,
+    );
+    const res = await saveLetterDraft(
+      'u1',
+      {
+        ...LETTER,
+        paragraphs: [...PARAGRAPHS.slice(0, -1), `${PARAGRAPHS.at(-1)} I also know Rust.`],
+      },
+      d,
+      'req-1',
+      AGENT,
+    );
+    expect(res.statusCode).toBe(422);
+    // A keyword the résumé doesn't show, as the packet gave it: not only a name from nowhere.
+    expect(body(res).issues).toContain(
+      '"Rust" is not shown to be true: remove every mention of it, even as something to learn',
+    );
+    expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
   it('removes a greeting, sign-off and formatting as our letters do, and refuses one left empty', async () => {
     const d = deps();
     const res = await saveLetterDraft(

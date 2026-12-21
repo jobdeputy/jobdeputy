@@ -308,6 +308,15 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toAssistantDraftUsed,
   },
+  // #611: a draft scored against the skills found in code (no AI read the job): a skills match,
+  // in its card, and once used, in the match box (never held to the 80% line).
+  {
+    name: 'matches-assistant-draft-skills-used',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toAssistantDraftSkillsUsed,
+  },
   // #52 PR E: a company cooling down: the table says until when, and Manual apply is off.
   {
     name: 'matches-cooling',
@@ -411,6 +420,14 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toProfileQuestions,
+  },
+  // #614: Skills, one of each answer given in a job's pane.
+  {
+    name: 'profile-skills',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileSkills,
   },
   // #535: Delete account's drawer, the words typed (the red button ready).
   {
@@ -874,6 +891,23 @@ async function toProfileAnswers(page: Page) {
   await page.getByLabel('Race').waitFor();
 }
 
+async function toProfileSkills(page: Page) {
+  await toMatchesTailored(page, 'Platform Engineer, Developer Experience', '72%', { gaps: true });
+  await page.getByRole('button', { name: 'I’ll learn it: Kafka' }).click();
+  await page.getByRole('button', { name: 'Undo: Kafka' }).waitFor();
+  await page.getByRole('button', { name: 'Not for me: Terraform' }).click();
+  await page.getByRole('button', { name: 'Undo: Terraform' }).waitFor();
+  // The job is a sheet over the page: closed (Back to Matches on a phone) to reach the navigation.
+  await page.getByRole('button', { name: /^Close$|Back to Matches/ }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Profile' })
+    .click();
+  await page.getByRole('button', { name: 'Remove Kafka' }).waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Skills' }).scrollIntoViewIfNeeded();
+}
+
 async function toProfileQuestions(page: Page) {
   await toSignedIn(page);
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
@@ -1260,6 +1294,18 @@ async function toAssistantDraftUsed(page: Page) {
     .click();
   await page.getByText('You’re using Claude’s draft. It’s your résumé for Drafted now.').waitFor();
   await page.getByRole('region', { name: 'Résumé match' }).getByText('91%').waitFor();
+}
+
+/** #611: the fake's "skills-drafted" board: Claude's draft has a skills score; it is used. */
+async function toAssistantDraftSkillsUsed(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/skills-drafted');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  const card = page.getByRole('article', { name: 'Claude drafted a résumé for this company' });
+  await card.getByText(/^Skills match for this job: 91%/).waitFor();
+  await card.getByRole('button', { name: /^Use this draft/ }).click();
+  await page.getByRole('region', { name: 'Skills match' }).getByText('91%').waitFor();
 }
 
 /**

@@ -26,5 +26,6 @@ export * from './questions.js';
 export * from './reports.js';
 export * from './resume.js';
 export * from './resume-checks.js';
+export * from './skill-answers.js';
 export * from './tailoring.js';
 export * from './text.js';

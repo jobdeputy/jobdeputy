@@ -55,48 +55,61 @@ keep_prs="$(gh pr list -R "$repo" --state all --limit 1000 --json number,state,c
   --jq ".[] | select(.state == \"OPEN\" or (.closedAt | fromdateiso8601) > now - $KEEP_DAYS * 86400) | .number")"
 
 gh auth setup-git
+export GIT_NO_LAZY_FETCH=1
 # Runs as an `if` condition, where bash ignores `set -e`, so every step ends in `|| return 1`.
 publish() {
   local work lease=""
-  work="$(mktemp -d)" || return 1
+  work="$(mktemp -d "${TMPDIR:-/tmp}/ui-screenshots.XXXXXX")" || return 1
   git -C "$work" init -q || return 1
   git -C "$work" remote add origin "${UI_SCREENSHOTS_REMOTE:-https://github.com/$repo.git}" || return 1
   # Exit code 2 means the branch does not exist yet; any other failure stops the run, so a
   # network error never replaces everyone's screenshots with only this PR's.
   local code=0
   git -C "$work" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null || code=$?
+  # #624: the branch holds every PR's images (25 GB in December 2026), so none is downloaded. The
+  # fetch brings the file list only (blob:none) and the new commit is made from that list. A
+  # command that would need an old image fails (GIT_NO_LAZY_FETCH) rather than fetching it.
   if [[ $code -eq 0 ]]; then
-    git -C "$work" fetch -q --depth 1 origin "$BRANCH" || return 1
-    git -C "$work" checkout -q FETCH_HEAD || return 1
-    lease="$(git -C "$work" rev-parse HEAD)" || return 1
+    git -C "$work" fetch -q --depth 1 --filter=blob:none origin "$BRANCH" || return 1
+    lease="$(git -C "$work" rev-parse FETCH_HEAD)" || return 1
+    git -C "$work" read-tree "$lease" || return 1
   elif [[ $code -ne 2 ]]; then
     echo "Could not read $BRANCH (git exit $code)"
     return 1
   fi
 
-  local dir
-  for dir in "$work"/pr-*; do
-    [[ -d "$dir" ]] || continue
-    grep -qx "${dir##*/pr-}" <<<"$keep_prs" || rm -rf "$dir" || return 1
+  # Takes a folder off the list.
+  drop() {
+    git -C "$work" ls-files -z -- "$1/" | git -C "$work" update-index -z --force-remove --stdin
+  }
+  local dir dirs
+  dirs="$(git -C "$work" ls-files | cut -d/ -f1 | sort -u)" || return 1
+  for dir in $dirs; do
+    [[ "$dir" == pr-* ]] || continue
+    grep -qx "${dir#pr-}" <<<"$keep_prs" || drop "$dir" || return 1
   done
   mkdir -p "$work/pr-$pr/$push_dir" || return 1
   local screen
   for screen in $screens; do
     cp "$src/$screen"--*.png "$work/pr-$pr/$push_dir/" || return 1
   done
+  git -C "$work" add -- "pr-$pr/$push_dir" || return 1
   # Older pushes stay a while, so a comment being updated never points at deleted files.
-  find "$work/pr-$pr" -mindepth 1 -maxdepth 1 -type d | sort |
-    awk -v keep="$KEEP_PUSHES" '{ dirs[NR] = $0 } END { for (i = 1; i <= NR - keep; i++) print dirs[i] }' |
-    xargs rm -rf || return 1
+  dirs="$(git -C "$work" ls-files -- "pr-$pr/" | cut -d/ -f2 | sort -u |
+    awk -v keep="$KEEP_PUSHES" '{ dirs[NR] = $0 } END { for (i = 1; i <= NR - keep; i++) print dirs[i] }')" || return 1
+  for dir in $dirs; do
+    drop "pr-$pr/$dir" || return 1
+  done
 
-  git -C "$work" checkout -q --orphan next || return 1
-  git -C "$work" add -A || return 1
-  git -C "$work" -c user.name='github-actions[bot]' \
+  local tree commit
+  # --missing-ok: the images kept are on GitHub, not here.
+  tree="$(git -C "$work" write-tree --missing-ok)" || return 1
+  commit="$(git -C "$work" -c user.name='github-actions[bot]' \
     -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-    commit -q -m "UI screenshots of open and recent PRs" || return 1
+    commit-tree "$tree" -m "UI screenshots of open and recent PRs")" || return 1
   # The lease fails if another PR's run pushed after our read; then read again and retry.
   git -C "$work" push -q --force-with-lease="refs/heads/$BRANCH:$lease" origin \
-    "HEAD:refs/heads/$BRANCH" || return 1
+    "$commit:refs/heads/$BRANCH" || return 1
 }
 for attempt in $(seq 1 "$ATTEMPTS"); do
   # Nothing to show: no images to keep (older pushes' folders stay until the next publish).

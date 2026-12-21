@@ -790,7 +790,7 @@ describe('how a link went, in words', () => {
     );
     expect(
       await screen.findByText(
-        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+        'Try the job’s link on Greenhouse, Lever, Ashby, or Workable, or the company’s jobs page there.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/no jobs on that page/)).toBeNull();

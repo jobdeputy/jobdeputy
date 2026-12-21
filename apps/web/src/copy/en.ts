@@ -1399,6 +1399,13 @@ export const en = {
       baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
       below: 'Below 80%. You can still apply.',
+      /**
+       * #611: an assistant's draft scored against the skills JobDeputy found in code (no AI has
+       * read the job): a skills match, never called the Résumé match or held to its 80%.
+       */
+      scoreSkillsLabel: 'Skills match',
+      scoreSkillsOnly:
+        'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
       notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
       /** #121: the skill gaps, collapsed under one line. */
@@ -1434,6 +1441,19 @@ export const en = {
       have: 'I have this',
       /** The button's name: its visible words first (WCAG label in name), then the skill. */
       haveName: 'I have this: {skill}',
+      /** #614: the other two answers, each asked once; Undo takes one back. */
+      learn: 'I’ll learn it',
+      learnName: 'I’ll learn it: {skill}',
+      skip: 'Not for me',
+      skipName: 'Not for me: {skill}',
+      learning: 'You’ll learn it',
+      skipped: 'Not for you',
+      undo: 'Undo',
+      undoName: 'Undo: {skill}',
+      learnSaid: '{skill} is on your learning list. It won’t be shown as a skill you have.',
+      skipSaid: '{skill} won’t be listed as missing again.',
+      undoSaid: 'Your answer for {skill} was removed.',
+      answerFailed: 'Couldn’t save your answer for {skill}. Try again.',
       adding: 'Adding…',
       addedShort: 'Added',
       added: '{skill} was added to your profile. Re-tailor to use it.',
@@ -1615,6 +1635,8 @@ export const en = {
       line: 'Drafted {date}. JobDeputy checked it, but only you know it’s all true: read it before you use it.',
       /** A résumé draft's own match for this job (its scores, made with no AI). */
       score: 'Résumé match for this job: {score}%.',
+      /** #611: scored against the skills JobDeputy found in code: skills only. */
+      scoreSkills: 'Skills match for this job: {score}%. Skills only, not the full résumé match.',
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       previewName: 'Preview {name}’s draft résumé',
       previewLetterName: 'Preview {name}’s draft cover letter',
@@ -1997,7 +2019,7 @@ export const en = {
       doneUnreadable: 'Done with {host}, but your deputy can’t read the jobs on that page yet.',
       /** Under doneUnreadable: the links it does read. */
       unreadableHint:
-        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+        'Try the job’s link on Greenhouse, Lever, Ashby, or Workable, or the company’s jobs page there.',
       /** #374: under the result, when the catalog answered for a board it cannot read now. */
       heldNote:
         'Your deputy can’t read this job board right now. These are the jobs it last saw there, on {date}.',
@@ -2678,6 +2700,37 @@ export const en = {
       changedElsewhere:
         'Your profile changed somewhere else. It shows here now: check it, then save.',
     },
+    /** #614: the skills they have, and their answers to ones jobs asked for that they don't. */
+    skills: {
+      title: 'Skills',
+      line: 'What you have, and what you said about skills jobs asked for.',
+      loading: 'Loading your skill answers',
+      loadFailed: 'Your skill answers didn’t load.',
+      retry: 'Try again',
+      have: {
+        title: 'Skills you have',
+        line: 'Used in your tailored résumés and letters.',
+        none: 'None yet.',
+      },
+      learning: {
+        title: 'Skills you’ll learn',
+        line: 'Never shown as skills you have. If you get an offer, these are what to prepare.',
+        none: 'None yet.',
+      },
+      notForMe: {
+        title: 'Not for you',
+        line: 'Left out when a job asks for them. Remove one to be asked again.',
+        none: 'None.',
+      },
+      haveNow: 'I have it now',
+      haveNowName: 'I have it now: {skill}',
+      haveSaid: '{skill} was added to the skills you have.',
+      remove: 'Remove',
+      removeName: 'Remove {skill}',
+      removing: 'Removing…',
+      removed: '{skill} removed.',
+      failed: 'Couldn’t change {skill}. Try again.',
+    },
     preferences: {
       title: 'Job preferences',
       line: 'What your deputy looks for.',
@@ -3039,7 +3092,7 @@ export const en = {
         id: 'reads',
         title: 'What does JobDeputyBot read?',
         blocks: [
-          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby, Workable and Workday, and single job postings.',
+          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby and Workable, and single job postings.',
           'It reads a site for one of two reasons. A person using JobDeputy gives us a link to a careers page, and we read that page and the jobs it lists. Or a job board is in our shared job catalog, and we visit it on a schedule to keep its listings up to date.',
           'It never signs in, and never sends cookies or passwords. It does not read sites whose terms or robots.txt forbid it, such as LinkedIn and Indeed.',
         ],
