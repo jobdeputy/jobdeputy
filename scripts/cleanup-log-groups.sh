@@ -19,8 +19,17 @@ delete_for_stack() {
   aws logs describe-log-groups --log-group-name-prefix "/aws/lambda/${stack}-" \
     --query 'logGroups[].logGroupName' --output text | tr '\t' '\n' | while read -r group; do
     [ -n "$group" ] || continue
-    aws logs delete-log-group --log-group-name "$group"
-    echo "Deleted $group"
+    # #622: a PR that closes while its run still deletes its stack has two jobs deleting the
+    # same groups (Integration's delete job and Integration cleanup). The one that comes second
+    # finds a group gone, which is what it wanted; any other failure still fails.
+    if out=$(aws logs delete-log-group --log-group-name "$group" 2>&1); then
+      echo "Deleted $group"
+    elif grep -q ResourceNotFoundException <<< "$out"; then
+      echo "Already gone: $group"
+    else
+      echo "$out" >&2
+      exit 1
+    fi
   done
 }
 
