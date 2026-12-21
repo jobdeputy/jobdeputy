@@ -5,7 +5,7 @@
 #
 # It runs before the environment's variables and network secrets exist, so it
 # makes no AWS calls. AWS access comes from the environment's AWS SigV4 network
-# secret (see CONTRIBUTING.md): the proxy signs each request, and the session only
+# secret (see docs/runbooks/cloud-sessions.md): the proxy signs each request, and the session only
 # holds placeholder keys.
 set -euo pipefail
 

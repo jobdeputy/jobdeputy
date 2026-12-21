@@ -1,0 +1,49 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. This page is public: please leave out your résumé, API keys, email address and other personal details, in screenshots too.
+        For a security problem, [report it privately](https://github.com/jobdeputy/jobdeputy/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Open Jobs, then Search
+        2. Paste the link of a careers page
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Web app
+        - Browser extension
+        - Claude or another assistant (MCP)
+        - Local development
+        - Documentation
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and system
+      placeholder: Chrome on macOS
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Error messages, logs or screenshots, with personal details removed.

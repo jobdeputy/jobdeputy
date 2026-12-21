@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/jobdeputy/jobdeputy/discussions
+    about: Ask how something works, or talk an idea over before it becomes a request.
+  - name: Security problem
+    url: https://github.com/jobdeputy/jobdeputy/security/advisories/new
+    about: Report it privately. Please never open a public issue for it.
+  - name: Help with your account
+    url: https://jobdeputy.com/help
+    about: How to connect an assistant, and how to write to us about your data.
