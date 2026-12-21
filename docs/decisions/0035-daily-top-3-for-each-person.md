@@ -1,6 +1,6 @@
-# 0035: The daily top 3: picked in code, saved once a day, for premium until decided otherwise
+# 0035: The daily top 3: picked in code, saved once a day, free for everyone
 
-- **Status:** Proposed
+- **Status:** Accepted (the maintainer chose who gets them on 2026-12-20)
 - **Date:** 2026-12-20
 - **Task:** #551
 
@@ -23,7 +23,7 @@ Matches fills only when a person starts a search. The shared catalog ([0034](003
 - **The order** of the jobs that fit: the role's priority, the exact level asked for, an employer not picked in the last 7 picks days, stated pay that meets the minimum, how sure a sponsor, the newest, then the job's ID. A trial on the dev catalog showed why the level, the employer and the sponsor's strength are in it: a "Senior Software Engineer" got Staff jobs first, the same company came two days running, and an employer with one approved petition counted as a sure sponsor. These only order: the filter still decides what fits, and `sponsorsOnly` still takes any record.
 - **Picks never displace anything:** a company with all its places in Matches taken gets no pick.
 - **Any catalog file that cannot be read stops the run** for that person, and it is tried again: a day made from part of the jobs could not be corrected later.
-- **Who gets them is one setting** (`audience`): `premium` (0018 as it stands, the default) or `everyone`, read by one function (`mayGetPicks`). **Open, the maintainer's decision:** give them to everyone, since they use no AI and cost about $0.03 a day for 1,000 people.
+- **Everyone gets them, free** (the maintainer's decision, 2026-12-20): they use no AI and cost about $0.03 a day for 1,000 people. It is one setting (`audience`): `everyone`, the default, or `premium`, read by one function (`mayGetPicks`). This amends [0018](0018-shared-job-catalog-and-matching.md), section 7: automatic matching with AI scoring stays premium.
 - **Off by default** in every environment (`enabled`), in a setting of its own.
 - **No description is stored** (#517): a pick holds the posting's facts and its link.
 

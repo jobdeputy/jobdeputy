@@ -7,13 +7,13 @@ What it does: [flows/daily-picks.md](../flows/daily-picks.md). It ships switched
 One SSM parameter per stack, `/jobdeputy/<stack>/daily-picks`, changed without a deploy. It takes effect within 5 minutes.
 
 ```json
-{ "enabled": false, "audience": "premium" }
+{ "enabled": false, "audience": "everyone" }
 ```
 
 | Field | What it does | When left out |
 |---|---|---|
 | `enabled` | The daily picks. Off: the daily message and a new role's message end at once | `false` |
-| `audience` | Who gets them: `premium` (accounts in the `premium` group, as decision [0018](../decisions/0018-shared-job-catalog-and-matching.md) has it) or `everyone` | `premium` |
+| `audience` | Who gets them: `everyone` (decision [0035](../decisions/0035-daily-top-3-for-each-person.md)), or `premium` (only accounts in the `premium` group) | `everyone` |
 
 **It fails closed:** a missing setting, one that is not JSON, or one with an unknown field or value is off, and the worker logs `Invalid daily picks switch; off` or `The daily picks switch is missing or not JSON; off`. While SSM cannot be read, runs fail and are tried again.
 
@@ -21,7 +21,7 @@ A deploy leaves the value alone unless the parameter's resource changes (an infr
 
 ## Before switching it on
 
-1. The maintainer has decided who gets it (`audience`), and decision [0035](../decisions/0035-daily-top-3-for-each-person.md) is accepted.
+1. The maintainer has said to switch it on in this stage. Who gets it is decided: everyone ([0035](../decisions/0035-daily-top-3-for-each-person.md)).
 2. The shared catalog is on in the stack, with at least one adapter, and `launched` names the field and the countries ([catalog.md](catalog.md#the-switches)). Without that, runs end as `off`, `no_country` or `not_published`.
 3. The published files are there: `catalog/snapshots/v1/<country>/it/manifest.json` in the documents bucket.
 4. The cost mode is not `paused` ([crawl-limits.md](crawl-limits.md#cost-modes-275)).
@@ -31,7 +31,7 @@ A deploy leaves the value alone unless the parameter's resource changes (an infr
 
 ```sh
 aws ssm put-parameter --overwrite --name /jobdeputy/jobdeputy-dev-iad/daily-picks \
-  --value '{"enabled":true,"audience":"premium"}' --profile jobdeputy-dev-iad
+  --value '{"enabled":true,"audience":"everyone"}' --profile jobdeputy-dev-iad
 ```
 
 The next daily message (08:35 UTC) picks for everyone who may get them; a person who saves a new role gets theirs 10 minutes later. Off again: the same with `"enabled":false`. Picks already saved stay.

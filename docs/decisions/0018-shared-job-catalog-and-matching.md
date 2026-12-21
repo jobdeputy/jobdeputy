@@ -1,6 +1,6 @@
 # 0018: A shared job catalog, scheduled visits, and matching
 
-- **Status:** Accepted (design; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md), which makes it buildable: Rounds 7 to 12)
+- **Status:** Accepted (design; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md), which makes it buildable: Rounds 7 to 12, and by [0035](0035-daily-top-3-for-each-person.md))
 - **Date:** 2026-11-26
 - **Task:** long-run job discovery discussion (milestone issue to follow)
 - **Amends:** [0006](0006-data-model.md) (new tables `companies` and `catalog-jobs`; the `jobs` table keeps the user's own state), [0009](0009-llm-architecture-and-own-keys.md) (AI choices by tier), [0016](0016-applications-are-job-stages.md) (Matches' 30-day window counts from when a job was first seen)
@@ -114,6 +114,8 @@ After each visit, and for one user:
 Steps 1 and 2 need no search service. After each visit we write **one compressed snapshot per country** to S3 (every open job's summary; about 1.5 MB for 20,000 US jobs). Matching loads it and filters in memory in under a second. A hosted search service such as OpenSearch costs about $350 a month even when idle, which [0005](0005-pre-launch-cost-guardrails.md) does not allow.
 
 ### 7. Free and premium
+
+> **Amended by [0035](0035-daily-top-3-for-each-person.md) (2026-12-20):** up to 3 jobs a day, picked in code with no AI, are free for everyone. Automatic matching with AI scoring stays premium, as below.
 
 | | Free | Premium ([#74](https://github.com/jobdeputy/jobdeputy/issues/74)) |
 |---|---|---|

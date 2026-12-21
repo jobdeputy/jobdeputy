@@ -167,7 +167,7 @@ Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 
 
 ## Nightly integration failed
 
-Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; GitHub may still start it late). The email says **"JobDeputy nightly PASSED (dev-iad)"** when everything passed. Otherwise the subject is **"JobDeputy nightly: integration FAILED, model check PASSED, audit PASSED (dev-iad)"**, with FAILED or DID NOT RUN for each part. The email has a link to the run.
+Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; GitHub may still start it late). The email says **"JobDeputy nightly PASSED (dev-iad)"** when everything passed. Otherwise the subject names the parts that did not pass, for example **"JobDeputy nightly FAILED: audit, secret scan (dev-iad)"**, and the message says PASSED, FAILED or DID NOT RUN for each part (the subject is short on purpose: the email service refuses one of 100 characters or more, `infra/test/nightly-email.test.ts`). The email has a link to the run.
 
 - **DID NOT RUN:** the tests were cancelled or never started, usually because two deploys queued while Nightly waited (it never overlaps a deploy of the same stack). Re-run it (step 4). If it happens often, look at what deploys at that hour.
 
@@ -196,6 +196,13 @@ The audit checks the lockfile against advisories published since the last push. 
 5. `pnpm verify` and `pnpm audit --audit-level high` both pass, then open the PR. Re-run Nightly after the merge to confirm.
 
 **DID NOT RUN or "did not finish":** the npm registry was unreachable or `pnpm audit` broke. Re-run; if it repeats, run `pnpm audit` locally.
+
+## Nightly secret scan failed
+
+Gitleaks found something that looks like a secret in the repository's history (#622: CI scans each push's new commits; Nightly scans all of them, so this is usually a new gitleaks rule matching an old commit). Open the run: the job's log names the file, the commit and the rule, with the value hidden.
+
+1. **A real secret:** treat it as leaked, whatever its age. Revoke or rotate it first, then remove it from the code. History is public and stays as it is.
+2. **Not a secret** (a test value, a hash): change the value so it no longer matches (the tests build theirs from repeated letters), or add the finding's fingerprint to `.gitleaksignore` with a line saying why.
 
 ## Nightly real-board check failed
 

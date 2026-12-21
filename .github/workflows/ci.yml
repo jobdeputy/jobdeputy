@@ -86,7 +86,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Run gitleaks on full history
+      # #622: only the commits this PR (or this push to main) adds. History never changes, so
+      # scanning all of it on every push found nothing new and took 2.4 minutes; Nightly scans
+      # the whole history (nightly.yml), which also covers a new gitleaks rule.
+      - name: Run gitleaks on the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
+          if [ "$EVENT" = "pull_request" ]; then from=$PR_BASE; to=$PR_HEAD; else from=$BEFORE; to=$AFTER; fi
+          # Fails safe: without both ends of the range (a first push, a commit that was not
+          # fetched), the whole history is scanned, as before.
+          range=()
+          if git cat-file -e "$from^{commit}" 2>/dev/null && git cat-file -e "$to^{commit}" 2>/dev/null; then
+            echo "Scanning $(git rev-list --count "$from..$to") commits: ${from:0:7}..${to:0:7}"
+            range=(--log-opts="$from..$to")
+          else
+            echo "::warning::No commit range for this run: scanning the whole history."
+          fi
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
-            git /repo --no-banner --redact --verbose
+            git /repo --no-banner --redact --verbose "${range[@]}"

@@ -56,7 +56,7 @@ sequenceDiagram
 | A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), and a rollback's (Rollback), each after every check passed | 90 days |
 | Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` of a release run of this repository on `main` (`--list`: the candidates) | |
 | What switches prod on | repository variable `JD_ACCOUNT_PROD_IAD` and secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod) | |
-| Knobs | an open `release-hold` issue or `JD_PROD_HOLD` (every release waits for a person, #405; the page's Block / Unblock), `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default jobdeputy.com) | repository variables |
+| Knobs | an open `release-hold` issue or `JD_PROD_HOLD` (every release waits for a person, #405; the page's Block / Unblock; #622: the Web workflow opens one unless `main`'s browser tests pass, and closes it when they pass again; a release first waits up to `JD_WEB_WAIT_MINUTES`, default 30, for a run of them still going on its build), `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default jobdeputy.com) | repository variables |
 
 ## Concurrency
 
