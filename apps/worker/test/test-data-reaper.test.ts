@@ -7,6 +7,7 @@ import {
   MAX_REQUESTS_PER_RUN,
   type ReaperDeps,
   reap,
+  TooManyLoginsError,
 } from '../src/test-data-reaper.js';
 
 const NOW = new Date('2026-09-29T12:00:00.000Z');
@@ -19,6 +20,11 @@ function deps(testLogins: Login[], owners: string[], marked: string[] = [], live
   const alive = new Set([...live, ...testLogins.map((l) => l.userId)]);
   const d = {
     now: () => NOW,
+    pools: [
+      { name: 'dev-users', userPoolId: 'POOL', max: 60 },
+      { name: 'dev-test-users', userPoolId: 'TEST_POOL', max: 36 },
+    ],
+    countLogins: vi.fn(async (_userPoolId: string) => 36),
     listTestLogins: vi.fn(async () => testLogins),
     loginExists: vi.fn(async (id: string) => alive.has(id)),
     scanDataOwners: vi.fn(async () => ({ owners: new Set(owners), marked: new Set(marked) })),
@@ -71,6 +77,30 @@ describe('test-data reaper', () => {
     await expect(reap(d)).rejects.toThrow('1 orphaned account');
     expect(d.requestDeletion).toHaveBeenCalledWith(id(7), id(7));
     expect(d.requestDeletion).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a pool with more logins than it should hold, and names it (#303)', async () => {
+    const d = deps([], []);
+    d.countLogins.mockImplementation(async (pool) => (pool === 'TEST_POOL' ? 37 : 60));
+    const failed = reap(d);
+    await expect(failed).rejects.toBeInstanceOf(TooManyLoginsError);
+    await expect(failed).rejects.toThrow('dev-test-users has 37 logins (at most 36 expected).');
+    await expect(failed).rejects.not.toThrow('dev-users');
+  });
+
+  it('still requests the deletions, and reports both, when a pool is over its limit (#303)', async () => {
+    const d = deps([], [id(7)]);
+    d.countLogins.mockResolvedValue(700);
+    const failed = reap(d);
+    await expect(failed).rejects.toThrow('dev-users has 700 logins');
+    await expect(failed).rejects.toThrow('1 orphaned account');
+    expect(d.requestDeletion).toHaveBeenCalledWith(id(7), id(7));
+  });
+
+  it('fails when the logins cannot be counted, so a broken check is seen (#303)', async () => {
+    const d = deps([], []);
+    d.countLogins.mockRejectedValue(new Error('denied'));
+    await expect(reap(d)).rejects.toThrow('denied');
   });
 
   it('refuses an unexpectedly large run instead of deleting en masse', async () => {

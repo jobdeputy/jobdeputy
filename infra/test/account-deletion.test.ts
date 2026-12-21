@@ -110,6 +110,36 @@ describe('account deletion (T12)', () => {
     }
   });
 
+  it('counts the logins of the shared dev pool and of the test pool, whose limit is its fixed accounts (#303)', () => {
+    const reaper = (template: Template) => {
+      const [fn] = Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('TestDataReaperFn'))
+        .map(([, f]) => f);
+      return JSON.stringify(fn?.Properties.Environment.Variables.POOL_LIMITS);
+    };
+    const shared = reaper(t);
+    expect(shared).toContain('jobdeputy-dev-iad-users');
+    expect(shared).toContain('jobdeputy-dev-iad-test-users');
+    expect(shared).toMatch(/max\\+":36/);
+    expect(shared).toMatch(/max\\+":60/);
+    // A personal stack counts its own pool only, against a lower limit.
+    const own = reaper(
+      Template.fromStack(
+        buildApp({ stage: 'dev', owner: 'sam', env: {} }).node.findChild(
+          'jobdeputy-dev-sam-iad',
+        ) as never,
+      ),
+    );
+    expect(own).toMatch(/max\\+":20/);
+    expect(own).not.toContain('test-users');
+    // It may count logins in those two pools and no others.
+    const pools = statementsFor('TestDataReaperFn').filter((s) =>
+      [s.Action].flat().includes('cognito-idp:DescribeUserPool'),
+    );
+    expect(pools).toHaveLength(2);
+    expect(JSON.stringify(pools)).not.toContain('userpool/*');
+  });
+
   it('runs the test-data reaper daily in dev, with request-only permissions, and never in prod', () => {
     t.hasResourceProperties('AWS::Events::Rule', {
       ScheduleExpression: 'cron(30 4 * * ? *)',
@@ -119,6 +149,7 @@ describe('account deletion (T12)', () => {
       ...new Set(statementsFor('TestDataReaperFn').flatMap((s) => [s.Action].flat())),
     ].sort();
     expect(actions).toEqual([
+      'cognito-idp:DescribeUserPool',
       'cognito-idp:ListUsers',
       'cognito-idp:ListUsersInGroup',
       'dynamodb:GetItem',

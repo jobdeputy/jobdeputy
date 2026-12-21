@@ -1,5 +1,6 @@
 import {
   CognitoIdentityProviderClient,
+  DescribeUserPoolCommand,
   ListUsersCommand,
   ListUsersInGroupCommand,
   type UserType,
@@ -24,7 +25,18 @@ export interface Login {
   createdAt: Date;
 }
 
+/** #303: a pool, and the most logins it should hold (DEV_POOL_MAX_LOGINS). */
+export interface PoolLimit {
+  name: string;
+  userPoolId: string;
+  max: number;
+}
+
 export interface ReaperDeps {
+  /** The pools whose size is checked. */
+  pools: PoolLimit[];
+  /** How many logins a pool holds (Cognito's own estimate). */
+  countLogins: (userPoolId: string) => Promise<number>;
   /** Only members of the integration-tests group: real accounts are never even listed. */
   listTestLogins: () => Promise<Login[]>;
   /** Whether a login with this user ID (Cognito sub) still exists. */
@@ -50,8 +62,17 @@ export class LeftoversFoundError extends Error {
 }
 
 /**
+ * #303: a pool holds more logins than it should: something is making them. Thrown so the
+ * reaper's alarm emails the maintainers, days before Cognito's free monthly users run out.
+ */
+export class TooManyLoginsError extends Error {
+  override name = 'TooManyLoginsError';
+}
+
+/**
  * Dev stacks only (T13). Requests deletion (T12) for test logins older than a day, and
- * for data whose login no longer exists. It never deletes anything itself.
+ * for data whose login no longer exists. It never deletes anything itself. #303: then checks how
+ * many logins each pool holds.
  */
 export async function reap(deps: ReaperDeps): Promise<ReaperResult> {
   const now = deps.now().getTime();
@@ -83,12 +104,28 @@ export async function reap(deps: ReaperDeps): Promise<ReaperResult> {
 
   const result = { staleTestLogins: staleTest.length, orphanedAccounts: orphaned.length };
   logger.info('Reaper finished', { ...result });
-  if (requests.length > 0) {
-    throw new LeftoversFoundError(
-      `Requested deletion of ${result.staleTestLogins} stale test login(s) and ${result.orphanedAccounts} orphaned account(s).`,
-    );
-  }
+  const leftovers =
+    requests.length > 0
+      ? `Requested deletion of ${result.staleTestLogins} stale test login(s) and ${result.orphanedAccounts} orphaned account(s).`
+      : undefined;
+  const tooMany = await poolsOverLimit(deps);
+  // One error for both, so neither hides the other in the log.
+  if (tooMany) throw new TooManyLoginsError([tooMany, leftovers].filter(Boolean).join(' '));
+  if (leftovers) throw new LeftoversFoundError(leftovers);
   return result;
+}
+
+/** Which pools hold more logins than they should, in words; undefined when none does. */
+async function poolsOverLimit(
+  deps: Pick<ReaperDeps, 'pools' | 'countLogins'>,
+): Promise<string | undefined> {
+  const over: string[] = [];
+  for (const { name, userPoolId, max } of deps.pools) {
+    const logins = await deps.countLogins(userPoolId);
+    logger.info('Logins in a user pool', { pool: name, logins, max });
+    if (logins > max) over.push(`${name} has ${logins} logins (at most ${max} expected).`);
+  }
+  return over.length > 0 ? over.join(' ') : undefined;
 }
 
 /** Every member of the test group, page by page (Cognito returns at most 60 at a time). */
@@ -129,8 +166,8 @@ function toLogin(u: UserType): Login | undefined {
 }
 
 function defaultDeps(): ReaperDeps {
-  const { USERS_TABLE_NAME, USER_TABLES, USER_POOL_ID } = process.env;
-  if (!USERS_TABLE_NAME || !USER_TABLES || !USER_POOL_ID)
+  const { USERS_TABLE_NAME, USER_TABLES, USER_POOL_ID, POOL_LIMITS } = process.env;
+  if (!USERS_TABLE_NAME || !USER_TABLES || !USER_POOL_ID || !POOL_LIMITS)
     throw new Error('Reaper environment is incomplete');
   const tables = JSON.parse(USER_TABLES) as UserTable[];
   const client = documentClient();
@@ -138,6 +175,17 @@ function defaultDeps(): ReaperDeps {
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
     now: () => new Date(),
+    pools: JSON.parse(POOL_LIMITS) as PoolLimit[],
+    countLogins: async (userPoolId) => {
+      const { UserPool } = await cognito.send(
+        new DescribeUserPoolCommand({ UserPoolId: userPoolId }),
+      );
+      // Missing would read as "fine" forever: fail, so the alarm says the check is broken.
+      if (UserPool?.EstimatedNumberOfUsers === undefined) {
+        throw new Error('Cognito gave no number of users');
+      }
+      return UserPool.EstimatedNumberOfUsers;
+    },
     listTestLogins: () => listTestLogins(cognito, USER_POOL_ID),
     loginExists: async (userId) => {
       const page = await cognito.send(

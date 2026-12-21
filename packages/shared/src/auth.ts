@@ -226,6 +226,18 @@ export function isFixedTestAccount(email: string): boolean {
   return false;
 }
 
+/**
+ * #303: how many logins a dev user pool should hold at most; the daily reaper emails when one has
+ * more. Each new login is a Cognito monthly user, which costs nothing until the free allowance is
+ * gone, so a leak would show in the bill only once it was large. `testPool` holds the fixed
+ * accounts and nothing else; the others have room for the team and a day's throwaway logins.
+ */
+export const DEV_POOL_MAX_LOGINS = {
+  testPool: Object.keys(FIXED_TEST_ACCOUNTS).length * INTEGRATION_SLOTS * INTEGRATION_LANES,
+  shared: 60,
+  personal: 20,
+} as const;
+
 /** #232: the dev-only route that wipes a fixed test account's own data. Never in prod. */
 export const TEST_RESET_PATH = '/test/reset';
 

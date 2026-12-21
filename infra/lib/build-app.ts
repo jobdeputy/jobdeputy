@@ -106,13 +106,14 @@ export function buildApp(options: BuildAppOptions): App {
           crossRegionReferences: false,
         });
     // #232: the shared pool PR stacks sign their tests in to (decision 0026). Dev only.
-    if (!owner && stage === 'dev') {
-      new TestUsersStack(app, `jobdeputy-${stage}-${cell}-test-users`, {
-        cell,
-        env: stackEnv,
-        crossRegionReferences: false,
-      });
-    }
+    const testUsers =
+      owner || stage !== 'dev'
+        ? undefined
+        : new TestUsersStack(app, `jobdeputy-${stage}-${cell}-test-users`, {
+            cell,
+            env: stackEnv,
+            crossRegionReferences: false,
+          });
     const cellStack = new CellStack(app, id, {
       stage,
       cell,
@@ -154,6 +155,8 @@ export function buildApp(options: BuildAppOptions): App {
     });
     // The cell reads the key's ARN from SSM at deploy time, so the key must exist first.
     if (keys) cellStack.addDependency(keys);
+    // #303: the reaper reads the test pool's ID from SSM at deploy time.
+    if (testUsers) cellStack.addDependency(testUsers);
     // …and the site's zone, whose ID it reads from SSM for auth.<site> (#111).
     if (dns && cell === SITE_CELL) cellStack.addDependency(dns);
     cellStacks[cell] = cellStack;

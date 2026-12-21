@@ -156,12 +156,16 @@ Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 
 
 `…TestDataReaperAlarm…`
 
-**Meaning:** either the daily reaper broke, or it **found leftover data and already requested its deletion**. Leftovers mean something leaked.
+**Meaning:** the daily reaper broke, it **found leftover data and already requested its deletion** (leftovers mean something leaked), or **a dev user pool holds more logins than it should** (#303).
 
 1. Read the reaper's log for the run (log group of `TestDataReaper`):
    - `LeftoversFoundError: Requested deletion of X stale test login(s) and Y orphaned account(s)`: **cleaned up already**. Find out why:
      - **Stale test logins:** a test run died before its clean-up. Check GitHub Actions for cancelled or timed-out Integration, Deploy dev, or Nightly runs around the users' creation time.
      - **Orphaned accounts:** a login was deleted without its data, most likely by hand in the Cognito console. That is against the rule in [account-deletion.md](account-deletion.md).
+   - `TooManyLoginsError: <pool> has N logins (at most M expected).` Something is making logins, and each is a Cognito monthly user: free until the month's 10,000 are gone, then billed. The limits are `DEV_POOL_MAX_LOGINS` (`packages/shared/src/auth.ts`); the test pool's is the number of fixed test accounts, so it follows the Integration slots and lanes. The count is Cognito's estimate.
+     1. In the Cognito console, sort the pool's users by creation time. What made the newest: match their times to workflow runs (a new test, a script), or a sign-up bot on the dev site.
+     2. Stop the cause first. If the logins are real sign-ups or costs are rising, turn on [low-cost mode](#budget-alerts-5-10-15-and-the-20-block).
+     3. Remove accounts only through `DELETE /me` or `scripts/request-account-deletion.sh`, never in the console. If the team or the slots simply grew, raise the limit in a PR. The email comes once a day until the pool is back under it.
    - Any other error: the reaper itself is broken. Fix it in a PR. Nothing is lost; the next day's run catches up.
 2. The alarm returns to OK after a clean run (the next day, or invoke the reaper by hand to confirm).
 

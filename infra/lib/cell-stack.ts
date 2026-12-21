@@ -3,6 +3,7 @@ import {
   crawlKeys,
   DEFAULT_CRAWL_LIMITS,
   DERIVED_PREFIX,
+  DEV_POOL_MAX_LOGINS,
   LOCAL_WEB_ORIGIN,
   MONITOR_CLIENT_ID_ENV,
   PREFERENCE_ATTRIBUTES,
@@ -806,6 +807,11 @@ export class CellStack extends Stack {
     if (props.stage === 'dev' && !props.sharedTestPool) {
       // T13, dev stacks only: once a day, request deletion (T12) of test logins older than
       // a day and of data whose login is gone. It deletes nothing itself.
+      // #303: it also counts the logins of this stack's pool, and on the shared stack those of the
+      // pool PR stacks sign in to, whose own stacks run no reaper.
+      const testPoolId = props.owner
+        ? undefined
+        : StringParameter.valueForStringParameter(this, testUsersParameters(props.cell).userPoolId);
       const reaper = new AppFunction(this, 'TestDataReaper', {
         entry: 'apps/worker/src/test-data-reaper.ts',
         timeout: Duration.seconds(60),
@@ -814,9 +820,44 @@ export class CellStack extends Stack {
           USERS_TABLE_NAME: usersTable.tableName,
           USER_TABLES: userTablesJson,
           USER_POOL_ID: auth.userPool.userPoolId,
+          POOL_LIMITS: this.toJsonString([
+            {
+              name: `${id}-users`,
+              userPoolId: auth.userPool.userPoolId,
+              max: props.owner ? DEV_POOL_MAX_LOGINS.personal : DEV_POOL_MAX_LOGINS.shared,
+            },
+            ...(testPoolId
+              ? [
+                  {
+                    name: `${id}-test-users`,
+                    userPoolId: testPoolId,
+                    max: DEV_POOL_MAX_LOGINS.testPool,
+                  },
+                ]
+              : []),
+          ]),
         },
       });
-      auth.userPool.grant(reaper.fn, 'cognito-idp:ListUsersInGroup', 'cognito-idp:ListUsers');
+      auth.userPool.grant(
+        reaper.fn,
+        'cognito-idp:ListUsersInGroup',
+        'cognito-idp:ListUsers',
+        'cognito-idp:DescribeUserPool',
+      );
+      if (testPoolId) {
+        reaper.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['cognito-idp:DescribeUserPool'],
+            resources: [
+              this.formatArn({
+                service: 'cognito-idp',
+                resource: 'userpool',
+                resourceName: testPoolId,
+              }),
+            ],
+          }),
+        );
+      }
       for (const { table } of userTables) table.grant(reaper.fn, 'dynamodb:Scan');
       usersTable.grant(reaper.fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
       new Rule(this, 'TestDataReaperSchedule', {
@@ -828,7 +869,7 @@ export class CellStack extends Stack {
         alarm(
           'TestDataReaperAlarm',
           reaper.fn.metricErrors({ period: Duration.minutes(5) }),
-          'The test-data reaper failed or found leftover data. See docs/runbooks/alarms.md.',
+          'The test-data reaper failed, or found leftover data or too many logins. See docs/runbooks/alarms.md.',
         );
       }
     }
