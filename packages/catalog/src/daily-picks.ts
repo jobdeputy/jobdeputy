@@ -9,6 +9,8 @@ import {
   type FilterProfile,
   jobFilter,
   knownSponsor,
+  type LevelFit,
+  levelFit,
   payMeets,
   statesPay,
 } from './job-filter.js';
@@ -120,23 +122,51 @@ export function pickPay(
   return statesPay(job) ? 'not_compared' : 'not_stated';
 }
 
+/** Approved H-1B petitions in a year from which a US record says an employer sponsors as a rule. */
+export const STEADY_SPONSOR_APPROVALS = 5;
+
+/**
+ * How sure it is that the job sponsors, for ranking only (0 the surest): its text offers it, or
+ * its employer is on the UK register or has a US record of enough petitions; then a US record of
+ * fewer, or of no count; then neither. What counts as a known sponsor for `sponsorsOnly` is
+ * `knownSponsor`'s alone.
+ */
+function sponsorRank(job: FilterJob): 0 | 1 | 2 {
+  const known = knownSponsor(job);
+  if (known === undefined) return 2;
+  if (known === 'sponsor_in_text' || job.employerSponsor?.source !== 'uscis_h1b') return 0;
+  return (job.employerSponsor.approvals ?? 0) >= STEADY_SPONSOR_APPROVALS ? 0 : 1;
+}
+
+const LEVEL_RANK: Record<LevelFit, number> = { asked: 0, not_said: 1, other: 2 };
+
 const DAY_MS = 86_400_000;
 
 /**
  * The jobs that fit the person, best first: the role's own priority (as Matches ranks), then the
- * ones that state enough pay, then a known sponsor, then the newest. The key settles a tie, so the
- * same jobs always give the same order.
+ * level they asked for, then an employer not picked for them lately (`recent`), then the ones that
+ * state enough pay, then how sure a sponsor it is, then the newest. The key settles a tie, so the
+ * same jobs always give the same order. All but the filter are preferences: none leaves a job out.
  */
 export function rankPool(
   pool: Iterable<PoolJob>,
   profile: FilterProfile,
-  options: { now: Date; adapters: ReadonlySet<string> },
+  options: { now: Date; adapters: ReadonlySet<string>; recent?: EmployersOut },
 ): PoolJob[] {
   const judge = jobFilter(profile);
+  const levelOf = levelFit(profile);
   const needs = profile.needsSponsorshipIn ?? [];
   const now = options.now.getTime();
   const oldest = now - DAILY_PICKS_MAX_AGE_DAYS * DAY_MS;
-  const ranked: { job: PoolJob; priority: number; pay: number; sponsor: number; at: number }[] = [];
+  const ranked: {
+    job: PoolJob;
+    priority: number;
+    level: number;
+    recent: number;
+    pay: number;
+    sponsor: number;
+    at: number;
+  }[] = [];
   // A job of two countries is in the files of both, and is one job.
   const seen = new Set<string>();
   for (const job of pool) {
@@ -149,8 +179,10 @@ export function rankPool(
     ranked.push({
       job,
       priority: verdict.priority,
+      level: LEVEL_RANK[levelOf(job.facts, verdict)],
+      recent: options.recent?.has(job.employers) ? 1 : 0,
       pay: pickPay(job.facts, profile) === 'meets' ? 0 : 1,
-      sponsor: knownSponsor(job.facts) ? 0 : 1,
+      sponsor: sponsorRank(job.facts),
       // A posting dated ahead is not newer than today's.
       at: Math.min(job.at, now),
     });
@@ -159,6 +191,8 @@ export function rankPool(
     .sort(
       (a, b) =>
         b.priority - a.priority ||
+        a.level - b.level ||
+        a.recent - b.recent ||
         a.pay - b.pay ||
         a.sponsor - b.sponsor ||
         b.at - a.at ||
@@ -168,7 +202,7 @@ export function rankPool(
     .map(({ job }) => job);
 }
 
-/** Employers already taken today, or that get no pick: a job of any of them is passed over. */
+/** Employers by any of their names: taken today or due no pick (passed over), or picked lately. */
 export class EmployersOut {
   private readonly names = new Set<string>();
 
