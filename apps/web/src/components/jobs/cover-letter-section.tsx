@@ -12,7 +12,7 @@ import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
-import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
+import { Alert, ownKeyLimitWords, type Said } from '@/components/jobs/tailor-section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -355,6 +355,8 @@ function refusalOf(
             }),
           }
         : { words: shared.startFailed };
+    case 'own_key_limit':
+      return { words: ownKeyLimitWords(allowance?.nextAt) };
     case 'cover_letter_busy':
       return { words: text.busy };
     // #275: the platform paused new AI work.

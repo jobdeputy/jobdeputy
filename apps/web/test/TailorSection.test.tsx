@@ -287,6 +287,13 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     ['model_needed', 422, 'invalid', /needs an AI model/, 'Go to AI model'],
     ['ai-key-not-usable', 422, 'invalid', /AI key is missing or doesn’t work/, 'Go to AI model'],
     ['no_jobs', 422, 'invalid', /no jobs shown/, undefined],
+    [
+      'own_key_limit',
+      429,
+      'too-many',
+      /this month’s 300 résumés and cover letters with your own AI key\. Make more from/,
+      undefined,
+    ],
     ['tailoring_allowance', 429, 'too-many', /You’ve used this month’s 10 free runs/, undefined],
   ] as const)('a refused start (%s) says why', async (code, status, kind, words, link) => {
     await setUp({

@@ -252,7 +252,7 @@ export interface TailoringTables {
   jobs: string;
 }
 
-/** The month's free tailoring runs are used up. */
+/** The month's runs of that kind (free, own-key, or edits) are used up. */
 export class TailoringAllowanceError extends Error {
   override name = 'TailoringAllowanceError';
 }
@@ -314,7 +314,8 @@ export class TailoringRepository {
 
   /**
    * Asks for a run, in one transaction: the queued version, its audit entry, the free
-   * platform allowance (a string set of document IDs in `MONTH#`, only while it has room), and
+   * platform allowance (a string set of document IDs in `MONTH#`, only while it has room; an
+   * own-key run has a set and a cap of its own, #212), and
    * the company's lock (one run at a time; a lock older than `staleMs` is taken over).
    */
   async request(
@@ -324,7 +325,13 @@ export class TailoringRepository {
     >,
     audit: AuditWrite,
     /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
-    limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
+    limits: {
+      perMonth: number;
+      staleMs: number;
+      editsPerMonth?: number;
+      /** #212: the cap of runs with the person's own key (`tailoringOwnRunIds`). */
+      ownPerMonth?: number;
+    },
     /**
      * #124: an edit's start: what it was edited from, its résumé, and the base's ETag. #273: an
      * assistant's draft (`agent`) starts the same way, counted in neither (a free run nor an
@@ -360,6 +367,17 @@ export class TailoringRepository {
     // window) bound it.
     const edits = start.edit !== undefined;
     if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
+    // #212: any other run without a free one is on the person's own key; never uncapped.
+    const own = !doc.platformRun && !edits && start.agent === undefined;
+    if (own && limits.ownPerMonth === undefined) throw new Error('An own-key run needs its cap');
+    // What the run counts in, if anything.
+    const counted = doc.platformRun
+      ? { set: 'tailoringRunIds', max: ':perMonth', cap: limits.perMonth }
+      : edits
+        ? { set: 'tailoringEditIds', max: ':edits', cap: limits.editsPerMonth }
+        : own
+          ? { set: 'tailoringOwnRunIds', max: ':own', cap: limits.ownPerMonth }
+          : undefined;
     if ((start.agent === undefined) !== (grant === undefined)) {
       throw new Error("An assistant's draft needs its grant's count and guard");
     }
@@ -386,28 +404,18 @@ export class TailoringRepository {
             Update: {
               TableName: this.tables.usage,
               Key: { userId, sk: `MONTH#${utcMonth(at)}` },
-              UpdateExpression: `SET #type = :month, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one${doc.platformRun ? ' ADD tailoringRunIds :id' : edits ? ' ADD tailoringEditIds :id' : ''}`,
-              ...(doc.platformRun
+              UpdateExpression: `SET #type = :month, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one${counted ? ` ADD ${counted.set} :id` : ''}`,
+              ...(counted
                 ? {
-                    ConditionExpression:
-                      'attribute_not_exists(tailoringRunIds) OR size(tailoringRunIds) < :perMonth',
+                    ConditionExpression: `attribute_not_exists(${counted.set}) OR size(${counted.set}) < ${counted.max}`,
                   }
-                : edits
-                  ? {
-                      ConditionExpression:
-                        'attribute_not_exists(tailoringEditIds) OR size(tailoringEditIds) < :edits',
-                    }
-                  : {}),
+                : {}),
               ExpressionAttributeNames: { '#type': 'type' },
               ExpressionAttributeValues: {
                 ':month': 'usage_month',
                 ':now': now,
                 ':one': 1,
-                ...(doc.platformRun
-                  ? { ':id': new Set([documentId]), ':perMonth': limits.perMonth }
-                  : edits
-                    ? { ':id': new Set([documentId]), ':edits': limits.editsPerMonth }
-                    : {}),
+                ...(counted ? { ':id': new Set([documentId]), [counted.max]: counted.cap } : {}),
               },
             },
           },
@@ -683,8 +691,8 @@ export class TailoringRepository {
   /**
    * Ends a run, in one transaction: the version `ready` (with its files and scores) or
    * `failed`; the company's lock freed (only while it is still this run's: a stale lock may
-   * have been taken over by a newer run, which keeps it); and the audit entry. A platform run
-   * that made no model call is given back. False if the run had ended already.
+   * have been taken over by a newer run, which keeps it); and the audit entry. A run
+   * that made no model call is given back (a free run, or an own-key one, #212). False if the run had ended already.
    */
   async finish(input: FinishInput): Promise<boolean> {
     try {
@@ -804,7 +812,7 @@ export class TailoringRepository {
   }
 
   /**
-   * Gives a free run back (a string set: idempotent). In the month the run was asked for:
+   * Gives a free or own-key run back (string sets, and its ID is in one at most: idempotent). In the month the run was asked for:
    * its ID is a ULID, so its own time says which month that was. Only where the run was
    * counted: an item without the set is never created or touched.
    */
@@ -814,8 +822,10 @@ export class TailoringRepository {
         new UpdateCommand({
           TableName: this.tables.usage,
           Key: { userId, sk: `MONTH#${utcMonth(new Date(decodeTime(documentId)))}` },
-          UpdateExpression: 'DELETE tailoringRunIds :id SET updatedAt = :now',
-          ConditionExpression: 'contains(tailoringRunIds, :one)',
+          UpdateExpression:
+            'DELETE tailoringRunIds :id, tailoringOwnRunIds :id SET updatedAt = :now',
+          ConditionExpression:
+            'contains(tailoringRunIds, :one) OR contains(tailoringOwnRunIds, :one)',
           ExpressionAttributeValues: {
             ':id': new Set([documentId]),
             ':one': documentId,

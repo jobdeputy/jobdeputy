@@ -62,7 +62,7 @@ const ask = {
   aiSource: 'platform' as const,
   platformRun: true,
 };
-const LIMITS = { perMonth: 10, staleMs: 20 * 60_000 };
+const LIMITS = { perMonth: 10, staleMs: 20 * 60_000, ownPerMonth: 300 };
 
 describe('TailoringRepository.request', () => {
   it('starts an edit with what it was edited from and the résumé (#124)', async () => {
@@ -308,13 +308,25 @@ describe('TailoringRepository.request', () => {
     expect(items[3].Update.ExpressionAttributeValues[':stale']).toBe('2026-11-22T05:40:00.000Z');
   });
 
-  it('does not count a run on the user’s own key', async () => {
-    const { repo, send } = setup();
-    await repo.request({ ...ask, aiSource: 'openai', platformRun: false }, AUDIT, LIMITS);
-    const month = send.mock.calls[0]?.[0].input.TransactItems[2].Update;
-    expect(month.ConditionExpression).toBeUndefined();
-    expect(month.UpdateExpression).not.toContain('tailoringRunIds');
-  });
+  it.each(['resume', 'cover_letter'] as const)(
+    'counts a %s on the person’s own key apart, up to its own cap (#212)',
+    async (kind) => {
+      const { repo, send } = setup();
+      const own = { ...ask, kind, aiSource: 'openai', platformRun: false } as const;
+      await repo.request(own, AUDIT, LIMITS);
+      const month = send.mock.calls[0]?.[0].input.TransactItems[2].Update;
+      expect(month.UpdateExpression).toContain('ADD tailoringOwnRunIds :id');
+      expect(month.UpdateExpression).not.toContain('tailoringRunIds');
+      expect(month.ConditionExpression).toBe(
+        'attribute_not_exists(tailoringOwnRunIds) OR size(tailoringOwnRunIds) < :own',
+      );
+      expect(month.ExpressionAttributeValues).toMatchObject({ ':id': new Set([DOC]), ':own': 300 });
+      // Never uncapped by a caller that forgot the cap.
+      const { ownPerMonth: _, ...without } = LIMITS;
+      await expect(repo.request(own, AUDIT, without)).rejects.toThrow('needs its cap');
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('locks a cover letter per job, so it runs beside its company’s résumé', async () => {
     const { repo, send } = setup();
@@ -451,7 +463,7 @@ describe('TailoringRepository runs', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('gives a failed run’s free run back to the month it was asked in', async () => {
+  it('gives a failed run’s free or own-key run back to the month it was asked in', async () => {
     const { repo, send } = setup();
     await repo.finish({
       userId: USER,
@@ -462,9 +474,11 @@ describe('TailoringRepository runs', () => {
     });
     const back = send.mock.calls[1]?.[0].input;
     expect(back.Key).toEqual({ userId: USER, sk: 'MONTH#2026-10' });
-    expect(back.UpdateExpression).toContain('DELETE tailoringRunIds :id');
+    expect(back.UpdateExpression).toContain('DELETE tailoringRunIds :id, tailoringOwnRunIds :id');
     // Never creates (or touches) a month item the run was not counted in.
-    expect(back.ConditionExpression).toBe('contains(tailoringRunIds, :one)');
+    expect(back.ConditionExpression).toBe(
+      'contains(tailoringRunIds, :one) OR contains(tailoringOwnRunIds, :one)',
+    );
     const notCounted = setup((cmd) => {
       if (cmd.constructor.name === 'UpdateCommand') throw conditionFailed();
       return {};

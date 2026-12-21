@@ -1370,7 +1370,12 @@ export const en = {
       start: 'Tailor résumé',
       again: 'Re-tailor',
       starting: 'Starting…',
-      /** The free model's runs (own-key runs are not counted). */
+      /** A refused start (429, #212): the month's runs with the person's own key. */
+      ownKeyLimit:
+        'You’ve made this month’s {max} résumés and cover letters with your own AI key. Make more from {date}.',
+      ownKeyLimitNoDate:
+        'You’ve made this month’s {max} résumés and cover letters with your own AI key. Make more next month.',
+      /** The free model's runs (own-key runs are not counted here). */
       allowance:
         '{left} of {perMonth} free runs left this month, for résumés and cover letters. Runs with your own AI key don’t count.',
       allowanceNone:

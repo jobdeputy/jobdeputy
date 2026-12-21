@@ -21,13 +21,14 @@ import {
   nextUtcMonthStart,
   parseJsonBody,
   problem,
+  TAILORING_OWN_KEY_RUNS_PER_MONTH,
   TAILORING_STALE_MS,
   tailoringId,
   validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { costPausedProblem } from './cost-mode.js';
-import { allowanceProblem, defaultResume, draftUsable, sourceFor } from './generation.js';
+import { defaultResume, draftUsable, runLimitProblem, sourceFor } from './generation.js';
 import type { TailoringDeps } from './tailoring.js';
 
 // #51 PR D (decision 0015): cover letters on demand, one job at a time. Routed by the tailoring
@@ -164,13 +165,17 @@ async function request(
         { type: 'document', id: documentId },
         `Cover letter asked for ${job.title} at ${companyName}`,
       ),
-      { perMonth, staleMs: TAILORING_STALE_MS },
+      {
+        perMonth,
+        staleMs: TAILORING_STALE_MS,
+        ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH,
+      },
     );
     logger.info('Cover letter requested', { documentId, aiSource: source, tailored: !!from });
     return json(202, { coverLetter: coverLetterView(doc, deps.now()) });
   } catch (error) {
     if (error instanceof TailoringAllowanceError) {
-      return allowanceProblem(perMonth, deps.now(), requestId);
+      return runLimitProblem(source, perMonth, deps.now(), requestId);
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already writing', {

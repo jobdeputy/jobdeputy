@@ -12,6 +12,7 @@ import {
   DEFAULT_PREMIUM_LIMITS,
   type StructuredResume,
   TAILORING_EDITS_PER_MONTH,
+  TAILORING_OWN_KEY_RUNS_PER_MONTH,
   TAILORING_STALE_MS,
   tailoringKeys,
 } from '@jobdeputy/shared';
@@ -171,7 +172,11 @@ describe('POST /me/tailorings', () => {
         platformRun: true,
       }),
       expect.objectContaining({ entry: expect.objectContaining({ name: 'tailoring.requested' }) }),
-      { perMonth: DEFAULT_CRAWL_LIMITS.platformTailoringsPerMonth, staleMs: TAILORING_STALE_MS },
+      {
+        perMonth: DEFAULT_CRAWL_LIMITS.platformTailoringsPerMonth,
+        staleMs: TAILORING_STALE_MS,
+        ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH,
+      },
     );
     expect(body(res).tailoring).toMatchObject({ documentId: DOC, status: 'queued' });
   });
@@ -300,12 +305,43 @@ describe('POST /me/tailorings', () => {
     expect(body(conflict).code).toBe('tailoring_busy');
   });
 
+  it.each([
+    ['a résumé', () => post({ companyKey: 'greenhouse:acme', aiSource: 'openai' })],
+    [
+      'a letter',
+      () =>
+        event('POST /me/cover-letters', {
+          body: JSON.stringify({ jobId: job(1), aiSource: 'openai' }),
+        }),
+    ],
+  ])(
+    'refuses %s past the month’s own-key runs, and says when more come (#212)',
+    async (_, asked) => {
+      const { deps, runs } = setup();
+      vi.mocked(deps.keys.status).mockResolvedValue('valid');
+      runs.request.mockRejectedValueOnce(new TailoringAllowanceError());
+      const res = await route(asked(), deps);
+      expect(runs.request).toHaveBeenCalledWith(
+        expect.objectContaining({ aiSource: 'openai', platformRun: false }),
+        expect.anything(),
+        expect.objectContaining({ ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH }),
+      );
+      expect(res.statusCode).toBe(429);
+      expect(body(res)).toMatchObject({
+        code: 'own_key_limit',
+        detail: `You can make ${TAILORING_OWN_KEY_RUNS_PER_MONTH} résumés and cover letters a month with your own AI key. You can make more from 2026-12-01T00:00:00.000Z.`,
+      });
+      expect(res.headers['retry-after']).toBe(String(8 * 86_400 + 18 * 3_600));
+    },
+  );
+
   it('gives a premium user the premium allowance, and says the number in the refusal', async () => {
     const { deps, runs } = setup();
     await route(asPremium(post({ companyKey: 'greenhouse:acme' })), deps);
     expect(runs.request).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       perMonth: DEFAULT_PREMIUM_LIMITS.platformTailoringsPerMonth,
       staleMs: TAILORING_STALE_MS,
+      ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH,
     });
 
     // The admin's own premium value wins over the built-in one.
@@ -691,7 +727,11 @@ describe('cover letters (#51 PR D)', () => {
       expect.objectContaining({
         entry: expect.objectContaining({ name: 'cover_letter.requested' }),
       }),
-      { perMonth: DEFAULT_CRAWL_LIMITS.platformTailoringsPerMonth, staleMs: TAILORING_STALE_MS },
+      {
+        perMonth: DEFAULT_CRAWL_LIMITS.platformTailoringsPerMonth,
+        staleMs: TAILORING_STALE_MS,
+        ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH,
+      },
     );
     expect(body(res).coverLetter).toMatchObject({
       documentId: LETTER,
