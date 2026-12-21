@@ -60,7 +60,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = "pull_request" ]; then devices="pr"; total=8; else devices="all"; total=16; fi
+          # TEMPORARY, this draft only (#622): one run of main's seven devices on the PR, since
+          # Firefox is tested nowhere before the merge. The next commit puts the PR's set back.
+          if [ "$EVENT" = "pull_request" ]; then devices="all"; total=16; else devices="all"; total=16; fi
           {
             echo "devices=$devices"
             echo "total=$total"
