@@ -27,6 +27,8 @@ export interface DailyPick {
   role?: string;
   /** What its pay said of the person's minimum then; absent when they had saved none. */
   pay?: PickPay;
+  /** The names its employer was known by (`employerNames`), so the next days' go to others first. */
+  employers?: string[];
 }
 
 /** One pick to save: the posting, and its company's shown jobs as read (the version is checked). */
@@ -35,6 +37,7 @@ export interface PickToSave {
   filter: JobFilterResult;
   role?: string | undefined;
   pay?: PickPay | undefined;
+  employers: readonly string[];
   /** When the catalog last read the job's board whole. */
   readAt?: string | undefined;
   company: ShownJobs;
@@ -87,9 +90,9 @@ export class DailyPicksRepository {
     };
   }
 
-  /** Every job picked for the person in the last year. */
-  async pickedBefore(userId: string): Promise<Set<string>> {
-    const picked = new Set<string>();
+  /** Every day's picks of the last year. */
+  async pickedBefore(userId: string): Promise<Pick<DailyPicks, 'day' | 'jobs'>[]> {
+    const days: Pick<DailyPicks, 'day' | 'jobs'>[] = [];
     let start: Record<string, unknown> | undefined;
     do {
       const res = await this.client.send(
@@ -98,16 +101,19 @@ export class DailyPicksRepository {
           KeyConditionExpression: 'userId = :u AND begins_with(sk, :p)',
           ExpressionAttributeValues: { ':u': userId, ':p': PICKS_PREFIX },
           ExpressionAttributeNames: { '#jobs': 'jobs' },
-          ProjectionExpression: '#jobs',
+          ProjectionExpression: 'sk, #jobs',
           ...(start ? { ExclusiveStartKey: start } : {}),
         }),
       );
       for (const item of res.Items ?? []) {
-        for (const job of (item.jobs as DailyPick[] | undefined) ?? []) picked.add(job.jobId);
+        days.push({
+          day: String(item.sk).slice(PICKS_PREFIX.length),
+          jobs: (item.jobs as DailyPick[] | undefined) ?? [],
+        });
       }
       start = res.LastEvaluatedKey;
     } while (start);
-    return picked;
+    return days;
   }
 
   /**
@@ -134,10 +140,11 @@ export class DailyPicksRepository {
                 userId,
                 sk: `${PICKS_PREFIX}${day}`,
                 type: 'daily_picks',
-                jobs: picks.map(({ posting, role, pay }) => ({
+                jobs: picks.map(({ posting, role, pay, employers }) => ({
                   jobId: posting.jobId,
                   ...(role ? { role } : {}),
                   ...(pay ? { pay } : {}),
+                  employers: [...employers],
                 })),
                 ...(options.stoppedEarly ? { stoppedEarly: true } : {}),
                 ttl: Math.floor(at.getTime() / 1000) + PICKS_KEEP_SECONDS,
