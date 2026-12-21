@@ -1263,9 +1263,12 @@ export const en = {
         title: 'Employers you’ve saved or applied to',
         link: 'Search jobs at {company}',
       },
-      /** #634, #653: large US employers' own career sites, for a person who searches in the US. */
+      /**
+       * #634, #653: large employers' own career sites, for a person who searches in the US;
+       * #558: in the UK, its own (GB).
+       */
       large: {
-        title: 'Large US employers',
+        title: { US: 'Large US employers', GB: 'Large UK employers' },
         more: 'More employers',
         loadingMore: 'Loading more employers',
         moreFailed: 'More employers didn’t load. Press More employers to try again.',

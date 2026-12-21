@@ -79,6 +79,7 @@ import {
   workdayBoardOf,
 } from '@jobdeputy/shared/bridges';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
+import { LINK_COUNTRIES, type LinkCountry } from '@jobdeputy/shared/employer-countries';
 import {
   AGENT_DRAFTS_PER_DAY,
   AGENT_PACKETS_PER_DAY,
@@ -302,8 +303,11 @@ export interface McpDeps {
    * (Workday's employer links) is given only while it is off. Absent: none on.
    */
   adaptersOn?: () => Promise<readonly string[]>;
-  /** #634: a few large US employers' career sites to link to (`list_employer_links`). */
-  employerLinks?: (offset: number) => Promise<EmployerLinksPage>;
+  /**
+   * #634: a few large employers' career sites to link to (`list_employer_links`), for a person
+   * who searches in `country` (#558).
+   */
+  employerLinks?: (offset: number, country: LinkCountry) => Promise<EmployerLinksPage>;
   /** #608: the shared catalog's open jobs (`search_jobs`). Absent: the tool is not offered. */
   searchCatalog?: (search: CatalogSearch) => Promise<CatalogSearchAnswer>;
   jobs: ApiRoute;
@@ -1297,19 +1301,19 @@ function toolsFor(
     {
       title: 'Search employers’ own sites',
       description:
-        'Links to large US employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US and wants more places to look. Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they don’t search in the US, or there are none to show. An employer the person already has a job at may be left out here: its link is in list_matches’ `bridges`.',
+        'Links to large employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US or the UK and wants more places to look (the US’s employers when they search in both). Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they search in neither country, or there are none to show. An employer the person already has a job at may be left out here: its link is in list_matches’ `bridges`.',
       inputSchema: { offset: z.number().int().min(0).max(10_000).optional() },
       annotations: readOnly,
     },
     ({ offset }) =>
       answer('list_employer_links', 'list_employer_links', async () => {
         const sources = await deps.bridgeSources?.(userId);
-        if (!sources || !deps.employerLinks || !searchesIn('US', sources)) {
-          return json(200, { links: [] });
-        }
+        // #558: the first country of those with links that the person searches in.
+        const country = sources && LINK_COUNTRIES.find((c) => searchesIn(c, sources));
+        if (!sources || !deps.employerLinks || !country) return json(200, { links: [] });
         const filters = bridgeFilters(sources);
         const [page, own] = await Promise.all([
-          deps.employerLinks(offset ?? 0),
+          deps.employerLinks(offset ?? 0, country),
           bridgeJobs('list_employer_links', {}),
         ]);
         const links = largeEmployerBridges(
@@ -2701,7 +2705,7 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     // #498 part 2: the adapters on, as Matches gives them (switches unread: none on).
     adaptersOn: () => jobs.stageAdaptersOn(jobsDeps),
-    employerLinks: (offset) => jobs.stageEmployerLinks(offset, jobsDeps),
+    employerLinks: (offset, country) => jobs.stageEmployerLinks(offset, jobsDeps, country),
     ...(CATALOG_SWITCHES_PARAMETER && DOCUMENTS_BUCKET_NAME
       ? {
           searchCatalog: catalogSearcher({

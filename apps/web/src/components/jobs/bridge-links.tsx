@@ -7,6 +7,7 @@ import {
   largeEmployerBridges,
   searchesIn,
 } from '@jobdeputy/shared/bridges';
+import { LINK_COUNTRIES, type LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
 import { Section } from '@/components/section.tsx';
@@ -25,15 +26,16 @@ const text = copy.searchPage.bridges;
  * settings, their target roles). Undefined until all three are read, and when one fails.
  */
 export function useBridgeFilters():
-  | (BridgeFilters & { country?: string; searchesUs: boolean })
+  | (BridgeFilters & { country?: string; linkCountry: LinkCountry | undefined })
   | undefined {
   const profile = useProfile();
   const search = useSearchPreferences();
   const roles = useRoles();
   if (!profile.data || !search.data || !roles.data) return undefined;
   const sources = { profile: profile.data, search: search.data, roles: roles.data };
-  // #634: whether they look for work in the US, where the large employers' links are for.
-  return { ...bridgeFilters(sources), searchesUs: searchesIn('US', sources) };
+  // #634, #558: the first country they look for work in that large employers' links are for.
+  const linkCountry = LINK_COUNTRIES.find((country) => searchesIn(country, sources));
+  return { ...bridgeFilters(sources), linkCountry };
 }
 
 /**
@@ -42,19 +44,19 @@ export function useBridgeFilters():
  * one per Workday career site in their own jobs (Matches and their applications' first page),
  * while the Workday adapter is off (Matches' `adaptersOn`). Each list is empty until what it
  * needs is read, and when a read fails. Matches is read for the list's `listVersion` (as the
- * Matches tab reads it, so the two share it); none given, no employers. `searchesUs` (#634): set
- * once `employers` is settled, so a large employer is never shown and then taken back.
+ * Matches tab reads it, so the two share it); none given, no employers. `linkCountry` (#634,
+ * #558): set once `employers` is settled, so a large employer is never shown and then taken back.
  */
 export function useBridges(listVersion?: string): {
   sites: BridgeLink[];
   employers: BridgeLink[];
   keywords?: string | undefined;
-  searchesUs: boolean;
+  linkCountry: LinkCountry | undefined;
 } {
   const filters = useBridgeFilters();
   const matches = useMatches(listVersion);
   const applications = useApplications(undefined, listVersion !== undefined);
-  if (!filters) return { sites: [], employers: [], searchesUs: false };
+  if (!filters) return { sites: [], employers: [], linkCountry: undefined };
   const adaptersOn = matches.data?.adaptersOn ?? [];
   return {
     sites: bridgesFor(filters, { adaptersOn }),
@@ -67,7 +69,7 @@ export function useBridges(listVersion?: string): {
           })
         : [],
     keywords: filters.keywords,
-    searchesUs: filters.searchesUs && !matches.isPending && !applications.isPending,
+    linkCountry: !matches.isPending && !applications.isPending ? filters.linkCountry : undefined,
   };
 }
 
@@ -77,16 +79,16 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
 /**
  * #498: Search's Also search here: job sites JobDeputy may not read, each a link to the site's own
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
- * career sites JobDeputy may not read yet, from the person's own jobs; then (#634) large US
- * employers' own, a few at a time, for a person who searches in the US. Nothing shows when there
+ * career sites JobDeputy may not read yet, from the person's own jobs; then (#634) large
+ * employers' own, a few at a time, for a person who searches in the US or (#558) the UK. Nothing shows when there
  * is none; an empty group is left out.
  */
 export function BridgeLinks({ listVersion }: { listVersion?: string | undefined } = {}) {
-  const { sites, employers, keywords, searchesUs } = useBridges(listVersion);
-  const large = useEmployerLinks(searchesUs);
-  const listed = searchesUs ? (large.data?.pages.flatMap((page) => page.employers) ?? []) : [];
+  const { sites, employers, keywords, linkCountry } = useBridges(listVersion);
+  const large = useEmployerLinks(linkCountry);
+  const listed = linkCountry ? (large.data?.pages.flatMap((page) => page.employers) ?? []) : [];
   const largeLinks = largeEmployerBridges(listed, keywords ? { keywords } : {}, employers);
-  const more = searchesUs && large.hasNextPage;
+  const more = linkCountry !== undefined && large.hasNextPage;
   const showLarge = largeLinks.length > 0 || more;
   if (sites.length === 0 && employers.length === 0 && !showLarge) return null;
   return (
@@ -123,8 +125,9 @@ export function BridgeLinks({ listVersion }: { listVersion?: string | undefined 
           </BridgeList>
         </section>
       )}
-      {showLarge && (
+      {showLarge && linkCountry && (
         <LargeEmployers
+          country={linkCountry}
           links={largeLinks}
           more={more}
           loading={large.isFetchingNextPage}
@@ -137,17 +140,20 @@ export function BridgeLinks({ listVersion }: { listVersion?: string | undefined 
 }
 
 /**
- * #634: large US employers' own career sites, with More employers for the next few. The focus is
+ * #634: large employers' own career sites in the person's country (#558), with More employers for
+ * the next few. The focus is
  * never dropped: after More employers it moves to the first new link, or, when none came and the
  * button is gone, to the heading.
  */
 function LargeEmployers({
+  country,
   links,
   more,
   loading,
   failed,
   onMore,
 }: {
+  country: LinkCountry;
   links: BridgeLink[];
   more: boolean;
   loading: boolean;
@@ -174,7 +180,7 @@ function LargeEmployers({
         tabIndex={-1}
         className="m-0 text-base font-[650] outline-none"
       >
-        {text.large.title}
+        {text.large.title[country]}
       </h3>
       {count > 0 && (
         <BridgeList className="mt-4">

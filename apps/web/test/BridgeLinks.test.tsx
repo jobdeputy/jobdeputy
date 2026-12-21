@@ -116,7 +116,7 @@ describe('Also search here (#498)', () => {
         link: 'Search jobs at {company}',
       },
       large: {
-        title: 'Large US employers',
+        title: { US: 'Large US employers', GB: 'Large UK employers' },
         more: 'More employers',
         loadingMore: 'Loading more employers',
         moreFailed: 'More employers didn’t load. Press More employers to try again.',
@@ -340,10 +340,29 @@ describe('Also search here: employers (#498 part 2)', () => {
       expect(screen.queryByRole('region', { name: GROUP })).toBeNull();
     });
 
-    it('asks for none for a person who searches only outside the US', async () => {
+    it('asks for the UK’s for a person who searches only in the UK, under its own heading (#558)', async () => {
       const api = stubApi({
         ...WITH,
         '/me/preferences/search': { ...SEARCH, locations: [{ city: 'London', country: 'GB' }] },
+        '/me/employer-links?offset=0&country=GB': {
+          employers: [
+            { company: 'Barclays', url: 'https://barclays.wd3.myworkdayjobs.com/External' },
+          ],
+        },
+      });
+      renderWith(api);
+      const group = await screen.findByRole('region', { name: 'Large UK employers' });
+      expect(group.querySelector('a')?.href).toBe(
+        'https://barclays.wd3.myworkdayjobs.com/External?q=software%20engineer',
+      );
+      expect(screen.queryByRole('region', { name: LARGE })).toBeNull();
+      expect(asked(api)).toEqual(['/me/employer-links?offset=0&country=GB']);
+    });
+
+    it('asks for none for a person who searches only outside the US and the UK', async () => {
+      const api = stubApi({
+        ...WITH,
+        '/me/preferences/search': { ...SEARCH, locations: [{ city: 'Pune', country: 'IN' }] },
       });
       renderWith(api);
       await screen.findByRole('region', { name: GROUP });

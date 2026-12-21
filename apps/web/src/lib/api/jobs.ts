@@ -1,5 +1,6 @@
 import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
+import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -185,16 +186,22 @@ export interface EmployerLinks {
   nextOffset?: number;
 }
 
-/** #634: large US employers' career sites to link to, a few at a time, once `enabled`. */
-export function useEmployerLinks(enabled: boolean) {
+/**
+ * #634: large employers' career sites to link to, a few at a time, for a person who searches in
+ * `country` (#558: the US or GB); none asked for without one.
+ */
+export function useEmployerLinks(country: LinkCountry | undefined) {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: ['employer-links'],
+    queryKey: ['employer-links', country],
     queryFn: ({ pageParam }) =>
-      api.request<EmployerLinks>('GET', `/me/employer-links?offset=${pageParam}`),
+      api.request<EmployerLinks>(
+        'GET',
+        `/me/employer-links?offset=${pageParam}${country === 'GB' ? '&country=GB' : ''}`,
+      ),
     initialPageParam: 0,
     getNextPageParam: (page: EmployerLinks) => page.nextOffset,
-    enabled,
+    enabled: country !== undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });

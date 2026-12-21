@@ -58,7 +58,9 @@ const MAY_IMPORT = (path: string) =>
   path === 'apps/api/src/employer-links.ts' ||
   // Its lists: the type only.
   path === 'packages/shared/src/workday-employers.ts' ||
-  path === 'packages/shared/src/employer-sites.ts';
+  path === 'packages/shared/src/employer-sites.ts' ||
+  // #558: which of them each country gets (the type only; no list of its own).
+  path === 'packages/shared/src/employer-countries.ts';
 
 const BRIDGE_IMPORT =
   /from\s+['"](?:@jobdeputy\/shared\/bridges|[./]+(?:shared\/src\/)?bridges\.js)['"]/;

@@ -14,6 +14,7 @@
     "./bridges": "./src/bridges.ts",
     "./workday-employers": "./src/workday-employers.ts",
     "./employer-sites": "./src/employer-sites.ts",
+    "./employer-countries": "./src/employer-countries.ts",
     "./brought-job": "./src/brought-job.ts",
     "./cover-letter": "./src/cover-letter.ts",
     "./crawl": "./src/crawl.ts",
