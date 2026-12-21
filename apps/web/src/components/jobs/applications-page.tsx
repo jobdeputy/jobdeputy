@@ -145,6 +145,11 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     closed.current = openId;
     leaveTo(APPLICATIONS_TAB.path);
   }
+  /** #555: the person closes the job: not while its follow-up saves, so what went wrong is seen. */
+  const saving = useRef(false);
+  function closeSaved() {
+    if (!saving.current) close();
+  }
   /** The sheet gone: the row that opened it takes the focus (the heading if it left), unless the
    * focus went somewhere meanwhile. */
   function focusAfterClose(event: Event) {
@@ -175,18 +180,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     count: number;
     /** Which file (`jobId:file`). */
     download?: string;
-  } | null>(() => {
-    const words = queries.getQueryData<string>(UNSAID);
-    return words ? { words, count: 1 } : null;
-  });
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    queries.removeQueries({ queryKey: UNSAID });
-    return () => {
-      here.current = false;
-    };
-  }, [queries]);
+    /** #555: whose follow-up may not have saved, which saving it clears. */
+    followUp?: string | undefined;
+  } | null>(null);
   // After More applications: where the focus goes once that read ends, however it ended.
   const firstNew = useRef<number | null>(null);
   // Only once a read of the next page has run and ended (not on a render before it starts).
@@ -293,19 +289,18 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   /** #555: an application's follow-up and contact, as saved: shown over any older read. */
   function followUpSaved(job: JobSummary) {
     setFollowUpsHere((was) => new Map(was).set(job.jobId, job));
+    setFailure((was) => (was?.followUp === job.jobId ? null : was));
     followUpStale(job.jobId);
   }
   /** #555: the application as it is now, wherever it is read (a save, or one that failed). */
   function followUpStale(jobId: string, words?: string) {
-    // Another tab is shown by now: said on coming back to Applications.
-    if (words && !here.current) queries.setQueryData(UNSAID, words);
-    sentStale(words);
+    sentStale(words, jobId);
     void queries.invalidateQueries({ queryKey: ['jobs', jobId] });
   }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
-  function sentStale(words?: string) {
+  function sentStale(words?: string, followUp?: string) {
     // Gone from Applications (the sheet with it): why, in the page's alert.
-    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1 }));
+    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, followUp }));
     const again = { queryKey: applicationsKey };
     void queries
       .invalidateQueries(again, { cancelRefetch: false })
@@ -436,12 +431,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       </QueryRegion>
       {/* #121: the job in a sheet over the table, as in Matches. Applied already: its header
           says when, in place of applying; the stage is set in the table. */}
-      <JobSheet open={open !== null} onClose={close} onCloseAutoFocus={focusAfterClose}>
+      <JobSheet open={open !== null} onClose={closeSaved} onCloseAutoFocus={focusAfterClose}>
         {shown && (
           <JobPreview
             key={shown.jobId}
             summary={shown}
-            onClose={close}
+            onClose={closeSaved}
             back={copy.jobsPage.preview.backApplications}
             apply={<AppliedOn job={shown} />}
             match={<ResumeMatch job={shown} />}
@@ -451,6 +446,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
                 <FollowUpSection
                   job={shown}
                   isOpen={() => openNow.current === shown.jobId}
+                  onSaving={(now) => {
+                    saving.current = now;
+                  }}
                   onSaved={followUpSaved}
                   onStale={(words) => followUpStale(shown.jobId, words)}
                 />
@@ -550,9 +548,6 @@ function AppliedOn({ job }: { job: JobSummary }) {
     <p className="m-0 text-sm font-[650] text-ink-soft">{fill(text.appliedOn, { date: day })}</p>
   );
 }
-
-/** #555: a failed save's words, when Applications was left before it answered. */
-const UNSAID = ['applications-unsaid'];
 
 /** How long the status line stays empty before new words (long enough to count as a change). */
 const SAY_AFTER_MS = 100;

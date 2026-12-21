@@ -40,12 +40,15 @@ export function followUpDue(job: JobSummary): boolean {
 export function FollowUpSection({
   job,
   isOpen,
+  onSaving,
   onSaved,
   onStale,
 }: {
   job: JobSummary;
   /** Whether the job is still the one open, once a save has answered. */
   isOpen: () => boolean;
+  /** A save starts, or has answered: its job stays open meanwhile. */
+  onSaving: (saving: boolean) => void;
   onSaved: (job: JobSummary) => void;
   /** It may not be as shown; `words`, when it left Applications, to say on the page. */
   onStale: (words?: string) => void;
@@ -57,7 +60,7 @@ export function FollowUpSection({
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const edit = useRef<HTMLButtonElement>(null);
-  // The same job closed and opened again is another section: this one can say nothing.
+  // The same job left and opened again is another section: this one can say nothing.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -79,6 +82,7 @@ export function FollowUpSection({
   async function save(change: Parameters<typeof saveFollowUp>[2], words: string) {
     if (pending) return;
     setPending(true);
+    onSaving(true);
     setError(null);
     setSaid('');
     try {
@@ -91,7 +95,7 @@ export function FollowUpSection({
       const code = failure instanceof ApiError ? failure.code : undefined;
       if (kind === 'not-found') onStale(fill(text.missing, named));
       else if (code === 'not-applied') onStale(fill(text.undone, named));
-      // Closed meanwhile: nothing here to say it on, so the page says it.
+      // Left with the browser's Back meanwhile: nothing here to say it on, so the page says it.
       else if (!mounted.current || !isOpen()) onStale(fill(text.lost, named));
       else if (code === 'try-again') setError(text.busy);
       else if (kind === 'conflict' || kind === 'unsure' || kind === 'server') {
@@ -103,6 +107,7 @@ export function FollowUpSection({
       } else setError(text.failed);
     } finally {
       setPending(false);
+      onSaving(false);
     }
   }
 

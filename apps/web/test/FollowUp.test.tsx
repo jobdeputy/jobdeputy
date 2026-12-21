@@ -29,15 +29,13 @@ async function open(days: number, stage?: string) {
   const original = api.request.bind(api);
   const request = vi.spyOn(api, 'request');
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const show = () =>
-    render(
-      <QueryClientProvider client={queries}>
-        <ApiContext.Provider value={api}>
-          <ApplicationsPage />
-        </ApiContext.Provider>
-      </QueryClientProvider>,
-    );
-  const page = { show, ...show() };
+  render(
+    <QueryClientProvider client={queries}>
+      <ApiContext.Provider value={api}>
+        <ApplicationsPage />
+      </ApiContext.Provider>
+    </QueryClientProvider>,
+  );
   const row = await screen.findByRole('row', { name: new RegExp(TITLE) });
   const marked = within(row).queryByText('Follow up') !== null;
   fireEvent.click(within(row).getByRole('button', { name: TITLE }));
@@ -60,7 +58,7 @@ async function open(days: number, stage?: string) {
     }) as typeof api.request);
     return (error?: Error) => answer(error);
   };
-  return { api, jobId, marked, section, saves, kept, hold, queries, page };
+  return { api, jobId, marked, section, saves, kept, hold, queries };
 }
 type Section = Awaited<ReturnType<typeof open>>['section'];
 const edit = (section: Section) => section.getByRole('button', { name: /^Edit the follow-up/ });
@@ -202,55 +200,47 @@ describe('Follow-up and contact (#555)', () => {
     expect(saves()).toHaveLength(2);
   });
 
-  it('a save that fails after the job was closed is said on the page', async () => {
+  const closeButton = () =>
+    screen.getAllByRole('button', { name: /Close|Applications/ })[0] as Element;
+  const said = () => document.getElementById('applications-failure')?.textContent;
+
+  it('stays open while it saves, so a save that fails is seen', async () => {
     const { section, hold } = await open(2);
     const answer = hold();
     fireEvent.click(edit(section));
     type(section, 'Contact’s name', 'Robin');
     press(section, 'Save');
-    fireEvent.click(screen.getAllByRole('button', { name: /Close|Applications/ })[0] as Element);
-    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
+    fireEvent.click(closeButton());
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(window.location.pathname).not.toBe('/applications');
     answer(new ApiError('server', { status: 500 }));
-    await waitFor(() =>
-      expect(document.getElementById('applications-failure')?.textContent).toMatch(
-        /may not have saved/,
-      ),
-    );
+    await waitFor(() => expect(section.getByRole('alert').textContent).toMatch(/couldn’t tell/));
+    expect((section.getByLabelText('Contact’s name') as HTMLInputElement).value).toBe('Robin');
+    // Answered: it closes as ever.
+    fireEvent.click(closeButton());
+    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
   });
 
-  const closeJob = async () => {
-    fireEvent.click(screen.getAllByRole('button', { name: /Close|Applications/ })[0] as Element);
-    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
-  };
-  const said = () => document.getElementById('applications-failure')?.textContent;
-
-  it('closed and opened again before the save failed: still said', async () => {
-    const { section, hold } = await open(2);
+  it('left with Back while it saves: the page says it failed, until it is saved', async () => {
+    const { api, jobId, section, hold } = await open(2);
     const answer = hold();
     fireEvent.click(edit(section));
     press(section, 'Save');
-    await closeJob();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(await screen.findByRole('button', { name: TITLE }));
-    await screen.findByRole('region', { name: 'Follow-up and contact' });
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
     answer(new ApiError('server', { status: 500 }));
     await waitFor(() => expect(said()).toMatch(/may not have saved/));
-  });
-
-  it('another tab shown before the save failed: said on coming back, once', async () => {
-    const { section, hold, page } = await open(2);
-    const answer = hold();
-    fireEvent.click(edit(section));
-    press(section, 'Save');
-    await closeJob();
-    page.unmount();
-    answer(new ApiError('server', { status: 500 }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const back = page.show();
-    expect(said()).toMatch(/may not have saved/);
-    back.unmount();
-    page.show();
+    // Opened again and saved: over.
+    vi.mocked(api.request).mockRestore();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: TITLE }));
+    const again = within(await screen.findByRole('region', { name: 'Follow-up and contact' }));
+    fireEvent.click(edit(again));
+    type(again, 'Contact’s name', 'Robin');
+    press(again, 'Save');
+    expect(await again.findByText('Robin')).toBeTruthy();
     expect(said()).toBe('');
+    expect(window.location.pathname).toBe(`/applications/${jobId}`);
   });
 
   it('saves on an application past the pages read, opened by its address', async () => {
