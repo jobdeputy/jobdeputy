@@ -35,7 +35,7 @@ const rightsOf = (prefix: string, on: string[]) =>
     .sort();
 
 describe('the daily picks (#551)', () => {
-  it('ship switched off, in dev and prod, for premium only', () => {
+  it('ship switched off, in dev and prod', () => {
     for (const [stage, name] of [
       ['dev', 'jobdeputy-dev-iad'],
       ['prod', 'jobdeputy-prod-iad'],

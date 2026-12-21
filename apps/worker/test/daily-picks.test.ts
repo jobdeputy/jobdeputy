@@ -607,7 +607,10 @@ describe('who and when not (#551)', () => {
     for (const over of [
       { setting: down },
       { switches: down },
-      { premium: down, setting: async () => dailyPicksSwitch.parse({ enabled: true }) },
+      {
+        premium: down,
+        setting: async () => dailyPicksSwitch.parse({ enabled: true, audience: 'premium' }),
+      },
     ]) {
       const w = await world([{ slug: 'a' }], over);
       await expect(w.run()).rejects.toThrow('SSM');
@@ -615,16 +618,17 @@ describe('who and when not (#551)', () => {
     }
   });
 
-  it('premium only (the default): a free account gets none, a premium one does', async () => {
-    const setting = async () => dailyPicksSwitch.parse({ enabled: true });
+  it('premium only: a free account gets none, a premium one does', async () => {
+    const setting = async () => dailyPicksSwitch.parse({ enabled: true, audience: 'premium' });
     await nothing({ setting }, 'not_eligible');
     const w = await world([{ slug: 'a' }], { setting, premium: async () => new Set([USER]) });
     expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1 });
   });
 
-  it('everyone: a free account gets them, and nobody’s tier is asked', async () => {
+  it('everyone (the default, 0035): a free account gets them, and nobody’s tier is asked', async () => {
     const premium = vi.fn();
-    const w = await world([{ slug: 'a' }], { premium });
+    const setting = async () => dailyPicksSwitch.parse({ enabled: true });
+    const w = await world([{ slug: 'a' }], { setting, premium });
     expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1 });
     expect(premium).not.toHaveBeenCalled();
   });
@@ -729,7 +733,7 @@ describe('the daily run (#551)', () => {
   });
 
   it('premium: only premium people with a role', async () => {
-    const { send } = await plan({ enabled: true });
+    const { send } = await plan({ enabled: true, audience: 'premium' });
     expect(send.mock.calls).toEqual([[['u3']]]);
   });
 
