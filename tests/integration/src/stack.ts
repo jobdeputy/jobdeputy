@@ -228,8 +228,12 @@ export async function callApi(
   }
 }
 
-/** Sends of one call while API Gateway throttles it (about 4 s of waiting in all). */
-const THROTTLE_TRIES = 5;
+/**
+ * Sends of one call while API Gateway throttles it: about 11 s of waiting in all. It was 5 sends
+ * (4 s) while one test file ran at a time; three files now share the stack's limit (#622), so a
+ * call may wait behind another file's burst.
+ */
+export const THROTTLE_TRIES = 8;
 
 export async function waitFor<T>(
   check: () => Promise<T | undefined>,
@@ -275,7 +279,7 @@ export async function callMcp(
     });
     const text = await res.text();
     // API Gateway's own throttle (dev stacks): send again, as callApi does.
-    if (res.status === 429 && attempt < 5) {
+    if (res.status === 429 && attempt < THROTTLE_TRIES) {
       await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
       continue;
     }

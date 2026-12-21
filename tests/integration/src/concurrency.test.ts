@@ -37,7 +37,8 @@ describe('concurrent requests (deployed)', () => {
     // Pages of a site that is down (503): each crawl stays in progress for minutes (it
     // waits to retry), so no slot frees up during the test. A fast page would finish in
     // about a second and free its slot while the others are still being submitted.
-    // 6 at once stays under the dev API's burst limit (10), so every 429 here is ours.
+    // Every 429 here is ours: one from the gateway's own limit (shared with the test files
+    // running beside this one, #622) is sent again by callApi, and the crawls stay in progress.
     const results = await Promise.all(
       [1, 2, 3, 4, 5, 6].map((n) =>
         callApi(api, 'POST', 'me/crawls', user.accessToken, {
