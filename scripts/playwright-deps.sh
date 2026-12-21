@@ -26,6 +26,7 @@ shift
 # for the script's test).
 archives="${JD_APT_ARCHIVES:-/var/cache/apt/archives}"
 mirrors="${JD_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
+sources="${JD_APT_SOURCES:-/etc/apt/sources.list.d}"
 debs="${JD_DEBS_DIR:-}"
 debs="${debs/#\~/$HOME}"
 # The kept set, as one word: a hash of its file names (a name carries the version).
@@ -90,6 +91,18 @@ for try in 1 2 3; do
     sleep 2
   done
   sudo dpkg --configure -a || true
+  # #648: a package source that is not Ubuntu's can fail the whole install: apt-get update ends
+  # in an error when any one source does, and playwright stops there. GitHub's runners come
+  # with Microsoft's (packages.microsoft.com), which answered 403 on 2026-12-21: three tries
+  # failed in 12 seconds, a part of main's browser tests never ran, and the release was held.
+  # The browsers' libraries all come from Ubuntu, so the later tries go without the others
+  # (under a name apt passes over without a word; the runner is thrown away after the job).
+  for other in "$sources"/*.list "$sources"/*.sources; do
+    [ -f "$other" ] || continue
+    grep -qE 'ubuntu\.com|apt-mirrors\.txt' "$other" && continue
+    sudo mv "$other" "$other.disabled" &&
+      echo "Left out ${other##*/} for the next try: not Ubuntu's, and the browsers need nothing from it"
+  done
   # The runner's own Region mirror (us-east-1.ec2.archive.ubuntu.com) stalled on every try on
   # 2026-12-08, so each later try uses another mirror: Azure's, then the main archive (the last
   # try has none left to switch to). HTTPS, as the runner's own source. Only Ubuntu archive URIs

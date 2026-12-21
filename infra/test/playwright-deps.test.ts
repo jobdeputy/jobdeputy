@@ -29,6 +29,7 @@ let bin: string;
 let archives: string;
 let debs: string;
 let mirrors: string;
+let sources: string;
 let log: string;
 let githubEnv: string;
 
@@ -67,18 +68,19 @@ beforeEach(() => {
   archives = join(dir, 'archives');
   debs = join(dir, 'kept');
   mirrors = join(dir, 'apt-mirrors.txt');
+  sources = join(dir, 'sources.list.d');
   log = join(dir, 'log');
   githubEnv = join(dir, 'github-env');
-  for (const made of [bin, archives, join(dir, 'signed')]) mkdirSync(made);
+  for (const made of [bin, archives, sources, join(dir, 'signed')]) mkdirSync(made);
   writeFileSync(log, '');
   writeFileSync(githubEnv, '');
-  // sudo: copies and writes for real inside the test's folder, and only notes the rest (apt,
-  // pkill, dpkg, sed).
+  // sudo: copies, moves and writes for real inside the test's folder, and only notes the rest
+  // (apt, pkill, dpkg, sed).
   standIn(
     'sudo',
     `echo "sudo $*" >> "$LOG"
 case "$1" in
-  cp) "$@" ;;
+  cp|mv) "$@" ;;
   tee) case "$2" in "$TEST_DIR"/*) cat > "$2" ;; *) cat > /dev/null ;; esac ;;
   fuser) exit 1 ;; # nobody holds dpkg's lock: no waiting for it
   *) exit 0 ;;
@@ -123,6 +125,7 @@ function run(env: Record<string, string> = {}): { status: number; out: string } 
           TEST_DIR: dir,
           JD_APT_ARCHIVES: archives,
           JD_APT_MIRRORS: mirrors,
+          JD_APT_SOURCES: sources,
           GITHUB_ENV: githubEnv,
           ...env,
         },
@@ -235,6 +238,58 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       'try3_1.0_amd64.deb',
     ]);
     expect(key()).toMatch(/^JD_DEBS_KEY=/);
+  });
+
+  describe('a package source that is not Ubuntu’s (#648)', () => {
+    // GitHub's runners come with Microsoft's source. On 2026-12-21 it answered 403, apt-get
+    // update failed for it on all three tries (12 seconds), a part of main's browser tests
+    // never ran, and the release to prod was held. The browsers need nothing from it.
+    const UBUNTU = 'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble\n';
+    const MICROSOFT =
+      'deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n';
+    beforeEach(() => {
+      writeFileSync(join(sources, 'ubuntu.sources'), UBUNTU);
+      writeFileSync(join(sources, 'microsoft-prod.list'), MICROSOFT);
+      writeFileSync(
+        join(sources, 'azure-cli.sources'),
+        'URIs: https://packages.microsoft.com/repos/azure-cli/\n',
+      );
+    });
+
+    it('is left out after a failed try, so the next try does not fail for it again', () => {
+      const { status, out } = run({ FAIL_TRIES: '1' });
+      expect(status).toBe(0);
+      expect(readdirSync(sources).sort()).toEqual([
+        'azure-cli.sources.disabled',
+        'microsoft-prod.list.disabled',
+        'ubuntu.sources',
+      ]);
+      expect(out).toContain('Left out microsoft-prod.list for the next try');
+      // Whole, under a name apt passes over: nothing of it is lost.
+      expect(readFileSync(join(sources, 'microsoft-prod.list.disabled'), 'utf8')).toBe(MICROSOFT);
+      expect(readFileSync(join(sources, 'ubuntu.sources'), 'utf8')).toBe(UBUNTU);
+    });
+
+    it('stays when the first try works: nothing is changed that did not need to be', () => {
+      const { status, out } = run();
+      expect(status).toBe(0);
+      expect(readdirSync(sources).sort()).toEqual([
+        'azure-cli.sources',
+        'microsoft-prod.list',
+        'ubuntu.sources',
+      ]);
+      expect(out).not.toContain('Left out');
+    });
+
+    it('never takes an Ubuntu source out, whatever its file is called', () => {
+      writeFileSync(
+        join(sources, 'old-style.list'),
+        'deb http://azure.archive.ubuntu.com/ubuntu/ noble main\n',
+      );
+      run({ FAIL_TRIES: '3' });
+      expect(readdirSync(sources)).toContain('old-style.list');
+      expect(readdirSync(sources)).toContain('ubuntu.sources');
+    });
   });
 
   describe('a later try uses another mirror', () => {
