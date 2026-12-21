@@ -410,16 +410,23 @@ describe('tailoring worker', () => {
     expect(finished(runs).outcome).toEqual({ status: 'failed', error: 'stopped', giveBack: false });
   });
 
-  it('gives a free run back only for a platform run', async () => {
-    const { deps, runs } = setup({ jobs: { getMany: async () => [] } });
-    await processRecord(record(), deps);
-    expect(finished(runs).outcome.giveBack).toBe(false);
+  it('gives an own-key run that made no call back too, never an edit (#212)', async () => {
+    const noJobs = { jobs: { getMany: async () => [] } };
+    const own = setup(noJobs);
+    await processRecord(record(), own.deps);
+    expect(finished(own.runs).outcome).toMatchObject({ error: 'no_jobs', giveBack: true });
+    const edit = setup(
+      noJobs,
+      version({ tailoring: { calls: 0, attempts: 0, edit: { fromDocumentId: 'D0' } } }),
+    );
+    await processRecord(record(), edit.deps);
+    expect(finished(edit.runs).outcome).toMatchObject({ status: 'failed', giveBack: false });
   });
 
   it('starts no call without the time to finish it', async () => {
     const { deps, runs } = setup({ remainingMs: () => 20_000 });
     expect(await processRecord(record(), deps)).toBe('failed');
-    expect(finished(runs).outcome).toEqual({ status: 'failed', error: 'stopped', giveBack: false });
+    expect(finished(runs).outcome).toEqual({ status: 'failed', error: 'stopped', giveBack: true });
   });
 
   it('fails a résumé with no entries left after grounding (no tailoring call)', async () => {

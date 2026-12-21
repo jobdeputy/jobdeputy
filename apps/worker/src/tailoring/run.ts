@@ -221,7 +221,16 @@ export async function fail(
   const ended = await finish(
     run,
     deps,
-    { status: 'failed', error, giveBack: run.doc.platformRun === true && run.calls === 0 },
+    {
+      status: 'failed',
+      error,
+      // A free or own-key run (#212) that made no model call. Never an edit or an assistant's
+      // draft (no `platformRun`): neither is counted there.
+      giveBack:
+        run.calls === 0 &&
+        run.doc.platformRun !== undefined &&
+        run.doc.tailoring?.edit === undefined,
+    },
     summary,
     logged,
   );

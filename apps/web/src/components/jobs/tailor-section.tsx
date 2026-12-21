@@ -1,5 +1,5 @@
 import type { SkillAnswerKind } from '@jobdeputy/shared/skill-answers';
-import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
+import { COVERAGE_WARNING, TAILORING_OWN_KEY_RUNS_PER_MONTH } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
@@ -483,6 +483,14 @@ export function Alert({ said }: { said: Said | null }) {
   );
 }
 
+/** #212: the month's own-key runs (résumés and letters together) are used up. */
+export function ownKeyLimitWords(nextAt: string | undefined): string {
+  const max = String(TAILORING_OWN_KEY_RUNS_PER_MONTH);
+  return nextAt
+    ? fill(text.ownKeyLimit, { max, date: momentHere(nextAt) })
+    : fill(text.ownKeyLimitNoDate, { max });
+}
+
 /** Why a Tailor click started nothing (apps/api/src/tailoring.ts codes). */
 function refusalOf(
   error: unknown,
@@ -500,6 +508,8 @@ function refusalOf(
             }),
           }
         : { words: text.startFailed };
+    case 'own_key_limit':
+      return { words: ownKeyLimitWords(allowance?.nextAt) };
     case 'tailoring_busy':
       return { words: text.busy };
     // #275: the platform paused new AI work.

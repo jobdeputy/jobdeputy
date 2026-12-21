@@ -59,6 +59,12 @@ export const editStructuredBody = z.strictObject({
 /** #124: edits a user may make in a UTC month: no model call, but each renders two files. */
 export const TAILORING_EDITS_PER_MONTH = 100;
 
+/**
+ * #212: résumés and letters (together) a person may have made with their own AI key in a UTC
+ * month. Their provider bills the model; each run still costs us its files and compute.
+ */
+export const TAILORING_OWN_KEY_RUNS_PER_MONTH = 300;
+
 export const tailoringsQuery = z.strictObject({
   companyKey: z.string().trim().min(1).max(MAX_COMPANY_KEY),
   /**

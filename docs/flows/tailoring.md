@@ -71,9 +71,9 @@ sequenceDiagram
   Note over A: no ready default with text → 422 no_resume
   A->>DB: usage COMPANY#companyKey (shown jobs), jobs (BatchGet)
   Note over A: ranked, open and shown, top 3 (or the user's jobs per company); none → 422 no_jobs
-  A->>DB: TransactWrite: version queued + audit + MONTH# tailoringRunIds (platform, < 10) + TAILOR# lock
+  A->>DB: TransactWrite: version queued + audit + MONTH# tailoringRunIds (platform, < 10) or tailoringOwnRunIds (own key, < 300) + TAILOR# lock
   alt month full
-    A-->>U: 429 tailoring_allowance (retry-after: next month)
+    A-->>U: 429 tailoring_allowance, or own_key_limit for an own-key run (retry-after: next month)
   else a run for this company in progress
     A-->>U: 409 tailoring_busy
   else
@@ -149,7 +149,7 @@ sequenceDiagram
 | A base résumé's structured copy | `documents.structured` on the upload, JSON at `derived/users/<userId>/documents/<id>/structured-<eTag>.json` |
 | A version's files | `derived/users/<userId>/documents/<id>/resume.{json,pdf,docx}` |
 | A job's keywords and score | `jobs.keywords`, `jobs.match`, `jobs.materials` |
-| The free runs, the company lock | `usage` `MONTH#` `tailoringRunIds`, `TAILOR#<companyKey>` |
+| The free and own-key runs, the company lock | `usage` `MONTH#` `tailoringRunIds`, `tailoringOwnRunIds`, `TAILOR#<companyKey>` |
 | Tokens | `usage` `AI#<month>#…` (`structure-resume`, `job-keywords`, `tailor-resume`, `cover-letter`) |
 | A cover letter (PR D) | `documents` item, `kind: cover_letter`; files `derived/users/<userId>/documents/<id>/letter.{json,pdf,docx}`; `jobs.materials.coverLetterDocumentId`; lock `usage` `LETTER#<jobId>` |
 
@@ -170,8 +170,8 @@ sequenceDiagram
   U->>A: POST /me/cover-letters {jobId, aiSource?}
   A->>DB: the job (open and shown, else 404 / 422 no_jobs), AI setting, default résumé
   A->>DB: the company's versions: the newest ready one made from the default's file as it is now → resumeDocumentId
-  A->>DB: TransactWrite: letter queued + audit + MONTH# tailoringRunIds + LETTER#jobId lock
-  A-->>U: 202 {coverLetter: queued} (or 429 tailoring_allowance / 409 cover_letter_busy / 422 model_needed, ai-key-not-usable, no_jobs …)
+  A->>DB: TransactWrite: letter queued + audit + MONTH# tailoringRunIds or tailoringOwnRunIds + LETTER#jobId lock
+  A-->>U: 202 {coverLetter: queued} (or 429 tailoring_allowance, own_key_limit / 409 cover_letter_busy / 422 model_needed, ai-key-not-usable, no_jobs …)
   Note over DB,W: documents stream → Pipe → queue (as a résumé)
   W->>DB: claim; a kept letter → render it (no model call)
   alt resumeDocumentId still ready
@@ -326,7 +326,8 @@ sequenceDiagram
 | Résumé text sent to structure | 10,000 characters |
 | Versions kept per company | 10, plus every version applied with (#125) |
 | Letters kept per job (PR D) | 3, plus any applied with (#125) |
-| Platform runs (own-key runs are not counted; résumés and letters together) | 10 a month, premium 100 (#74); the admin sets both (`platformTailoringsPerMonth`, [runbook](../runbooks/crawl-limits.md)) |
+| Runs with the person's own AI key (#212; résumés and letters together) | 300 a month (`TAILORING_OWN_KEY_RUNS_PER_MONTH`); one that made no model call is given back |
+| Platform runs (own-key runs are not counted here; résumés and letters together) | 10 a month, premium 100 (#74); the admin sets both (`platformTailoringsPerMonth`, [runbook](../runbooks/crawl-limits.md)) |
 | Worker timeout (one attempt's total limit, #550) | 8 minutes: the three calls every run needs and one repair at their own timeouts (120, 90, 120 and 120 seconds), and rendering; a second repair runs only in the time left; retries after 1 and 2 minutes; a run is stale after 60 |
 | Match threshold | 80% (below: `partial`, still usable) |
 

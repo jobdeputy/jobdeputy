@@ -5,11 +5,12 @@ import {
   type HttpResponse,
   nextUtcMonthStart,
   problem,
+  TAILORING_OWN_KEY_RUNS_PER_MONTH,
 } from '@jobdeputy/shared';
 import type { TailoringDeps } from './tailoring.js';
 
 // #51: what asking for a tailored résumé and a cover letter share: the AI source a run uses,
-// the default résumé, and the refusal when the month's free runs (shared by both) are used up.
+// the default résumé, and the refusal when the month's runs (free or own-key, shared by both) are used up.
 
 /** The AI source a run uses, or the problem to answer. Writing needs a model. */
 export async function sourceFor(
@@ -63,8 +64,29 @@ export async function defaultResume(userId: string, deps: Pick<TailoringDeps, 'd
   );
 }
 
+/**
+ * 429: the month's runs of the source asked for (résumés and cover letters together) are used
+ * up: the free ones, or those with the person's own key (#212).
+ */
+export function runLimitProblem(
+  source: AiSource,
+  perMonth: number,
+  now: Date,
+  requestId: string,
+): HttpResponse {
+  if (source === 'platform') return allowanceProblem(perMonth, now, requestId);
+  const next = nextUtcMonthStart(now);
+  const res = problem(429, 'Monthly limit reached', {
+    code: 'own_key_limit',
+    detail: `You can make ${TAILORING_OWN_KEY_RUNS_PER_MONTH} résumés and cover letters a month with your own AI key. You can make more from ${next.toISOString()}.`,
+    requestId,
+  });
+  const seconds = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 1000));
+  return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
+}
+
 /** 429: the month's free runs (résumés and cover letters together) are used up. */
-export function allowanceProblem(perMonth: number, now: Date, requestId: string): HttpResponse {
+function allowanceProblem(perMonth: number, now: Date, requestId: string): HttpResponse {
   const next = nextUtcMonthStart(now);
   const res = problem(429, 'Tailoring allowance used up', {
     code: 'tailoring_allowance',

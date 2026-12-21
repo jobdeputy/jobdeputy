@@ -40,6 +40,7 @@ import {
   structuredResume,
   TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
+  TAILORING_OWN_KEY_RUNS_PER_MONTH,
   TAILORING_STALE_MS,
   tailoringApprovalInput,
   tailoringId,
@@ -59,7 +60,7 @@ import { coverLetterRoute } from './cover-letters.js';
 import { attachment } from './documents.js';
 import { draftUseRoute } from './draft-use.js';
 import { concurrentUpdateProblem } from './errors.js';
-import { allowanceProblem, defaultResume, draftUsable, sourceFor } from './generation.js';
+import { defaultResume, draftUsable, runLimitProblem, sourceFor } from './generation.js';
 
 // #51 (decision 0015): tailored résumés, one version per Tailor click.
 //   POST /me/tailorings                  ask for a version for a company's shown jobs (202)
@@ -284,13 +285,17 @@ async function request(
         // #122: which client asked (an assistant, on the person's confirmation).
         { client },
       ),
-      { perMonth, staleMs: TAILORING_STALE_MS },
+      {
+        perMonth,
+        staleMs: TAILORING_STALE_MS,
+        ownPerMonth: TAILORING_OWN_KEY_RUNS_PER_MONTH,
+      },
     );
     logger.info('Tailoring requested', { documentId, jobs: jobs.length, aiSource: source });
     return json(202, { tailoring: tailoringView(doc, deps.now()) });
   } catch (error) {
     if (error instanceof TailoringAllowanceError) {
-      return allowanceProblem(perMonth, deps.now(), requestId);
+      return runLimitProblem(source, perMonth, deps.now(), requestId);
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
