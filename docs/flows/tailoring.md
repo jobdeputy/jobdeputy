@@ -125,7 +125,7 @@ sequenceDiagram
 ```
 
 - **Calls:** at most 5 task calls a run (structure 1, keywords 1, tailoring 3), counted on the version (`tailoring.calls`) across retries. Each call is stored with its tokens before the next starts; a duplicate delivery cannot store one twice (the count's condition).
-- **Retries:** an error goes back to the queue, which tries again 1, then 2 minutes later (not after its visibility timeout). Finished calls are cached (structure, keywords, the kept draft) or counted, and tailoring ends with its best honest draft rather than throwing after its first call, so a retry never repeats a finished call. The last attempt ends the run `failed` whatever went wrong, so it never stays in progress; a rejected own key fails it at once (`key_rejected`). A model that hangs is stopped at the call's own timeout and ends the run (`model_unavailable`), with no retry. When the model answers but no reply is a usable résumé, the run ends `resume_unreadable`, and the task's log line names the fields that made the replies invalid (`rejectedFields`, never their contents) (#550).
+- **Retries:** an error goes back to the queue, which tries again 1, then 2 minutes later (not after its visibility timeout). Finished calls are cached (structure, keywords, the kept draft) or counted, and tailoring ends with its best honest draft rather than throwing after its first call, so a retry never repeats a finished call. The last attempt ends the run `failed` whatever went wrong, so it never stays in progress; a rejected own key fails it at once (`key_rejected`). A model that hangs is stopped at the call's own timeout and ends the run (`model_unavailable`), with no retry. When the model fills in the fields but no reply is usable (invalid, broken or cut off), the run ends `resume_unreadable`, and the task's log line names the fields that made the replies invalid (`rejectedFields`, never their contents) (#550).
 - **The free allowance:** 10 platform runs a month, counted when asked; given back when no model call was made (no résumé, no jobs, no key). Own-key runs are not counted.
 - A structured copy made for a résumé replaced or deleted meanwhile is deleted (only that file version's copy).
 - Another delivery of the same message never ends a run: when it loses the race to store a call, its message is kept for a retry (which then finds the run moved on or ended); a second draft is refused, and that delivery stops.
@@ -327,7 +327,7 @@ sequenceDiagram
 | Versions kept per company | 10, plus every version applied with (#125) |
 | Letters kept per job (PR D) | 3, plus any applied with (#125) |
 | Platform runs (own-key runs are not counted; résumés and letters together) | 10 a month, premium 100 (#74); the admin sets both (`platformTailoringsPerMonth`, [runbook](../runbooks/crawl-limits.md)) |
-| Worker timeout (one attempt's total limit, #550) | 6 minutes: the three calls every run needs at their own timeouts (120, 90 and 120 seconds) and rendering; repairs run only in the time left; retries after 1 and 2 minutes; a run is stale after 60 |
+| Worker timeout (one attempt's total limit, #550) | 8 minutes: the three calls every run needs and one repair at their own timeouts (120, 90, 120 and 120 seconds), and rendering; a second repair runs only in the time left; retries after 1 and 2 minutes; a run is stale after 60 |
 | Match threshold | 80% (below: `partial`, still usable) |
 
 ## Editing a tailored résumé (#124)

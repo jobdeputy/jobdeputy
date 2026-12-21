@@ -34,12 +34,12 @@ export interface TailoringProps {
 }
 
 /**
- * A run's total time limit (#550). Room for the three calls every run needs, each at its own
- * timeout (structure 120 s, keywords 90 s, the first draft 120 s), plus rendering. The worker
- * starts no call without the time to finish it, so repairs run only in what is left and the best
- * draft so far is kept (decision 0002). A typical call takes seconds.
+ * One attempt's total time limit (#550). Room for the three calls every run needs and one repair,
+ * each at its own timeout (structure 120 s, keywords 90 s, two drafts of 120 s), plus rendering
+ * (SAFETY_MARGIN_MS). The worker starts no call without the time to finish it; a second repair
+ * runs only in what is left (decision 0002). A typical call takes seconds.
  */
-export const TAILORING_WORKER_TIMEOUT = Duration.minutes(6);
+export const TAILORING_WORKER_TIMEOUT = Duration.minutes(8);
 
 /**
  * #51 (decision 0015): tailored résumés, and (PR D) cover letters, the same way. POST /me/tailorings puts a generated version
@@ -161,9 +161,9 @@ export class Tailoring extends Construct {
       maxReceives: props.maxReceives,
       maxConcurrency: 2,
       health: props.health,
-      // Normal worst case: about 21 minutes (3 attempts of up to 6 minutes, the worker's
+      // Normal worst case: about 27 minutes (3 attempts of up to 8 minutes, the worker's
       // 1 and 2 minute waits between them).
-      backlogAfter: Duration.minutes(25),
+      backlogAfter: Duration.minutes(30),
       queueName: `${props.namePrefix}-tailoring`,
     });
 

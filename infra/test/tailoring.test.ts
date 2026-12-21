@@ -68,14 +68,14 @@ describe('résumé reading (#479)', () => {
 });
 
 describe('tailoring (#51)', () => {
-  it('one attempt has 6 minutes at most, enough for the three calls every run needs (#550)', () => {
+  it('one attempt has 8 minutes at most, enough for the three calls every run needs and a repair (#550)', () => {
     const [fn] = Object.entries(template.findResources('AWS::Lambda::Function'))
       .filter(([id]) => id.startsWith('TailoringTailoringWorkerFn'))
       .map(([, f]) => f);
-    expect(fn?.Properties.Timeout).toBe(360);
-    const calls = [structureResumeTask, jobKeywordsTask, tailorResumeTask];
+    expect(fn?.Properties.Timeout).toBe(480);
+    const calls = [structureResumeTask, jobKeywordsTask, tailorResumeTask, tailorResumeTask];
     const needed = calls.reduce((sum, t) => sum + t.limits.timeoutMs, 0);
-    expect(needed + SAFETY_MARGIN_MS).toBeLessThan(360_000);
+    expect(needed + SAFETY_MARGIN_MS).toBeLessThan(480_000);
   });
 
   it('a Pipe on the documents stream passes only generated versions inserted queued, IDs only', () => {

@@ -441,7 +441,7 @@ describe('tailoring worker', () => {
     const first = setup({ model: async () => failing });
     await expect(processRecord(record(), first.deps)).rejects.toThrow('Throttled');
     expect(first.runs.finish).not.toHaveBeenCalled();
-    // Soon, not after the queue's 36-minute visibility timeout.
+    // Soon, not after the queue's 48-minute visibility timeout.
     expect(first.deps.delayRetry).toHaveBeenCalledWith(expect.anything(), RETRY_DELAY_SECONDS[0]);
     const second = setup({ model: async () => failing });
     await expect(processRecord(record(undefined, 2), second.deps)).rejects.toThrow('Throttled');
@@ -492,6 +492,12 @@ describe('tailoring worker', () => {
       expect.objectContaining({ rejectedFields: ['experience[].title: too_small'] }),
       expect.anything(),
     );
+  });
+
+  it('keeps "try again" when the model wrote plain text instead of the résumé’s fields (#550)', async () => {
+    const { deps, runs } = setup({ model: async () => stubSource(() => ({ text: 'Sorry.' })) });
+    expect(await processRecord(record(), deps)).toBe('failed');
+    expect(finished(runs).outcome.error).toBe('model_unavailable');
   });
 
   it('fails at once when the provider rejects the user’s own key', async () => {

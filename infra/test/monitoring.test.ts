@@ -113,7 +113,8 @@ describe('monitoring (T13)', () => {
       ['document-scans', 30 * 60],
       ['relevance', 30 * 60],
       ['resume-reading', 15 * 60],
-      ['tailoring', 45 * 60],
+      // #550: 3 attempts of up to 8 minutes, with waits of 1 and 2 minutes.
+      ['tailoring', 30 * 60],
     ]);
     // Every 5 minutes; a missed run is not retried (the next one comes soon).
     t.hasResourceProperties('AWS::Events::Rule', {
