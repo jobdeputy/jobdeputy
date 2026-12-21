@@ -1995,7 +1995,7 @@ export const en = {
       doneUnreadable: 'Done with {host}, but your deputy can’t read the jobs on that page yet.',
       /** Under doneUnreadable: the links it does read. */
       unreadableHint:
-        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+        'Try the job’s link on Greenhouse, Lever, Ashby, or Workable, or the company’s jobs page there.',
       /** #374: under the result, when the catalog answered for a board it cannot read now. */
       heldNote:
         'Your deputy can’t read this job board right now. These are the jobs it last saw there, on {date}.',
@@ -3021,7 +3021,7 @@ export const en = {
         id: 'reads',
         title: 'What does JobDeputyBot read?',
         blocks: [
-          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby, Workable and Workday, and single job postings.',
+          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby and Workable, and single job postings.',
           'It reads a site for one of two reasons. A person using JobDeputy gives us a link to a careers page, and we read that page and the jobs it lists. Or a job board is in our shared job catalog, and we visit it on a schedule to keep its listings up to date.',
           'It never signs in, and never sends cookies or passwords. It does not read sites whose terms or robots.txt forbid it, such as LinkedIn and Indeed.',
         ],
