@@ -579,6 +579,33 @@ describe('tailoringView', () => {
     ).not.toHaveProperty('scores');
   });
 
+  it("#611: says each score's keywords: as stored, a score before #611 the AI's, none unscored", () => {
+    const score = (jobId: string, tailored: number | null) => ({
+      jobId,
+      base: tailored,
+      tailored,
+      missingProven: [],
+      missingUnproven: [],
+    });
+    const ready = version({
+      status: 'ready',
+      tailoring: {
+        calls: 0,
+        attempts: 0,
+        scores: [
+          { ...score('j1', 60), keywordSource: 'word_list' },
+          score('j2', 70),
+          score('j3', null),
+        ],
+      },
+    });
+    expect(tailoringView(ready, NOW).scores?.map((s) => s.keywordSource)).toEqual([
+      'word_list',
+      'ai',
+      undefined,
+    ]);
+  });
+
   it('shows a run past its time as stopped, and a failure with its message', () => {
     const old = version({
       createdAt: new Date(NOW.getTime() - TAILORING_STALE_MS - 1).toISOString(),
