@@ -7,6 +7,12 @@
 /** Where the MCP server answers (Streamable HTTP, stateless). */
 export const MCP_PATH = '/mcp';
 
+/**
+ * Prod's MCP server, for text written before a site's own config is read: the pages the web build
+ * renders (#603). An infra test keeps it the address prod serves.
+ */
+export const PROD_MCP_URL = `https://api.jobdeputy.com${MCP_PATH}`;
+
 /** RFC 9728 protected-resource metadata, served for /mcp only (at this path + MCP_PATH). */
 export const MCP_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 

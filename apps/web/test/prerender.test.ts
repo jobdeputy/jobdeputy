@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The build renders these pages in Node: with no window here, a page that needs one fails the test.
 import { readFileSync } from 'node:fs';
+import { PROD_MCP_URL } from '@jobdeputy/shared/mcp';
 import { describe, expect, it } from 'vitest';
 import { fillHtmlCopy } from '../html-copy.ts';
 import { pageHtml } from '../prerender.ts';
@@ -40,13 +41,32 @@ describe('the public pages’ own HTML (#603)', () => {
   it('carries the ATS checker’s words and questions', () => {
     const html = file('ats-checker.html');
     expect(html).toContain(`<title>${copy.atsPage.tabTitle} · JobDeputy</title>`);
-    expect(text(/<h1>.*?<\/h1>/.exec(html)?.[0] ?? '')).toContain(copy.atsPage.titleLines[0]);
+    expect(text(/<h1>.*?<\/h1>/.exec(html)?.[0] ?? '').trim()).toBe(
+      copy.atsPage.titleLines.join(' '),
+    );
     const data = JSON.parse(
       /<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)?.[1] ?? '',
     );
     expect(data['@type']).toBe('FAQPage');
     expect(data.mainEntity).toHaveLength(copy.atsPage.faq.length);
     expect(file('help.html')).not.toContain('ld+json');
+  });
+
+  it('keeps apart words that stand on lines of their own', () => {
+    for (const page of pages) {
+      expect(text(page.body)).toContain('JobDeputy Your job search partner');
+      expect(text(page.body)).not.toMatch(/JobDeputyYour|ClaudeChat|GoogleSoftware/);
+    }
+  });
+
+  it('says how to connect Claude, never that it is loading', () => {
+    const help = text(file('help.html'));
+    expect(help).toContain('claude mcp add --transport http --scope user jobdeputy');
+    expect(help).toContain(PROD_MCP_URL);
+    for (const page of pages) {
+      expect(text(page.body)).not.toContain(copy.connectPage.loading);
+      expect(text(page.body)).not.toMatch(/Loading/);
+    }
   });
 
   it('keeps the text out of sight and free of what the CSP refuses', () => {
@@ -82,6 +102,6 @@ describe('plainMarkup', () => {
       plainMarkup(
         '<h2 class="a" id="b">Hi<!-- --> &lt;you&gt;</h2><div><span style="x"><svg a="1"><path d=""></path></svg></span></div><img src="/a.png"/><a class="c" href="/help">Help</a>',
       ),
-    ).toBe('<h2>Hi &lt;you&gt;</h2><a href="/help">Help</a>');
+    ).toBe('<h2>Hi &lt;you&gt;</h2> <a href="/help">Help</a>');
   });
 });

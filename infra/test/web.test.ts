@@ -2,10 +2,11 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
+import { MCP_PATH, PROD_MCP_URL } from '@jobdeputy/shared/mcp';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { WEB_SITES } from '../config/web.js';
+import { apiDomainName, WEB_SITES } from '../config/web.js';
 import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
@@ -38,6 +39,11 @@ describe('web app hosting (decision 0011)', () => {
     expect(page.protocol).toBe('https:');
     expect(page.hostname).toBe(WEB_SITES.prod?.domain);
     expect(CRAWLER_USER_AGENT).toContain(`(+${CRAWLER_PAGE_URL})`);
+  });
+
+  it('names prod’s own MCP server in the pages the build renders (#603)', () => {
+    if (!WEB_SITES.prod) throw new Error('No prod site');
+    expect(PROD_MCP_URL).toBe(`https://${apiDomainName(WEB_SITES.prod)}${MCP_PATH}`);
   });
 
   it('redirects app.jobdeputy.com and www to jobdeputy.com, on one certificate (decision 0032)', () => {
