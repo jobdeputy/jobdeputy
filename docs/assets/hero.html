@@ -1,0 +1,134 @@
+<!doctype html>
+<!-- The source of hero.png (1200 x 520, at 2x), the picture at the top of the README. The logo
+     and colours are the app's own; the AI apps' logos are in ai/. To make it again, take a
+     screenshot of #hero with no background. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>JobDeputy</title>
+    <style>
+      body {
+        margin: 0;
+        width: 1200px;
+        color: #1b1a18;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      #hero {
+        box-sizing: border-box;
+        position: relative;
+        width: 1200px;
+        height: 520px;
+        padding: 44px 56px;
+        overflow: hidden;
+        border: 1.5px solid #c9c5bb;
+        border-radius: 28px;
+        background: radial-gradient(circle at 84% 30%, #ccebdc 0, #faf8f3 46%);
+      }
+      .name {
+        margin: 0 0 18px;
+        font-size: 26px;
+        font-weight: 750;
+        letter-spacing: -0.03em;
+      }
+      h1 {
+        margin: 0 0 18px;
+        width: 700px;
+        font: 400 60px / 1.06 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        letter-spacing: -0.03em;
+      }
+      .sub {
+        margin: 0;
+        width: 640px;
+        font-size: 23px;
+        line-height: 1.4;
+        color: #706d66;
+      }
+      .mark {
+        position: absolute;
+        right: 64px;
+        top: 34px;
+        width: 330px;
+      }
+      .apps {
+        position: absolute;
+        left: 56px;
+        right: 56px;
+        bottom: 34px;
+        display: flex;
+        gap: 28px;
+      }
+      .group b {
+        display: block;
+        margin-bottom: 12px;
+        font-size: 14px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #23795b;
+      }
+      .soon b {
+        color: #706d66;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+      }
+      .app {
+        width: 88px;
+        text-align: center;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .app img {
+        display: block;
+        width: 54px;
+        height: 54px;
+        margin: 0 auto 8px;
+      }
+      .soon {
+        padding-left: 28px;
+        border-left: 1px solid rgba(27, 26, 24, 0.14);
+      }
+      .soon .app {
+        font-weight: 400;
+        color: #706d66;
+      }
+      .soon img {
+        width: 44px;
+        height: 44px;
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hero">
+      <p class="name">JobDeputy</p>
+      <h1>Your job search, run from the AI you already use.</h1>
+      <p class="sub">Finds the jobs that fit you, tailors your résumé and tracks your applications. You click Submit.</p>
+      <img class="mark" src="../../apps/web/public/jobdeputy-mark.svg" alt="" />
+      <div class="apps">
+        <div class="group">
+          <b>Works today with</b>
+          <div class="row">
+            <div class="app"><img src="ai/claude.svg" alt="" />Claude</div>
+            <div class="app"><img src="ai/claude-code.svg" alt="" />Claude Code</div>
+            <div class="app"><img src="ai/codex.svg" alt="" />OpenAI Codex</div>
+            <div class="app"><img src="ai/vs-code.svg" alt="" />VS Code</div>
+            <div class="app"><img src="ai/cursor.svg" alt="" />Cursor</div>
+            <div class="app"><img src="ai/gemini-cli.svg" alt="" />Gemini CLI</div>
+          </div>
+        </div>
+        <div class="group soon">
+          <b>Coming soon</b>
+          <div class="row">
+            <div class="app"><img src="ai/chatgpt.svg" alt="" />ChatGPT</div>
+            <div class="app"><img src="ai/meta-ai.svg" alt="" />Meta AI</div>
+            <div class="app"><img src="ai/gemini.svg" alt="" />Gemini</div>
+            <div class="app"><img src="ai/github-copilot.svg" alt="" />GitHub Copilot</div>
+            <div class="app"><img src="ai/perplexity.svg" alt="" />Perplexity</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
