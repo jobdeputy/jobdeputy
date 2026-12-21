@@ -7,7 +7,7 @@
  * say first, then its place text, then the description.
  */
 import type { JobLocation, Workplace } from '../../job.js';
-import type { CountryPack, PackCountry } from './country.js';
+import { type CountryPack, type PackCountry, placeKey } from './country.js';
 import { gbPack } from './gb.js';
 import { inPack } from './in.js';
 import { type PackPay, readPay } from './pay.js';
@@ -30,6 +30,74 @@ export const readWorkplaceDescription = workplaces.readDescription;
 
 export function countryPack(country: string | undefined): CountryPack | undefined {
   return COUNTRY_PACKS.find((pack) => pack.country === country?.toUpperCase());
+}
+
+/** Each pack's regions by every way they are written: code, name and aliases. */
+const REGIONS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(
+  COUNTRY_PACKS.map((pack) => [
+    pack.country,
+    new Map(
+      pack.regions.flatMap(({ id, name, code, aliases = [] }) =>
+        [id, name, ...(code ? [code] : []), ...aliases].map((said) => [placeKey(said), id]),
+      ),
+    ),
+  ]),
+);
+
+/** The region a place's words lie in, when the country's pack is sure of it. */
+function regionIn(pack: CountryPack, text: string): string | undefined {
+  // "Cambridge" alone is two countries'; with the country known it is one state's.
+  for (const said of [text, `${text}, ${pack.names[0]}`]) {
+    const place = places.read(said);
+    if (place?.country === pack.country && place.region !== undefined) return place.region;
+  }
+  return undefined;
+}
+
+/**
+ * #619: a region as the country's pack stores it, from a code or a name ("WA", "Washington",
+ * "Washington state"), or from an area or city in it ("Bay Area"). `undefined`: no pack for the
+ * country, or not a region it knows.
+ */
+export function readRegion(country: string, text: string): string | undefined {
+  const pack = countryPack(country);
+  if (!pack) return undefined;
+  const key = placeKey(text);
+  const known = REGIONS.get(pack.country);
+  return (
+    known?.get(key) ??
+    known?.get(key.replace(/^state of /, '').replace(/ state$/, '')) ??
+    regionIn(pack, text)
+  );
+}
+
+/**
+ * #619: the regions of `country` a job's place names. `sure`: they are all it names, so a region
+ * not among them is not the job's. The place's own region comes first; its words are read too,
+ * because a feed gives one region for "Seattle, WA; Austin, TX".
+ */
+export function regionsOfPlace(
+  country: string,
+  place: { text: string; city?: string | undefined; region?: string | undefined },
+): { regions: string[]; sure: boolean } {
+  const pack = countryPack(country);
+  if (!pack) return { regions: [], sure: false };
+  const field = place.region ? readRegion(country, place.region) : undefined;
+  let parts = places.readParts(place.text).flatMap((part) => (part.address ? [] : [part.text]));
+  if (parts.length === 1) {
+    // "San Francisco, New York" is two places, though a comma stands between them.
+    const commas = place.text.split(',').filter((part) => part.trim() !== '');
+    const cities = commas.map((part) => places.read(part)).filter((read) => read?.city);
+    if (new Set(cities.map((read) => read?.region)).size > 1) parts = commas;
+  }
+  if (parts.length > 1) {
+    const read = parts.map((part) => regionIn(pack, part));
+    const regions = [field, ...read].filter((region) => region !== undefined);
+    return { regions: [...new Set(regions)], sure: !read.includes(undefined) };
+  }
+  const region =
+    field ?? regionIn(pack, place.text) ?? (place.city ? regionIn(pack, place.city) : undefined);
+  return region === undefined ? { regions: [], sure: false } : { regions: [region], sure: true };
 }
 
 /** A feed's place, as `JobLocation` holds it. */

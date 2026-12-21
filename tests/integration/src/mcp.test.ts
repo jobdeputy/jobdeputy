@@ -171,6 +171,15 @@ describe('the MCP server (#122, deployed)', () => {
       roles: [{ title: 'Software Engineer', altTitles: ['SDE'], seniority: ['senior'] }],
     });
     expect((await callApi(api, 'GET', 'me/roles', bob.accessToken)).body.roles).toEqual([]);
+    // #619: a search that names only a country uses them, and says so.
+    expect(await save('search_jobs', { country: 'ZZ' })).toMatchObject({
+      savedFilters: {
+        roles: [{ title: 'Software Engineer', altTitles: ['SDE'], levels: ['senior'] }],
+        minPay: { amount: 150_000 },
+        sponsorsOnly: true,
+      },
+      jobs: [],
+    });
     // #273 save_answers: answers to Alice's own questions, on the deployed grants. Her first
     // creates the item (an update on condition there is none), the day counted, the guard
     // checked; the same question again keeps the saved answer. Only she sees them.

@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./classify": "./src/classify/index.ts",
     "./facts": "./src/classify/packs/it-facts.ts",
+    "./filter": "./src/job-filter.ts",
     "./skill-keywords": "./src/skill-keywords.ts"
   },
   "scripts": {

@@ -6,17 +6,22 @@
  * Lenient on purpose: what the job does not say is never held against it (many lists
  * have no description, workplace, or type), and the LLM step (T08d) judges candidates
  * properly. A job is dropped only on evidence.
+ *
+ * #619: imported as `@jobdeputy/catalog/filter` by the worker (Matches) and by `search_jobs`
+ * (the API), so both read the person's settings by the same rules. Pure: no AWS, no network.
  */
 
-import { readItFacts } from '@jobdeputy/catalog/facts';
 import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
+import { readRegion, regionsOfPlace } from './classify/packs/countries.js';
+import { placeKey } from './classify/packs/country.js';
+import { readItFacts } from './classify/packs/it-facts.js';
 
 /**
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
- * `pay_not_stated`.
+ * `pay_not_stated`. #619: 4 compares a saved place's region.
  */
-export const FILTER_VERSION = 3;
+export const FILTER_VERSION = 4;
 
 export type Seniority =
   | 'intern'
@@ -78,6 +83,8 @@ export interface FilterJob {
     region?: string | undefined;
     country?: string | undefined;
   }[];
+  /** #619: where a remote job is open, when known (a catalog job's). */
+  remoteCountries?: readonly string[] | undefined;
   workplace?: string | undefined;
   employmentType?: string | undefined;
   /** #417: read for the right to work (`no_sponsorship`), and #615 for only known sponsors. */
@@ -192,6 +199,12 @@ const CANONICAL: Record<string, string> = {
   programmer: 'developer',
   swe: 'software engineer',
   sde: 'software developer engineer',
+  // The rest of the short forms search_jobs writes out (#616, catalog-search.ts): what a search
+  // finds by them, the filter must not drop. A test there holds the two lists together.
+  sdet: 'software engineer test',
+  sre: 'site reliability engineer',
+  mle: 'machine learning engineer',
+  k8s: 'kubernetes',
   // Written as one word, two, or with a hyphen: always two.
   frontend: 'front end',
   'front-end': 'front end',
@@ -239,6 +252,19 @@ const LEVEL_OF: Record<string, Seniority[]> = {
   coo: ['executive'],
 };
 
+/**
+ * A word without the dots and dashes around it. Read from each end, not with a pattern: a title is
+ * written by strangers, and `[.-]+$` tries a long run of dashes again from every one of them.
+ */
+function bareWord(word: string): string {
+  const mark = (at: number) => word[at] === '.' || word[at] === '-';
+  let start = 0;
+  let end = word.length;
+  while (start < end && mark(start)) start += 1;
+  while (end > start && mark(end - 1)) end -= 1;
+  return word.slice(start, end);
+}
+
 export function tokens(text: string): string[] {
   const words = text
     .normalize('NFKD')
@@ -247,7 +273,7 @@ export function tokens(text: string): string[] {
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
-    .map((w) => w.replace(/^[.-]+|[.-]+$/g, ''))
+    .map(bareWord)
     .filter(Boolean);
   const out: string[] = [];
   for (const word of words) {
@@ -277,9 +303,8 @@ function containsAll(haystack: Set<string>, needles: string[]): boolean {
   return needles.length > 0 && needles.every((w) => haystack.has(w));
 }
 
-/** Whether `phrase` appears in `words` as consecutive words. */
-function containsPhrase(words: string[], phrase: string): boolean {
-  const needle = tokens(phrase);
+/** Whether a phrase's words (`tokens`) appear in `words` as consecutive words. */
+function containsPhrase(words: string[], needle: string[]): boolean {
   if (needle.length === 0) return false;
   for (let i = 0; i + needle.length <= words.length; i++) {
     if (needle.every((w, j) => words[i + j] === w)) return true;
@@ -287,12 +312,33 @@ function containsPhrase(words: string[], phrase: string): boolean {
   return false;
 }
 
-/** Levels the job title states, ignoring words that belong to the role's own title. */
+/**
+ * #619: the grades that say a level when they come right after the role's title ("Software
+ * Engineer II"). Companies differ on III and up, so those say nothing.
+ */
+const GRADE_OF: Record<string, Seniority[]> = {
+  i: ['junior'],
+  '1': ['junior'],
+  ii: ['junior', 'mid'],
+  '2': ['junior', 'mid'],
+};
+
+/**
+ * Levels the job title states, ignoring words that belong to the role's own title. A level word
+ * wins over a grade ("Senior Software Engineer II" is senior).
+ */
 function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
   const levels = new Set<Seniority>();
   for (const word of jobWords) {
     if (roleWords.has(word)) continue;
     for (const level of LEVEL_OF[word] ?? []) levels.add(level);
+  }
+  if (levels.size > 0) return levels;
+  for (const [at, word] of jobWords.entries()) {
+    if (at === 0 || !roleWords.has(jobWords[at - 1] as string)) continue;
+    // A digit counts only at the title's end: "Engineer, 2 positions" is no grade.
+    if (/^\d$/.test(word) && at !== jobWords.length - 1) continue;
+    for (const level of GRADE_OF[word] ?? []) levels.add(level);
   }
   return levels;
 }
@@ -402,6 +448,22 @@ function isRemote(job: FilterJob): boolean {
   );
 }
 
+/** #619: `no` only when every region the job's place names is known, and none is the one wanted. */
+function regionMatch(
+  location: FilterJob['locations'][number],
+  country: string,
+  wanted: string,
+): Tri {
+  const region = readRegion(country, wanted);
+  if (region === undefined) {
+    // No table for the country, or no region we know: only the same words say anything.
+    return location.region && placeKey(location.region) === placeKey(wanted) ? 'yes' : 'unknown';
+  }
+  const { regions, sure } = regionsOfPlace(country, location);
+  if (regions.includes(region)) return 'yes';
+  return sure ? 'no' : 'unknown';
+}
+
 function placeMatch(
   location: FilterJob['locations'][number],
   place: FilterPlace,
@@ -411,7 +473,10 @@ function placeMatch(
   if (country !== undefined && country !== place.country) return 'no';
   // A remote job in the user's country (or with no country) fits any city there.
   if (remote) return country === place.country ? 'yes' : 'unknown';
-  if (place.city === undefined) return country === place.country ? 'yes' : 'unknown';
+  if (place.city === undefined) {
+    if (country === undefined) return 'unknown';
+    return place.region === undefined ? 'yes' : regionMatch(location, country, place.region);
+  }
   const city = tokens(place.city).join(' ');
   const where = tokens([location.city, location.text].filter(Boolean).join(' ')).join(' ');
   if (` ${where} `.includes(` ${city} `)) return 'yes';
@@ -422,6 +487,7 @@ function placeMatch(
 function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
   if (places.length === 0 || job.locations.length === 0) return 'unknown';
   const remote = isRemote(job);
+  if (remote && places.some((place) => job.remoteCountries?.includes(place.country))) return 'yes';
   let unknown = false;
   for (const location of job.locations) {
     for (const place of places) {
@@ -437,28 +503,41 @@ function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
 
 const PER_YEAR: Record<string, number> = { year: 1, month: 12, week: 52, day: 260, hour: 2080 };
 
-function salaryBelow(job: FilterJob, min: FilterSearch['minSalary']): boolean {
-  if (!min || !job.salary || job.salary.currency !== min.currency) return false;
+/** The job's top pay against a minimum; `undefined` when it states none we can compare. */
+export function payMeets(
+  job: Pick<FilterJob, 'salary'>,
+  min: NonNullable<FilterSearch['minSalary']>,
+): boolean | undefined {
+  if (!job.salary || job.salary.currency !== min.currency) return undefined;
   const top = job.salary.max ?? job.salary.min;
   const jobRate = PER_YEAR[job.salary.period];
   const minRate = PER_YEAR[min.period];
-  if (top === undefined || jobRate === undefined || minRate === undefined) return false;
-  return top * jobRate < min.amount * minRate;
+  if (top === undefined || jobRate === undefined || minRate === undefined) return undefined;
+  return top * jobRate >= min.amount * minRate;
 }
 
 /** #615: no pay at all, or none that says an amount. */
-function statesPay(job: FilterJob): boolean {
+export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
 // --- The filter ---
 
+/** Words to look for, read once for all the jobs a filter is asked about. */
+interface Phrase {
+  text: string;
+  words: string[];
+}
+const phrases = (texts: readonly string[]): Phrase[] =>
+  texts.map((text) => ({ text, words: tokens(text) }));
+
 interface Candidate {
   roleId?: string;
-  titles: string[];
+  /** Each title's words (`titleWords`). */
+  titles: string[][];
   seniority: Seniority[];
   places: FilterPlace[];
-  exclude: string[];
+  exclude: Phrase[];
   priority: number;
   matchedBy: FilterReason;
 }
@@ -469,10 +548,10 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => ({
       roleId: r.roleId,
-      titles: [r.title, ...r.altTitles],
+      titles: [r.title, ...r.altTitles].map(titleWords),
       seniority: r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []),
       places: r.locations ?? search?.locations ?? [],
-      exclude: r.exclude,
+      exclude: phrases(r.exclude),
       priority: r.priority,
       matchedBy: 'title_match',
     }));
@@ -486,7 +565,8 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   const out: Candidate[] = [];
   // "Backend engineer | Kafka, AWS" or "Backend engineer at Acme": the first part is the job.
   const headline = profile.headline?.split(/\s[|·•@–—-]\s|[|·•,]|\sat\s/i)[0]?.trim();
-  if (headline) out.push({ ...common, titles: [headline], matchedBy: 'headline_match' });
+  if (headline)
+    out.push({ ...common, titles: [titleWords(headline)], matchedBy: 'headline_match' });
   return out;
 }
 
@@ -517,6 +597,30 @@ export function knownSponsor(job: FilterJob): 'sponsor_in_text' | 'sponsor_recor
 }
 
 export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
+  return jobFilter(profile)(job);
+}
+
+/** #619: the filter for one person, their words read once: for many jobs in one call. */
+export function jobFilter(profile: FilterProfile): (job: FilterJob) => JobFilter {
+  const words: ProfileWords = {
+    candidates: candidatesFrom(profile),
+    excluded: phrases(profile.search?.excludeKeywords ?? []),
+    skills: phrases(profile.skills),
+  };
+  return (job) => judge(job, profile, words);
+}
+
+interface ProfileWords {
+  candidates: Candidate[];
+  excluded: Phrase[];
+  skills: Phrase[];
+}
+
+function judge(
+  job: FilterJob,
+  profile: FilterProfile,
+  { candidates, excluded, skills }: ProfileWords,
+): JobFilter {
   const search = profile.search;
   const jobWords = tokens(job.title);
   const jobSet = new Set(jobWords);
@@ -529,8 +633,8 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
 
   // Settings that apply to every role.
   const global: FilterReason[] = [];
-  const excluded = search?.excludeKeywords.find((w) => containsPhrase(jobWords, w));
-  if (excluded !== undefined) global.push(`excluded_word:${excluded.toLowerCase()}`);
+  const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
+  if (unwanted !== undefined) global.push(`excluded_word:${unwanted.text.toLowerCase()}`);
   if (
     search &&
     search.workplace.length > 0 &&
@@ -547,7 +651,7 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   ) {
     global.push('employment_type');
   }
-  if (salaryBelow(job, search?.minSalary)) global.push('salary_below');
+  if (search?.minSalary && payMeets(job, search.minSalary) === false) global.push('salary_below');
   if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');
   // #615: what a kept job says beside why it matched.
   const notes: FilterReason[] = [];
@@ -558,13 +662,12 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   }
   if (search?.minSalary && !statesPay(job)) notes.push('pay_not_stated');
 
-  const candidates = candidatesFrom(profile);
   if (candidates.length === 0) {
     // No roles and no headline: skills in the title add a reason; nothing is dropped for
     // lacking one (titles rarely name skills). The search settings still apply.
     if (placesMatch(job, search?.locations ?? []) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
-    const skill = profile.skills.some((s) => containsPhrase(jobWords, s));
+    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
     return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
   }
 
@@ -572,11 +675,11 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   /** Reasons from the first role whose title matched but something else did not. */
   let closest: FilterReason[] | undefined;
   for (const c of candidates) {
-    const titleHit = c.titles.map(titleWords).find((words) => containsAll(jobSet, words));
+    const titleHit = c.titles.find((words) => containsAll(jobSet, words));
     if (!titleHit) continue;
     const reasons: FilterReason[] = [];
-    const word = c.exclude.find((w) => containsPhrase(jobWords, w));
-    if (word !== undefined) reasons.push(`excluded_word:${word.toLowerCase()}`);
+    const word = c.exclude.find((w) => containsPhrase(jobWords, w.words));
+    if (word !== undefined) reasons.push(`excluded_word:${word.text.toLowerCase()}`);
     if (c.seniority.length > 0) {
       const levels = jobLevels(jobWords, new Set(titleHit));
       if (levels.size > 0 && ![...levels].some((l) => c.seniority.includes(l))) {
@@ -591,7 +694,7 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
   // Only from the profile (no roles): a skill in the title also counts as a match.
   if (matched.length === 0 && profile.roles.length === 0) {
     const places = search?.locations ?? [];
-    const skill = profile.skills.some((s) => containsPhrase(jobWords, s));
+    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
     if (skill && placesMatch(job, places) !== 'no') {
       matched.push({
         ...candidates[0],

@@ -1,4 +1,5 @@
 import { manifestKey, type SnapshotLine, shardKey, shardText } from '@jobdeputy/catalog';
+import { jobFilter } from '@jobdeputy/catalog/filter';
 import { type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js';
@@ -7,6 +8,7 @@ import {
   catalogSearcher,
   SEARCH_CACHE_MS,
   SEARCH_FAMILIES,
+  SHORT_FORMS,
   searchWords,
   titleWords,
 } from '../src/catalog-search.js';
@@ -307,6 +309,38 @@ describe('the catalog search (#608)', () => {
     expect(await ids('sr')).toEqual(['1', '2', '4']);
   });
 
+  it('finds senior software engineers for "sr sde" with that role saved too', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Software Engineer' }),
+          line('2', { title: 'Sr. SDE' }),
+          line('3', { title: 'Senior Product Designer' }),
+        ],
+      }),
+    );
+    const wanted = wants({}, ['Sr SDE']);
+    const ids = async (query?: string) =>
+      (await search({ country: 'US', wanted, ...(query ? { query } : {}) })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sr sde')).toEqual(['1', '2']);
+    expect(await ids()).toEqual(['1', '2']);
+  });
+
+  it.each([...SHORT_FORMS])(
+    'the relevance filter reads "%s" as the search does, saved as a role or written in a title',
+    (short, words) => {
+      const long = words.join(' ');
+      for (const [role, title] of [
+        [short, long],
+        [long, short],
+      ] as const) {
+        expect(jobFilter(wants({}, [role]))({ title, locations: [] }).state).toBe('candidate');
+      }
+    },
+  );
+
   it('writes out short forms as whole words only', () => {
     expect(titleWords('Sr. ML/AI Engineer, Fullstack')).toEqual([
       'senior',
@@ -330,5 +364,109 @@ describe('the catalog search (#608)', () => {
       'sao',
       'paulo',
     ]);
+  });
+
+  const wants = (over: object, titles: string[] = []) => ({
+    roles: titles.map((title, i) => ({
+      roleId: `${i}`,
+      title,
+      altTitles: [],
+      seniority: [],
+      exclude: [],
+      priority: 50,
+    })),
+    search: {
+      locations: [],
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+      ...over,
+    },
+    skills: [],
+  });
+
+  it('takes several places and levels, any of which may match (#619)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { level: 'senior' }),
+          line('2', { level: 'lead', locations: [{ text: 'Austin, TX' }] }),
+          line('3', { level: 'mid', locations: [{ text: 'Boston, MA' }] }),
+          line('4'),
+        ],
+      }),
+    );
+    const found = async (filters: object) =>
+      ids(await search({ country: 'US', ...filters })).sort();
+    expect(await found({ place: ['WA', 'austin'] })).toEqual(['1', '2', '4']);
+    expect(await found({ place: [] })).toEqual(['1', '2', '3', '4']);
+    expect(await found({ level: ['senior', 'mid'] })).toEqual(['1', '3']);
+    expect(await found({ level: [] })).toEqual(['1', '2', '3', '4']);
+    expect(await found({ levelIfKnown: ['senior'] })).toEqual(['1', '4']);
+  });
+
+  it('judges a job as the relevance filter does: titles, region, workplace, words (#619)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Sr. Software Engineer' }),
+          line('2', { title: 'Data Engineer' }),
+          line('3', { title: 'Product Manager' }),
+          line('4', { title: 'Data Engineer, Crypto' }),
+          line('5', {
+            title: 'Data Engineer',
+            locations: [{ text: 'Austin, TX', region: 'TX', country: 'US' }],
+          }),
+          line('6', {
+            title: 'Data Engineer',
+            workplace: 'remote',
+            locations: [{ text: 'London', country: 'GB' }],
+            remoteCountries: ['GB', 'US'],
+          }),
+          line('7', { title: 'Data Engineer', workplace: 'onsite' }),
+        ],
+      }),
+    );
+    const wanted = wants(
+      {
+        locations: [{ region: 'Washington', country: 'US' }],
+        workplace: ['remote', 'hybrid'],
+        excludeKeywords: ['crypto'],
+      },
+      ['Software Engineer', 'Data Engineer'],
+    );
+    expect(ids(await search({ country: 'US', wanted })).sort()).toEqual(['1', '2', '6']);
+  });
+
+  it('with a minimum pay, keeps and marks a job that states none, after those that do (#619)', async () => {
+    const pay = (max: number, currency = 'USD') => ({ max, currency, period: 'year' });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { postedAt: '2026-12-09T00:00:00Z' }),
+          line('2', { salary: pay(200_000), postedAt: '2026-12-01T00:00:00Z' }),
+          line('3', { salary: pay(100_000) }),
+          line('4', { salary: pay(90_000, 'EUR'), postedAt: '2026-12-08T00:00:00Z' }),
+        ],
+      }),
+    );
+    const wanted = wants({ minSalary: { amount: 150_000, currency: 'USD', period: 'year' } });
+    const answer = await search({ country: 'US', wanted });
+    expect(ids(answer)).toEqual(['2', '1', '4']);
+    expect(answer.jobs.map((job) => job.payNotStated)).toEqual([undefined, true, undefined]);
+    // The mark is this answer's, never the kept job's.
+    expect((await search({ country: 'US' })).jobs.some((job) => job.payNotStated)).toBe(false);
+  });
+
+  it('searches several countries, a job of two of them once (#619)', async () => {
+    const both = line('1', { countries: ['US', 'GB'] });
+    const files = new Map([
+      ...published({ software: [both, line('2')] }),
+      ...published({ software: [both, line('3')] }, 'gb'),
+    ]);
+    const { search } = searcher(files);
+    const answer = await search({ country: ['US', 'uk', 'IN'] });
+    expect([ids(answer).sort(), answer.total]).toEqual([['1', '2', '3'], 3]);
   });
 });

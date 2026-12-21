@@ -1146,7 +1146,63 @@ describe('search_jobs (#608)', () => {
     expect(JSON.parse(body.result.content[0].text)).toEqual(found);
     expect(searchCatalog).toHaveBeenCalledWith({ country: 'US', query: 'backend', remote: true });
     expect(d.startCrawl).not.toHaveBeenCalled();
-    expect(seen).toHaveLength(0);
+    // #619: what the person saved, and nothing else of theirs.
+    expect(seen.map((event) => event.routeKey)).toEqual([
+      'GET /me/preferences/search',
+      'GET /me/roles',
+    ]);
+  });
+
+  /** #619: the profile API with settings and one role saved. */
+  const saved = () =>
+    vi.fn(async (event: { routeKey: string }) =>
+      ok(
+        event.routeKey === 'GET /me/roles'
+          ? { roles: [{ ...ROLE, active: true }] }
+          : { version: 1, locations: [{ region: 'WA', country: 'US' }], sponsorsOnly: true },
+      ),
+    );
+  const ROLE = {
+    roleId: 'R1',
+    title: 'Backend Engineer',
+    altTitles: [],
+    seniority: [],
+    exclude: [],
+    priority: 50,
+  };
+
+  it('fills in the saved settings, and says which it used (#619)', async () => {
+    const { d } = deps({ profile: saved() as never });
+    const { body } = await search(d, {});
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      savedFilters: {
+        countries: ['US'],
+        roles: [{ title: 'Backend Engineer' }],
+        places: ['WA, US'],
+        sponsorsOnly: true,
+      },
+      jobs: [],
+    });
+    expect(d.searchCatalog).toHaveBeenCalledWith(
+      expect.objectContaining({ country: 'US', sponsor: 'sponsors', wanted: expect.anything() }),
+    );
+  });
+
+  it('reads nothing saved when asked to ignore it all (#619)', async () => {
+    const { d } = deps({ profile: saved() as never });
+    const { body } = await search(d, { country: 'US', ignoreSaved: ['all'] });
+    expect(JSON.parse(body.result.content[0].text).savedFilters).toBeUndefined();
+    expect(d.profile).not.toHaveBeenCalled();
+    expect(d.searchCatalog).toHaveBeenCalledWith({ country: 'US' });
+  });
+
+  it('asks for a country when nothing saved gives one, and fails when a read fails (#619)', async () => {
+    const none = await search(deps().d, {});
+    expect(none.body.result.isError).toBe(true);
+    expect(none.body.result.content[0].text).toContain('two-letter code');
+    const down = deps({ profile: vi.fn(async () => ({ ...ok({}), statusCode: 500 })) as never });
+    expect((await search(down.d, { country: 'US' })).res.statusCode).toBe(500);
+    expect(down.d.searchCatalog).not.toHaveBeenCalled();
   });
 
   it('refuses a bad filter before it searches', async () => {
@@ -2626,6 +2682,70 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       // With profile:read the confirmed skills were given, so the profile was read too.
       expect(await kinds(['documents:read', 'profile:read'])).toEqual(['documents', 'profile']);
       expect(await kinds(['documents:read'])).toEqual(['documents']);
+    });
+
+    it('search_jobs reads, uses and notes what is saved only with profile:read (#619)', async () => {
+      let n = 0;
+      /** One call under a grant of these scopes, for a person with (or without) things saved. */
+      const searched = async (scopes: string[], args: object, saves = true) => {
+        n += 1;
+        const { d: g } = gated({
+          allow: true,
+          grant: { ...allowed.grant, grantId: `G-search-${n}`, scopes: new Set(scopes) },
+        } as Decision);
+        const note = vi.fn(async () => true);
+        g.grants = { ...(g.grants as NonNullable<McpDeps['grants']>), noteRead: note };
+        const read = vi.fn(async (event: { routeKey: string }) =>
+          ok(
+            event.routeKey === 'GET /me/roles'
+              ? {
+                  roles: saves
+                    ? [
+                        {
+                          roleId: 'R1',
+                          title: 'Zookeeper',
+                          altTitles: [],
+                          seniority: [],
+                          exclude: [],
+                          priority: 50,
+                          active: true,
+                        },
+                      ]
+                    : [],
+                }
+              : { version: 1, locations: saves ? [{ region: 'WA', country: 'US' }] : [] },
+          ),
+        );
+        g.profile = read as never;
+        const { body } = await rpc(g, 'tools/call', { name: 'search_jobs', arguments: args });
+        return {
+          isError: body.result.isError,
+          answer: JSON.parse(body.result.content[0].text),
+          reads: read.mock.calls.length,
+          noted: note.mock.calls.map((c) => (c as unknown[])[2]),
+          search: vi.mocked(g.searchCatalog as NonNullable<McpDeps['searchCatalog']>).mock.calls,
+        };
+      };
+
+      // With the permission, the same person's settings are read, used, named and noted.
+      const may = await searched(['jobs:read', 'profile:read'], { country: 'US' });
+      expect(may.answer.savedFilters).toMatchObject({ roles: [{ title: 'Zookeeper' }] });
+      expect([may.reads, may.noted]).toEqual([2, ['profile']]);
+
+      const mayNot = await searched(['jobs:read'], { country: 'US' });
+      expect(mayNot.isError).toBeFalsy();
+      expect(mayNot.answer).not.toHaveProperty('savedFilters');
+      expect(mayNot.search).toEqual([[{ country: 'US' }]]);
+      expect([mayNot.reads, mayNot.noted]).toEqual([0, []]);
+
+      // With no country, the refusal is word for word the one for a person with nothing saved.
+      const refused = await searched(['jobs:read'], {});
+      expect(refused.isError).toBe(true);
+      expect(refused.answer).toMatchObject({ status: 400, title: 'No country to search in' });
+      expect(refused.answer).toEqual(
+        (await searched(['jobs:read', 'profile:read'], {}, false)).answer,
+      );
+      expect([refused.reads, refused.noted, refused.search]).toEqual([0, [], []]);
     });
 
     it('notes nothing for other reads, or for a read that failed', async () => {

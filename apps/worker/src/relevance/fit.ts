@@ -1,3 +1,4 @@
+import { type FilterProfile, filterJob, type JobFilter } from '@jobdeputy/catalog/filter';
 import type {
   ApplicantRepository,
   CrawlSettingsRepository,
@@ -15,7 +16,6 @@ import {
   effectiveCompanyJobsLimit,
   type RankedJob,
 } from '@jobdeputy/shared';
-import { type FilterProfile, filterJob, type JobFilter } from './code-filter.js';
 import { applyCompanyLimit, type LimitResult } from './company-limit.js';
 
 /** What the crawl needs to decide which jobs to show (read once per crawl). */

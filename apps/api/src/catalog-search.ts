@@ -7,6 +7,13 @@ import {
   shardKey,
   shardNames,
 } from '@jobdeputy/catalog';
+import {
+  type FilterJob,
+  type FilterProfile,
+  jobFilter,
+  payMeets,
+  statesPay,
+} from '@jobdeputy/catalog/filter';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
 import {
   adaptersOn,
@@ -73,12 +80,21 @@ export const SEARCH_CACHE_MS = 5 * 60_000;
 export const SEARCH_CACHE_JOBS = 60_000;
 
 export interface CatalogSearch {
-  /** ISO 3166-1 alpha-2; "UK" is read as GB. */
-  country: string;
+  /** ISO 3166-1 alpha-2, one or several; "UK" is read as GB. */
+  country: string | readonly string[];
   query?: string | undefined;
-  place?: string | undefined;
+  /** Several: a job in any of them. */
+  place?: string | readonly string[] | undefined;
   family?: SearchFamily | undefined;
-  level?: JobLevel | undefined;
+  /** Several: a job known to be at any of them. */
+  level?: JobLevel | readonly JobLevel[] | undefined;
+  /** #619: levels wanted where a job says its own: one that says none is kept. */
+  levelIfKnown?: readonly JobLevel[] | undefined;
+  /**
+   * #619: what the person wants (saved, or asked for in the call), judged by the relevance filter
+   * itself (`jobFilter`), so a job shown here is one Matches would keep.
+   */
+  wanted?: FilterProfile | undefined;
   remote?: boolean | undefined;
   sponsor?: SponsorFilter | undefined;
   offset?: number | undefined;
@@ -99,6 +115,8 @@ export interface FoundJob {
   family?: string;
   level?: JobLevel;
   sponsorship?: JobSponsorship;
+  /** #619: a minimum pay was asked for, and the job states none. */
+  payNotStated?: true;
   /** A credit the job's source requires shown. */
   credit?: string;
 }
@@ -121,6 +139,8 @@ interface Kept {
   text: string[];
   /** The words of each place, apart: one place must hold all the words asked for. */
   places: string[][];
+  /** #619: what the relevance filter reads that the answer's job lacks. */
+  facts: Pick<FilterJob, 'locations' | 'remoteCountries' | 'sponsorshipText' | 'employerSponsor'>;
   at: number;
 }
 
@@ -140,7 +160,7 @@ export const searchWords = (text: string): string[] =>
  * is a "software engineer" here, not a "software development engineer" as in the IT pack: every
  * word asked for must be there, and most employers leave "development" out.
  */
-const SHORT_FORMS: ReadonlyMap<string, readonly string[]> = new Map([
+export const SHORT_FORMS: ReadonlyMap<string, readonly string[]> = new Map([
   ['sr', ['senior']],
   ['snr', ['senior']],
   ['jr', ['junior']],
@@ -164,6 +184,9 @@ const holds = (text: readonly string[], asked: readonly string[]) =>
   asked.every((word) =>
     text.some((have) => (word.length <= 2 ? have === word : have.startsWith(word))),
   );
+
+const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
+  value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
 const LINK = /^https?:\/\//i;
 
@@ -199,6 +222,12 @@ function kept(line: SnapshotLine): Kept | undefined {
     places: line.locations.map((p) =>
       searchWords([p.text, p.city ?? '', p.region ?? ''].join(' ')),
     ),
+    facts: {
+      locations: line.locations,
+      remoteCountries: line.remoteCountries,
+      sponsorshipText: line.facets?.sponsorship as TextSponsorship,
+      employerSponsor: line.sponsor,
+    },
     at: Number.isNaN(posted) ? (Number.isNaN(seen) ? 0 : seen) : posted,
   };
 }
@@ -253,6 +282,12 @@ function keep(cache: Cache, key: string, jobs: Kept[], at: number, cap: number):
   if (held <= cap) cache.set(key, { at, jobs });
 }
 
+/** A country as the catalog names it. */
+export function countryOf(asked: string): string {
+  const country = asked.toUpperCase();
+  return country === 'UK' ? 'GB' : country;
+}
+
 /**
  * The search, with its container's cache. Only launched fields and countries are shown, and only
  * sources whose adapter is on (the switches are asked at every call, never cached with the jobs).
@@ -267,23 +302,37 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const on = new Set<string>(adaptersOn(switches));
     const countries =
       on.size > 0 && switches.launched.fields.length > 0 ? [...switches.launched.countries] : [];
-    const asked = search.country.toUpperCase();
-    const country = asked === 'UK' ? 'GB' : asked;
-    if (!countries.includes(country)) return { jobs: [], total: 0, countries };
+    const wantedCountries = [...new Set(listed(search.country).map(countryOf))].filter((c) =>
+      countries.includes(c),
+    );
+    if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
     const words = titleWords(search.query ?? '');
-    const place = searchWords(search.place ?? '');
-    const matches = ({ job, ...have }: Kept) =>
+    // A place with no words asks for nothing, so it narrows nothing.
+    const asked = listed(search.place).map(searchWords);
+    const places = asked.some((place) => place.length === 0) ? [] : asked;
+    const levels = listed(search.level);
+    const { wanted, levelIfKnown = [] } = search;
+    const judge = wanted ? jobFilter(wanted) : undefined;
+    const matches = ({ job, facts, ...have }: Kept) =>
       on.has(have.adapter) &&
-      (search.level === undefined || job.level === search.level) &&
+      (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
+      (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
       (search.remote !== true || job.workplace === 'remote') &&
       passesSponsorFilter(job.sponsorship, search.sponsor) &&
-      (place.length === 0 || have.places.some((words) => holds(words, place))) &&
-      holds(have.text, words);
+      (places.length === 0 ||
+        places.some((place) => have.places.some((said) => holds(said, place)))) &&
+      holds(have.text, words) &&
+      // Last: it reads the most of a job.
+      (judge === undefined || judge({ ...job, ...facts }).state === 'candidate');
 
     const found: Kept[] = [];
     let partial = false;
-    for (const field of switches.launched.fields) {
+    // A job of two countries asked for is in both their files, and is one job.
+    const seen = new Set<string>();
+    const { fields } = switches.launched;
+    const reads = wantedCountries.flatMap((country) => fields.map((field) => ({ country, field })));
+    for (const { country, field } of reads) {
       const stored = await deps.store.get(manifestKey(country.toLowerCase(), field));
       if (stored === undefined) continue;
       const { families } = readManifest(stored.text);
@@ -301,14 +350,25 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
           }
           keep(cache, key, jobs, deps.now(), deps.cacheJobs ?? SEARCH_CACHE_JOBS);
         }
-        for (const job of jobs) if (matches(job)) found.push(job);
+        for (const entry of jobs) {
+          if (!matches(entry)) continue;
+          if (wantedCountries.length > 1) {
+            if (seen.has(entry.job.jobUrl)) continue;
+            seen.add(entry.job.jobUrl);
+          }
+          found.push(entry);
+        }
       }
     }
+    const minPay = wanted?.search?.minSalary;
+    // #619: with a minimum pay, the jobs that state enough come before those that can't be told.
+    const pay = ({ job }: Kept) => (minPay && !payMeets(job, minPay) ? 1 : 0);
     // Every word in the title first, then the newest; the link settles a tie, so pages hold still.
     const ranked = found
-      .map((entry) => ({ entry, inTitle: holds(entry.title, words) ? 0 : 1 }))
+      .map((entry) => ({ entry, pay: pay(entry), inTitle: holds(entry.title, words) ? 0 : 1 }))
       .sort(
         (a, b) =>
+          a.pay - b.pay ||
           a.inTitle - b.inTitle ||
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
@@ -316,7 +376,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const offset = search.offset ?? 0;
     const end = offset + Math.min(search.limit ?? SEARCH_PAGE, SEARCH_PAGE_MAX);
     return {
-      jobs: ranked.slice(offset, end).map(({ entry }) => entry.job),
+      jobs: ranked
+        .slice(offset, end)
+        .map(({ entry: { job } }) =>
+          minPay && !statesPay(job) ? { ...job, payNotStated: true as const } : job,
+        ),
       total: ranked.length,
       ...(end < ranked.length ? { nextOffset: end } : {}),
       countries,

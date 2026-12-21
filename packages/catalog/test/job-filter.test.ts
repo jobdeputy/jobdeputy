@@ -6,8 +6,10 @@ import {
   type FilterRole,
   type FilterSearch,
   filterJob,
+  payMeets,
   tokens,
-} from '../src/relevance/code-filter.js';
+} from '../src/job-filter.js';
+import { fill, growth, LINEAR } from './scaling.js';
 
 /** Synthetic profiles and jobs only (never real people or postings). */
 const role = (over: Partial<FilterRole> = {}): FilterRole => ({
@@ -43,6 +45,17 @@ const verdict = (j: FilterJob, p: FilterProfile) => {
 };
 
 describe('tokens', () => {
+  // A title is written by strangers. The time must grow with its length, not with its square.
+  it('reads a title with a long run of dashes or dots in step with its length', () => {
+    for (const mark of ['-', '.']) {
+      expect(growth((n) => tokens(`a${fill(mark, n)}b`))).toBeLessThan(LINEAR);
+    }
+  });
+
+  it('drops dots and dashes around a word, never inside it', () => {
+    expect(tokens('--backend-- ..node.js.. -.- ...')).toEqual(['back', 'end', 'node.js']);
+  });
+
   it('normalizes case, accents, punctuation, abbreviations, and word forms', () => {
     expect(tokens('Sr. Software Dev (Back-End)')).toEqual([
       'senior',
@@ -139,6 +152,22 @@ describe('code filter: level', () => {
     expect(verdict(job('Product Manager'), p(['senior'], 'Product Manager'))).toBe(
       'candidate title_match',
     );
+  });
+
+  it.each([
+    // #619: a grade right after the role's title is a level.
+    ['Backend Engineer II', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer II - Payments', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer 2', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer I', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer II', ['mid'], 'candidate title_match'],
+    // A level word wins, III and up differ by company, and a count is no grade.
+    ['Senior Backend Engineer II', ['senior'], 'candidate title_match'],
+    ['Backend Engineer III', ['senior'], 'candidate title_match'],
+    ['Backend Engineer, 2 positions', ['senior'], 'candidate title_match'],
+    ['Backend Engineer, Phase II', ['senior'], 'candidate title_match'],
+  ] as const)('reads the grade in %s for %j', (title, levels, expected) => {
+    expect(verdict(job(title), p([...levels]))).toBe(expected);
   });
 
   it("uses the search settings' levels when the role has none", () => {
@@ -456,5 +485,108 @@ describe('only employers known to sponsor (#615)', () => {
       'no_target_roles',
       'sponsor_record',
     ]);
+  });
+});
+
+describe('code filter: a saved region (#619)', () => {
+  const at = (over: Partial<FilterJob> = {}): FilterJob => job('Backend Engineer', over);
+  const wants = (region: string, country = 'US') =>
+    profile({ search: search({ locations: [{ region, country }] }) });
+  const US = (text: string, over: object = {}) =>
+    at({ locations: [{ text, country: 'US', ...over }] });
+
+  it.each(['WA', 'wa', 'Washington', 'Washington state', 'State of Washington'])(
+    'reads "%s" as the one state, whichever way the job writes it',
+    (region) => {
+      const p = wants(region);
+      for (const near of [
+        US('Seattle, WA'),
+        US('Seattle', { city: 'Seattle' }),
+        US('Redmond office', { region: 'Washington' }),
+        US('Redmond office', { region: 'WA' }),
+        at({ locations: [{ text: 'Bellevue, Washington, United States' }] }),
+      ]) {
+        expect(verdict(near, p)).toBe('candidate title_match');
+      }
+      for (const far of [
+        US('Austin, TX'),
+        US('Austin'),
+        US('HQ', { region: 'Texas' }),
+        US('Washington, DC'),
+        at({ locations: [{ text: 'Austin, TX' }] }),
+        US('Austin, TX; New York, NY'),
+      ]) {
+        expect(verdict(far, p)).toBe('not_relevant place');
+      }
+    },
+  );
+
+  it.each([
+    ['a country alone', US('United States')],
+    ['a town of several states', US('Springfield')],
+    ['a site’s own name', US('Building 9')],
+    ['no place', at()],
+    ['a place with no country', at({ locations: [{ text: 'Bengaluru' }] })],
+    ['one of its places there', US('Austin, TX; Seattle, WA', { region: 'TX' })],
+    ['cities with commas between', US('San Francisco, Seattle')],
+    ['a second place unknown', US('Austin, TX; Somewhere')],
+    ['one of two places', at({ locations: [{ text: 'Austin, TX' }, { text: 'Seattle, WA' }] })],
+    [
+      'remote in the country',
+      at({
+        workplace: 'remote',
+        locations: [{ text: 'Austin, TX', country: 'US' }],
+      }),
+    ],
+    [
+      'remote, open to the country',
+      at({
+        workplace: 'remote',
+        locations: [{ text: 'Berlin', country: 'DE' }],
+        remoteCountries: ['DE', 'US'],
+      }),
+    ],
+  ])('keeps a job with %s', (_what, kept) => {
+    expect(verdict(kept, wants('WA'))).toBe('candidate title_match');
+  });
+
+  it('drops a remote job open only elsewhere', () => {
+    const berlin = at({
+      workplace: 'remote',
+      locations: [{ text: 'Berlin', country: 'DE' }],
+      remoteCountries: ['DE'],
+    });
+    expect(verdict(berlin, wants('WA'))).toBe('not_relevant place');
+  });
+
+  it('a city named keeps its meaning, whatever its region', () => {
+    const p = profile({
+      search: search({ locations: [{ city: 'Portland', region: 'OR', country: 'US' }] }),
+    });
+    expect(verdict(US('Portland, ME'), p)).toBe('candidate title_match');
+    expect(verdict(US('Salem, OR'), p)).toBe('not_relevant place');
+  });
+
+  it('reads the other packs’ regions, and never drops for one it does not know', () => {
+    const inIndia = (text: string) => at({ locations: [{ text, country: 'IN' }] });
+    expect(verdict(inIndia('Bengaluru, Karnataka'), wants('KA', 'IN'))).toMatch(/^candidate/);
+    expect(verdict(inIndia('Pune, Maharashtra'), wants('Karnataka', 'IN'))).toMatch(/place$/);
+    // No pack for Canada, and no such US state.
+    const toronto = at({ locations: [{ text: 'Toronto, ON', country: 'CA', region: 'ON' }] });
+    expect(verdict(toronto, wants('British Columbia', 'CA'))).toMatch(/^candidate/);
+    expect(verdict(US('Austin, TX'), wants('Pacific Northwest'))).toMatch(/^candidate/);
+  });
+});
+
+describe('payMeets (#619)', () => {
+  const min = { amount: 150_000, currency: 'USD', period: 'year' };
+  it.each([
+    [{ min: 120_000, max: 160_000, currency: 'USD', period: 'year' }, true],
+    [{ min: 80, currency: 'USD', period: 'hour' }, true],
+    [{ max: 100_000, currency: 'USD', period: 'year' }, false],
+    [{ max: 200_000, currency: 'EUR', period: 'year' }, undefined],
+    [undefined, undefined],
+  ])('%j → %s', (salary, expected) => {
+    expect(payMeets({ salary }, min)).toBe(expected);
   });
 });

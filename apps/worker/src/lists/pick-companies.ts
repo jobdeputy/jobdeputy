@@ -1,6 +1,6 @@
 import { type Board, boardFromUrl, boardKey, hostHeld } from '@jobdeputy/catalog';
+import { countryInText, type FilterProfile, filterJob } from '@jobdeputy/catalog/filter';
 import { parseCrawlUrl } from '@jobdeputy/shared';
-import { countryInText, type FilterProfile, filterJob } from '../relevance/code-filter.js';
 import type { ListRow } from './parse.js';
 
 /** The country a cell's list runs look for (US-only launch: the US cell). */

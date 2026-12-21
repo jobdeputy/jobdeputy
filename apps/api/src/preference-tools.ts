@@ -76,7 +76,7 @@ const search = searchInput.shape;
 const role = createRoleInput.shape;
 
 const COUNTRY_NOTE =
-  'Each place needs its two-letter country. Jobs are matched by country and city: a region alone is saved but does not narrow the jobs yet.';
+  'Each place needs its two-letter country. A region ("WA", "Washington") narrows jobs to it, and a city to that city; a job that does not say where in the country it is stays, and so does a remote one open there.';
 
 export const SEARCH_SETTINGS_INPUT = {
   locations: search.locations
@@ -155,7 +155,7 @@ export const SEARCH_SETTINGS_READ =
   'What the person is looking for, as saved in JobDeputy: `search` (places, workplace, job types, minimum pay, levels, excluded words, and `sponsorsOnly`: only employers known to sponsor) and `roles` (their target roles, each with its roleId). Read it before changing either with save_search_settings or save_target_roles.';
 
 const APPLIES =
-  'It applies to searches from now on; a job already in their matches stays as it was judged until a search reads it again.';
+  'It applies to searches from now on, search_jobs included; a job already in their matches stays as it was judged until a search reads it again.';
 
 export const SAVE_SEARCH_SETTINGS =
   'Saves what the person told you they are looking for: places, workplace, job types, minimum pay, levels, excluded words, and whether to see only employers known to sponsor a work visa. First say back each setting you will save, in plain words, and save only once they confirm. Send only the settings that change: one left out stays as it is, and one sent replaces what was saved (so send the whole list). Job titles are saved with save_target_roles. ' +
