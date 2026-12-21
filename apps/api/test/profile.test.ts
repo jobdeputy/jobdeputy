@@ -67,6 +67,7 @@ function deps() {
         version: v + 1,
       })),
     },
+    skillAnswers: { get: vi.fn(async () => undefined), save: vi.fn() },
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     autoApply: { markPersonEdit: vi.fn(async () => undefined) },
     voluntary: {
@@ -649,11 +650,14 @@ describe('auth', () => {
     'GET /me/questions',
     'PUT /me/questions',
     'POST /me/questions/answers',
+    'GET /me/skill-answers',
+    'PUT /me/skill-answers',
     'POST /me/profile/fill-ins',
   ])('%s rejects requests without verified claims', async (routeKey) => {
     const d = deps();
     expect((await route(event(routeKey, json({}), null), d)).statusCode).toBe(401);
     expect(d.questions.get).not.toHaveBeenCalled();
+    expect(d.skillAnswers.get).not.toHaveBeenCalled();
     expect(d.voluntary.get).not.toHaveBeenCalled();
     expect(d.applicants.get).not.toHaveBeenCalled();
     expect(d.profiles.save).not.toHaveBeenCalled();

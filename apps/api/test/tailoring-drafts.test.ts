@@ -11,6 +11,7 @@ import {
 import { JOB_KEYWORDS_PROMPT } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentWrite } from '../src/authorize.js';
+import { addSkillAnswers } from '../src/skill-answers.js';
 import {
   type ResumeDraftDeps,
   type ResumeDraftInput,
@@ -214,6 +215,36 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
     expect(d.perDay).toHaveBeenCalledWith('claude');
   });
 
+  it('refuses a skill the person only said they will learn, wherever it is claimed (#614)', async () => {
+    const d = deps();
+    const save = vi.fn(async (_userId: string, entries: unknown) => ({ version: 1, entries }));
+    // The same profile the checks read: recording the answer must leave its skills as they were.
+    const recorded = await addSkillAnswers(
+      'u1',
+      { answers: [{ skill: 'Rust', answer: 'learning' }] },
+      {
+        skillAnswers: { get: async () => undefined, save: save as never },
+        profiles: d.profiles,
+        audit: (() => ({})) as never,
+        now: () => NOW,
+        isBeingDeleted: async () => false,
+      },
+      'req-1',
+      AGENT,
+    );
+    expect(body(recorded).recorded).toEqual([{ skill: 'Rust', answer: 'learning' }]);
+    for (const claim of [
+      { skills: [{ group: 'Languages', items: ['TypeScript', 'Rust'] }] },
+      { skills: [{ group: 'Currently learning', items: ['Rust'] }] },
+      { summary: 'Backend engineer who built APIs in TypeScript, learning Rust.' },
+    ]) {
+      const res = await saveResumeDraft('u1', { ...DRAFT, ...claim }, d, 'req-1', AGENT);
+      expect(res.statusCode).toBe(422);
+      expect(body(res).issues.join()).toMatch(/"Rust" is not shown to be true/);
+    }
+    expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
   it('refuses a draft with issues, listing each, and writes nothing', async () => {
     const d = deps();
     const res = await saveResumeDraft(
@@ -242,6 +273,26 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
       ]),
     );
     expect(problem.detail).toContain('the number 12 is not in the résumé');
+    expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
+  it("#611: checks against the word list's skills when no AI run has read the jobs", async () => {
+    const listed = (n: number) =>
+      job(n, { keywords: undefined, description: 'Systems in Rust, with Kafka on AWS.' });
+    const d = deps();
+    vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
+      id === job(1).jobId ? listed(1) : id === job(2).jobId ? listed(2) : undefined,
+    );
+    const res = await saveResumeDraft(
+      'u1',
+      { ...DRAFT, summary: 'Backend engineer who built APIs in TypeScript and Rust.' },
+      d,
+      'req-1',
+      AGENT,
+    );
+    expect(res.statusCode).toBe(422);
+    // As the packet gave it: a listed skill the résumé doesn't show is refused as an AI one is.
+    expect(body(res).issues).toContain('"Rust" is not shown to be true: remove it');
     expect(d.runs.request).not.toHaveBeenCalled();
   });
 

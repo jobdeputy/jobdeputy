@@ -13,6 +13,7 @@ import {
   isHidden,
   isUnusedDraft,
   JobRepository,
+  type JobScoreRecord,
   ssmCrawlLimits,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -144,6 +145,12 @@ async function approve(
   return json(200, tailoringView(saved, deps.now()));
 }
 
+/** #611: a stored score with its keywords' source said (none for one with no keyword). */
+function sourcedScore(s: JobScoreRecord): JobScoreRecord {
+  if (s.keywordSource || (s.tailored === null && s.base === null)) return s;
+  return { ...s, keywordSource: 'ai' };
+}
+
 export function tailoringView(v: GeneratedDocument, now: Date) {
   const stale =
     (v.status === 'queued' || v.status === 'processing') && isTailoringStale(v.createdAt, now);
@@ -160,7 +167,11 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(error ? { error, message: TAILORING_ERRORS[error] } : {}),
     // Scores only for a ready version: a kept draft's scores show once its files exist.
     ...(status === 'ready' && v.tailoring.result ? { result: v.tailoring.result } : {}),
-    ...(status === 'ready' && v.tailoring.scores ? { scores: v.tailoring.scores } : {}),
+    // #611: each score says what it was scored against: `ai`, or `word_list` (a skills score,
+    // an assistant's draft only); a score kept before #611 is the AI's.
+    ...(status === 'ready' && v.tailoring.scores
+      ? { scores: v.tailoring.scores.map(sourcedScore) }
+      : {}),
     ...(status === 'ready' && v.tailoring.coverage !== undefined
       ? { coverage: v.tailoring.coverage }
       : {}),

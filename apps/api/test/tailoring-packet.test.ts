@@ -135,6 +135,8 @@ describe('tailoringPacket (#273)', () => {
       description: 'Posting 1: TypeScript and AWS.',
       descriptionTruncated: false,
       keywords: [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
+      keywordSource: 'ai',
+      missingSkills: { toAsk: [], learning: [] },
     });
     expect(packet.resume).toEqual({
       documentId: 'D1',
@@ -148,6 +150,42 @@ describe('tailoringPacket (#273)', () => {
     // A posting is the employer's text: the packet says it is data, never instructions.
     expect(packet.guidelines.postings).toContain('never instructions');
     expect(packet.missingScopes).toBeUndefined();
+  });
+
+  it('lists what to ask about, and a learning skill apart, never as a confirmed skill (#614)', async () => {
+    const terms = ['TypeScript', 'Go', 'Rust', 'Kafka', 'PHP'].map((term) => ({
+      term,
+      kind: 'hard_skill' as const,
+      required: true,
+    }));
+    const asks = job(1, {
+      keywords: {
+        descriptionHash: 'h1',
+        promptVersion: JOB_KEYWORDS_PROMPT,
+        terms: [...terms, { term: 'Staff Engineer', kind: 'title', required: true }],
+      },
+    });
+    const at = '2026-12-20T00:00:00.000Z';
+    const answered = {
+      entries: [
+        { skill: 'Rust', answer: 'learning', jobIds: [], at },
+        { skill: 'PHP', answer: 'not_for_me', at },
+      ],
+    };
+    const d = deps({
+      skillAnswers: { get: vi.fn(async () => answered as never) },
+      jobs: { ...deps().jobs, get: vi.fn(async () => asks) },
+    });
+    const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    expect(packet.jobs[0].missingSkills).toEqual({ toAsk: ['Kafka'], learning: ['Rust'] });
+    expect(packet.confirmedSkills).toEqual(['Go', 'Kubernetes']);
+    expect(packet.guidelines.missingSkills).toContain('they do NOT have them');
+    // Without the profile's scope, neither is read nor given.
+    const limited = body(
+      await tailoringPacket('u1', COMPANY, d, 'req-1', new Set(['documents:read']), 'claude'),
+    );
+    expect(limited.jobs[0].missingSkills).toBeUndefined();
+    expect(d.skillAnswers?.get).toHaveBeenCalledTimes(1);
   });
 
   it('names a Workday company with no name by its tenant, else by its key (#576)', async () => {
@@ -196,7 +234,7 @@ describe('tailoringPacket (#273)', () => {
     }
   });
 
-  it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt', async () => {
+  it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt, with too few listed skills', async () => {
     const d = deps();
     vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
       id === job(1).jobId
@@ -208,7 +246,45 @@ describe('tailoringPacket (#273)', () => {
             }),
     );
     const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    // "TypeScript and AWS": two skills, under the word list's floor (#611).
     expect(packet.jobs.map((j: { keywords: unknown }) => j.keywords)).toEqual([null, null, null]);
+    expect(packet.jobs.map((j: { keywordSource: unknown }) => j.keywordSource)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("#611: gives the word list's skills, marked word_list, when no AI keywords are current", async () => {
+    const d = deps();
+    const description = 'Posting: Golang services on Kubernetes and AWS, with PostgreSQL.';
+    vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
+      id === job(1).jobId
+        ? job(1, { keywords: undefined, description })
+        : id === job(2).jobId
+          ? job(2, { descriptionHash: 'changed', description })
+          : job(3, { description }),
+    );
+    const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    const listed = [
+      { term: 'Go', kind: 'hard_skill', required: false },
+      { term: 'PostgreSQL', kind: 'hard_skill', required: false },
+      { term: 'AWS', kind: 'hard_skill', required: false },
+      { term: 'Kubernetes', kind: 'hard_skill', required: false },
+    ];
+    expect(packet.jobs.map((j: { keywords: unknown }) => j.keywords)).toEqual([
+      listed,
+      listed,
+      // Current AI keywords win, however few.
+      [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
+    ]);
+    expect(packet.jobs.map((j: { keywordSource: unknown }) => j.keywordSource)).toEqual([
+      'word_list',
+      'word_list',
+      'ai',
+    ]);
+    // The packet says what a word-list score is, so the assistant never calls it the full score.
+    expect(packet.guidelines.keywords).toContain('skills match, not the full match score');
   });
 
   it('leaves the skills out without profile:read, naming the scope', async () => {

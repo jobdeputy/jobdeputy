@@ -33,6 +33,7 @@ import {
 } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
 import { RolesForm } from './roles-form.tsx';
+import { SkillsSection } from './skills-section.tsx';
 import { SponsorGroup } from './sponsor-group.tsx';
 
 /**
@@ -58,6 +59,7 @@ export function ProfilePage({
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="profile-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
       <AboutYou profile={profile} say={say} />
+      <SkillsSection profile={profile} say={say} />
       <JobPreferences say={say} />
       <ApplicationAnswers say={say} />
       <DeleteAccount onSignedOut={onSignedOut} />

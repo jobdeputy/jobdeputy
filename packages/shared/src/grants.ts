@@ -41,7 +41,7 @@ export const SCOPE_LABELS: Record<AgentScope, string> = {
   'ratings:write': 'Rate jobs for me',
   'documents:read': 'See my résumés and tailored versions',
   'drafts:write': 'Save answer, résumé and cover letter drafts',
-  'skills:write': 'Add skills to my profile',
+  'skills:write': 'Add skills to my profile, and note ones I’ll learn or skip',
   'preferences:write': 'Save my target roles and search settings',
   'applications:read': 'See my applications',
   'applications:write': 'Record and update my applications',
@@ -156,6 +156,8 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   save_letter_draft: { scope: 'drafts:write' },
   save_ratings: { scope: 'ratings:write' },
   save_skills: { scope: 'skills:write' },
+  // #614: answers to missing skills (will learn, not for me): never adds a skill to the profile.
+  save_skill_answers: { scope: 'skills:write' },
   // #615: what the person is looking for, saved on their confirmation.
   save_search_settings: { scope: 'preferences:write' },
   save_target_roles: { scope: 'preferences:write' },
@@ -201,6 +203,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/questions': read('profile:read'),
   'PUT /me/questions': PERSON,
   'POST /me/questions/answers': { scope: 'drafts:write' },
+  'GET /me/skill-answers': read('profile:read'),
+  'PUT /me/skill-answers': PERSON,
   'GET /me/documents': read('documents:read'),
   'POST /me/documents': PERSON,
   'GET /me/documents/{documentId}': read('documents:read'),

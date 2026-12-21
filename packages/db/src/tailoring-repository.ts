@@ -9,6 +9,7 @@ import {
   type TailoringError,
   utcMonth,
 } from '@jobdeputy/shared';
+import type { KeywordSource } from '@jobdeputy/shared/match-score';
 import { decodeTime } from 'ulid';
 import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AiUsageRecord, aiUsageUpdate } from './ai-usage-repository.js';
@@ -199,6 +200,12 @@ export interface JobScoreRecord {
   tailored: number | null;
   missingProven: string[];
   missingUnproven: string[];
+  /**
+   * #611: the keywords both were scored against: `ai` (the job's cached AI keywords) or
+   * `word_list` (an assistant's draft only: the IT word list's skills, so a skills score, never
+   * a job's `match`). Absent: none (no score), or a score kept before #611 (AI).
+   */
+  keywordSource?: KeywordSource;
 }
 
 export interface Generation {
