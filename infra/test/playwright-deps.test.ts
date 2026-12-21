@@ -256,29 +256,34 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       );
     });
 
-    it('is left out after a failed try, so the next try does not fail for it again', () => {
-      const { status, out } = run({ FAIL_TRIES: '1' });
+    it('is left out before the first try, so no try fails for it', () => {
+      const { status, out } = run();
       expect(status).toBe(0);
       expect(readdirSync(sources).sort()).toEqual([
         'azure-cli.sources.disabled',
         'microsoft-prod.list.disabled',
         'ubuntu.sources',
       ]);
-      expect(out).toContain('Left out microsoft-prod.list for the next try');
+      expect(out).toContain('Left out microsoft-prod.list');
       // Whole, under a name apt passes over: nothing of it is lost.
       expect(readFileSync(join(sources, 'microsoft-prod.list.disabled'), 'utf8')).toBe(MICROSOFT);
       expect(readFileSync(join(sources, 'ubuntu.sources'), 'utf8')).toBe(UBUNTU);
+      // Before apt reads its sources at all: the update that checks the kept packages, and
+      // the install.
+      const first = noted().split('\n')[0];
+      expect(first).toMatch(/^sudo mv .*(azure-cli\.sources|microsoft-prod\.list) /);
+      expect(noted().indexOf('microsoft-prod.list.disabled')).toBeLessThan(
+        noted().indexOf('install sees'),
+      );
     });
 
-    it('stays when the first try works: nothing is changed that did not need to be', () => {
-      const { status, out } = run();
-      expect(status).toBe(0);
-      expect(readdirSync(sources).sort()).toEqual([
-        'azure-cli.sources',
-        'microsoft-prod.list',
-        'ubuntu.sources',
-      ]);
-      expect(out).not.toContain('Left out');
+    it('does not make a good Ubuntu mirror look slow: the mirror is switched only for a failed try', () => {
+      writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { out } = run();
+      expect(out).not.toContain('Switching the Ubuntu mirror');
+      expect(readFileSync(mirrors, 'utf8')).toBe(
+        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n',
+      );
     });
 
     it('never takes an Ubuntu source out, whatever its file is called', () => {
