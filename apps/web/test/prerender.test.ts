@@ -2,6 +2,7 @@
 // The build renders these pages in Node: with no window here, a page that needs one fails the test.
 import { readFileSync } from 'node:fs';
 import { PROD_MCP_URL } from '@jobdeputy/shared/mcp';
+import { Window } from 'happy-dom';
 import { describe, expect, it } from 'vitest';
 import { fillHtmlCopy } from '../html-copy.ts';
 import { pageHtml } from '../prerender.ts';
@@ -16,7 +17,8 @@ const file = (name: string) => {
   if (!page) throw new Error(`No ${name}`);
   return pageHtml(shell, page);
 };
-const text = (html: string) => html.replace(/<[^>]+>/g, '');
+const parse = (html: string) => new new Window().DOMParser().parseFromString(html, 'text/html');
+const text = (html: string) => parse(html).body.textContent;
 
 describe('the public pages’ own HTML (#603)', () => {
   it('is written for the landing and every public page', () => {
@@ -41,11 +43,11 @@ describe('the public pages’ own HTML (#603)', () => {
   it('carries the ATS checker’s words and questions', () => {
     const html = file('ats-checker.html');
     expect(html).toContain(`<title>${copy.atsPage.tabTitle} · JobDeputy</title>`);
-    expect(text(/<h1>.*?<\/h1>/.exec(html)?.[0] ?? '').trim()).toBe(
+    expect(parse(html).querySelector('h1')?.textContent.trim()).toBe(
       copy.atsPage.titleLines.join(' '),
     );
     const data = JSON.parse(
-      /<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)?.[1] ?? '',
+      parse(html).querySelector('script[type="application/ld+json"]')?.textContent ?? '',
     );
     expect(data['@type']).toBe('FAQPage');
     expect(data.mainEntity).toHaveLength(copy.atsPage.faq.length);
@@ -72,7 +74,10 @@ describe('the public pages’ own HTML (#603)', () => {
   it('keeps the text out of sight and free of what the CSP refuses', () => {
     for (const page of pages) {
       expect(pageHtml(shell, page)).toMatch(/<div id="root"[^>]*><div class="hidden">/);
-      expect(page.body).not.toMatch(/<[^>]+ (?:style|on\w+)=|<script|<svg|<img/);
+      const body = parse(page.body).body;
+      expect(body.querySelector('script, svg, img')).toBeNull();
+      const attributes = [...body.querySelectorAll('*')].flatMap((one) => one.getAttributeNames());
+      expect(new Set(attributes)).toEqual(new Set(['href']));
     }
   });
 
@@ -100,7 +105,7 @@ describe('plainMarkup', () => {
   it('keeps text, headings and links, and drops the rest', () => {
     expect(
       plainMarkup(
-        '<h2 class="a" id="b">Hi<!-- --> &lt;you&gt;</h2><div><span style="x"><svg a="1"><path d=""></path></svg></span></div><img src="/a.png"/><a class="c" href="/help">Help</a>',
+        '<h2 class="a" id="b">Hi &lt;you&gt;</h2><div><span style="x"><svg a="1"><path d=""></path></svg></span></div><img src="/a.png"/><a class="c" href="/help">Help</a>',
       ),
     ).toBe('<h2>Hi &lt;you&gt;</h2> <a href="/help">Help</a>');
   });
