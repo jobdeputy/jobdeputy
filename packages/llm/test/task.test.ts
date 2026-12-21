@@ -1,6 +1,7 @@
 import { ModelThrottledError } from '@strands-agents/sdk';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { taskMetricsLine } from '../src/metrics.js';
 import { stubSource } from '../src/stub-model.js';
 import { defineTask, LIMIT_BOUNDS, MAX_TURNS, promptVersion, runTask } from '../src/task.js';
 
@@ -85,6 +86,21 @@ describe('runTask', () => {
     const result = await runTask(task, 'x', source);
     expect(result).toMatchObject({ status: 'partial', reason: 'token-limit' });
     expect(source.model.calls).toBe(1);
+  });
+
+  it('names the fields that made replies invalid, never what the model wrote (#550)', async () => {
+    const source = stubSource(() => ({ tool: { score: 'private words' } }));
+    const result = await runTask(task, 'x', source);
+    expect(result.rejectedFields).toEqual(['score: invalid_type']);
+    expect(JSON.stringify(result)).not.toContain('private words');
+    const line = taskMetricsLine(result);
+    expect(line.rejectedFields).toEqual(['score: invalid_type']);
+    const fine = await runTask(
+      task,
+      'x',
+      stubSource(() => ({ tool: { score: 10 } })),
+    );
+    expect(fine).not.toHaveProperty('rejectedFields');
   });
 
   it('stops a hanging model at the timeout', async () => {

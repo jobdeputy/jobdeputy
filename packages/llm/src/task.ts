@@ -72,6 +72,11 @@ interface ResultBase {
   usage: TaskUsage;
   /** Replies that were not valid output (prompt-injection rule 7 counts these). */
   rejectedOutputs: number;
+  /**
+   * #550: which fields made those replies invalid (`experience[].title: too_small`), so a run that
+   * failed can be explained from its log. Field names and codes only, never what the model wrote.
+   */
+  rejectedFields?: string[];
   durationMs: number;
 }
 
@@ -79,12 +84,38 @@ export type TaskResult<O> =
   | (ResultBase & { status: 'ok'; output: O })
   | (ResultBase & { status: 'partial'; reason: PartialReason });
 
+/** At most this many rejected fields are kept for the log. */
+const REJECTED_FIELDS_MAX = 10;
+
 /** Counts every model call and its tokens, whatever way the call ends. */
 class MeteredModel extends Model {
   readonly usage: TaskUsage = { calls: 0, inputTokens: 0, outputTokens: 0 };
+  /** Why replies were not valid output (ResultBase.rejectedFields). */
+  readonly rejected = new Set<string>();
 
-  constructor(private readonly inner: Model) {
+  constructor(
+    private readonly inner: Model,
+    private readonly schema: z.ZodType,
+  ) {
     super();
+  }
+
+  private check(reply: string): void {
+    let value: unknown;
+    try {
+      value = JSON.parse(reply);
+    } catch {
+      this.reject('not JSON');
+      return;
+    }
+    for (const { path, code } of this.schema.safeParse(value).error?.issues ?? []) {
+      const field = path.map((p) => (typeof p === 'number' ? '[]' : `.${String(p)}`)).join('');
+      this.reject(`${field.replace(/^\./, '') || 'reply'}: ${code}`);
+    }
+  }
+
+  private reject(why: string): void {
+    if (this.rejected.size < REJECTED_FIELDS_MAX) this.rejected.add(why);
   }
 
   override get modelId(): string | undefined {
@@ -101,10 +132,17 @@ class MeteredModel extends Model {
 
   async *stream(messages: Message[], options?: StreamOptions): AsyncIterable<ModelStreamEvent> {
     this.usage.calls += 1;
+    let reply = '';
     for await (const event of this.inner.stream(messages, options)) {
       if (event.type === 'modelMetadataEvent' && event.usage) {
         this.usage.inputTokens += event.usage.inputTokens ?? 0;
         this.usage.outputTokens += event.usage.outputTokens ?? 0;
+      }
+      if (event.type === 'modelContentBlockDeltaEvent' && event.delta.type === 'toolUseInputDelta')
+        reply += event.delta.input;
+      if (event.type === 'modelContentBlockStopEvent' && reply !== '') {
+        this.check(reply);
+        reply = '';
       }
       yield event;
     }
@@ -133,7 +171,7 @@ export async function runTask<I, O>(
   options: { signal?: AbortSignal } = {},
 ): Promise<TaskResult<O>> {
   const started = Date.now();
-  const model = new MeteredModel(source.create({ maxTokens: task.limits.maxTokens }));
+  const model = new MeteredModel(source.create({ maxTokens: task.limits.maxTokens }), task.schema);
   const timeout = AbortSignal.timeout(task.limits.timeoutMs);
   const cancelSignal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   const agent = new Agent({
@@ -153,6 +191,7 @@ export async function runTask<I, O>(
     modelId: source.modelId,
     usage: { ...model.usage },
     rejectedOutputs: 0,
+    ...(model.rejected.size > 0 ? { rejectedFields: [...model.rejected] } : {}),
     durationMs: Date.now() - started,
   });
   const partial = (reason: PartialReason): TaskResult<O> => {

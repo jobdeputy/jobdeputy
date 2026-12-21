@@ -63,6 +63,8 @@ export function taskMetricsLine(
     modelId: result.modelId,
     status: result.status,
     ...(result.status === 'partial' ? { reason: result.reason } : {}),
+    // A property of the log line, not a metric: field names and codes only (#550).
+    ...(result.rejectedFields ? { rejectedFields: result.rejectedFields } : {}),
     ...Object.fromEntries(Object.entries(values).map(([name, [value]]) => [name, value])),
   };
 }

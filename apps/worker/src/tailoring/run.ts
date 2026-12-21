@@ -370,7 +370,14 @@ export async function structuredBase(
   const text = await deps.files.readText(base.parsed.textS3Key);
   const call = await calls.asking(() => structureResume(text, profileName, model));
   await calls.store(call.result, call.grounded?.rejections ?? 0);
-  if (!call.grounded) return 'model_unavailable';
+  if (!call.grounded) {
+    // #550: the model answered, but no reply was a résumé we could use. Saying it was unavailable
+    // would send the person to try again with the same file, for the same end.
+    const slow =
+      call.result.status === 'partial' &&
+      (call.result.reason === 'timeout' || call.result.reason === 'cancelled');
+    return slow ? 'model_unavailable' : 'resume_unreadable';
+  }
   if (call.grounded.empty) return 'resume_unreadable';
   const at = await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
   return { resume: call.grounded.resume, coverage: call.grounded.coverage, at };
