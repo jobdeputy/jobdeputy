@@ -501,6 +501,13 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     ['no_jobs', 422, 'invalid', /This job has closed or is no longer shown/, undefined],
     ['no_company', 422, 'invalid', /couldn’t find this company’s name/, undefined],
     [
+      'own_key_limit',
+      429,
+      'too-many',
+      /this month’s 300 résumés and cover letters with your own AI key\. Make more from/,
+      undefined,
+    ],
+    [
       'tailoring_allowance',
       429,
       'too-many',

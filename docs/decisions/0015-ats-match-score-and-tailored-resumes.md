@@ -51,7 +51,7 @@ A cover letter is a separate run, on demand per job: 1 call plus at most 2 repai
 
 **Storage (amends [0006](0006-data-model.md)).** Reuse **`documents`**: a version is an item with `kind` `resume` or `cover_letter`, `origin: generated`, `companyKey`, `jobIds`, `baseDocumentId`, and `generation`. Its files go under `derived/users/<userId>/documents/<documentId>/`. A **stream on `documents`** (the Pipe passes only generated `queued` items) starts the work. The last **10 versions per company** are kept, and generated documents do not count toward the 10-upload cap. Jobs get `match` (the score of the version they point to) and `materials`. The exact attributes go in `docs/data-model.md` with the PR that builds them.
 
-**Allowance (amends [0009](0009-llm-architecture-and-own-keys.md)).** There is a separate platform **tailoring allowance of 10 runs a month**; the crawl allowance stays as it is. Runs with the user's own key are not capped, and are still started only by the user. The consent text for saving a key now says the whole résumé goes to the user's provider.
+**Allowance (amends [0009](0009-llm-architecture-and-own-keys.md)).** There is a separate platform **tailoring allowance of 10 runs a month**; the crawl allowance stays as it is. Runs with the user's own key are not capped (amended 2026-12-21, #212: at most 300 a month, since each still costs us compute and storage), and are still started only by the user. The consent text for saving a key now says the whole résumé goes to the user's provider.
 
 **Model.** Ministral 3 14B stays the platform model for both tasks. Eval results on 2026-11-22 in us-east-1 (6 synthetic companies, 2 runs each; `pnpm --filter @jobdeputy/llm eval`):
 
