@@ -175,6 +175,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toMatchesWorkdayTenant,
   },
+  // #551: a job that was one of the day's top 3, marked under when it was posted.
+  {
+    name: 'matches-daily-pick',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesDailyPick,
+  },
   // #385: a job brought as its text: saved, with the way to it; then its pane, matched to the
   // catalog's posting (Remove the match), without a link of its own.
   { name: 'search-brought', path: '/', open: 'Get started free', still: true, steps: toBrought },
@@ -1006,6 +1014,14 @@ async function toMatchesWorkdayTenant(page: Page) {
   const table = page.getByRole('table', { name: 'Your matches' });
   await table.getByText('Strong fit').filter({ visible: true }).waitFor();
   await table.getByText('Cadence', { exact: true }).filter({ visible: true }).first().waitFor();
+}
+
+/** #551: Matches with a job that was one of the day's top 3. */
+async function toMatchesDailyPick(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/daily-picks');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByText('Daily pick, Dec 20').filter({ visible: true }).first().waitFor();
 }
 
 /** #121: Search visited again after a run: the compact header, the run in the history. */

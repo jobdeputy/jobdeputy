@@ -150,6 +150,12 @@ sequenceDiagram
 - **Places.** A region ("WA", "Washington") narrows jobs to it, and a city to that city (#619, [the relevance flow](relevance.md#layer-1-inside-the-crawl-worker-t08c)).
 - **People who connected before #615.** The scope catalogue is version 2. A grant holds the scopes ticked when it was approved, so an older one never has `preferences:write`: the first save answers `consent_required` with the consent page's link, where the new permission is already ticked and the ones they gave stay. Assistants show it too, off, to turn on by hand. Nobody signs in again. An app that keeps the tool list from when it connected may need to reconnect to see the new tools.
 
+## The daily top 3 (#551)
+
+`list_matches` with `picks: "latest"` gives the newest day's picks ([the flow](daily-picks.md)), through `GET /me/matches?picks=latest`: the same scope (`jobs:read`), role and tables as before, so no new tool, grant or right. The answer has `picks` (`day`, `isToday`, `picked`, `stoppedEarly?`; `null` when none was ever made) and the jobs, best first, whatever became of them since. Each job is as Matches gives it (its title, company, places, links, `salary`, `fit`, `sponsorship` with the year or date of its record), with `pick`: the target `role` it matched, and what its `pay` said of the person's minimum. In the plain answer, a job that was a pick has `pickedOn`.
+
+A pick has no description (`hasDescription: false`, #517), so the assistant is told to send the person to the employer's page for it.
+
 ## Rating jobs (#273)
 
 `save_ratings` saves the assistant's own 0–100 rating of up to 50 of the person's jobs, with up to 3 short reasons each (scope `ratings:write`). One transaction: `SET agentRating` on each job (only one of the person's that exists; jobs not found are left out and the rest written again, before the day's limit is judged), `ADD ratings` on the grant's `GRANT#<grantId>#RATINGS#<date>` item in `usage` (its own, so the call counters never meet a transaction) on condition the day stays within 500 (a generic app's share: half), the `agent.rated` audit entry ("Claude rated 3 jobs"), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: ratings_per_day, resetAt}` (midnight UTC); a changed grant, `consent_required`. The rating is the assistant's, beside the app's own `relevance`: it never hides a job, reorders Matches or spends a platform run. `list_matches` and `GET /me/jobs/{jobId}` show it as `agentRating`.

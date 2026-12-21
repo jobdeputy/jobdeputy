@@ -161,9 +161,10 @@ export const jobsPageQuery = z.strictObject({
   sponsor: z.enum(SPONSOR_FILTERS).optional(),
 });
 
-/** #399: `GET /me/matches` takes only the sponsor filter. */
+/** #399: the sponsor filter; #551: `picks=latest` for the newest day's top 3 alone. */
 export const matchesQuery = z.strictObject({
   sponsor: z.enum(SPONSOR_FILTERS).optional(),
+  picks: z.literal('latest').optional(),
 });
 
 /**
