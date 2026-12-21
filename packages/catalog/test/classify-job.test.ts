@@ -410,6 +410,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   4: 'd837e263e08aebc9',
   // #379's scope ruling: solutions architects and professional-services engineers are software.
   5: '830ce75115c8c0db',
+  // #566: a cloud's solutions architect refuses the same words as software's.
+  6: '817a6ea4e5896816',
 };
 
 /**

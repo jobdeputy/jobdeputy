@@ -469,9 +469,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'release engineer', none: ['design'] },
       { phrase: 'build engineer', none: ['tool'] },
       // A cloud solutions architect is cloud's; these come before the software rule for a
-      // solutions architect (#379's scope ruling).
+      // solutions architect (#379's scope ruling), and refuse the same words (#566).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
         all: [cloud, 'solution', 'architect'],
+        none: NOT_SOFTWARE_SOLUTIONS,
       })),
       ...builds('kubernetes', 'aws', 'azure', 'gcp', 'terraform', 'linux'),
     ),
