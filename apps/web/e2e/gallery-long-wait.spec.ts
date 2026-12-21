@@ -71,3 +71,43 @@ test('serverWork leaves a clock alone that the test did not hand it', async ({ p
   await expect(serverWork(page, stillWorking, 1000)).rejects.toThrow(/Timeout/);
   expect(await pageTime(page)).toBe(before);
 });
+
+test('serverWork keeps the page’s clock within ten times the wall’s, for work that takes real time', async ({
+  page,
+}) => {
+  await loadWithClockStopped(page);
+  hasOwnClock(page);
+  // A second into the wait the page asks for something that takes 200 ms of real time (a file,
+  // a part of the app loaded late), and only then shows what the walk waits for.
+  await page.route('**/slow-answer', async (route) => {
+    await new Promise((done) => setTimeout(done, 200));
+    await route.fulfill({ body: 'here' });
+  });
+  await page.evaluate(() => {
+    setTimeout(async () => {
+      await fetch('/slow-answer');
+      document.body.append(Object.assign(document.createElement('p'), { textContent: 'Arrived' }));
+    }, 1000);
+  });
+  const before = await pageTime(page);
+  const started = Date.now();
+  await serverWork(page, page.getByText('Arrived', { exact: true }));
+  const wall = Date.now() - started;
+  // Not seconds ahead of the page: a clock that ran on at full speed would pass the app's own
+  // limits (8 s to "Still working…", 20 s to a read given up) while the page was still loading.
+  expect((await pageTime(page)) - before).toBeLessThanOrEqual(1000 + wall * 10 + 250);
+});
+
+test('serverWork leaves a timer that throws on the page to the page, as a plain wait does', async ({
+  page,
+}) => {
+  const stillWorking = await loadWithClockStopped(page);
+  hasOwnClock(page);
+  await page.evaluate(() => {
+    setTimeout(() => {
+      throw new Error('a timer of the page’s own');
+    }, 500);
+  });
+  await serverWork(page, stillWorking, 10_000);
+  await expect(stillWorking).toBeVisible();
+});

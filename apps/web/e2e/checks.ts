@@ -63,6 +63,13 @@ export function hasOwnClock(page: Page) {
 
 /** How far `serverWork` moves the page's clock on between two looks at the screen. */
 const CLOCK_STEP = 250;
+/**
+ * How long of the wall's time each look at the screen may take. So the page's clock runs at most
+ * ten times the wall's: work that takes real time (a file read, a part of the app loaded late)
+ * is not left seconds behind, past the app's own limits (8 s to "Still working…", 20 s to a read
+ * given up).
+ */
+const LOOK_MS = 25;
 
 /**
  * #622: waits for `shown`, which the test build's server shows only after its own work (a résumé
@@ -72,11 +79,20 @@ const CLOCK_STEP = 250;
  * screen: every timer still fires, in its order, so the screen passes through the same states.
  * These waits were most of the browser tests' time. On a page with the real clock, and once the
  * steps are used up, it is the plain wait: slower, never different.
+ *
+ * For a state that stays (the work's end, or one the test build holds), not one on the way that
+ * a step could pass over. A timer of the page's that throws while the clock moves is left to the
+ * page, as it is at the wall clock's pace: the wait goes on.
  */
 export async function serverWork(page: Page, shown: Locator, timeout = 15_000) {
   if (ownClock.has(page)) {
-    for (let ran = 0; ran < timeout && !(await shown.isVisible()); ran += CLOCK_STEP) {
-      await page.clock.runFor(CLOCK_STEP);
+    const there = () =>
+      shown.waitFor({ timeout: LOOK_MS }).then(
+        () => true,
+        () => false,
+      );
+    for (let ran = 0; ran < timeout && !(await there()); ran += CLOCK_STEP) {
+      await page.clock.runFor(CLOCK_STEP).catch(() => undefined);
     }
   }
   await shown.waitFor({ timeout });
