@@ -4,6 +4,7 @@ import { AGENT_SCOPES, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
+import { oneAtATime } from './one-at-a-time.js';
 import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './stack.js';
 
 /**
@@ -13,6 +14,9 @@ import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './st
  * unit-tested (apps/api/test/mcp.test.ts). On dev stacks the server also accepts the tests'
  * client, whose tokens these use.
  */
+// #622: POST /mcp has one limit for the whole stack, and grants.test.ts fills it on purpose.
+oneAtATime('mcp-route');
+
 let api: string;
 let outputs: Record<string, string>;
 let alice: FixedAccount;

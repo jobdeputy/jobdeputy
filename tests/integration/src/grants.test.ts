@@ -3,6 +3,7 @@ import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
+import { oneAtATime } from './one-at-a-time.js';
 import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './stack.js';
 
 /**
@@ -15,6 +16,9 @@ import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './st
  * `spare` only: the MCP server caches allows per warm container for up to 60 seconds, so an
  * account another file's tools ran as (main, other) could still pass for a moment after its reset.
  */
+// #622: POST /mcp has one limit for the whole stack, and grants.test.ts fills it on purpose.
+oneAtATime('mcp-route');
+
 let api: string;
 let carol: FixedAccount;
 let other: FixedAccount;

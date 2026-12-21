@@ -5,9 +5,9 @@ import { stackOutputs } from './stack.js';
 
 /**
  * #232, before every test file: signs the four fixed accounts in and wipes their data, so each
- * file starts from brand-new accounts. Files run one at a time (vitest.config.ts), so no other
- * file is using them. Files that run several scenarios on one account also call `resetAll()` in
- * a `beforeEach`.
+ * file starts from brand-new accounts. #622: files run `INTEGRATION_LANES` at once, each in a
+ * lane with four accounts of its own (lane-setup.ts), so no other file is using them. Files that
+ * run several scenarios on one account also call `resetAll()` in a `beforeEach`.
  */
 const accounts = new Map<FixedTestRole, FixedAccount>();
 
