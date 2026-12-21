@@ -123,8 +123,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await jobTitle.press('Enter');
   await expect(page.getByRole('checkbox', { name: 'Staff engineer' })).toBeChecked();
   await expect(jobTitle).toBeFocused();
-  await page.getByText('Engineering manager', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
+  // #547: the level and the titles come from the résumé (the fake's sample); a title is picked.
+  await expect(page.getByLabel('Your level, from your résumé')).toHaveValue('lead');
+  await page.getByText('Senior software engineer', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Senior software engineer' })).toBeChecked();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await moveTo(page, 'Continue', 'Can you work in the US?');
@@ -257,7 +259,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('checkbox', { name: 'Engineering manager' }).check();
+  // The chip, as a person clicks it (its checkbox is out of sight).
+  await page.getByText('Engineering manager', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('button', { name: 'Edit Target roles' })).toBeFocused();
   await expect(page.getByRole('list', { name: 'Target roles' })).toContainText(

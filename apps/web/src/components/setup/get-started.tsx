@@ -31,6 +31,7 @@ import {
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { withHistory } from '@/lib/resume-history.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
+import { levelsWith, suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
@@ -88,6 +89,10 @@ export type GetStartedAnswers = {
   roles?: string[] | undefined;
   status?: (typeof STATUSES)[number] | undefined;
   levels: (typeof LEVELS)[number][];
+  /** #547: the level is the person's ("Any level" too), so the résumé's never stands in. */
+  levelPicked?: boolean | undefined;
+  /** #547: `levels` came from the résumé: guessed again if another résumé is given. */
+  levelGuessed?: boolean | undefined;
   setups: (typeof SETUPS)[number][];
   types: (typeof TYPES)[number][];
   city?: string | undefined;
@@ -293,8 +298,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     window.scrollTo({ top: 0 });
     title.current?.focus();
   }, [index]);
+  const queries = useQueryClient();
   const next = () => {
     keep(answers);
+    // #547: another résumé may just have been given: what the one before it said is dropped.
+    if (index === 0) void queries.resetQueries({ queryKey: ['resume-suggestions'] });
     setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
   // Each screen's answers are saved when the person presses Continue (Skip saves nothing): to the
@@ -348,11 +356,25 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     window.addEventListener(SET_UP_HELP_EVENT, open);
     return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
   }, []);
-  const back = () => setIndex((current) => Math.max(current - 1, 0));
+  const [anyLevelSeen, setAnyLevelSeen] = useState(false);
+  const back = () => {
+    // Back at the résumé, another may be given: its level is then shown from the start.
+    if (index === 1) setAnyLevelSeen(false);
+    setIndex(Math.max(index - 1, 0));
+  };
   // #417: the résumé is read while the questions are answered: its location or phone number
   // names the country by the right-to-work screen.
   const read = useResumeSuggestions({ enabled: index > 0 });
   const country = homeCountry(profile, read.data?.profile);
+  // #547: until a level is picked, the roles screen shows the résumé's; Continue saves what it shows.
+  const picked =
+    anyLevelSeen || answers.levelPicked || (answers.levels.length > 0 && !answers.levelGuessed);
+  const guess = picked ? undefined : suggestedLevel(read.data);
+  const levels = guess ? [guess] : answers.levelGuessed ? [] : answers.levels;
+  // "Any level" shown as they start on the titles stays: one read later never replaces it unseen.
+  const settleLevel = () => {
+    if (!picked && !guess) setAnyLevelSeen(true);
+  };
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'
@@ -468,10 +490,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               {/* One dropdown, so the job titles below stay on the same screen. */}
               <SelectField
                 name="level"
-                label={text.kind.level}
-                value={answers.levels[0] ?? ''}
+                label={guess ? text.kind.levelRead : text.kind.level}
+                value={levels[0] ?? ''}
                 onChange={(event) =>
                   update({
+                    levelPicked: true,
+                    levelGuessed: false,
                     levels: event.target.value
                       ? [event.target.value as (typeof LEVELS)[number]]
                       : [],
@@ -482,22 +506,36 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   ...LEVELS.map((level) => ({ value: level, label: text.level.options[level] })),
                 ]}
               />
-              <StepRoles
-                intro={false}
-                labelledBy="get-started-title"
-                onSaved={() => {
-                  saveBehind('level', answers);
-                  next();
-                }}
-                onChosen={(roles) => {
-                  const snapshot = { ...answers, roles };
-                  setAnswers(snapshot);
-                  saveBehind('roles', snapshot);
-                  saveBehind('level', snapshot);
-                  next();
-                }}
-                onBack={back}
-              />
+              {/* It may arrive after the screen opened: said, as nothing else moves. */}
+              <p role="status" className="sr-only">
+                {guess && fill(text.kind.levelSaid, { level: text.level.options[guess] })}
+              </p>
+              {/* A tap in Safari focuses no checkbox: a change to one counts too. */}
+              <div className="contents" onFocusCapture={settleLevel} onChangeCapture={settleLevel}>
+                <StepRoles
+                  intro={false}
+                  labelledBy="get-started-title"
+                  suggested={suggestedTitles(read.data)}
+                  onSaved={() => {
+                    saveBehind('level', { ...answers, levels });
+                    next();
+                  }}
+                  onChosen={(roles) => {
+                    const snapshot = {
+                      ...answers,
+                      roles,
+                      levels: guess ? levelsWith(guess, roles) : levels,
+                      levelGuessed: Boolean(guess),
+                    };
+                    settleLevel();
+                    setAnswers(snapshot);
+                    saveBehind('roles', snapshot);
+                    saveBehind('level', snapshot);
+                    next();
+                  }}
+                  onBack={back}
+                />
+              </div>
             </>
           )}
           {step === 'right' && (

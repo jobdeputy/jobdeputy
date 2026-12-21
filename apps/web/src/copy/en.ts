@@ -732,6 +732,9 @@ export const en = {
       title: 'What kind of roles are you looking for?',
       line: 'Pick the level your experience fits, then add up to {max} job titles.',
       level: 'Your level, by experience',
+      /** #547: the same field while it shows the level read from the résumé. */
+      levelRead: 'Your level, from your résumé',
+      levelSaid: 'Level set to {level}, from your résumé. Change it if it’s not right.',
       anyLevel: 'Any level',
     },
     /** #473: the last screen while the résumé is still being read (or couldn't be). */
