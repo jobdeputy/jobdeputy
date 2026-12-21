@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- The source of social-preview.png (1280 x 640), the card shown when the repository is shared.
+     The logo and colours are the app's own (apps/web/public, apps/web/src/styles/tokens.css). To
+     make it again, open this file in a browser window of 1280 x 640 and take a screenshot. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>JobDeputy</title>
+    <style>
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+        position: relative;
+        background: radial-gradient(circle at 80% 45%, #ccebdc 0, #faf8f3 52%);
+        color: #1b1a18;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .words {
+        position: absolute;
+        left: 80px;
+        top: 50%;
+        width: 660px;
+        transform: translateY(-50%);
+      }
+      .name {
+        margin: 0 0 28px;
+        font-size: 34px;
+        letter-spacing: -0.03em;
+      }
+      .name b {
+        font-weight: 750;
+      }
+      h1 {
+        margin: 0 0 28px;
+        font: 400 66px / 1.08 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        letter-spacing: -0.03em;
+      }
+      h1 span {
+        white-space: nowrap;
+      }
+      p {
+        margin: 0;
+        font-size: 27px;
+        line-height: 1.45;
+        color: #706d66;
+      }
+      .foot {
+        margin-top: 36px;
+        font-size: 22px;
+        font-weight: 650;
+        color: #23795b;
+      }
+      img {
+        position: absolute;
+        right: 56px;
+        top: 50%;
+        width: 470px;
+        transform: translateY(-50%);
+        /* The logo's soft shadow is cut off at the file's edge: fade it out before that. */
+        mask:
+          linear-gradient(to right, transparent, #000 2%, #000 97%, transparent),
+          linear-gradient(to bottom, #000 97%, transparent);
+        mask-composite: intersect;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="words">
+      <div class="name"><b>JobDeputy</b></div>
+      <h1>Job hunting is a <span>full-time job.</span> Let your deputy do it.</h1>
+      <p>Finds the jobs that fit you, tailors your résumé and fills in the forms. You click Submit.</p>
+      <div class="foot">Open source · AGPL-3.0 · jobdeputy.com</div>
+    </div>
+    <img src="../../apps/web/public/jobdeputy-mark.svg" alt="" />
+  </body>
+</html>

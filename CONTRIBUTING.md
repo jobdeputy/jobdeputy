@@ -1,5 +1,16 @@
 # Contributing
 
+Thank you for helping. JobDeputy is a community project, and there are many ways to take part:
+
+- **Report a bug or suggest a feature:** [open an issue](https://github.com/jobdeputy/jobdeputy/issues/new/choose).
+- **Ask a question or share an idea:** [Discussions](https://github.com/jobdeputy/jobdeputy/discussions).
+- **Report a security problem:** privately, as [SECURITY.md](SECURITY.md) says. Never in a public issue.
+- **Change the code or the docs:** read on. For anything larger than a small fix, open an issue first, so we agree on the approach before you spend time on it.
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). By contributing, you agree that your work is licensed under the project's [license](LICENSE), AGPL-3.0.
+
+**Opening a pull request from a fork?** Two checks, **Integration** and **Team author**, fail for every fork, whatever the change: forks get no AWS access. That is expected. A maintainer reviews your work and opens it again from this repository, with you credited as co-author ([why](#integration-tests-on-prs)).
+
 ## Development setup
 
 1. Install Node 22 (see `.nvmrc`), then run `npm install -g corepack@latest && corepack enable pnpm`.
@@ -51,29 +62,4 @@ git push --force-with-lease
 
 AI-assisted work is welcome and follows the same rules. Agents start from [CLAUDE.md](CLAUDE.md). A human reviews and is accountable for every merged PR.
 
-### Claude Code cloud sessions (maintainers)
-
-Cloud sessions clone the repo from GitHub, so they pick up `CLAUDE.md`, `.claude/settings.json`, and the project skills automatically.
-
-- **Research and alignment happen with a human first.** Only hand a task to the cloud once its **Decision** section is filled in and pushed to `main`:
-
-  ```sh
-  claude --cloud "Run /implement-task T04"
-  ```
-
-- The session works on a task branch and opens a PR using the template. Review it like any other PR.
-- Use `/autofix-pr` on a PR branch to let Claude respond to CI failures and review comments.
-- Put secrets that tests need into the cloud environment's settings, never into the repo. Keep network access at **Trusted** unless a task needs more.
-- Set the cloud environment's setup script to `bash scripts/cloud-setup.sh`. It installs pnpm, the dependencies, and the AWS CLI, so sessions can run `pnpm verify`, `pnpm synth`, and AWS commands.
-- **AWS access: dev as an administrator, prod read-only at most.** It comes from an **AWS SigV4** network secret on the environment (Add secret → AWS SigV4), holding the access key of the IAM user `claude-cloud-dev`. The proxy signs each AWS request, so the key never enters the session. That user is an administrator of the dev account, except that it cannot create IAM users, access keys or console logins, change its own policies, add identity providers, or change the organization, account or budgets. In prod, agents get read-only access only, never admin or PowerUser: the role `jobdeputy-prod-agent-readonly` (`infra/bootstrap/08-agent-readonly.sh`), which a Mac profile assumes with the same base key. A cloud session holding that key may reach it too; it is still read-only. List the `us-east-1` service hosts the session needs (and `sts.amazonaws.com`) as the secret's allowed websites. The environment variables only hold placeholders and defaults:
-
-  ```sh
-  AWS_ACCESS_KEY_ID=placeholder
-  AWS_SECRET_ACCESS_KEY=placeholder
-  AWS_REGION=us-east-1
-  AWS_DEFAULT_REGION=us-east-1
-  AWS_PAGER=
-  AWS_EC2_METADATA_DISABLED=true
-  ```
-
-  Never put a real AWS key in the environment variables: anyone who uses the environment can read them. Whether `cdk deploy` works from a cloud session is being checked in #293; until then, deploy from a maintainer's machine.
+Maintainers who run tasks in Claude Code cloud sessions: see the [cloud sessions runbook](docs/runbooks/cloud-sessions.md).
