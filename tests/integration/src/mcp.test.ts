@@ -1,6 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
+import { AGENT_SCOPES, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
@@ -77,33 +77,13 @@ describe('the MCP server (#122, deployed)', () => {
     const list = await mcp(alice.accessToken, 'tools/list');
     const names: string[] = list.body.result.tools.map((t: { name: string }) => t.name);
     // get_ai_key_link only where the stack has a web app (the shared stacks; checked below).
-    expect(names.filter((n) => n !== 'get_ai_key_link').sort()).toEqual([
-      'application_packet',
-      'bring_job',
-      'find_jobs',
-      'get_cover_letter',
-      'get_overview',
-      'get_profile',
-      'get_search',
-      'get_search_settings',
-      'get_tailoring',
-      'get_tailoring_packet',
-      'list_applications',
-      'list_matches',
-      'list_resumes',
-      'list_tailorings',
-      'record_application',
-      'report_auto_apply_failure',
-      'save_answers',
-      'save_drafts',
-      'save_letter_draft',
-      'save_ratings',
-      'save_search_settings',
-      'save_skills',
-      'save_target_roles',
-      'search_jobs',
-      'set_application_stage',
-    ]);
+    // The tools' own map of permissions, so a tool added there is expected here; the unit test
+    // (apps/api/test/mcp.test.ts) spells the list out.
+    expect(names.filter((n) => n !== 'get_ai_key_link').sort()).toEqual(
+      Object.keys(MCP_TOOL_ACTIONS)
+        .filter((n) => n !== 'get_ai_key_link')
+        .sort(),
+    );
 
     const call = async (name: string) => {
       const res = await mcp(alice.accessToken, 'tools/call', { name, arguments: {} });
