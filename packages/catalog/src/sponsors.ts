@@ -15,7 +15,8 @@
  * Names are matched with precision first, as the classifier is: the same name after cleaning
  * (case, accents, punctuation, legal suffixes), a reviewed alias (`sponsor-aliases.ts`: a
  * brand and its legal names, or a namesake left unknown in one source or both), or a name that is the start of exactly one employer's name and
- * has at least two words. No edit distance.
+ * has at least two words. No edit distance. #623: a reviewed board (`sponsor-boards.ts`, by its key)
+ * comes before all of them.
  */
 
 import type { EmployerSponsor, TextSponsorship } from '@jobdeputy/shared';
@@ -267,14 +268,28 @@ export type SponsorAliases = Readonly<
   Record<string, readonly string[] | null | { unknownIn: readonly SponsorMap['country'][] }>
 >;
 
+/**
+ * #623: the legal names a board's employer files under, by the board's key and the source's
+ * country (`sponsor-boards.ts`). A country's entry decides there; without one, the name rules do.
+ */
+export type SponsorBoards = Readonly<
+  Record<string, Readonly<Partial<Record<SponsorMap['country'], readonly string[]>>>>
+>;
+
 /** A map ready for matching: its keys by first word, for the prefix match. */
 export interface SponsorIndex {
   map: SponsorMap;
+  /** The reviewed boards this source's country has an entry for, with their cleaned names. */
+  boards: ReadonlyMap<string, readonly string[]>;
   aliases: ReadonlyMap<string, readonly string[] | null>;
   byFirstWord: ReadonlyMap<string, readonly string[]>;
 }
 
-export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): SponsorIndex {
+export function indexSponsors(
+  map: SponsorMap,
+  aliases: SponsorAliases = {},
+  boards: SponsorBoards = {},
+): SponsorIndex {
   const byFirstWord = new Map<string, string[]>();
   for (const key of Object.keys(map.employers)) {
     const first = key.split(' ')[0] as string;
@@ -299,12 +314,67 @@ export function indexSponsors(map: SponsorMap, aliases: SponsorAliases = {}): Sp
         legal.map((name) => normalizeEmployer(name, true)),
       );
   }
-  return { map, aliases: cleaned, byFirstWord };
+  const reviewed = new Map<string, readonly string[]>();
+  for (const [boardKey, byCountry] of Object.entries(boards)) {
+    const legal = byCountry[map.country];
+    if (legal) {
+      reviewed.set(
+        boardKey,
+        legal.map((name) => normalizeEmployer(name, true)),
+      );
+    }
+  }
+  return { map, boards: reviewed, aliases: cleaned, byFirstWord };
 }
 
 /** A source's record for a key: its own, never `Object.prototype`'s ("constructor"). */
 const own = (map: SponsorMap, key: string): SponsorRecord | undefined =>
   Object.hasOwn(map.employers, key) ? map.employers[key] : undefined;
+
+/**
+ * #623: a board's name without the words that say it is a page of jobs ("Rubrik Job Board",
+ * "ATOMS Careers page", "Careers at KKR"). Whole phrases only: a lone "Jobs" or "Careers" may be
+ * the employer's own.
+ */
+export function boardNameSaid(name: string): string {
+  const said = name
+    .trim()
+    .replace(/^(?:careers|jobs) at\s+(?=\S)/i, '')
+    .replace(/[\s|:,–—-](?:jobs? board|careers? (?:page|site))$/i, '')
+    .trim();
+  return said === '' ? name : said;
+}
+
+/** A match in a source, with the source's dates. */
+const matched = (
+  { map }: SponsorIndex,
+  how: SponsorMatch['how'],
+  record: SponsorRecord,
+): SponsorMatch => ({
+  source: map.source,
+  record,
+  how,
+  asOf: map.asOf,
+  ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+});
+
+/**
+ * #623: a board's employer in a source: its reviewed legal names, which decide, else its name by
+ * `matchSponsor`. A board's address alone never matches.
+ */
+export function matchBoard(
+  index: SponsorIndex,
+  boardKey: string | undefined,
+  employer: string,
+): SponsorMatch | undefined {
+  const reviewed = boardKey === undefined ? undefined : index.boards.get(boardKey);
+  if (reviewed === undefined) return matchSponsor(index, employer);
+  for (const legal of reviewed) {
+    const record = own(index.map, legal);
+    if (record) return matched(index, 'alias', record);
+  }
+  return undefined;
+}
 
 /**
  * The employer a company name names in a source, or none. `states`: for a one-word name, the US
@@ -313,20 +383,15 @@ const own = (map: SponsorMap, key: string): SponsorRecord | undefined =>
  */
 export function matchSponsor(
   index: SponsorIndex,
-  company: string,
+  name: string,
   states?: readonly string[],
 ): SponsorMatch | undefined {
+  const company = boardNameSaid(name);
   const key = normalizeEmployer(company);
   if (!key) return undefined;
   const { map } = index;
   const found = (how: SponsorMatch['how'], record: SponsorRecord | undefined) =>
-    record && {
-      source: map.source,
-      record,
-      how,
-      asOf: map.asOf,
-      ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
-    };
+    record && matched(index, how, record);
   // A reviewed alias first: it can also send a brand away from a namesake.
   const said = normalizeEmployer(company, true);
   // One word as said ("The Alliance" is not "Alliance"); a longer name without "the", as the
@@ -423,12 +488,14 @@ export function storedSponsor(match: SponsorMatch): EmployerSponsor {
 /**
  * #399: a job's employer's record, as the job stores it: the US source for a job whose
  * `countries` include the US, the UK one for GB; the US first when it is in both (then the UK's
- * when the US source has no match). None for a job in neither, or with no match.
+ * when the US source has no match). None for a job in neither, or with no match. `boardKey`: the
+ * job's board, for its reviewed legal names (#623).
  */
 export function employerSponsor(
   lookup: SponsorLookup | undefined,
   employer: string,
   countries: readonly string[],
+  boardKey?: string,
 ): EmployerSponsor | typeof SPONSOR_UNREAD | undefined {
   const tried = (['us', 'gb'] as const).filter((key) =>
     countries.includes(key === 'us' ? 'US' : 'GB'),
@@ -438,7 +505,7 @@ export function employerSponsor(
   for (const key of tried) {
     if (lookup.unread?.includes(key)) return SPONSOR_UNREAD;
     const index = lookup[key];
-    const match = index && matchSponsor(index, employer);
+    const match = index && matchBoard(index, boardKey, employer);
     if (match) return storedSponsor(match);
   }
   return undefined;

@@ -38,8 +38,8 @@ export interface JobReaders {
    * entry's values (the visit worker's code is imported by scripts that never classify).
    */
   version: number;
-  /** A listed job, in a visit. */
-  read: (job: ReadableJob, employer: string) => JobReading;
+  /** A listed job, in a visit; `boardKey` finds its board's reviewed sponsor names (#623). */
+  read: (job: ReadableJob, employer: string, boardKey?: string) => JobReading;
   /**
    * A stored job again, in a `reclassify` visit: from the feed's own values (`asListed`), with no
    * text. A job whose stored values came partly from its list's text (`asListed.text`) keeps its
@@ -107,11 +107,11 @@ export function createJobReaders(
     ...classifier,
   });
   // #399: the employer's record, for the countries the reading found.
-  const withSponsor = (reading: JobReading, employer: string): JobReading => {
+  const withSponsor = (reading: JobReading, employer: string, boardKey?: string): JobReading => {
     // Readers made without sources (tests, scripts): the reading as it was before #399.
     if (sponsors === undefined) return reading;
     const lookup = sponsors();
-    const sponsor = employerSponsor(lookup, employer, reading.countries);
+    const sponsor = employerSponsor(lookup, employer, reading.countries, boardKey);
     if (sponsor === SPONSOR_UNREAD) return { ...reading, sponsorUnread: true };
     const files = sponsorFiles(lookup, reading.countries);
     return {
@@ -186,13 +186,13 @@ export function createJobReaders(
     return reading;
   };
 
-  const read = (job: ReadableJob, employer: string) =>
-    withSponsor(readListed(job, employer), employer);
+  const read = (job: ReadableJob, employer: string, boardKey?: string) =>
+    withSponsor(readListed(job, employer), employer, boardKey);
 
   const reread = (job: CatalogJob, employer: string): JobReading => {
     const { text, ...listed } = listedValues(job);
     const again = readListed({ title: job.title, ...listed }, employer);
-    if (!text) return withSponsor(again, employer);
+    if (!text) return withSponsor(again, employer, job.boardKey);
     // What the list's text added cannot be read again without the text: kept as stored.
     const { workplace: _w, salary: _s, asListed: _a, ...named } = again;
     return withSponsor(
@@ -206,6 +206,7 @@ export function createJobReaders(
         ...(job.asListed ? { asListed: job.asListed } : {}),
       },
       employer,
+      job.boardKey,
     );
   };
 

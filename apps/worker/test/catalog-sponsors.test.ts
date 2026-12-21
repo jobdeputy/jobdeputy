@@ -63,6 +63,13 @@ describe('the sponsor maps a visit matches with (#399)', () => {
     expect(w.logs).toEqual([]);
   });
 
+  it('indexes the reviewed boards too (#623)', async () => {
+    const w = world(both());
+    const lookup = await w.maps.refresh();
+    expect(lookup?.us?.boards.has('ashby:snowflake')).toBe(true);
+    expect(lookup?.gb?.boards.has('ashby:openai')).toBe(true);
+  });
+
   it('takes a missing file as an absent source, with one info line a load', async () => {
     const w = world({ [sponsorFileKey('uscis_h1b')]: gz(US) });
     const lookup = await w.maps.refresh();
