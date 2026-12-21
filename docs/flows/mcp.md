@@ -248,7 +248,7 @@ sequenceDiagram
 
 ## Searching the shared catalog (#608)
 
-`search_jobs` (scope `jobs:read`, read-only) answers with open jobs the [shared catalog](catalog.md#searching-the-catalog-608) already holds, for a person who gives no link. It filters by country (required), words in the title or company, place, job family, level, remote and sponsorship, 20 jobs a page (50 at most). It reads the published snapshots in S3 and the catalog's switches, nothing of the person's and never an employer's site, so it counts toward the grant's call limits but not the daily searches. It gives a job's summary and links, no description. It saves nothing: `find_jobs` with a job's `jobUrl` puts one on the person's list. While the switches can't be read it says to try again (`catalog-unavailable`).
+`search_jobs` (scope `jobs:read`, read-only) answers with open jobs the [shared catalog](catalog.md#searching-the-catalog-608) already holds, for a person who gives no link. It filters by country (required), words in the title or company, place, job family, level, remote and sponsorship, 20 jobs a page (50 at most). It reads the published snapshots in S3 and the catalog's switches, nothing of the person's and never an employer's site, so it counts toward the grant's call limits but not the daily searches. It gives a job's summary and links, no description. It saves nothing: `find_jobs` with a job's `jobUrl` reads one the person picks, and the relevance filter still decides whether Matches shows it. While the switches can't be read it says to try again (`catalog-unavailable`).
 
 ## Finding jobs, with no AI (#122, #240)
 

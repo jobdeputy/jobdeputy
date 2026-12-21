@@ -67,8 +67,8 @@ export const SEARCH_PAGE = 20;
 export const SEARCH_PAGE_MAX = 50;
 /** How long a container keeps a file it read: a closed job leaves an answer within this. */
 export const SEARCH_CACHE_MS = 5 * 60_000;
-/** The most jobs a container keeps between calls; past it, files are read again. */
-export const SEARCH_CACHE_JOBS = 30_000;
+/** The most jobs a container keeps between calls; the families past it are read at each call. */
+export const SEARCH_CACHE_JOBS = 60_000;
 
 export interface CatalogSearch {
   /** ISO 3166-1 alpha-2; "UK" is read as GB. */
@@ -117,7 +117,8 @@ interface Kept {
   adapter: string;
   title: string[];
   text: string[];
-  place: string[];
+  /** The words of each place, apart: one place must hold all the words asked for. */
+  places: string[][];
   at: number;
 }
 
@@ -168,8 +169,8 @@ function kept(line: SnapshotLine): Kept | undefined {
     adapter: line.source.adapter,
     title,
     text: [...title, ...searchWords(companyName)],
-    place: searchWords(
-      line.locations.flatMap((p) => [p.text, p.city ?? '', p.region ?? '']).join(' '),
+    places: line.locations.map((p) =>
+      searchWords([p.text, p.city ?? '', p.region ?? ''].join(' ')),
     ),
     at: Number.isNaN(posted) ? (Number.isNaN(seen) ? 0 : seen) : posted,
   };
@@ -191,10 +192,17 @@ async function familyJobs(
     try {
       const stored = await store.get(key);
       if (stored === undefined) throw new Error('The manifest names a file that is not there');
+      let unreadable = 0;
       for (const line of readLines(readShard(stored.text), committed.seq, 0).jobs) {
-        const job = kept(line);
-        if (job) jobs.push(job);
+        // The files' reader checks a line's keys alone: one odd job never hides its family.
+        try {
+          const job = kept(line);
+          if (job) jobs.push(job);
+        } catch {
+          unreadable += 1;
+        }
       }
+      if (unreadable > 0) logger.warn('Catalog jobs left out: not readable', { key, unreadable });
     } catch (error) {
       logger.error('Could not read a catalog snapshot', { key, error: error as Error });
       return undefined;
@@ -203,18 +211,19 @@ async function familyJobs(
   return jobs;
 }
 
-/** Keeps a family's jobs for the next calls, dropping the oldest kept past the cap. */
+/**
+ * Keeps a family's jobs for the next calls where there is room. Only entries past their time make
+ * room: dropping a fresh one would, in a country over the cap, drop each family just before the
+ * next call asks for it.
+ */
 function keep(cache: Cache, key: string, jobs: Kept[], at: number): void {
   cache.delete(key);
-  if (jobs.length > SEARCH_CACHE_JOBS) return;
   let held = jobs.length;
-  for (const entry of cache.values()) held += entry.jobs.length;
-  for (const [oldest, entry] of cache) {
-    if (held <= SEARCH_CACHE_JOBS) break;
-    held -= entry.jobs.length;
-    cache.delete(oldest);
+  for (const [other, entry] of cache) {
+    if (at - entry.at >= SEARCH_CACHE_MS) cache.delete(other);
+    else held += entry.jobs.length;
   }
-  cache.set(key, { at, jobs });
+  if (held <= SEARCH_CACHE_JOBS) cache.set(key, { at, jobs });
 }
 
 /**
@@ -242,7 +251,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (search.level === undefined || job.level === search.level) &&
       (search.remote !== true || job.workplace === 'remote') &&
       passesSponsorFilter(job.sponsorship, search.sponsor) &&
-      holds(have.place, place) &&
+      (place.length === 0 || have.places.some((words) => holds(words, place))) &&
       holds(have.text, words);
 
     const found: Kept[] = [];

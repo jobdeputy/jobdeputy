@@ -5,6 +5,7 @@ import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js'
 import {
   CatalogUnavailableError,
   catalogSearcher,
+  SEARCH_CACHE_JOBS,
   SEARCH_CACHE_MS,
   SEARCH_FAMILIES,
   searchWords,
@@ -216,6 +217,57 @@ describe('the catalog search (#608)', () => {
     const { search } = searcher(files);
     const answer = await search({ country: 'US' });
     expect([ids(answer), answer.partial]).toEqual([['1'], true]);
+  });
+
+  it('leaves out one malformed job, never its family', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1'),
+          line('2', { source: undefined as never }),
+          line('3', { locations: [null] as never }),
+          line('4', { companyName: 7 as never }),
+        ],
+      }),
+    );
+    const answer = await search({ country: 'US' });
+    expect([ids(answer), answer.partial]).toEqual([['1'], undefined]);
+  });
+
+  it('asks one place for every word', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { locations: [{ text: 'Portland, ME' }, { text: 'Salem, OR' }] }),
+          line('2', { locations: [{ text: 'Austin, TX' }, { text: 'Portland, OR' }] }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', place: 'Portland, OR' }))).toEqual(['2']);
+  });
+
+  it('reads every file of a split family, and says so when one named is not there', async () => {
+    const files = published({ software: [line('1')] });
+    const at = { country: 'us', field: 'it', family: 'software' };
+    const manifest = JSON.parse(files.get(manifestKey('us', 'it')) ?? '');
+    manifest.families.software.shards = 2;
+    manifest.families.software.files = { '2-0': { seq: 1, jobs: 1 }, '2-1': { seq: 1, jobs: 1 } };
+    files.set(manifestKey('us', 'it'), JSON.stringify(manifest));
+    files.set(shardKey(at, '2-0'), shardText({ seq: 1, lines: [line('1')], gone: [] }));
+    files.set(shardKey(at, '2-1'), shardText({ seq: 1, lines: [line('2')], gone: [] }));
+    expect(ids(await searcher(files).search({ country: 'US' })).sort()).toEqual(['1', '2']);
+    files.delete(shardKey(at, '2-1'));
+    expect((await searcher(files).search({ country: 'US' })).partial).toBe(true);
+  });
+
+  it('past the cap, still keeps the families it has room for', async () => {
+    const half = Array.from({ length: SEARCH_CACHE_JOBS / 2 + 1 }, (_, i) => line(`${i}`));
+    const { search, get } = searcher(published({ software: half, data: half }));
+    await search({ country: 'US' });
+    const before = get.mock.calls.length;
+    await search({ country: 'US' });
+    // The manifest, and the one family there was no room for.
+    expect(get.mock.calls.length - before).toBe(2);
   });
 
   it('reads "UK" as GB, and a launched country with no file yet as no jobs', async () => {
