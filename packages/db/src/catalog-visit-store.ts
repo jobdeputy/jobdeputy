@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { isCatalogLane, TEST_LANE_PREFIX } from '@jobdeputy/shared';
 import {
+  type BoardResume,
   type BoardStatus,
   type BoardTier,
   type BoardVisit,
@@ -70,6 +71,8 @@ export interface VisitEndWrite {
    * `seq`), so the stream and the Pipe send it to the lane after the one in hand.
    */
   queueDetails?: boolean;
+  /** #444: the read's place, kept for the next visit; `null` removes a kept one. */
+  resume?: BoardResume | null;
 }
 
 /** `ended`; `status_kept` (ended, but a status set meanwhile stays); `lost` (no longer ours). */
@@ -392,6 +395,7 @@ export class CatalogVisitStore {
         .put('notNows', end.notNows)
         .put('classifierSkips', end.classifierSkips)
         .put('pendingClose', end.pendingClose)
+        .put('resume', end.resume)
         .put('counts.detailsWanted', end.detailsWanted);
       if (end.detailsDone !== undefined && end.detailsDone.length > 0) {
         update.deleteFrom('detailsRequested', end.detailsDone);

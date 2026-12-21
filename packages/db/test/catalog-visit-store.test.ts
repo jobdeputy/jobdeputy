@@ -219,6 +219,19 @@ describe('ending a visit (#372)', () => {
     expect(update(removed.input())).toContain(' REMOVE classifierSkips');
   });
 
+  it('#444: keeps a long read’s place on the board for the next visit, and removes it', async () => {
+    const kept = client();
+    await kept.store.endVisit(BOARD, OWN, {
+      resume: { visitId: OWN.visitId, cursor: '2', from: NOW.toISOString() },
+    });
+    expect(update(kept.input())).toContain(
+      `resume = {"visitId":"${OWN.visitId}","cursor":"2","from":"${NOW.toISOString()}"}`,
+    );
+    const removed = client();
+    await removed.store.endVisit(BOARD, OWN, { resume: null });
+    expect(update(removed.input())).toContain(' REMOVE resume');
+  });
+
   it('#387: removes a seeded board’s seed when told to, and only then', async () => {
     const seeded = client();
     await seeded.store.endVisit(BOARD, OWN, {

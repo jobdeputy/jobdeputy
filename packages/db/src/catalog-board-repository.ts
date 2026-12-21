@@ -48,6 +48,13 @@ export interface BoardVisit {
   continueId?: string;
 }
 
+/** #444: a long read's place, kept from one visit to the next (`CatalogBoard.resume`). */
+export interface BoardResume {
+  visitId: string;
+  cursor: string;
+  from: string;
+}
+
 export interface CatalogBoard {
   boardKey: string;
   /** The source adapter that reads it (`greenhouse`, `workday`). */
@@ -91,6 +98,14 @@ export interface CatalogBoard {
   endId?: string;
   /** The mass-close guard held a close back; its job IDs are in `catalog/pending/`. */
   pendingClose?: { visitId: string; at: string; count: number };
+  /**
+   * #444: where the last visit's read stopped when it ended early ("not now", or skipped because
+   * the lane was waiting or busy) part-way through a long list: its place file's visit, the
+   * list's cursor, and when the read began. The next `schedule` or `user` visit goes on from
+   * there while the read is under `RESUME_MAX_MS` (the visit worker's) old. Outside `visit`, which the
+   * planner replaces whole; removed by the next visit's end.
+   */
+  resume?: BoardResume;
   /** Job IDs whose description a person's search needs (a string set; read as sorted). */
   detailsRequested?: string[];
   detailsQueuedAt?: string;

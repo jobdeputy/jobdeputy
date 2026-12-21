@@ -66,6 +66,11 @@ export interface VisitPlace {
    * adapter's list and the pages it read, so the list is read once a visit.
    */
   carried?: string;
+  /**
+   * #444: when the read this place continues began: the first run's time, of this visit or of
+   * the earlier visit whose place it took over (`CatalogBoard.resume`). Absent: `at`.
+   */
+  from?: string;
 }
 
 /** A close the mass-close guard holds back. */
@@ -119,6 +124,7 @@ function asPlace(value: unknown): VisitPlace | undefined {
     ...(typeof place.carried === 'string' && place.carried.length <= CATALOG_CARRIED_MAX_CHARS
       ? { carried: place.carried }
       : {}),
+    ...(isTime(place.from) ? { from: place.from } : {}),
   };
 }
 
