@@ -11,6 +11,7 @@ import {
   type FixedTestRole,
   fixedTestAccount,
   groupsFromClaim,
+  INTEGRATION_LANES,
   INTEGRATION_SLOTS,
   PREMIUM_GROUP,
   TEST_RESET_PATH,
@@ -51,9 +52,24 @@ export function testSlot(env: NodeJS.ProcessEnv = process.env): number {
   return slot;
 }
 
-/** The address of this run's fixed account for a role (its slot's set). */
-export function fixedEmail(role: FixedTestRole): string {
-  return fixedTestAccount(role, testSlot());
+/**
+ * #622: the lane this test file runs in, from `JD_LANE`. The integration suite runs
+ * `INTEGRATION_LANES` files at once, and `src/lane-setup.ts` gives each worker its own lane
+ * before the file starts. Unset means lane 1: unit tests, the load test, the run's own set-up.
+ */
+export function testLane(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.JD_LANE?.trim() ?? '';
+  if (raw === '') return 1;
+  const lane = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || lane < 1 || lane > INTEGRATION_LANES) {
+    throw new Error(`JD_LANE must be a lane from 1 to ${INTEGRATION_LANES}, not "${raw}"`);
+  }
+  return lane;
+}
+
+/** The address of this file's fixed account for a role (its slot's and its lane's set). */
+export function fixedEmail(role: FixedTestRole, lane = testLane()): string {
+  return fixedTestAccount(role, testSlot(), lane);
 }
 
 /** Sign-in can lose a race with another run setting the password: try a few times. */
@@ -85,9 +101,10 @@ export async function ensureFixedAccount(
   outputs: Record<string, string>,
   role: FixedTestRole,
   cognito: Pick<CognitoIdentityProviderClient, 'send'> = cognitoClient(),
+  lane = testLane(),
 ): Promise<void> {
   const { UserPoolId } = poolAndClient(outputs);
-  const email = fixedEmail(role);
+  const email = fixedEmail(role, lane);
   try {
     await cognito.send(
       new AdminCreateUserCommand({
@@ -102,7 +119,10 @@ export async function ensureFixedAccount(
     );
   } catch (error) {
     if ((error as Error).name !== 'UsernameExistsException') throw error;
-    checkOwnAccount(email, (await signInTokens(outputs, role, cognito)).idToken);
+    checkOwnAccount(
+      email,
+      (await signInTokens(outputs, role, cognito, SIGN_IN_TRIES, lane)).idToken,
+    );
   }
   // The test-users group keeps its reports quiet and lets it use POST /test/reset.
   const groups = role === 'premium' ? [TEST_USERS_GROUP, PREMIUM_GROUP] : [TEST_USERS_GROUP];
@@ -140,8 +160,9 @@ export async function signInFixed(
   role: FixedTestRole,
   cognito: Pick<CognitoIdentityProviderClient, 'send'> = cognitoClient(),
   tries = SIGN_IN_TRIES,
+  lane = testLane(),
 ): Promise<string> {
-  return (await signInTokens(outputs, role, cognito, tries)).accessToken;
+  return (await signInTokens(outputs, role, cognito, tries, lane)).accessToken;
 }
 
 async function signInTokens(
@@ -149,9 +170,10 @@ async function signInTokens(
   role: FixedTestRole,
   cognito: Pick<CognitoIdentityProviderClient, 'send'>,
   tries = SIGN_IN_TRIES,
+  lane = testLane(),
 ): Promise<{ accessToken: string; idToken: string }> {
   const { UserPoolId, ClientId } = poolAndClient(outputs);
-  const email = fixedEmail(role);
+  const email = fixedEmail(role, lane);
   for (let attempt = 1; ; attempt += 1) {
     const password = `${randomBytes(18).toString('base64url')}-Aa1`;
     await cognito.send(
@@ -198,18 +220,19 @@ function tokenClaims(token: string): Record<string, unknown> {
  * The plan the tests rely on: `premium` is premium; the others are free (several tests check the
  * free plan's limits). Throws with what to fix, since an admin could change groups by hand.
  */
-export function checkGroups(role: FixedTestRole, accessToken: string): void {
+export function checkGroups(role: FixedTestRole, accessToken: string, lane = testLane()): void {
+  const email = fixedEmail(role, lane);
   const groups = tokenGroups(accessToken);
   if (!groups.includes(TEST_USERS_GROUP)) {
-    throw new Error(`${fixedEmail(role)} is not in the ${TEST_USERS_GROUP} group`);
+    throw new Error(`${email} is not in the ${TEST_USERS_GROUP} group`);
   }
   const premium = groups.includes(PREMIUM_GROUP);
   if (role === 'premium' && !premium) {
-    throw new Error(`${fixedEmail(role)} must be in the ${PREMIUM_GROUP} group`);
+    throw new Error(`${email} must be in the ${PREMIUM_GROUP} group`);
   }
   if (role !== 'premium' && premium) {
     throw new Error(
-      `${fixedEmail(role)} must not be in the ${PREMIUM_GROUP} group: remove it in the Cognito console`,
+      `${email} must not be in the ${PREMIUM_GROUP} group: remove it in the Cognito console`,
     );
   }
 }
