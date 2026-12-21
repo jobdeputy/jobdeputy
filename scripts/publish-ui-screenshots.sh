@@ -135,7 +135,7 @@ if ! $compared; then
 elif [[ -z "$screens" ]]; then
   intro="No screen differs from main's ($total screenshots compared)."
 else
-  intro="Only the screens that differ from main's, each on every device ($(wc -w <<<"$screens" | tr -d ' ') of $(wc -w <<<"$all_screens" | tr -d ' ') screens)."
+  intro="Only the screens that differ from main's, each on every device this run tested ($(wc -w <<<"$screens" | tr -d ' ') of $(wc -w <<<"$all_screens" | tr -d ' ') screens)."
 fi
 if $compared && [[ -n "$used" ]]; then
   base="${UI_BASE_SHA:-}"

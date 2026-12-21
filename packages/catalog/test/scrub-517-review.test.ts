@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scrubPersonalData } from '../src/scrub.js';
 import { htmlToText } from '../src/text.js';
+import { fill, growth, LINEAR } from './scaling.js';
 
 // #517, the second review's probes (review A of the scrubber branch), as committed tests. Every
 // name, address and number here is made up (example.com, 555-01xx and the like).
@@ -263,10 +264,8 @@ describe('scrubPersonalData, the second review of #517', () => {
     expect(out).not.toMatch(/555/);
   });
 
-  it('17: known gaps, pinned as they are today (their scope is the maintainer’s call)', () => {
-    // All-caps names, initials, names and labels in other scripts, and digits of other scripts
-    // are not read as a person's.
-    stays([
+  it('17: names in capitals, with initials, in other scripts, and digits of other scripts go', () => {
+    gone([
       ['Recruiter: JANE DOE', /JANE/],
       ['Contact: J. Doe', /Doe/],
       ['Recruiter: Dr. J. Smith', /Smith/],
@@ -274,13 +273,14 @@ describe('scrubPersonalData, the second review of #517', () => {
       ['担当者: 山田太郎', /山田/],
       ['Контакт: Иван Петров', /Иван/],
       ['Рекрутер: Иван Петров', /Иван/],
-      ['Tel: ٠١٢٣٤٥٦٧٨٩٠', /٤٥٦/],
-      ['Phone: ९८७६५४३२१०', /५४३/],
+      ['Tel: ٠١٢٣٤٥٦٧٨٩٠', /٤٥٦|456/],
+      ['Phone: ९८७६५४३२१०', /५४३|543/],
     ]);
-    // A company named like a person, and one word after "you will report to", are taken as
-    // people: the level removes a reporting role's name.
-    expect(scrubPersonalData('Reach out to Morgan Stanley.')).toBe('');
-    expect(scrubPersonalData('You will report to Boston.')).toBe('');
+    // A company named like a person, and a city one reports to, are no people.
+    stays([
+      ['Reach out to Morgan Stanley.', /Morgan Stanley/],
+      ['You will report to Boston.', /Boston/],
+    ]);
   });
 
   it('scrubs the review’s HTML shapes', () => {
@@ -300,42 +300,46 @@ describe('scrubPersonalData, the second review of #517', () => {
     }
   });
 
-  it('15: is quick on a long run of letters ending in a two-byte character', () => {
-    for (const text of [`${'A'.repeat(31_999)}ā`, `${'1'.repeat(31_999)}ā`, 'ā'.repeat(32_000)]) {
-      const started = performance.now();
-      scrubPersonalData(text);
-      // Tens of milliseconds alone; a scan from each character took a quarter of a second.
-      expect(performance.now() - started).toBeLessThan(1500);
+  // Slowness is judged by how the time grows with the input (`scaling.ts`), never by the clock:
+  // a limit in milliseconds failed whenever the machine was loaded.
+  const slowest = (cases: readonly ((n: number) => string)[]) => {
+    for (const make of cases) {
+      const grows = growth((n) => scrubPersonalData(make(n)));
+      expect(grows, JSON.stringify(make(40))).toBeLessThan(LINEAR);
     }
-  });
+  };
 
-  it('is quick on "x" and "andm" over and over (CodeQL: a label-only line backtracked)', () => {
+  it('tells a pattern that reads a run again from each character from one that does not', () => {
+    // What test 15 is for: the email pattern once started at every character of a run.
+    const fromEach = /[a-z]{1,}@/u;
+    const fromTheStart = /(?<![a-z])[a-z]{1,}@/u;
+    expect(growth((n) => fromEach.test('a'.repeat(n)))).toBeGreaterThan(LINEAR);
+    expect(growth((n) => fromTheStart.test('a'.repeat(n)))).toBeLessThan(LINEAR);
+  }, 60_000);
+
+  it('15: takes time in step with a long run of letters ending in a two-byte character', () => {
+    slowest([(n) => `${'A'.repeat(n)}ā`, (n) => `${'1'.repeat(n)}ā`, (n) => 'ā'.repeat(n)]);
+  }, 60_000);
+
+  it('does on "x" and "andm" over and over (CodeQL: a label-only line backtracked)', () => {
     // Label words could split "andm" two ways (and+m, an+dm): each repeat doubled the work.
-    for (const text of [
-      `x${'andm'.repeat(20_000)}`,
-      `Email: x${'andm'.repeat(20_000)} jane.doe@example.com`,
-      `Recruiter, x${'andm'.repeat(20_000)}`,
-    ]) {
-      const started = performance.now();
-      scrubPersonalData(text);
-      expect(performance.now() - started).toBeLessThan(1500);
-    }
-  });
+    slowest([
+      (n) => `x${fill('andm', n)}`,
+      (n) => `Email: x${fill('andm', n)} jane.doe@example.com`,
+      (n) => `Recruiter, x${fill('andm', n)}`,
+    ]);
+  }, 60_000);
 
-  it('is quick on the worst inputs of every pattern that ends a line (no overlapping repeats)', () => {
-    const n = 30_000;
-    for (const text of [
-      `Ticket no-${'\t'.repeat(n)}s 415-555-0100`,
-      `${'!'.repeat(n)}i contact Jane Doe`,
-      `${'!'.repeat(n)} please contact Jane Doe.`,
-      `Recruiter: Jane Doe${'\t'.repeat(n)}${String.fromCharCode(0)},`,
-      `${'A'.repeat(n)} A Contact Jane Doe`,
-      `Recruiter: Jane Doe (jane.doe@example.com)${' '.repeat(n)}${String.fromCharCode(0)} !`,
-      `Jane Doe |${' '.repeat(n)}x`,
-    ]) {
-      const started = performance.now();
-      scrubPersonalData(text);
-      expect(performance.now() - started).toBeLessThan(1500);
-    }
-  });
+  it('does on the worst inputs of every pattern that ends a line (no overlapping repeats)', () => {
+    const nul = String.fromCharCode(0);
+    slowest([
+      (n) => `Ticket no-${'\t'.repeat(n)}s 415-555-0100`,
+      (n) => `${'!'.repeat(n)}i contact Jane Doe`,
+      (n) => `${'!'.repeat(n)} please contact Jane Doe.`,
+      (n) => `Recruiter: Jane Doe${'\t'.repeat(n)}${nul},`,
+      (n) => `${'A'.repeat(n)} A Contact Jane Doe`,
+      (n) => `Recruiter: Jane Doe (jane.doe@example.com)${' '.repeat(n)}${nul} !`,
+      (n) => `Jane Doe |${' '.repeat(n)}x`,
+    ]);
+  }, 60_000);
 });

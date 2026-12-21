@@ -37,7 +37,9 @@ afterAll(async () => {
   await user?.delete();
 });
 
-describe.runIf(nightly)('delete my account (deployed)', () => {
+// No second try (#622, vitest.config.ts): each try makes a new login, and this test may make
+// only one a night (#232).
+describe.runIf(nightly)('delete my account (deployed)', { retry: 0 }, () => {
   it('erases the profile, roles, résumés, crawls, jobs, AI keys, and audit history, blocks further changes, and removes the login', async () => {
     const token = user.accessToken;
     await callApi(api, 'PUT', 'me/profile', token, {
