@@ -43,8 +43,8 @@ describe('the last 7 picks days (#551)', () => {
 });
 
 describe('the switch (#551)', () => {
-  it('is off, and for premium only, unless it says otherwise', () => {
-    expect(dailyPicksSwitch.parse({})).toEqual({ enabled: false, audience: 'premium' });
+  it('is off, and for everyone once on, unless it says otherwise', () => {
+    expect(dailyPicksSwitch.parse({})).toEqual({ enabled: false, audience: 'everyone' });
     expect(DAILY_PICKS_OFF).toEqual(dailyPicksSwitch.parse({}));
   });
 
@@ -55,7 +55,7 @@ describe('the switch (#551)', () => {
 });
 
 describe('who may get the picks (#551)', () => {
-  it('premium: only the premium tier, as decision 0018 has it', () => {
+  it('premium: only the premium tier', () => {
     expect(mayGetPicks('premium', 'premium')).toBe(true);
     expect(mayGetPicks('premium', 'free')).toBe(false);
   });

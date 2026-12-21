@@ -162,7 +162,7 @@ describe('the daily picks switch (#551)', () => {
     for (const raw of [undefined, 'yes', '{"enabled":"yes"}', '{"enabled":true,"who":"all"}']) {
       expect(await cachedDailyPicksSwitch(async () => raw)()).toEqual({
         enabled: false,
-        audience: 'premium',
+        audience: 'everyone',
       });
     }
   });
@@ -174,12 +174,12 @@ describe('the daily picks switch (#551)', () => {
       .mockResolvedValue('{"enabled":true}');
     const setting = cachedDailyPicksSwitch(read);
     await expect(setting()).rejects.toThrow('throttled');
-    expect(await setting()).toEqual({ enabled: true, audience: 'premium' });
+    expect(await setting()).toEqual({ enabled: true, audience: 'everyone' });
   });
 
   it('is kept for 5 minutes', async () => {
     let at = 0;
-    const read = vi.fn(async () => '{"enabled":true,"audience":"everyone"}');
+    const read = vi.fn(async () => '{"enabled":true,"audience":"premium"}');
     const setting = cachedDailyPicksSwitch(read, () => at);
     await setting();
     at = 4 * 60_000;

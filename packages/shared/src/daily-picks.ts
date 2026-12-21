@@ -34,7 +34,7 @@ export const isRecentPicksDay = (day: string, today: string): boolean => {
   return ago >= 1 && ago <= DAILY_PICKS_ROTATE_DAYS;
 };
 
-/** Who gets the daily picks: `premium` (0018's matching is the premium tier's), or `everyone`. */
+/** Who gets the daily picks: `everyone` (the maintainer's decision, 2026-12-20), or `premium`. */
 export const DAILY_PICKS_AUDIENCES = ['premium', 'everyone'] as const;
 export type DailyPicksAudience = (typeof DAILY_PICKS_AUDIENCES)[number];
 
@@ -46,16 +46,16 @@ export type DailyPicksAudience = (typeof DAILY_PICKS_AUDIENCES)[number];
  */
 export const dailyPicksSwitch = z.strictObject({
   enabled: z.boolean().default(false),
-  audience: z.enum(DAILY_PICKS_AUDIENCES).default('premium'),
+  audience: z.enum(DAILY_PICKS_AUDIENCES).default('everyone'),
 });
 export type DailyPicksSwitch = z.infer<typeof dailyPicksSwitch>;
 
 export const DAILY_PICKS_OFF: DailyPicksSwitch = Object.freeze({
   enabled: false,
-  audience: 'premium',
+  audience: 'everyone',
 });
 
-/** The one place that says who may get the daily picks (decision 0018 as it stands: premium). */
+/** The one place that says who may get the daily picks (decision 0035: everyone). */
 export const mayGetPicks = (audience: DailyPicksAudience, tier: Tier): boolean =>
   audience === 'everyone' || tier === 'premium';
 
