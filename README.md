@@ -17,16 +17,19 @@ Ask your AI assistant to find the jobs that fit you, tailor your résumé and tr
 
 **Works today with** Claude, Claude Code, OpenAI Codex, VS Code, Cursor and Gemini CLI. **Coming soon:** ChatGPT, Meta AI, Gemini, GitHub Copilot and Perplexity.
 
-<div align="center">
-<img src="docs/assets/assistant-chat.svg" alt="An example chat, shown step by step: someone asks their AI assistant which backend jobs fit them best and to tailor their résumé. The assistant uses JobDeputy to read their matches and save a draft résumé, then lists three jobs. The person reviews the résumé and clicks Submit." width="720">
-</div>
+<img src="docs/assets/flow.svg" alt="The JobDeputy flow in five steps, each shown in a different AI app. Connect, in Claude: you sign in once and choose what the assistant may do. Find, in OpenAI Codex: it searches open jobs with your saved filters. Rate, in VS Code: your AI rates each job against your résumé and saves the ratings. Tailor, in Cursor: it saves a tailored résumé, whose match rises from 61% to 86%, and a cover letter for you to review. Apply, in Gemini CLI: the form is prepared, you review it and click Submit, and the application is recorded." width="100%">
+
+<sub>One account, any assistant. The people, companies and jobs shown are made up.</sub>
 
 > [!NOTE]
 > JobDeputy is in a **private beta**: accounts at [jobdeputy.com](https://jobdeputy.com) are by invitation for now. The code is open, and you can [run it yourself](#run-it-yourself).
 
 ## Connect your AI
 
-Connect once, sign in, and choose what the assistant may do.
+Add JobDeputy to your assistant once, sign in, and choose what it may do.
+
+<details>
+<summary>Steps for each app</summary>
 
 | App | How to connect |
 |---|---|
@@ -37,7 +40,14 @@ Connect once, sign in, and choose what the assistant may do.
 
 Then ask, for example: *"What are my best matches this week?"* or *"Tailor my résumé for the Acme job, and write a cover letter."* More in [Help](https://jobdeputy.com/help).
 
+</details>
+
 ## What you get
+
+Jobs that fit, a résumé tailored to each company, forms filled in, and one tracker. All of it also works in the web app.
+
+<details>
+<summary>See the details and a screenshot</summary>
 
 - **Jobs that fit.** Give it a careers page or a list of companies. It keeps the 3 best roles for you at each one.
 - **A résumé tailored to each company,** with a match score. Each draft is checked against your own résumé, to catch made-up jobs, numbers and skills.
@@ -48,23 +58,34 @@ All of it also works in the web app, without an assistant:
 
 <img src="docs/assets/screen-tailored-resume.png" alt="A job in the web app: it fits 86 out of 100, and the résumé tailored for the company matches 86%, up from 61%">
 
-<sub>The people, companies and jobs in these pictures are made up.</sub>
+<sub>The people, companies and jobs in this picture are made up.</sub>
+
+</details>
 
 ## You stay in control
+
+You click Submit, you choose what an assistant may do, and your AI keys stay yours.
+
+<details>
+<summary>The rules</summary>
 
 - **You submit, not JobDeputy.** An assistant may apply for you only if you turn that on, after it has earned it ([the rules](docs/decisions/0028-auto-apply-for-one-trusted-agent.md)).
 - **You choose what an assistant may do,** and can disconnect it at any time. It never sees your AI keys.
 - **Your own AI key,** from OpenAI or Anthropic, or the built-in model's free monthly runs.
 - **A polite crawler:** it follows `robots.txt`, never signs in to a site, and doesn't read LinkedIn ([details](https://jobdeputy.com/bot)).
 
+</details>
+
 ## How it works
 
 Serverless on AWS, in TypeScript. The API answers at once; slow work, such as reading a careers page or calling an AI model, runs in background workers.
 
+<details>
+<summary>The architecture, and what is in each folder</summary>
+
 <img src="docs/assets/architecture.svg" alt="JobDeputy's architecture on AWS. The web app, an AI assistant over MCP and the browser extension call API Gateway and a Lambda API, which writes to DynamoDB and S3. New work flows through EventBridge Pipes and SQS to Lambda workers, which read careers sites, call AI models on Bedrock or with your own key, and write results back. CloudFront serves the web app and Cognito handles sign-in." width="100%">
 
-<details>
-<summary>What is in each folder</summary>
+**What is in each folder:**
 
 | Folder | What is in it |
 |---|---|
@@ -82,6 +103,9 @@ Serverless on AWS, in TypeScript. The API answers at once; slow work, such as re
 
 You need Node 22. Building, testing and running the web app need no AWS account.
 
+<details>
+<summary>Commands</summary>
+
 ```sh
 git clone --single-branch https://github.com/jobdeputy/jobdeputy.git && cd jobdeputy
 npm install -g corepack@latest && corepack enable pnpm
@@ -91,6 +115,8 @@ pnpm --filter @jobdeputy/web dev   # run the web app locally
 ```
 
 To run the whole product, deploy your own stack to your AWS account: see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
+
+</details>
 
 ## Documentation
 
