@@ -25,6 +25,15 @@ export const PICKS_DAY_STARTS_AT_UTC_HOUR = 8;
 export const picksDay = (now: Date): string =>
   new Date(now.getTime() - PICKS_DAY_STARTS_AT_UTC_HOUR * 3_600_000).toISOString().slice(0, 10);
 
+/** An employer picked for the person in this many picks days before today's goes after others. */
+export const DAILY_PICKS_ROTATE_DAYS = 7;
+
+/** Whether a day's picks count for that rotation on `today` (both YYYY-MM-DD). */
+export const isRecentPicksDay = (day: string, today: string): boolean => {
+  const ago = (Date.parse(today) - Date.parse(day)) / 86_400_000;
+  return ago >= 1 && ago <= DAILY_PICKS_ROTATE_DAYS;
+};
+
 /** Who gets the daily picks: `premium` (0018's matching is the premium tier's), or `everyone`. */
 export const DAILY_PICKS_AUDIENCES = ['premium', 'everyone'] as const;
 export type DailyPicksAudience = (typeof DAILY_PICKS_AUDIENCES)[number];
