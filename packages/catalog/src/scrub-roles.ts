@@ -64,6 +64,11 @@ export function isPersonName(name: string): boolean {
 
 /** A name's word: a capital, then letters, one of them small. */
 const WORD = "\\p{Lu}(?=[\\p{L}\\p{M}'’-]{0,30}\\p{Ll})[\\p{L}\\p{M}'’-]{1,30}";
+/**
+ * Two capitals that name a field of work, not a person's initials: "the Manager, IT
+ * Infrastructure" beside "the Manager, JD Doe".
+ */
+const FIELDS = '(?:AI|AV|BI|CI|EV|GL|HR|HV|IP|IT|ML|OT|QA|RF|RL|UI|UX|VR) ';
 /** "J.", "J. R.", "J.R." */
 const INITIALS = '\\p{Lu}\\.(?: ?\\p{Lu}\\.){0,2}';
 const PARTICLE = '(?:van|von|der|den|de|da|do|dos|del|della|di|du|la|le|bin|ibn|al|el|ter|ten)';
@@ -76,7 +81,7 @@ const HONORIFIC =
  * title of address, then up to four words or initials.
  */
 const PERSON = new RegExp(
-  `[\\s"“”'‘’*_[(<@]{0,4}((?:${HONORIFIC}){0,2})((?:${INITIALS} ?|\\p{Lu}{2} (?=${WORD}))?${WORD}${NICKNAME}(?:(?: ${PARTICLE}){0,3} (?:${WORD}|${INITIALS}|\\p{Lu}(?= \\p{Lu}\\p{Ll}))){0,3})`,
+  `[\\s"“”'‘’*_[(<@]{0,4}((?:${HONORIFIC}){0,2})((?:${INITIALS} ?|(?!${FIELDS})\\p{Lu}{2} (?=${WORD}))?${WORD}${NICKNAME}(?:(?: ${PARTICLE}){0,3} (?:${WORD}|${INITIALS}|\\p{Lu}(?= \\p{Lu}\\p{Ll}))){0,3})`,
   'uy',
 );
 /** "Doe, Jane": the surname first, when what follows the comma is a common first name. */

@@ -918,6 +918,29 @@ describe('scrubPersonalData, the third review of #517', () => {
     }
   });
 
+  // Found on 2026-12-21 by scrubbing dev's 607 stored texts and 13,844 team names of its titles.
+  it.each([
+    'Protecting Yourself from Recruitment Scams',
+    'We need an engineer, reporting to the Manager, IT Infrastructure, to support our systems.',
+    'You will report to the Director, ML Workflows.',
+    'Reports to: Manager, QA Import',
+    'You will report to the Manager, MA Region, to support the team.',
+    'Your manager: RF Sensing',
+  ])('keeps a team or a heading whose words look like a name: %s', (text) => {
+    expect(scrubPersonalData(text)).toBe(text);
+  });
+
+  it.each([
+    'You will report to the Manager, JD Doe, to support the team.',
+    'Contact MD Rahman with questions.',
+    'You will report to the IT Manager, Jane Doe.',
+    'Jane Doe from Recruitment will call you.',
+    'Reach out to JP Morales on the Network team.',
+    'Contact Jane Doe, Infrastructure Manager.',
+  ])('still removes a person beside such words: %s', (text) => {
+    expect(scrubPersonalData(text)).not.toMatch(/Doe|Rahman|Morales/);
+  });
+
   it('changes nothing the second time, so a stored text may be scrubbed again when read', () => {
     const all = [CAPITALS_AND_INITIALS, OTHER_SCRIPTS, EMAILS, PHONES, LINKS, ROLES, HOLDOUT];
     for (const input of [...all.flatMap((cases) => cases.map(([text]) => text)), ...KEPT]) {
