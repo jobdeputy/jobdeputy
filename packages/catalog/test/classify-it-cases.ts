@@ -997,6 +997,19 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'Azure Solutions Architect (Federal)',
     'GCP Solutions Architect, Data',
     'AWS Solutions Architect - Professional Services',
+    // Words the software rule refuses, ordinary beside a cloud's name (#566's review).
+    'Azure Solutions Architect - Power Platform',
+    'Azure Solutions Architect, Power BI',
+    'Cloud Solutions Architect - Data Warehouse',
+    'Cloud Solutions Architect - Infrastructure Automation',
+    'AWS Solutions Architect - Media & Video Streaming',
+    'Cloud Solutions Architect - Identity & Access Management',
+    'Cloud Solutions Architect, Vice President',
+    'Cloud Solutions Architect Lead',
+    'Azure Solutions Architect / Tech Lead',
+    'AWS Solutions Architect - Capital Markets',
+    'Azure Solutions Architect - Customer Identity',
+    'Azure Solutions Architect - Espoo, FI',
   ),
   ...not(
     'A cloud’s name before the same words does not make them IT (#566).',
@@ -1006,6 +1019,8 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'Azure Solutions Architect - Telecom',
     'Cloud Solutions Architect - Energy',
     'GCP Solutions Architect, Commercial',
+    'Director, Cloud Solutions Architects',
+    'Cloud Solutions Architect - Wireless',
   ),
   ...not(
     'Support and customer success stay outside (#379’s scope ruling).',
