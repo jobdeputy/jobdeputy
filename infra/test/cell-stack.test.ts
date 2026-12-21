@@ -1282,6 +1282,7 @@ describe('HTTP API (T04)', () => {
       'PUT /me/documents/{documentId}/structured',
       'PUT /me/grants/{platform}/auto-apply',
       'PUT /me/grants/{platform}/auto-apply/rules',
+      'PUT /me/jobs/{jobId}/follow-up',
       'PUT /me/jobs/{jobId}/sent',
       'PUT /me/jobs/{jobId}/stage',
       'PUT /me/preferences/search',

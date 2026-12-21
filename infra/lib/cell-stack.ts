@@ -1908,6 +1908,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.PUT],
       integration: jobsIntegration,
     });
+    // #555: when to follow up on an applied job, and its contact (web only).
+    httpApi.addRoutes({
+      path: '/me/jobs/{jobId}/follow-up',
+      methods: [HttpMethod.PUT],
+      integration: jobsIntegration,
+    });
     // #385: a wrong catalog match removed from a brought job (web only).
     httpApi.addRoutes({
       path: '/me/jobs/{jobId}/catalog-ref',

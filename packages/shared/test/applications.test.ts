@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cooldownUntil, crawlLimitsConfig, DEFAULT_CRAWL_LIMITS } from '../src/index.js';
+import {
+  cooldownUntil,
+  crawlLimitsConfig,
+  DEFAULT_CRAWL_LIMITS,
+  followUpDate,
+} from '../src/index.js';
 
 const NOW = new Date('2026-10-10T12:00:00.000Z');
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
@@ -41,5 +46,24 @@ describe('the cooldown rule in the admin limits', () => {
     expect(with_({ applyCooldownDays: 0 })).toBe(false);
     expect(with_({ applyCooldownDays: 366 })).toBe(false);
     expect(with_({ applyCompanyLimit: 1, applyCooldownDays: 365 })).toBe(true);
+  });
+});
+
+describe('followUpDate (#555)', () => {
+  const job = { status: 'applied', appliedAt: '2026-10-28T23:30:00.000Z' } as const;
+
+  it('7 days after applying, else the person’s own date, else none when turned off', () => {
+    expect(followUpDate(job)).toBe('2026-11-04');
+    expect(followUpDate({ ...job, followUp: {} })).toBe('2026-11-04');
+    expect(followUpDate({ ...job, followUp: { on: '2026-12-01' } })).toBe('2026-12-01');
+    expect(followUpDate({ ...job, followUp: { on: 'none' } })).toBeUndefined();
+  });
+
+  it('none for a job not waiting for a reply, or with no applied date', () => {
+    for (const status of ['new', 'interviewing', 'offer', 'rejected', 'withdrawn'] as const) {
+      expect(followUpDate({ ...job, status, followUp: { on: '2026-12-01' } })).toBeUndefined();
+    }
+    expect(followUpDate({ status: 'applied' })).toBeUndefined();
+    expect(followUpDate({ status: 'applied', appliedAt: 'soon' })).toBeUndefined();
   });
 });

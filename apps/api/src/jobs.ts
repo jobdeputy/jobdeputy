@@ -13,6 +13,7 @@ import {
   coolingDown,
   DailyPicksRepository,
   documentClient,
+  type FollowUpResult,
   isHidden,
   type Job,
   JobRepository,
@@ -36,6 +37,7 @@ import {
   compareRank,
   createLogger,
   fitScore,
+  followUpBody,
   type HttpResponse,
   type JobStage,
   jobId as jobIdSchema,
@@ -83,6 +85,7 @@ export interface JobsDeps {
     | 'setStage'
     | 'listApplied'
     | 'setSentWith'
+    | 'setFollowUp'
     | 'removeCatalogRef'
     | 'dropMatchedApply'
   >;
@@ -377,6 +380,14 @@ async function catalogMatch(
 const isBrought = (j: Pick<JobSummaryItem, 'origin'>) =>
   j.origin === 'pasted' || j.origin === 'agent';
 
+/**
+ * #555: the person's follow-up and contact, for the web app only: a contact is another person's
+ * details, so an assistant (an AI) and the extension never get them, and `jobSummary`, which
+ * assistants read too, leaves them out.
+ */
+const followUpOf = (j: Pick<JobSummaryItem, 'followUp'>) =>
+  j.followUp ? { followUp: j.followUp } : {};
+
 /** One job in full. Descriptions are plain text; clients must still render them as text. */
 export function jobView(j: Job) {
   return {
@@ -389,6 +400,7 @@ export function jobView(j: Job) {
     firstCrawlId: j.firstCrawlId,
     lastCrawlId: j.lastCrawlId,
     ...(j.notes !== undefined ? { notes: j.notes } : {}),
+    ...followUpOf(j),
   };
 }
 
@@ -794,7 +806,10 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       }
       const page = await deps.repo.listApplied(caller.userId, limit, after);
       return json(200, {
-        jobs: page.items.map(jobSummary),
+        jobs: page.items.map((j) => ({
+          ...jobSummary(j),
+          ...(caller.webScope ? followUpOf(j) : {}),
+        })),
         ...(page.next !== undefined ? { nextCursor: encodeCursor(page.next) } : {}),
       });
     }
@@ -892,6 +907,50 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
         });
       }
       return json(200, toView(result.job));
+    }
+    case 'PUT /me/jobs/{jobId}/follow-up': {
+      // #555: the web app only, as `sent` above.
+      if (!caller.webScope) return problem(403, 'Forbidden', { requestId });
+      const id = jobIdSchema.safeParse(event.pathParameters?.jobId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const raw = parseJsonBody(event.body, event.isBase64Encoded);
+      if (raw === undefined) return problem(400, 'Invalid JSON', { requestId });
+      const body = followUpBody.safeParse(raw);
+      if (!body.success) return validationProblem(body.error, requestId);
+      let result: FollowUpResult;
+      try {
+        result = await deps.repo.setFollowUp(
+          caller.userId,
+          id.data,
+          body.data,
+          // Never the contact: another person's details don't belong in the history.
+          deps.audit('job.follow_up_changed', { type: 'job', id: id.data }, 'Follow-up changed', {
+            on: body.data.on ?? 'default',
+          }),
+        );
+      } catch (error) {
+        const busy = concurrentUpdateProblem(error, requestId);
+        if (busy) return busy;
+        throw error;
+      }
+      if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+      if (result.kind === 'not-applied') {
+        return problem(409, 'Not applied', {
+          detail: 'Mark this job as applied first.',
+          code: 'not-applied',
+          requestId,
+          job: jobView(result.job),
+        });
+      }
+      if (result.kind === 'conflict') {
+        return problem(409, 'Conflict', {
+          detail: 'This was changed elsewhere. Reload, then try again.',
+          code: 'follow-up-changed',
+          requestId,
+          job: jobView(result.job),
+        });
+      }
+      return json(200, jobView(result.job));
     }
     default:
       return problem(404, 'Not found', { requestId });

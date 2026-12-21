@@ -54,6 +54,56 @@ export const sentWithBody = z
   });
 export type SentWithBody = z.infer<typeof sentWithBody>;
 
+/** #555: with no date of the person's own, a follow-up is due this many days after applying. */
+export const FOLLOW_UP_DAYS = 7;
+
+/** #555: whom the person deals with about an application: their own note, each part optional. */
+export const applicationContact = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+  email: z.email().max(254).optional(),
+  /** Their page, LinkedIn's say. */
+  link: z
+    .url({ protocol: /^https$/, hostname: z.regexes.domain })
+    .max(500)
+    .optional(),
+});
+export type ApplicationContact = z.infer<typeof applicationContact>;
+
+/**
+ * #555: `PUT /me/jobs/{jobId}/follow-up`: when to follow up on an applied job, and the contact,
+ * replaced whole. `on` null: FOLLOW_UP_DAYS after applying; `none`: no reminder. `savedAt` is the
+ * saved one the person saw (null: none yet): one changed meanwhile is refused with 409.
+ */
+export const followUpBody = z.strictObject({
+  on: z.union([z.iso.date(), z.literal('none')]).nullable(),
+  contact: applicationContact.nullable(),
+  savedAt: z.iso.datetime().nullable(),
+});
+export type FollowUpBody = z.infer<typeof followUpBody>;
+
+/** #555: as kept on the job (`jobs.followUp`), and as the web app reads it. */
+export interface FollowUp {
+  on?: string;
+  contact?: ApplicationContact;
+  savedAt: string;
+}
+
+/**
+ * #555: the day (yyyy-mm-dd) to follow up on a job, or undefined when there is none: only a job
+ * still at `applied` waits for a reply, and the person can turn the reminder off.
+ */
+export function followUpDate(job: {
+  status: JobStage;
+  appliedAt?: string | undefined;
+  followUp?: Pick<FollowUp, 'on'> | undefined;
+}): string | undefined {
+  if (job.status !== 'applied' || !job.appliedAt) return undefined;
+  const on = job.followUp?.on;
+  if (on !== undefined) return on === 'none' ? undefined : on;
+  const due = Date.parse(job.appliedAt) + FOLLOW_UP_DAYS * 86_400_000;
+  return Number.isFinite(due) ? new Date(due).toISOString().slice(0, 10) : undefined;
+}
+
 /**
  * #125: what the jobs API may read of a tailored version (IAM limits its read to these): enough
  * to check that a version may be recorded for a job.
@@ -160,6 +210,8 @@ export const JOB_SUMMARY_FIELDS = [
   'stageAt',
   'appliedResumeId',
   'appliedCoverLetterId',
+  // #555: when to follow up, and the contact (the web app only: see the jobs API).
+  'followUp',
   'starred',
   'filter',
   'limitState',
