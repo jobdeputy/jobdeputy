@@ -2870,6 +2870,14 @@ export const en = {
         changedElsewhere:
           'This answer changed somewhere else. It shows here now: check it, then save.',
       },
+      /** #546: the day's picks by email (the profile's `picksEmail`); off unless chosen. */
+      dailyEmail: {
+        title: 'Daily email',
+        label: 'Email me my daily job picks',
+        hint: 'Once a day, when new picks are saved to your Matches, we email you up to 3 of them. Each email has a link to stop them.',
+        yes: 'Yes',
+        no: 'No',
+      },
       kind: {
         title: 'Level and how you work',
         levels: 'Levels',

@@ -228,6 +228,38 @@ describe('the daily top 3 (#551)', () => {
     );
   });
 
+  it('#546: emails the saved picks once, only from the run that saved the day', async () => {
+    const email = vi.fn(async () => 'sent' as const);
+    const w = await world([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }], { email });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 3, email: 'sent' });
+    expect(email).toHaveBeenCalledTimes(1);
+    const [userId, picks] = email.mock.calls[0] as unknown as [string, { posting: object }[]];
+    expect(userId).toBe(USER);
+    expect(picks.map(({ posting }) => (posting as { jobId: string }).jobId).sort()).toEqual(
+      [...w.ids].sort(),
+    );
+    // The same day again: nothing new, no second email.
+    expect(await w.run()).toEqual({ outcome: 'day_done', day: '2026-12-20' });
+    expect(email).toHaveBeenCalledTimes(1);
+  });
+
+  it('#546: no new picks, no email; picks switched off, no email', async () => {
+    const email = vi.fn(async () => 'sent' as const);
+    const none = await world([{ slug: 'a', over: { title: 'Account Executive' } }], { email });
+    expect(await none.run()).toEqual({
+      outcome: 'saved',
+      day: '2026-12-20',
+      picked: 0,
+      fitting: 0,
+    });
+    const off = await world([{ slug: 'a' }], {
+      email,
+      setting: async () => dailyPicksSwitch.parse({ enabled: false }),
+    });
+    expect(await off.run()).toEqual({ outcome: 'off', day: '2026-12-20' });
+    expect(email).not.toHaveBeenCalled();
+  });
+
   it('writes nothing for an account being deleted, and tries again when that cannot be read', async () => {
     const w = await world([{ slug: 'a' }], { isBeingDeleted: async () => true });
     expect(await w.run()).toEqual({ outcome: 'being_deleted', day: '2026-12-20' });
@@ -638,13 +670,17 @@ describe('who and when not (#551)', () => {
   });
 
   it('#549: a person who said they are not looking gets none, and no day is saved', async () => {
+    // #546: nor an email, though they chose it.
+    const email = vi.fn(async () => 'sent' as const);
     const w = await nothing(
-      { inputs: async () => ({ ...inputs(), searchStatus: 'not_looking' }) },
+      { inputs: async () => ({ ...inputs(), searchStatus: 'not_looking' }), email },
       'not_looking',
     );
-    // Saying they look again: the same day's run picks for them.
+    expect(email).not.toHaveBeenCalled();
+    // Saying they look again: the same day's run picks for them, and emails them.
     w.deps.inputs = async () => ({ ...inputs(), searchStatus: 'exploring' });
-    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1 });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1, email: 'sent' });
+    expect(email).toHaveBeenCalledTimes(1);
   });
 
   it('no place saved, or none in a launched country: no day is saved', async () => {

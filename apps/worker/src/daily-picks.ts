@@ -28,6 +28,7 @@ import {
   mayGetPicks,
   picksDay,
 } from '@jobdeputy/shared';
+import type { PicksEmailOutcome } from './daily-picks-email.js';
 import type { PoolReader } from './daily-picks-pool.js';
 import { postingsFromCatalog } from './jobs/catalog-answer.js';
 import type { FitInputs } from './relevance/fit.js';
@@ -52,6 +53,11 @@ export interface DailyPicksDeps {
   auditTable: string;
   newId: () => string;
   now: () => Date;
+  /**
+   * #546: emails the day's saved picks to a person who chose it (`emailPicks`, behind its own
+   * switch). Never throws. Absent: no email.
+   */
+  email?: (userId: string, picks: readonly PickToSave[]) => Promise<PicksEmailOutcome>;
 }
 
 /** How a run for one person ended. Only `saved` and `day_done` mean the day has its picks. */
@@ -78,6 +84,8 @@ export interface PicksReport {
   /** Of the published jobs, how many passed the person's filter. */
   fitting?: number;
   stoppedEarly?: true;
+  /** #546: how the day's email went, when picks were saved. */
+  email?: PicksEmailOutcome;
 }
 
 /** Jobs asked about at a time, and at most in one run (the person holds that many already). */
@@ -174,12 +182,15 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
     });
     if (saved === 'day_done') return ended('day_done');
     if (saved === 'saved') {
+      // Only the run that saved the day emails it: at most one email a person a day.
+      const email = picks.length > 0 && deps.email ? await deps.email(userId, picks) : undefined;
       return {
         outcome: 'saved',
         day,
         picked: picks.length,
         fitting: ranked.length,
         ...(stoppedEarly ? { stoppedEarly: true as const } : {}),
+        ...(email ? { email } : {}),
       };
     }
     if (attempt >= PICK_ATTEMPTS) throw new Error('The person’s jobs kept changing');

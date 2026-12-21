@@ -42,16 +42,21 @@ describe('the daily picks (#551)', () => {
     ] as const) {
       const settings = Object.values(templateOf(stage, name).findResources('AWS::SSM::Parameter'))
         .map((p) => p.Properties)
-        .filter((p) => String(p.Name).endsWith('/daily-picks'));
-      // Pinned whole: any change here rewrites the live value on the next deploy.
-      expect(settings).toEqual([
-        {
-          Name: `/jobdeputy/${name}/daily-picks`,
+        .filter((p) => /\/daily-picks(-email)?$/.test(String(p.Name)));
+      // Pinned whole: any change here rewrites the live value on the next deploy. #546: the
+      // email has its own switch, off too.
+      expect(settings).toEqual(
+        ['daily-picks', 'daily-picks-email'].map((setting) => ({
+          Name: `/jobdeputy/${name}/${setting}`,
           Type: 'String',
           Value: '{"enabled":false}',
           Tags: { cell: 'iad', project: 'jobdeputy', stage },
-        },
-      ]);
+        })),
+      );
+      // The links' signing key is never in the template: a script writes it (a SecureString).
+      expect(JSON.stringify(templateOf(stage, name).toJSON())).not.toMatch(
+        /"Name":"[^"]*daily-picks-email-key"/,
+      );
     }
   });
 
@@ -99,6 +104,10 @@ describe('the daily picks (#551)', () => {
       'CatalogSwitches',
       'CrawlLimits',
       'DailyPicksSetting',
+      'DailyPicksEmailSetting',
+      'daily-picks-email-key',
+      'invite-sender-identity-arn',
+      'identity/jobdeputy.com',
       'DailyPicksPipelineQueue',
       'UserPool',
     ];
@@ -118,11 +127,27 @@ describe('the daily picks (#551)', () => {
       'dynamodb:Query PreferencesTable',
       'dynamodb:Query UsageTable',
       'dynamodb:Scan PreferencesTable',
+      // #546: the email, through jobdeputy.com's identity only (and only as admin@, below).
+      'ses:SendEmail identity/jobdeputy.com',
       // Its own queue: the daily message queues each person.
       'sqs:SendMessage DailyPicksPipelineQueue',
       'ssm:GetParameter CatalogSwitches',
       'ssm:GetParameter CrawlLimits',
+      'ssm:GetParameter DailyPicksEmailSetting',
       'ssm:GetParameter DailyPicksSetting',
+      'ssm:GetParameter daily-picks-email-key',
+      'ssm:GetParameter invite-sender-identity-arn',
+    ]);
+    const ses = statementsOf('DailyPicksWorkerFn').filter((st) =>
+      [st.Action].flat().some((a) => a.startsWith('ses:')),
+    );
+    expect(ses).toEqual([
+      {
+        Action: 'ses:SendEmail',
+        Effect: 'Allow',
+        Resource: 'arn:aws:ses:us-east-1:*:identity/jobdeputy.com',
+        Condition: { StringEquals: { 'ses:FromAddress': 'admin@jobdeputy.com' } },
+      },
     ]);
     const get = statementsOf('DailyPicksWorkerFn').filter(
       (st) =>
@@ -140,5 +165,29 @@ describe('the daily picks (#551)', () => {
     ]);
     for (const st of s3) expect(JSON.stringify(st)).toContain('catalog/snapshots/*');
     expect(JSON.stringify(s3)).not.toMatch(/users\/|descriptions/);
+  });
+
+  it('#546: the email links to the site and the API, and only the profile API checks its links', () => {
+    const prod = templateOf('prod', 'jobdeputy-prod-iad');
+    const env = Object.values(prod.findResources('AWS::Lambda::Function'))
+      .map((f) => f.Properties.Environment?.Variables ?? {})
+      .find((v) => v.PICKS_EMAIL_PARAMETER);
+    expect(env).toMatchObject({
+      SITE_URL: 'https://jobdeputy.com',
+      API_URL: 'https://api.jobdeputy.com',
+      PICKS_EMAIL_KEY_PARAMETER: '/jobdeputy/jobdeputy-prod-iad/daily-picks-email-key',
+      PICKS_EMAIL_SENDER_PARAMETER: '/jobdeputy/mail/invite-sender-identity-arn',
+    });
+    const checkers = Object.entries(t.findResources('AWS::Lambda::Function'))
+      .filter(([, f]) => f.Properties.Environment?.Variables?.PICKS_EMAIL_KEY_PARAMETER)
+      .map(([id]) => id.replace(/[0-9A-F]{8}$/, ''));
+    expect(checkers.sort()).toEqual(['DailyPicksWorkerFn', 'ProfileApiFn']);
+    // The profile API reads that key and no other parameter.
+    const ssm = statementsOf('ProfileApiFnServiceRoleDefaultPolicy').filter((st) =>
+      [st.Action].flat().some((a) => a.startsWith('ssm:')),
+    );
+    expect(ssm.map((st) => [st.Action, JSON.stringify(st.Resource)])).toEqual([
+      ['ssm:GetParameter', expect.stringContaining('daily-picks-email-key')],
+    ]);
   });
 });
