@@ -1,6 +1,7 @@
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
+import { FollowUpSection, followUpDue } from '@/components/jobs/follow-up-section.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
@@ -25,6 +26,7 @@ import { ApiError } from '@/lib/api/index.ts';
 import {
   applicationsKey,
   companyName,
+  type Job,
   type JobSummary,
   stageGone,
   useApplications,
@@ -262,6 +264,32 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     // again after it, so the row keeps what was saved.
     sentStale();
   }
+  /** #555: an application's follow-up and contact, as saved: on its row, and where it is read alone. */
+  function followUpSaved(job: JobSummary) {
+    const { followUp } = job;
+    const saved = <T extends JobSummary>(row: T): T => {
+      const { followUp: _was, ...rest } = row;
+      return { ...rest, ...(followUp ? { followUp } : {}) } as T;
+    };
+    queries.setQueriesData<Pages>({ queryKey: applicationsKey }, (was) =>
+      was
+        ? {
+            ...was,
+            pages: was.pages.map((each) => ({
+              ...each,
+              jobs: each.jobs.map((row) => (row.jobId === job.jobId ? saved(row) : row)),
+            })),
+          }
+        : was,
+    );
+    queries.setQueryData<Job>(['jobs', job.jobId], (was) => (was ? saved(was) : was));
+    sentStale();
+  }
+  /** #555: a save met a change elsewhere: the application as it is now, wherever it is read. */
+  function followUpStale(words?: string) {
+    sentStale(words);
+    if (openId) void queries.invalidateQueries({ queryKey: ['jobs', openId] });
+  }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
   function sentStale(words?: string) {
     // Gone from Applications (the sheet with it): why, in the page's alert.
@@ -408,6 +436,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
             footer={<RunsLeft job={shown} />}
             actions={
               <>
+                <FollowUpSection job={shown} onSaved={followUpSaved} onStale={followUpStale} />
                 <TailorSection job={shown} />
                 <CoverLetterSection job={shown} />
               </>
@@ -467,7 +496,17 @@ function columnsFor(
       numeric: true,
       cell: (job) => {
         const day = dayHere(job.appliedAt);
-        return day ? <time dateTime={job.appliedAt}>{day}</time> : '';
+        if (!day) return '';
+        return (
+          <span className="inline-grid justify-items-start gap-1">
+            <time dateTime={job.appliedAt}>{day}</time>
+            {followUpDue(job) && (
+              <span className="rounded-full bg-green-wash px-2 py-0.5 text-xs font-[700] whitespace-nowrap text-ink">
+                {text.followUp.due}
+              </span>
+            )}
+          </span>
+        );
       },
     },
     {

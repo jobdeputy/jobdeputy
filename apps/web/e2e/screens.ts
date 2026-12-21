@@ -393,6 +393,21 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsJob,
   },
+  // #555: the follow-up and contact of an open application, being edited; then due, and saved.
+  {
+    name: 'applications-follow-up-edit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsFollowUpEdit,
+  },
+  {
+    name: 'applications-follow-up',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsFollowUp,
+  },
   // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
   {
     name: 'applications-sent-change',
@@ -1521,6 +1536,25 @@ async function toApplicationsJob(page: Page) {
   const pane = page.getByRole('dialog', { name: 'Senior Backend Engineer' });
   await pane.getByText(/^You applied on /).waitFor();
   await pane.getByRole('region', { name: 'Résumé match' }).getByText('86%').waitFor();
+}
+
+/** #555: an open application's follow-up and contact, filled in (a day already past). */
+async function toApplicationsFollowUpEdit(page: Page) {
+  await toApplicationsJob(page);
+  const pane = page.getByRole('region', { name: 'Follow-up and contact' });
+  await pane.getByRole('button', { name: /^Edit the follow-up/ }).click();
+  await pane.getByLabel('Remind me on').fill('2026-11-04');
+  await pane.getByLabel('Contact’s name').fill('Robin Recruiter');
+  await pane.getByLabel('Contact’s email').fill('robin@example.com');
+  await pane.getByLabel('Contact’s page').fill('linkedin.com/in/example');
+}
+
+/** #555: saved: its day has come, so I followed up is there, and its contact. */
+async function toApplicationsFollowUp(page: Page) {
+  await toApplicationsFollowUpEdit(page);
+  const pane = page.getByRole('region', { name: 'Follow-up and contact' });
+  await pane.getByRole('button', { name: 'Save' }).click();
+  await pane.getByRole('button', { name: 'I followed up' }).waitFor();
 }
 
 /** A link that could not be read, its reason beside it. */

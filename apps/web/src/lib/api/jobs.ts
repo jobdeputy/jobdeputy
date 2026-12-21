@@ -1,4 +1,10 @@
-import { type CoolingDownReason, JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import {
+  type CoolingDownReason,
+  type FollowUp,
+  type FollowUpBody,
+  JOB_STAGES,
+  type JobStage,
+} from '@jobdeputy/shared/applications';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
 import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
@@ -42,6 +48,8 @@ export interface JobSummary {
   /** #125: the tailored résumé and cover letter the job had when applied (absent: none then). */
   appliedResumeId?: string;
   appliedCoverLetterId?: string;
+  /** #555: when to follow up, and the person's contact there (absent: never saved). */
+  followUp?: FollowUp;
   /** Whether the board shared the posting's text (read with the job itself). */
   hasDescription?: boolean;
   /** #170: `score` is capped by the ATS match once known; `cap` then holds the AI's own score. */
@@ -231,6 +239,14 @@ export function setSentWith(
   change: { resumeDocumentId?: string | null; coverLetterDocumentId?: string | null },
 ) {
   return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/sent`, change);
+}
+
+/**
+ * `PUT /me/jobs/{jobId}/follow-up` (#555): when to follow up on an applied job, and its contact,
+ * replaced whole over the one the person saw (409 `follow-up-changed` otherwise).
+ */
+export function saveFollowUp(api: ApiClient, jobId: string, change: FollowUpBody) {
+  return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, change);
 }
 
 /** #52 PR E: applying was refused because the company cools down (409 `cooling-down`). */
