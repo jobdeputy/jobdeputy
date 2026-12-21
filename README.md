@@ -124,7 +124,7 @@ To run the whole product, deploy your own stack to your AWS account: see [CONTRI
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) says. AI agents start from [CLAUDE.md](CLAUDE.md).
+Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) says. Tell us about an accessibility barrier as [ACCESSIBILITY.md](ACCESSIBILITY.md) says. AI agents start from [CLAUDE.md](CLAUDE.md).
 
 ### Contributors
 
