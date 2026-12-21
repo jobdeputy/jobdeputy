@@ -655,7 +655,7 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       largeEmployerBridges(EMPLOYER_SITES, filters).map((link) => [link.company, link.url]),
     );
 
-  // As opened in a browser on 2026-12-21 (#653, #657). A change here needs that check again.
+  // As opened in a browser on 2026-12-21 (#653, #657, #660). A change here needs that check again.
   it('opens each employer’s search as it was checked', () => {
     const cloud = 'hcmUI/CandidateExperience/en/sites';
     const words = 'software%20engineer';
@@ -684,7 +684,24 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       Hexaware: `https://jobs.hexaware.com/#en/sites/CX_1/jobs?keyword=${words}&${us}`,
       Kforce: `https://www.kforce.com/find-work/search-jobs/#/?t=${words}&l=%5B%5D`,
       Randstad: 'https://www.randstadusa.com/jobs/q-software-engineer/',
+      Virtusa: `https://www.virtusa.com/careers/job-search/global/en/search-results?keywords=${words}`,
+      'Eviden (Atos)': `https://jobs.atos.net/search/?q=${words}&locationsearch=US`,
+      'Charter Communications': `https://jobs.spectrum.com/search-jobs?k=${words}&l=United%20States&orgIds=4673`,
+      'UnitedHealth Group': `https://careers.unitedhealthgroup.com/search-jobs?k=${words}&l=United%20States&orgIds=34088`,
+      'Charles Schwab': `https://www.schwabjobs.com/search-jobs?k=${words}&l=United%20States&orgIds=27326`,
+      'General Motors': `https://search-careers.gm.com/en/jobs/?search=${words}&country=United%20States%20of%20America`,
+      ServiceNow: `https://careers.servicenow.com/jobs/?search=${words}&country=United%20States%20of%20America`,
+      'American Express': `https://careers.americanexpress.com/en/sites/CX_1/jobs?keyword=${words}&${us}`,
+      ADP: `https://jobs.adp.com/en/jobs/?search=${words}&mylocation=United%20States&lat=38.7945952&lng=-106.5348379`,
+      SAP: `https://jobs.sap.com/en/jobs/?search=${words}&location=All%20cities`,
+      Humana: `https://careers.humana.com/us/en/search-results?keywords=${words}`,
+      Deloitte: `https://apply.deloitte.com/en_US/careers/SearchJobs/${words}`,
+      Bloomberg: `https://bloomberg.avature.net/careers/SearchJobs/${words}`,
+      Intuit: `https://jobs.intuit.com/search-jobs/${words}`,
+      'DISH (EchoStar)': `https://echostar.directapply.one/jobs/search/q-${words}/l-United%20States?keywords=${words}`,
       // These take no search in their address.
+      LTIMindtree: 'https://ltm.ripplehire.com/ripplehire/careers',
+      LinkedIn: 'https://www.linkedin.com/company/linkedin/jobs/',
       'Tata Consultancy Services': 'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
       'Tech Mahindra': 'https://careers.techmahindra.com/',
       CGI: 'https://cgi.njoyn.com/CORP/xweb/xweb.asp?page=joblisting&CLID=21001',
@@ -704,6 +721,15 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
     ['Full-Stack Developer 2', 'q-full-stack-developer-2/'],
   ])('puts %j in a path only when it is plain words', (keywords, end) => {
     expect(urls({ keywords }).Randstad).toBe(`https://www.randstadusa.com/jobs/${end}`);
+  });
+
+  it.each([
+    ['C++ engineer', '/C%2B%2B%20engineer'],
+    ['r&d/x?y=$&', '/r%26d%2Fx%3Fy%3D%24%26'],
+    ['..', ''],
+    ['', ''],
+  ])('keeps %j inside its own part of a path', (keywords, end) => {
+    expect(urls({ keywords }).Intuit).toBe(`https://jobs.intuit.com/search-jobs${end}`);
   });
 
   it('opens the plain search, still in the US where the site takes it, with no target role', () => {
@@ -735,7 +761,8 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
     for (const { url, search, weight } of EMPLOYER_SITES) {
       expect(url).toMatch(/^https:\/\/[^/]+\//);
       // A search is added after a `?`, so its page has none of its own.
-      if (search.keywords || search.with || search.path) expect(url).not.toContain('?');
+      if (search.keywords || search.with || search.path || search.inPath)
+        expect(url).not.toContain('?');
       expect(workdayBoardOf(url), url).toBeUndefined();
       expect(weight, url).toBeGreaterThan(0);
     }

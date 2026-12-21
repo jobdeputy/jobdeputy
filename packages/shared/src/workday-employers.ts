@@ -75,6 +75,7 @@ export const WORKDAY_EMPLOYERS: readonly (LinkedEmployer & { weight: number })[]
     url: 'https://paypal.wd1.myworkdayjobs.com/jobs',
     weight: 299,
   },
+  { company: 'eBay', url: 'https://ebay.wd5.myworkdayjobs.com/apply', weight: 289 },
   {
     company: 'U.S. Bank',
     url: 'https://usbank.wd1.myworkdayjobs.com/US_Bank_Careers',
@@ -169,6 +170,11 @@ export const WORKDAY_EMPLOYERS: readonly (LinkedEmployer & { weight: number })[]
     company: 'GEICO',
     url: 'https://geico.wd1.myworkdayjobs.com/external',
     weight: 138,
+  },
+  {
+    company: 'Verizon',
+    url: 'https://verizon.wd12.myworkdayjobs.com/verizon-careers',
+    weight: 134,
   },
   {
     company: 'Truist',

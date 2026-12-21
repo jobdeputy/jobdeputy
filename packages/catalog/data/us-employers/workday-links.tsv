@@ -15,7 +15,7 @@ paypal	PayPal	yes
 bank of america na	Bank of America	yes		
 elevance health	Elevance Health	yes		
 barclays services	Barclays	yes		
-ebay	eBay	no		refused: its site refused our check
+ebay	eBay	yes		opened by the maintainer 2026-12-21 (#660): its site refused our check
 hewlett packard enterprise	Hewlett Packard Enterprise	yes		
 us bank national association	U.S. Bank	yes		
 mastercard international	Mastercard	yes		
@@ -36,7 +36,7 @@ t mobile	T-Mobile	yes
 government employees insurance company geico	GEICO	yes		
 truist bank	Truist	yes		
 amgen	Amgen	yes		
-verizon data services	Verizon	no		refused: its site refused our check
+verizon data services	Verizon	yes		opened by the maintainer 2026-12-21 (#660): its site refused our check
 st jude children s research hospital	St. Jude Children’s Research Hospital	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
 humana	Humana	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
 nike	Nike	yes		
