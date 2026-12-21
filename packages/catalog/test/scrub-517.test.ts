@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { storedText } from '../src/details.js';
 import { scrubPersonalData } from '../src/scrub.js';
 import { htmlToText } from '../src/text.js';
+import { fill, growth, LINEAR } from './scaling.js';
 
 // #517: the adversarial set of #502's review B, as committed tests. Every name, address and
 // number here is made up (example.com, 555-01xx and the numbers set aside for drama).
@@ -269,36 +270,84 @@ describe('scrubPersonalData, the gaps of #517', () => {
     ]);
   });
 
-  it('is quick on long hostile text (no regex blowup)', () => {
-    const fill = (unit: string) => unit.repeat(Math.ceil(32_000 / unit.length)).slice(0, 32_000);
-    const hostile = [
-      fill('1'),
-      fill('12-'),
-      fill('a.'),
-      `${fill('a')}@`,
-      fill('a [at] b [dot] '),
-      fill('a at b dot '),
-      fill('a @ b . '),
-      fill('Contact Jane Doe, '),
-      fill('and contact Jane Doe or '),
-      fill('Recruiter:\n'),
-      fill('Regards,\nJane Doe\n'),
-      fill('Aaaa Bbbb Cccc Dddd is the '),
-      fill('follow @a '),
-      fill('DE89 3704 '),
-      fill('(she/her) '),
-      fill('ｊａｎｅ＠'),
-      fill('\n'),
-      fill('a@b.com\nJane Doe\nSenior Recruiter\n'),
-      fill('-'),
-      fill('é'),
+  it('takes time in step with long hostile text (no regex blowup)', () => {
+    const units = [
+      '1',
+      '12-',
+      'a.',
+      'a',
+      'a [at] b [dot] ',
+      'a at b dot ',
+      'a @ b . ',
+      'Contact Jane Doe, ',
+      'and contact Jane Doe or ',
+      'Recruiter:\n',
+      'Regards,\nJane Doe\n',
+      'Aaaa Bbbb Cccc Dddd is the ',
+      'follow @a ',
+      'DE89 3704 ',
+      '(she/her) ',
+      'ｊａｎｅ＠',
+      '\n',
+      'a@b.com\nJane Doe\nSenior Recruiter\n',
+      '-',
+      'é',
+      // The second reader (`scrub-roles.ts`) and the emails and phones written apart.
+      'A',
+      'ā',
+      "'",
+      "O'",
+      '\t',
+      ' ',
+      '! ',
+      '. ',
+      'J. ',
+      'JANE DOE ',
+      'Jane ',
+      'Recruiter: ',
+      'Recruiter ',
+      'recruiter: jane ',
+      'reports to the ',
+      'Иван ',
+      '山田 ',
+      '担当者: 山田 ',
+      '٠١',
+      'a-',
+      'a_at_',
+      'a-at-b-dot-',
+      'a@b.',
+      'a@b dot ',
+      'a (at) b.',
+      'a [dot] ',
+      'Aaaaa, ',
+      'Mr. ',
+      'Aaa',
+      '[at]',
+      '&#64;',
+      '415/',
+      '(1) ',
+      '1-800-AB ',
+      'twitter.com/',
+      'skype: a',
+      'Senior Recruiter, ',
+      'Jane Doe | ',
+      'Jane & ',
+      'share with ',
+      'resume ',
+      'schedule a call ',
+      'a @ ',
+      '@\n',
+      'a\n@',
     ];
-    // Each takes tens of milliseconds alone (a few hundred under a full parallel test run); a
-    // regex that backtracks over the whole text takes many seconds.
-    for (const text of hostile) {
-      const started = performance.now();
-      storedText(text);
-      expect(performance.now() - started, JSON.stringify(text.slice(0, 30))).toBeLessThan(1500);
+    for (const unit of units) {
+      // Alone, and closed by what makes a pattern that ran to the end fail there.
+      for (const [before, after] of [
+        ['', ''],
+        ['Contact: ', 'ā'],
+      ] as const) {
+        const grows = growth((n) => storedText(`${before}${fill(unit, n)}${after}`));
+        expect(grows, JSON.stringify(before + unit + after)).toBeLessThan(LINEAR);
+      }
     }
-  });
+  }, 120_000);
 });

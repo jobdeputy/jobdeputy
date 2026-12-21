@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scrubPersonalData } from '../src/scrub.js';
+import { fill, growth, LINEAR } from './scaling.js';
 
 // Every name, address and number here is made up (example.com, 555-01xx and the like).
 
@@ -279,10 +280,8 @@ describe('scrubPersonalData (#381)', () => {
     expect(scrubPersonalData(long).length).toBeLessThan(long.length);
   });
 
-  it('is quick on long text with many digits', () => {
-    const text = '1 2 3 4 5 6 7 8 9 0 '.repeat(1600);
-    const started = Date.now();
-    scrubPersonalData(text);
-    expect(Date.now() - started).toBeLessThan(1000);
-  });
+  it('takes time in step with long text of many digits', () => {
+    const grows = growth((n) => scrubPersonalData(fill('1 2 3 4 5 6 7 8 9 0 ', n)));
+    expect(grows).toBeLessThan(LINEAR);
+  }, 60_000);
 });
