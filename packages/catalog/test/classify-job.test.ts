@@ -11,6 +11,7 @@ import { createJobReaders, MAX_LOCATIONS, type ReadableJob } from '../src/classi
 import { COUNTRY_PACKS } from '../src/classify/packs/countries.js';
 import { FIELD_PACKS } from '../src/classify/packs/index.js';
 import type { ExtractedJob } from '../src/job.js';
+import { SPONSOR_BOARDS } from '../src/sponsor-boards.js';
 import { buildUkMap, buildUscisMap, indexSponsors, type SponsorLookup } from '../src/sponsors.js';
 import { diffListed, reclassifiedJob } from '../src/visit.js';
 import { GB_PLACES, IN_PLACES, PAY_CASES, US_PLACES } from './classify-country-cases.js';
@@ -480,6 +481,35 @@ describe('the employer’s sponsor record in the reading (#399)', () => {
       ...readers.read(inUs, 'Acme'),
       sponsorUnread: true,
     });
+  });
+
+  it('gives a job of a board with no name its reviewed employer’s record (#623)', () => {
+    const snowflake = indexSponsors(
+      buildUscisMap(
+        [USCIS_HEADER, '2025,"SNOWFLAKE INC",5,0,0,0,54,1,CA,SAN MATEO,94402'].join('\n'),
+        '2026-12-13',
+      ),
+      {},
+      SPONSOR_BOARDS,
+    );
+    lookup = { us: snowflake };
+    // Ashby's feed: no company on the job, no name on the board.
+    const source = { boardKey: 'ashby:snowflake', adapter: 'ashby' };
+    const options = { classify: sponsored.read, reread: sponsored.reread };
+    const found = { ...record(5), matchedName: 'SNOWFLAKE INC' };
+    const [write] = diffListed([inUs], new Map(), source, NOW, options).writes;
+    const added = write?.job as CatalogJob;
+    expect(added.sponsor).toEqual(found);
+    // Stored before the fix: a list visit's rewrite and a reclassify visit each add it, and the
+    // job's key (which names the board) stays.
+    const { sponsor: _, ...before } = added;
+    const again = diffListed([inUs], new Map([[before.jobId, before]]), source, NOW, options);
+    expect(again.writes).toEqual([]);
+    expect(again.reclassified.map((job) => [job.sponsor, job.dupKey])).toEqual([
+      [found, before.dupKey],
+    ]);
+    const reading = sponsored.reread(before, 'ashby:snowflake');
+    expect(reclassifiedJob(before, reading, NOW)?.sponsor).toEqual(found);
   });
 
   it('keeps a stored record while its source is unread, and gives a new job none', () => {

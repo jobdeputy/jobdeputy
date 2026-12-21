@@ -199,6 +199,12 @@ const CANONICAL: Record<string, string> = {
   programmer: 'developer',
   swe: 'software engineer',
   sde: 'software developer engineer',
+  // The rest of the short forms search_jobs writes out (#616, catalog-search.ts): what a search
+  // finds by them, the filter must not drop. A test there holds the two lists together.
+  sdet: 'software engineer test',
+  sre: 'site reliability engineer',
+  mle: 'machine learning engineer',
+  k8s: 'kubernetes',
   // Written as one word, two, or with a hyphen: always two.
   frontend: 'front end',
   'front-end': 'front end',

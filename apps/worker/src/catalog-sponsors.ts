@@ -2,6 +2,7 @@ import {
   indexSponsors,
   isSponsorMap,
   SPONSOR_ALIASES,
+  SPONSOR_BOARDS,
   SPONSOR_SOURCES,
   type SponsorIndex,
   type SponsorLookup,
@@ -106,7 +107,7 @@ export class SponsorMaps {
             );
             return;
           }
-          index = indexSponsors(value, SPONSOR_ALIASES);
+          index = indexSponsors(value, SPONSOR_ALIASES, SPONSOR_BOARDS);
         } catch (error) {
           if (error instanceof SponsorFileError) {
             this.log('error', 'A sponsor file could not be read; the last one loaded is kept', {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_LIST_ROWS } from '../src/board-list.js';
 import { SPONSOR_ALIASES } from '../src/sponsor-aliases.js';
+import { SPONSOR_BOARDS } from '../src/sponsor-boards.js';
 import {
+  boardNameSaid,
   buildUkMap,
   buildUscisMap,
   employerSponsor,
@@ -534,5 +536,117 @@ describe('isSponsorMap (#399)', () => {
     );
     expect(isSponsorMap(null, 'uscis_h1b')).toBe(false);
     expect(isSponsorMap([], 'uscis_h1b')).toBe(false);
+  });
+});
+
+describe('boards whose name does not say the employer (#623)', () => {
+  const csv = (...employers: string[]) =>
+    [
+      '"Fiscal Year",Employer,"Initial Approval","Continuing Approval",State',
+      ...employers.map((name) => `2023,"${name}",1,2,CA`),
+    ].join('\n');
+  const usBoards = indexSponsors(
+    buildUscisMap(
+      csv(
+        'SNOWFLAKE INC',
+        'PALANTIR TECHNOLOGIES INC',
+        'ZIP CO US INC',
+        'RUBRIK INC',
+        'TWITCH INTERACTIVE INC',
+        'KONG INC',
+        'THE RAMP',
+      ),
+      '2026-12-13',
+    ),
+    SPONSOR_ALIASES,
+    SPONSOR_BOARDS,
+  );
+  const ukBoards = indexSponsors(
+    buildUkMap(
+      [
+        'Organisation Name,Town/City,County,Type & Rating,Route',
+        'Kong,Leeds,,Worker (A rating),Skilled Worker',
+        'Rubrik UK Limited,London,,Worker (A rating),Skilled Worker',
+        'Snowflake,York,,Worker (A rating),Skilled Worker',
+      ].join('\n'),
+      '2026-12-13',
+    ),
+    SPONSOR_ALIASES,
+    SPONSOR_BOARDS,
+  );
+  const lookup = { us: usBoards, gb: ukBoards };
+  // An unnamed board's employer is its key, as `jobEmployer` gives it.
+  const unnamed = (boardKey: string, countries = ['US']) =>
+    employerSponsor(lookup, boardKey, countries, boardKey);
+
+  it('finds the employer of a reviewed board that has no name', () => {
+    expect(unnamed('ashby:snowflake')).toMatchObject({
+      source: 'uscis_h1b',
+      matchedName: 'SNOWFLAKE INC',
+      approvals: 3,
+    });
+    expect(unnamed('lever:palantir')).toMatchObject({ matchedName: 'PALANTIR TECHNOLOGIES INC' });
+  });
+
+  it('never takes a board’s address for its name', () => {
+    expect(unnamed('ashby:zip')).toBeUndefined();
+    expect(unnamed('ashby:rubrik')).toBeUndefined();
+  });
+
+  it('speaks for its own board only, and only in the countries it names', () => {
+    expect(employerSponsor(lookup, 'Twitch', ['US'], 'greenhouse:twitch')).toMatchObject({
+      matchedName: 'TWITCH INTERACTIVE INC',
+    });
+    expect(employerSponsor(lookup, 'Twitch', ['US'], 'greenhouse:other')).toBeUndefined();
+    expect(unnamed('ashby:kong')).toMatchObject({ matchedName: 'KONG INC' });
+    expect(unnamed('ashby:kong', ['GB'])).toBeUndefined();
+    expect(unnamed('ashby:snowflake', ['GB'])).toBeUndefined();
+  });
+
+  it('gives no match when no reviewed name is in the source, not the board’s namesake', () => {
+    // `greenhouse:axon` is Axon Enterprise, which this source does not hold.
+    const namesake = indexSponsors(
+      buildUscisMap(csv('AXON INC'), '2026-12-13'),
+      SPONSOR_ALIASES,
+      SPONSOR_BOARDS,
+    );
+    expect(matchSponsor(namesake, 'Axon')).toBeDefined();
+    expect(employerSponsor({ us: namesake }, 'Axon', ['US'], 'greenhouse:axon')).toBeUndefined();
+  });
+
+  it('reads a board’s name without the words about its page', () => {
+    for (const name of [
+      'Rubrik Job Board',
+      'Rubrik Careers page',
+      'Rubrik - Career Site',
+      'Careers at Rubrik',
+    ]) {
+      expect(matchSponsor(usBoards, name)?.record.name, name).toBe('RUBRIK INC');
+    }
+    expect(matchSponsor(ukBoards, 'Rubrik Job Board')?.record.name).toBe('Rubrik UK Limited');
+    // The one-word and "The" rules hold for what is left.
+    expect(matchSponsor(usBoards, 'Ramp Job Board')).toBeUndefined();
+  });
+
+  it('keeps words that may be the employer’s own', () => {
+    for (const name of [
+      'Job Board',
+      'Careers page',
+      'Rubrik Careers',
+      'Rubrik Jobs',
+      'Skateboard',
+    ]) {
+      expect(boardNameSaid(name)).toBe(name);
+    }
+  });
+
+  it('holds board keys as stored, each with a name', () => {
+    for (const [key, byCountry] of Object.entries(SPONSOR_BOARDS)) {
+      expect(key).toMatch(/^[a-z]+:[a-z0-9._-]+$/);
+      const names = Object.values(byCountry);
+      expect(names.length, key).toBeGreaterThan(0);
+      for (const list of names)
+        expect(list.map((n) => normalizeEmployer(n)).join(), key).not.toBe('');
+    }
   });
 });

@@ -33,6 +33,7 @@
     "./reports": "./src/reports.ts",
     "./resume": "./src/resume.ts",
     "./resume-checks": "./src/resume-checks.ts",
+    "./skill-answers": "./src/skill-answers.ts",
     "./tailoring": "./src/tailoring.ts",
     "./text": "./src/text.ts",
     "./workday-board": "./src/workday-board.ts"

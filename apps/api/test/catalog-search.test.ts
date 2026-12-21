@@ -1,14 +1,16 @@
 import { manifestKey, type SnapshotLine, shardKey, shardText } from '@jobdeputy/catalog';
+import { jobFilter } from '@jobdeputy/catalog/filter';
 import { type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js';
 import {
   CatalogUnavailableError,
   catalogSearcher,
-  SEARCH_CACHE_JOBS,
   SEARCH_CACHE_MS,
   SEARCH_FAMILIES,
+  SHORT_FORMS,
   searchWords,
+  titleWords,
 } from '../src/catalog-search.js';
 
 const line = (id: string, over: Partial<SnapshotLine> = {}): SnapshotLine => ({
@@ -65,7 +67,7 @@ function published(families: Record<string, SnapshotLine[]>, country = 'us') {
   return files;
 }
 
-function searcher(files: Map<string, string>, switches: CatalogSwitches = ON) {
+function searcher(files: Map<string, string>, switches: CatalogSwitches = ON, cacheJobs?: number) {
   const state = { now: 0, switches };
   const get = vi.fn(async (key: string) => {
     const text = files.get(key);
@@ -75,6 +77,7 @@ function searcher(files: Map<string, string>, switches: CatalogSwitches = ON) {
     switches: async () => state.switches,
     store: { get },
     now: () => state.now,
+    ...(cacheJobs === undefined ? {} : { cacheJobs }),
   });
   return { search, get, state };
 }
@@ -261,8 +264,8 @@ describe('the catalog search (#608)', () => {
   });
 
   it('past the cap, still keeps the families it has room for', async () => {
-    const half = Array.from({ length: SEARCH_CACHE_JOBS / 2 + 1 }, (_, i) => line(`${i}`));
-    const { search, get } = searcher(published({ software: half, data: half }));
+    const two = [line('1'), line('2')];
+    const { search, get } = searcher(published({ software: two, data: two }), ON, 3);
     await search({ country: 'US' });
     const before = get.mock.calls.length;
     await search({ country: 'US' });
@@ -283,6 +286,73 @@ describe('the catalog search (#608)', () => {
       now: () => 0,
     });
     await expect(search({ country: 'US' })).rejects.toBeInstanceOf(CatalogUnavailableError);
+  });
+
+  it('reads short forms as the words they stand for, asked for or written in a title', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Software Engineer' }),
+          line('2', { title: 'Sr. Software Development Engineer' }),
+          line('3', { title: 'SDE II' }),
+          line('4', { title: 'Senior Product Designer' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sr sde')).toEqual(['1', '2']);
+    expect(await ids('Sr. SWE')).toEqual(['1', '2']);
+    expect(await ids('software engineer')).toEqual(['1', '2', '3']);
+    expect(await ids('sr')).toEqual(['1', '2', '4']);
+  });
+
+  it('finds senior software engineers for "sr sde" with that role saved too', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Software Engineer' }),
+          line('2', { title: 'Sr. SDE' }),
+          line('3', { title: 'Senior Product Designer' }),
+        ],
+      }),
+    );
+    const wanted = wants({}, ['Sr SDE']);
+    const ids = async (query?: string) =>
+      (await search({ country: 'US', wanted, ...(query ? { query } : {}) })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sr sde')).toEqual(['1', '2']);
+    expect(await ids()).toEqual(['1', '2']);
+  });
+
+  it.each([...SHORT_FORMS])(
+    'the relevance filter reads "%s" as the search does, saved as a role or written in a title',
+    (short, words) => {
+      const long = words.join(' ');
+      for (const [role, title] of [
+        [short, long],
+        [long, short],
+      ] as const) {
+        expect(jobFilter(wants({}, [role]))({ title, locations: [] }).state).toBe('candidate');
+      }
+    },
+  );
+
+  it('writes out short forms as whole words only', () => {
+    expect(titleWords('Sr. ML/AI Engineer, Fullstack')).toEqual([
+      'senior',
+      'machine',
+      'learning',
+      'artificial',
+      'intelligence',
+      'engineer',
+      'full',
+      'stack',
+    ]);
+    expect(titleWords('Email SDEs')).toEqual(['email', 'sdes']);
   });
 
   it('splits words as they are asked for', () => {
