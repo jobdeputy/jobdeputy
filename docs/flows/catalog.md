@@ -355,6 +355,7 @@ One job is one `GetItem`; its text is one S3 read.
 The snapshots' first reader is the MCP server's `search_jobs` (`apps/api/src/catalog-search.ts`), before build step 3 matches jobs to each person (#551).
 
 - **What it shows:** jobs of the launched fields in the launched countries (`launched`), from sources whose adapter is on, asked at every call. With the catalog off, or nothing launched, it shows none and says so (`countries: []`). A published line has no description text (#517).
+- **What it compares (#619):** the call's own words, places and levels here; what the person saved, job titles, minimum pay and excluded words with the relevance filter (`packages/catalog/src/job-filter.ts`), so Matches and the search agree ([MCP flow](mcp.md#searching-the-shared-catalog-608)). Several countries are read one after the other, and a job in two of them is shown once.
 - **How it reads:** the country's manifest, then each family's files, filtered in memory. A container keeps what it read for 5 minutes, 60,000 jobs at most (families past that are read at every call), so a closed job can stay in an answer that long after its file changes. A file that cannot be read leaves its family out, is logged as an error, and the answer says `partial`.
 - **Its rights:** read `catalog/snapshots/v1/*` and list that prefix. No catalog table, no description, no archive.
 

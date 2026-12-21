@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
+import { type FilterPlace, type FilterProfile, NOTE_REASONS } from '@jobdeputy/catalog/filter';
 import type { Job } from '@jobdeputy/db';
 import type { RelevanceJob, RelevanceProfile } from '@jobdeputy/llm';
 import { RELEVANCE_RESUME_CHARS } from '@jobdeputy/llm';
-import { type FilterPlace, type FilterProfile, NOTE_REASONS } from './code-filter.js';
 
 /**
  * T08d: what the relevance task is sent. The model sees short IDs (`r1`, `j1`) only; these

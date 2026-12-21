@@ -147,7 +147,7 @@ sequenceDiagram
 - **Roles** are removed first, then changed, then added, each in its own transaction, so a call can be saved in part: the answer lists `added`, `updated`, `removed`, `alreadyThere` and `notSaved` with why. A title already saved (in any case) is not added twice, so a repeated call is safe.
 - **What it answers.** A grant without `profile:read` is told only what the call saved, never the other settings.
 - **When it applies.** Searches from then on; a job already in Matches stays as it was judged until a search reads it again.
-- **Places.** A region ("Washington") is saved, but the keyword filter compares countries and cities only, so it doesn't narrow the jobs yet. The tool says so.
+- **Places.** A region ("WA", "Washington") narrows jobs to it, and a city to that city (#619, [the relevance flow](relevance.md#layer-1-inside-the-crawl-worker-t08c)).
 - **People who connected before #615.** The scope catalogue is version 2. A grant holds the scopes ticked when it was approved, so an older one never has `preferences:write`: the first save answers `consent_required` with the consent page's link, where the new permission is already ticked and the ones they gave stay. Assistants show it too, off, to turn on by hand. Nobody signs in again. An app that keeps the tool list from when it connected may need to reconnect to see the new tools.
 
 ## Rating jobs (#273)
@@ -278,7 +278,32 @@ sequenceDiagram
 
 ## Searching the shared catalog (#608)
 
-`search_jobs` (scope `jobs:read`, read-only) answers with open jobs the [shared catalog](catalog.md#searching-the-catalog-608) already holds, for a person who gives no link. It filters by country (required), words in the title or company, place, job family, level, remote and sponsorship, 20 jobs a page (50 at most). It reads the published snapshots in S3 and the catalog's switches, nothing of the person's and never an employer's site, so it counts toward the grant's call limits but not the daily searches. It gives a job's summary and links, no description. It saves nothing: `find_jobs` with a job's `jobUrl` reads one the person picks, and the relevance filter still decides whether Matches shows it. While the switches can't be read it says to try again (`catalog-unavailable`).
+`search_jobs` (scope `jobs:read`, read-only) answers with open jobs the [shared catalog](catalog.md#searching-the-catalog-608) already holds, for a person who gives no link. It filters by country, words in the title or company, job titles (any may match), places, job family, levels, remote, sponsorship, minimum pay and excluded words, 20 jobs a page (50 at most). It reads the published snapshots in S3, the catalog's switches and what the person saved (below), never an employer's site, so it counts toward the grant's call limits but not the daily searches. It gives a job's summary and links, no description. It saves nothing: `find_jobs` with a job's `jobUrl` reads one the person picks, and the relevance filter still decides whether Matches shows it. While the switches can't be read it says to try again (`catalog-unavailable`).
+
+**With what the person saved (#619).** Their search settings and active target roles fill in what the call leaves out (`apps/api/src/saved-search.ts`), only where the grant has `profile:read` (noted as a profile read).
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant M as MCP server
+  participant D as preferences
+  participant S as S3 snapshots
+  A->>M: search_jobs {what the person asked for now}
+  opt profile:read, and not ignoreSaved ["all"]
+    M->>D: GetItem SEARCH, Query ROLE#
+  end
+  M->>M: the call's values, then the saved ones for the rest
+  M->>S: the countries' files (kept 5 minutes)
+  M-->>A: {savedFilters, jobs, total, countries}
+```
+
+- **The call wins**, each value over its own saved one: `query`, `titles` or `family` over the roles; `place` over the places; `remote` over the workplace; `level`, `minPay`, `excludeWords` over theirs (a role's own too); `sponsor` over only known sponsors. An empty list means any.
+- **Without them:** `ignoreSaved` takes the names `savedFilters` uses, or `all`.
+- **Country:** left out, the saved places' countries; with none saved, or no right to read them, the tool asks for one. A country no saved place is in is searched whole.
+- **The rules are Matches' own.** Saved filters, `titles`, `minPay` and `excludeWords` are judged by the relevance filter itself (`@jobdeputy/catalog/filter`). The call's `query`, `place` and `level` keep their stricter meaning: the words must be there, the level known. With no role or title to match, a saved level is compared with the catalog's own level, and a job that states none is kept.
+- **Pay:** a job that states none is kept, marked `payNotStated`, and listed after those that state enough, as is one whose pay can't be compared (another currency).
+- **What it doesn't know:** the right-to-work answers. Matches also hides a job whose text refuses sponsorship when the person needs it there; `search_jobs` shows it with its `sponsorship`, unless only known sponsors are wanted.
+- **If the settings can't be read,** the call fails: it never searches as if nothing were saved.
 
 ## Finding jobs, with no AI (#122, #240)
 

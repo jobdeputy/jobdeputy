@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { boardResult, contentHash, type ExtractedJob } from '@jobdeputy/catalog';
+import { FILTER_VERSION } from '@jobdeputy/catalog/filter';
 import type {
   CatalogBoard,
   CatalogJob,
@@ -35,7 +36,6 @@ import { FetchError, type FetchedPage, RefusedHostError } from '../src/fetch/fet
 import type { CrawlCatalogDeps } from '../src/jobs/catalog-answer.js';
 import type { FetchFn } from '../src/jobs/crawl-jobs.js';
 import { CRAWL_LIMITS } from '../src/jobs/crawl-jobs.js';
-import { FILTER_VERSION } from '../src/relevance/code-filter.js';
 import { type FitInputs, SHOWN_ATTEMPTS } from '../src/relevance/fit.js';
 
 const USER = '0f8fad5b-d9cb-469f-a165-70867728950e';

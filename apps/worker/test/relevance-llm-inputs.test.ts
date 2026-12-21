@@ -1,6 +1,6 @@
+import type { FilterProfile } from '@jobdeputy/catalog/filter';
 import type { Job } from '@jobdeputy/db';
 import { describe, expect, it } from 'vitest';
-import type { FilterProfile } from '../src/relevance/code-filter.js';
 import { inputsHash, modelJob, modelProfile } from '../src/relevance/llm-inputs.js';
 
 const user: FilterProfile = {

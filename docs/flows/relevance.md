@@ -53,7 +53,7 @@ Every crawl carries an `aiSource`: the user's choice for that crawl, or their de
 
 ## Layer 1, inside the crawl worker (T08c)
 
-Runs between reading the jobs and saving them (`apps/worker/src/relevance/`).
+Runs between reading the jobs and saving them (`apps/worker/src/relevance/`). The filter itself is `packages/catalog/src/job-filter.ts`: pure, and also what `search_jobs` judges the shared catalog's jobs with (#619, [MCP flow](mcp.md#searching-the-shared-catalog-608)).
 
 ```mermaid
 flowchart TD
@@ -77,6 +77,8 @@ flowchart TD
 **Only employers known to sponsor (#615).** `SEARCH` `sponsorsOnly`, off by default, set on the Profile page (Job preferences, Visa sponsorship) or by an assistant. On, a job is kept only when its text offers sponsorship (reason `sponsor_in_text`) or its employer has a sponsor record (`sponsor_record`: USCIS H-1B approvals, or the UK register). The text wins: one that refuses is hidden whatever the record. Every other job is hidden as `not_known_sponsor`, including one where nothing is known. The filter has only what the crawl read: an employer's record comes with a catalog answer, never with a read of the site itself, and a board whose list carries no descriptions gives no text at this step, so more of those jobs are hidden. A GitHub list's rows say nothing of sponsorship, so picking its companies ignores the setting and each company's own crawl applies it.
 
 **A minimum pay and a job that states none (#615).** Kept, with the reason `pay_not_stated` beside why it matched. It is not ranked below jobs that meet the minimum: the order is the AI score, then the role's priority, then the date. A job is hidden (`salary_below`) only when its stated top is below the minimum in the same currency.
+
+**Places (#619).** A place with a city keeps jobs in that city; one with a region and no city, jobs in that region; a country alone, any job there. A region is read by the catalog's country packs, as a code or a name ("WA", "Washington", "Washington state"), on both sides. A job is dropped (`place`) only when every place it names is known to be elsewhere. It is kept when its region is unknown ("United States", "Springfield"), when it is remote and open to that country, and when the settings' region is one no pack knows (US, UK and India have packs).
 
 The company limit is a snapshot in `usage` `COMPANY#<companyKey>`: the jobs shown for that company and their rank. A crawl replaces it only if nobody changed it since it was read (a version check), so two crawls cannot both take the same places. A job that closes frees its place.
 

@@ -1008,7 +1008,63 @@ describe('search_jobs (#608)', () => {
     expect(JSON.parse(body.result.content[0].text)).toEqual(found);
     expect(searchCatalog).toHaveBeenCalledWith({ country: 'US', query: 'backend', remote: true });
     expect(d.startCrawl).not.toHaveBeenCalled();
-    expect(seen).toHaveLength(0);
+    // #619: what the person saved, and nothing else of theirs.
+    expect(seen.map((event) => event.routeKey)).toEqual([
+      'GET /me/preferences/search',
+      'GET /me/roles',
+    ]);
+  });
+
+  /** #619: the profile API with settings and one role saved. */
+  const saved = () =>
+    vi.fn(async (event: { routeKey: string }) =>
+      ok(
+        event.routeKey === 'GET /me/roles'
+          ? { roles: [{ ...ROLE, active: true }] }
+          : { version: 1, locations: [{ region: 'WA', country: 'US' }], sponsorsOnly: true },
+      ),
+    );
+  const ROLE = {
+    roleId: 'R1',
+    title: 'Backend Engineer',
+    altTitles: [],
+    seniority: [],
+    exclude: [],
+    priority: 50,
+  };
+
+  it('fills in the saved settings, and says which it used (#619)', async () => {
+    const { d } = deps({ profile: saved() as never });
+    const { body } = await search(d, {});
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      savedFilters: {
+        countries: ['US'],
+        roles: [{ title: 'Backend Engineer' }],
+        places: ['WA, US'],
+        sponsorsOnly: true,
+      },
+      jobs: [],
+    });
+    expect(d.searchCatalog).toHaveBeenCalledWith(
+      expect.objectContaining({ country: 'US', sponsor: 'sponsors', wanted: expect.anything() }),
+    );
+  });
+
+  it('reads nothing saved when asked to ignore it all (#619)', async () => {
+    const { d } = deps({ profile: saved() as never });
+    const { body } = await search(d, { country: 'US', ignoreSaved: ['all'] });
+    expect(JSON.parse(body.result.content[0].text).savedFilters).toBeUndefined();
+    expect(d.profile).not.toHaveBeenCalled();
+    expect(d.searchCatalog).toHaveBeenCalledWith({ country: 'US' });
+  });
+
+  it('asks for a country when nothing saved gives one, and fails when a read fails (#619)', async () => {
+    const none = await search(deps().d, {});
+    expect(none.body.result.isError).toBe(true);
+    expect(none.body.result.content[0].text).toContain('two-letter code');
+    const down = deps({ profile: vi.fn(async () => ({ ...ok({}), statusCode: 500 })) as never });
+    expect((await search(down.d, { country: 'US' })).res.statusCode).toBe(500);
+    expect(down.d.searchCatalog).not.toHaveBeenCalled();
   });
 
   it('refuses a bad filter before it searches', async () => {

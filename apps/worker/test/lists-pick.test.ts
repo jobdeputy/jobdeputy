@@ -1,7 +1,7 @@
+import type { FilterProfile, FilterRole } from '@jobdeputy/catalog/filter';
 import { describe, expect, it } from 'vitest';
 import type { ListRow } from '../src/lists/parse.js';
 import { boardUrl, pickCompanies } from '../src/lists/pick-companies.js';
-import type { FilterProfile, FilterRole } from '../src/relevance/code-filter.js';
 
 const role = (title: string, priority = 50): FilterRole => ({
   roleId: title,
