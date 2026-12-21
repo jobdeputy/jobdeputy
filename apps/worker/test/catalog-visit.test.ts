@@ -39,6 +39,7 @@ import {
   LAUNCHED_PER_RUN,
   newVisitReport,
   RECLASSIFIED_PER_RUN,
+  RESUME_MAX_MS,
   reportTitle,
   runVisit,
   SettingsUnreadableError,
@@ -960,6 +961,142 @@ describe('a long board (#372)', () => {
     };
     await expect(w.run()).resolves.toMatchObject({ outcome: 'lost' });
     expect(w.files.place).toBeUndefined();
+  });
+});
+
+describe('a long read ended early (#444)', () => {
+  const PAGE2 = `https://${HOST}/list?page=2`;
+  const PAGE3 = `https://${HOST}/list?page=3`;
+  const EARLIER = '5e7d2b9c-0d3f-4c1b-8a6e-1f2a3b4c5d6e';
+  const LATER = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const throttled = () => httpError('http_error', 429);
+
+  /** A world whose place files are kept by visit, as in S3, and whose board takes each end. */
+  function keyed(w: ReturnType<typeof world>) {
+    const places = new Map<string, unknown>();
+    w.deps.files.savePlace = async (_key, id, place) => {
+      places.set(id, place);
+    };
+    w.deps.files.readPlace = async (_key, id) => places.get(id) as never;
+    w.deps.files.deletePlace = async (_key, id) => {
+      places.delete(id);
+    };
+    const end = w.deps.visits.endVisit;
+    w.deps.visits.endVisit = async (key, own, write) => {
+      const ended = await end(key, own, write);
+      if (write.resume === null) delete w.board.resume;
+      else if (write.resume !== undefined) w.board.resume = write.resume;
+      return ended;
+    };
+    /** Queues the board's next visit, `hours` later, and runs it. */
+    const wave = (visitId: string, hours: number) => {
+      w.tick(hours * 3_600_000);
+      const seq = w.board.visit.seq + 1;
+      w.board.visit = { state: 'queued', seq, visitId, reason: 'schedule', queuedAt: iso(NOW) };
+      return runVisit(w.deps, JSON.stringify({ boardKey: BOARD, visitId, seq: String(seq) }));
+    };
+    return { places, wave };
+  }
+
+  it('keeps the place of a read a 429 stopped, for the next visit', async () => {
+    const w = world({
+      answers: { [LIST]: page(['1', '2'], { complete: false, next: '2' }), [PAGE2]: throttled() },
+    });
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now', written: 2 });
+    expect(w.calls.ended[0]?.resume).toEqual({ visitId: VISIT, cursor: '2', from: iso(NOW) });
+    expect(w.files.place).toMatchObject({ at: iso(NOW), seen: ['job-1', 'job-2'] });
+    expect(w.calls.deleted).not.toContain('place');
+  });
+
+  it('goes on where the last visit stopped, dates its new jobs now, and holds back its misses', async () => {
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const w = world({ jobs, answers: { [LIST]: page(['1', '2']), [PAGE2]: page(['3']) } });
+    const { places } = keyed(w);
+    w.cache.set(HOST, '');
+    const from = iso(NOW - 12 * 3_600_000);
+    w.board.resume = { visitId: EARLIER, cursor: '2', from };
+    places.set(EARLIER, { at: from, seen: ['job-1', 'job-2'], changed: true });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 1, closed: 0, held: 1 });
+    // Only the page the last visit never reached.
+    expect(w.calls.requests).toEqual([PAGE2]);
+    // First seen by this visit, so dated with its time, not the earlier visit's.
+    expect(w.jobs.get('job-3')?.firstSeenAt).toBe(iso(NOW));
+    // A read made in two halves is not sure: job 8 is held back, not closed.
+    expect(w.jobs.get('job-8')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toMatchObject({ visitId: VISIT, jobIds: ['job-8'] });
+    // The place is used up: the board forgets it, and its file is removed.
+    expect(w.calls.ended[0]?.resume).toBeNull();
+    expect(places.size).toBe(0);
+  });
+
+  it('completes a read of a board that throttles every visit part-way, in a few waves', async () => {
+    const w = world({
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: [throttled(), page(['3', '4'], { complete: false, next: '3' })],
+        [PAGE3]: [throttled(), page(['5'])],
+      },
+    });
+    const { places, wave } = keyed(w);
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    await expect(wave(EARLIER, 11)).resolves.toMatchObject({ outcome: 'not_now' });
+    const third = await wave(LATER, 13);
+    // Before #444 every wave read page 1 again and met the same 429.
+    expect(third).toMatchObject({ outcome: 'read', requests: 1 });
+    expect(w.calls.requests.filter((url) => url === LIST)).toHaveLength(1);
+    expect([...w.jobs.keys()].sort()).toEqual(['job-1', 'job-2', 'job-3', 'job-4', 'job-5']);
+    expect(w.board.resume).toBeUndefined();
+    expect(places.size).toBe(0);
+  });
+
+  it('reads the list from its start when the kept place is too old', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    const { places } = keyed(w);
+    w.cache.set(HOST, '');
+    const from = iso(NOW - RESUME_MAX_MS);
+    w.board.resume = { visitId: EARLIER, cursor: '2', from };
+    places.set(EARLIER, { at: from, seen: ['job-9'], changed: false });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+    expect(w.calls.requests).toEqual([LIST]);
+    expect(w.calls.ended[0]?.resume).toBeNull();
+  });
+
+  it('keeps the read’s first time however often it is stopped, so the bound holds', async () => {
+    const w = world({ answers: { [PAGE2]: throttled() } });
+    const { places } = keyed(w);
+    w.cache.set(HOST, '');
+    const from = iso(NOW - RESUME_MAX_MS + 60_000);
+    w.board.resume = { visitId: EARLIER, cursor: '2', from };
+    places.set(EARLIER, { at: from, seen: ['job-1'], changed: false });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    // Kept again, still from the read's first page: the next wave finds it too old.
+    expect(w.calls.ended[0]?.resume).toEqual({ visitId: VISIT, cursor: '2', from });
+    expect(places.get(VISIT)).toMatchObject({ at: iso(NOW), from, seen: ['job-1'] });
+    expect(places.has(EARLIER)).toBe(false);
+  });
+
+  it('reads the list from its start when the kept place’s file is gone', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    keyed(w);
+    w.cache.set(HOST, '');
+    w.board.resume = { visitId: EARLIER, cursor: '2', from: iso(NOW - 3_600_000) };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+    expect(w.calls.requests).toEqual([LIST]);
+  });
+
+  it('keeps no place for a read that failed', async () => {
+    const w = world({ answers: { [PAGE2]: httpError('http_error', 500) } });
+    const { places } = keyed(w);
+    w.cache.set(HOST, '');
+    w.board.resume = { visitId: EARLIER, cursor: '2', from: iso(NOW - DAY) };
+    places.set(EARLIER, { at: iso(NOW - DAY), seen: ['job-1'], changed: false });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed' });
+    expect(w.calls.requests).toEqual([PAGE2]);
+    expect(w.calls.ended[0]?.resume).toBeNull();
+    expect(places.size).toBe(0);
   });
 });
 
@@ -4374,9 +4511,12 @@ describe('a lane shared with other runners (#452)', () => {
     expect(w.files.pending).toBeUndefined();
     expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
     countsNothing(w);
-    // Due at the next wave, as any skip; the place goes, as for any visit that ends.
+    // Due at the next wave, as any skip. #444: the read's place is kept for the next visit,
+    // which goes on from page 2.
     expect(w.calls.ended[0]?.nextVisitAt).toBeDefined();
-    expect(w.calls.deleted).toContain('place');
+    expect(w.calls.ended[0]?.resume).toEqual({ visitId: VISIT, cursor: '2', from: iso(NOW) });
+    expect(w.files.place).toMatchObject({ seen: ['job-1', 'job-2'] });
+    expect(w.calls.deleted).not.toContain('place');
     expect(w.board.visit.state).toBe('idle');
   });
 

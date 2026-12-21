@@ -149,6 +149,22 @@ describe('a visit’s files in S3 (#372)', () => {
     }
   });
 
+  it('#444: keeps when the read a place continues began, only a time', async () => {
+    for (const [from, kept] of [
+      ['2026-12-07T04:30:00.000Z', { from: '2026-12-07T04:30:00.000Z' }],
+      ['yesterday', {}],
+    ] as const) {
+      const body = JSON.stringify({ at: AT, seen: ['a'], changed: false, from });
+      const { files } = bucket(new Map([[visitPlaceKey(BOARD, VISIT), body]]));
+      await expect(files.readPlace(BOARD, VISIT)).resolves.toEqual({
+        at: AT,
+        seen: ['a'],
+        changed: false,
+        ...kept,
+      });
+    }
+  });
+
   it('#463: keeps a board’s page memory under the board, as the adapter wrote it', async () => {
     const { files, send, stored } = bucket();
     const text = '{"v":1,"pages":{}}';

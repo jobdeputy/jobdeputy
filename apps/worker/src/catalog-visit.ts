@@ -68,6 +68,7 @@ import {
   isBoardKey,
   isVisitId,
   type VisitEndWrite,
+  type VisitPlace,
 } from '@jobdeputy/db';
 import {
   CATALOG_ADAPTER_TRIPPED,
@@ -319,6 +320,17 @@ export class SettingsUnreadableError extends Error {
   override name = 'SettingsUnreadableError';
 }
 
+/**
+ * #444: how long a long read's place stays good for a later visit, counted from when the read
+ * began: the 2 days S3 keeps a place file (the bucket's lifecycle rule on `catalog/visits/`), so
+ * a weekday's waves (11 and 13 hours apart) go on from it. A place older than this is dropped,
+ * and the list is read again from its first page.
+ */
+export const RESUME_MAX_MS = 2 * 86_400_000;
+
+/** #444: the skips, as "not now", that keep a long read's place for the next visit. */
+const RESUMING_SKIPS: ReadonlySet<string> = new Set(['lane_waiting', 'lane_busy']);
+
 /** #391: a board nobody reviewed, holding no job, is asked about again after this. */
 export const UNREVIEWED_WAIT_MS = 7 * 86_400_000;
 
@@ -405,16 +417,57 @@ export async function runVisit(
   // first seen in one visit carry one first-seen date. A saved place holds it; before one is
   // saved it is when the visit was taken, which a redelivery reads back.
   // (#380: a reclassify visit keeps its place in `visit.cursor` alone, with no file.)
-  const placed =
+  const ownPlace =
     board.visit.cursor !== undefined && board.visit.reason !== 'reclassify'
       ? await deps.files.readPlace(boardKey, own.visitId)
       : undefined;
-  const at = visitTime(placed?.at, board.visit.startedAt, started);
+  // #444: a list visit (`schedule` or `user`) may keep its read's place when it ends early, and
+  // the next one goes on from there while the read is under `RESUME_MAX_MS` old.
+  // Not an adapter that carries what a run learned to the next (the sitemap's, #463): its place
+  // is only good with what it carried, which a run stopped mid-way has not handed over.
+  const resumable =
+    (board.visit.reason === 'schedule' || board.visit.reason === 'user') &&
+    (boardKey.startsWith(TEST_BOARD_PREFIX) ? deps.fixture : adapterById(board.adapter))?.carry ===
+      undefined;
+  const fresh = (from: string) => started - Date.parse(from) < RESUME_MAX_MS;
+  const resumeFrom =
+    board.visit.cursor === undefined &&
+    resumable &&
+    board.resume !== undefined &&
+    fresh(board.resume.from)
+      ? board.resume
+      : undefined;
+  // A kept place that cannot be read is none: the list is read from its start, which reads
+  // more and never closes more.
+  const keptPlace =
+    resumeFrom !== undefined
+      ? await deps.files.readPlace(boardKey, resumeFrom.visitId).catch((error: unknown) => {
+          deps.log('warn', 'Could not read the place a catalog visit kept', {
+            boardKey,
+            error: error as Error,
+          });
+          return undefined;
+        })
+      : undefined;
+  const placed = ownPlace ?? keptPlace;
+  // An earlier visit's place is not this visit's time: jobs first seen now are dated now.
+  const at = visitTime(ownPlace?.at, board.visit.startedAt, started);
   const atIso = at.toISOString();
   // A place that is gone while the board names one: the list is read again from its start.
-  let cursor = placed ? board.visit.cursor : undefined;
+  let cursor = ownPlace
+    ? board.visit.cursor
+    : keptPlace && resumeFrom
+      ? resumeFrom.cursor
+      : undefined;
+  /** This run goes on from a place, its visit's own or an earlier visit's (#444). */
+  const continuing = cursor !== undefined;
+  /** #444: when the read began (its first page), for the bound on a kept place. */
+  const readFrom = placed?.from ?? placed?.at ?? atIso;
   const seen = new Set(placed?.seen ?? []);
-  let changed = placed?.changed ?? false;
+  // An earlier visit's change was its own end's (its `lastChangeAt`), not this visit's.
+  let changed = ownPlace?.changed ?? false;
+  /** #444: the read reached the end of the list: no place is left to keep. */
+  let listDone = false;
   // #381: the descriptions a person's search asked for, and the jobs this run stored a text for
   // or found none for (which settle a request).
   const requested = new Set(board.detailsRequested ?? []);
@@ -539,6 +592,23 @@ export async function runVisit(
   /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
   let launchLeft = false;
 
+  /** The place this run has got to, for the visit's next run or (#444) the next visit. */
+  const placeNow = (): VisitPlace => ({
+    at: atIso,
+    seen: [...seen],
+    changed,
+    ...(steady ? { readers: deps.readers.version } : {}),
+    // #380: what the visit's end weighs the unread jobs with, and a lost one (above). A run
+    // delivered again after this save (its continue lost) counts its pages twice: more jobs
+    // listed only ever lowers the share, so the visit skips less, never wrongly closes.
+    // Left so: the place would need each run's own counts to be exact.
+    unread: (placed?.unread ?? 0) + report.unread,
+    listed: (placed?.listed ?? 0) + runJobs,
+    ...(lostUnread ? { lostUnread: true as const } : {}),
+    ...(carried !== undefined ? { carried } : {}),
+    ...(readFrom !== atIso ? { from: readFrom } : {}),
+  });
+
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
     end: VisitEnd,
@@ -564,6 +634,18 @@ export async function runVisit(
             !readersStalled
           ? null
           : undefined;
+    // #444: a read stopped part-way by "not now" or a lane that waits keeps its place for the
+    // next visit (the file first, then the board that names it).
+    const keep =
+      resumable &&
+      cursor !== undefined &&
+      !listDone &&
+      (end.kind === 'not_now' ||
+        (end.kind === 'skipped' && options.why !== undefined && RESUMING_SKIPS.has(options.why))) &&
+      fresh(readFrom)
+        ? { visitId: own.visitId, cursor, from: readFrom }
+        : undefined;
+    if (keep !== undefined) await deps.files.savePlace(boardKey, own.visitId, placeNow());
     let pending = options.pending;
     if (closing !== undefined) {
       await closeAll(closing);
@@ -578,6 +660,11 @@ export async function runVisit(
         queuable(result.status ?? board.status),
       ),
       ...(skips !== undefined ? { classifierSkips: skips } : {}),
+      ...(keep !== undefined
+        ? { resume: keep }
+        : board.resume !== undefined
+          ? { resume: null }
+          : {}),
     });
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
@@ -605,7 +692,14 @@ export async function runVisit(
     // many, never one too few, and is no reason to make the visit again. A file left behind
     // is not read: a place is its own visit's, and a pending close's must name the visit the
     // board names.
-    const tidy = [deps.files.deletePlace(boardKey, own.visitId)];
+    // #444: a kept place stays (unless the visit was lost: nothing names it), and the earlier
+    // visit's place this one took over is done with.
+    const tidy: Promise<void>[] = [];
+    if (keep === undefined || ended === 'lost')
+      tidy.push(deps.files.deletePlace(boardKey, own.visitId));
+    if (resumeFrom !== undefined && resumeFrom.visitId !== own.visitId) {
+      tidy.push(deps.files.deletePlace(boardKey, resumeFrom.visitId));
+    }
     if (ended !== 'lost' && pending === null) tidy.push(deps.files.deletePending(boardKey));
     for (const outcome of await Promise.allSettled(tidy)) {
       if (outcome.status === 'rejected') {
@@ -1572,6 +1666,7 @@ export async function runVisit(
       await saveReclassified(diff.reclassified);
       for (const id of listedIds) seen.add(id);
       if (page.complete) {
+        listDone = true;
         listed = page.validator;
         listedPages = page.pages;
         break;
@@ -1789,20 +1884,7 @@ export async function runVisit(
   }
   if (result === undefined) {
     // A long board: the place, then the same visit queued again with the next `seq`.
-    await deps.files.savePlace(boardKey, own.visitId, {
-      at: atIso,
-      seen: [...seen],
-      changed,
-      ...(steady ? { readers: deps.readers.version } : {}),
-      // #380: what the visit's end weighs the unread jobs with, and a lost one (above). A run
-      // delivered again after this save (its continue lost) counts its pages twice: more jobs
-      // listed only ever lowers the share, so the visit skips less, never wrongly closes.
-      // Left so: the place would need each run's own counts to be exact.
-      unread: (placed?.unread ?? 0) + report.unread,
-      listed: (placed?.listed ?? 0) + runJobs,
-      ...(lostUnread ? { lostUnread: true as const } : {}),
-      ...(carried !== undefined ? { carried } : {}),
-    });
+    await deps.files.savePlace(boardKey, own.visitId, placeNow());
     // A request this run settled is out of the set now: the next run does not know of it.
     // (Only those: a job closed now may be listed on a later page of the visit, and reopened.)
     const next = await deps.visits.continueVisit(
@@ -1831,7 +1913,7 @@ export async function runVisit(
     inList &&
     !readSkipped &&
     // One run's read only: an earlier run's unreadable listings are not known here.
-    board.visit.cursor === undefined &&
+    !continuing &&
     stored !== undefined &&
     result.end.kind === 'read' &&
     seen.size > 0
