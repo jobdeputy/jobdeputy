@@ -9,6 +9,7 @@ import {
   payMeets,
   tokens,
 } from '../src/job-filter.js';
+import { fill, growth, LINEAR } from './scaling.js';
 
 /** Synthetic profiles and jobs only (never real people or postings). */
 const role = (over: Partial<FilterRole> = {}): FilterRole => ({
@@ -44,6 +45,17 @@ const verdict = (j: FilterJob, p: FilterProfile) => {
 };
 
 describe('tokens', () => {
+  // A title is written by strangers. The time must grow with its length, not with its square.
+  it('reads a title with a long run of dashes or dots in step with its length', () => {
+    for (const mark of ['-', '.']) {
+      expect(growth((n) => tokens(`a${fill(mark, n)}b`))).toBeLessThan(LINEAR);
+    }
+  });
+
+  it('drops dots and dashes around a word, never inside it', () => {
+    expect(tokens('--backend-- ..node.js.. -.- ...')).toEqual(['back', 'end', 'node.js']);
+  });
+
   it('normalizes case, accents, punctuation, abbreviations, and word forms', () => {
     expect(tokens('Sr. Software Dev (Back-End)')).toEqual([
       'senior',
