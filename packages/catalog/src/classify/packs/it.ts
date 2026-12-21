@@ -181,6 +181,19 @@ const NOT_SOFTWARE_SOLUTIONS = [
 ];
 
 /**
+ * #566: words of that list that are ordinary beside a cloud's name, so a cloud solutions architect
+ * keeps them: Power Platform and Power BI, a data warehouse, infrastructure automation, video
+ * streaming, mobile apps, identity and access management, capital markets, customer identity, a
+ * bank's vice president, a lead, and Finland's code (`fi` is there for "Wi-Fi"). "Customer Success"
+ * is still refused, by `success`, and a manager or a director by their own words.
+ */
+const CLOUD_WORDS = new Set([
+  ...['power', 'warehouse', 'warehousing', 'automation', 'video', 'mobile', 'management'],
+  ...['market', 'customer', 'president', 'vp', 'lead', 'fi'],
+]);
+const NOT_CLOUD_SOLUTIONS = NOT_SOFTWARE_SOLUTIONS.filter((word) => !CLOUD_WORDS.has(word));
+
+/**
  * Another family's solutions architect ("Security Solutions Architect", "Data Solutions
  * Architect") is not software's, and only the cloud family has its own rule for one: the
  * software rule refuses these, and the title stays unclassified.
@@ -469,9 +482,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'release engineer', none: ['design'] },
       { phrase: 'build engineer', none: ['tool'] },
       // A cloud solutions architect is cloud's; these come before the software rule for a
-      // solutions architect (#379's scope ruling).
+      // solutions architect (#379's scope ruling), and refuse nearly the same words (#566).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
         all: [cloud, 'solution', 'architect'],
+        none: NOT_CLOUD_SOLUTIONS,
       })),
       ...builds('kubernetes', 'aws', 'azure', 'gcp', 'terraform', 'linux'),
     ),
