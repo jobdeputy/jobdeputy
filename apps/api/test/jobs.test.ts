@@ -781,7 +781,13 @@ describe('GET /me/employer-links (#634)', () => {
   it('gives a few employers, and the next few from their offset', async () => {
     const first = JSON.parse((await ask()).body as string);
     expect(first.employers).toHaveLength(6);
-    expect(first.employers[0]).toEqual({
+    // #653: an employer with its own search says what its address takes; a Workday one doesn't.
+    expect(first.employers).toContainEqual(
+      expect.objectContaining({
+        search: expect.objectContaining({ keywords: expect.any(String) }),
+      }),
+    );
+    expect(first.employers).toContainEqual({
       company: expect.any(String),
       url: expect.stringMatching(/^https:\/\/[a-z0-9.-]+\.(myworkdayjobs|myworkdaysite)\.com\//),
     });
@@ -793,7 +799,9 @@ describe('GET /me/employer-links (#634)', () => {
   it('asks the stage’s own switches and board rows', async () => {
     const on = catalogSwitches.parse({ enabled: true, adapters: { workday: { enabled: true } } });
     const read = await ask(undefined, { catalogSwitches: async () => on });
-    expect(JSON.parse(read.body as string)).toEqual({ employers: [] });
+    const { employers } = JSON.parse(read.body as string);
+    expect(employers).toHaveLength(6);
+    for (const { url } of employers) expect(url).not.toMatch(/myworkday/);
     const out = await ask(undefined, { catalogBoardStatus: async () => ({ status: 'opted_out' }) });
     expect(JSON.parse(out.body as string)).toEqual({ employers: [], nextOffset: 6 });
   });

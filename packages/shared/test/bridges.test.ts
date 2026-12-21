@@ -24,6 +24,7 @@ import {
   workdayCompanyName,
   workdaySearchUrl,
 } from '../src/bridges.js';
+import { EMPLOYER_SITES } from '../src/employer-sites.js';
 import { WORKDAY_EMPLOYERS } from '../src/workday-employers.js';
 
 const amazon = BRIDGE_SITES.find((site) => site.id === 'amazon') as BridgeSite;
@@ -645,6 +646,71 @@ describe('large US employers (#634)', () => {
     ],
   ])('searches in the US when %s', (_why, sources, expected) => {
     expect(searchesIn('US', sources)).toBe(expected);
+  });
+});
+
+describe('large employers’ own searches, not on Workday (#653)', () => {
+  const urls = (filters: { keywords?: string }) =>
+    Object.fromEntries(
+      largeEmployerBridges(EMPLOYER_SITES, filters).map((link) => [link.company, link.url]),
+    );
+
+  // As the maintainer opened them by hand on 2026-12-21. A change here needs that check again.
+  it('opens each employer’s search as it was checked', () => {
+    const cloud = 'hcmUI/CandidateExperience/en/sites';
+    const words = 'software%20engineer';
+    const us = 'location=United%20States';
+    expect(urls({ keywords: 'software engineer' })).toEqual({
+      HCLTech: `https://careers.hcltech.com/search/?q=${words}&searchResultView=LIST&facetFilters=%7B%22custCountryRegion%22%3A%5B%22United%20States%22%5D%7D`,
+      EY: `https://careers.ey.com/ey/search/?q=${words}&optionsFacetsDD_country=US`,
+      Wipro: `https://careers.wipro.com/search/?q=${words}&locationsearch=United%20States`,
+      Birlasoft: `https://jobs.birlasoft.com/search/?q=${words}&locationsearch=United%20States`,
+      Cisco: `https://careers.cisco.com/global/en/search-results?keywords=${words}`,
+      PwC: `https://jobs-us.pwc.com/us/en/search-results?keywords=${words}`,
+      'NTT DATA': `https://careers.nttdata.com/global/en/search-results?keywords=${words}`,
+      Fiserv: `https://careers.fiserv.com/us/en/search-results?keywords=${words}`,
+      Ford: `https://www.careers.ford.com/en/search-jobs?k=${words}&Country=6252001&orgIds=48560`,
+      'JPMorgan Chase': `https://jpmc.fa.oraclecloud.com/${cloud}/CX_1001/jobs?keyword=${words}&${us}`,
+      Oracle: `https://careers.oracle.com/en/sites/jobsearch/jobs?keyword=${words}&${us}`,
+      'Dell Technologies': `https://enterpriseplatform.dell.com/${cloud}/careers/jobs?keyword=${words}&${us}`,
+      'Goldman Sachs': `https://hdpc.fa.us2.oraclecloud.com/${cloud}/LateralHiring/jobs?keyword=${words}&${us}`,
+      Uber: `https://iaziqy.fa.ocs.oraclecloud.com/${cloud}/UberCareers/jobs?keyword=${words}&${us}`,
+      Zensar: `https://fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/${cloud}/CX_1/jobs?keyword=${words}&lastSelectedFacet=LOCATIONS&selectedLocationsFacet=300000000435151`,
+      Capgemini: `https://www.capgemini.com/us-en/careers/join-capgemini/job-search/?search_term=${words}`,
+    });
+  });
+
+  it('opens the plain search, still in the US where the site takes it, with no target role', () => {
+    const plain = urls({});
+    expect(plain.Cisco).toBe('https://careers.cisco.com/global/en/search-results');
+    expect(plain.Wipro).toBe('https://careers.wipro.com/search/?locationsearch=United%20States');
+  });
+
+  it('names the employer, not Workday, and keeps the keywords inside their parameter', () => {
+    const cisco = EMPLOYER_SITES.filter((e) => e.company === 'Cisco');
+    expect(largeEmployerBridges(cisco, { keywords: 'r&d=1 #x' })).toEqual([
+      {
+        site: 'Cisco',
+        company: 'Cisco',
+        host: 'careers.cisco.com',
+        url: 'https://careers.cisco.com/global/en/search-results?keywords=r%26d%3D1%20%23x',
+      },
+    ]);
+  });
+
+  it('lists each once, on https, and none that is linked elsewhere', () => {
+    const elsewhere = [
+      ...WORKDAY_EMPLOYERS.map((e) => e.company),
+      ...BRIDGE_SITES.map((site) => site.name),
+    ];
+    const names = EMPLOYER_SITES.map((e) => e.company);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.filter((name) => elsewhere.includes(name))).toEqual([]);
+    for (const { url, weight } of EMPLOYER_SITES) {
+      expect(url).toMatch(/^https:\/\/[^?#]+$/);
+      expect(workdayBoardOf(url), url).toBeUndefined();
+      expect(weight, url).toBeGreaterThan(0);
+    }
   });
 });
 
