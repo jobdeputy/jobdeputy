@@ -20,7 +20,7 @@ import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, jobLayers, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
-import { postedDay, postedTime, whereText } from '@/components/jobs/job-text.ts';
+import { pickedDay, postedDay, postedTime, whereText } from '@/components/jobs/job-text.ts';
 import {
   JOBS_TABLE_SKELETON,
   type JobsColumn,
@@ -543,12 +543,26 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortValue: postedTime,
       sortFirst: 'descending',
       numeric: true,
-      cell: (job) => (
-        // #121: a date on one line.
-        <span className="whitespace-nowrap">
-          {postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>}
-        </span>
-      ),
+      cell: (job) => {
+        const picked = pickedDay(job);
+        return (
+          <>
+            {/* #121: a date on one line. */}
+            <span className="whitespace-nowrap">
+              {postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>}
+            </span>
+            {/* #551: one of the daily top 3, and whose day. */}
+            {picked && (
+              <>
+                <span className="sr-only">, </span>
+                <span className="mt-0.5 block whitespace-nowrap text-xs text-muted-foreground">
+                  {fill(text.dailyPick, { date: picked })}
+                </span>
+              </>
+            )}
+          </>
+        );
+      },
     },
   ];
   return columns;
@@ -556,13 +570,14 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 
 /**
  * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
- * the résumé match once tailored, its cover letter once ready (#188), and when it was posted, on
- * one line (the cells it stands for
+ * the résumé match once tailored, its cover letter once ready (#188), when it was posted, and the
+ * day it was a daily pick (#551), on one line (the cells it stands for
  * are hidden there).
  */
 function compactLine(job: JobSummary) {
   const until = coolingUntil(job);
   const posted = postedDay(job);
+  const picked = pickedDay(job);
   // Each part in its slot (its key); a value the board didn't give is left out.
   const parts = Object.entries({
     company: companyName(job),
@@ -575,6 +590,7 @@ function compactLine(job: JobSummary) {
         : fill(text.compactScore, { score: String(job.match.score) }),
     letter: job.materials?.coverLetterDocumentId ? text.letterReady : null,
     posted: posted ? fill(text.compactPosted, { date: posted }) : null,
+    picked: picked ? fill(text.dailyPick, { date: picked }) : null,
   }).filter((part): part is [string, string] => part[1] !== null);
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

@@ -1910,6 +1910,8 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
           ? { applyUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}/apply` }
           : {}),
         ...(job.posted ? { postedAt: job.posted } : {}),
+        // #551: a link with "daily-picks" in it: its first job was one of the day's top 3.
+        ...(i === 0 && /daily-picks/i.test(url.href) ? { pickedOn: '2026-12-20' } : {}),
         firstSeenAt: String(crawl.createdAt),
         // The third job's board shared no text.
         hasDescription: !job.title.startsWith('Staff'),

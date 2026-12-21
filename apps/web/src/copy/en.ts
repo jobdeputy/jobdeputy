@@ -1334,6 +1334,8 @@ export const en = {
       letterReady: 'Cover letter ready',
       /** #121: a phone's row line: when posted. */
       compactPosted: 'Posted {date}',
+      /** #551: one of the day's top 3 (under when it was posted, and on the phone line). */
+      dailyPick: 'Daily pick, {date}',
       /** The board gave no date. */
       postedNone: 'Not given',
       /** The board gave no place. */

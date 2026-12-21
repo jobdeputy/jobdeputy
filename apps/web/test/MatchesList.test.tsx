@@ -454,6 +454,27 @@ describe('Matches’ table (#52 PR C)', () => {
     expect(line('Staff Software Engineer, Payments')).toContain('Not tailored');
   });
 
+  it('marks a daily pick with its day, in the table and on a phone’s line (#551)', async () => {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      if (path !== '/me/matches') return answer;
+      const jobs = (answer as { jobs: object[] }).jobs;
+      return {
+        ...(answer as object),
+        jobs: jobs.map((job, i) => (i === 0 ? { ...job, pickedOn: '2026-12-20' } : job)),
+      } as never;
+    });
+    await renderList(api);
+    // The first job alone: once under when it was posted, once in the phone's line.
+    const row = screen
+      .getByRole('button', { name: 'Senior Backend Engineer' })
+      .closest('tr') as HTMLElement;
+    expect(within(row).getAllByText('Daily pick, Dec 20')).toHaveLength(2);
+    expect(screen.getAllByText(/Daily pick/)).toHaveLength(2);
+  });
+
   it('sorts by when a job was posted, newest first, a job with no date last', async () => {
     await renderList();
     fireEvent.click(screen.getByRole('button', { name: /^Posted/ }));

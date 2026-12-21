@@ -176,6 +176,8 @@ export const JOB_SUMMARY_FIELDS = [
   // #399: what the job's text, and its employer's record, say about visa sponsorship.
   'sponsorshipText',
   'employerSponsor',
+  // #551: the day it was one of the person's daily top 3.
+  'pickedOn',
 ] as const;
 
 /** #52: the jobs table's sparse index of applied jobs (key `userId`, `appliedAt`; keys only). */
