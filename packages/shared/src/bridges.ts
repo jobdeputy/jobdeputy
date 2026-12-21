@@ -56,12 +56,14 @@ export type BridgeField = 'all' | 'it';
  *   reads them, and the link always shows (until its ID is in `BRIDGE_SOURCES_ON`).
  * - `{ adapter }`: a catalog adapter reads it once a permission request is granted. The link shows
  *   only while that adapter is off in the stage (`adaptersOn`, from `GET /me/matches`).
+ * - `link_only` (#636): an employer's own site no adapter reads. The link always shows (until its
+ *   ID is in `BRIDGE_SOURCES_ON`), and our servers never name its host.
  */
-export type BridgeGate = 'never_read' | { adapter: CatalogAdapterId };
+export type BridgeGate = 'never_read' | 'link_only' | { adapter: CatalogAdapterId };
 
 /** Whether a bridge's link shows, given the adapters on in the stage. */
 export function gateOpen(gate: BridgeGate, adaptersOn: readonly string[]): boolean {
-  return gate === 'never_read' || !adaptersOn.includes(gate.adapter);
+  return typeof gate === 'string' || !adaptersOn.includes(gate.adapter);
 }
 
 export interface BridgeSite {
@@ -216,6 +218,99 @@ const AMAZON_JOBS_SEARCH = 'https://www.amazon.jobs/en/search';
 const placeLine = (place: BridgePlace | undefined) =>
   [place?.city, place?.region].filter((part) => part?.trim()).join(', ');
 
+/** #636: a link-only employer's search page: how it takes the keywords, and the country. */
+interface EmployerSearch {
+  id: string;
+  name: string;
+  /** The search page with no filter. */
+  page: string;
+  /** The parameter the keywords go in; none where the site's address takes none. */
+  keywords?: string;
+  /** What else goes with the keywords: the United States, as the site writes it. */
+  us?: Readonly<Record<string, string>>;
+  notes?: string;
+}
+
+/**
+ * #636: large US employers with a job search of their own. The maintainer opened each link by hand
+ * on 2026-12-21 and saw its filters applied. For people in the US only: that is what was checked.
+ * IBM is left out: its link did not work.
+ */
+const EMPLOYER_SEARCHES: readonly EmployerSearch[] = [
+  {
+    id: 'google',
+    name: 'Google',
+    page: 'https://www.google.com/about/careers/applications/jobs/results/',
+    keywords: 'q',
+    us: { location: 'United States' },
+  },
+  {
+    id: 'apple',
+    name: 'Apple',
+    page: 'https://jobs.apple.com/en-us/search',
+    keywords: 'search',
+    us: { location: 'united-states-USA' },
+  },
+  {
+    id: 'microsoft',
+    name: 'Microsoft',
+    page: 'https://apply.careers.microsoft.com/careers',
+    keywords: 'query',
+    us: { location: 'United States' },
+  },
+  {
+    id: 'meta',
+    name: 'Meta',
+    // Where metacareers.com/jobs?q= sends the browser.
+    page: 'https://www.metacareers.com/jobsearch/',
+    keywords: 'q',
+    notes: 'Its address takes the keywords only: the person picks the place there.',
+  },
+  {
+    id: 'tesla',
+    name: 'Tesla',
+    page: 'https://www.tesla.com/careers/search/',
+    keywords: 'query',
+    us: { site: 'US' },
+  },
+  {
+    id: 'cognizant',
+    name: 'Cognizant',
+    page: 'https://careers.cognizant.com/us-en/jobs/',
+    keywords: 'keyword',
+    notes: 'Its US site: no place in the address.',
+  },
+  {
+    id: 'infosys',
+    name: 'Infosys',
+    page: 'https://career.infosys.com/joblist',
+    notes: 'Its address takes no filter: the person searches there. It refused our bot (#560).',
+  },
+];
+
+const employerSite = (search: EmployerSearch): BridgeSite => ({
+  id: search.id,
+  name: search.name,
+  host: new URL(search.page).host,
+  countries: ['US'],
+  fields: ['all'],
+  checkedBy: 'maintainer',
+  checkedOn: '2026-12-21',
+  notes: search.notes ?? 'Keywords and the United States, both applied.',
+  gate: 'link_only',
+  url: (filters) => {
+    const words = bridgeText(filters.keywords, BRIDGE_KEYWORDS_MAX);
+    const query = {
+      ...(words && search.keywords ? { [search.keywords]: words } : {}),
+      ...search.us,
+    };
+    const pairs = Object.entries(query).map(
+      ([key, value]) => `${key}=${encodeURIComponent(value)}`,
+    );
+    return pairs.length > 0 ? `${search.page}?${pairs.join('&')}` : search.page;
+  },
+});
+
 /**
  * The bridge sites. Each URL pattern is checked by hand on the site's own search page. When a
  * site's catalog source is switched on (its permission came through), add its ID to
@@ -258,6 +353,7 @@ export const BRIDGE_SITES: readonly BridgeSite[] = Object.freeze([
       },
     },
   },
+  ...EMPLOYER_SEARCHES.map(employerSite),
 ]);
 
 /**
