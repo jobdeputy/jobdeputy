@@ -293,12 +293,33 @@ function containsPhrase(words: string[], needle: string[]): boolean {
   return false;
 }
 
-/** Levels the job title states, ignoring words that belong to the role's own title. */
+/**
+ * #619: the grades that say a level when they come right after the role's title ("Software
+ * Engineer II"). Companies differ on III and up, so those say nothing.
+ */
+const GRADE_OF: Record<string, Seniority[]> = {
+  i: ['junior'],
+  '1': ['junior'],
+  ii: ['junior', 'mid'],
+  '2': ['junior', 'mid'],
+};
+
+/**
+ * Levels the job title states, ignoring words that belong to the role's own title. A level word
+ * wins over a grade ("Senior Software Engineer II" is senior).
+ */
 function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
   const levels = new Set<Seniority>();
   for (const word of jobWords) {
     if (roleWords.has(word)) continue;
     for (const level of LEVEL_OF[word] ?? []) levels.add(level);
+  }
+  if (levels.size > 0) return levels;
+  for (const [at, word] of jobWords.entries()) {
+    if (at === 0 || !roleWords.has(jobWords[at - 1] as string)) continue;
+    // A digit counts only at the title's end: "Engineer, 2 positions" is no grade.
+    if (/^\d$/.test(word) && at !== jobWords.length - 1) continue;
+    for (const level of GRADE_OF[word] ?? []) levels.add(level);
   }
   return levels;
 }

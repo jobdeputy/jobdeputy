@@ -142,6 +142,22 @@ describe('code filter: level', () => {
     );
   });
 
+  it.each([
+    // #619: a grade right after the role's title is a level.
+    ['Backend Engineer II', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer II - Payments', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer 2', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer I', ['senior'], 'not_relevant seniority'],
+    ['Backend Engineer II', ['mid'], 'candidate title_match'],
+    // A level word wins, III and up differ by company, and a count is no grade.
+    ['Senior Backend Engineer II', ['senior'], 'candidate title_match'],
+    ['Backend Engineer III', ['senior'], 'candidate title_match'],
+    ['Backend Engineer, 2 positions', ['senior'], 'candidate title_match'],
+    ['Backend Engineer, Phase II', ['senior'], 'candidate title_match'],
+  ] as const)('reads the grade in %s for %j', (title, levels, expected) => {
+    expect(verdict(job(title), p([...levels]))).toBe(expected);
+  });
+
   it("uses the search settings' levels when the role has none", () => {
     const withSearch = profile({ search: search({ seniority: ['junior'] }) });
     expect(verdict(job('Senior Backend Engineer'), withSearch)).toBe('not_relevant seniority');

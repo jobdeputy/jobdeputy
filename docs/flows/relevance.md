@@ -78,6 +78,8 @@ flowchart TD
 
 **A minimum pay and a job that states none (#615).** Kept, with the reason `pay_not_stated` beside why it matched. It is not ranked below jobs that meet the minimum: the order is the AI score, then the role's priority, then the date. A job is hidden (`salary_below`) only when its stated top is below the minimum in the same currency.
 
+**Levels (#619).** Read from the title: a level word ("Senior", "Staff", "Lead"), else a grade right after the role's own title. "Software Engineer I" is junior; "II" is junior or mid. III and up say nothing, since companies differ. A title with no level is kept.
+
 **Places (#619).** A place with a city keeps jobs in that city; one with a region and no city, jobs in that region; a country alone, any job there. A region is read by the catalog's country packs, as a code or a name ("WA", "Washington", "Washington state"), on both sides. A job is dropped (`place`) only when every place it names is known to be elsewhere. It is kept when its region is unknown ("United States", "Springfield"), when it is remote and open to that country, and when the settings' region is one no pack knows (US, UK and India have packs).
 
 The company limit is a snapshot in `usage` `COMPANY#<companyKey>`: the jobs shown for that company and their rank. A crawl replaces it only if nobody changed it since it was read (a version check), so two crawls cannot both take the same places. A job that closes frees its place.
