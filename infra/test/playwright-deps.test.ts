@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -16,9 +17,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // #622: the browsers' system libraries are 222 MB of Ubuntu packages that every part of the
 // browser tests downloaded. A slow mirror made that take over 20 minutes in 10 of 40 Web runs
 // (2026-12-21) and ran parts out of time: a red PR, and on main a held release. The script now
-// keeps the downloaded packages (the workflow puts the folder in the Actions cache) and puts
-// them back before apt runs. This runs the real script with stand-ins for sudo, pnpm (the
-// install), timeout and fuser.
+// keeps the downloaded packages (the workflow puts the folder in the Actions cache), checks
+// each against Ubuntu's signed list, and puts them back before apt runs. This runs the real
+// script with stand-ins for sudo, pnpm (the install), timeout, fuser, and the three commands
+// of the check (dpkg-deb, apt-cache, sha256sum).
 const ROOT = join(__dirname, '..', '..');
 const SCRIPT = join(ROOT, 'scripts', 'playwright-deps.sh');
 
@@ -28,11 +30,35 @@ let archives: string;
 let debs: string;
 let mirrors: string;
 let log: string;
+let githubEnv: string;
 
 /** A stand-in command on the PATH. */
 function standIn(name: string, body: string) {
   writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
   chmodSync(join(bin, name), 0o755);
+}
+
+/**
+ * A kept package: a file that says what it is in its first line (the stand-in dpkg-deb reads
+ * it). `signed` puts its SHA-256 on the stand-in for Ubuntu's signed list; `as` gives the file
+ * another name than its own.
+ */
+function kept(
+  name: string,
+  version: string,
+  options: { signed?: boolean; body?: string; as?: string } = {},
+): string {
+  mkdirSync(debs, { recursive: true });
+  const content = `${name} ${version} amd64\n${options.body ?? 'the package'}`;
+  const file = options.as ?? `${name}_${version.replace(':', '%3a')}_amd64.deb`;
+  writeFileSync(join(debs, file), content);
+  if (options.signed ?? true) {
+    writeFileSync(
+      join(dir, 'signed', `${name}=${version}`),
+      createHash('sha256').update(content).digest('hex'),
+    );
+  }
+  return file;
 }
 
 beforeEach(() => {
@@ -42,8 +68,10 @@ beforeEach(() => {
   debs = join(dir, 'kept');
   mirrors = join(dir, 'apt-mirrors.txt');
   log = join(dir, 'log');
-  for (const made of [bin, archives]) mkdirSync(made);
+  githubEnv = join(dir, 'github-env');
+  for (const made of [bin, archives, join(dir, 'signed')]) mkdirSync(made);
   writeFileSync(log, '');
+  writeFileSync(githubEnv, '');
   // sudo: copies and writes for real inside the test's folder, and only notes the rest (apt,
   // pkill, dpkg, sed).
   standIn(
@@ -59,14 +87,23 @@ esac`,
   // timeout: runs the command (after its own options and the seconds).
   standIn('timeout', `while [[ "$1" == --* ]]; do shift; done; shift; exec "$@"`);
   standIn('fuser', 'exit 1');
+  standIn('sha256sum', 'shasum -a 256 "$@"');
+  // dpkg-deb -W --showformat=… <file>: what the file says it is.
+  standIn('dpkg-deb', `head -1 "\${@: -1}" | tr -d '\\n'`);
+  // apt-cache show <name>=<version>: the signed list's record, when it has that version.
+  standIn(
+    'apt-cache',
+    `[ -f "$TEST_DIR/signed/$2" ] || { echo "E: Version not found" >&2; exit 100; }
+echo "Package: \${2%%=*}"; echo "SHA256: $(cat "$TEST_DIR/signed/$2")"`,
+  );
   // pnpm … playwright install-deps: notes which packages apt would find already there, then
-  // "downloads" one more; fails for the first $FAIL_TRIES tries.
+  // "downloads" one more (try<N>_1.0_amd64.deb); fails for the first $FAIL_TRIES tries.
   standIn(
     'pnpm',
     `echo "install sees: $(ls "$JD_APT_ARCHIVES" | tr '\\n' ' ')" >> "$LOG"
 tries=$(cat "$TEST_DIR/tries" 2>/dev/null || echo 0); tries=$((tries + 1)); echo "$tries" > "$TEST_DIR/tries"
-[ "$tries" -gt "\${FAIL_TRIES:-0}" ] || exit 1
-touch "$JD_APT_ARCHIVES/new_2.0_amd64.deb"`,
+[ -n "\${NOTHING_NEW:-}" ] || touch "$JD_APT_ARCHIVES/try\${tries}_1.0_amd64.deb"
+[ "$tries" -gt "\${FAIL_TRIES:-0}" ] || exit 1`,
   );
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -86,6 +123,7 @@ function run(env: Record<string, string> = {}): { status: number; out: string } 
           TEST_DIR: dir,
           JD_APT_ARCHIVES: archives,
           JD_APT_MIRRORS: mirrors,
+          GITHUB_ENV: githubEnv,
           ...env,
         },
       },
@@ -98,58 +136,139 @@ function run(env: Record<string, string> = {}): { status: number; out: string } 
 }
 const noted = () => readFileSync(log, 'utf8');
 
+const key = () => readFileSync(githubEnv, 'utf8');
+
 describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => {
   it('puts the kept packages where apt looks, before the install runs', () => {
-    mkdirSync(debs);
-    writeFileSync(join(debs, 'libav_1.0_amd64.deb'), 'kept');
+    kept('libav', '1.0');
+    kept('libgtk', '2:3.24'); // an epoch: apt's file name has %3a for the colon
     const { status, out } = run({ JD_DEBS_DIR: debs });
     expect(status).toBe(0);
-    expect(noted()).toContain('install sees: libav_1.0_amd64.deb');
-    expect(out).toContain('Put 1 kept packages');
+    expect(noted()).toContain('install sees: libav_1.0_amd64.deb libgtk_2%3a3.24_amd64.deb');
+    expect(out).toContain('Put 2 kept packages');
+    // Checked against today's signed list, not the one the runner image came with.
+    expect(noted().indexOf('apt-get update')).toBeLessThan(noted().indexOf('sudo cp'));
   });
 
-  it('keeps what apt has after an install that worked: the kept ones and the new', () => {
-    mkdirSync(debs);
-    writeFileSync(join(debs, 'libav_1.0_amd64.deb'), 'kept');
+  // apt takes a package it finds already downloaded by its size alone, and installs it as
+  // root. So only a file Ubuntu's signed list vouches for may be put there.
+  it('drops a kept package whose content is not what the signed list says', () => {
+    kept('libav', '1.0');
+    const changed = kept('libpng', '1.6', { signed: false });
+    writeFileSync(join(dir, 'signed', 'libpng=1.6'), 'a'.repeat(64));
+    const { status, out } = run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+    expect(status).toBe(0);
+    expect(noted()).toContain('install sees: libav_1.0_amd64.deb \n');
+    expect(out).toContain('Put 1 kept packages where apt looks before it downloads; dropped 1');
+    expect(readdirSync(debs)).not.toContain(changed);
+  });
+
+  it('drops one the signed list no longer has (an older version: apt downloads the new)', () => {
+    kept('libav', '0.9', { signed: false });
+    const { out } = run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+    expect(noted()).toContain('install sees: \n');
+    expect(out).toContain('Put 0 kept packages');
+  });
+
+  it('drops one that goes by another package’s name', () => {
+    // Its content is a real package the list vouches for, but apt would take it for libssl.
+    kept('libav', '1.0', { as: 'libssl_3.0_amd64.deb' });
+    run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+    expect(noted()).toContain('install sees: \n');
+  });
+
+  it('keeps what apt has after an install that worked, and tells the workflow the set changed', () => {
+    kept('libav', '1.0');
     expect(run({ JD_DEBS_DIR: debs }).status).toBe(0);
-    expect(readdirSync(debs).sort()).toEqual(['libav_1.0_amd64.deb', 'new_2.0_amd64.deb']);
-    // Packages apt no longer offers are removed before the copy, so the cache does not grow.
-    expect(noted()).toContain('sudo apt-get autoclean -y');
+    expect(readdirSync(debs).sort()).toEqual(['libav_1.0_amd64.deb', 'try1_1.0_amd64.deb']);
+    expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}\n$/);
+  });
+
+  it('says nothing to the workflow when the set is as it was restored (no save)', () => {
+    kept('libav', '1.0');
+    expect(run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' }).status).toBe(0);
+    expect(readdirSync(debs)).toEqual(['libav_1.0_amd64.deb']);
+    expect(key()).toBe('');
+  });
+
+  it('gives the same set the same name, whichever part saves it', () => {
+    kept('libav', '1.0');
+    run({ JD_DEBS_DIR: debs });
+    const first = key();
+    rmSync(join(debs, 'try1_1.0_amd64.deb'));
+    rmSync(join(archives, 'try1_1.0_amd64.deb'));
+    rmSync(join(dir, 'tries'));
+    writeFileSync(githubEnv, '');
+    run({ JD_DEBS_DIR: debs });
+    expect(key()).toBe(first);
   });
 
   it('starts the folder on the first run, when nothing was kept yet', () => {
     const { status, out } = run({ JD_DEBS_DIR: debs });
     expect(status).toBe(0);
     expect(out).not.toContain('Put ');
-    expect(readdirSync(debs)).toEqual(['new_2.0_amd64.deb']);
+    expect(readdirSync(debs)).toEqual(['try1_1.0_amd64.deb']);
+    expect(key()).toMatch(/^JD_DEBS_KEY=/);
   });
 
   it('reads ~ as the home folder (a workflow’s env does not)', () => {
     expect(run({ JD_DEBS_DIR: '~/kept' }).status).toBe(0);
-    expect(readdirSync(join(dir, 'kept'))).toEqual(['new_2.0_amd64.deb']);
+    expect(readdirSync(join(dir, 'kept'))).toEqual(['try1_1.0_amd64.deb']);
   });
 
   it('keeps nothing when no folder is given (the other workflows), and still installs', () => {
     expect(run().status).toBe(0);
     expect(existsSync(debs)).toBe(false);
     expect(noted()).not.toContain('sudo cp');
+    expect(key()).toBe('');
   });
 
-  it('keeps nothing after an install that never worked, and fails', () => {
+  it('keeps what a failed install did download, for the re-run, and still fails', () => {
+    // The run this is for: a slow mirror, three tries stopped part way. Without this the
+    // re-run would start from nothing against the same mirror.
     const { status } = run({ JD_DEBS_DIR: debs, FAIL_TRIES: '3' });
     expect(status).toBe(1);
-    expect(existsSync(debs)).toBe(false);
     expect(noted().match(/install sees/g)).toHaveLength(3);
+    expect(readdirSync(debs).sort()).toEqual([
+      'try1_1.0_amd64.deb',
+      'try2_1.0_amd64.deb',
+      'try3_1.0_amd64.deb',
+    ]);
+    expect(key()).toMatch(/^JD_DEBS_KEY=/);
   });
 
-  it('switches a runner that reads a list of mirrors to the next mirror (it used to do nothing)', () => {
-    // The hosted runner's sources say mirror+file:/etc/apt/apt-mirrors.txt: no archive URI to
-    // rewrite, so every try went back to the same slow mirror (2026-12-21).
-    writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n');
-    const { status, out } = run({ FAIL_TRIES: '1' });
-    expect(status).toBe(0);
-    expect(readFileSync(mirrors, 'utf8')).toBe('https://archive.ubuntu.com/ubuntu/\tpriority:1\n');
-    expect(out).toContain('Ubuntu sources now use https://archive.ubuntu.com/ubuntu');
+  describe('a later try uses another mirror', () => {
+    const AZURE = 'https://azure.archive.ubuntu.com/ubuntu';
+    const MAIN = 'https://archive.ubuntu.com/ubuntu';
+    const list = () => readFileSync(mirrors, 'utf8');
+
+    it('on a runner that reads a list of mirrors too (the switch used to do nothing there)', () => {
+      // A hosted runner's sources say mirror+file:/etc/apt/apt-mirrors.txt: no archive URI
+      // to rewrite, so every try went back to the same slow mirror (2026-12-21).
+      writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { status, out } = run({ FAIL_TRIES: '1' });
+      expect(status).toBe(0);
+      expect(list()).toBe(`${MAIN}/\tpriority:1\n`);
+      expect(out).toContain(`Ubuntu sources now use ${MAIN}`);
+    });
+
+    it('and never goes back to the one the runner started with', () => {
+      writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { status, out } = run({ FAIL_TRIES: '2' });
+      expect(status).toBe(0);
+      expect(list()).toBe(`${MAIN}/\tpriority:1\n`);
+      expect(out).not.toContain(`Switching the Ubuntu mirror to ${AZURE}`);
+    });
+
+    it('from any other start: Azure’s, then the main archive', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { out } = run({ FAIL_TRIES: '2' });
+      expect(out.indexOf(`Switching the Ubuntu mirror to ${AZURE}`)).toBeGreaterThan(-1);
+      expect(out.indexOf(`Switching the Ubuntu mirror to ${MAIN}`)).toBeGreaterThan(
+        out.indexOf(`Switching the Ubuntu mirror to ${AZURE}`),
+      );
+      expect(list()).toBe(`${MAIN}/\tpriority:1\n`);
+    });
   });
 });
 
@@ -160,8 +279,15 @@ describe('the Web workflow keeps the packages in the cache', () => {
     .split(/\n {2}(?=[a-z-]+:\n)/)
     .slice(1);
   const installing = jobs.filter((job) => job.includes('scripts/playwright-deps.sh'));
+  const PREFIX =
+    'playwright-debs-${' + '{ runner.os }}-${' + '{ steps.playwright.outputs.version }}-';
+  /** The step named `name`, to the next step. */
+  const stepOf = (job: string, name: string) => {
+    const start = job.indexOf(`- name: ${name}\n`);
+    return start === -1 ? '' : job.slice(start, job.indexOf('\n      - ', start + 1));
+  };
 
-  it('in each of the three jobs that install them', () => {
+  it('in each of the three jobs that install them: the newest set is brought back first', () => {
     expect(installing.map((job) => job.split(':')[0])).toEqual([
       'last-failed',
       'browser-tests',
@@ -169,23 +295,16 @@ describe('the Web workflow keeps the packages in the cache', () => {
     ]);
     for (const job of installing) {
       const name = job.split(':')[0];
-      const cache = job.indexOf("- name: Cache the system libraries' packages");
-      expect(cache, name).toBeGreaterThan(job.indexOf('id: playwright'));
-      expect(cache, name).toBeLessThan(job.indexOf('scripts/playwright-deps.sh'));
-      const step = job.slice(cache, job.indexOf('- name:', cache + 1));
+      const step = stepOf(job, "The system libraries' packages kept from an earlier run");
+      expect(step, name).toContain('uses: actions/cache/restore@');
       expect(step, name).toContain('path: ~/.cache/jd-apt-debs');
-      // A new Playwright or a new runner image starts a new entry, seeded from the last.
-      expect(step, name).toContain(
-        'key: playwright-debs-${' +
-          '{ runner.os }}-${' +
-          '{ steps.playwright.outputs.version }}-${' +
-          '{ steps.playwright.outputs.image }}',
-      );
-      expect(step, name).toContain('restore-keys: playwright-debs-');
+      expect(`${step}\n`, name).toContain(`restore-keys: ${PREFIX}\n`);
+      expect(job.indexOf(step), name).toBeGreaterThan(job.indexOf('id: playwright'));
+      expect(job.indexOf(step), name).toBeLessThan(job.indexOf('scripts/playwright-deps.sh'));
     }
   });
 
-  it('and every install is given the folder', () => {
+  it('every install is given the folder', () => {
     for (const job of installing) {
       const runs = job.match(/ {8}run: scripts\/playwright-deps\.sh [^\n]*/g) ?? [];
       const given = job.match(
@@ -193,6 +312,23 @@ describe('the Web workflow keeps the packages in the cache', () => {
       );
       expect(runs).toHaveLength(2);
       expect(given, job.split(':')[0]).toHaveLength(2);
+    }
+  });
+
+  it('a changed set is saved right after the install, whatever its end, before the tests run', () => {
+    for (const job of installing) {
+      const name = job.split(':')[0];
+      const step = stepOf(job, "Keep the system libraries' packages");
+      // always(): a failed install has still left what it downloaded. The key is the set's
+      // own hash, so parts that end with the same set save one entry, and an unchanged set
+      // (no JD_DEBS_KEY) saves nothing.
+      expect(step, name).toContain("if: always() && env.JD_DEBS_KEY != ''");
+      expect(step, name).toContain('uses: actions/cache/save@');
+      expect(step, name).toContain(['key: ', PREFIX, '$', '{{ env.JD_DEBS_KEY }}'].join(''));
+      const installs = job.lastIndexOf('run: scripts/playwright-deps.sh');
+      // No other step between the last install and the save (comments aside).
+      expect(job.indexOf(step), name).toBeGreaterThan(installs);
+      expect(job.slice(installs, job.indexOf(step)).match(/\n {6}- /g) ?? [], name).toHaveLength(0);
     }
   });
 });
