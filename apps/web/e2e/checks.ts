@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** The page must fit the screen width: nothing may push it into a sideways scroll. */
 export async function expectNoHorizontalScroll(page: Page) {
@@ -53,6 +53,35 @@ export async function openHome(page: Page) {
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
 }
 
+/** Pages whose clock a test installed (`page.clock.install`): `serverWork` may move it on. */
+const ownClock = new WeakSet<Page>();
+
+/** Says this page's clock is the test's own (installed, and running), so `serverWork` moves it on. */
+export function hasOwnClock(page: Page) {
+  ownClock.add(page);
+}
+
+/** How far `serverWork` moves the page's clock on between two looks at the screen. */
+const CLOCK_STEP = 250;
+
+/**
+ * #622: waits for `shown`, which the test build's server shows only after its own work (a résumé
+ * checked, a link read, a résumé tailored: each takes seconds in src/lib/api/fake.ts, and the
+ * screens ask about it every 2 s). Where the test installed the page's clock (`hasOwnClock`),
+ * that time passes on the page's clock instead of the wall's, in short steps until `shown` is on
+ * screen: every timer still fires, in its order, so the screen passes through the same states.
+ * These waits were most of the browser tests' time. On a page with the real clock, and once the
+ * steps are used up, it is the plain wait: slower, never different.
+ */
+export async function serverWork(page: Page, shown: Locator, timeout = 15_000) {
+  if (ownClock.has(page)) {
+    for (let ran = 0; ran < timeout && !(await shown.isVisible()); ran += CLOCK_STEP) {
+      await page.clock.runFor(CLOCK_STEP);
+    }
+  }
+  await shown.waitFor({ timeout });
+}
+
 /** #473: the set-up's first screen, the résumé. */
 export const FIRST_STEP = /begin with your résumé/;
 
@@ -87,10 +116,10 @@ export async function passResumeStep(page: Page) {
     mimeType: 'application/pdf',
     buffer: Buffer.alloc(184_320, 'a'),
   });
-  await page
-    .getByRole('list', { name: 'Your résumé' })
-    .getByText('Ready', { exact: true })
-    .waitFor({ timeout: 15_000 });
+  await serverWork(
+    page,
+    page.getByRole('list', { name: 'Your résumé' }).getByText('Ready', { exact: true }),
+  );
   await moveToStep(page, 'Continue', 'How actively are you looking?');
 }
 
@@ -114,9 +143,10 @@ export async function skipToReview(page: Page) {
 /** #473: the profile check confirmed (its name from the résumé): the app opens on Matches. */
 export async function confirmProfile(page: Page) {
   await page.getByRole('button', { name: 'Confirm and start searching' }).click();
-  await page
-    .getByRole('heading', { level: 1, name: 'The best jobs at each company.' })
-    .waitFor({ timeout: 15_000 });
+  await serverWork(
+    page,
+    page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
+  );
 }
 
 /**
