@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Job } from '@jobdeputy/db';
 import type { RelevanceJob, RelevanceProfile } from '@jobdeputy/llm';
 import { RELEVANCE_RESUME_CHARS } from '@jobdeputy/llm';
-import type { FilterPlace, FilterProfile } from './code-filter.js';
+import { type FilterPlace, type FilterProfile, NOTE_REASONS } from './code-filter.js';
 
 /**
  * T08d: what the relevance task is sent. The model sees short IDs (`r1`, `j1`) only; these
@@ -69,7 +69,8 @@ export function modelJob(job: Job, id: string, user: ModelProfile): RelevanceJob
     user.profile.roles.map((r) => [user.roleIds.get(r.id), `"${r.title}"`] as const),
   );
   const matched = (job.filter?.roleIds ?? []).flatMap((r) => titles.get(r) ?? []);
-  const reasons = (job.filter?.reasons ?? []).join(', ');
+  // #615: how it matched only; what else a kept job says (its pay, its sponsor) isn't a hint.
+  const reasons = (job.filter?.reasons ?? []).filter((r) => !NOTE_REASONS.has(r)).join(', ');
   const salary = job.salary
     ? `${[job.salary.min, job.salary.max].filter((n) => n !== undefined).join('-')} ${job.salary.currency} per ${job.salary.period}`
     : undefined;

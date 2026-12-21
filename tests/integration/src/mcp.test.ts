@@ -85,6 +85,7 @@ describe('the MCP server (#122, deployed)', () => {
       'get_overview',
       'get_profile',
       'get_search',
+      'get_search_settings',
       'get_tailoring',
       'get_tailoring_packet',
       'list_applications',
@@ -97,7 +98,9 @@ describe('the MCP server (#122, deployed)', () => {
       'save_drafts',
       'save_letter_draft',
       'save_ratings',
+      'save_search_settings',
       'save_skills',
+      'save_target_roles',
       'search_jobs',
       'set_application_stage',
     ]);
@@ -160,6 +163,30 @@ describe('the MCP server (#122, deployed)', () => {
       lastName: 'Lovelace',
       skills: ['Go', 'Rust'],
     });
+    // #615: what she is looking for, on the deployed grants: a put of the settings, a put and a
+    // delete of a role (its count, audit entry and guard with each), read back; hers alone.
+    const save = async (name: string, args: object) => {
+      const { result } = (await mcp(alice.accessToken, 'tools/call', { name, arguments: args }))
+        .body;
+      expect(result.isError, `${name}: ${result.content?.[0]?.text}`).toBeFalsy();
+      return JSON.parse(result.content[0].text);
+    };
+    await save('save_search_settings', {
+      minSalary: { amount: 150_000, currency: 'USD', period: 'year' },
+    });
+    await save('save_search_settings', { sponsorsOnly: true });
+    const { added: newRoles } = await save('save_target_roles', {
+      add: [{ title: 'Software Engineer', seniority: ['senior'] }, { title: 'Data Engineer' }],
+    });
+    await save('save_target_roles', {
+      update: [{ roleId: newRoles[0].roleId, altTitles: ['SDE'] }],
+      remove: [newRoles[1].roleId],
+    });
+    expect(await call('get_search_settings')).toMatchObject({
+      search: { minSalary: { amount: 150_000 }, sponsorsOnly: true },
+      roles: [{ title: 'Software Engineer', altTitles: ['SDE'], seniority: ['senior'] }],
+    });
+    expect((await callApi(api, 'GET', 'me/roles', bob.accessToken)).body.roles).toEqual([]);
     // #273 save_answers: answers to Alice's own questions, on the deployed grants. Her first
     // creates the item (an update on condition there is none), the day counted, the guard
     // checked; the same question again keeps the saved answer. Only she sees them.

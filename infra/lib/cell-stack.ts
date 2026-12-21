@@ -5,6 +5,7 @@ import {
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
   MONITOR_CLIENT_ID_ENV,
+  PREFERENCE_ATTRIBUTES,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
   TEST_FIXTURES_PREFIX,
@@ -2049,9 +2050,24 @@ export class CellStack extends Stack {
         }),
       );
       usersTable.grant(mcpApi.fn, 'dynamodb:GetItem');
-      // #498: Query too, for the person's target roles (their bridge links' keywords). Reads only.
-      preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:Query');
-      usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
+      // #498: Query too, for the person's target roles (their bridge links' keywords). #615: and
+      // DeleteItem, for a role removed (save_target_roles). IAM can't pin the sort key (0024): the
+      // delete's own condition (`type` is `role`, PreferencesRepository.deleteRole) keeps it to roles.
+      preferencesTable.grant(
+        mcpApi.fn,
+        'dynamodb:GetItem',
+        'dynamodb:Query',
+        'dynamodb:DeleteItem',
+      );
+      // One grant for all it does with `usage` (each write is explained below): a statement each
+      // would take the role past an inline policy's size, and CDK would add a managed policy.
+      usageTable.grant(
+        mcpApi.fn,
+        'dynamodb:Query',
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:UpdateItem',
+      );
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       crawlsTable.grant(mcpApi.fn, 'dynamodb:Query');
@@ -2063,7 +2079,6 @@ export class CellStack extends Stack {
       // usage GetItem of the packet: no new right.
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
-      usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       // save_skills and save_answers (#273): an update of a profile's `skills`, conditioned on
       // `type` being `profile` (ProfileRepository.setSkills), or of the questions' `entries`,
       // conditioned on `type` being `questions` or on there being no item yet (addAgentAnswers:
@@ -2106,6 +2121,20 @@ export class CellStack extends Stack {
           },
         }),
       );
+      // #615 save_search_settings and save_target_roles: the profile API's own transactions on
+      // `preferences`: a put of the search settings or a role, only with their attributes (never
+      // `AI_SETTINGS`' or `CRAWL_SETTINGS`'), a role's delete (above), the roles' count (usage
+      // UpdateItem, above), the audit entry (PutItem, above) and the grant's guard.
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [preferencesTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PREFERENCE_ATTRIBUTES] },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       // find_jobs: starting a search is the searches API's own transaction (crawls.startCrawl):
       // the crawl (PutItem; GetItem and UpdateItem to find and end a stale one), the page it
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
@@ -2135,7 +2164,6 @@ export class CellStack extends Stack {
         }),
       );
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-      usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // #240 (0027): no right to the AI-keys table at all, nor KMS: an agent never uses the
       // person's own key (or the platform's model), so this server never asks whether one works.
       mcpApi.fn.addToRolePolicy(

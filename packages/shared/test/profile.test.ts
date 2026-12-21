@@ -82,6 +82,12 @@ describe('searchInput', () => {
     expect(searchInput.parse(input)).toEqual(input);
   });
 
+  it('#615: takes only known sponsors, off (absent) unless given', () => {
+    expect(searchInput.parse({ version: 0, sponsorsOnly: true }).sponsorsOnly).toBe(true);
+    expect(searchInput.parse({ version: 0 })).not.toHaveProperty('sponsorsOnly');
+    expect(searchInput.safeParse({ version: 0, sponsorsOnly: 'yes' }).success).toBe(false);
+  });
+
   it.each([
     ['bad workplace', { version: 0, workplace: ['office'] }],
     [

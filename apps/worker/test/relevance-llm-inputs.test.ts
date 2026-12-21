@@ -81,6 +81,14 @@ describe('modelJob', () => {
       hints: ['matches target role "Backend Engineer" (title_match)'],
     });
   });
+
+  it('#615: leaves what a kept job says of its pay and sponsor out of the hint', () => {
+    const reasons = ['title_match', 'sponsor_record', 'pay_not_stated'];
+    const noted = { ...job, filter: { ...job.filter, reasons } } as unknown as Job;
+    expect(modelJob(noted, 'j1', modelProfile(user)).hints).toEqual([
+      'matches target role "Backend Engineer" (title_match)',
+    ]);
+  });
 });
 
 describe('inputsHash', () => {

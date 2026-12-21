@@ -34,6 +34,7 @@ import {
 import type { FormSpec } from './profile-form.tsx';
 import { RolesForm } from './roles-form.tsx';
 import { SkillsSection } from './skills-section.tsx';
+import { SponsorGroup } from './sponsor-group.tsx';
 
 /**
  * The Profile page (#33, the round 7 prototype's profile-preview; #53 adds Application answers): what the deputy knows about the
@@ -107,7 +108,8 @@ function AboutYou({ profile, say }: { profile: Profile; say: (words: string) => 
 /** A section of the page (the prototype's `.profile-section`): its icon, title and line, then its groups. */
 /**
  * Job preferences (#33 piece 6a3): what the deputy looks for. Its Target roles group lists the
- * titles it searches for; Edit opens the set-up's roles editor in place (`RolesForm`).
+ * titles it searches for; Edit opens the set-up's roles editor in place (`RolesForm`). #615: then
+ * whether to show only employers known to sponsor (`SponsorGroup`).
  */
 function JobPreferences({ say }: { say: (words: string) => void }) {
   const text = copy.profilePage.preferences;
@@ -144,6 +146,7 @@ function JobPreferences({ say }: { say: (words: string) => void }) {
         }
         editor={(done) => <RolesEditor saved={roles.data ?? []} {...done} />}
       />
+      <SponsorGroup say={say} />
     </Section>
   );
 }

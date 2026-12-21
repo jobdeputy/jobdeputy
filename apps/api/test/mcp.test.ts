@@ -70,6 +70,15 @@ function deps(over: Partial<McpDeps> = {}) {
     saveSkillAnswers: vi.fn(async () => ok({ recorded: [], cleared: [], alreadyHave: [] })),
     skillContext: vi.fn(async () => ({ answers: [], held: [] })),
     jobSkills: vi.fn(async () => []),
+    preferences: {
+      saveSearch: vi.fn(async (_u, input) => ok({ ...input, version: 2 })),
+      createRole: vi.fn(async (_u, input) => ({
+        ...ok({ ...input, roleId: 'R' }),
+        statusCode: 201,
+      })),
+      updateRole: vi.fn(async () => ok({})),
+      deleteRole: vi.fn(async () => ({ statusCode: 204, headers: {}, body: '' })),
+    },
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
     tailoringPacket: vi.fn(async () => ok({ companyKey: 'greenhouse:acme', jobs: [] })),
@@ -185,6 +194,7 @@ describe('the MCP server (#122)', () => {
       'get_overview',
       'get_profile',
       'get_search',
+      'get_search_settings',
       'get_tailoring',
       'get_tailoring_packet',
       'list_applications',
@@ -197,8 +207,10 @@ describe('the MCP server (#122)', () => {
       'save_drafts',
       'save_letter_draft',
       'save_ratings',
+      'save_search_settings',
       'save_skill_answers',
       'save_skills',
+      'save_target_roles',
       'search_jobs',
       'set_application_stage',
     ]);
@@ -235,8 +247,10 @@ describe('the MCP server (#122)', () => {
       'save_drafts',
       'save_letter_draft',
       'save_ratings',
+      'save_search_settings',
       'save_skill_answers',
       'save_skills',
+      'save_target_roles',
       'set_application_stage',
     ]);
   });
@@ -893,6 +907,66 @@ describe('save_skills (#273)', () => {
       const { body } = await rpc(d, 'tools/call', { name: 'save_skills', arguments: { skills } });
       expect(body.result?.isError ?? body.error).toBeTruthy();
       expect(d.addSkill).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('save_search_settings and save_target_roles (#615)', () => {
+  const settings = {
+    version: 1,
+    locations: [{ country: 'US' }],
+    workplace: [],
+    employmentTypes: [],
+    seniority: [],
+    excludeKeywords: [],
+  };
+  const saved = vi.fn(async (e: { routeKey: string }) =>
+    ok(e.routeKey === 'GET /me/roles' ? { roles: [] } : settings),
+  );
+
+  it('saves for the caller on what is saved, and links the profile page', async () => {
+    const { d } = deps({ profile: saved as never });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'save_search_settings',
+      arguments: { sponsorsOnly: true },
+    });
+    expect(d.preferences?.saveSearch).toHaveBeenCalledWith(
+      'user-1',
+      { ...settings, sponsorsOnly: true },
+      'req-1',
+    );
+    expect(JSON.parse(body.result.content[0].text).saved).toEqual({ sponsorsOnly: true });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/profile');
+  });
+
+  it('refuses what the routes refuse, before anything is written', async () => {
+    const { d } = deps({ profile: saved as never });
+    for (const [name, args] of [
+      ['save_search_settings', { workplace: ['office'] }],
+      ['save_search_settings', { minSalary: { amount: -1, currency: 'USD', period: 'year' } }],
+      [
+        'save_search_settings',
+        { locations: Array.from({ length: 21 }, () => ({ country: 'US' })) },
+      ],
+      ['save_target_roles', { add: [{ title: ' ' }] }],
+      ['save_target_roles', { remove: ['nope'] }],
+      ['save_target_roles', { add: Array.from({ length: 11 }, (_, i) => ({ title: `T${i}` })) }],
+    ] as const) {
+      const { body } = await rpc(d, 'tools/call', { name, arguments: args });
+      expect(body.result?.isError ?? body.error, JSON.stringify(args)).toBeTruthy();
+    }
+    expect(d.preferences?.saveSearch).not.toHaveBeenCalled();
+    expect(d.preferences?.createRole).not.toHaveBeenCalled();
+    expect(d.preferences?.deleteRole).not.toHaveBeenCalled();
+  });
+
+  it('tells the assistant to ask first', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const tools = body.result.tools as { name: string; description: string }[];
+    for (const name of ['save_search_settings', 'save_target_roles']) {
+      expect(tools.find((t) => t.name === name)?.description).toMatch(
+        /only once (they|the person) confirm/,
+      );
     }
   });
 });
@@ -2712,6 +2786,8 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
     save_skill_answers: { answers: [{ skill: 'Rust', answer: 'learning' }] },
+    save_search_settings: { sponsorsOnly: true },
+    save_target_roles: { add: [{ title: 'Software Engineer' }] },
     application_packet: { jobId: JOB },
     record_application: { jobId: JOB },
     report_auto_apply_failure: { autoApplyId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2A' },
@@ -2743,6 +2819,8 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveSkillAnswers,
         d.skillContext,
         d.jobSkills,
+        d.preferences?.saveSearch,
+        d.preferences?.createRole,
         d.saveRatings,
         d.saveAnswers,
         d.applicationPacket,

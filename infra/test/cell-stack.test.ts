@@ -1,6 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOCAL_WEB_ORIGIN, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared';
+import {
+  LOCAL_WEB_ORIGIN,
+  PREFERENCE_ATTRIBUTES,
+  WEB_SIGN_IN_CALLBACK_PATH,
+} from '@jobdeputy/shared';
 import {
   EXTENSION_API_ROUTES,
   EXTENSION_DEV_IDS,
@@ -680,15 +684,33 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server only read the search settings and roles, for the bridge links (#498)', () => {
+  it('lets the MCP server read the search settings and roles, and write only those (#498, #615)', () => {
     const onPreferences = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))
       .flatMap(
         ([, policy]) => policy.Properties.PolicyDocument.Statement as Record<string, unknown>[],
       )
-      .filter((st) => JSON.stringify(st.Resource).includes('PreferencesTable'))
-      .flatMap((st) => [st.Action].flat());
-    expect([...new Set(onPreferences)].sort()).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
+      .filter((st) => JSON.stringify(st.Resource).includes('PreferencesTable'));
+    expect(
+      onPreferences
+        .filter((st) => !st.Condition)
+        .flatMap((st) => [st.Action].flat())
+        .sort(),
+    ).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:Query']);
+    // #615 save_search_settings and save_target_roles: a put only with those items' attributes
+    // (the delete's own condition keeps it to roles: PreferencesRepository.deleteRole).
+    expect(onPreferences.filter((st) => st.Condition)).toMatchObject([
+      {
+        Action: 'dynamodb:PutItem',
+        Condition: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PREFERENCE_ATTRIBUTES] },
+        },
+      },
+    ]);
+    // Never the AI model's setting or the crawl limits, which share the table.
+    for (const other of ['defaultSource', 'dailyLimit', 'companyJobsLimit']) {
+      expect(PREFERENCE_ATTRIBUTES).not.toContain(other);
+    }
   });
 
   it('lets the MCP server read, change a stage, start a search and save a draft with no AI, never reading or decrypting a key (#122, #240, #273)', () => {
@@ -698,6 +720,8 @@ describe('least privilege (T04)', () => {
       'dynamodb:BatchGetItem',
       // #236 (0027): the grant's write guard, inside each agent write's transaction.
       'dynamodb:ConditionCheckItem',
+      // #615 save_target_roles: a role removed (preferences only, below).
+      'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       // #122 write tools (0023, amended 2026-11-29): set_application_stage's own transaction.
       'dynamodb:PutItem',
@@ -732,6 +756,7 @@ describe('least privilege (T04)', () => {
       'Crawls',
       'Documents',
       'Jobs',
+      'Preferences',
       'Sources',
       'Usage',
       'Users',
