@@ -803,8 +803,6 @@ export const en = {
     status: {
       title: 'How actively are you looking?',
       line: 'So your deputy knows how hard to push.',
-      /** #473: a quiet opt-in under the options. */
-      alerts: 'Email me new matches every day.',
       options: {
         active: 'Actively looking',
         open: 'Open to offers',
