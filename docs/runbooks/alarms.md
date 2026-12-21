@@ -196,6 +196,13 @@ The audit checks the lockfile against advisories published since the last push. 
 
 **DID NOT RUN or "did not finish":** the npm registry was unreachable or `pnpm audit` broke. Re-run; if it repeats, run `pnpm audit` locally.
 
+## Nightly secret scan failed
+
+Gitleaks found something that looks like a secret in the repository's history (#622: CI scans each push's new commits; Nightly scans all of them, so this is usually a new gitleaks rule matching an old commit). Open the run: the job's log names the file, the commit and the rule, with the value hidden.
+
+1. **A real secret:** treat it as leaked, whatever its age. Revoke or rotate it first, then remove it from the code. History is public and stays as it is.
+2. **Not a secret** (a test value, a hash): change the value so it no longer matches (the tests build theirs from repeated letters), or add the finding's fingerprint to `.gitleaksignore` with a line saying why.
+
 ## Nightly real-board check failed
 
 One public board per catalog adapter could not be read (#373). See [catalog.md](catalog.md#the-nightly-real-board-check).
