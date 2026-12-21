@@ -15,6 +15,10 @@ import { companyName, type JobSummary, saveFollowUp } from '@/lib/api/jobs.ts';
 
 const text = copy.applicationsPage.list.followUp;
 
+/** A contact's links: seen as links, and tall enough to tap. */
+const LINK =
+  'inline-flex min-h-11 items-center font-[650] text-green-ink underline underline-offset-4';
+
 /** The person's own zone: the device's, even one with no name (an unknown one can't be named). */
 const HERE = undefined;
 
@@ -138,16 +142,18 @@ export function FollowUpSection({
             </p>
           )}
           {contact ? (
-            <ul className="m-0 grid list-none gap-1 p-0 text-sm [overflow-wrap:anywhere]">
+            <ul className="m-0 grid list-none p-0 text-sm [overflow-wrap:anywhere]">
               {contact.name && <li>{contact.name}</li>}
               {contact.email && (
                 <li>
-                  <a href={`mailto:${contact.email}`}>{contact.email}</a>
+                  <a href={`mailto:${contact.email}`} className={LINK}>
+                    {contact.email}
+                  </a>
                 </li>
               )}
               {contact.link && (
                 <li>
-                  <a href={contact.link} target="_blank" rel="noopener noreferrer">
+                  <a href={contact.link} target="_blank" rel="noopener noreferrer" className={LINK}>
                     {text.link}
                     <span className="sr-only"> {text.newTab}</span>
                   </a>
