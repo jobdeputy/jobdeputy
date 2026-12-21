@@ -110,8 +110,17 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: (page) => uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready'),
   },
-  // #52: Matches, where the app opens (empty, pointing to Search), and Search before any link.
+  // #52: Matches, where the app opens (empty, pointing to Search; #548: what the deputy looks for
+  // above it), and Search before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
+  // #548: the empty Matches leads with what the deputy looks for; its job titles edited in place.
+  {
+    name: 'matches-looking-for-edit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toLookingForEdit,
+  },
   { name: 'search', path: '/', open: 'Get started free', still: true, steps: toSearch },
   // #498: Search's Also search here: Amazon's own search with the person's filters, in the
   // window (the block scrolled into view).
@@ -981,6 +990,18 @@ async function toJobs(page: Page) {
   await toFinal(page);
   await confirmProfile(page);
   await page.getByRole('link', { name: 'Go to Search' }).waitFor();
+  // #548: what the deputy looks for, read: its level, and its job titles' Edit.
+  const card = page.getByRole('region', { name: 'Your deputy is looking for' });
+  await card.getByText('Level', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
+}
+
+/** #548: the empty Matches' job titles open for editing, in place. */
+async function toLookingForEdit(page: Page) {
+  await toJobs(page);
+  const card = page.getByRole('region', { name: 'Your deputy is looking for' });
+  await card.getByRole('button', { name: 'Edit Job titles' }).click();
+  await card.getByRole('button', { name: 'Save' }).waitFor();
 }
 
 /** A jobs tab (#52), from the tab row. */

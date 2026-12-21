@@ -131,6 +131,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page).toHaveTitle('Matches · JobDeputy');
   const tabs = page.getByRole('navigation', { name: 'Jobs' });
   await expect(tabs.getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'page');
+  // #548: not an empty screen: what the deputy looks for comes first, its job titles editable.
+  const lookingFor = page.getByRole('region', { name: 'Your deputy is looking for' });
+  await expect(lookingFor.getByRole('button', { name: 'Edit Job titles' })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('link', { name: 'Go to Search' }).click();
