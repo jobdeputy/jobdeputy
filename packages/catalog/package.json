@@ -15,7 +15,10 @@
     "import:titles": "tsx scripts/import-titles.ts",
     "build:titles": "tsx scripts/build-titles.ts",
     "measure:labelled": "tsx scripts/measure-labelled.ts",
-    "spot-check:labelled": "tsx scripts/spot-check-labelled.ts"
+    "spot-check:labelled": "tsx scripts/spot-check-labelled.ts",
+    "coverage:lca": "tsx scripts/lca-counts.ts",
+    "coverage:employers": "tsx scripts/coverage-employers.ts",
+    "measure:coverage": "tsx scripts/measure-coverage.ts"
   },
   "dependencies": {
     "@jobdeputy/shared": "workspace:*"
