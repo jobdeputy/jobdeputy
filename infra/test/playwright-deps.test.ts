@@ -50,7 +50,7 @@ function kept(
 ): string {
   mkdirSync(debs, { recursive: true });
   const content = `${name} ${version} amd64\n${options.body ?? 'the package'}`;
-  const file = options.as ?? `${name}_${version.replace(':', '%3a')}_amd64.deb`;
+  const file = options.as ?? `${name}_${version.replaceAll(':', '%3a')}_amd64.deb`;
   writeFileSync(join(debs, file), content);
   if (options.signed ?? true) {
     writeFileSync(
