@@ -207,14 +207,40 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # #622: the system libraries are 222 MB of Ubuntu packages, downloaded by every part. A slow
+      # mirror made that take over 20 minutes in 10 of 40 runs (2026-12-21), which ran a part
+      # out of time: red on a PR, and on main a held release. The downloaded packages are kept
+      # in the cache: the newest set is brought back here, the install script checks each file
+      # against Ubuntu's signed list before apt may use it, and apt downloads only the rest.
+      - name: The system libraries' packages kept from an earlier run
+        if: steps.previous.outputs.count != '0'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          # Never there as such: the newest entry of this Playwright version is taken.
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-newest
+          restore-keys: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-
       - name: Install the browsers and their system libraries
         if: steps.previous.outputs.count != '0' && steps.browsers.outputs.cache-hit != 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps chromium firefox webkit
       - name: Install the browsers' system libraries
         if: steps.previous.outputs.count != '0' && steps.browsers.outputs.cache-hit == 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install-deps chromium firefox webkit
+      # Right after the install, whatever its end, and before the tests: a part that then runs
+      # out of time has still left its packages for the re-run. Only when the set changed (the
+      # script says so with JD_DEBS_KEY, a hash of the set).
+      - name: Keep the system libraries' packages
+        if: always() && env.JD_DEBS_KEY != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ env.JD_DEBS_KEY }}
       - name: Those tests again, on their devices
         if: steps.previous.outputs.count != '0'
         env:
@@ -297,14 +323,39 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # #622: the system libraries are 222 MB of Ubuntu packages, downloaded by every part. A slow
+      # mirror made that take over 20 minutes in 10 of 40 runs (2026-12-21), which ran a part
+      # out of time: red on a PR, and on main a held release. The downloaded packages are kept
+      # in the cache: the newest set is brought back here, the install script checks each file
+      # against Ubuntu's signed list before apt may use it, and apt downloads only the rest.
+      - name: The system libraries' packages kept from an earlier run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          # Never there as such: the newest entry of this Playwright version is taken.
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-newest
+          restore-keys: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-
       - name: Install the browsers and their system libraries
         if: steps.browsers.outputs.cache-hit != 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps chromium firefox webkit
       - name: Install the browsers' system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install-deps chromium firefox webkit
+      # Right after the install, whatever its end, and before the tests: a part that then runs
+      # out of time has still left its packages for the re-run. Only when the set changed (the
+      # script says so with JD_DEBS_KEY, a hash of the set).
+      - name: Keep the system libraries' packages
+        if: always() && env.JD_DEBS_KEY != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ env.JD_DEBS_KEY }}
       # Main's screenshots (saved by "Keep main's screenshots" below): the suite's teardown
       # (e2e/compare-screenshots.ts) lists which of this part's shots differ, so the PR comment
       # shows only those. Those of the main commit the PR is tested on, else the newest (main's
@@ -413,14 +464,39 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # #622: the system libraries are 222 MB of Ubuntu packages, downloaded by every part. A slow
+      # mirror made that take over 20 minutes in 10 of 40 runs (2026-12-21), which ran a part
+      # out of time: red on a PR, and on main a held release. The downloaded packages are kept
+      # in the cache: the newest set is brought back here, the install script checks each file
+      # against Ubuntu's signed list before apt may use it, and apt downloads only the rest.
+      - name: The system libraries' packages kept from an earlier run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          # Never there as such: the newest entry of this Playwright version is taken.
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-newest
+          restore-keys: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-
       - name: Install the browsers and their system libraries
         if: steps.browsers.outputs.cache-hit != 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps chromium firefox webkit
       - name: Install the browsers' system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
         # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        env:
+          JD_DEBS_DIR: ~/.cache/jd-apt-debs
         run: scripts/playwright-deps.sh @jobdeputy/web install-deps chromium firefox webkit
+      # Right after the install, whatever its end, and before the tests: a part that then runs
+      # out of time has still left its packages for the re-run. Only when the set changed (the
+      # script says so with JD_DEBS_KEY, a hash of the set).
+      - name: Keep the system libraries' packages
+        if: always() && env.JD_DEBS_KEY != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jd-apt-debs
+          key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ env.JD_DEBS_KEY }}
       # Every device is asked; the comparisons skip themselves on all but their three.
       - name: Compare the screens with their approved looks
         run: pnpm --filter @jobdeputy/web test:e2e --grep "looks as approved"
