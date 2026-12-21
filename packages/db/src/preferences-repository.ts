@@ -4,6 +4,7 @@ import type { CreateRoleInput, SearchInput } from '@jobdeputy/shared';
 import { ulid } from 'ulid';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt } from './client.js';
+import { type GrantGuardItem, isGuardFailure, withGrantGuard } from './grant-repository.js';
 import { ConcurrentUpdateError, transactWrite } from './transact.js';
 import {
   countDown,
@@ -49,6 +50,8 @@ export class PreferencesRepository {
     fields: SearchFields,
     expectedVersion: number,
     audit: AuditWrite,
+    /** #615: an assistant's save (save_search_settings): its grant's guard. */
+    guard?: GrantGuardItem,
   ): Promise<Search> {
     return putVersioned(
       this.client,
@@ -58,6 +61,8 @@ export class PreferencesRepository {
       expectedVersion,
       this.now(),
       audit,
+      [],
+      guard,
     );
   }
 
@@ -87,6 +92,8 @@ export class PreferencesRepository {
     fields: CreateRoleInput,
     maxRoles: number,
     audit: (roleId: string) => AuditWrite,
+    /** #615: an assistant's add (save_target_roles): its grant's guard. */
+    guard?: GrantGuardItem,
   ): Promise<Role> {
     const usage = this.usage();
     for (let round = 0; round < 2; round += 1) {
@@ -105,9 +112,10 @@ export class PreferencesRepository {
           now,
           audit(roleId),
           [countUp(usage, userId, ROLES_SK, maxRoles, now.toISOString())],
+          guard,
         );
       } catch (error) {
-        if (!cancelledAt(error, 2)) throw error;
+        if (isGuardFailure(error) || !cancelledAt(error, 2)) throw error;
         const seen = await getUsageCounter(this.client, usage, userId, ROLES_SK);
         const actual = (await this.listRoles(userId)).length;
         if (actual >= maxRoles) throw new RoleLimitError(`At most ${maxRoles} roles`);
@@ -132,6 +140,8 @@ export class PreferencesRepository {
     fields: CreateRoleInput,
     expectedVersion: number,
     audit: AuditWrite,
+    /** #615: an assistant's change (save_target_roles): its grant's guard. */
+    guard?: GrantGuardItem,
   ): Promise<Role | undefined> {
     if (!(await this.getRole(userId, roleId))) return undefined;
     return putVersioned(
@@ -142,27 +152,41 @@ export class PreferencesRepository {
       expectedVersion,
       this.now(),
       audit,
+      [],
+      guard,
     );
   }
 
   /** False if the role did not exist (for this user). Audited in the same transaction. */
-  async deleteRole(userId: string, roleId: string, audit: AuditWrite): Promise<boolean> {
+  async deleteRole(
+    userId: string,
+    roleId: string,
+    audit: AuditWrite,
+    /** #615: an assistant's removal (save_target_roles): its grant's guard. */
+    guard?: GrantGuardItem,
+  ): Promise<boolean> {
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
+      await withGrantGuard(
+        [
           {
             Delete: {
               TableName: this.tableName,
               Key: { userId, sk: `${ROLE_PREFIX}${roleId}` },
-              ConditionExpression: 'attribute_exists(userId)',
+              // #615: a role only (`type`), so no other preferences item is ever deleted here.
+              ConditionExpression: 'attribute_exists(userId) AND #type = :role',
+              ExpressionAttributeNames: { '#type': 'type' },
+              ExpressionAttributeValues: { ':role': 'role' },
             },
           },
           auditPut(audit, userId, this.now()),
           countDown(this.usage(), userId, ROLES_SK, this.now().toISOString()),
         ],
-      });
+        guard,
+        (all) => transactWrite(this.client, { TransactItems: all }),
+      );
       return true;
     } catch (error) {
+      if (isGuardFailure(error)) throw error;
       if (cancelledAt(error, 0)) return false;
       throw error;
     }

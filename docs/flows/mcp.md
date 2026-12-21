@@ -120,6 +120,36 @@ sequenceDiagram
 
 `save_skills` adds up to 10 skills the person confirmed to their profile (scope `skills:write`). It reads the profile once, skips any skill already there (in any case), and adds the rest one at a time through the profile API's own `addSkill`, which refuses while the account is being deleted. Each add is one transaction: an update of the profile's `skills` alone at the version read (`ProfileRepository.setSkills`, never a put of the item), its `profile.skillAdded` audit entry (`client` `mcp`, the platform and grant), and the grant's write guard last; a failed guard answers `consent_required`. A full profile (`MAX_SKILLS`) or no profile yet stops it; when some went in first, the answer lists `added`, `notAdded` and the reason.
 
+## Saving what the person is looking for (#615)
+
+Three tools (`apps/api/src/preference-tools.ts`). `get_search_settings` (scope `profile:read`, read-only) gives the saved search settings and the target roles with their IDs. `save_search_settings` and `save_target_roles` (scope `preferences:write`) save what the person said, after the assistant says it back and they confirm.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant A as Assistant
+  participant M as MCP server
+  participant D as preferences, usage, audit, agent-grants
+  P->>A: "Senior SDE, Washington or remote, $150K or more, sponsors H-1B"
+  A->>M: get_search_settings
+  M->>D: GetItem SEARCH, Query ROLE#
+  A->>P: says back what it will save
+  P->>A: yes
+  A->>M: save_target_roles {add, update, remove}
+  M->>D: per role, one transaction: the role, its count, the audit entry, the grant's guard
+  A->>M: save_search_settings {only what changes}
+  M->>D: GetItem SEARCH, then one transaction: SEARCH at that version, the audit entry, the guard
+  Note over A,M: a grant without preferences:write answers consent_required with its link;<br/>the person ticks it once, and the assistant tries again
+```
+
+- **The routes' own writes.** Both call the profile API's functions (`saveSearch`, `createRole`, `updateRole`, `deleteRole`), which `PUT /me/preferences/search` and `/me/roles` call too: the same schemas, limits (`MAX_ROLES`), versions and audit entries, with `client` `mcp`, the platform and the grant added. Nothing is written while the account is being deleted.
+- **Only what is given changes.** A setting left out stays; one sent replaces what was saved; `minSalary: null` removes the minimum. A save that meets another one reads again and makes the same change on that, at most 3 times.
+- **Roles** are removed first, then changed, then added, each in its own transaction, so a call can be saved in part: the answer lists `added`, `updated`, `removed`, `alreadyThere` and `notSaved` with why. A title already saved (in any case) is not added twice, so a repeated call is safe.
+- **What it answers.** A grant without `profile:read` is told only what the call saved, never the other settings.
+- **When it applies.** Searches from then on; a job already in Matches stays as it was judged until a search reads it again.
+- **Places.** A region ("Washington") is saved, but the keyword filter compares countries and cities only, so it doesn't narrow the jobs yet. The tool says so.
+- **People who connected before #615.** The scope catalogue is version 2. A grant holds the scopes ticked when it was approved, so an older one never has `preferences:write`: the first save answers `consent_required` with the consent page's link, where the new permission is already ticked and the ones they gave stay. Assistants show it too, off, to turn on by hand. Nobody signs in again. An app that keeps the tool list from when it connected may need to reconnect to see the new tools.
+
 ## Rating jobs (#273)
 
 `save_ratings` saves the assistant's own 0–100 rating of up to 50 of the person's jobs, with up to 3 short reasons each (scope `ratings:write`). One transaction: `SET agentRating` on each job (only one of the person's that exists; jobs not found are left out and the rest written again, before the day's limit is judged), `ADD ratings` on the grant's `GRANT#<grantId>#RATINGS#<date>` item in `usage` (its own, so the call counters never meet a transaction) on condition the day stays within 500 (a generic app's share: half), the `agent.rated` audit entry ("Claude rated 3 jobs"), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: ratings_per_day, resetAt}` (midnight UTC); a changed grant, `consent_required`. The rating is the assistant's, beside the app's own `relevance`: it never hides a job, reorders Matches or spends a platform run. `list_matches` and `GET /me/jobs/{jobId}` show it as `agentRating`.
@@ -339,7 +369,7 @@ Where the pool admits none (PR stacks, which share a pool), Claude's custom conn
 
 ## Stored
 
-Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `save_drafts` only a queued draft (with `tailoring.agent`, no `aiSource` or `platformRun`), its day count, lock and the `tailoring.agent_draft` audit entry, `save_letter_draft` the same for a letter (with its `draftLetter`) and the `cover_letter.agent_draft` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `bring_job` (#386) only what the app's Bring a job writes (the crawl of kind `paste` with `aiSource` `none`, its source, the day's counts, `job.brought` with `client` `mcp`; then the job, `origin` `agent`). The grants themselves are in `agent-grants` (0027).
+Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_search_settings` and `save_target_roles` only what the app's own forms write (`preferences` `SEARCH` and `ROLE#`, the `usage` `ROLES` count, their audit entries), `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `save_drafts` only a queued draft (with `tailoring.agent`, no `aiSource` or `platformRun`), its day count, lock and the `tailoring.agent_draft` audit entry, `save_letter_draft` the same for a letter (with its `draftLetter`) and the `cover_letter.agent_draft` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `bring_job` (#386) only what the app's Bring a job writes (the crawl of kind `paste` with `aiSource` `none`, its source, the day's counts, `job.brought` with `client` `mcp`; then the job, `origin` `agent`). The grants themselves are in `agent-grants` (0027).
 
 ## Auto-apply: the clean streak and the unlock (#248)
 

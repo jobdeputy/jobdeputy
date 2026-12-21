@@ -9,7 +9,9 @@ import type { AutoApplyView } from './auto-apply.js';
 
 /**
  * The scopes, as the consent page lists them (its tick boxes). The approved seven plus
- * `applications:read` and `search:run` (decision 2 of the design).
+ * `applications:read` and `search:run` (decision 2 of the design), and #615's
+ * `preferences:write` (catalogue version 2: a grant approved before it never holds it, so the
+ * first save asks the person once, through `consent_required`'s link).
  */
 export const AGENT_SCOPES = [
   'profile:read',
@@ -19,6 +21,7 @@ export const AGENT_SCOPES = [
   'documents:read',
   'drafts:write',
   'skills:write',
+  'preferences:write',
   'applications:read',
   'applications:write',
 ] as const;
@@ -28,7 +31,7 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
  * The catalogue's version: a grant records the one it was approved under. Bump it when a scope
  * is added, so an old grant is never read as including the new one.
  */
-export const SCOPE_CATALOG_VERSION = 1;
+export const SCOPE_CATALOG_VERSION = 2;
 
 /** The words on the consent page, one per scope. */
 export const SCOPE_LABELS: Record<AgentScope, string> = {
@@ -39,6 +42,7 @@ export const SCOPE_LABELS: Record<AgentScope, string> = {
   'documents:read': 'See my résumés and tailored versions',
   'drafts:write': 'Save answer, résumé and cover letter drafts',
   'skills:write': 'Add skills to my profile',
+  'preferences:write': 'Save my target roles and search settings',
   'applications:read': 'See my applications',
   'applications:write': 'Record and update my applications',
 };
@@ -128,6 +132,8 @@ export type GrantAction = { scope: AgentScope | null } | { person: true };
 export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_overview: { scope: 'profile:read' },
   get_profile: { scope: 'profile:read' },
+  // #615: the search settings and target roles, as saved.
+  get_search_settings: { scope: 'profile:read' },
   list_matches: { scope: 'jobs:read' },
   // #608: the shared catalog's jobs (nothing of the person's).
   search_jobs: { scope: 'jobs:read' },
@@ -150,6 +156,9 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   save_letter_draft: { scope: 'drafts:write' },
   save_ratings: { scope: 'ratings:write' },
   save_skills: { scope: 'skills:write' },
+  // #615: what the person is looking for, saved on their confirmation.
+  save_search_settings: { scope: 'preferences:write' },
+  save_target_roles: { scope: 'preferences:write' },
   get_ai_key_link: { scope: null },
 };
 
@@ -181,11 +190,12 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/voluntary': PERSON,
   'PUT /me/voluntary': PERSON,
   'GET /me/roles': read('profile:read'),
-  'POST /me/roles': PERSON,
-  'PUT /me/roles/{roleId}': PERSON,
-  'DELETE /me/roles/{roleId}': PERSON,
+  // #615: save_target_roles and save_search_settings make these writes for an assistant.
+  'POST /me/roles': { scope: 'preferences:write' },
+  'PUT /me/roles/{roleId}': { scope: 'preferences:write' },
+  'DELETE /me/roles/{roleId}': { scope: 'preferences:write' },
   'GET /me/preferences/search': read('profile:read'),
-  'PUT /me/preferences/search': PERSON,
+  'PUT /me/preferences/search': { scope: 'preferences:write' },
   'GET /me/crawl-settings': PERSON,
   'PUT /me/crawl-settings': PERSON,
   'GET /me/questions': read('profile:read'),
