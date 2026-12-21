@@ -637,6 +637,16 @@ describe('who and when not (#551)', () => {
     await nothing({ inputs: async () => inputs({ roles: [] }) }, 'no_role');
   });
 
+  it('#549: a person who said they are not looking gets none, and no day is saved', async () => {
+    const w = await nothing(
+      { inputs: async () => ({ ...inputs(), searchStatus: 'not_looking' }) },
+      'not_looking',
+    );
+    // Saying they look again: the same day's run picks for them.
+    w.deps.inputs = async () => ({ ...inputs(), searchStatus: 'exploring' });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1 });
+  });
+
   it('no place saved, or none in a launched country: no day is saved', async () => {
     const { search } = inputs().profile;
     const at = (country?: string) => async () =>

@@ -2829,6 +2829,19 @@ export const en = {
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',
       },
+      /**
+       * #549: the set-up's "How actively are you looking?", saved on the profile. Its options are
+       * the set-up's (`getStarted.status.options`) and one more, chosen only here.
+       */
+      status: {
+        title: 'Your search',
+        label: 'How actively you’re looking',
+        hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
+        notLooking: 'Not looking right now',
+        savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
+        changedElsewhere:
+          'This answer changed somewhere else. It shows here now: check it, then save.',
+      },
       /** #615: the search setting an assistant can save too (save_search_settings). */
       sponsors: {
         title: 'Visa sponsorship',

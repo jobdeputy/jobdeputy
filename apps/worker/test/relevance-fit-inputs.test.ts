@@ -4,10 +4,11 @@ import { fitInputsLoader } from '../src/relevance/fit.js';
 /** Synthetic answers only (never a real person's). */
 function loader(
   workAuthorization?: { country: string; authorized: boolean; needsSponsorship: boolean }[],
+  profile?: Record<string, unknown>,
 ) {
   return fitInputsLoader({
     preferences: { listRoles: async () => [], getSearch: async () => undefined },
-    profiles: { get: async () => undefined },
+    profiles: { get: async () => profile as never },
     applicants: {
       get: async () =>
         workAuthorization === undefined ? undefined : ({ version: 1, workAuthorization } as never),
@@ -35,5 +36,21 @@ describe('fitInputsLoader: the right to work (#417)', () => {
   it('passes on none without answers', async () => {
     expect((await loader()('U1')).profile.needsSponsorshipIn).toEqual([]);
     expect((await loader([])('U1')).profile.needsSponsorshipIn).toEqual([]);
+  });
+});
+
+describe('fitInputsLoader: how actively the person is looking (#549)', () => {
+  it('passes on the saved answer', async () => {
+    const inputs = await loader(undefined, { version: 1, skills: [], searchStatus: 'not_looking' })(
+      'U1',
+    );
+    expect(inputs.searchStatus).toBe('not_looking');
+  });
+
+  it('passes on none without one', async () => {
+    expect(await loader(undefined, { version: 1, skills: [] })('U1')).not.toHaveProperty(
+      'searchStatus',
+    );
+    expect(await loader()('U1')).not.toHaveProperty('searchStatus');
   });
 });
