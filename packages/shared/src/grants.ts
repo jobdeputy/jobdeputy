@@ -129,6 +129,8 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_overview: { scope: 'profile:read' },
   get_profile: { scope: 'profile:read' },
   list_matches: { scope: 'jobs:read' },
+  // #608: the shared catalog's jobs (nothing of the person's).
+  search_jobs: { scope: 'jobs:read' },
   get_search: { scope: 'jobs:read' },
   find_jobs: { scope: 'search:run' },
   // #386: a job the person found, handed over as its text (a search of one job).

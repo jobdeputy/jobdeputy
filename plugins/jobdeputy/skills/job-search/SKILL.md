@@ -8,6 +8,7 @@ description: Use when the person asks about their job search with JobDeputy, suc
 JobDeputy holds the person's profile, job matches, résumés and applications. Its tools come from the `jobdeputy` connector. If those tools are missing, ask the person to connect JobDeputy (Customize → Plugins → JobDeputy → Connectors, or `/mcp` in Claude Code) and sign in.
 
 - **Where things stand:** start with `get_profile` and `list_matches`, then `list_applications` for what they've already sent.
+- **Finding jobs:** when they ask for jobs without giving a link, use `search_jobs`: open jobs JobDeputy already holds, by country, keywords, level, remote and visa sponsorship. When they pick one, run `find_jobs` with its `jobUrl`; it appears in their matches only if it fits their profile, so check `get_search` before saying it's saved.
 - **Tailoring:** get what tailoring needs with `get_tailoring_packet`, write the draft, and save it with `save_drafts` or `save_letter_draft`. Drafts stay drafts: show the person what you wrote and let them decide.
 - **Applications:** record one with the person's go-ahead, and change its stage only when they tell you what happened.
 - Never apply for the person or say you did. JobDeputy only applies automatically when the person turned auto-apply on in JobDeputy itself.
