@@ -86,5 +86,7 @@ describe('dayIn (#555)', () => {
     expect(dayIn('2026-10-29T03:00:00.000Z', 'America/Los_Angeles')).toBe('2026-10-28');
     expect(dayIn(Date.parse('2026-12-31T20:00:00.000Z'), 'Asia/Kolkata', 7)).toBe('2027-01-08');
     expect(dayIn('soon', 'UTC')).toBeUndefined();
+    // No zone named: where this runs.
+    expect(dayIn(new Date(2026, 9, 28, 23, 30).getTime(), undefined, 1)).toBe('2026-10-29');
   });
 });

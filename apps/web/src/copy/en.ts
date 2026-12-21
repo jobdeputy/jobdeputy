@@ -1859,9 +1859,18 @@ export const en = {
         },
         failed: 'That didn’t save. Try again.',
         busy: 'That didn’t save: it was busy for a moment. Try again.',
-        /** 409: changed in another tab meanwhile (Applications is read again). */
-        changed: 'This was changed elsewhere. Press Cancel to see it as it is now.',
-        unsure: 'We couldn’t tell if that saved. Press Cancel to see it as it is now.',
+        /** Changed in another tab meanwhile, or no answer (Applications is read again): in the form. */
+        form: {
+          changed: 'This was changed elsewhere. Press Cancel to see it as it is now.',
+          unsure: 'We couldn’t tell if that saved. Press Cancel to see it as it is now.',
+        },
+        /** The same after I followed up, where it is shown as it is now. */
+        pane: {
+          changed: 'This was changed elsewhere, so your change wasn’t saved. Check it here.',
+          unsure: 'We couldn’t tell if that saved. Check it here.',
+        },
+        /** Said on the page: it was closed before the save failed. */
+        lost: 'The follow-up and contact for {title} at {company} may not have saved. Open it to check.',
         /** Said on the page: the row, and its pane with it, left Applications. */
         missing: '{title} at {company} is no longer in your jobs.',
         undone: '{title} at {company} is no longer marked as applied.',

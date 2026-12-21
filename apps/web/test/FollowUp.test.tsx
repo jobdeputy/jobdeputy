@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationsPage } from '../src/components/jobs/applications-page.tsx';
+import { ApplicationsPage, newestFollowUp } from '../src/components/jobs/applications-page.tsx';
+import { webAddress } from '../src/components/jobs/follow-up-section.tsx';
+import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { JobSummary, Matches } from '../src/lib/api/jobs.ts';
@@ -24,11 +26,11 @@ async function open(days: number, stage?: string) {
   const jobId = jobs.find((job) => job.title === TITLE)?.jobId as string;
   await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage: 'applied', from: 'new' });
   if (stage) await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage, from: 'applied' });
+  const original = api.request.bind(api);
   const request = vi.spyOn(api, 'request');
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
         <ApplicationsPage />
       </ApiContext.Provider>
@@ -41,7 +43,22 @@ async function open(days: number, stage?: string) {
   const saves = () =>
     request.mock.calls.filter(([, path]) => path.endsWith('/follow-up')).map(([, , body]) => body);
   const kept = async () => (await api.request<JobSummary>('GET', `/me/jobs/${jobId}`)).followUp;
-  return { api, jobId, marked, section, saves, kept };
+  /** The next save waits, then answers as told. */
+  const hold = () => {
+    let answer: (error?: Error) => void = () => {};
+    const wait = new Promise<Error | undefined>((resolve) => {
+      answer = resolve;
+    });
+    request.mockImplementation((async (...args: Parameters<typeof api.request>) => {
+      if (args[1].endsWith('/follow-up')) {
+        const error = await wait;
+        if (error) throw error;
+      }
+      return original(...args);
+    }) as typeof api.request);
+    return (error?: Error) => answer(error);
+  };
+  return { api, jobId, marked, section, saves, kept, hold, queries };
 }
 type Section = Awaited<ReturnType<typeof open>>['section'];
 const edit = (section: Section) => section.getByRole('button', { name: /^Edit the follow-up/ });
@@ -119,7 +136,8 @@ describe('Follow-up and contact (#555)', () => {
   it('says what is wrong and saves nothing: a day, an address, a script for a link', async () => {
     const { section, saves } = await open(2);
     fireEvent.click(edit(section));
-    type(section, 'Remind me on', '');
+    // A year over four digits is no day either (happy-dom's date input takes anything).
+    type(section, 'Remind me on', '20261-01-15');
     type(section, 'Contact’s email', 'robin');
     type(section, 'Contact’s page', 'javascript:alert(1)');
     press(section, 'Save');
@@ -164,5 +182,102 @@ describe('Follow-up and contact (#555)', () => {
     press(section, 'Save');
     expect(await section.findByText('Robin')).toBeTruthy();
     expect(saves()).toEqual([{ on: null, contact: { name: 'Robin' }, savedAt: null }]);
+  });
+
+  it('I followed up over a change elsewhere: says so without a Cancel, the focus on Edit', async () => {
+    const { api, jobId, section, saves } = await open(8);
+    await api.request('PUT', `/me/jobs/${jobId}/follow-up`, {
+      on: '2099-01-15',
+      contact: null,
+      savedAt: null,
+    });
+    press(section, 'I followed up');
+    expect(await section.findByText(/^Reminder on Jan 15, 2099/)).toBeTruthy();
+    const alert = section.getByRole('alert').textContent;
+    expect(alert).toMatch(/changed elsewhere/);
+    expect(alert).not.toMatch(/Cancel/);
+    expect(document.activeElement).toBe(edit(section));
+    expect(saves()).toHaveLength(2);
+  });
+
+  it('a save that fails after the job was closed is said on the page', async () => {
+    const { section, hold } = await open(2);
+    const answer = hold();
+    fireEvent.click(edit(section));
+    type(section, 'Contact’s name', 'Robin');
+    press(section, 'Save');
+    fireEvent.click(screen.getAllByRole('button', { name: /Close|Applications/ })[0] as Element);
+    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
+    answer(new ApiError('server', { status: 500 }));
+    await waitFor(() =>
+      expect(document.getElementById('applications-failure')?.textContent).toMatch(
+        /may not have saved/,
+      ),
+    );
+  });
+
+  it('nothing can be typed while it saves: it would be lost with the form', async () => {
+    const { section, hold } = await open(2);
+    const answer = hold();
+    fireEvent.click(edit(section));
+    press(section, 'Save');
+    for (const label of ['Remind me on', 'Contact’s name', 'Contact’s email', 'Contact’s page']) {
+      expect((section.getByLabelText(label) as HTMLInputElement).readOnly, label).toBe(true);
+    }
+    const remind = section.getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(remind);
+    expect(remind.checked).toBe(true);
+    answer();
+    expect(await section.findByText(/^Reminder on /)).toBeTruthy();
+  });
+
+  it('back at Applied while the form is open: the reminder is still on', async () => {
+    const { api, jobId, section, kept, queries } = await open(2, 'interviewing');
+    fireEvent.click(edit(section));
+    expect(section.queryByRole('checkbox')).toBeNull();
+    await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage: 'applied', from: 'interviewing' });
+    void queries.invalidateQueries();
+    const remind = (await section.findByRole('checkbox')) as HTMLInputElement;
+    expect(remind.checked).toBe(true);
+    type(section, 'Contact’s name', 'Robin');
+    press(section, 'Save');
+    expect(await section.findByText('Robin')).toBeTruthy();
+    expect(await kept()).not.toHaveProperty('on');
+  });
+
+  it('works where the device’s time zone has no name the browser takes back', async () => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: 'Etc/Unknown' };
+    });
+    expect((await open(8)).marked).toBe(true);
+  });
+
+  it('a contact’s page: as people type it, kept as https; anything else refused', () => {
+    for (const [typed, kept] of [
+      ['  ', ''],
+      ['linkedin.com/in/robin', 'https://linkedin.com/in/robin'],
+      ['http://www.example.com/team', 'https://www.example.com/team'],
+      ['HTTPS://example.com/a', 'https://example.com/a'],
+      ['careers.example.com:8443/robin', 'https://careers.example.com:8443/robin'],
+      ['https:/linkedin.com/in/robin', null],
+      ['robin@example.com', null],
+      ['mailto:robin@example.com', null],
+      ['javascript:alert(1)', null],
+      ['robin', null],
+    ] as const) {
+      expect(webAddress(typed), typed).toBe(kept);
+    }
+  });
+
+  it('an older read never undoes a follow-up saved here; a newer one, or a new apply, wins', () => {
+    const row = { jobId: 'j', appliedAt: 'A', followUp: { savedAt: '1' } } as JobSummary;
+    const at = (savedAt: string, appliedAt = 'A') => ({ ...row, appliedAt, followUp: { savedAt } });
+    expect(newestFollowUp(row, at('2')).followUp).toEqual({ savedAt: '2' });
+    expect(newestFollowUp(at('3'), at('2')).followUp).toEqual({ savedAt: '3' });
+    expect(newestFollowUp(row, at('2', 'B'))).toBe(row);
+    expect(newestFollowUp(row, undefined)).toBe(row);
   });
 });

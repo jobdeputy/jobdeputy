@@ -99,7 +99,7 @@ export function followUpDate(
     appliedAt?: string | undefined;
     followUp?: Pick<FollowUp, 'on'> | undefined;
   },
-  timeZone: string,
+  timeZone: string | undefined,
 ): string | undefined {
   if (job.status !== 'applied' || !job.appliedAt) return undefined;
   const on = job.followUp?.on;
@@ -108,10 +108,14 @@ export function followUpDate(
 }
 
 /**
- * #555: the day (yyyy-mm-dd) a moment falls on in `timeZone` (an IANA name), `plus` days later;
- * undefined for no moment. Added on the calendar, so never one off when the clocks change.
+ * #555: the day (yyyy-mm-dd) a moment falls on in `timeZone` (an IANA name; undefined: where this
+ * runs, which works even on a device whose zone has no name), `plus` days later; undefined for no moment. Added on the calendar, so never one off when the clocks change.
  */
-export function dayIn(moment: string | number, timeZone: string, plus = 0): string | undefined {
+export function dayIn(
+  moment: string | number,
+  timeZone: string | undefined,
+  plus = 0,
+): string | undefined {
   const at = new Date(moment);
   if (Number.isNaN(at.getTime())) return undefined;
   const parts = new Intl.DateTimeFormat('en-US', {

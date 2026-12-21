@@ -2,6 +2,7 @@ import {
   applicationContact,
   dayIn,
   FOLLOW_UP_DAYS,
+  followUpBody,
   followUpDate,
 } from '@jobdeputy/shared/applications';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
@@ -14,17 +15,18 @@ import { companyName, type JobSummary, saveFollowUp } from '@/lib/api/jobs.ts';
 
 const text = copy.applicationsPage.list.followUp;
 
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** The person's own zone: the device's, even one with no name (an unknown one can't be named). */
+const HERE = undefined;
 
 /** The day to follow up on an application, if any (always with its stage). */
 const dayOf = (job: JobSummary) =>
-  job.status ? followUpDate({ ...job, status: job.status }, zone()) : undefined;
+  job.status ? followUpDate({ ...job, status: job.status }, HERE) : undefined;
 
 /** #555: whether an application's day to follow up has come. */
 export function followUpDue(job: JobSummary): boolean {
   const day = dayOf(job);
   // Both yyyy-mm-dd: in order as text.
-  return day !== undefined && day <= (dayIn(Date.now(), zone()) ?? '');
+  return day !== undefined && day <= (dayIn(Date.now(), HERE) ?? '');
 }
 
 /**
@@ -33,10 +35,13 @@ export function followUpDue(job: JobSummary): boolean {
  */
 export function FollowUpSection({
   job,
+  isOpen,
   onSaved,
   onStale,
 }: {
   job: JobSummary;
+  /** Whether the job is still the one open, once a save has answered. */
+  isOpen: () => boolean;
   onSaved: (job: JobSummary) => void;
   /** It may not be as shown; `words`, when it left Applications, to say on the page. */
   onStale: (words?: string) => void;
@@ -72,12 +77,17 @@ export function FollowUpSection({
     } catch (failure) {
       const kind = failure instanceof ApiError ? failure.kind : undefined;
       const code = failure instanceof ApiError ? failure.code : undefined;
-      if (code === 'try-again') setError(text.busy);
-      else if (kind === 'not-found') onStale(fill(text.missing, named));
+      if (kind === 'not-found') onStale(fill(text.missing, named));
       else if (code === 'not-applied') onStale(fill(text.undone, named));
+      // Closed meanwhile: nothing here to say it on, so the page says it.
+      else if (!isOpen()) onStale(fill(text.lost, named));
+      else if (code === 'try-again') setError(text.busy);
       else if (kind === 'conflict' || kind === 'unsure' || kind === 'server') {
         onStale();
-        setError(kind === 'conflict' ? text.changed : text.unsure);
+        const words = editing ? text.form : text.pane;
+        setError(kind === 'conflict' ? words.changed : words.unsure);
+        // I followed up may go, once read again.
+        if (!editing) setToEdit((was) => was + 1);
       } else setError(text.failed);
     } finally {
       setPending(false);
@@ -85,7 +95,7 @@ export function FollowUpSection({
   }
 
   function followedUp() {
-    const next = dayIn(Date.now(), zone(), FOLLOW_UP_DAYS);
+    const next = dayIn(Date.now(), HERE, FOLLOW_UP_DAYS);
     if (!next) return;
     void save(
       { on: next, contact: contact ?? null, savedAt: job.followUp?.savedAt ?? null },
@@ -107,7 +117,6 @@ export function FollowUpSection({
       {editing ? (
         <FollowUpForm
           job={job}
-          day={day}
           pending={pending}
           onSave={(change) => void save(change, text.saved)}
           onCancel={() => {
@@ -183,16 +192,30 @@ export function FollowUpSection({
   );
 }
 
+/**
+ * A web address as people type or copy it ("linkedin.com/in/name", or with http), as the https one
+ * to keep; '' for none; null when it isn't one (an email address, another scheme, a slash missing).
+ */
+export function webAddress(typed: string): string | null {
+  const text = typed.trim();
+  if (!text) return '';
+  const bare = text.replace(/^https?:\/\//i, '');
+  // Another scheme ("mailto:…"), not a port ("example.com:8443").
+  if (bare === text && /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text)) return null;
+  if (!URL.canParse(`https://${bare}`)) return null;
+  const url = new URL(`https://${bare}`);
+  if (url.username || url.password) return null;
+  return applicationContact.shape.link.safeParse(url.href).success ? url.href : null;
+}
+
 /** The form: new each time it opens, saved over what was there when it opened. */
 function FollowUpForm({
   job,
-  day,
   pending,
   onSave,
   onCancel,
 }: {
   job: JobSummary;
-  day: string | undefined;
   pending: boolean;
   onSave: (change: Parameters<typeof saveFollowUp>[2]) => void;
   onCancel: () => void;
@@ -200,11 +223,10 @@ function FollowUpForm({
   // As it was on opening: a change elsewhere meanwhile is refused, never overwritten unseen.
   const [was] = useState(job.followUp);
   const waiting = job.status === 'applied';
-  // With the reminder off, the day it would be without a choice of the person's own.
-  const [start] = useState(
-    () => day ?? followUpDate({ status: 'applied', appliedAt: job.appliedAt }, zone()) ?? '',
-  );
-  const [remind, setRemind] = useState(day !== undefined);
+  // From what was saved, not from whether a day shows now: the stage can move meanwhile.
+  const own = was?.on === 'none' ? undefined : was?.on;
+  const [start] = useState(() => own ?? dayIn(job.appliedAt ?? '', HERE, FOLLOW_UP_DAYS) ?? '');
+  const [remind, setRemind] = useState(was?.on !== 'none');
   const [on, setOn] = useState(start);
   const [name, setName] = useState(was?.contact?.name ?? '');
   const [email, setEmail] = useState(was?.contact?.email ?? '');
@@ -215,14 +237,17 @@ function FollowUpForm({
     form.current?.querySelector('input')?.focus();
   }, []);
 
-  // "linkedin.com/in/name", as people copy it, is a web address too.
-  const page = link.trim();
-  const address = page && !/^[a-z][a-z0-9+.-]*:/i.test(page) ? `https://${page}` : page;
-  const shape = applicationContact.shape;
+  const address = webAddress(link);
   const errors = {
-    on: waiting && remind && !on ? text.errors.on : null,
-    email: email.trim() && !shape.email.safeParse(email.trim()).success ? text.errors.email : null,
-    link: address && !shape.link.safeParse(address).success ? text.errors.link : null,
+    on:
+      waiting && remind && !followUpBody.shape.on.safeParse(on || null).data
+        ? text.errors.on
+        : null,
+    email:
+      email.trim() && !applicationContact.shape.email.safeParse(email.trim()).success
+        ? text.errors.email
+        : null,
+    link: address === null ? text.errors.link : null,
   };
 
   function submit(event: FormEvent) {
@@ -246,7 +271,7 @@ function FollowUpForm({
         ? (was?.on ?? null)
         : !remind
           ? 'none'
-          : on === start && (was?.on === undefined || was.on === 'none')
+          : on === start && own === undefined
             ? null
             : on,
       contact: Object.keys(contact).length > 0 ? contact : null,
@@ -262,7 +287,9 @@ function FollowUpForm({
             <input
               type="checkbox"
               checked={remind}
-              onChange={(event) => setRemind(event.target.checked)}
+              // Nothing changes while it saves: what was typed then would be lost with the form.
+              aria-disabled={pending}
+              onChange={(event) => !pending && setRemind(event.target.checked)}
               className="size-4 accent-green"
             />
             {text.remind}
@@ -272,6 +299,8 @@ function FollowUpForm({
               label={text.on}
               name="follow-up-on"
               type="date"
+              max="9999-12-31"
+              readOnly={pending}
               value={on}
               error={tried ? errors.on : null}
               onChange={(event) => setOn(event.target.value)}
@@ -283,6 +312,7 @@ function FollowUpForm({
         label={text.name}
         name="follow-up-name"
         autoComplete="off"
+        readOnly={pending}
         maxLength={120}
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -292,6 +322,7 @@ function FollowUpForm({
         name="follow-up-email"
         type="email"
         autoComplete="off"
+        readOnly={pending}
         maxLength={254}
         value={email}
         error={tried ? errors.email : null}
@@ -302,6 +333,7 @@ function FollowUpForm({
         name="follow-up-link"
         inputMode="url"
         autoComplete="off"
+        readOnly={pending}
         maxLength={490}
         hint={text.pageHint}
         value={link}

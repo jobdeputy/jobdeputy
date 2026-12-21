@@ -26,7 +26,6 @@ import { ApiError } from '@/lib/api/index.ts';
 import {
   applicationsKey,
   companyName,
-  type Job,
   type JobSummary,
   stageGone,
   useApplications,
@@ -75,9 +74,14 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const apps = useApplications(pageSize);
   // The stages saved here, by job: each row shows the newer of its own and this (`newest`).
   const [savedHere, setSavedHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
+  // #555: the follow-ups saved here, by the same rule (`newestFollowUp`).
+  const [followUpsHere, setFollowUpsHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
   const rows = useMemo(
-    () => apps.data?.map((row) => newest(row, savedHere.get(row.jobId))),
-    [apps.data, savedHere],
+    () =>
+      apps.data?.map((row) =>
+        newestFollowUp(newest(row, savedHere.get(row.jobId)), followUpsHere.get(row.jobId)),
+      ),
+    [apps.data, savedHere, followUpsHere],
   );
   const { isFetchingNextPage, hasNextPage } = apps;
   // #121: a row opens its job over the table, at its own address (`/applications/<jobId>`): the
@@ -96,7 +100,14 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const readsAlone = openId !== null && alone === openId && !inRows;
   const linked = useJob(readsAlone ? openId : null);
   const linkedJob =
-    linked.data && linked.data.status !== 'new' && linked.data.appliedAt ? linked.data : null;
+    linked.data && linked.data.status !== 'new' && linked.data.appliedAt
+      ? newestFollowUp(linked.data, followUpsHere.get(linked.data.jobId))
+      : null;
+  // Which job is open now, for a save that answers after its pane was closed.
+  const openNow = useRef(openId);
+  useEffect(() => {
+    openNow.current = openId;
+  }, [openId]);
   const open = inRows ?? linkedJob ?? null;
   // The job open as last seen: shown while its sheet slides out (the address has moved on).
   const [lastOpen, setLastOpen] = useState<JobSummary | null>(null);
@@ -264,31 +275,15 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     // again after it, so the row keeps what was saved.
     sentStale();
   }
-  /** #555: an application's follow-up and contact, as saved: on its row, and where it is read alone. */
+  /** #555: an application's follow-up and contact, as saved: shown over any older read. */
   function followUpSaved(job: JobSummary) {
-    const { followUp } = job;
-    const saved = <T extends JobSummary>(row: T): T => {
-      const { followUp: _was, ...rest } = row;
-      return { ...rest, ...(followUp ? { followUp } : {}) } as T;
-    };
-    queries.setQueriesData<Pages>({ queryKey: applicationsKey }, (was) =>
-      was
-        ? {
-            ...was,
-            pages: was.pages.map((each) => ({
-              ...each,
-              jobs: each.jobs.map((row) => (row.jobId === job.jobId ? saved(row) : row)),
-            })),
-          }
-        : was,
-    );
-    queries.setQueryData<Job>(['jobs', job.jobId], (was) => (was ? saved(was) : was));
-    sentStale();
+    setFollowUpsHere((was) => new Map(was).set(job.jobId, job));
+    followUpStale(job.jobId);
   }
-  /** #555: a save met a change elsewhere: the application as it is now, wherever it is read. */
-  function followUpStale(words?: string) {
+  /** #555: the application as it is now, wherever it is read (a save, or one that failed). */
+  function followUpStale(jobId: string, words?: string) {
     sentStale(words);
-    if (openId) void queries.invalidateQueries({ queryKey: ['jobs', openId] });
+    void queries.invalidateQueries({ queryKey: ['jobs', jobId] });
   }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
   function sentStale(words?: string) {
@@ -436,7 +431,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
             footer={<RunsLeft job={shown} />}
             actions={
               <>
-                <FollowUpSection job={shown} onSaved={followUpSaved} onStale={followUpStale} />
+                <FollowUpSection
+                  job={shown}
+                  isOpen={() => openNow.current === shown.jobId}
+                  onSaved={followUpSaved}
+                  onStale={(words) => followUpStale(shown.jobId, words)}
+                />
                 <TailorSection job={shown} />
                 <CoverLetterSection job={shown} />
               </>
@@ -560,4 +560,14 @@ export function newest(row: JobSummary, saved: JobSummary | undefined): JobSumma
     ...(saved.status ? { status: saved.status } : {}),
     ...(saved.stageAt ? { stageAt: saved.stageAt } : {}),
   };
+}
+
+/**
+ * #555: a row with its follow-up saved here, unless the row's own is newer (by `savedAt`, the
+ * server's time) or it was applied to again since (undoing an apply forgets the follow-up).
+ */
+export function newestFollowUp(row: JobSummary, saved: JobSummary | undefined): JobSummary {
+  if (!saved?.followUp || saved.appliedAt !== row.appliedAt) return row;
+  if (saved.followUp.savedAt <= (row.followUp?.savedAt ?? '')) return row;
+  return { ...row, followUp: saved.followUp };
 }
