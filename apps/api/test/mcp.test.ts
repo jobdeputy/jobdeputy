@@ -3463,7 +3463,7 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
         ],
         nextOffset: 6,
       });
-      expect(employerLinks).toHaveBeenCalledWith(12);
+      expect(employerLinks).toHaveBeenCalledWith(12, 'US');
     });
 
     it('leaves out an employer list_matches’ bridges already link', async () => {
@@ -3477,13 +3477,42 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       expect(JSON.parse(result.content[0].text).links).toEqual([FABRIKAM]);
     });
 
-    it('gives none, and asks for none, for a person who searches only outside the US', async () => {
+    it('asks for the UK’s employers for a person who searches only in the UK (#558)', async () => {
       const employerLinks = vi.fn(async () => PAGE);
       const result = await ask({
         employerLinks,
         bridgeSources: async () => ({
           profile: { location: { country: 'US' } },
           search: { locations: [{ city: 'London', country: 'GB' }] },
+        }),
+      });
+      expect(JSON.parse(result.content[0].text).links[0].company).toBe('Fabrikam');
+      expect(employerLinks).toHaveBeenCalledWith(0, 'GB');
+    });
+
+    it('asks for the US’s employers for a person who searches in both countries (#558)', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      await ask({
+        employerLinks,
+        bridgeSources: async () => ({
+          search: {
+            locations: [
+              { city: 'London', country: 'GB' },
+              { city: 'Seattle', region: 'WA', country: 'US' },
+            ],
+          },
+        }),
+      });
+      expect(employerLinks).toHaveBeenCalledWith(0, 'US');
+    });
+
+    it('gives none, and asks for none, for a person who searches in neither country', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      const result = await ask({
+        employerLinks,
+        bridgeSources: async () => ({
+          profile: { location: { country: 'US' } },
+          search: { locations: [{ city: 'Pune', country: 'IN' }] },
         }),
       });
       expect(JSON.parse(result.content[0].text)).toEqual({ links: [] });

@@ -1,3 +1,4 @@
+import { GB_EMPLOYERS } from '@jobdeputy/shared/employer-countries';
 import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { describe, expect, it, vi } from 'vitest';
@@ -99,5 +100,31 @@ describe('large employers to link to (#634)', () => {
     expect(given).toHaveLength(listed.length);
     const weights = given.map((url) => listed.find((e) => e.url === url)?.weight ?? 0);
     expect(weights).toEqual([...weights].sort((a, b) => b - a));
+  });
+
+  it('gives a person who searches in GB only the UK’s employers, by their UK rank (#558)', async () => {
+    const given: string[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const page = await employerLinksPage(offset, { adaptersOn: off, country: 'GB' });
+      given.push(...page.employers.map((e) => e.company));
+      offset = page.nextOffset;
+    }
+    expect(given).toEqual(
+      Object.entries(GB_EMPLOYERS)
+        .sort(([, a], [, b]) => a - b)
+        .map(([company]) => company),
+    );
+    expect(given.slice(0, 3)).toEqual(['Barclays', 'Accenture', 'Citi']);
+  });
+
+  it('still gives the US’s employers when no country is given', async () => {
+    const us = await employerLinksPage(0, { adaptersOn: off });
+    const said = await employerLinksPage(0, { adaptersOn: off, country: 'US' });
+    expect(us).toEqual(said);
+    expect(us.employers.map((e) => e.company)).not.toEqual(
+      (await employerLinksPage(0, { adaptersOn: off, country: 'GB' })).employers.map(
+        (e) => e.company,
+      ),
+    );
   });
 });
