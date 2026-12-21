@@ -18,7 +18,7 @@
 Option 1, for dev only for now:
 
 - **Address and DNS:** the dev app is served at `https://dev.jobdeputy.com`. Its zone lives in the dev account (stack `jobdeputy-dev-web-dns`), is kept if the stack is deleted, and is delegated from `jobdeputy.com` by `infra/bootstrap/05-delegate-web-zone.sh`.
-- **Hosting:** stack `jobdeputy-dev-web` (us-east-1) is a private S3 bucket that CloudFront reads through Origin Access Control. It has an ACM certificate, A and AAAA alias records, price class 100, TLS 1.2 or later, and HTTP/2 and HTTP/3. Unknown paths serve `index.html`, the single-page-app routing.
+- **Hosting:** stack `jobdeputy-dev-web` (us-east-1) is a private S3 bucket that CloudFront reads through Origin Access Control. It has an ACM certificate, A and AAAA alias records, price class 100, TLS 1.2 or later, and HTTP/2 and HTTP/3. Unknown paths serve `index.html`, the single-page-app routing. Since #603 the build also renders each public page to its own file (`help.html`; `home.html` for `/`), so search engines read it without running scripts, and a CloudFront Function asks for that file first.
 - **Security headers:** a same-origin Content-Security-Policy, HSTS for one year, `X-Frame-Options: DENY`, and `nosniff`.
 - **Releases:** each deploy of `main` uploads the built app (`apps/web/dist`) and invalidates `/*`. The app must be built before any synth, so `bin/app.ts` refuses to synthesize without it.
 - **Access:** the site is open to anyone with the link. User data stays behind Cognito sign-in.

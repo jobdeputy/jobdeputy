@@ -1,6 +1,6 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdminPage } from '@/components/admin/admin-page.tsx';
 import {
   ADMIN_PAGE,
@@ -28,6 +28,7 @@ import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
+import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
 import { PublicLayout } from '@/components/public/public-layout.tsx';
 import {
@@ -373,7 +374,7 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
-function Landing({ failed }: { failed?: AuthErrorKind }) {
+export function Landing({ failed }: { failed?: AuthErrorKind }) {
   // #408: Sign in and Get started free go straight to managed login (sign-in and sign-up). One
   // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
   const { problem, auth, bar } = useSignInButtons(failed);
@@ -481,7 +482,7 @@ function useSignInButtons(failed?: AuthErrorKind) {
 }
 
 /** #304: a public page (privacy, terms, help, #384 the crawler's, #376 the credits) in its frame. */
-function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
+export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
   const page = publicPageAt(path);
   // #408: the landing's header, its section links opening the home page there; signed out, Log
   // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
@@ -489,29 +490,29 @@ function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown'
   const header = (
     <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
   );
-  const [title, body] =
-    page === PRIVACY_PATH
-      ? [copy.privacyPage.tabTitle, <PrivacyPage key="privacy" />]
-      : page === TERMS_PATH
-        ? [copy.termsPage.tabTitle, <TermsPage key="terms" />]
-        : page === BOT_PATH
-          ? [copy.botPage.tabTitle, <BotPage key="bot" />]
-          : page === ATS_PATH
-            ? [
-                copy.atsPage.tabTitle,
-                <AtsCheckerPage
-                  key="ats"
-                  signedIn={who === 'in'}
-                  {...(who === 'out' ? { control: auth } : {})}
-                />,
-              ]
-            : page === CREDITS_PATH
-              ? [copy.creditsPage.tabTitle, <CreditsPage key="credits" />]
-              : [copy.helpPage.tabTitle, <HelpPage key="help" />];
+  const head = useMemo(() => pageHead(page), [page]);
+  const body =
+    page === PRIVACY_PATH ? (
+      <PrivacyPage key="privacy" />
+    ) : page === TERMS_PATH ? (
+      <TermsPage key="terms" />
+    ) : page === BOT_PATH ? (
+      <BotPage key="bot" />
+    ) : page === ATS_PATH ? (
+      <AtsCheckerPage
+        key="ats"
+        signedIn={who === 'in'}
+        {...(who === 'out' ? { control: auth } : {})}
+      />
+    ) : page === CREDITS_PATH ? (
+      <CreditsPage key="credits" />
+    ) : (
+      <HelpPage key="help" />
+    );
   return (
     <>
       <PublicLayout
-        title={title}
+        head={head}
         header={header}
         colourFields={page === ATS_PATH}
         wide={page === ATS_PATH}

@@ -12,6 +12,7 @@ import {
 import { Panda } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { AtsDeputy, type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
+import { atsFaqData } from '@/components/public/page-head.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import {
@@ -1069,31 +1070,18 @@ function Below({ onSignUp, signedIn }: { onSignUp: (mode: AuthMode) => void; sig
   );
 }
 
-/** The page's description and its FAQ as schema.org data, in the head while the page is open. */
-function useSeo() {
+/**
+ * The page's FAQ as schema.org data, in the head while the page is open. The page's own file
+ * already carries it (#603): that one is replaced, so there is never a second.
+ */
+function useFaqData() {
   useEffect(() => {
-    const before = document.querySelector('meta[name="description"]');
-    before?.remove();
-    const meta = document.createElement('meta');
-    meta.name = 'description';
-    meta.content = text.metaDescription;
-    const ld = document.createElement('script');
-    ld.type = 'application/ld+json';
-    ld.textContent = JSON.stringify({
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: text.faq.map(([name, answer]) => ({
-        '@type': 'Question',
-        name,
-        acceptedAnswer: { '@type': 'Answer', text: answer },
-      })),
-    });
-    document.head.append(meta, ld);
-    return () => {
-      meta.remove();
-      ld.remove();
-      if (before) document.head.append(before);
-    };
+    document.querySelector('head script[type="application/ld+json"]')?.remove();
+    const data = document.createElement('script');
+    data.type = 'application/ld+json';
+    data.textContent = atsFaqData();
+    document.head.append(data);
+    return () => data.remove();
   }, []);
 }
 
@@ -1208,7 +1196,7 @@ export function AtsCheckerPage({
   /** Signed out: the landing's sign-up (App's useSignInButtons). */
   control?: AuthControl;
 }) {
-  useSeo();
+  useFaqData();
   const [used, setUsed] = useState(() => usedAtsChecks());
   const [resume, setResume] = useState<Resume | null>(null);
   const [job, setJob] = useState('');

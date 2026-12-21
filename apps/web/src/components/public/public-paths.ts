@@ -31,7 +31,7 @@ export const PUBLIC_PATHS = [
   CREDITS_PATH,
   ATS_PATH,
 ] as const;
-type PublicPath = (typeof PUBLIC_PATHS)[number];
+export type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */
 export function isPublicPage(path: string): boolean {

@@ -7,9 +7,11 @@ import { type MouseEvent, useEffect, useState } from 'react';
  */
 const CHANGE = 'jobdeputy:navigate';
 
-/** The current path; follows Back and Forward, and `navigate`. */
+/** The current path; follows Back and Forward, and `navigate`. `/` in the build's render (#603). */
 export function usePath(): string {
-  const [path, setPath] = useState(() => window.location.pathname);
+  const [path, setPath] = useState(() =>
+    typeof window === 'undefined' ? '/' : window.location.pathname,
+  );
   useEffect(() => {
     const update = () => setPath(window.location.pathname);
     window.addEventListener('popstate', update);

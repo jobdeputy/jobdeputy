@@ -6,9 +6,9 @@
     <!-- Light from the first paint: before the stylesheet arrives, a browser in dark mode would
          paint the empty page dark (a dark flash opening Privacy or Help in a new tab). -->
     <meta name="color-scheme" content="light" />
-    <meta name="description" content="JobDeputy finds roles, tailors your résumé, and applies for you, with your approval." />
+    <meta name="description" content="{{copy.landing.metaDescription}}" />
     <link rel="icon" href="/jobdeputy-mark.svg" type="image/svg+xml" />
-    <title>JobDeputy</title>
+    <title>{{copy.landing.tabTitle}}</title>
     <!-- Linked here, not imported by main.tsx, so it blocks the first paint in dev as in the build:
          the boot loader below must be styled before the app's script even loads. -->
     <link rel="stylesheet" href="/src/styles/index.css" />

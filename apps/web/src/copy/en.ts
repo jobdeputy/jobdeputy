@@ -13,6 +13,10 @@ export const en = {
   },
   landing: {
     /** #563: the split hero's words, top to bottom (the film is on their right). */
+    /** #603: the home page's title and description, in the browser tab and search results. */
+    tabTitle: 'JobDeputy: your AI job search partner',
+    metaDescription:
+      'Use JobDeputy from Claude and other AI assistants, or on the web. It finds the jobs that fit you, tailors your résumé for each one and fills in the forms. You click Submit.',
     /** The small label above the title. */
     label: 'AI job search partner',
     /** The page title, in its two lines (each kept whole where it fits; the last underlined). */
