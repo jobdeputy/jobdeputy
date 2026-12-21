@@ -2534,6 +2534,70 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       expect(await kinds(['documents:read'])).toEqual(['documents']);
     });
 
+    it('search_jobs reads, uses and notes what is saved only with profile:read (#619)', async () => {
+      let n = 0;
+      /** One call under a grant of these scopes, for a person with (or without) things saved. */
+      const searched = async (scopes: string[], args: object, saves = true) => {
+        n += 1;
+        const { d: g } = gated({
+          allow: true,
+          grant: { ...allowed.grant, grantId: `G-search-${n}`, scopes: new Set(scopes) },
+        } as Decision);
+        const note = vi.fn(async () => true);
+        g.grants = { ...(g.grants as NonNullable<McpDeps['grants']>), noteRead: note };
+        const read = vi.fn(async (event: { routeKey: string }) =>
+          ok(
+            event.routeKey === 'GET /me/roles'
+              ? {
+                  roles: saves
+                    ? [
+                        {
+                          roleId: 'R1',
+                          title: 'Zookeeper',
+                          altTitles: [],
+                          seniority: [],
+                          exclude: [],
+                          priority: 50,
+                          active: true,
+                        },
+                      ]
+                    : [],
+                }
+              : { version: 1, locations: saves ? [{ region: 'WA', country: 'US' }] : [] },
+          ),
+        );
+        g.profile = read as never;
+        const { body } = await rpc(g, 'tools/call', { name: 'search_jobs', arguments: args });
+        return {
+          isError: body.result.isError,
+          answer: JSON.parse(body.result.content[0].text),
+          reads: read.mock.calls.length,
+          noted: note.mock.calls.map((c) => (c as unknown[])[2]),
+          search: vi.mocked(g.searchCatalog as NonNullable<McpDeps['searchCatalog']>).mock.calls,
+        };
+      };
+
+      // With the permission, the same person's settings are read, used, named and noted.
+      const may = await searched(['jobs:read', 'profile:read'], { country: 'US' });
+      expect(may.answer.savedFilters).toMatchObject({ roles: [{ title: 'Zookeeper' }] });
+      expect([may.reads, may.noted]).toEqual([2, ['profile']]);
+
+      const mayNot = await searched(['jobs:read'], { country: 'US' });
+      expect(mayNot.isError).toBeFalsy();
+      expect(mayNot.answer).not.toHaveProperty('savedFilters');
+      expect(mayNot.search).toEqual([[{ country: 'US' }]]);
+      expect([mayNot.reads, mayNot.noted]).toEqual([0, []]);
+
+      // With no country, the refusal is word for word the one for a person with nothing saved.
+      const refused = await searched(['jobs:read'], {});
+      expect(refused.isError).toBe(true);
+      expect(refused.answer).toMatchObject({ status: 400, title: 'No country to search in' });
+      expect(refused.answer).toEqual(
+        (await searched(['jobs:read', 'profile:read'], {}, false)).answer,
+      );
+      expect([refused.reads, refused.noted, refused.search]).toEqual([0, [], []]);
+    });
+
     it('notes nothing for other reads, or for a read that failed', async () => {
       const { d, noteRead } = noting();
       await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
