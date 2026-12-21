@@ -308,11 +308,24 @@ export interface SiteSearch {
   keywords?: string | undefined;
   /** What always goes with them: the United States, as the site writes it. */
   with?: Readonly<Record<string, string>> | undefined;
+  /** For a site that takes the keywords in its path: what comes before them (`q-`). */
+  path?: string | undefined;
 }
+
+/**
+ * The keywords as one part of a path: `software-engineer`. Undefined for any with a sign (`C++`):
+ * the site would search for something else.
+ */
+const pathWords = (words: string): string | undefined =>
+  /^[a-z0-9]+(?:[ -][a-z0-9]+)*$/i.test(words)
+    ? words.toLowerCase().replaceAll(' ', '-')
+    : undefined;
 
 /** An employer's own search page, for the keywords. */
 function siteSearchUrl(page: string, search: SiteSearch, keywords: string | undefined): string {
   const words = bridgeText(keywords, BRIDGE_KEYWORDS_MAX);
+  const inPath = search.path === undefined ? undefined : pathWords(words);
+  if (inPath) return `${page}${search.path}${inPath}/`;
   const query = {
     ...(words && search.keywords ? { [search.keywords]: words } : {}),
     ...search.with,

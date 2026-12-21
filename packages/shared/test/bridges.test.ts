@@ -655,7 +655,7 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       largeEmployerBridges(EMPLOYER_SITES, filters).map((link) => [link.company, link.url]),
     );
 
-  // As the maintainer opened them by hand on 2026-12-21. A change here needs that check again.
+  // As opened in a browser on 2026-12-21 (#653, #657). A change here needs that check again.
   it('opens each employer’s search as it was checked', () => {
     const cloud = 'hcmUI/CandidateExperience/en/sites';
     const words = 'software%20engineer';
@@ -677,7 +677,33 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       Uber: `https://iaziqy.fa.ocs.oraclecloud.com/${cloud}/UberCareers/jobs?keyword=${words}&${us}`,
       Zensar: `https://fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/${cloud}/CX_1/jobs?keyword=${words}&lastSelectedFacet=LOCATIONS&selectedLocationsFacet=300000000435151`,
       Capgemini: `https://www.capgemini.com/us-en/careers/join-capgemini/job-search/?search_term=${words}`,
+      IBM: `https://www.ibm.com/careers/search?q=${words}&field_keyword_05[0]=United%20States`,
+      ByteDance: `https://joinbytedance.com/search?keyword=${words}`,
+      Compunnel: `https://www.compunnel.com/job-search/?keyword=${words}`,
+      FedEx: `https://careers.fedex.com/jobs?keyword=${words}`,
+      Hexaware: `https://jobs.hexaware.com/#en/sites/CX_1/jobs?keyword=${words}&${us}`,
+      Kforce: `https://www.kforce.com/find-work/search-jobs/#/?t=${words}&l=%5B%5D`,
+      Randstad: 'https://www.randstadusa.com/jobs/q-software-engineer/',
+      // These take no search in their address.
+      'Tata Consultancy Services': 'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
+      'Tech Mahindra': 'https://careers.techmahindra.com/',
+      CGI: 'https://cgi.njoyn.com/CORP/xweb/xweb.asp?page=joblisting&CLID=21001',
+      UST: 'https://www.ust.com/en/jobsearch',
+      'HCL Global Systems': 'https://www.hclglobal.com/openings/',
+      Coforge: 'https://careers.coforge.com/coforge/',
+      'Infinite Computer Solutions':
+        'https://careers.infinite.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008',
     });
+  });
+
+  it.each([
+    ['Senior .NET Developer', ''],
+    ['C++ engineer', ''],
+    ['r&d/../x', ''],
+    ['', ''],
+    ['Full-Stack Developer 2', 'q-full-stack-developer-2/'],
+  ])('puts %j in a path only when it is plain words', (keywords, end) => {
+    expect(urls({ keywords }).Randstad).toBe(`https://www.randstadusa.com/jobs/${end}`);
   });
 
   it('opens the plain search, still in the US where the site takes it, with no target role', () => {
@@ -706,8 +732,10 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
     const names = EMPLOYER_SITES.map((e) => e.company);
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => elsewhere.includes(name))).toEqual([]);
-    for (const { url, weight } of EMPLOYER_SITES) {
-      expect(url).toMatch(/^https:\/\/[^?#]+$/);
+    for (const { url, search, weight } of EMPLOYER_SITES) {
+      expect(url).toMatch(/^https:\/\/[^/]+\//);
+      // A search is added after a `?`, so its page has none of its own.
+      if (search.keywords || search.with || search.path) expect(url).not.toContain('?');
       expect(workdayBoardOf(url), url).toBeUndefined();
       expect(weight, url).toBeGreaterThan(0);
     }
