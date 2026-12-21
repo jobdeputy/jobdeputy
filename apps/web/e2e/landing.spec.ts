@@ -1,5 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
-import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } from './checks.ts';
+import {
+  expectNoAccessibilityViolations,
+  expectNoHorizontalScroll,
+  openHome,
+  transitionsDone,
+} from './checks.ts';
 
 const TITLE = 'Job hunting is a full-time job. Let your deputy do it.';
 
@@ -283,10 +288,10 @@ test.describe('the film', () => {
     // #563: on phones the film sits under the words, so the click scrolled the page; back at the top
     // the floating header is over the page, not over the night hero (axe checks the hero here).
     await page.evaluate(() => window.scrollTo(0, 0));
-    // Night turns the hero ink over a second: axe runs once the words have finished turning light,
-    // not on the colours halfway through the fade.
+    // Night turns the hero ink: axe runs once every colour has finished fading (the header's links
+    // and the chapter buttons fade under reduced motion too), not on colours halfway there.
     await expect(page.locator('#hero-title')).toHaveCSS('color', 'rgb(250, 248, 243)');
-    await page.waitForTimeout(1_100);
+    await transitionsDone(page);
     await expectNoAccessibilityViolations(page);
   });
   test('its chapter buttons sit in two centred rows: the three day steps, then night and morning (#563)', async ({

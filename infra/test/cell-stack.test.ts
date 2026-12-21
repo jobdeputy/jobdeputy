@@ -705,6 +705,8 @@ describe('least privilege (T04)', () => {
       'dynamodb:UpdateItem',
       // get_tailoring (#122): a version's own files, below.
       's3:GetObject',
+      // #608: the catalog's published files alone (below).
+      's3:ListBucket',
       'ssm:GetParameter',
     ]);
     // No KMS at all: never the self-ID answers (`VOLUNTARY`, encrypted with the cell's key), so
@@ -851,10 +853,28 @@ describe('least privilege (T04)', () => {
     // S3: a tailored version's résumé JSON, PDF and DOCX, and (#273, application_packet and
     // get_cover_letter) a cover letter's JSON, PDF and DOCX, and (#273, get_tailoring_packet) a
     // résumé's structured copy, read only; never an upload or a résumé's text.
-    const reads = statements.filter((st) =>
+    const s3 = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
     );
-    // Every S3 statement: GetObject alone, on those derived files alone.
+    // #608 (search_jobs): the catalog's published files, read, and only their prefix listed;
+    // never a description, the archive or a visit's files.
+    const ofCatalog = (st: Record<string, unknown>) =>
+      JSON.stringify(st).includes('catalog/snapshots/v1/*');
+    const catalog = s3.filter(ofCatalog);
+    expect(catalog.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
+      { action: 's3:GetObject', condition: undefined },
+      {
+        action: 's3:ListBucket',
+        condition: { StringLike: { 's3:prefix': ['catalog/snapshots/v1/*'] } },
+      },
+    ]);
+    expect(JSON.stringify(catalog[0]?.Resource)).toContain('/catalog/snapshots/v1/*');
+    expect(JSON.stringify(s3).match(/catalog\/[a-z]+/g)).toEqual([
+      'catalog/snapshots',
+      'catalog/snapshots',
+    ]);
+    const reads = s3.filter((st) => !ofCatalog(st));
+    // Every other S3 statement: GetObject alone, on those derived files alone.
     expect(reads.flatMap((st) => [st.Action].flat())).toEqual(['s3:GetObject']);
     const files = JSON.stringify(reads.map((st) => st.Resource));
     for (const file of [

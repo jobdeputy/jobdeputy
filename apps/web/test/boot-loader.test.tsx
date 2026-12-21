@@ -13,8 +13,11 @@ const animationsCss = readFileSync('src/styles/animations.css', 'utf8');
 
 /** The real page body (loader, status, root) as built, without its script. */
 function mountIndexBody() {
-  const body = /<body>([\s\S]*)<\/body>/.exec(indexHtml)?.[1] ?? '';
-  document.body.innerHTML = body.replace(/<script[\s\S]*?<\/script>/g, '');
+  const page = document.createElement('template');
+  page.innerHTML = /<body>([\s\S]*)<\/body>/.exec(indexHtml)?.[1] ?? '';
+  for (const script of page.content.querySelectorAll('script')) script.remove();
+  document.body.innerHTML = page.innerHTML;
+  expect(document.querySelector('script')).toBeNull();
 }
 
 /**
