@@ -324,24 +324,29 @@ const GRADE_OF: Record<string, Seniority[]> = {
 };
 
 /**
- * Levels the job title states, ignoring words that belong to the role's own title. A level word
- * wins over a grade ("Senior Software Engineer II" is senior).
+ * What each level word of a title can mean, ignoring words that belong to the role's own title. A
+ * level word wins over a grade ("Senior Software Engineer II" is senior).
  */
-function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
-  const levels = new Set<Seniority>();
+function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
+  const said: Seniority[][] = [];
   for (const word of jobWords) {
-    if (roleWords.has(word)) continue;
-    for (const level of LEVEL_OF[word] ?? []) levels.add(level);
+    const levels = roleWords.has(word) ? undefined : LEVEL_OF[word];
+    if (levels) said.push(levels);
   }
-  if (levels.size > 0) return levels;
+  if (said.length > 0) return said;
   for (const [at, word] of jobWords.entries()) {
     if (at === 0 || !roleWords.has(jobWords[at - 1] as string)) continue;
     // A digit counts only at the title's end: "Engineer, 2 positions" is no grade.
     if (/^\d$/.test(word) && at !== jobWords.length - 1) continue;
-    for (const level of GRADE_OF[word] ?? []) levels.add(level);
+    const levels = GRADE_OF[word];
+    if (levels) said.push(levels);
   }
-  return levels;
+  return said;
 }
+
+/** Levels the job title states. */
+const jobLevels = (jobWords: string[], roleWords: Set<string>): Set<Seniority> =>
+  new Set(levelsSaid(jobWords, roleWords).flat());
 
 // --- Places ---
 
@@ -536,25 +541,37 @@ interface Candidate {
   /** Each title's words (`titleWords`). */
   titles: string[][];
   seniority: Seniority[];
+  /** #551: the levels asked for, each as what it can mean: the saved ones, else the title's. */
+  asked: Seniority[][];
   places: FilterPlace[];
   exclude: Phrase[];
   priority: number;
   matchedBy: FilterReason;
 }
 
+/** The saved levels, else what the role's own title says ("Senior Software Engineer"). */
+const levelsAsked = (seniority: Seniority[], title: string): Seniority[][] =>
+  seniority.length > 0
+    ? seniority.map((level) => [level])
+    : levelsSaid(tokens(title), new Set(titleWords(title)));
+
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
   const search = profile.search;
   if (profile.roles.length > 0) {
-    return profile.roles.map((r) => ({
-      roleId: r.roleId,
-      titles: [r.title, ...r.altTitles].map(titleWords),
-      seniority: r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []),
-      places: r.locations ?? search?.locations ?? [],
-      exclude: phrases(r.exclude),
-      priority: r.priority,
-      matchedBy: 'title_match',
-    }));
+    return profile.roles.map((r) => {
+      const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
+      return {
+        roleId: r.roleId,
+        titles: [r.title, ...r.altTitles].map(titleWords),
+        seniority,
+        asked: levelsAsked(seniority, r.title),
+        places: r.locations ?? search?.locations ?? [],
+        exclude: phrases(r.exclude),
+        priority: r.priority,
+        matchedBy: 'title_match',
+      };
+    });
   }
   const common = {
     seniority: search?.seniority ?? [],
@@ -566,7 +583,12 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   // "Backend engineer | Kafka, AWS" or "Backend engineer at Acme": the first part is the job.
   const headline = profile.headline?.split(/\s[|·•@–—-]\s|[|·•,]|\sat\s/i)[0]?.trim();
   if (headline)
-    out.push({ ...common, titles: [titleWords(headline)], matchedBy: 'headline_match' });
+    out.push({
+      ...common,
+      titles: [titleWords(headline)],
+      asked: levelsAsked(common.seniority, headline),
+      matchedBy: 'headline_match',
+    });
   return out;
 }
 
@@ -711,4 +733,60 @@ function judge(
   const roleIds = matched.flatMap((c) => (c.roleId ? [c.roleId] : []));
   const reasons = [...new Set(matched.map((c) => c.matchedBy)), ...notes];
   return result('candidate', reasons, roleIds, Math.max(...matched.map((c) => c.priority)));
+}
+
+/**
+ * #551: how a job's level answers the one asked for: it is the one, its title says none, or it
+ * says another that the filter let through (Staff, for a person who asked for senior).
+ */
+export type LevelFit = 'asked' | 'not_said' | 'other';
+const LEVEL_FITS: readonly LevelFit[] = ['asked', 'not_said', 'other'];
+
+const sameLevels = (a: readonly Seniority[], b: readonly Seniority[]) =>
+  a.length === b.length && a.every((level) => b.includes(level));
+
+/** Levels no title word says on its own: `mid`, which only comes as "junior or mid" ("II"). */
+const saidAlone = new Set(
+  [...Object.values(LEVEL_OF), ...Object.values(GRADE_OF)].flatMap((levels) =>
+    levels.length === 1 ? levels : [],
+  ),
+);
+
+/**
+ * Whether what one level word can mean is what was asked for. Sharing a level is not enough:
+ * "Staff" can mean senior, and is not what a person who asked for senior wrote. It is when the
+ * role's title says the same, when all it can mean was asked for, or when it means a level asked
+ * for that no word says more plainly.
+ */
+const isAsked = (said: readonly Seniority[], asked: readonly Seniority[][]): boolean => {
+  const saved = new Set(asked.flatMap((levels) => (levels.length === 1 ? levels : [])));
+  return (
+    asked.some((levels) => sameLevels(levels, said)) ||
+    said.every((level) => saved.has(level)) ||
+    said.some((level) => saved.has(level) && !saidAlone.has(level))
+  );
+};
+
+/**
+ * #551: `LevelFit` of the jobs one person's filter kept, for ranking only: it drops nothing. Of
+ * the roles a job matched, the one that ranks it (its priority) counts, and the best of several.
+ * A role that asks for no level is answered by any.
+ */
+export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilter) => LevelFit {
+  const candidates = candidatesFrom(profile);
+  if (candidates.every((c) => c.asked.length === 0)) return () => 'asked';
+  return (job, { roleIds, priority }) => {
+    const words = tokens(job.title);
+    const set = new Set(words);
+    const fits = candidates.flatMap((c): LevelFit[] => {
+      if (c.priority !== priority || (c.roleId && !roleIds.includes(c.roleId))) return [];
+      const hit = c.titles.find((title) => containsAll(set, title));
+      if (!hit) return [];
+      if (c.asked.length === 0) return ['asked'];
+      const said = levelsSaid(words, new Set(hit));
+      if (said.length === 0) return ['not_said'];
+      return [said.every((levels) => isAsked(levels, c.asked)) ? 'asked' : 'other'];
+    });
+    return LEVEL_FITS.find((fit) => fits.includes(fit)) ?? 'not_said';
+  };
 }

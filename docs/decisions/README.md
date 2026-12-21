@@ -21,7 +21,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0015](0015-ats-match-score-and-tailored-resumes.md) | ATS match score (LLM keywords, code score), honesty checks, and tailored résumés in `documents` | Accepted (amended 2026-12-20: a skills score from the IT word list for an assistant's draft when no AI run has read the job, #611) |
 | [0016](0016-applications-are-job-stages.md) | Applications are job stages: one jobs table, a sparse `applied` index | Accepted (amended by 0018) |
 | [0017](0017-one-prod-region-for-all-countries.md) | One prod Region (`us-east-1`) serves every country, for now; cells added only on a trigger | Accepted |
-| [0018](0018-shared-job-catalog-and-matching.md) | A shared job catalog: scheduled visits, duplicates, job age, matching, free and premium, tailoring on demand | Accepted (design; amended by 0034) |
+| [0018](0018-shared-job-catalog-and-matching.md) | A shared job catalog: scheduled visits, duplicates, job age, matching, free and premium, tailoring on demand | Accepted (design; amended by 0034, 0035) |
 | [0019](0019-application-answers-and-voluntary-self-id.md) | Application answers in the profile; voluntary self-identification encrypted with the cell's KMS key | Accepted |
 | [0020](0020-browser-extension-sign-in-and-permissions.md) | The browser extension signs in through Cognito managed login and asks only for the job sites it fills | Accepted |
 | [0021](0021-one-sign-in-through-managed-login.md) | The web app and the extension sign in on one managed login page, at `auth.<site>` | Accepted |
@@ -38,6 +38,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0032](0032-jobdeputy-com-is-prods-zone.md) | Prod serves jobdeputy.com (app.jobdeputy.com and www redirect to it); the jobdeputy.com zone moves into prod's account (`10-move-apex-zone.sh`) | Accepted |
 | [0033](0033-api-at-its-own-domain.md) | The API answers at `api.<site>` (`api.jobdeputy.com` in prod); the MCP server's URL, and so the directory listings, are under it | Accepted |
 | [0034](0034-shared-catalog-tables-sources-and-fields.md) | The shared catalog's tables (`catalog-boards`, `catalog-jobs`), sources behind adapters, field and country packs, snapshots per country, field and family, and a staged size | Accepted (design) |
+| [0035](0035-daily-top-3-for-each-person.md) | The daily top 3: up to 3 catalog jobs a day for each person, picked in code, saved once a day, free for everyone, off until switched on | Accepted |
 
 ## Template
 

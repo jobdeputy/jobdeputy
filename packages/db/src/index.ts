@@ -27,6 +27,8 @@ export * from './company-limit-repository.js';
 export * from './crawl-limits.js';
 export * from './crawl-repository.js';
 export * from './crawl-settings-repository.js';
+export * from './daily-picks-repository.js';
+export * from './daily-picks-switch.js';
 export * from './document-repository.js';
 export * from './grant-repository.js';
 export * from './job-repository.js';

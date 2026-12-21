@@ -254,6 +254,8 @@ export interface Job extends JobPosting {
    * long as the job (the packet's record expires after 30 days). Removed on undo.
    */
   appliedPacket?: AppliedPacket;
+  /** #551: the picks day the job was one of the person's daily top 3 (absent: it never was). */
+  pickedOn?: string;
   starred: boolean;
   notes?: string;
   createdAt: string;

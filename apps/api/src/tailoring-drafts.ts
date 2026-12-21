@@ -4,6 +4,7 @@ import {
   type Job,
   type JobRepository,
   type ProfileRepository,
+  type SkillAnswersRepository,
   TailoringBusyError,
   type TailoringRepository,
 } from '@jobdeputy/db';
@@ -11,9 +12,11 @@ import {
   assembleResume,
   checkTailored,
   type HttpResponse,
+  holdsSkill,
   json,
   plainParts,
   problem,
+  skillKey,
   TAILORING_ERRORS,
   TAILORING_STALE_MS,
   type TailoredParts,
@@ -46,6 +49,8 @@ export interface ResumeDraftDeps extends Pick<TailoringDeps, 'shown' | 'companyJ
   readJson: (key: string) => Promise<unknown>;
   jobs: Pick<JobRepository, 'getSummaries' | 'get'>;
   profiles: Pick<ProfileRepository, 'get'>;
+  /** #635: the person's answers, for the draft's `learning` skills. */
+  skillAnswers: Pick<SkillAnswersRepository, 'get'>;
   runs: Pick<TailoringRepository, 'request'>;
   /** Drafts a grant may save in a UTC day (shared with save_answers: `agentDraftsPerDay`). */
   perDay: (platform: string) => number;
@@ -58,6 +63,8 @@ export interface ResumeDraftDeps extends Pick<TailoringDeps, 'shown' | 'companyJ
 }
 
 export interface ResumeDraftInput extends TailoredParts {
+  /** #635: skills for the "Currently learning" line, each one the person said they will learn. */
+  learning?: string[] | undefined;
   companyKey: string;
   /** The packet's `resume.savedAt`: the structured copy the draft was written from. */
   savedAt: string;
@@ -72,6 +79,38 @@ const agentName = (platform: string) =>
 
 /** The confirmed skills are the profile's: evidence only where the grant may read the profile. */
 const SKILLS_SCOPE: AgentScope = 'profile:read';
+
+/**
+ * #635: the draft's learning skills as the person's own list writes them, and what is wrong with
+ * any: only a skill they answered "I will learn it" to (#614), and do not have, may go on the
+ * "Currently learning" line. Read only where the grant may read the profile, as the packet is.
+ */
+async function learningSkills(
+  userId: string,
+  asked: readonly string[],
+  confirmed: readonly string[],
+  mayRead: boolean,
+  deps: Pick<ResumeDraftDeps, 'skillAnswers'>,
+): Promise<{ learning: string[]; issues: string[] }> {
+  if (asked.length === 0) return { learning: [], issues: [] };
+  const answers = mayRead ? ((await deps.skillAnswers.get(userId))?.entries ?? []) : [];
+  const listed = new Map(
+    answers.filter((a) => a.answer === 'learning').map((a) => [skillKey(a.skill), a.skill]),
+  );
+  const held = holdsSkill(confirmed);
+  const learning = new Map<string, string>();
+  const issues: string[] = [];
+  for (const skill of asked) {
+    const key = skillKey(skill);
+    const own = listed.get(key);
+    if (own === undefined) {
+      issues.push(`"${skill}" is not one of the skills the person said they will learn`);
+    } else if (held(own)) {
+      issues.push(`the person has "${skill}" now: list it with their skills, not as learning`);
+    } else learning.set(key, own);
+  }
+  return { learning: [...learning.values()], issues };
+}
 
 export async function saveResumeDraft(
   userId: string,
@@ -134,8 +173,8 @@ export async function saveResumeDraft(
   const jobs = full.filter((j): j is Job => j !== undefined);
   // As get_tailoring_packet gives them: without profile:read, the draft is checked against the
   // résumé alone, so no answer can tell what the person confirmed.
-  const confirmed =
-    !scopes || scopes.has(SKILLS_SCOPE) ? ((await deps.profiles.get(userId))?.skills ?? []) : [];
+  const mayRead = !scopes || scopes.has(SKILLS_SCOPE);
+  const confirmed = mayRead ? ((await deps.profiles.get(userId))?.skills ?? []) : [];
   // What the file will show (no Markdown, no control characters), checked as our runs are.
   const parts = plainParts({
     summary: input.summary,
@@ -143,7 +182,14 @@ export async function saveResumeDraft(
     experience: input.experience,
     projects: input.projects,
   });
-  const issues = parts.summary
+  const { learning, issues: notLearning } = await learningSkills(
+    userId,
+    input.learning ?? [],
+    confirmed,
+    mayRead,
+    deps,
+  );
+  const checked = parts.summary
     ? checkTailored(
         structured,
         parts,
@@ -152,6 +198,7 @@ export async function saveResumeDraft(
         jobs.flatMap((job) => draftKeywords(job)?.terms ?? []),
       ).map((i) => i.message)
     : ['the summary is empty once formatting is removed'];
+  const issues = [...checked, ...notLearning];
   if (issues.length > 0) {
     return problem(422, 'Draft not saved', {
       detail: `JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords, as in get_tailoring_packet's guidelines) found issues, so nothing was saved. Fix each one and send the draft again: ${issues.join('; ')}.`,
@@ -189,7 +236,10 @@ export async function saveResumeDraft(
       { perMonth: 0, staleMs: TAILORING_STALE_MS },
       {
         agent: { grantId: agent.grantId, platform: agent.platform },
-        draftResume: assembleResume(structured, parts),
+        draftResume: {
+          ...assembleResume(structured, parts),
+          ...(learning.length > 0 ? { learning } : {}),
+        },
         baseETag: base.eTag,
         // The base content it came from: a later edit of the base is seen (madeFromCurrentBase).
         baseAt: base.structured.createdAt,

@@ -45,3 +45,16 @@ export function dayHere(iso: string | undefined): string | null {
   const at = iso ? Date.parse(iso) : Number.NaN;
   return Number.isNaN(at) ? null : DAY_HERE.format(at);
 }
+
+/** No year: a pick leaves Matches within 30 days. */
+const PICK_DAY = new Intl.DateTimeFormat(copy.locale, {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** #551: the day a job was one of the daily top 3 ("Dec 20"); null if it never was. */
+export function pickedDay(job: Pick<JobSummary, 'pickedOn'>): string | null {
+  const at = job.pickedOn ? Date.parse(`${job.pickedOn}T00:00:00Z`) : Number.NaN;
+  return Number.isNaN(at) ? null : PICK_DAY.format(at);
+}

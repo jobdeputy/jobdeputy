@@ -715,6 +715,34 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     );
   });
 
+  it('shows the skills being learned apart in the editor, and removes them (#635)', async () => {
+    const { fake } = await setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          const got = await api.request<T>(m, p, body);
+          const resume = (got as { resume?: object } | undefined)?.resume;
+          return m === 'GET' && resume
+            ? { ...got, resume: { ...resume, learning: ['Rust', 'Kafka'] } }
+            : got;
+        },
+      }),
+    });
+    const spy = vi.spyOn(fake, 'request');
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    await choose(section, MORE, 'Edit');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    await dialog.findByText('Currently learning: Rust, Kafka');
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove currently learning' }));
+    expect(dialog.queryByText(/Currently learning/)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
+    const edit = () =>
+      spy.mock.calls.find(([m, p]) => m === 'POST' && String(p).endsWith('/edits'));
+    await waitFor(() => expect(edit()).toBeDefined());
+    expect((edit() as unknown[])[2]).not.toHaveProperty('resume.learning');
+  });
+
   it('says when the preview did not load, and reads it again on Try again (C2)', async () => {
     let fail = true;
     await setUp({

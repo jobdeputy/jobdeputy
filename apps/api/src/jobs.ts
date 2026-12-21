@@ -11,6 +11,7 @@ import {
   CrawlSettingsRepository,
   cooldownKeys,
   coolingDown,
+  DailyPicksRepository,
   documentClient,
   isHidden,
   type Job,
@@ -48,6 +49,7 @@ import {
   matchesQuery,
   parseJsonBody,
   passesSponsorFilter,
+  picksDay,
   problem,
   type RankedJob,
   rankedJobSchema,
@@ -96,6 +98,8 @@ export interface JobsDeps {
   catalogSwitches?: () => Promise<CatalogSwitches>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
+  /** #551: the person's daily top 3 (`usage` `PICKS#`), read-only. */
+  dailyPicks: Pick<DailyPicksRepository, 'latest'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
   applications: Pick<CompanyApplicationsRepository, 'list' | 'guard' | 'release'>;
   /** #49: the admin's limits (jobs shown per company), and the user's own choice. */
@@ -157,6 +161,10 @@ export function defaultDeps(): JobsDeps {
       documentsTable: DOCUMENTS_TABLE_NAME,
     }),
     companies: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
+    dailyPicks: new DailyPicksRepository(client, {
+      usage: USAGE_TABLE_NAME,
+      jobs: JOBS_TABLE_NAME,
+    }),
     applications: new CompanyApplicationsRepository(client, USAGE_TABLE_NAME),
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
@@ -221,6 +229,8 @@ export function jobSummary(j: JobSummaryItem) {
     ...(isBrought(j) && j.catalogRef ? { matched: true } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.postedAt ? { postedAt: j.postedAt } : {}),
+    // #551: the day it was one of the person's daily top 3.
+    ...(j.pickedOn ? { pickedOn: j.pickedOn } : {}),
     // #399: what the job's text, else its employer's record, says about visa sponsorship.
     ...sponsorshipOf(j),
     hasDescription: j.description !== undefined || j.descriptionHash !== undefined,
@@ -488,6 +498,36 @@ const MATCHES_READ = 100;
 const MATCHES_PARALLEL = 4;
 
 /**
+ * #551: the newest day's daily top 3, best first, whatever became of them since (applied
+ * to, hidden and closed ones too: `status`, `hidden`); one the person no longer has is left out. `picks` is
+ * null when none was ever made. `pick` says why: the target role matched, and what the pay said.
+ */
+async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
+  const picks = await deps.dailyPicks.latest(userId);
+  if (!picks) return { picks: null, jobs: [] };
+  const read = picks.jobs.length
+    ? await deps.repo.getSummaries(
+        userId,
+        picks.jobs.map((p) => p.jobId),
+      )
+    : [];
+  const byId = new Map(read.map((j) => [j.jobId, j]));
+  return {
+    picks: {
+      day: picks.day,
+      isToday: picks.day === picksDay(deps.now()),
+      picked: picks.jobs.length,
+      ...(picks.stoppedEarly ? { stoppedEarly: true } : {}),
+    },
+    jobs: picks.jobs.flatMap(({ jobId, role, pay }) => {
+      const job = byId.get(jobId);
+      if (!job || !passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor)) return [];
+      return [{ ...jobSummary(job), pick: { ...(role ? { role } : {}), ...(pay ? { pay } : {}) } }];
+    }),
+  };
+}
+
+/**
  * #52: Matches, every job not applied to yet that is shown now and was seen in the last
  * `MATCHES_WINDOW_DAYS` days, best first (the crawl's rank: score, then role priority, then
  * newest), at most `MATCHES_MAX`. All rows come at once, so the browser can sort any column
@@ -721,7 +761,13 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
     case 'GET /me/matches': {
       const query = matchesQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
-      return json(200, await matches(caller.userId, deps, query.data.sponsor));
+      const { sponsor, picks } = query.data;
+      return json(
+        200,
+        picks
+          ? await latestPicks(caller.userId, deps, sponsor)
+          : await matches(caller.userId, deps, sponsor),
+      );
     }
     case 'GET /me/employer-links': {
       // #634: the web app adds the person's keywords, and asks only for a search in the US.

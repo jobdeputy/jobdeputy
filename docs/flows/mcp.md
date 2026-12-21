@@ -141,7 +141,7 @@ sequenceDiagram
   M-->>A: the job, and toLearn (its learning skills)
 ```
 
-- **A learning skill is not a skill they have.** Nothing that writes or checks a draft reads `SKILL_ANSWERS`: `save_drafts` and `save_letter_draft` still refuse a skill the résumé and `PROFILE.skills` don't show.
+- **A learning skill is not a skill they have.** `save_drafts` and `save_letter_draft` refuse a skill the résumé and `PROFILE.skills` don't show, wherever a draft claims it. The one place for it is the résumé's own "Currently learning" line (#635, [0015](../decisions/0015-ats-match-score-and-tailored-resumes.md)): with the person's yes, `save_drafts` takes `learning` (at most 5), checks each against `SKILL_ANSWERS` (with `profile:read`) and never counts it in the score.
 - **Lists:** `get_tailoring` and `list_tailorings` sort each score's missing keywords as they answer (`sortMissing`): a skill now on the profile moves to `missingProven`, a learning one to `missingLearning`, one not for them is left out. The stored score never changes. `get_tailoring_packet` gives each job's `missingSkills` (`toAsk`, `learning`). `get_profile` gives the whole list as `skillAnswers`.
 - **Offer:** `set_application_stage` to `offer` answers with `toLearn`: the learning skills kept with that job, or among its keywords. A failed read leaves it out; the stage change stands.
 - **Without `profile:read`** the answers are neither read nor given, and the lists are as stored. A read that used them is noted as a profile read.
@@ -175,6 +175,12 @@ sequenceDiagram
 - **When it applies.** Searches from then on; a job already in Matches stays as it was judged until a search reads it again.
 - **Places.** A region ("WA", "Washington") narrows jobs to it, and a city to that city (#619, [the relevance flow](relevance.md#layer-1-inside-the-crawl-worker-t08c)).
 - **People who connected before #615.** The scope catalogue is version 2. A grant holds the scopes ticked when it was approved, so an older one never has `preferences:write`: the first save answers `consent_required` with the consent page's link, where the new permission is already ticked and the ones they gave stay. Assistants show it too, off, to turn on by hand. Nobody signs in again. An app that keeps the tool list from when it connected may need to reconnect to see the new tools.
+
+## The daily top 3 (#551)
+
+`list_matches` with `picks: "latest"` gives the newest day's picks ([the flow](daily-picks.md)), through `GET /me/matches?picks=latest`: the same scope (`jobs:read`), role and tables as before, so no new tool, grant or right. The answer has `picks` (`day`, `isToday`, `picked`, `stoppedEarly?`; `null` when none was ever made) and the jobs, best first, whatever became of them since. Each job is as Matches gives it (its title, company, places, links, `salary`, `fit`, `sponsorship` with the year or date of its record), with `pick`: the target `role` it matched, and what its `pay` said of the person's minimum. In the plain answer, a job that was a pick has `pickedOn`.
+
+A pick has no description (`hasDescription: false`, #517), so the assistant is told to send the person to the employer's page for it.
 
 ## Rating jobs (#273)
 

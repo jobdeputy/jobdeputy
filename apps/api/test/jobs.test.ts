@@ -3,6 +3,7 @@ import type {
   CompanyShown,
   CooldownHold,
   CrawlSettings,
+  DailyPicks,
   Job,
   SentResult,
   StageGuard,
@@ -15,6 +16,7 @@ import {
   catalogSwitches,
   DEFAULT_CRAWL_LIMITS,
   MATCH_SCORE_VERSION,
+  picksDay,
 } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
@@ -113,6 +115,7 @@ function deps(
     ...over,
   };
   const companies = { listShown: vi.fn(async () => shown) };
+  const dailyPicks = { latest: vi.fn(async (): Promise<DailyPicks | undefined> => undefined) };
   const applications = {
     list: vi.fn(
       async () =>
@@ -135,6 +138,7 @@ function deps(
   return {
     repo,
     companies,
+    dailyPicks,
     applications,
     limits,
     settings,
@@ -1748,5 +1752,96 @@ describe('jobSummary: an assistant’s rating (#273)', () => {
     } as never);
     expect(rated.agentRating).toEqual(rating);
     expect('agentRating' in jobSummary(base)).toBe(false);
+  });
+});
+
+describe('GET /me/matches?picks=latest (#551)', () => {
+  const [A, B, C] = ['a', 'b', 'c'].map((c) => c.repeat(32)) as [string, string, string];
+  const DAY = picksDay(NOW);
+  const read = async (picks: DailyPicks | undefined, held: Job[], query = {}) => {
+    const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
+      held.filter((j) => ids.includes(j.jobId)),
+    );
+    const d = deps({ getSummaries });
+    d.dailyPicks.latest.mockResolvedValue(picks);
+    const res = await route(
+      event('GET /me/matches', { queryStringParameters: { picks: 'latest', ...query } }),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(d.dailyPicks.latest).toHaveBeenCalledWith('user-a');
+    // Never the whole of Matches read for three jobs.
+    expect(d.companies.listShown).not.toHaveBeenCalled();
+    return { body: JSON.parse(res.body as string), getSummaries };
+  };
+  const day = (over: Partial<DailyPicks> = {}): DailyPicks => ({
+    day: DAY,
+    jobs: [{ jobId: B, role: 'Backend Engineer', pay: 'not_stated' }, { jobId: A }],
+    createdAt: NOW.toISOString(),
+    ...over,
+  });
+  /** As the worker saves one: no description. */
+  const picked = (jobId: string, over: Partial<Job> = {}): Job => {
+    const { description: _none, descriptionHash: _hash, ...rest } = job({ jobId, ...over });
+    return { ...rest, pickedOn: DAY } as Job;
+  };
+
+  it('gives the newest day’s jobs in the order picked, with why, and no description claimed', async () => {
+    const { body } = await read(day(), [
+      picked(A),
+      picked(B, {
+        employerSponsor: {
+          source: 'uscis_h1b',
+          matchedName: 'ACME INC',
+          fiscalYear: 2026,
+          approvals: 12,
+        } as never,
+      }),
+    ]);
+    expect(body.picks).toEqual({ day: DAY, isToday: true, picked: 2 });
+    expect(body.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([B, A]);
+    expect(body.jobs[0]).toMatchObject({
+      title: 'Backend Engineer',
+      companyName: 'Acme',
+      pickedOn: DAY,
+      hasDescription: false,
+      pick: { role: 'Backend Engineer', pay: 'not_stated' },
+      sponsorship: { from: 'uscis_h1b', fiscalYear: 2026 },
+    });
+    expect(body.jobs[1].pick).toEqual({});
+    expect(JSON.stringify(body)).not.toContain('"description"');
+  });
+
+  it('says when they are from an earlier day, and when the search stopped early', async () => {
+    const { body } = await read(day({ day: '2026-01-02', stoppedEarly: true }), [picked(A)]);
+    // B is no longer held: left out, and still counted as picked.
+    expect(body.picks).toEqual({
+      day: '2026-01-02',
+      isToday: false,
+      picked: 2,
+      stoppedEarly: true,
+    });
+    expect(body.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([A]);
+  });
+
+  it('tells a day on which none fitted from never having had picks', async () => {
+    const none = await read(day({ jobs: [] }), [picked(C)]);
+    expect(none.body).toEqual({ picks: { day: DAY, isToday: true, picked: 0 }, jobs: [] });
+    expect(none.getSummaries).not.toHaveBeenCalled();
+    expect((await read(undefined, [picked(C)])).body).toEqual({ picks: null, jobs: [] });
+  });
+
+  it('keeps one applied to since, with its stage, and applies the sponsor filter', async () => {
+    const held = [picked(A, { status: 'applied' }), picked(B)];
+    expect((await read(day(), held)).body.jobs[1]).toMatchObject({ jobId: A, status: 'applied' });
+    expect((await read(day(), held, { sponsor: 'sponsors' })).body.jobs).toEqual([]);
+  });
+
+  it('refuses another value', async () => {
+    const res = await route(
+      event('GET /me/matches', { queryStringParameters: { picks: 'today' } }),
+      deps(),
+    );
+    expect(res.statusCode).toBe(400);
   });
 });

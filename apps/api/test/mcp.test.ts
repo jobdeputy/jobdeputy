@@ -288,6 +288,26 @@ describe('the MCP server (#122)', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('#551: asks for the newest daily picks, refuses another value, and says what it gives', async () => {
+    const { d, seen } = deps();
+    await rpc(d, 'tools/call', { name: 'list_matches', arguments: { picks: 'latest' } });
+    expect(seen[0]?.queryStringParameters).toEqual({ picks: 'latest' });
+    await rpc(d, 'tools/call', {
+      name: 'list_matches',
+      arguments: { picks: 'latest', sponsor: 'sponsors' },
+    });
+    expect(seen[1]?.queryStringParameters).toEqual({ picks: 'latest', sponsor: 'sponsors' });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_matches',
+      arguments: { picks: 'all' },
+    });
+    expect(body.result?.isError ?? body.error !== undefined).toBe(true);
+    expect(seen).toHaveLength(2);
+    const { body: listed } = await rpc(d, 'tools/list');
+    const tool = listed.result.tools.find((t: { name: string }) => t.name === 'list_matches');
+    expect(tool.description).toContain('`picks: null` means none was ever made');
+  });
+
   it('passes a cursor on to the applications page, and a refused call is the tool’s error', async () => {
     const jobs = vi.fn(
       async (_e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> => ({

@@ -136,6 +136,7 @@ function deps(over: Partial<ResumeDraftDeps> = {}) {
         u === 'u1' ? ({ skills: ['Go'] } as unknown as Profile) : undefined,
       ),
     },
+    skillAnswers: { get: vi.fn(async () => undefined) },
     runs: {
       request: vi.fn(
         async (doc, _audit, _limits, start) =>
@@ -243,6 +244,77 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
       expect(body(res).issues.join()).toMatch(/"Rust" is not shown to be true/);
     }
     expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
+  describe('the "Currently learning" line (#635)', () => {
+    const answered = (...entries: { skill: string; answer: 'learning' | 'not_for_me' }[]) => ({
+      get: vi.fn(async () => ({ version: 1, entries }) as never),
+    });
+    const issuesOf = async (
+      learning: string[],
+      skillAnswers: ResumeDraftDeps['skillAnswers'],
+      scopes?: ReadonlySet<string>,
+    ) => {
+      const d = deps({ skillAnswers });
+      // Without the profile, "Go" (a confirmed skill) can't be shown either: left out of the draft.
+      const skills = [{ group: 'Languages', items: ['TypeScript'] }];
+      const res = await saveResumeDraft(
+        'u1',
+        { ...DRAFT, skills, learning },
+        d,
+        'r',
+        AGENT,
+        scopes,
+      );
+      expect(res.statusCode).toBe(422);
+      expect(d.runs.request).not.toHaveBeenCalled();
+      return body(res).issues as string[];
+    };
+
+    it('keeps the skills apart, once each, as the person’s list writes them', async () => {
+      const d = deps({
+        skillAnswers: answered(
+          { skill: 'Rust', answer: 'learning' },
+          { skill: 'Kubernetes', answer: 'learning' },
+        ),
+      });
+      const input = { ...DRAFT, learning: ['rust', 'K8s', 'Rust'] };
+      expect((await saveResumeDraft('u1', input, d, 'r', AGENT)).statusCode).toBe(202);
+      const draft = vi.mocked(d.runs.request).mock.calls[0]?.[3]?.draftResume;
+      expect(draft).toMatchObject({ learning: ['Rust', 'Kubernetes'], skills: DRAFT.skills });
+    });
+
+    it('is not there when none was sent, and the answers are not read', async () => {
+      const d = deps();
+      await saveResumeDraft('u1', DRAFT, d, 'r', AGENT);
+      expect(vi.mocked(d.runs.request).mock.calls[0]?.[3]?.draftResume).not.toHaveProperty(
+        'learning',
+      );
+      expect(d.skillAnswers.get).not.toHaveBeenCalled();
+    });
+
+    it('refuses a skill they never said they will learn, or said is not for them', async () => {
+      const issues = await issuesOf(
+        ['Rust', 'Scala'],
+        answered({ skill: 'Rust', answer: 'not_for_me' }),
+      );
+      expect(issues).toEqual([
+        '"Rust" is not one of the skills the person said they will learn',
+        '"Scala" is not one of the skills the person said they will learn',
+      ]);
+    });
+
+    it('refuses a skill they have since confirmed', async () => {
+      const issues = await issuesOf(['Go'], answered({ skill: 'Go', answer: 'learning' }));
+      expect(issues).toEqual([expect.stringContaining('the person has "Go" now')]);
+    });
+
+    it('refuses any without the permission to read the profile, telling nothing of the list', async () => {
+      const skillAnswers = answered({ skill: 'Rust', answer: 'learning' });
+      const issues = await issuesOf(['Rust'], skillAnswers, new Set(['drafts:write']));
+      expect(issues).toEqual(['"Rust" is not one of the skills the person said they will learn']);
+      expect(skillAnswers.get).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses a draft with issues, listing each, and writes nothing', async () => {
