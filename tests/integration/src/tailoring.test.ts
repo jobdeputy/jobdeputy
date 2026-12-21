@@ -2,6 +2,7 @@ import { makeDocx } from '@jobdeputy/test-fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
+import { oneAtATime } from './one-at-a-time.js';
 import {
   callApi,
   callMcp,
@@ -18,6 +19,9 @@ import {
  * dev-only `stub` provider (packages/llm tailoring-stub.ts: fixed rules, no call leaves AWS), so
  * the result is the same every run. Prompts, honesty checks, limits, and failures are unit-tested.
  */
+// #622: POST /mcp has one limit for the whole stack, and grants.test.ts fills it on purpose.
+oneAtATime('mcp-route');
+
 let api: string;
 let testSite: string;
 let user: FixedAccount;
