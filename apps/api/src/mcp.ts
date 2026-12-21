@@ -74,6 +74,8 @@ import {
   bridgeFilters,
   bridgesFor,
   employerBridgesFor,
+  largeEmployerBridges,
+  searchesIn,
   workdayBoardOf,
 } from '@jobdeputy/shared/bridges';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
@@ -140,6 +142,7 @@ import {
 } from './catalog-search.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
+import type { EmployerLinksPage } from './employer-links.js';
 import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
 import { type LetterDraftInput, saveLetterDraft } from './letter-drafts.js';
@@ -299,6 +302,8 @@ export interface McpDeps {
    * (Workday's employer links) is given only while it is off. Absent: none on.
    */
   adaptersOn?: () => Promise<readonly string[]>;
+  /** #634: a few large US employers' career sites to link to (`list_employer_links`). */
+  employerLinks?: (offset: number) => Promise<EmployerLinksPage>;
   /** #608: the shared catalog's open jobs (`search_jobs`). Absent: the tool is not offered. */
   searchCatalog?: (search: CatalogSearch) => Promise<CatalogSearchAnswer>;
   jobs: ApiRoute;
@@ -518,7 +523,7 @@ const instructions = (site: string | undefined) =>
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
   // #608: a request for jobs with no link is the catalog's, before the open web.
-  'When the person asks for jobs without a link, use search_jobs: open jobs JobDeputy already holds, searched with what the person saved where you give no value of your own (tell them which saved filters it used); find_jobs with a job’s jobUrl reads one they pick, and Matches shows it if it fits their profile. ' +
+  'When the person asks for jobs without a link, use search_jobs: open jobs JobDeputy already holds, searched with what the person saved where you give no value of your own (tell them which saved filters it used); find_jobs with a job’s jobUrl reads one they pick, and Matches shows it if it fits their profile. When they want more places to look in the US, list_employer_links gives large employers’ own searches to open. ' +
   // #551: the day's picks.
   'For today’s picks, or what is new for them, use list_matches with picks: "latest". ' +
   // #386: JobDeputy first; a page the assistant reads itself only for a job JobDeputy can't read.
@@ -1287,6 +1292,37 @@ function toolsFor(
         }),
     );
   }
+  register(
+    'list_employer_links',
+    {
+      title: 'Search employers’ own sites',
+      description:
+        'Links to large US employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US and wants more places to look. Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they don’t search in the US, or there are none to show. An employer the person already has a job at may be left out here: its link is in list_matches’ `bridges`.',
+      inputSchema: { offset: z.number().int().min(0).max(10_000).optional() },
+      annotations: readOnly,
+    },
+    ({ offset }) =>
+      answer('list_employer_links', 'list_employer_links', async () => {
+        const sources = await deps.bridgeSources?.(userId);
+        if (!sources || !deps.employerLinks || !searchesIn('US', sources)) {
+          return json(200, { links: [] });
+        }
+        const filters = bridgeFilters(sources);
+        const [page, own] = await Promise.all([
+          deps.employerLinks(offset ?? 0),
+          bridgeJobs('list_employer_links', {}),
+        ]);
+        const links = largeEmployerBridges(
+          page.employers,
+          filters,
+          employerBridgesFor(own, filters),
+        ).map(({ company, url }) => ({ company, url }));
+        return json(200, {
+          links,
+          ...(page.nextOffset !== undefined ? { nextOffset: page.nextOffset } : {}),
+        });
+      }),
+  );
   register(
     'list_applications',
     {
@@ -2665,6 +2701,7 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     // #498 part 2: the adapters on, as Matches gives them (switches unread: none on).
     adaptersOn: () => jobs.stageAdaptersOn(jobsDeps),
+    employerLinks: (offset) => jobs.stageEmployerLinks(offset, jobsDeps),
     ...(CATALOG_SWITCHES_PARAMETER && DOCUMENTS_BUCKET_NAME
       ? {
           searchCatalog: catalogSearcher({

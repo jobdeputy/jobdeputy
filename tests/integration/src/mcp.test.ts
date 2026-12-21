@@ -116,6 +116,8 @@ describe('the MCP server (#122, deployed)', () => {
     expect(own.firstName).toBeUndefined();
     expect(await call('list_matches')).toBeTypeOf('object');
     expect((await call('list_applications')).jobs).toEqual([]);
+    // #634: no place saved yet, so no US employers' links.
+    expect(await call('list_employer_links')).toEqual({ links: [] });
     // A saved profile: the item itself, read with the MCP server's own grants.
     const mine = await callApi(api, 'PUT', 'me/profile', alice.accessToken, {
       version: 0,

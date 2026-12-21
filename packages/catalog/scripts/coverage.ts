@@ -128,9 +128,9 @@ export function pickEmployers(
  * - `read`: the dev catalog holds the board now;
  * - `add`: a board on the open list, on an adapter that is on: it waits for a larger stage;
  * - `switch`: an adapter built, reviewed and registered, but off;
- * - `bridge`: everyone in the US is shown a link to its own search now (#498);
+ * - `bridge`: everyone in the US is shown a link to its own search now (#498; #634: Workday's);
  * - `link`: the link's pattern is checked, but it shows only to a person who already has one of
- *   its jobs (Workday, until #503's permission);
+ *   its jobs: a Workday employer left out of `workday-links.tsv` (#634);
  * - `review`: a reader is built, and the platform's or the site's terms are not reviewed yet;
  * - `ask`: its terms or robots.txt need the platform's permission first;
  * - `build`: a public job list no adapter reads and no link opens;
@@ -297,6 +297,66 @@ export function assess(
   );
 }
 
+/** #634: a study employer on Workday, reviewed (`data/us-employers/workday-links.tsv`). */
+export interface WorkdayReview {
+  key: string;
+  /** The employer as its link names it. */
+  company: string;
+  link: string;
+  /** Its career site, when not the one the study found. */
+  board: string;
+  /** Why it is left out, or why another site is linked. */
+  why: string;
+}
+
+export interface WorkdayEmployerRow {
+  company: string;
+  url: string;
+  /** Its estimated IT petitions: the order the links are given in. */
+  weight: number;
+}
+
+/**
+ * #634: the Workday employers everyone in the US is linked to, largest first, one per career
+ * site; the study's rows with those counted as `bridge`. Refuses a review out of step with the
+ * study: an employer not reviewed, or a review of one the study no longer has on Workday.
+ */
+export function workdayLinks(
+  rows: readonly Assessed[],
+  reviews: readonly WorkdayReview[],
+): { rows: Assessed[]; linked: WorkdayEmployerRow[] } {
+  const left = new Map(reviews.map((r) => [r.key, r]));
+  if (left.size !== reviews.length) throw new Error('workday-links.tsv: a key is named twice');
+  const bySite = new Map<string, WorkdayEmployerRow>();
+  const out = rows.map((row): Assessed => {
+    if (row.reach !== 'link') return row;
+    const key = row.keys.find((k) => left.has(k));
+    const review = key === undefined ? undefined : left.get(key);
+    if (key === undefined || !review) {
+      throw new Error(`workday-links.tsv, ${row.employer}: not reviewed`);
+    }
+    left.delete(key);
+    if (review.link !== 'yes') {
+      if (review.link !== 'no' || !review.why) throw new Error(`workday-links.tsv, ${key}: no why`);
+      return row;
+    }
+    const url = review.board || row.url;
+    const site = url.toLowerCase();
+    const known = bySite.get(site);
+    if (known) known.weight += row.itApprovals;
+    else bySite.set(site, { company: review.company, url, weight: row.itApprovals });
+    return { ...row, reach: 'bridge' };
+  });
+  const [stale] = left.keys();
+  if (stale !== undefined) {
+    throw new Error(`workday-links.tsv, ${stale}: the study has no such Workday employer`);
+  }
+  const linked = [...bySite.values()]
+    .map((e) => ({ ...e, weight: Math.round(e.weight) }))
+    .sort((a, b) => b.weight - a.weight || (a.company < b.company ? -1 : 1));
+  return { rows: out, linked };
+}
+
 /** The issue's five answers. */
 export const ANSWERS = ['read', 'link', 'ask', 'not reached', 'unknown'] as const;
 export type Answer = (typeof ANSWERS)[number];
@@ -308,10 +368,11 @@ export function today(reach: Reach): Answer {
   return reach === 'link' || reach === 'ask' ? 'ask' : 'not reached';
 }
 
-/** With what is built and reviewed put to use: a larger stage, the switches, Workday's link. */
+/** With what is built and reviewed put to use: a larger stage and the switches. */
 export function built(reach: Reach): Answer {
   if (reach === 'read' || reach === 'add' || reach === 'switch') return 'read';
-  if (reach === 'bridge' || reach === 'link') return 'link';
+  if (reach === 'bridge') return 'link';
+  if (reach === 'link') return 'ask';
   return reach === 'ask' || reach === 'unknown' ? reach : 'not reached';
 }
 
@@ -347,7 +408,7 @@ export function actionFor(row: Pick<Assessed, 'reach' | 'platform'>): string {
     case 'switch':
       return `switch on the ${row.platform} adapter`;
     case 'link':
-      return 'show its Workday link to everyone';
+      return 'check its Workday site by hand, then link it';
     case 'ask':
       return `build a link (${row.platform}); reading it needs permission`;
     case 'review':

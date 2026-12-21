@@ -1,0 +1,217 @@
+key	company	link	board	why
+wal mart associates	Walmart	yes		
+intel	Intel	yes		
+accenture	Accenture	yes		
+fidelity investments	Fidelity Investments	yes		
+qualcomm technologies	Qualcomm	yes		
+dfs corporate services	Capital One	yes		
+citibank na	Citi	yes		
+cvs pharmacy	CVS Health	yes		
+salesforce	Salesforce	yes		
+visa technology and operations	Visa	yes		
+nvidia	NVIDIA	yes		
+vmware	Broadcom	yes		
+paypal	PayPal	yes		
+bank of america na	Bank of America	yes		
+elevance health	Elevance Health	yes		
+barclays services	Barclays	yes		
+ebay	eBay	no		refused: its site refused our check
+hewlett packard enterprise	Hewlett Packard Enterprise	yes		
+us bank national association	U.S. Bank	yes		
+mastercard international	Mastercard	yes		
+evernorth enterprise services	Cigna	yes		
+comcast cable communications	Comcast	yes		
+synechron	Synechron	yes		
+morgan stanley services group	Morgan Stanley	yes		
+expedia	Expedia	yes		
+wells fargo bank na	Wells Fargo	yes		
+adobe	Adobe	yes		
+prokarma	Concentrix	yes		
+dxc technology services	DXC Technology	yes		
+lowes companies	Lowe’s	yes		
+fca	Stellantis	yes		
+oath holdings	Yahoo	yes		
+palo alto networks	Palo Alto Networks	yes		
+t mobile	T-Mobile	yes		
+government employees insurance company geico	GEICO	yes		
+truist bank	Truist	yes		
+amgen	Amgen	yes		
+verizon data services	Verizon	no		refused: its site refused our check
+st jude children s research hospital	St. Jude Children’s Research Hospital	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+humana	Humana	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+nike	Nike	yes		
+cleveland clinic	Cleveland Clinic	yes		
+university of maryland	University of Maryland	yes		
+applied materials	Applied Materials	yes		
+db global technology	Deutsche Bank	yes		
+rock central	Rocket Companies	yes		
+home depot management	Home Depot	yes		
+state street bank and trust	State Street	yes		
+memorial sloan kettering cancer center	Memorial Sloan Kettering Cancer Center	yes	https://msk.wd108.myworkdayjobs.com/MSKCC_Careers_Primary	The study’s match is a site named nonpublic; this is its primary site on the open list
+autodesk	Autodesk	yes		
+caterpillar	Caterpillar	yes		
+medtronic	Medtronic	yes		
+transunion	TransUnion	yes		
+the university of chicago	University of Chicago	yes		
+workday	Workday	yes		
+equifax	Equifax	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+genpact	Genpact	yes		
+lexisnexis risk data management	LexisNexis Risk Solutions	yes		
+blackrock financial management	BlackRock	yes		
+zillow	Zillow	yes		
+target enterprise	Target	yes		
+asml	ASML	yes		
+chewy	Chewy	yes		
+kla	KLA	yes		
+samsung austin semiconductor	Samsung	yes		
+mufg union bank na	MUFG	yes		
+pacific investment management	PIMCO	yes		
+snap	Snap	yes		
+samsung electronics america	Samsung	yes		
+the university of virginia	University of Virginia	yes		
+at and t services	AT&T	yes		
+fis management services	FIS	yes		
+cadence design systems	Cadence	yes		
+rockwell collins inc d b a collins aerospace	RTX (Collins Aerospace)	no		refused: its site refused our check
+thermo fisher scientific	Thermo Fisher Scientific	yes		
+gilead sciences	Gilead Sciences	yes		
+nordstrom	Nordstrom	yes		
+wolters kluwer united states	Wolters Kluwer	yes		
+aptiv	Aptiv	yes		
+university of southern california	University of Southern California	yes		
+the vanguard group	Vanguard	yes		
+centene management	Centene	yes		
+j b hunt transport	J.B. Hunt	yes		
+micron technology	Micron	yes		
+motorola solutions	Motorola Solutions	yes		
+northwestern mutual life insurance	Northwestern Mutual	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+the children s hospital of philadelphia	Children’s Hospital of Philadelphia	yes		
+f5	F5	yes		
+7 eleven	7-Eleven	yes		
+bristol myers squibb	Bristol Myers Squibb	yes		
+cardinal health	Cardinal Health	yes		
+iqvia	IQVIA	yes		
+medline industries	Medline	yes		
+federal home loan mortgage	Freddie Mac	yes		
+genentech	Genentech	yes		
+illumina	Illumina	yes		
+united services automobile association	USAA	yes		
+zebra technologies	Zebra Technologies	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+first republic bank	First Republic	no		uncertain: the bank closed in 2023
+health care service	HCSC	yes		
+the pnc financial services group	PNC	yes		
+mckesson	McKesson	yes		
+carnegie mellon university	Carnegie Mellon University	yes		
+cox automotive corporate services	Cox Automotive	yes		
+prudential insurance company of america	Prudential	yes		
+equinix	Equinix	yes		
+m t bank	M&T Bank	yes		
+manhattan associates	Manhattan Associates	yes		
+niagara bottling	Niagara Bottling	yes		
+zoom video communications	Zoom	yes		
+raymond james and associates	Raymond James	yes		
+hca management services	HCA Healthcare	no		refused: its site refused our check
+southwest airlines	Southwest Airlines	yes		
+ameriprise financial	Ameriprise	yes		
+guidewire software	Guidewire	no		refused: its site refused our check
+american family mutual insurance company s i	American Family Insurance	yes		
+broadridge financial solutions	Broadridge	yes		
+csaa insurance services	CSAA Insurance Group	yes		
+regeneron pharmaceuticals	Regeneron	yes		
+teladoc health	Teladoc Health	yes		
+western alliance bank	Western Alliance Bank	yes	https://westernalliancebank.wd5.myworkdayjobs.com/WAB	The study’s match is its AmeriHome unit; this is the bank’s own site on the open list
+lpl financial	LPL Financial	yes		
+microchip technology	Microchip	yes		
+presbyterian healthcare services	Presbyterian Healthcare Services	yes	https://phsorg.wd1.myworkdayjobs.com/Careers	The study’s match is for care providers; this is its main site on the open list
+hm health solutions	Highmark Health	yes		
+rbc capital markets	RBC	yes		
+hp	HP	yes		
+red hat	Red Hat	yes		
+laboratory corporation of america holdings	Labcorp	yes		
+magna electronics	Magna	yes		
+ncr	NCR Voyix	yes	https://ncr.wd1.myworkdayjobs.com/ext_us	The study’s match is its Asia-Pacific site; this is its US site on the open list
+arrow electronics	Arrow Electronics	no		uncertain: its site’s name (ac) reads as a language code in a Workday address, so our link builder does not take it
+crowdstrike	CrowdStrike	yes		
+nationwide insurance	Nationwide	yes		
+the options clearing	OCC (Options Clearing Corporation)	yes		
+wellington management	Wellington Management	yes		
+bank of the west	BMO	yes		
+the guardian life insurance company of america	Guardian Life	yes		
+the travelers indemnity	Travelers	yes		
+becton dickinson	BD (Becton Dickinson)	yes	https://bdx.wd1.myworkdayjobs.com/external_career_site_usa	The study’s match is its Malaysia site; this is its US site on the open list
+asurion	Asurion	yes		
+blue yonder	Blue Yonder	yes		
+gartner	Gartner	no		uncertain: checked by hand, and its pages did not confirm the board (match-sample.tsv)
+stanley black and decker	Stanley Black & Decker	yes		
+fannie mae	Fannie Mae	yes		
+johnson controls	Johnson Controls	yes		
+highmark health	Highmark Health	yes		
+the northern trust	Northern Trust	yes		
+zoetis	Zoetis	yes		
+adventist health system sunbelt healthcare	AdventHealth	yes		
+leidos	Leidos	yes		
+quantiphi	Quantiphi	yes		
+remitly	Remitly	yes		
+early warning services	Early Warning Services	yes		
+proofpoint	Proofpoint	yes		
+dexcom	Dexcom	yes		
+ccc intelligent solutions	CCC Intelligent Solutions	yes		
+carilion services	Carilion Clinic	yes		
+draftkings	DraftKings	yes		
+comerica management	Fifth Third	yes		
+morningstar	Morningstar	yes		
+stryker	Stryker	yes		
+cohesity	Cohesity	yes		
+lendingclub bank national association	Happen Bank (formerly LendingClub)	yes		
+oclc	OCLC	yes	https://oclc.wd1.myworkdayjobs.com/oclc_careers	The study’s match is its Europe site; this is its main site on the open list
+shipt	Shipt	yes		
+vizient	Vizient	yes		
+athenahealth	athenahealth	yes		
+blackline systems	BlackLine	yes		
+bose	Bose	yes		
+copart	Copart	yes		
+davita	DaVita	no		uncertain: the site’s name (dkc) may be one unit
+ge healthcare iits	GE HealthCare	yes		
+newrez	Newrez	yes		
+ptc	PTC	yes		
+rackspace	Rackspace	yes		
+rockwell automation	Rockwell Automation	yes		
+sonos	Sonos	yes		
+uline	Uline	yes		
+zendesk	Zendesk	yes		
+ancestry com operations	Ancestry	yes		
+csg	CSG	yes		
+servicetitan	ServiceTitan	yes		
+symbotic	Symbotic	yes		
+bluecross blueshield of tennessee	BlueCross BlueShield of Tennessee	yes		
+calix	Calix	yes		
+levi strauss	Levi Strauss & Co.	yes		
+qualys	Qualys	yes		
+trimble	Trimble	yes		
+american electric power	American Electric Power	yes		
+etsy	Etsy	yes		
+first citizens bank and trust	First Citizens Bank	no		part: the match is its India site, and the open list has no other of its own
+regal rexnord	Regal Rexnord	yes		
+ss and c technologies	SS&C Technologies	yes		
+avanade	Avanade	yes		
+choice hotels international services	Choice Hotels	yes	https://choicehotels.wd5.myworkdayjobs.com/external	The study’s match is for hotel jobs; this is its external site on the open list
+cloudera	Cloudera	yes		
+continental casualty	CNA	yes		
+fortna	FORTNA	yes		
+momentive	Momentive	no		uncertain: two companies have this name
+ringcentral	RingCentral	yes		
+thomson reuters holdings	Thomson Reuters	yes		
+dow jones	Dow Jones	yes		
+pitney bowes	Pitney Bowes	yes		
+robert half international	Robert Half	no		uncertain: the open list has several sites, and does not say which is its main one
+turner services	Warner Bros. Discovery	yes		
+duck creek technologies	Duck Creek Technologies	yes		
+ingram micro	Ingram Micro	yes		
+qvc	QVC	yes		
+unum group	Unum Group	yes	https://unum.wd1.myworkdayjobs.com/external	The study’s match is a site named confidential; this is its external site on the open list
+blackberry	BlackBerry	yes		
+curriculum associates	Curriculum Associates	yes		
+directv	DIRECTV	yes		
+telus international	TELUS International	yes		
+jade global	Jade Global	yes		
+unisys	Unisys	yes		

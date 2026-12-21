@@ -135,6 +135,8 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   // #615: the search settings and target roles, as saved.
   get_search_settings: { scope: 'profile:read' },
   list_matches: { scope: 'jobs:read' },
+  // #634: large US employers' own career sites, searched for the person's target role.
+  list_employer_links: { scope: 'profile:read' },
   // #608: the shared catalog's jobs (nothing of the person's).
   search_jobs: { scope: 'jobs:read' },
   get_search: { scope: 'jobs:read' },
@@ -218,6 +220,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/crawls/{crawlId}': read('jobs:read'),
   'GET /me/companies': read('jobs:read'),
   'GET /me/matches': read('jobs:read'),
+  // #634: employers' career sites to link to (nothing of the person's).
+  'GET /me/employer-links': read('jobs:read'),
   'GET /me/jobs': read('jobs:read'),
   'GET /me/jobs/{jobId}': read('jobs:read'),
   // #385: a brought job is a search of one job (#386's tool hands one over with this scope).

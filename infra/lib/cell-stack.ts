@@ -1843,6 +1843,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET],
       integration: jobsIntegration,
     });
+    // #634: large US employers' own career sites to link to, a few at a time (web only).
+    httpApi.addRoutes({
+      path: '/me/employer-links',
+      methods: [HttpMethod.GET],
+      integration: jobsIntegration,
+    });
     httpApi.addRoutes({
       path: '/me/applications',
       methods: [HttpMethod.GET],

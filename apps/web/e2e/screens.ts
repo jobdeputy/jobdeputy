@@ -125,6 +125,15 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toEmployerBridges,
   },
+  // #634: large US employers' own career sites, a few at a time.
+  {
+    name: 'search-large-employers',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toLargeEmployers,
+  },
   // #498 part 2: a Workday link in Find jobs, not read until #503: the reason, and the
   // employer's own search instead.
   {
@@ -998,6 +1007,14 @@ async function toEmployerBridges(page: Page) {
   await group.getByRole('link', { name: 'Search jobs at Contoso Health' }).waitFor();
   await group.getByRole('link', { name: 'Search jobs at Northwind Traders' }).waitFor();
   await group.scrollIntoViewIfNeeded();
+}
+
+/** #634: Search's large US employers: the first few, and More employers. */
+async function toLargeEmployers(page: Page) {
+  await toSearch(page);
+  const group = page.getByRole('region', { name: 'Large US employers' });
+  await group.getByRole('link', { name: 'Search jobs at Fabrikam' }).waitFor();
+  await group.getByRole('button', { name: 'More employers' }).scrollIntoViewIfNeeded();
 }
 
 /** #498 part 2: a Workday link in Find jobs: refused before any read, its search instead. */

@@ -772,6 +772,37 @@ describe('GET /me/companies (#49)', () => {
   });
 });
 
+describe('GET /me/employer-links (#634)', () => {
+  const ask = async (query?: Record<string, string>, over: Partial<JobsDeps> = {}) => {
+    const d: JobsDeps = { ...deps({}), ...over };
+    return route(event('GET /me/employer-links', { queryStringParameters: query }), d);
+  };
+
+  it('gives a few employers, and the next few from their offset', async () => {
+    const first = JSON.parse((await ask()).body as string);
+    expect(first.employers).toHaveLength(6);
+    expect(first.employers[0]).toEqual({
+      company: expect.any(String),
+      url: expect.stringMatching(/^https:\/\/[a-z0-9.-]+\.(myworkdayjobs|myworkdaysite)\.com\//),
+    });
+    const next = JSON.parse((await ask({ offset: String(first.nextOffset) })).body as string);
+    expect(next.employers).toHaveLength(6);
+    expect(next.employers).not.toContainEqual(first.employers[0]);
+  });
+
+  it('asks the stage’s own switches and board rows', async () => {
+    const on = catalogSwitches.parse({ enabled: true, adapters: { workday: { enabled: true } } });
+    const read = await ask(undefined, { catalogSwitches: async () => on });
+    expect(JSON.parse(read.body as string)).toEqual({ employers: [] });
+    const out = await ask(undefined, { catalogBoardStatus: async () => ({ status: 'opted_out' }) });
+    expect(JSON.parse(out.body as string)).toEqual({ employers: [], nextOffset: 6 });
+  });
+
+  it('refuses a wrong offset', async () => {
+    for (const offset of ['-1', 'x', '1.5']) expect((await ask({ offset })).statusCode).toBe(400);
+  });
+});
+
 describe('GET /me/matches (#52)', () => {
   const id = (c: string) => c.repeat(32);
   const recent = '2026-10-05T00:00:00.000Z';
