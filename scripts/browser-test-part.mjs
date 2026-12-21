@@ -12,6 +12,12 @@
 //
 // It fails rather than give a part nothing to run: on a list it cannot read, a count that does
 // not match Playwright's "Total:" line, or a part that would be empty.
+//
+//   playwright test --test-list=part.txt --list … | node scripts/browser-test-part.mjs check part.txt
+//
+// And it checks Playwright found every test of the part: --test-list reads a line back by
+// splitting it at each "›", so a test with that sign in its own title matches nothing, and
+// Playwright then runs the rest without a word. The check fails the part instead.
 
 /** The tests in `playwright test --list`'s output, as its lines: `[project] › file:line:col › title`. */
 export function parseList(text) {
@@ -47,7 +53,41 @@ export function partOf(tests, part, parts) {
   return mine;
 }
 
+/**
+ * Throws unless Playwright, given the part's list, lists as many tests as the part has.
+ *
+ * @param listing `playwright test --test-list=<part> --list`'s output
+ * @param part the part's file: one test a line
+ */
+export function checkPart(listing, part) {
+  const given = part.split('\n').filter((line) => line.trim() !== '').length;
+  const found = parseList(listing).length;
+  if (found !== given) {
+    throw new Error(
+      `The part has ${given} tests, but Playwright found ${found} of them. A test whose title has "›" in it cannot be picked from a list: rename it.`,
+    );
+  }
+  return found;
+}
+
 if (process.argv[1]?.endsWith('browser-test-part.mjs')) {
+  const read = async () => {
+    let text = '';
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) text += chunk;
+    return text;
+  };
+  if (process.argv[2] === 'check' && process.argv[3]) {
+    try {
+      const { readFileSync } = await import('node:fs');
+      const found = checkPart(await read(), readFileSync(process.argv[3], 'utf8'));
+      console.error(`Playwright found all ${found} tests of the part.`);
+      process.exit(0);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+  }
   const [part, parts] = process.argv.slice(2);
   if (!/^[0-9]+$/.test(part ?? '') || !/^[0-9]+$/.test(parts ?? '')) {
     console.error(
@@ -55,11 +95,8 @@ if (process.argv[1]?.endsWith('browser-test-part.mjs')) {
     );
     process.exit(2);
   }
-  let text = '';
-  process.stdin.setEncoding('utf8');
-  for await (const chunk of process.stdin) text += chunk;
   try {
-    const mine = partOf(parseList(text), Number(part), Number(parts));
+    const mine = partOf(parseList(await read()), Number(part), Number(parts));
     console.log(mine.join('\n'));
     console.error(`Part ${part} of ${parts}: ${mine.length} tests.`);
   } catch (error) {

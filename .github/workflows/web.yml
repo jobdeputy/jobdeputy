@@ -348,6 +348,11 @@ jobs:
           pnpm --filter @jobdeputy/web exec playwright test --list --grep-invert "$invert" \
             > "$RUNNER_TEMP/all-tests.txt"
           node scripts/browser-test-part.mjs "$SHARD" "$TOTAL" < "$RUNNER_TEMP/all-tests.txt" > "$list"
+          # Playwright must find every test of the part in the list it is given (a title with
+          # "›" in it would be left out without a word).
+          pnpm --filter @jobdeputy/web exec playwright test --list --test-list="$list" \
+            --grep-invert "$invert" > "$RUNNER_TEMP/part-found.txt"
+          node scripts/browser-test-part.mjs check "$list" < "$RUNNER_TEMP/part-found.txt"
           pnpm --filter @jobdeputy/web test:e2e --test-list="$list" --grep-invert "$invert"
       - name: Keep this part's failed tests for the PR's next run
         if: always() && github.event_name == 'pull_request'

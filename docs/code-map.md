@@ -380,6 +380,7 @@ Published from this repo's marketplace, `.claude-plugin/marketplace.json`: anyon
 |---|---|
 | `stack.ts`, `cleanup.ts` | stack outputs, test users, API calls, `waitFor`; test-user clean-up |
 | `fixed-accounts.ts`, `global-setup.ts`, `fixed-setup.ts`, `lane-setup.ts` | the fixed test accounts (#232): four per lane, made once per pool, signed in with a fresh password, wiped through `POST /test/reset` before every file (`account('main')`, `resetAll()`); the set is the run's Integration slot's (`JD_SLOT`, slot 1 when unset; decision 0026) and the file's lane's (#622: three files run at a time; `lane-setup.ts` gives each its lane, `JD_LANE`, from Vitest's worker number) |
+| `one-at-a-time.ts` | #622: `oneAtATime('mcp-route')`: test files that share a limit of the whole stack take turns while the rest run three at a time (a folder only one process can make; a turn whose holder is gone is taken over) |
 | `integration-lock.unit.test.ts` | the Integration lock's slots (`scripts/integration-lock.sh`) against a stand-in `gh`: take, check, release, stale takeover, three runs at once |
 | `flaky-reporter.ts` | #622: names each integration test that passed only on its second try in CI (a warning and the run's summary) |
 | `log-groups-script.unit.test.ts` | `scripts/cleanup-log-groups.sh stack` against a stand-in `aws`: passes when another job deleted a group first, fails on any other error |

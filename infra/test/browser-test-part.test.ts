@@ -37,14 +37,6 @@ describe('reading Playwright’s list', () => {
     ]);
   });
 
-  it('keeps a title with › and brackets in it whole', () => {
-    const text =
-      'Listing tests:\n  [ipad] › a.spec.ts:5:3 › without JavaScript › screenshot: [beta] a › b\nTotal: 1 test in 1 file\n';
-    expect(part.parseList(text)).toEqual([
-      '[ipad] › a.spec.ts:5:3 › without JavaScript › screenshot: [beta] a › b',
-    ]);
-  });
-
   it('refuses output that is not a list (a failed command, an error page)', () => {
     expect(() => part.parseList('Error: Cannot find module\n')).toThrow(/Total/);
     expect(() => part.parseList('')).toThrow(/Total/);
@@ -96,6 +88,36 @@ describe('dealing the tests out', () => {
   });
 });
 
+describe('checking Playwright found the part’s tests', () => {
+  const all = listing(['iphone'], 4, 4);
+  const mine = part.partOf(part.parseList(all), 1, 2).join('\n');
+
+  it('passes when Playwright lists every test of the part', () => {
+    const found = `Listing tests:\n${mine
+      .split('\n')
+      .map((line: string) => `  ${line}`)
+      .join('\n')}\nTotal: 4 tests in 2 files\n`;
+    expect(part.checkPart(found, `${mine}\n`)).toBe(4);
+  });
+
+  it('fails when Playwright found fewer: a title with › in it matches nothing in a list', () => {
+    // Playwright reads a line back by splitting it at each ›, so "Matches › opens the pane" as
+    // one title is looked for as a suite "Matches" with a test "opens the pane", and not found.
+    const withSign = `${mine}\n[iphone] › x.spec.ts:5:1 › Matches › opens the pane\n`;
+    const found = `Listing tests:\n${mine
+      .split('\n')
+      .map((line: string) => `  ${line}`)
+      .join('\n')}\nTotal: 4 tests in 2 files\n`;
+    expect(() => part.checkPart(found, withSign)).toThrow(
+      /has 5 tests, but Playwright found 4 of them/,
+    );
+  });
+
+  it('fails when the second listing is not a list at all', () => {
+    expect(() => part.checkPart('Error: No tests found\n', mine)).toThrow(/Total/);
+  });
+});
+
 describe('as the workflow runs it', () => {
   const run = (args: string[], input: string) =>
     spawnSync('node', [SCRIPT, ...args], { input, encoding: 'utf8' });
@@ -129,6 +151,12 @@ describe('as the workflow runs it', () => {
     expect(job).toContain('playwright test --list --grep-invert "$invert"');
     expect(job).toContain('node scripts/browser-test-part.mjs "$SHARD" "$TOTAL"');
     expect(job).toContain('test:e2e --test-list="$list" --grep-invert "$invert"');
+    // And between the two, the check that Playwright finds every test of the part.
+    const check = job.indexOf('node scripts/browser-test-part.mjs check "$list"');
+    expect(check).toBeGreaterThan(
+      job.indexOf('node scripts/browser-test-part.mjs "$SHARD" "$TOTAL"'),
+    );
+    expect(check).toBeLessThan(job.indexOf('test:e2e --test-list="$list"'));
     expect(job).not.toContain('--shard=');
   });
 });
