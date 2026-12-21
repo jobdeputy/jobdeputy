@@ -219,6 +219,34 @@ describe('the signed-in app’s pages', () => {
     expect(window.location.pathname).toBe('/');
     expect(document.title).toBe('JobDeputy');
   });
+
+  it('opened from the landing’s own file, never says a page is the home page (#605)', async () => {
+    const canonical = document.createElement('link');
+    canonical.rel = 'canonical';
+    canonical.href = 'https://jobdeputy.com/';
+    document.head.append(canonical);
+    const found = () => document.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    try {
+      const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+      const api = createFakeApi({ delay: 0 });
+      await api.request('PUT', '/me/profile', {
+        version: 0,
+        firstName: 'Alex',
+        lastName: 'Morgan',
+      });
+      window.history.replaceState(null, '', '/');
+      await renderApp(auth, {}, api);
+      await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+      expect(window.location.pathname).toBe('/matches');
+      expect(found()).toBeUndefined();
+      // Back on the landing, it is the home page again.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      await screen.findByRole('heading', { level: 1, name: /full-time job/ });
+      expect(found()).toBe('https://jobdeputy.com/');
+    } finally {
+      canonical.remove();
+    }
+  });
 });
 
 describe('editing About you', () => {
