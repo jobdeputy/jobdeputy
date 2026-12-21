@@ -202,7 +202,8 @@ describe('the signed-in app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(async () =>
       expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
-        seniority: ['lead'],
+        // The title's own level too, or its jobs would be left out.
+        seniority: ['lead', 'senior'],
       }),
     );
   });
@@ -227,6 +228,36 @@ describe('the signed-in app', () => {
       }),
     );
   });
+
+  it('never replaces “Any level” once the titles are begun, read late or on Back (#547)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    let ready = false;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
+      path === '/me/profile/suggestions' && !ready
+        ? ({ status: 'reading' } as never)
+        : request(method, path, body),
+    );
+    await toStatus(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    fireEvent.focus(await screen.findByRole('checkbox', { name: 'Software engineer' }));
+    ready = true;
+    // The résumé's titles arrive, after the examples; the level stays as shown.
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Senior software engineer' }, { timeout: 5_000 }),
+    );
+    const level = screen.getByLabelText('Your level, by experience') as HTMLSelectElement;
+    expect(level.value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+        version: 1,
+        seniority: [],
+      }),
+    );
+  }, 10_000);
 
   it('takes someone with a profile straight to Job matches (#49)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });

@@ -31,7 +31,7 @@ import {
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { withHistory } from '@/lib/resume-history.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
-import { suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
+import { levelsWith, suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
@@ -89,8 +89,10 @@ export type GetStartedAnswers = {
   roles?: string[] | undefined;
   status?: (typeof STATUSES)[number] | undefined;
   levels: (typeof LEVELS)[number][];
-  /** #547: the level was picked here ("Any level" too), so the résumé's no longer stands in. */
+  /** #547: the level is the person's ("Any level" too), so the résumé's never stands in. */
   levelPicked?: boolean | undefined;
+  /** #547: `levels` came from the résumé: guessed again if another résumé is given. */
+  levelGuessed?: boolean | undefined;
   setups: (typeof SETUPS)[number][];
   types: (typeof TYPES)[number][];
   city?: string | undefined;
@@ -357,9 +359,13 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const read = useResumeSuggestions({ enabled: index > 0 });
   const country = homeCountry(profile, read.data?.profile);
   // #547: until a level is picked, the roles screen shows the résumé's; Continue saves what it shows.
-  const guess =
-    answers.levelPicked || answers.levels.length > 0 ? undefined : suggestedLevel(read.data);
-  const levels = guess ? [guess] : answers.levels;
+  const picked = answers.levelPicked || (answers.levels.length > 0 && !answers.levelGuessed);
+  const guess = picked ? undefined : suggestedLevel(read.data);
+  const levels = picked ? answers.levels : guess ? [guess] : [];
+  // "Any level" shown as they start on the titles stays: one read later never replaces it unseen.
+  const settleLevel = () => {
+    if (!picked && !guess) setAnswers({ ...answers, levels: [], levelPicked: true });
+  };
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'
@@ -480,6 +486,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 onChange={(event) =>
                   update({
                     levelPicked: true,
+                    levelGuessed: false,
                     levels: event.target.value
                       ? [event.target.value as (typeof LEVELS)[number]]
                       : [],
@@ -494,23 +501,31 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               <p role="status" className="sr-only">
                 {guess && fill(text.kind.levelSaid, { level: text.level.options[guess] })}
               </p>
-              <StepRoles
-                intro={false}
-                labelledBy="get-started-title"
-                suggested={suggestedTitles(read.data)}
-                onSaved={() => {
-                  saveBehind('level', { ...answers, levels });
-                  next();
-                }}
-                onChosen={(roles) => {
-                  const snapshot = { ...answers, levels, roles };
-                  setAnswers(snapshot);
-                  saveBehind('roles', snapshot);
-                  saveBehind('level', snapshot);
-                  next();
-                }}
-                onBack={back}
-              />
+              <div className="contents" onFocusCapture={settleLevel}>
+                <StepRoles
+                  intro={false}
+                  labelledBy="get-started-title"
+                  suggested={suggestedTitles(read.data)}
+                  onSaved={() => {
+                    saveBehind('level', { ...answers, levels });
+                    next();
+                  }}
+                  onChosen={(roles) => {
+                    const snapshot = {
+                      ...answers,
+                      roles,
+                      levels: guess ? levelsWith(guess, roles) : levels,
+                      levelPicked: !guess,
+                      levelGuessed: Boolean(guess),
+                    };
+                    setAnswers(snapshot);
+                    saveBehind('roles', snapshot);
+                    saveBehind('level', snapshot);
+                    next();
+                  }}
+                  onBack={back}
+                />
+              </div>
             </>
           )}
           {step === 'right' && (
