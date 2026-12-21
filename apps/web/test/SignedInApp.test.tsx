@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { saveBody } from '../src/components/profile/profile-form.tsx';
@@ -260,6 +260,34 @@ describe('the signed-in app', () => {
     );
   }, 10_000);
 
+  it('keeps the résumé given when they go Back to it, and forgets one removed there (#682)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await toStatus(api);
+    const back = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await screen.findByRole('heading', { level: 1, name: FIRST });
+    };
+    await back();
+    // Still there: Continue works at once, with no second upload.
+    const list = await screen.findByRole('list', { name: 'Your résumé' });
+    expect(await within(list).findByText('Ready')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    expect(
+      (await api.request<{ documents: unknown[] }>('GET', '/me/documents')).documents,
+    ).toHaveLength(1);
+    // Removed, it doesn't come back; the next one given does.
+    await back();
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove/ }));
+    await screen.findByRole('button', { name: 'Choose a file' });
+    await giveResume();
+    await back();
+    expect(await screen.findByRole('list', { name: 'Your résumé' })).toBeTruthy();
+    expect(
+      (await api.request<{ documents: unknown[] }>('GET', '/me/documents')).documents,
+    ).toHaveLength(1);
+  });
+
   it('forgets what the last résumé said when another is given (#547)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     const request = api.request.bind(api);
@@ -277,6 +305,7 @@ describe('the signed-in app', () => {
     await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('heading', { level: 1, name: FIRST });
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove/ }));
     another = true;
     await giveResume();
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
