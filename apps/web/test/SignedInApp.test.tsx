@@ -10,7 +10,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import type { Profile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
-import { passResumeScreen, stillReading } from './set-up-steps.ts';
+import { giveResume, passResumeScreen, stillReading } from './set-up-steps.ts';
 
 afterEach(() => {
   cleanup();
@@ -259,6 +259,32 @@ describe('the signed-in app', () => {
       }),
     );
   }, 10_000);
+
+  it('forgets what the last résumé said when another is given (#547)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    let another = false;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
+      path === '/me/profile/suggestions' && another
+        ? // Slow: until it answers, nothing of the last one's may stand in.
+          new Promise<never>(() => {})
+        : request(method, path, body),
+    );
+    await toStatus(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByLabelText('Your level, from your résumé');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { level: 1, name: FIRST });
+    another = true;
+    await giveResume();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
+    expect(await screen.findByLabelText('Your level, by experience')).toBeTruthy();
+    expect(await screen.findByRole('checkbox', { name: 'Software engineer' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Staff software engineer' })).toBeNull();
+  });
 
   it('saves a level picked after the titles were begun (#547)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });

@@ -32,6 +32,10 @@ const fieldless = (title: string) =>
     .split(/[\s.]+/)
     .every((word) => word === '' || FIELDLESS.has(word));
 
+/** How the work was done, not what it was: "Contract - Software Engineer". */
+const TERMS =
+  /^(?:contract|contractor|freelance|remote|hybrid|part[ -]time|full[ -]time|temporary|temp|permanent|interim)$/i;
+
 /**
  * A title as people search for it: without the "(Contract)", the employer ("at Acme") or the team
  * ("Software Engineer, Payments"). The matching needs every word of a title it searches for, so a
@@ -43,7 +47,7 @@ function searchable(title: string): string {
   const parts = role
     .split(/\s[-–—]\s|[|•·,]/)
     .map((part) => part.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+    .filter((part) => part !== '' && !TERMS.test(part));
   const [first = '', second] = parts;
   if (!fieldless(first)) return first;
   return second && !fieldless(second) ? `${first}, ${second}` : '';
@@ -80,9 +84,9 @@ const CRAFT = new RegExp(
 );
 /** The words before the craft that place it, and those that say a level the set-up can't. */
 const RANKS: readonly [RegExp, Level][] = [
-  [/^principal /i, 'principal'],
-  [/^(?:senior )?staff /i, 'lead'],
-  [/^(?:tech |technical )?lead /i, 'lead'],
+  [/^(?:(?:senior|sr\.?) )?principal /i, 'principal'],
+  [/^(?:(?:senior|sr\.?) )?staff /i, 'lead'],
+  [/^(?:(?:senior|sr\.?|tech|technical) )?lead /i, 'lead'],
   [/^(?:senior|sr\.?) /i, 'senior'],
   [/^mid(?:[ -]level)? /i, 'mid'],
   [/^(?:junior|jr\.?|graduate|entry[ -]level) /i, 'junior'],
@@ -107,6 +111,8 @@ function levelSaid(title: string): Level | 'none' | undefined {
   if (!craft || TRAINING.test(role) || UNPLACED.test(role)) return undefined;
   const rank = RANKS.find(([words]) => words.test(role))?.[1];
   if (rank) return rank;
+  // A level said further in ("Java Lead Developer", "Senior/Lead Engineer") is not read as none.
+  if (new RegExp(`\\b(?:${RANK})(?![\\w])`, 'i').test(role)) return undefined;
   const grade = craft[1]?.toLowerCase();
   if (!grade) return 'none';
   // Companies differ on III and up.
@@ -130,16 +136,26 @@ export function suggestedLevel(read: ResumeSuggestions | undefined): Level | und
   return years < 5 ? 'mid' : 'senior';
 }
 
+/** Level words as the job filter reads them in any title (`LEVEL_OF` in its job-filter.ts). */
+const LEVEL_WORDS: readonly [RegExp, readonly Level[]][] = [
+  [/\bintern\b/i, ['intern']],
+  [/\b(?:junior|jr|graduate|entry)\b/i, ['junior']],
+  [/\bassociate\b/i, ['junior', 'mid']],
+  [/\b(?:senior|sr)\b/i, ['senior']],
+  [/\b(?:staff|lead)\b/i, ['lead']],
+  [/\bprincipal\b/i, ['principal']],
+  [/\bmanager\b/i, ['manager']],
+  [/\b(?:director|head)\b/i, ['director']],
+];
+
 /**
- * The levels saved for a guessed level and the titles chosen with it. A title that says its own
- * level adds it: with only "Lead" saved, someone who picks "Senior engineer" would see no senior
- * job.
+ * The levels saved for a guessed level and the titles chosen with it. Every level word a title of
+ * any kind says adds its level: with only "Lead" saved, someone who picks "Senior product manager"
+ * would see no senior job. Adding one only ever lets more jobs in.
  */
 export function levelsWith(guess: Level, titles: readonly string[]): Level[] {
-  const levels = new Set<Level>([guess]);
-  for (const title of titles) {
-    const said = levelSaid(title);
-    if (said && said !== 'none') levels.add(said);
-  }
-  return [...levels];
+  const said = titles.flatMap((title) =>
+    LEVEL_WORDS.flatMap(([word, levels]) => (word.test(title) ? levels : [])),
+  );
+  return [...new Set([guess, ...said])];
 }

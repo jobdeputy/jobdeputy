@@ -298,8 +298,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     window.scrollTo({ top: 0 });
     title.current?.focus();
   }, [index]);
+  const queries = useQueryClient();
   const next = () => {
     keep(answers);
+    // #547: another résumé may just have been given: what the one before it said is dropped.
+    if (index === 0) void queries.resetQueries({ queryKey: ['resume-suggestions'] });
     setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
   // Each screen's answers are saved when the person presses Continue (Skip saves nothing): to the

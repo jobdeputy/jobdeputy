@@ -38,6 +38,7 @@ describe('the job titles suggested from a résumé (#547)', () => {
     ['Director, Engineering', 'Director, Engineering'],
     ['Director - Engineering', 'Director, Engineering'],
     ['VP | Sales', 'VP, Sales'],
+    ['Contract - Software Engineer', 'Software Engineer'],
     ['Engineer, Software', 'Engineer, Software'],
     ['Internship Coordinator', 'Internship Coordinator'],
   ])('reads “%s” as “%s”', (title, expected) => {
@@ -71,6 +72,10 @@ describe('the level suggested from a résumé (#547)', () => {
     ['Principal Engineer', 'principal'],
     ['Staff Software Engineer', 'lead'],
     ['Senior Staff Engineer', 'lead'],
+    ['Sr. Staff Software Engineer', 'lead'],
+    ['Senior Lead Software Engineer', 'lead'],
+    ['Senior Principal Software Engineer', 'principal'],
+    ['Contract - Senior Software Engineer', 'senior'],
     ['Tech Lead', 'lead'],
     ['Lead Data Scientist', 'lead'],
     ['Sr. Data Engineer', 'senior'],
@@ -104,6 +109,9 @@ describe('the level suggested from a résumé (#547)', () => {
     ['Staff Nurse'],
     ['Lead-Generation Specialist'],
     ['Civil Engineer'],
+    ['Java Lead Developer'],
+    ['Freelance Senior Web Developer'],
+    ['Senior/Lead Software Engineer'],
   ])('guesses none for %s', (title) => {
     expect(suggestedLevel(read([title], 12))).toBeUndefined();
   });
@@ -135,6 +143,7 @@ describe('the levels saved with the titles chosen (#547)', () => {
   it('keeps the level shown, and adds the level a chosen title says', () => {
     expect(levelsWith('lead', ['Senior software engineer'])).toEqual(['lead', 'senior']);
     expect(levelsWith('lead', ['Staff engineer', 'Software engineer'])).toEqual(['lead']);
-    expect(levelsWith('senior', ['Product manager', 'VP, Engineering'])).toEqual(['senior']);
+    expect(levelsWith('lead', ['Senior product manager'])).toEqual(['lead', 'senior', 'manager']);
+    expect(levelsWith('senior', ['Product designer', 'VP, Engineering'])).toEqual(['senior']);
   });
 });
