@@ -38,6 +38,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0032](0032-jobdeputy-com-is-prods-zone.md) | Prod serves jobdeputy.com (app.jobdeputy.com and www redirect to it); the jobdeputy.com zone moves into prod's account (`10-move-apex-zone.sh`) | Accepted |
 | [0033](0033-api-at-its-own-domain.md) | The API answers at `api.<site>` (`api.jobdeputy.com` in prod); the MCP server's URL, and so the directory listings, are under it | Accepted |
 | [0034](0034-shared-catalog-tables-sources-and-fields.md) | The shared catalog's tables (`catalog-boards`, `catalog-jobs`), sources behind adapters, field and country packs, snapshots per country, field and family, and a staged size | Accepted (design) |
+| [0035](0035-daily-top-3-for-each-person.md) | The daily top 3: up to 3 catalog jobs a day for each person, picked in code, saved once a day, off by default; who gets it (premium or everyone) is open | Proposed |
 
 ## Template
 

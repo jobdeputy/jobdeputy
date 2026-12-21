@@ -1,0 +1,293 @@
+import {
+  type BoardRef,
+  EmployersOut,
+  employerNames,
+  type PoolJob,
+  pickPay,
+  rankPool,
+} from '@jobdeputy/catalog';
+import { filterJob } from '@jobdeputy/catalog/filter';
+import {
+  type CatalogBoardRepository,
+  type CatalogJobRepository,
+  type CompanyApplicationsRepository,
+  type CompanyLimitRepository,
+  coolingDown,
+  type DailyPicksRepository,
+  type JobRepository,
+  type PickToSave,
+} from '@jobdeputy/db';
+import {
+  adaptersOn,
+  BROUGHT_COMPANY_PREFIX,
+  type CatalogSwitches,
+  type CrawlLimitsConfig,
+  DAILY_PICKS_MAX,
+  type DailyPicksSwitch,
+  mayGetPicks,
+  picksDay,
+} from '@jobdeputy/shared';
+import type { PoolReader } from './daily-picks-pool.js';
+import { postingsFromCatalog } from './jobs/catalog-answer.js';
+import type { FitInputs } from './relevance/fit.js';
+
+export interface DailyPicksDeps {
+  /** Throws while it cannot be read. */
+  setting: () => Promise<DailyPicksSwitch>;
+  /** Throws while they cannot be read. */
+  switches: () => Promise<CatalogSwitches>;
+  limits: () => Promise<CrawlLimitsConfig>;
+  premium: () => Promise<ReadonlySet<string>>;
+  /** T12: nothing is written for an account being deleted. */
+  isBeingDeleted: (userId: string) => Promise<boolean>;
+  inputs: (userId: string) => Promise<FitInputs>;
+  pool: PoolReader;
+  picks: Pick<DailyPicksRepository, 'isDone' | 'pickedBefore' | 'save'>;
+  jobs: Pick<JobRepository, 'sightings' | 'getSummaries'>;
+  companies: Pick<CompanyLimitRepository, 'get' | 'listShown'>;
+  applications: Pick<CompanyApplicationsRepository, 'list'>;
+  catalogJobs: Pick<CatalogJobRepository, 'getJob'>;
+  catalogBoards: Pick<CatalogBoardRepository, 'getBoard'>;
+  auditTable: string;
+  newId: () => string;
+  now: () => Date;
+}
+
+/** How a run for one person ended. Only `saved` and `day_done` mean the day has its picks. */
+export type PicksOutcome =
+  | 'saved'
+  | 'day_done'
+  /** Switched off, the catalog off or the cost mode paused: nothing read of the person. */
+  | 'off'
+  | 'not_eligible'
+  /** The account is being deleted; its final sweep takes what a run already under way wrote. */
+  | 'being_deleted'
+  | 'no_role'
+  /** The person's places name no country the catalog shows. */
+  | 'no_country'
+  /** Nothing is published yet for their countries. */
+  | 'not_published';
+
+export interface PicksReport {
+  outcome: PicksOutcome;
+  day: string;
+  picked?: number;
+  /** Of the published jobs, how many passed the person's filter. */
+  fitting?: number;
+  stoppedEarly?: true;
+}
+
+/** Jobs asked about at a time, and at most in one run (the person holds that many already). */
+const CHECKED_AT_ONCE = 50;
+export const CHECKED_AT_MOST = 2000;
+/** Something the run read changed before it saved: read again, at most this often. */
+export const PICK_ATTEMPTS = 3;
+
+/** A board whose jobs may be given out. */
+const GIVES_OUT = new Set(['new', 'ok', 'failing', 'blocked']);
+
+/** The countries the person looks in: each active role's own places, else the settings'. */
+export function countriesWanted(profile: FitInputs['profile']): string[] {
+  const home = profile.search?.locations ?? [];
+  return [
+    ...new Set(
+      profile.roles
+        .flatMap((role) => role.locations ?? home)
+        .map((place) => place.country.toUpperCase())
+        .map((country) => (country === 'UK' ? 'GB' : country)),
+    ),
+  ].sort();
+}
+
+/**
+ * #551 (0035, docs/flows/daily-picks.md): one person's picks for the day. Safe to run again, and
+ * at the same moment as another run: the day is saved once, whole. Throws when something could
+ * not be read (a catalog file, a table, a setting): nothing is saved, and the message is tried
+ * again.
+ */
+export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promise<PicksReport> {
+  const now = deps.now();
+  const day = picksDay(now);
+  const ended = (outcome: PicksOutcome): PicksReport => ({ outcome, day });
+
+  const setting = await deps.setting();
+  if (!setting.enabled) return ended('off');
+  const [switches, limits] = await Promise.all([deps.switches(), deps.limits()]);
+  const adapters: ReadonlySet<string> = new Set(adaptersOn(switches));
+  if (adapters.size === 0 || limits.costMode === 'paused') return ended('off');
+  const premium = setting.audience === 'everyone' || (await deps.premium()).has(userId);
+  if (!mayGetPicks(setting.audience, premium ? 'premium' : 'free')) return ended('not_eligible');
+  if (await deps.isBeingDeleted(userId)) return ended('being_deleted');
+  if (await deps.picks.isDone(userId, day)) return ended('day_done');
+
+  const inputs = await deps.inputs(userId);
+  if (inputs.profile.roles.length === 0) return ended('no_role');
+  const { fields, countries: launched } = switches.launched;
+  const countries = countriesWanted(inputs.profile).filter((c) => launched.includes(c));
+  if (countries.length === 0 || fields.length === 0) return ended('no_country');
+  const pools: PoolJob[][] = [];
+  for (const country of countries) {
+    for (const field of fields) {
+      const jobs = await deps.pool(country, field);
+      if (jobs) pools.push(jobs);
+    }
+  }
+  if (pools.length === 0) return ended('not_published');
+  const pool = pools.flat();
+  const ranked = rankPool(pool, inputs.profile, { now, adapters });
+
+  for (let attempt = 1; ; attempt += 1) {
+    const { picks, stoppedEarly } = await choose(userId, ranked, pool, inputs, limits, now, deps);
+    const saved = await deps.picks.save(userId, day, picks, {
+      stoppedEarly,
+      audit: {
+        table: deps.auditTable,
+        entry: {
+          auditId: deps.newId(),
+          name: 'picks.saved',
+          entity: { type: 'picks', id: day },
+          actor: 'system',
+          summary: `Daily picks saved to Matches: ${picks.length}`,
+          detail: { count: picks.length },
+        },
+      },
+    });
+    if (saved === 'day_done') return ended('day_done');
+    if (saved === 'saved') {
+      return {
+        outcome: 'saved',
+        day,
+        picked: picks.length,
+        fitting: ranked.length,
+        ...(stoppedEarly ? { stoppedEarly: true as const } : {}),
+      };
+    }
+    if (attempt >= PICK_ATTEMPTS) throw new Error('The person’s jobs kept changing');
+  }
+}
+
+/** A job's own ID, and that of the one it reposts: having either is having the job (0018). */
+const idsOf = (job: PoolJob): string[] => (job.repostOf ? [job.jobId, job.repostOf] : [job.jobId]);
+
+/** The first jobs, in order, that the person may get, each of another employer. */
+async function choose(
+  userId: string,
+  ranked: readonly PoolJob[],
+  pool: readonly PoolJob[],
+  inputs: FitInputs,
+  limits: CrawlLimitsConfig,
+  now: Date,
+  deps: DailyPicksDeps,
+): Promise<{ picks: PickToSave[]; stoppedEarly: boolean }> {
+  const [before, applications, shown] = await Promise.all([
+    deps.picks.pickedBefore(userId),
+    deps.applications.list(userId),
+    deps.companies.listShown(userId),
+  ]);
+  // A job the person brought (#385) has an ID of its own: the posting it was matched to is one
+  // they already have.
+  const brought = [
+    ...shown.map(({ companyKey, shown: jobs }) => [companyKey, Object.keys(jobs)] as const),
+    ...[...applications].map(([key, { applied }]) => [key, Object.keys(applied)] as const),
+  ].flatMap(([key, ids]) => (key.startsWith(BROUGHT_COMPANY_PREFIX) ? ids : []));
+  if (brought.length > 0) {
+    for (const job of await deps.jobs.getSummaries(userId, [...new Set(brought)])) {
+      if (job.catalogRef) before.add(job.catalogRef.jobId);
+    }
+  }
+  const rule = { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
+  /** Per-person company keys that get no pick. */
+  const closed = new Set<string>();
+  for (const [key, items] of applications) {
+    // No job of its own is asked about: every application counts.
+    if (coolingDown([items], '', now, rule)) closed.add(key);
+  }
+  const out = new EmployersOut();
+  for (const key of closed) {
+    // A brought job's key is its employer's name (`name:acme-robotics`).
+    out.add(
+      key.startsWith(BROUGHT_COMPANY_PREFIX)
+        ? employerNames(key, key.slice(BROUGHT_COMPANY_PREFIX.length))
+        : [`board:${key}`],
+    );
+  }
+  // The same employer's other boards too.
+  if (closed.size > 0) {
+    for (const job of pool) if (closed.has(job.boardKey)) out.add(job.employers);
+  }
+  // A company with all its places in Matches taken: a pick would be hidden, or hide another job.
+  for (const { companyKey, shown: jobs } of shown) {
+    if (Object.keys(jobs).length < inputs.companyLimit) continue;
+    closed.add(companyKey);
+    out.add([`board:${companyKey}`]);
+  }
+
+  const picks: PickToSave[] = [];
+  let at = 0;
+  let checked = 0;
+  while (picks.length < DAILY_PICKS_MAX && at < ranked.length) {
+    if (checked >= CHECKED_AT_MOST) return { picks, stoppedEarly: true };
+    const some: PoolJob[] = [];
+    while (some.length < CHECKED_AT_ONCE && at < ranked.length) {
+      const job = ranked[at++] as PoolJob;
+      if (!idsOf(job).some((id) => before.has(id)) && !out.has(job.employers)) some.push(job);
+    }
+    checked += some.length;
+    // Saved, hidden or applied to: whatever its stage, the person has the job already.
+    const has = await deps.jobs.sightings(userId, [...new Set(some.flatMap(idsOf))]);
+    for (const job of some) {
+      if (picks.length >= DAILY_PICKS_MAX) break;
+      if (idsOf(job).some((id) => has.has(id)) || out.has(job.employers)) continue;
+      const pick = await checkedPick(userId, job, inputs, before, closed, deps);
+      if (!pick) continue;
+      picks.push(pick);
+      out.add(job.employers);
+      // On Workday's shared host two employers can have one per-person key: one pick for it.
+      closed.add(pick.posting.companyKey);
+    }
+  }
+  return { picks, stoppedEarly: false };
+}
+
+/**
+ * A job about to be picked, read again from the catalog's tables (the files may be minutes old,
+ * and lack what a person's job stores): still open, its board still giving out, and still
+ * passing the filter as the job Matches will hold.
+ */
+async function checkedPick(
+  userId: string,
+  job: PoolJob,
+  inputs: FitInputs,
+  before: ReadonlySet<string>,
+  closed: ReadonlySet<string>,
+  deps: DailyPicksDeps,
+): Promise<PickToSave | undefined> {
+  const [stored, board] = await Promise.all([
+    deps.catalogJobs.getJob(job.boardKey, job.jobId),
+    deps.catalogBoards.getBoard(job.boardKey),
+  ]);
+  if (!stored || !board || !GIVES_OUT.has(board.status)) return undefined;
+  const [posting] = postingsFromCatalog([stored], board.ref as unknown as BoardRef);
+  if (!posting || closed.has(posting.companyKey)) return undefined;
+  const filter = filterJob(posting, inputs.profile);
+  if (filter.state !== 'candidate') return undefined;
+  if (posting.jobId !== job.jobId) {
+    // Workday's shared host: the person's own ID for the job is another than the catalog's.
+    if (before.has(posting.jobId)) return undefined;
+    if ((await deps.jobs.sightings(userId, [posting.jobId])).size > 0) return undefined;
+  }
+  const company = await deps.companies.get(userId, posting.companyKey);
+  if (Object.keys(company.shown).length >= inputs.companyLimit) return undefined;
+  // The best of the roles it matched, as the ranking counts it.
+  const role = inputs.profile.roles
+    .filter(({ roleId }) => filter.roleIds.includes(roleId))
+    .sort((a, b) => b.priority - a.priority)[0];
+  return {
+    posting,
+    filter,
+    role: role?.title,
+    pay: pickPay(posting, inputs.profile),
+    readAt: board.lastCompleteAt,
+    company,
+  };
+}

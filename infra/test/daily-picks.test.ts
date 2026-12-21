@@ -1,0 +1,144 @@
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { picksDay } from '../../packages/shared/src/daily-picks.js';
+import { buildApp } from '../lib/build-app.js';
+
+/** #551: the daily picks' queue, schedule, switch and rights. */
+const templateOf = (stage: 'dev' | 'prod', name: string) =>
+  Template.fromStack(buildApp({ stage, env: {} }).node.findChild(name) as never);
+const t = templateOf('dev', 'jobdeputy-dev-iad');
+
+function statementsOf(prefix: string) {
+  const policies = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([id]) =>
+    id.startsWith(prefix),
+  );
+  expect(policies, prefix).toHaveLength(1);
+  return policies.flatMap(
+    ([, policy]) =>
+      policy.Properties.PolicyDocument.Statement as {
+        Action: string | string[];
+        Resource: unknown;
+        Condition?: unknown;
+      }[],
+  );
+}
+/** Each right, as `<action> <what it is on>`. */
+const rightsOf = (prefix: string, on: string[]) =>
+  statementsOf(prefix)
+    .flatMap((st) => {
+      const resource = JSON.stringify(st.Resource);
+      const names = on.filter((name) => resource.includes(name));
+      return [st.Action]
+        .flat()
+        .flatMap((a) => (names.length ? names : ['?']).map((n) => `${a} ${n}`));
+    })
+    .sort();
+
+describe('the daily picks (#551)', () => {
+  it('ship switched off, in dev and prod, for premium only', () => {
+    for (const [stage, name] of [
+      ['dev', 'jobdeputy-dev-iad'],
+      ['prod', 'jobdeputy-prod-iad'],
+    ] as const) {
+      const settings = Object.values(templateOf(stage, name).findResources('AWS::SSM::Parameter'))
+        .map((p) => p.Properties)
+        .filter((p) => String(p.Name).endsWith('/daily-picks'));
+      // Pinned whole: any change here rewrites the live value on the next deploy.
+      expect(settings).toEqual([
+        {
+          Name: `/jobdeputy/${name}/daily-picks`,
+          Type: 'String',
+          Value: '{"enabled":false}',
+          Tags: { cell: 'iad', project: 'jobdeputy', stage },
+        },
+      ]);
+    }
+  });
+
+  it('runs once a day, just after the picks day starts', () => {
+    t.hasResourceProperties('AWS::Events::Rule', {
+      ScheduleExpression: 'cron(35 8 * * ? *)',
+      Targets: [Match.objectLike({ Input: '{"plan":true}' })],
+    });
+    expect(picksDay(new Date('2026-12-20T08:35:00Z'))).toBe('2026-12-20');
+    expect(picksDay(new Date('2026-12-20T07:35:00Z'))).toBe('2026-12-19');
+  });
+
+  it('starts a person’s first run from a new role or their first settings, IDs only', () => {
+    const pipe = Object.values(t.findResources('AWS::Pipes::Pipe')).find((p) =>
+      JSON.stringify(p.Properties.Source).includes('PreferencesTable'),
+    );
+    const filters = pipe?.Properties.SourceParameters.FilterCriteria.Filters ?? [];
+    expect(filters).toHaveLength(1);
+    expect(JSON.parse(filters[0].Pattern)).toEqual({
+      eventName: ['INSERT'],
+      dynamodb: { NewImage: { type: { S: ['role', 'search'] } } },
+    });
+    expect(pipe?.Properties.TargetParameters.InputTemplate).toBe(
+      '{"userId": "<$.dynamodb.Keys.userId.S>"}',
+    );
+  });
+
+  it('waits 10 minutes, for the set-up’s later answers, and gives up into a dead-letter queue', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'jobdeputy-dev-iad-daily-picks',
+      DelaySeconds: 600,
+      VisibilityTimeout: 720,
+      RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
+    });
+  });
+
+  it('the worker reads what it needs and puts new items only', () => {
+    const on = [
+      'PreferencesTable',
+      'UsersTable',
+      'JobsTable',
+      'UsageTable',
+      'AuditTable',
+      'CatalogBoardsTable',
+      'CatalogSwitches',
+      'CrawlLimits',
+      'DailyPicksSetting',
+      'DailyPicksPipelineQueue',
+      'UserPool',
+    ];
+    const rights = rightsOf('DailyPicksWorkerFn', on).filter((r) => !/^sqs:(?!Send)|^s3:/.test(r));
+    // "CatalogJobsTable" holds "JobsTable" too: said by its own name below.
+    expect(rights).toEqual([
+      'cognito-idp:ListUsersInGroup UserPool',
+      'dynamodb:BatchGetItem JobsTable',
+      'dynamodb:GetItem CatalogBoardsTable',
+      'dynamodb:GetItem JobsTable',
+      'dynamodb:GetItem PreferencesTable',
+      'dynamodb:GetItem UsageTable',
+      'dynamodb:GetItem UsersTable',
+      'dynamodb:PutItem AuditTable',
+      'dynamodb:PutItem JobsTable',
+      'dynamodb:PutItem UsageTable',
+      'dynamodb:Query PreferencesTable',
+      'dynamodb:Query UsageTable',
+      'dynamodb:Scan PreferencesTable',
+      // Its own queue: the daily message queues each person.
+      'sqs:SendMessage DailyPicksPipelineQueue',
+      'ssm:GetParameter CatalogSwitches',
+      'ssm:GetParameter CrawlLimits',
+      'ssm:GetParameter DailyPicksSetting',
+    ]);
+    const get = statementsOf('DailyPicksWorkerFn').filter(
+      (st) =>
+        [st.Action].flat().includes('dynamodb:GetItem') &&
+        JSON.stringify(st.Resource).includes('JobsTable'),
+    );
+    expect(JSON.stringify(get)).toContain('CatalogJobsTable');
+    // S3: the published files alone; never a person's files, nor a description (#517).
+    const s3 = statementsOf('DailyPicksWorkerFn').filter((st) =>
+      [st.Action].flat().some((a) => a.startsWith('s3:')),
+    );
+    expect(s3.flatMap((st) => [st.Action].flat()).sort()).toEqual([
+      's3:GetObject',
+      's3:ListBucket',
+    ]);
+    for (const st of s3) expect(JSON.stringify(st)).toContain('catalog/snapshots/*');
+    expect(JSON.stringify(s3)).not.toMatch(/users\/|descriptions/);
+  });
+});
