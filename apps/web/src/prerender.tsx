@@ -5,7 +5,7 @@ import {
 } from '@jobdeputy/shared/mcp';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { renderToString } from 'react-dom/server';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Landing, PublicPage } from './App.tsx';
 import { atsFaqData, type PageHead, pageHead } from './components/public/page-head.ts';
 import { ATS_PATH, PUBLIC_PATHS } from './components/public/public-paths.ts';
@@ -26,7 +26,7 @@ function render(page: ReactNode): string {
   const queries = new QueryClient();
   queries.setQueryData(['mcp-connect'], CONNECT);
   return plainMarkup(
-    renderToString(<QueryClientProvider client={queries}>{page}</QueryClientProvider>),
+    renderToStaticMarkup(<QueryClientProvider client={queries}>{page}</QueryClientProvider>),
   );
 }
 
@@ -53,7 +53,7 @@ export function prerenderedPages(): PrerenderedPage[] {
 }
 
 /**
- * React's markup with its drawings, images and comments left out, and of its attributes only a
+ * React's markup with its drawings and images left out, and of its attributes only a
  * link's address: the CSP refuses inline styles, and no image is fetched for text nobody sees.
  * Without the classes, what stood on lines of its own would run together, so a space goes before
  * each such element and between two side by side (but not inside the name, JobDeputy).
@@ -62,7 +62,6 @@ export function prerenderedPages(): PrerenderedPage[] {
 export function plainMarkup(html: string): string {
   const [job, deputy] = copy.shell.wordmark;
   let plain = html
-    .replace(/<!--.*?-->/gs, '')
     .replace(/<svg\b.*?<\/svg>/gs, '')
     .replace(/<(?:img|link|source)\b[^>]*>/g, '')
     .replace(/<([a-z][a-z0-9]*)\b([^>]*)>/g, (_tag, name: string, attributes: string) => {
