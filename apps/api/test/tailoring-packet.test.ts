@@ -135,6 +135,7 @@ describe('tailoringPacket (#273)', () => {
       description: 'Posting 1: TypeScript and AWS.',
       descriptionTruncated: false,
       keywords: [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
+      keywordSource: 'ai',
     });
     expect(packet.resume).toEqual({
       documentId: 'D1',
@@ -196,7 +197,7 @@ describe('tailoringPacket (#273)', () => {
     }
   });
 
-  it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt', async () => {
+  it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt, with too few listed skills', async () => {
     const d = deps();
     vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
       id === job(1).jobId
@@ -208,7 +209,45 @@ describe('tailoringPacket (#273)', () => {
             }),
     );
     const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    // "TypeScript and AWS": two skills, under the word list's floor (#611).
     expect(packet.jobs.map((j: { keywords: unknown }) => j.keywords)).toEqual([null, null, null]);
+    expect(packet.jobs.map((j: { keywordSource: unknown }) => j.keywordSource)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("#611: gives the word list's skills, marked word_list, when no AI keywords are current", async () => {
+    const d = deps();
+    const description = 'Posting: Golang services on Kubernetes and AWS, with PostgreSQL.';
+    vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
+      id === job(1).jobId
+        ? job(1, { keywords: undefined, description })
+        : id === job(2).jobId
+          ? job(2, { descriptionHash: 'changed', description })
+          : job(3, { description }),
+    );
+    const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
+    const listed = [
+      { term: 'Go', kind: 'hard_skill', required: false },
+      { term: 'PostgreSQL', kind: 'hard_skill', required: false },
+      { term: 'AWS', kind: 'hard_skill', required: false },
+      { term: 'Kubernetes', kind: 'hard_skill', required: false },
+    ];
+    expect(packet.jobs.map((j: { keywords: unknown }) => j.keywords)).toEqual([
+      listed,
+      listed,
+      // Current AI keywords win, however few.
+      [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
+    ]);
+    expect(packet.jobs.map((j: { keywordSource: unknown }) => j.keywordSource)).toEqual([
+      'word_list',
+      'word_list',
+      'ai',
+    ]);
+    // The packet says what a word-list score is, so the assistant never calls it the full score.
+    expect(packet.guidelines.keywords).toContain('skills match, not the full match score');
   });
 
   it('leaves the skills out without profile:read, naming the scope', async () => {

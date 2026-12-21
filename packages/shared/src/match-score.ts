@@ -56,6 +56,16 @@ export function cachedKeywords(job: {
 }
 
 /**
+ * #611 (decision 0015, amended 2026-12-20): where a job's keywords came from. `ai`: the
+ * `job-keywords` prompt read the description (cached on the job). `word_list`: no current AI
+ * keywords, so code found the description's skills in the catalog's IT skills list
+ * (`@jobdeputy/catalog/skill-keywords`): skills only, never titles, degrees or soft skills, so a
+ * score made from them is a skills score, never the full match score.
+ */
+export const KEYWORD_SOURCES = ['ai', 'word_list'] as const;
+export type KeywordSource = (typeof KEYWORD_SOURCES)[number];
+
+/**
  * The score code's version, stored with every score (decision 0015): raise it when weights,
  * aliases, or matching change, so scores made by different code are never compared.
  */
