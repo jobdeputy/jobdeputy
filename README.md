@@ -80,7 +80,7 @@ To run the whole product, deploy your own stack to your AWS account: see [CONTRI
 JobDeputy is serverless on AWS and written in TypeScript. Slow work, such as reading a careers page or calling an AI model, runs in the background: the API answers at once, and a worker does the job.
 
 ```mermaid
-flowchart LR
+flowchart TB
   you([You]) --> web[Web app]
   you --> ext[Browser extension]
   you --> ai[AI assistant]
