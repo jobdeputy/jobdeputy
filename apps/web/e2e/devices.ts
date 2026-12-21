@@ -55,3 +55,10 @@ export function projectsFor(tier: DeviceTier): Device[] {
     return [];
   });
 }
+
+/**
+ * #622: how many failed tests end a part's run in CI (playwright.config.ts). Of the failed PR
+ * runs measured (2026-12-12 to 20), none but a baseline refresh failed more than two parts, so
+ * ten in one part is a broken change, not a list worth finishing.
+ */
+export const MAX_FAILURES = 10;

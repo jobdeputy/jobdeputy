@@ -5,6 +5,7 @@ import {
   FIXED_TEST_ACCOUNTS,
   fixedTestAccount,
   groupsFromClaim,
+  INTEGRATION_LANES,
   INTEGRATION_SLOTS,
   isFixedTestAccount,
   MONITOR_GROUP,
@@ -215,6 +216,32 @@ describe('the fixed test accounts per Integration slot (decision 0026, #456)', (
     const roles = Object.keys(FIXED_TEST_ACCOUNTS) as (keyof typeof FIXED_TEST_ACCOUNTS)[];
     const all = slots.flatMap((slot) => roles.map((role) => fixedTestAccount(role, slot)));
     expect(new Set(all).size).toBe(4 * INTEGRATION_SLOTS);
+  });
+
+  it("keeps lane 1's addresses as each slot's were, and gives every other lane its own four (#622)", () => {
+    expect(fixedTestAccount('main', 1, 1)).toBe('fixed-main@example.com');
+    expect(fixedTestAccount('main', 2, 1)).toBe('fixed-main-s2@example.com');
+    expect(fixedTestAccount('main', 1, 3)).toBe('fixed-main-l3@example.com');
+    expect(fixedTestAccount('premium', 2, 3)).toBe('fixed-premium-s2-l3@example.com');
+    const roles = Object.keys(FIXED_TEST_ACCOUNTS) as (keyof typeof FIXED_TEST_ACCOUNTS)[];
+    const all: string[] = [];
+    for (let slot = 1; slot <= INTEGRATION_SLOTS; slot += 1) {
+      for (let lane = 1; lane <= INTEGRATION_LANES; lane += 1) {
+        for (const role of roles) all.push(fixedTestAccount(role, slot, lane));
+      }
+    }
+    // No two files running at once, in one run or in two, ever share an account.
+    expect(new Set(all).size).toBe(4 * INTEGRATION_SLOTS * INTEGRATION_LANES);
+    for (const email of all) expect(isFixedTestAccount(email), email).toBe(true);
+  });
+
+  it('refuses a lane that does not exist', () => {
+    for (const lane of [0, INTEGRATION_LANES + 1, 1.5, Number.NaN]) {
+      expect(() => fixedTestAccount('main', 1, lane)).toThrow('No Integration lane');
+    }
+    expect(isFixedTestAccount(`fixed-main-l${INTEGRATION_LANES + 1}@example.com`)).toBe(false);
+    expect(isFixedTestAccount('fixed-main-l1@example.com')).toBe(false);
+    expect(isFixedTestAccount('fixed-main-l2-s2@example.com')).toBe(false);
   });
 
   it('refuses a slot that does not exist', () => {

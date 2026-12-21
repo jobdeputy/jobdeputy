@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestCase } from 'vitest/node';
-import FlakyReporter, { RETRY } from './flaky-reporter.js';
+import FlakyReporter, { BAIL, RETRY } from './flaky-reporter.js';
 
 // #622: CI tries a failed integration test once more; one that needed it is named, not hidden.
 const testCase = (name: string, state: 'passed' | 'failed', flaky: boolean) =>
@@ -74,5 +74,13 @@ describe('which failures get a second try', () => {
     ]) {
       expect(RETRY.condition.test(message), message).toBe(false);
     }
+  });
+});
+
+describe('when a run stops early in CI', () => {
+  it('after five failed tests, not at the first: one run shows what a change breaks', () => {
+    expect(BAIL).toBe(5);
+    const config = readFileSync(join(import.meta.dirname, '..', 'vitest.config.ts'), 'utf8');
+    expect(config).toContain('bail: process.env.CI ? BAIL : 0');
   });
 });
