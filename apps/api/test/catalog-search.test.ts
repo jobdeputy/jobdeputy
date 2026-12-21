@@ -5,7 +5,6 @@ import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js'
 import {
   CatalogUnavailableError,
   catalogSearcher,
-  SEARCH_CACHE_JOBS,
   SEARCH_CACHE_MS,
   SEARCH_FAMILIES,
   searchWords,
@@ -66,7 +65,7 @@ function published(families: Record<string, SnapshotLine[]>, country = 'us') {
   return files;
 }
 
-function searcher(files: Map<string, string>, switches: CatalogSwitches = ON) {
+function searcher(files: Map<string, string>, switches: CatalogSwitches = ON, cacheJobs?: number) {
   const state = { now: 0, switches };
   const get = vi.fn(async (key: string) => {
     const text = files.get(key);
@@ -76,6 +75,7 @@ function searcher(files: Map<string, string>, switches: CatalogSwitches = ON) {
     switches: async () => state.switches,
     store: { get },
     now: () => state.now,
+    ...(cacheJobs === undefined ? {} : { cacheJobs }),
   });
   return { search, get, state };
 }
@@ -262,8 +262,8 @@ describe('the catalog search (#608)', () => {
   });
 
   it('past the cap, still keeps the families it has room for', async () => {
-    const half = Array.from({ length: SEARCH_CACHE_JOBS / 2 + 1 }, (_, i) => line(`${i}`));
-    const { search, get } = searcher(published({ software: half, data: half }));
+    const two = [line('1'), line('2')];
+    const { search, get } = searcher(published({ software: two, data: two }), ON, 3);
     await search({ country: 'US' });
     const before = get.mock.calls.length;
     await search({ country: 'US' });

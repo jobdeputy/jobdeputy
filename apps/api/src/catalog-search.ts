@@ -32,6 +32,8 @@ export interface CatalogSearchDeps {
   switches: () => Promise<CatalogSwitches>;
   store: Pick<CatalogSnapshotStore, 'get'>;
   now: () => number;
+  /** The container's cache cap, `SEARCH_CACHE_JOBS` unless a test makes it small. */
+  cacheJobs?: number;
 }
 
 /** The switches could not be read: the assistant is told to try again (a 503, not a fault). */
@@ -241,14 +243,14 @@ async function familyJobs(
  * room: dropping a fresh one would, in a country over the cap, drop each family just before the
  * next call asks for it.
  */
-function keep(cache: Cache, key: string, jobs: Kept[], at: number): void {
+function keep(cache: Cache, key: string, jobs: Kept[], at: number, cap: number): void {
   cache.delete(key);
   let held = jobs.length;
   for (const [other, entry] of cache) {
     if (at - entry.at >= SEARCH_CACHE_MS) cache.delete(other);
     else held += entry.jobs.length;
   }
-  if (held <= SEARCH_CACHE_JOBS) cache.set(key, { at, jobs });
+  if (held <= cap) cache.set(key, { at, jobs });
 }
 
 /**
@@ -297,7 +299,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
             partial = true;
             continue;
           }
-          keep(cache, key, jobs, deps.now());
+          keep(cache, key, jobs, deps.now(), deps.cacheJobs ?? SEARCH_CACHE_JOBS);
         }
         for (const job of jobs) if (matches(job)) found.push(job);
       }
