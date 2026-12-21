@@ -17,6 +17,18 @@ To decide: Actions → **Release prod** → the run waiting at *Hold for review*
 
 Only the newest release waits for its turn; an older one is cancelled when a newer one queues. That is expected.
 
+## Browser tests failed on main (#622)
+
+A pull request's browser tests run on three devices; `main` runs all seven ([testing.md](../testing.md#browser-tests-what-runs-where-622)). Unless they pass on `main`, the **Web** workflow's last job opens an issue titled **Browser tests failed on main (…)**, labeled `release-hold`. The issue says what happened: the tests failed, or did not pass for another reason (`cancelled`: a part ran out of its 30 minutes, or the run was stopped by hand; `skipped`: lint failed first, so no test ran). While it is open, every release waits at *Hold for review*, as for any block. Dev already has the build; prod does not.
+
+1. Open the run the issue links. The failed part's log names the test and its device, most likely desktop Firefox, desktop Safari, the iPad or the Pixel. Its report and trace are in the run's `playwright-report-<part>` artifact.
+2. **A real break:** fix it in a new PR; run that device locally first (`pnpm --filter @jobdeputy/web test:e2e --project=desktop-firefox`). When the PR merges and `main`'s browser tests pass, the issue closes by itself and the next release goes out.
+3. **A broken runner or a stopped run** (browsers not installed, a cancelled part): **Re-run failed jobs** on that run. When it passes, the issue closes by itself. A part that ran out of time twice is a test that hangs on that device: treat it as a real break.
+4. **A release held with "main's browser tests on this build have not ended after 30 minutes":** the release read the holds while that run was still going (runners busy, or a short soak). Wait for the run the message links, then approve the release if it passed, or reject it if it opened a hold. The wait is the repository variable `JD_WEB_WAIT_MINUTES` (default 30).
+5. **To release anyway:** close the issue by hand. The next run on `main` that does not pass opens a new one.
+
+The job touches only its own issue. A block you made yourself (the page's **Block releases**) stays until you close it. The **Looks as approved** job is not part of this: it fails on `main` when baselines are out of date, and holds nothing.
+
 ## Release prod failed
 
 | Where | Meaning | Do |
