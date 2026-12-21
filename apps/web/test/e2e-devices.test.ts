@@ -102,3 +102,25 @@ describe('a part of the browser tests in CI (#622)', () => {
     expect(MAX_FAILURES).toBeGreaterThan(1);
   });
 });
+
+describe('the walks to each screen (#622)', () => {
+  const read = (file: string) => readFileSync(join(import.meta.dirname, '..', 'e2e', file), 'utf8');
+  const screens = read('screens.ts');
+  const checks = read('checks.ts');
+
+  it('pass the test build’s server work on the page’s clock, not the wall’s', () => {
+    // The screens that walk were 92% of the browser tests' time, most of it waiting: a résumé
+    // checked (6 s), a link read (8 s), a résumé tailored (6 s), before almost every screen. A walk that waits with a time limit of
+    // its own is waiting for the server's work, so it goes through serverWork.
+    expect(screens).toContain('hasOwnClock(page);');
+    expect(screens.match(/serverWork\(/g)?.length).toBeGreaterThan(20);
+    expect(checks.match(/await serverWork\(/g)).toHaveLength(2);
+  });
+
+  it('keep the wall clock’s pace only for a résumé’s stages on the way to Ready', () => {
+    // Two waits: the set-up's and the Résumés page's "Checking it for malware". Moved on in
+    // steps, their row was caught with the focus already on it. A new plain wait with a limit
+    // fails here: use serverWork, or say why not and raise this count.
+    expect(screens.match(/\.waitFor\(\{\s*timeout:/g)).toHaveLength(2);
+  });
+});

@@ -28,7 +28,7 @@ A pull request's browser tests run on three devices; `main` runs all seven ([tes
 5. **To release anyway:** close the issue by hand. The next run on `main` that does not pass opens a new one.
 6. **A release that reached *Hold for review* while the issue was open keeps waiting after it closes** (seen 2026-12-21: the issue closed 79 seconds after a release read it). Approve that release, or leave it: the next release carries the same changes, and an older run does not put its build back over a newer one.
 
-A part that runs out of time is most often not the tests: until 2026-12-21 a slow Ubuntu mirror could keep a part 20 minutes in *Install the browsers' system libraries*. The packages are now kept in the Actions cache (`scripts/playwright-deps.sh`), so that step downloads only what changed.
+A part that runs out of time is most often not the tests: until 2026-12-21 a slow Ubuntu mirror could keep a part 20 minutes in *Install the browsers' system libraries*. The packages are now kept in the Actions cache (`scripts/playwright-deps.sh`), so that step downloads only what changed. The same step failed outright on 2026-12-21 when a package source GitHub preinstalls on its runners (`packages.microsoft.com`, which the browsers do not use) answered 403: since #648 the step leaves every source that is not Ubuntu's out before it starts.
 
 The job touches only its own issue. A block you made yourself (the page's **Block releases**) stays until you close it. The **Looks as approved** job is not part of this: it fails on `main` when baselines are out of date, and holds nothing.
 
