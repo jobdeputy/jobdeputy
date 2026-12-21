@@ -10,6 +10,13 @@ import type { Reporter, TestCase } from 'vitest/node';
 export const RETRY = { count: 1, condition: /^(?![\s\S]*timed out)/i };
 
 /**
+ * #622: in CI the run stops after this many failed tests (vitest.config.ts). Each failure of a
+ * broken stack waits minutes for an answer that never comes; five of them say what is wrong,
+ * and the run then reports instead of reaching the job's time limit.
+ */
+export const BAIL = 5;
+
+/**
  * #622: CI tries a failed integration test once more (vitest.config.ts). This names every test
  * that passed only on its second try: a warning on the run and a list in its summary, so the
  * flaky test is seen and fixed (docs/testing.md) though it no longer fails the run.

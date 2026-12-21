@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { deviceTier, projectsFor } from './e2e/devices.ts';
+import { deviceTier, MAX_FAILURES, projectsFor } from './e2e/devices.ts';
 
 // Not vite preview's default (4173), so a preview someone left running is never tested by mistake.
 const port = 4319;
@@ -23,6 +23,10 @@ export default defineConfig({
   // test that needed it is still a bug to fix: e2e/flaky-reporter.ts names each one on the run.
   // Locally there is no second try: a flaky test shows as it is.
   retries: process.env.CI ? 1 : 0,
+  // #622: in CI a part stops after this many failed tests (each already tried twice). A normal
+  // failure still shows every test it breaks; a change that breaks them all stops in minutes
+  // instead of running every test twice. Locally a run goes to the end.
+  maxFailures: process.env.CI ? MAX_FAILURES : 0,
   reporter: process.env.CI
     ? [
         ['github'],

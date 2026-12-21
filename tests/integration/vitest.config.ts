@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import FlakyReporter, { RETRY } from './src/flaky-reporter.js';
+import FlakyReporter, { BAIL, RETRY } from './src/flaky-reporter.js';
 
 export default defineConfig({
   test: {
@@ -24,6 +24,8 @@ export default defineConfig({
     // needed it is still a bug: the reporter names each one in the run's summary
     // (docs/testing.md, "Rules against flaky tests").
     retry: process.env.CI ? RETRY : 0,
+    // #622: and the run stops after BAIL failed tests, so a broken stack reports in minutes.
+    bail: process.env.CI ? BAIL : 0,
     reporters: ['default', new FlakyReporter()],
   },
 });

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_DEVICES,
   deviceTier,
+  MAX_FAILURES,
   PR_DEVICES,
   PROOF_DEVICES,
   PROOF_FILES,
@@ -86,5 +87,18 @@ describe('the browser tests’ devices', () => {
       return width < 600 ? 'phone' : width < 1100 ? 'tablet' : 'desktop';
     });
     expect(new Set(kinds)).toEqual(new Set(['phone', 'tablet', 'desktop']));
+  });
+});
+
+describe('a part of the browser tests in CI (#622)', () => {
+  const config = readFileSync(join(import.meta.dirname, '..', 'playwright.config.ts'), 'utf8');
+
+  it('stops after ten failed tests, and runs to the end on a person’s machine', () => {
+    expect(MAX_FAILURES).toBe(10);
+    expect(config).toContain('maxFailures: process.env.CI ? MAX_FAILURES : 0');
+  });
+
+  it('never stops at the first failure: one run shows every test a change breaks', () => {
+    expect(MAX_FAILURES).toBeGreaterThan(1);
   });
 });
