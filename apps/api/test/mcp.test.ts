@@ -1,5 +1,6 @@
 import { AgentDayLimitError, ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
 import { CRAWL_ERRORS, type HttpResponse, problem } from '@jobdeputy/shared';
+import { bridgesFor } from '@jobdeputy/shared/bridges';
 import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -3201,12 +3202,18 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
     )}`,
   };
 
+  /** #636: the large employers' own searches, after Amazon's (their URLs: bridges.test.ts). */
+  const LARGE = bridgesFor({ country: 'US', keywords: 'software engineer' })
+    .slice(1)
+    .map(({ site, url }) => ({ site, url }));
+  const SITES = [SAMPLE, ...LARGE];
+
   it('adds `bridges` to list_matches and find_jobs, built from the person’s own filters', async () => {
     const { d } = deps({ bridgeSources: sources });
     const matches = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
     expect(JSON.parse(matches.body.result.content[0].text)).toEqual({
       companies: [],
-      bridges: [SAMPLE],
+      bridges: SITES,
     });
     // The page link stays.
     expect(matches.body.result.content[1].text).toBe(
@@ -3220,7 +3227,7 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
     expect(JSON.parse(found.body.result.content[0].text)).toEqual({
       crawlId: 'c',
       status: 'queued',
-      bridges: [SAMPLE],
+      bridges: SITES,
     });
   });
 
@@ -3324,13 +3331,13 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       const answer = JSON.parse(matches.body.result.content[0].text);
       // list_matches' own answer stays as it was, with the links added.
       expect(answer.jobs).toEqual(MATCHED);
-      expect(answer.bridges).toEqual([SAMPLE, CONTOSO, NORTHWIND]);
+      expect(answer.bridges).toEqual([...SITES, CONTOSO, NORTHWIND]);
       const found = await rpc(d, 'tools/call', {
         name: 'find_jobs',
         arguments: { url: 'https://boards.greenhouse.io/acme' },
       });
       expect(JSON.parse(found.body.result.content[0].text).bridges).toEqual([
-        SAMPLE,
+        ...SITES,
         CONTOSO,
         NORTHWIND,
       ]);
@@ -3339,24 +3346,24 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
     it('reads only the jobs the grant may read', async () => {
       const noApplications = grantWith(['profile:read', 'jobs:read']);
       const a = await rpc(noApplications.d, 'tools/call', { name: 'list_matches', arguments: {} });
-      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual([SAMPLE, NORTHWIND]);
+      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual([...SITES, NORTHWIND]);
       const searchOnly = grantWith(['profile:read', 'search:run']);
       jobsRoute.mockClear();
       const b = await rpc(searchOnly.d, 'tools/call', {
         name: 'find_jobs',
         arguments: { url: 'https://boards.greenhouse.io/acme' },
       });
-      expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+      expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual(SITES);
       expect(jobsRoute).not.toHaveBeenCalled();
     });
 
     it('leaves them out while the Workday adapter is on; shows them when its state is unknown', async () => {
       const on = grantWith(ALL, { adaptersOn: async () => ['workday'] });
       const a = await rpc(on.d, 'tools/call', { name: 'list_matches', arguments: {} });
-      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+      expect(JSON.parse(a.body.result.content[0].text).bridges).toEqual(SITES);
       const others = grantWith(ALL, { adaptersOn: async () => ['greenhouse'] });
       const b = await rpc(others.d, 'tools/call', { name: 'list_matches', arguments: {} });
-      expect(JSON.parse(b.body.result.content[0].text).bridges).toHaveLength(3);
+      expect(JSON.parse(b.body.result.content[0].text).bridges).toHaveLength(SITES.length + 2);
     });
 
     it('answers a held Workday link with the reason and that employer’s search first', async () => {
@@ -3381,7 +3388,7 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       const answer = JSON.parse(found.body.result.content[0].text);
       expect(answer).toMatchObject({ code: 'never_read', detail: CRAWL_ERRORS.never_read });
       expect(answer.bridges).toEqual([
-        SAMPLE,
+        ...SITES,
         {
           site: 'Workday',
           company: 'Globex',
@@ -3440,7 +3447,7 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
 
     const withProfile = grantWith(['jobs:read', 'profile:read']);
     const b = await rpc(withProfile.d, 'tools/call', { name: 'list_matches', arguments: {} });
-    expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual([SAMPLE]);
+    expect(JSON.parse(b.body.result.content[0].text).bridges).toEqual(SITES);
     expect(withProfile.note).toHaveBeenCalledWith('user-1', expect.anything(), 'profile');
   });
 

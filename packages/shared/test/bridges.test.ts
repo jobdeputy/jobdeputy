@@ -34,7 +34,16 @@ function filtersOf(url: string): unknown {
 
 describe('the bridge sites (#498)', () => {
   it('holds Amazon first, on atoz.amazon, checked by the maintainer by hand', () => {
-    expect(BRIDGE_SITES.map((site) => site.id)).toEqual(['amazon']);
+    expect(BRIDGE_SITES.map((site) => site.id)).toEqual([
+      'amazon',
+      'google',
+      'apple',
+      'microsoft',
+      'meta',
+      'tesla',
+      'cognizant',
+      'infosys',
+    ]);
     expect(amazon).toMatchObject({ name: 'Amazon', host: 'atoz.amazon', checkedBy: 'maintainer' });
     expect(amazon.notes).toContain('#504');
     // Checked by hand by the maintainer (#498).
@@ -196,6 +205,53 @@ describe('managesPeople (#498)', () => {
   });
 });
 
+describe('the large employers’ own searches (#636)', () => {
+  const urls = (filters: Parameters<BridgeSite['url']>[0]) =>
+    Object.fromEntries(BRIDGE_SITES.slice(1).map((site) => [site.id, site.url(filters)]));
+
+  it('builds the links the maintainer opened by hand', () => {
+    expect(urls({ keywords: 'software engineer', place: SEATTLE, yearsExperience: 5 })).toEqual({
+      google:
+        'https://www.google.com/about/careers/applications/jobs/results/?q=software%20engineer&location=United%20States',
+      apple:
+        'https://jobs.apple.com/en-us/search?search=software%20engineer&location=united-states-USA',
+      microsoft:
+        'https://apply.careers.microsoft.com/careers?query=software%20engineer&location=United%20States',
+      meta: 'https://www.metacareers.com/jobsearch/?q=software%20engineer',
+      tesla: 'https://www.tesla.com/careers/search/?query=software%20engineer&site=US',
+      cognizant: 'https://careers.cognizant.com/us-en/jobs/?keyword=software%20engineer',
+      infosys: 'https://career.infosys.com/joblist',
+    });
+  });
+
+  it('keep the country with no keywords, and a keyword’s signs inside its parameter', () => {
+    expect(urls({})).toMatchObject({
+      tesla: 'https://www.tesla.com/careers/search/?site=US',
+      meta: 'https://www.metacareers.com/jobsearch/',
+    });
+    const google = new URL(urls({ keywords: 'C++ & C#' }).google ?? '');
+    expect(google.searchParams.get('q')).toBe('C++ & C#');
+    expect([...google.searchParams.keys()]).toEqual(['q', 'location']);
+  });
+
+  it('show in the US only, whatever adapters are on, and none leaves IBM’s broken link', () => {
+    const sites = (country: string) =>
+      bridgesFor({ country, keywords: 'x' }, { adaptersOn: ['workday'] }).map((l) => l.site);
+    expect(sites('US')).toEqual([
+      'Amazon',
+      'Google',
+      'Apple',
+      'Microsoft',
+      'Meta',
+      'Tesla',
+      'Cognizant',
+      'Infosys',
+    ]);
+    expect(sites('GB')).toEqual(['Amazon']);
+    expect(sites('IN')).toEqual(['Amazon']);
+  });
+});
+
 describe('bridgesFor (#498)', () => {
   const person = { country: 'US', keywords: 'software engineer', place: SEATTLE };
 
@@ -218,8 +274,9 @@ describe('bridgesFor (#498)', () => {
 
   it('drops a site whose catalog source is switched on', () => {
     expect(BRIDGE_SOURCES_ON).toEqual([]);
-    expect(bridgesFor(person, { sourcesOn: ['amazon'] })).toEqual([]);
-    expect(bridgesFor(person, { sourcesOn: ['greenhouse'] })).toHaveLength(1);
+    const all = bridgesFor(person);
+    expect(bridgesFor(person, { sourcesOn: ['amazon'] })).toEqual(all.slice(1));
+    expect(bridgesFor(person, { sourcesOn: ['greenhouse'] })).toEqual(all);
   });
 });
 
@@ -502,7 +559,9 @@ describe('Workday employer links (#498 part 2)', () => {
   it('gates Amazon on never_read: shown whatever adapters are on', () => {
     expect(amazon.gate).toBe('never_read');
     const person = { country: 'US', keywords: 'nurse' };
-    expect(bridgesFor(person, { adaptersOn: ['workday', 'greenhouse'] })).toHaveLength(1);
+    expect(bridgesFor(person, { adaptersOn: ['workday', 'greenhouse'] })).toEqual(
+      bridgesFor(person),
+    );
     // A site gated on an adapter shows only while it is off.
     const gated: BridgeSite = { ...amazon, id: 'gated', gate: { adapter: 'lever' } };
     expect(bridgesFor(person, { sites: [gated] })).toHaveLength(1);

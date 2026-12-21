@@ -60,7 +60,7 @@ const BRIDGE_IMPORT =
 const NEVER_READ = BRIDGE_SITES.filter((site) => site.gate === 'never_read');
 /** The bridges waiting on a catalog adapter's permission (Workday's employer links, #503). */
 const GATED = [...BRIDGE_SITES, WORKDAY_BRIDGE].flatMap((bridge) =>
-  bridge.gate === 'never_read'
+  typeof bridge.gate === 'string'
     ? []
     : [
         {
@@ -106,6 +106,37 @@ describe('never-read bridge hosts are never fetched by our servers (#498)', () =
     // it refuses the bridge hosts through the never-read list.
     for (const adapter of ADAPTERS) {
       for (const host of names) {
+        expect(
+          adapter.hosts.some((pattern) => pattern.test(host)),
+          `${adapter.id} ${host}`,
+        ).toBe(false);
+      }
+    }
+  });
+});
+
+describe('link-only bridge hosts are never named in server or worker code (#636)', () => {
+  const hosts = BRIDGE_SITES.filter((site) => site.gate === 'link_only').map((site) => site.host);
+
+  it('has them to check', () => {
+    expect(hosts).toContain('jobs.apple.com');
+    expect(hosts).toHaveLength(7);
+  });
+
+  it.each(hosts.filter((host) => host !== 'www.google.com'))('%s', (host) => {
+    expect(serverSources().filter((path) => read(path).includes(host))).toEqual([]);
+  });
+
+  it('www.google.com: its careers pages', () => {
+    expect(
+      serverSources().filter((path) => read(path).includes('google.com/about/careers')),
+    ).toEqual([]);
+  });
+
+  it('are owned by no adapter of a hiring platform', () => {
+    // The sitemap reader takes any employer's own site, but only one the maintainer reviewed.
+    for (const adapter of ADAPTERS.filter((a) => a.id !== 'sitemap')) {
+      for (const host of hosts) {
         expect(
           adapter.hosts.some((pattern) => pattern.test(host)),
           `${adapter.id} ${host}`,

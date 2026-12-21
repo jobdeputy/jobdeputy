@@ -1246,7 +1246,7 @@ export const en = {
      */
     bridges: {
       title: 'Also search here',
-      line: 'These sites don’t let JobDeputy read their jobs yet. Their own search opens with your filters; JobDeputy doesn’t see what you find there.',
+      line: 'JobDeputy doesn’t read these sites. Each opens its own job search, with your filters where the site takes them. JobDeputy doesn’t see what you find there.',
       /** A site's link: "Search on Amazon". */
       link: 'Search on {site}',
       /** Under the link: where it goes. */

@@ -45,6 +45,10 @@ function renderLinks(api: ApiClient) {
 
 const ALL = { '/me/profile': PROFILE, '/me/preferences/search': SEARCH, '/me/roles': ROLES };
 
+const LARGE = ['Google', 'Apple', 'Microsoft', 'Meta', 'Tesla', 'Cognizant', 'Infosys'].map(
+  (name) => `Search on ${name}`,
+);
+
 describe('Also search here (#498)', () => {
   it('links to Amazon’s own search with the person’s filters, in a new tab', async () => {
     renderLinks(stubApi(ALL));
@@ -67,9 +71,12 @@ describe('Also search here (#498)', () => {
     expect(hint?.textContent).toBe('Opens atoz.amazon in a new tab');
     expect(screen.getByRole('heading', { level: 2, name: 'Also search here' })).toBeTruthy();
     expect(screen.getByText(copy.searchPage.bridges.line)).toBeTruthy();
-    expect(
-      screen.getByRole('region', { name: 'Also search here' }).querySelectorAll('a'),
-    ).toHaveLength(1);
+    // #636: then the large employers' own searches, in one list.
+    const block = screen.getByRole('region', { name: 'Also search here' });
+    expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'Search on Amazon',
+      ...LARGE,
+    ]);
   });
 
   it('opens the plain search page when the person has no target role', async () => {
@@ -101,7 +108,7 @@ describe('Also search here (#498)', () => {
   it('keeps the maintainer’s words', () => {
     expect(copy.searchPage.bridges).toEqual({
       title: 'Also search here',
-      line: 'These sites don’t let JobDeputy read their jobs yet. Their own search opens with your filters; JobDeputy doesn’t see what you find there.',
+      line: 'JobDeputy doesn’t read these sites. Each opens its own job search, with your filters where the site takes them. JobDeputy doesn’t see what you find there.',
       link: 'Search on {site}',
       hint: 'Opens {host} in a new tab',
       employers: {
@@ -195,6 +202,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     const block = screen.getByRole('region', { name: 'Also search here' });
     expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Search on Amazon',
+      ...LARGE,
       'Search jobs at Contoso Health',
       'Search jobs at Northwind Traders',
     ]);
