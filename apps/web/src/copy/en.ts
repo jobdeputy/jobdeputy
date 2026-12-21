@@ -1397,6 +1397,13 @@ export const en = {
       baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
       below: 'Below 80%. You can still apply.',
+      /**
+       * #611: an assistant's draft scored against the skills JobDeputy found in code (no AI has
+       * read the job): a skills match, never called the Résumé match or held to its 80%.
+       */
+      scoreSkillsLabel: 'Skills match',
+      scoreSkillsOnly:
+        'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
       notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
       /** #121: the skill gaps, collapsed under one line. */
@@ -1613,6 +1620,8 @@ export const en = {
       line: 'Drafted {date}. JobDeputy checked it, but only you know it’s all true: read it before you use it.',
       /** A résumé draft's own match for this job (its scores, made with no AI). */
       score: 'Résumé match for this job: {score}%.',
+      /** #611: scored against the skills JobDeputy found in code: skills only. */
+      scoreSkills: 'Skills match for this job: {score}%. Skills only, not the full résumé match.',
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       previewName: 'Preview {name}’s draft résumé',
       previewLetterName: 'Preview {name}’s draft cover letter',
@@ -1995,7 +2004,7 @@ export const en = {
       doneUnreadable: 'Done with {host}, but your deputy can’t read the jobs on that page yet.',
       /** Under doneUnreadable: the links it does read. */
       unreadableHint:
-        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+        'Try the job’s link on Greenhouse, Lever, Ashby, or Workable, or the company’s jobs page there.',
       /** #374: under the result, when the catalog answered for a board it cannot read now. */
       heldNote:
         'Your deputy can’t read this job board right now. These are the jobs it last saw there, on {date}.',
@@ -3021,7 +3030,7 @@ export const en = {
         id: 'reads',
         title: 'What does JobDeputyBot read?',
         blocks: [
-          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby, Workable and Workday, and single job postings.',
+          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby and Workable, and single job postings.',
           'It reads a site for one of two reasons. A person using JobDeputy gives us a link to a careers page, and we read that page and the jobs it lists. Or a job board is in our shared job catalog, and we visit it on a schedule to keep its listings up to date.',
           'It never signs in, and never sends cookies or passwords. It does not read sites whose terms or robots.txt forbid it, such as LinkedIn and Indeed.',
         ],

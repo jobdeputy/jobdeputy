@@ -252,6 +252,9 @@ describe('the crawler’s page (#384)', () => {
     ).toBeTruthy();
     expect(document.title).toBe('JobDeputyBot · JobDeputy');
     expect(screen.getByText(CRAWLER_USER_AGENT)).toBeTruthy();
+    // #618: not read until Workday answers our permission request (#503).
+    expect(document.body.textContent).toContain('such as Greenhouse, Lever, Ashby and Workable');
+    expect(document.body.textContent).not.toContain('Workday');
     const robots = [...document.querySelectorAll('pre')].map((pre) => pre.textContent);
     expect(robots).toContain('User-agent: JobDeputyBot\nDisallow: /');
     const stop = within(document.getElementById('bot-stop') as HTMLElement);

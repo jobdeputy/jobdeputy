@@ -357,7 +357,8 @@ function ResumeDraft({
     onRefused,
     onSettled,
   });
-  const score = version.scores?.find((s) => s.jobId === job.jobId)?.tailored;
+  const found = version.scores?.find((s) => s.jobId === job.jobId);
+  const score = found?.tailored;
   return (
     <DraftCard
       onGone={onGone}
@@ -367,7 +368,11 @@ function ResumeDraft({
       lines={[
         fill(draftText.line, { date: momentHere(version.finishedAt ?? version.createdAt) }),
         ...(score !== undefined && score !== null
-          ? [fill(draftText.score, { score: String(score) })]
+          ? [
+              fill(found?.keywordSource === 'word_list' ? draftText.scoreSkills : draftText.score, {
+                score: String(score),
+              }),
+            ]
           : []),
       ]}
       actions={
@@ -845,7 +850,9 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
   const ready = versions.find((v) => v.status === 'ready');
   const score = ready?.scores?.find((s) => s.jobId === job.jobId);
   const tailored = score?.tailored ?? null;
-  const isReady = tailored !== null && tailored >= READY_SCORE;
+  // #611: a skills score (a used draft's, from the skills found in code) is never the 80% line's.
+  const skillsOnly = score?.keywordSource === 'word_list';
+  const isReady = !skillsOnly && tailored !== null && tailored >= READY_SCORE;
   let line: string | null = null;
   if (list.isPending) line = null;
   else if (!list.data) line = text.scoreFailed;
@@ -863,7 +870,7 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
       aria-busy={list.isPending || undefined}
       className={cn(
         'grid content-start gap-1 rounded-[14px] border p-3',
-        tailored === null
+        tailored === null || skillsOnly
           ? 'border-line bg-paper'
           : isReady
             ? 'border-green-line bg-green-wash'
@@ -872,7 +879,7 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
     >
       {/* Ink-soft, not muted: muted text is below 4.5:1 on the green wash. */}
       <h3 id={id} className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase">
-        {text.scoreLabel}
+        {skillsOnly ? text.scoreSkillsLabel : text.scoreLabel}
       </h3>
       {list.isPending ? (
         <Skeleton kind="lines" rows={2} />
@@ -899,6 +906,8 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
               {text.scoreNoKeywords}
               {job.relevance ? ` ${text.scoreFitStill}` : ''}
             </p>
+          ) : skillsOnly ? (
+            <p className="m-0 text-sm text-ink-soft">{text.scoreSkillsOnly}</p>
           ) : (
             <p
               className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}

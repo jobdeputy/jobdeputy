@@ -300,6 +300,15 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toAssistantDraftUsed,
   },
+  // #611: a draft scored against the skills found in code (no AI read the job): a skills match,
+  // in its card, and once used, in the match box (never held to the 80% line).
+  {
+    name: 'matches-assistant-draft-skills-used',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toAssistantDraftSkillsUsed,
+  },
   // #52 PR E: a company cooling down: the table says until when, and Manual apply is off.
   {
     name: 'matches-cooling',
@@ -1244,6 +1253,18 @@ async function toAssistantDraftUsed(page: Page) {
     .click();
   await page.getByText('You’re using Claude’s draft. It’s your résumé for Drafted now.').waitFor();
   await page.getByRole('region', { name: 'Résumé match' }).getByText('91%').waitFor();
+}
+
+/** #611: the fake's "skills-drafted" board: Claude's draft has a skills score; it is used. */
+async function toAssistantDraftSkillsUsed(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/skills-drafted');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  const card = page.getByRole('article', { name: 'Claude drafted a résumé for this company' });
+  await card.getByText(/^Skills match for this job: 91%/).waitFor();
+  await card.getByRole('button', { name: /^Use this draft/ }).click();
+  await page.getByRole('region', { name: 'Skills match' }).getByText('91%').waitFor();
 }
 
 /**
