@@ -4,11 +4,15 @@ import type { UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 import config from '../vite.config.ts';
 
-function build(mode: string) {
+function configFor(mode: string) {
   return (config as (env: { mode: string; command: 'build' }) => UserConfig)({
     mode,
     command: 'build',
-  }).build;
+  });
+}
+
+function build(mode: string) {
+  return configFor(mode).build;
 }
 
 function pages(mode: string) {
@@ -25,5 +29,12 @@ describe('vite config', () => {
     expect(pages('e2e')).toEqual(['app', 'gallery']);
     expect(build('e2e')?.outDir).toBe('dist-e2e');
     expect(build('production')?.outDir).toBeUndefined();
+  });
+
+  it('writes robots.txt and sitemap.xml with the build (#604)', () => {
+    const names = (configFor('production').plugins ?? [])
+      .flat()
+      .map((plugin) => (plugin as { name?: string }).name);
+    expect(names).toContain('jobdeputy-search-files');
   });
 });

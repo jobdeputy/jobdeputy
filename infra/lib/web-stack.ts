@@ -35,6 +35,10 @@ import type { CellStack, WebConfig } from './cell-stack.js';
 
 /** #167: the browser features the web app never asks for, turned off for its pages. */
 export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+
+/** #604: the robots.txt of a site search engines must not list. */
+export const CLOSED_ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
+
 export interface WebStackProps extends StackProps {
   /** The site's address; also the zone's name (the site sits at the zone apex). */
   readonly domain: string;
@@ -51,6 +55,11 @@ export interface WebStackProps extends StackProps {
    * infrastructure only; bin/app.ts always passes it (and fails if it is missing).
    */
   readonly contentDir?: string;
+  /**
+   * #604: search engines may list this site, so it keeps the build's robots.txt (prod's). Left
+   * out, CLOSED_ROBOTS_TXT takes that file's place: dev and prod upload the same build.
+   */
+  readonly searchable?: boolean;
   /**
    * Where people sign in (#14): the shared cell whose sign-in config (an SSM parameter, read at
    * deploy time, so this stack deploys after it) becomes the site's `/config.json`, and whose
@@ -281,7 +290,12 @@ export class WebStack extends Stack {
     if (props.contentDir) {
       new BucketDeployment(this, 'Content', {
         sources: [
-          Source.asset(props.contentDir),
+          ...(props.searchable
+            ? [Source.asset(props.contentDir)]
+            : [
+                Source.asset(props.contentDir, { exclude: ['robots.txt'] }),
+                Source.data('robots.txt', CLOSED_ROBOTS_TXT),
+              ]),
           // Fetched with cache: 'no-store' (src/lib/auth/amplify.ts), so browsers never keep it;
           // each deploy clears CloudFront's copy.
           ...(signInParameters

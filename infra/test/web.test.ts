@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
@@ -10,7 +10,7 @@ import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
 import { WebDnsStack } from '../lib/web-dns-stack.js';
-import { redirectFunctionCode, WebStack, webCsp } from '../lib/web-stack.js';
+import { CLOSED_ROBOTS_TXT, redirectFunctionCode, WebStack, webCsp } from '../lib/web-stack.js';
 
 function stack(name: string, webContentDir?: string): Template {
   const app = buildApp({ stage: 'dev', env: {}, ...(webContentDir ? { webContentDir } : {}) });
@@ -258,6 +258,31 @@ describe('web app hosting (decision 0011)', () => {
     withContent.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 14 });
   });
 
+  it('lets search engines list prod only: any other site turns every crawler away (#604)', () => {
+    // Dev and prod upload the same build, whose robots.txt is prod's.
+    const dist = builtApp();
+    writeFileSync(join(dist, 'robots.txt'), 'the build’s');
+    writeFileSync(join(dist, 'sitemap.xml'), '<urlset/>');
+    const uploaded = (stage: 'dev' | 'prod', file: string) => {
+      const app = buildApp({ stage, env: {}, webContentDir: dist });
+      const outDir = app.synth().directory;
+      const web = Template.fromStack(app.node.findChild(`jobdeputy-${stage}-web`) as never);
+      const [deployment] = Object.values(web.findResources('Custom::CDKBucketDeployment')) as {
+        Properties: { SourceObjectKeys: string[] };
+      }[];
+      // Every copy of the file among the sources: two would leave the winner to their order.
+      return (deployment?.Properties.SourceObjectKeys ?? [])
+        .map((key) => join(outDir, `asset.${key.replace(/\.zip$/, '')}`, file))
+        .filter((path) => existsSync(path))
+        .map((path) => readFileSync(path, 'utf8'));
+    };
+    expect(uploaded('prod', 'robots.txt')).toEqual(['the build’s']);
+    expect(uploaded('dev', 'robots.txt')).toEqual([CLOSED_ROBOTS_TXT]);
+    expect(CLOSED_ROBOTS_TXT).toBe('User-agent: *\nDisallow: /\n');
+    expect(uploaded('prod', 'sitemap.xml')).toEqual(['<urlset/>']);
+    expect(Object.entries(WEB_SITES).filter(([, site]) => site?.searchable)).toHaveLength(1);
+  });
+
   it("writes the US cell's sign-in config to the site's config.json, through SSM", () => {
     const app = buildApp({ stage: 'dev', env: {}, webContentDir: builtApp() });
     const parameter = webSignInParameter('dev', 'iad');
@@ -295,7 +320,8 @@ describe('web app hosting (decision 0011)', () => {
     const [deployment] = Object.values(web.findResources('Custom::CDKBucketDeployment')) as {
       Properties: { SourceObjectKeys: unknown[] };
     }[];
-    expect(deployment?.Properties.SourceObjectKeys).toHaveLength(2);
+    // The build, dev's own robots.txt (#604), and config.json.
+    expect(deployment?.Properties.SourceObjectKeys).toHaveLength(3);
     expect(
       (webStack as { dependencies: { stackName: string }[] }).dependencies.map((d) => d.stackName),
     ).toContain('jobdeputy-dev-iad');
