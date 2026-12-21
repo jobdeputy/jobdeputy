@@ -98,6 +98,7 @@ describe('the MCP server (#122, deployed)', () => {
       'save_letter_draft',
       'save_ratings',
       'save_skills',
+      'search_jobs',
       'set_application_stage',
     ]);
 
@@ -107,6 +108,14 @@ describe('the MCP server (#122, deployed)', () => {
       expect(res.body.result.isError, `${name}: ${res.body.result.content?.[0]?.text}`).toBeFalsy();
       return JSON.parse(res.body.result.content[0].text);
     };
+    // #608: the switches and the published files are read with the server's own rights. A test
+    // stack's catalog is off (or launched nowhere for `ZZ`), so it answers with no jobs.
+    const catalog = await mcp(alice.accessToken, 'tools/call', {
+      name: 'search_jobs',
+      arguments: { country: 'ZZ' },
+    });
+    expect(catalog.body.result.isError, catalog.body.result.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(catalog.body.result.content[0].text)).toMatchObject({ jobs: [], total: 0 });
     // Another person's saved profile is theirs alone: Alice's, not saved yet, shows her sign-in
     // email (GET /me/profile's own).
     const saved = await callApi(api, 'PUT', 'me/profile', bob.accessToken, {

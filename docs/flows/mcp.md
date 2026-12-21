@@ -272,6 +272,10 @@ sequenceDiagram
   M-->>C: the job's narrow view + "Open in JobDeputy: /applications"<br/>(or the app's refusal: stage-changed, cooling-down, not found)
 ```
 
+## Searching the shared catalog (#608)
+
+`search_jobs` (scope `jobs:read`, read-only) answers with open jobs the [shared catalog](catalog.md#searching-the-catalog-608) already holds, for a person who gives no link. It filters by country (required), words in the title or company, place, job family, level, remote and sponsorship, 20 jobs a page (50 at most). It reads the published snapshots in S3 and the catalog's switches, nothing of the person's and never an employer's site, so it counts toward the grant's call limits but not the daily searches. It gives a job's summary and links, no description. It saves nothing: `find_jobs` with a job's `jobUrl` reads one the person picks, and the relevance filter still decides whether Matches shows it. While the switches can't be read it says to try again (`catalog-unavailable`).
+
 ## Finding jobs, with no AI (#122, #240)
 
 `find_jobs` starts a search from a link (a careers page, a job posting, a list of roles), after the person confirms it. Since #240 (0027) it never uses AI, neither the platform's model nor the person's own key, whatever their setting: the search runs with `aiSource: none`, keyword matching only, so nothing is charged to the person or to JobDeputy. It takes no model in its input. A search scored by AI is the person's, started in the app. The MCP Lambda has no right to the AI-keys table and no KMS.

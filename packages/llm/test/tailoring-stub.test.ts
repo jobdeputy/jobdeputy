@@ -3,7 +3,7 @@ import { writeCoverLetter } from '../src/tasks/cover-letter.js';
 import { extractJobKeywords } from '../src/tasks/job-keywords.js';
 import { structureResume } from '../src/tasks/structure-resume.js';
 import { tailorResume } from '../src/tasks/tailor-resume.js';
-import { stubTailoringSource } from '../src/tasks/tailoring-stub.js';
+import { stubKeywords, stubTailor, stubTailoringSource } from '../src/tasks/tailoring-stub.js';
 
 // The dev stub (integration tests) through the real task functions: a whole tailoring run
 // with no provider, the way the deployed worker makes it.
@@ -111,5 +111,54 @@ describe('stubTailoringSource', () => {
     );
     expect(letter.attempts.map((a) => a.issues)).toEqual([[]]);
     expect(letter.status).toBe('ok');
+  });
+});
+
+describe('stubKeywords', () => {
+  const prompt = (description: string) =>
+    `<data name="jobs">\nid: j1\ntitle: Engineer\ndescription: ${description}\n</data>`;
+  const terms = (description: string) => stubKeywords(prompt(description)).j1.map((k) => k.term);
+
+  it('lists words with two capitals, once each', () => {
+    expect(terms('AWS and TypeScript, AWS again; Python, iOS, S3 and EC2x')).toEqual([
+      'Engineer',
+      'AWS',
+      'TypeScript',
+    ]);
+  });
+
+  it('stays fast on a posting built to slow its word search down', () => {
+    const started = performance.now();
+    expect(terms(`${'A'.repeat(50_000)}1`)).toEqual(['Engineer']);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+});
+
+describe('stubTailor', () => {
+  const skills = (lines: string[]) =>
+    stubTailor(`<data name="resume">\n${lines.join('\n')}\n</data>`).skills;
+
+  it('reads the skill groups under skills: and nothing after them', () => {
+    expect(
+      skills([
+        'headline: Developer',
+        'skills:',
+        '  Languages: TypeScript, Go',
+        '  no group here',
+        '  Tools: CI: Actions, Git',
+        'e1: Engineer',
+        '  - Built: an API',
+      ]),
+    ).toEqual([
+      { group: 'Languages', items: ['TypeScript', 'Go'] },
+      { group: 'Tools', items: ['CI: Actions', 'Git'] },
+    ]);
+    expect(skills(['headline: Developer'])).toEqual([]);
+  });
+
+  it('stays fast on a résumé built to slow its skills search down', () => {
+    const started = performance.now();
+    expect(skills(['skills:', `  ${'a: a'.repeat(50_000)}`])).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });

@@ -291,4 +291,11 @@ describe('render', () => {
     expect(splitTitle('Title (#5) (#7)\nbody')).toEqual({ title: 'Title (#5)', pr: 7 });
     expect(splitTitle('No number')).toEqual({ title: 'No number' });
   });
+
+  it('stays fast on a commit title built to slow the split down', () => {
+    const title = `a${'\t'.repeat(100_000)}b`;
+    const started = performance.now();
+    expect(splitTitle(title)).toEqual({ title });
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 });
