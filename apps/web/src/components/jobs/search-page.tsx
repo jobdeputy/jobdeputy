@@ -265,7 +265,7 @@ export function linkError(code: string | undefined): string {
 }
 
 /** Why the API turned the link away (not its address), in the page's words. */
-function refusal(failure: unknown): string {
+export function refusal(failure: unknown): string {
   if (failure instanceof ApiError) {
     if (failure.code === 'too-many-active-crawls') return text.find.errors.busy;
     if (failure.code === 'daily-limit-reached') return text.find.errors.daily;
