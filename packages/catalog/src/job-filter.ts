@@ -34,8 +34,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  * #792: 14 reads "Staff+" as staff.
+ * #794: 15 finds a role by its other names (`OTHER_NAMES`).
  */
-export const FILTER_VERSION = 14;
+export const FILTER_VERSION = 15;
 
 export type Seniority =
   | 'intern'
@@ -1227,17 +1228,38 @@ const levelsAsked = (seniority: Seniority[], title: string): Seniority[][] =>
     ? seniority.map((level) => [level])
     : levelsSaid(tokens(title), new Set(titleWords(title)));
 
+/**
+ * #794: what else employers call the same job. Only names of one family of the catalog, so the daily
+ * picks read the files they are in (`poolParts`), and only for a role that is this title: "Platform
+ * Engineer" or "AI Engineer" would bring other work.
+ */
+export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
+  ['DevOps Engineer', ['Site Reliability Engineer']],
+  ['Site Reliability Engineer', ['DevOps Engineer']],
+  ['Mobile Developer', ['iOS Engineer', 'Android Engineer']],
+  ['QA Engineer', ['Software Test Engineer']],
+  ['UX Designer', ['Product Designer', 'UI Designer']],
+  ['Data Analyst', ['BI Analyst']],
+];
+const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
+const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
+const alsoCalled = (titles: string[]): string[] => [
+  ...new Set([...titles, ...titles.flatMap((title) => NAMED_TOO.get(titleOf(title)) ?? [])]),
+];
+
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
   const search = profile.search;
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => {
       const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
+      const titles = alsoCalled([r.title, ...r.altTitles]);
       return {
         roleId: r.roleId,
-        titles: [r.title, ...r.altTitles].map(titleWords),
+        titles: titles.map(titleWords),
+        // Not the other names: a job that has the role's own comes first.
         names: [r.title, ...r.altTitles].flatMap(roleNames),
-        spelled: spelledWords([r.title, ...r.altTitles]),
+        spelled: spelledWords(titles),
         seniority,
         asked: levelsAsked(seniority, r.title),
         places: r.locations ?? search?.locations ?? [],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createClassifier, FIELD_PACKS, isCountryPlace } from '../src/classify/index.js';
 import {
   askedPlace,
   countryInText,
@@ -8,6 +9,7 @@ import {
   type FilterSearch,
   filterJob,
   levelFit,
+  OTHER_NAMES,
   payMeets,
   tokens,
 } from '../src/job-filter.js';
@@ -1043,6 +1045,47 @@ describe('code filter: a saved region (#619)', () => {
     const toronto = at({ locations: [{ text: 'Toronto, ON', country: 'CA', region: 'ON' }] });
     expect(verdict(toronto, wants('British Columbia', 'CA'))).toMatch(/^candidate/);
     expect(verdict(US('Austin, TX'), wants('Pacific Northwest'))).toMatch(/^candidate/);
+  });
+});
+
+describe('a role’s other names (#794)', () => {
+  const asked = (title: string, over: Partial<FilterRole> = {}) =>
+    profile({ roles: [role({ title, ...over })] });
+
+  it.each([
+    ['DevOps Engineer', 'Senior Site Reliability Engineer', true],
+    ['Senior Dev Ops Engineer', 'SRE, Payments', true],
+    ['Site Reliability Engineer', 'DevOps Engineer', true],
+    ['Mobile Developer', 'Staff iOS Engineer', true],
+    ['iOS Engineer', 'Android Engineer', false],
+    ['QA Engineer', 'SDET', true],
+    ['UX Designer', 'Senior Product Designer', true],
+    ['Data Analyst', 'BI Analyst', true],
+    ['DevOps Engineer', 'Platform Engineer', false],
+    ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
+  ])('%j finds %j: %s', (title, posted, found) => {
+    expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
+  });
+
+  it('puts a job with the role’s own name first', () => {
+    const p = asked('DevOps Engineer');
+    expect(filterJob(job('DevOps Engineer'), p).wordsOnly).toBeUndefined();
+    expect(filterJob(job('Site Reliability Engineer'), p).wordsOnly).toBe(true);
+  });
+
+  it('leaves them out for a person who excludes the word', () => {
+    const p = asked('DevOps Engineer', { exclude: ['site reliability'] });
+    expect(filterJob(job('Site Reliability Engineer'), p).state).toBe('not_relevant');
+  });
+
+  it('names only jobs of the role’s own family, whose files the daily picks read', () => {
+    const classify = createClassifier({ packs: FIELD_PACKS, isPlace: isCountryPlace });
+    const at = (title: string) => {
+      const { field, family } = classify({ title });
+      return `${field} ${family}`;
+    };
+    for (const [title, others] of OTHER_NAMES)
+      expect(others.map(at), title).toEqual(others.map(() => at(title)));
   });
 });
 
