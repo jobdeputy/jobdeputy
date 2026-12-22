@@ -377,7 +377,7 @@ function SignedIn({
   );
 }
 
-/** #54 (decision 0020): where the deputy fills in; Lever and Ashby are turned on here. */
+/** #54 (decision 0020): where the deputy fills in; the others are turned on here. */
 function JobSites({ sites }: { sites: SiteSwitches }) {
   const [on, setOn] = useState<Partial<Record<OptionalSite, boolean>>>({});
   const [refused, setRefused] = useState<OptionalSite | null>(null);

@@ -1,3 +1,4 @@
+import { broughtCompanyKey } from '@jobdeputy/shared/brought-job';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ashbyPosting,
@@ -6,6 +7,7 @@ import {
   leverConfirmation,
   leverPosting,
   postingOf,
+  smartRecruitersPosting,
 } from '../src/fill/posting.ts';
 import { answerFor, type Question, type Want } from '../src/greenhouse/answers.ts';
 import { contentPosting } from '../src/messages.ts';
@@ -41,6 +43,17 @@ describe('Lever and Ashby postings, as the crawl names them (#54, decision 0020)
     }
   });
 
+  it("reads SmartRecruiters' form as the employer's brought jobs are kept (#553)", () => {
+    const form = 'https://jobs.smartrecruiters.com/oneclick-ui/company';
+    expect(smartRecruitersPosting(`${form}/Visa/publication/${ID}?dcr_ci=Visa`)).toEqual({
+      companyKey: broughtCompanyKey('Visa'),
+      postingId: ID,
+    });
+    expect(postingOf(`${form}/WesternDigital/publication/${ID}`)?.companyKey).toBe(
+      broughtCompanyKey('Western Digital'),
+    );
+  });
+
   it('is null anywhere else', () => {
     for (const address of [
       undefined,
@@ -56,6 +69,12 @@ describe('Lever and Ashby postings, as the crawl names them (#54, decision 0020)
       `https://jobs.ashbyhq.com/acme/${ID}/other`,
       'https://jobs.ashbyhq.com/acme',
       `https://jobs.ashbyhq.com/acme/${ID}/application/extra`,
+      // A SmartRecruiters posting's description, not its form.
+      'https://jobs.smartrecruiters.com/Acme/744000147841209-engineer',
+      'https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/123',
+      `https://jobs.smartrecruiters.com/oneclick-ui/company/-acme/publication/${ID}`,
+      `https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/${ID}/extra`,
+      `https://www.smartr.me/oneclick-ui/company/Acme/publication/${ID}`,
     ]) {
       expect(postingOf(address), String(address)).toBeNull();
     }
@@ -78,6 +97,7 @@ describe('Lever and Ashby postings, as the crawl names them (#54, decision 0020)
   it('finds the site an address is on', () => {
     expect(siteAt(`https://jobs.eu.lever.co/acme/${ID}/apply`)?.id).toBe('lever');
     expect(siteAt('https://jobs.ashbyhq.com/acme')?.id).toBe('ashby');
+    expect(siteAt('https://jobs.smartrecruiters.com/Acme')?.id).toBe('smartrecruiters');
     expect(siteAt('https://job-boards.greenhouse.io/acme/jobs/1')).toBeNull();
   });
 

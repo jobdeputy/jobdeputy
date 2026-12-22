@@ -4,7 +4,7 @@ import { answerFor, type Question } from '../greenhouse/answers.ts';
 import { LEFT_MARK, MAX_PASSES, type Progress, type Report } from '../greenhouse/fill.ts';
 
 /**
- * #54 (decision 0020): the filler for the job sites after Greenhouse (Lever, Ashby). Each site
+ * #54 (decision 0020): the filler for the job sites after Greenhouse (Lever, Ashby, SmartRecruiters). Each site
  * reads its form into slots, one per question, each knowing how its own widget is read and
  * answered; this fills them with the same answers (`answerFor`) and the same rules as
  * Greenhouse's filler: it never submits (0013), never changes what the person already answered,
@@ -17,6 +17,8 @@ export interface Slot {
    * `gender`, …), else the site's own, unique on the page.
    */
   key: string;
+  /** The answers' ID when the key can't be it: one answer asked twice (an email typed again). */
+  answerAs?: string;
   label: string;
   /** What the filler answers, or `other`: only the person answers it (a date, a consent…). */
   kind: Question['kind'] | 'other';
@@ -28,8 +30,8 @@ export interface Slot {
   empty(): boolean;
   /** Text: put the value in. Whether it took. */
   setText?(value: string): boolean;
-  /** A file: attach it. */
-  attach?(file: FileData): boolean;
+  /** A file: attach it. Whether it took. */
+  attach?(file: FileData): boolean | Promise<boolean>;
   /** A choice: its options as people read them, and choosing the one at an index. */
   options?(): string[] | Promise<string[]>;
   choose?(index: number): Promise<boolean>;
@@ -48,7 +50,9 @@ export interface SiteForm {
 }
 
 const asQuestion = (slot: Slot): Question | null =>
-  slot.kind === 'other' ? null : { id: slot.key, label: slot.label, kind: slot.kind };
+  slot.kind === 'other'
+    ? null
+    : { id: slot.answerAs ?? slot.key, label: slot.label, kind: slot.kind };
 
 /** Answers a slot: null when there's no answer for it, else whether the page took it. */
 async function answer(slot: Slot, data: FillData): Promise<boolean | null> {

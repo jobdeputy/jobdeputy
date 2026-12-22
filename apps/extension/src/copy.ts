@@ -44,6 +44,7 @@ export const copy = {
       greenhouse: 'Greenhouse',
       lever: 'Lever',
       ashby: 'Ashby',
+      smartrecruiters: 'SmartRecruiters',
       on: 'On',
       turnOn: 'Turn on',
       turnOnLabel: 'Turn on {site}',

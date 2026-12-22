@@ -5,6 +5,7 @@ import { LEFT_MARK } from '../src/greenhouse/fill.ts';
 import { ASHBY_FORM, ashby, ashbyForm } from '../src/sites/ashby.ts';
 import { fillSite, siteProgress } from '../src/sites/engine.ts';
 import { LEVER_FORM, lever } from '../src/sites/lever.ts';
+import { SMARTRECRUITERS_FORM, smartrecruiters } from '../src/sites/smartrecruiters.ts';
 import { fillData } from './greenhouse-data.ts';
 
 afterEach(() => {
@@ -218,5 +219,154 @@ describe("Ashby's form, as served and drawn (#54, decision 0020)", () => {
       'United States',
     );
     expect(report.filled).toContain('Location');
+  });
+});
+
+describe("SmartRecruiters' form, as drawn (#553, decision 0020)", () => {
+  /** Its components' shadow roots, as the page opens them (`innerHTML` leaves the templates). */
+  function open(root: ParentNode) {
+    for (const template of root.querySelectorAll<HTMLTemplateElement>(
+      'template[shadowrootmode="open"]',
+    )) {
+      const host = template.parentElement;
+      if (!host) continue;
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.append(template.content);
+      template.remove();
+      open(shadow);
+    }
+  }
+  const deep = (host: Element | null | undefined, ...path: string[]): HTMLInputElement =>
+    path.reduce<Element | null | undefined>(
+      (at, selector) => at?.shadowRoot?.querySelector(selector),
+      host,
+    ) as HTMLInputElement;
+
+  /**
+   * The saved form, with what the live one does: the city search lists places after a pause, and
+   * a press on one keeps it; the phone's country code moves to its list; a file is taken, its
+   * input emptied, and listed below.
+   */
+  function form({ places = ['San Francisco, CA, US', 'San Francisco, Córdoba, Argentina'] } = {}) {
+    document.body.innerHTML = fixture('smartrecruiters-form.html');
+    open(document.body);
+    const root = document.querySelector(SMARTRECRUITERS_FORM) as HTMLElement;
+    const city = root.querySelector('spl-autocomplete') as HTMLElement;
+    const cityBox = deep(city, 'spl-input', 'input');
+    const menu = deep(city, '[role="listbox"]');
+    cityBox.addEventListener('input', () => {
+      menu.innerHTML = '';
+      if (cityBox.value.length < 3) return;
+      setTimeout(() => {
+        for (const place of places) {
+          const option = document.createElement('spl-select-option');
+          option.textContent = place;
+          option.addEventListener('click', () => {
+            cityBox.value = place;
+            menu.innerHTML = '';
+          });
+          menu.append(option);
+        }
+      }, 30);
+    });
+    const phone = deep(root.querySelector('spl-phone-field'), 'spl-input', 'input');
+    phone.addEventListener('input', () => {
+      if (phone.value.startsWith('+1')) phone.value = phone.value.slice(2).trim();
+    });
+    const files: Record<string, string[]> = {};
+    for (const zone of root.querySelectorAll<HTMLElement>('spl-dropzone')) {
+      const name = zone.dataset.test ?? '';
+      const input = deep(zone, 'input');
+      input.addEventListener('change', () => {
+        const taken = [...(input.files ?? [])].map((file) => file.name);
+        if (taken.length === 0) return;
+        files[name] = taken;
+        input.files = new DataTransfer().files;
+        setTimeout(() => {
+          const item = document.createElement('div');
+          item.className = 'c-spl-file-list-item';
+          item.textContent = taken.join();
+          zone.shadowRoot?.append(item);
+        }, 20);
+      });
+    }
+    const box = (id: string) => deep(root.querySelector(`#${id}`), 'input, textarea');
+    return { root, city: cityBox, phone, files, box };
+  }
+
+  it('reads each question inside its component, and never the "Easy Apply" file', () => {
+    const slots = smartrecruiters
+      .scan(form().root)
+      .map(({ key, kind, required }) => `${key} ${kind}${required ? ' required' : ''}`);
+    expect(slots).toEqual([
+      'first_name text required',
+      'last_name text required',
+      'email text required',
+      'confirm-email-input text required',
+      'candidate-location choice required',
+      'phone text',
+      'id:linkedin-input text',
+      'id:facebook-input text',
+      'id:twitter-input text',
+      'id:website-input text',
+      'resume file required',
+      'id:hiring-manager-message-input text',
+    ]);
+  });
+
+  it('fills them, the email twice and the résumé where the form keeps it', async () => {
+    const page = form();
+    const report = await fillSite(smartrecruiters, page.root, data);
+    expect(page.box('first-name-input').value).toBe('Sam');
+    expect(page.box('last-name-input').value).toBe('Example');
+    expect(page.box('email-input').value).toBe('sam@example.com');
+    expect(page.box('confirm-email-input').value).toBe('sam@example.com');
+    expect(page.city.value).toBe('San Francisco, CA, US');
+    expect(page.phone.value).toBe('4155550100');
+    expect(page.box('linkedin-input').value).toBe('https://www.linkedin.com/in/sam');
+    // Taken though the form emptied its input, and once only.
+    expect(report.files).toEqual({ resume: 'attached' });
+    expect(Object.keys(page.files)).toEqual(['resume-upload']);
+    expect(report.left.filter((one) => one.required)).toEqual([]);
+    expect(page.box('hiring-manager-message-input').value).toBe('');
+    expect(page.root.querySelectorAll(`[${LEFT_MARK}]`)).toHaveLength(0);
+    // Filling again changes nothing.
+    const again = await fillSite(smartrecruiters, page.root, data);
+    expect(again.filled).toEqual([]);
+    expect(again.files).toEqual({ resume: 'kept' });
+  });
+
+  it("keeps the person's own email, and repeats that one", async () => {
+    const page = form();
+    page.box('email-input').value = 'other@example.com';
+    await fillSite(smartrecruiters, page.root, data);
+    expect(page.box('email-input').value).toBe('other@example.com');
+    expect(page.box('confirm-email-input').value).toBe('other@example.com');
+  });
+
+  it("leaves the city empty and outlined when none listed is the person's", async () => {
+    const page = form({ places: ['San Francisco, Córdoba, Argentina'] });
+    const report = await fillSite(smartrecruiters, page.root, data);
+    expect(page.city.value).toBe('');
+    expect(report.left.filter((one) => one.required).map((one) => one.id)).toEqual([
+      'candidate-location',
+    ]);
+    expect(page.root.querySelector('spl-autocomplete')?.hasAttribute(LEFT_MARK)).toBe(true);
+  });
+
+  it("says so when the form doesn't take the résumé", async () => {
+    const page = form();
+    const zone = page.root.querySelector('[data-test="resume-upload"]');
+    // Emptied, and never listed.
+    deep(zone, 'input').addEventListener(
+      'change',
+      (event) => {
+        event.stopImmediatePropagation();
+        (event.target as HTMLInputElement).files = new DataTransfer().files;
+      },
+      { capture: true },
+    );
+    const report = await fillSite(smartrecruiters, page.root, data);
+    expect(report.files).toEqual({ resume: 'failed' });
   });
 });

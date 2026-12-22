@@ -51,7 +51,7 @@ Jobs that fit, a résumé tailored to each company, forms filled in, and one tra
 
 - **Jobs that fit.** Give it a careers page or a list of companies. It keeps the 3 best roles for you at each one.
 - **A résumé tailored to each company,** with a match score. Each draft is checked against your own résumé, to catch made-up jobs, numbers and skills.
-- **Forms filled in.** The browser extension fills applications on Greenhouse, Lever and Ashby. You check every field.
+- **Forms filled in.** The browser extension fills applications on Greenhouse, Lever, Ashby and SmartRecruiters. You check every field.
 - **One tracker** for every application, its stage and the résumé you sent.
 
 All of it also works in the web app, without an assistant:

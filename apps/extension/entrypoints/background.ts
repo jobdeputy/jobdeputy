@@ -51,7 +51,7 @@ export default defineBackground(() => {
   badge();
   browser.runtime.onStartup.addListener(badge);
   browser.runtime.onInstalled.addListener(badge);
-  // #54 (decision 0020): the job sites the person turned on (Lever, Ashby), each an optional
+  // #54 (decision 0020): the job sites the person turned on (Lever, Ashby, SmartRecruiters), each an optional
   // host: their content script is registered for exactly the hosts granted, again on each change.
   // One at a time, so two changes never register it twice.
   if (browser.scripting) {

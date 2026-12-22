@@ -24,7 +24,7 @@ export function permissions(settings: Settings | null): string[] {
 }
 export const OPTIONAL_PERMISSIONS: readonly string[] = [];
 /**
- * The job sites after Greenhouse (Lever, Ashby), each asked for when the person turns it on in
+ * The job sites after Greenhouse (Lever, Ashby, SmartRecruiters), each asked for when the person turns it on in
  * the popup; `scripting` registers their content script for the hosts granted (no warning of its
  * own: it reaches only hosts already granted).
  */
