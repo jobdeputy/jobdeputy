@@ -13,6 +13,7 @@ import type { NewAnswersState, SaveAnswersResult } from '../../src/new-answers.t
 import type { Application } from '../../src/record.ts';
 import { fillSite, goToSlot, watchSite } from '../../src/sites/engine.ts';
 import { siteAt } from '../../src/sites/index.ts';
+import { answersGiven, isSubmit } from '../../src/sites/new-answers.ts';
 import { waitForForm } from '../../src/sites/wait.ts';
 // Built into the script and set in the shadow root, as on Greenhouse's forms.
 import css from '../greenhouse.content/style.css?inline';
@@ -157,6 +158,19 @@ export default defineContentScript({
       onRoot = root;
       ui = next;
       ui.mount();
+    }
+
+    // #119: as the person submits, what they answered themselves waits for the page after it,
+    // which offers to save the new ones. Read in the capture phase, before the page's own code.
+    const { submit } = site;
+    if (submit && !embedded) {
+      const keep = (event: Event) => {
+        const root = findRoot();
+        if (!root || !site.posting(location.href) || !isSubmit(event, root, submit)) return;
+        void ask({ type: 'form-answers', ...answersGiven(site.form, root) });
+      };
+      ctx.addEventListener(document, 'click', keep, { capture: true });
+      ctx.addEventListener(document, 'submit', keep, { capture: true });
     }
 
     ctx.addEventListener(window, 'wxt:locationchange', (event) => {

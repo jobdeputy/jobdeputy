@@ -725,7 +725,7 @@ const RULES: {
  * where it says to answer only if it differs ("if applicable", "you do not need to respond").
  */
 function preferredNameWant(q: Question, d: FillData, label: string): Want | null {
-  if (/\blast name\b|\bfull name\b|\bsurname\b|\bfamily name\b/.test(label)) return null;
+  if (MORE_THAN_FIRST.test(label)) return null;
   if (d.person.preferredName) return textWant(q, d.person.preferredName);
   const onlyIfDifferent =
     /\bif (applicable|different|any|other than|it differs)|\bneed to respond|\bleave (it |this )?blank|\bif you have one/;
@@ -733,6 +733,9 @@ function preferredNameWant(q: Question, d: FillData, label: string): Want | null
     ? textWant(q, d.person.firstName)
     : null;
 }
+
+/** Asks for more of a name than the one a person goes by. */
+const MORE_THAN_FIRST = /\blast name\b|\bfull name\b|\bsurname\b|\bfamily name\b/;
 
 /** #118: a web address the profile keeps (https only, as the API checks). */
 function link(answer: string): string | undefined {
@@ -791,6 +794,8 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
       .filter(([, matches]) => matches(chosen))
       .map(([value]) => value);
     const [value] = values;
+    // "I am a veteran" (Lever's) fills from "protected", but doesn't say it.
+    if (value === 'protected' && !/protected/.test(chosen)) return null;
     return values.length === 1 && value && value !== 'decline'
       ? { field: `voluntary.${voluntary}` as FillInField, value }
       : null;
@@ -812,6 +817,8 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   }
   const rule = ruleFor(label);
   if (!rule?.detail) return null;
+  // "Your preferred first and last name": a whole name, never the one they go by.
+  if (rule.detail.field === 'preferredName' && MORE_THAN_FIRST.test(label)) return null;
   // Relocation only as a willingness ("willing to relocate", "open to relocation").
   if (
     rule.detail.field === 'willingToRelocate' &&

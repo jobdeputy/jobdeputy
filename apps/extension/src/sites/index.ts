@@ -22,6 +22,8 @@ export interface Site {
   root: string;
   posting: (address: string) => Posting | null;
   confirmation?: (address: string) => Posting | null;
+  /** The button that submits its form, where a page after it can offer to save new answers. */
+  submit?: string;
   /** The form sends the résumé to the site as soon as it is added: the panel says so first. */
   sendsFileAtOnce?: boolean;
 }
@@ -33,6 +35,7 @@ export const SITES: Record<OptionalSite, Site> = {
     root: LEVER_FORM,
     posting: leverPosting,
     confirmation: leverConfirmation,
+    submit: '#btn-submit',
   },
   ashby: { id: 'ashby', form: ashby, root: ASHBY_FORM, posting: ashbyPosting },
   smartrecruiters: {

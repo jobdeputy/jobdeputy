@@ -48,6 +48,16 @@ describe('the questions the person answered themselves, as the form is submitted
       { question: 'Tell us about a project you’re proud of', answer: 'A crawler' },
     ]);
   });
+
+  it('offers a question whose field has a name and no ID (its key is not Lever’s own field)', () => {
+    document.body.innerHTML =
+      '<form><label>Describe a project you led<textarea name="answers[0][text]"></textarea></label></form>';
+    const form = document.querySelector('form') as HTMLFormElement;
+    (form.querySelector('textarea') as HTMLTextAreaElement).value = 'A queue.';
+    expect(collectNewAnswers(form)).toEqual([
+      { question: 'Describe a project you led', answer: 'A queue.' },
+    ]);
+  });
 });
 
 describe('what a page may send about them (#119)', () => {
@@ -465,6 +475,15 @@ describe('profile details from a form (#118)', () => {
       value: 'female',
     });
     expect(profileDetailOf(q('gender', 'Gender', 'choice'), 'I don’t wish to answer')).toBeNull();
+    // Protected only when the option says so: a veteran may not be one.
+    const veteran = (option: string) =>
+      profileDetailOf(q('veteran_status', 'Veteran status', 'choice'), option);
+    expect(veteran('I am a veteran')).toBeNull();
+    expect(veteran('I am a protected veteran')?.value).toBe('protected');
+    expect(
+      veteran('I identify as one or more of the classifications of a protected veteran')?.value,
+    ).toBe('protected');
+    expect(veteran('I am not a veteran')?.value).toBe('not_protected');
     expect(profileDetailOf(q('first_name', 'First Name'), 'Sam')).toBeNull();
     expect(
       profileDetailOf(q('question_4', 'What are your salary expectations?'), '$150k'),

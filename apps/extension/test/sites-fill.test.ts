@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEFT_MARK } from '../src/greenhouse/fill.ts';
 import { ASHBY_FORM, ashby, ashbyForm } from '../src/sites/ashby.ts';
 import { fillSite, siteProgress, watchSite } from '../src/sites/engine.ts';
+import { SITES } from '../src/sites/index.ts';
 import { LEVER_FORM, lever } from '../src/sites/lever.ts';
+import { answersGiven, isSubmit } from '../src/sites/new-answers.ts';
 import { SMARTRECRUITERS_FORM, smartrecruiters } from '../src/sites/smartrecruiters.ts';
 import { waitForForm } from '../src/sites/wait.ts';
 import { fillData } from './greenhouse-data.ts';
@@ -121,6 +123,64 @@ describe("Lever's form, as served (#54, decision 0020)", () => {
     field(form, '[name="email"]').value = 'own@example.com';
     await fillSite(lever, form, data);
     expect(field(form, '[name="email"]').value).toBe('own@example.com');
+  });
+});
+
+describe("what the person answered on Lever's form, as they submit it (#54, #119)", () => {
+  const question = (label: string, inner: string) =>
+    `<li class="application-question"><div class="application-label"><div class="text">${label}</div></div><div>${inner}</div></li>`;
+  const page = () => {
+    document.body.innerHTML = `<form id="application-form"><ul>
+      ${question('Full name', '<input name="name" value="Sam Example">')}
+      ${question('What is your favourite programming language? ✱', '<input name="cards[a][field0]" value=" TypeScript ">')}
+      ${question('Which shift suits you best?', '<label><input type="radio" name="cards[a][field1]" value="Day">Day</label><label><input type="radio" name="cards[a][field1]" value="Night" checked>Night</label>')}
+      ${question('Preferred contract', '<select name="cards[a][field2]"><option value="">Select…</option><option value="ft" selected>Full time</option></select>')}
+      ${question('Which tools do you know?', '<label><input type="checkbox" name="cards[a][field3]" checked>Git</label>')}
+      ${question('Why do you want to work here?', '<textarea name="cards[a][field4]">The mission</textarea>')}
+      ${question('Anything you skipped?', '<input name="cards[a][field5]" value="">')}
+      ${question('Current company', '<input name="org" value="Acme">')}
+      ${question('Additional information', '<textarea name="comments">For this employer</textarea>')}
+      ${question('Today’s date', '<input name="eeo[disabilitySignatureDate]" value="12/21/2026">')}
+      ${question('What is your preferred first name and last name?', '<input name="cards[a][field6]" value="Sam Example">')}
+      ${question('Veteran status', '<select name="eeo[veteran]"><option value="">Select…</option><option value="v" selected>I am a veteran</option></select>')}
+      ${question('GitHub URL', '<input name="urls[GitHub]" value="https://github.com/sam">')}
+      </ul><button id="btn-submit" type="button"><span>Submit application</span></button><button type="button" id="other">Other</button></form>`;
+    return document.querySelector(LEVER_FORM) as HTMLFormElement;
+  };
+
+  it('keeps their own questions and details, never the name, Lever’s own fields, several answers or more than they said', () => {
+    const { answers, details } = answersGiven(lever, page());
+    expect(answers).toEqual([
+      { question: 'What is your favourite programming language?', answer: 'TypeScript' },
+      { question: 'Which shift suits you best?', answer: 'Night' },
+      { question: 'Preferred contract', answer: 'Full time' },
+    ]);
+    expect(details).toEqual([
+      {
+        field: 'links.github',
+        value: 'https://github.com/sam',
+        shown: 'https://github.com/sam',
+      },
+    ]);
+  });
+
+  it("counts the person's click on Submit and the form's own submit, nothing a script made", () => {
+    const form = page();
+    const label = form.querySelector('#btn-submit span');
+    const is = (type: string, target: EventTarget | null, isTrusted = true) =>
+      isSubmit({ type, target, isTrusted }, form, '#btn-submit');
+    // Lever's button is no submit button: its script sends the form after a CAPTCHA.
+    expect(is('click', label)).toBe(true);
+    expect(is('submit', form)).toBe(true);
+    expect(is('click', label, false)).toBe(false);
+    expect(is('submit', form, false)).toBe(false);
+    expect(is('click', form.querySelector('#other'))).toBe(false);
+    expect(is('submit', document.createElement('form'))).toBe(false);
+  });
+
+  it("names a button Lever's form has, as served", () => {
+    document.body.innerHTML = fixture('lever-form.html');
+    expect(document.querySelector(`${LEVER_FORM} ${SITES.lever.submit}`)).not.toBeNull();
   });
 });
 
