@@ -3,9 +3,6 @@ import {
   companyLimitFor,
   compareRank,
   type RankedJob,
-  rankedJobSchema,
-  sponsorRank,
-  toRankedJob,
 } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { applyCompanyLimit } from '../src/relevance/company-limit.js';
@@ -23,43 +20,6 @@ describe('compareRank', () => {
       j('a', 50),
     ];
     expect(jobs.sort(compareRank).map((x) => x.jobId)).toEqual(['c', 'b', 'd', 'a', 'e']);
-  });
-});
-
-describe('compareRank with a known visa sponsor (#554)', () => {
-  const order = (jobs: RankedJob[]) => [...jobs].sort(compareRank).map((x) => x.jobId);
-
-  it('puts one before a newer job that says nothing', () => {
-    expect(
-      order([j('silent', 50, '2026-09-20'), { ...j('sponsor', 50, '2026-09-01'), v: 1 }]),
-    ).toEqual(['sponsor', 'silent']);
-  });
-
-  it('never above a better score or a role that matters more', () => {
-    expect(
-      order([
-        { jobId: 'sponsor', p: 50, s: 80, v: 1 },
-        { jobId: 'better-fit', p: 50, s: 81 },
-      ]),
-    ).toEqual(['better-fit', 'sponsor']);
-    expect(order([{ ...j('sponsor', 50), v: 1 }, j('first-role', 90)])).toEqual([
-      'first-role',
-      'sponsor',
-    ]);
-  });
-
-  it('is kept in the shown list and a cursor, so later crawls and pages rank by it', () => {
-    const sponsor: RankedJob = { jobId: 'a'.repeat(32), p: 50, v: 1 };
-    const { shown } = applyCompanyLimit({}, new Set(), [sponsor], 1);
-    expect(shown).toEqual({ [sponsor.jobId]: { p: 50, v: 1 } });
-    expect(toRankedJob(rankedJobSchema.parse(sponsor))).toEqual(sponsor);
-  });
-
-  it('comes from the reasons saved with the job', () => {
-    expect(sponsorRank(['title_match', 'sponsor_record'])).toEqual({ v: 1 });
-    expect(sponsorRank(['title_match', 'sponsor_in_text'])).toEqual({ v: 1 });
-    expect(sponsorRank(['title_match'])).toEqual({});
-    expect(sponsorRank(undefined)).toEqual({});
   });
 });
 

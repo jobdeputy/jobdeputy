@@ -16,7 +16,6 @@ import {
   effectiveCompanyJobsLimit,
   type RankedJob,
   type SearchStatus,
-  sponsorRank,
 } from '@jobdeputy/shared';
 import { applyCompanyLimit, type LimitResult } from './company-limit.js';
 
@@ -146,14 +145,7 @@ export async function fitJobs(
       const candidates: RankedJob[] = companyJobs.flatMap((j) => {
         const f = filters.get(j.jobId);
         if (f?.state !== 'candidate') return [];
-        return [
-          {
-            jobId: j.jobId,
-            p: f.priority,
-            ...sponsorRank(f.reasons),
-            ...(j.postedAt ? { t: j.postedAt } : {}),
-          },
-        ];
+        return [{ jobId: j.jobId, p: f.priority, ...(j.postedAt ? { t: j.postedAt } : {}) }];
       });
       const result = await rankCompany(
         store,
@@ -181,7 +173,6 @@ export async function fitJobs(
       ranked.push({
         jobId: job.jobId,
         p: filter.priority,
-        ...sponsorRank(filter.reasons),
         ...(job.postedAt ? { t: job.postedAt } : {}),
         shown: state === 'counted',
       });

@@ -462,10 +462,10 @@ describe('right to work (#417)', () => {
     );
   });
 
-  it('keeps a job that offers sponsorship, and says so (#554)', () => {
+  it('keeps a job that offers sponsorship', () => {
     const description = 'We will sponsor H-1B visas for the right candidate.';
     expect(verdict(job('Backend Engineer', { locations: [us], description }), needsUs)).toBe(
-      'candidate title_match sponsor_in_text',
+      'candidate title_match',
     );
   });
 
@@ -540,24 +540,6 @@ describe('only employers known to sponsor (#615)', () => {
         expect(reasons(over, p)).toMatchObject({ state: 'candidate', reasons: ['title_match'] });
       }
     }
-  });
-
-  it('off, says so to whoever needs sponsorship in the job’s country, and still hides nothing (#554)', () => {
-    const needs = (...needsSponsorshipIn: string[]) => profile({ needsSponsorshipIn });
-    const inUs = { locations: [{ text: 'Austin, TX', country: 'US' }] };
-    const said = (over: Partial<FilterJob>, p: FilterProfile) => reasons({ ...inUs, ...over }, p);
-    expect(said({ employerSponsor: record }, needs('US')).reasons).toEqual([
-      'title_match',
-      'sponsor_record',
-    ]);
-    expect(said({ description: offers }, needs('US')).reasons).toContain('sponsor_in_text');
-    // Nothing known: kept, with nothing said.
-    expect(said({}, needs('US'))).toMatchObject({ state: 'candidate', reasons: ['title_match'] });
-    // Needed elsewhere, or the job names no country.
-    expect(said({ employerSponsor: record }, needs('GB')).reasons).toEqual(['title_match']);
-    expect(
-      said({ employerSponsor: record, locations: [{ text: 'Remote' }] }, needs('US')).reasons,
-    ).toEqual(['title_match']);
   });
 
   it('applies with no target roles too', () => {

@@ -20,10 +20,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
- * engineer", "SDE-2" and "Dev Ops" as their other spellings. #554: 6 says a known sponsor to
- * whoever needs one in the job's country, not only to those who want no other.
+ * engineer", "SDE-2" and "Dev Ops" as their other spellings.
  */
-export const FILTER_VERSION = 6;
+export const FILTER_VERSION = 5;
 
 export type Seniority =
   | 'intern'
@@ -116,9 +115,9 @@ export type FilterReason =
   | 'no_sponsorship'
   /** #615: only known sponsors are wanted, and neither the text nor a record says it is one. */
   | 'not_known_sponsor'
-  /** Its text offers sponsorship: said while only sponsors are wanted (#615) or one is needed (#554). */
+  /** #615: kept while only known sponsors are wanted: its text offers sponsorship. */
   | 'sponsor_in_text'
-  /** Its employer has a sponsor record: said as `sponsor_in_text` is. */
+  /** #615: kept while only known sponsors are wanted: its employer has a sponsor record. */
   | 'sponsor_record'
   /** #615: a minimum pay is wanted and the job states none: kept, and said. */
   | 'pay_not_stated'
@@ -613,14 +612,6 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   return out;
 }
 
-/** The person needs sponsorship in one of the job's countries (a job with no country: no). */
-function needsSponsorship(job: FilterJob, needsSponsorshipIn?: string[]): boolean {
-  if (!needsSponsorshipIn?.length) return false;
-  return job.locations.some(
-    (l) => l.country && needsSponsorshipIn.includes(l.country.toUpperCase()),
-  );
-}
-
 /**
  * #417: hidden only when the listing says so outright (no sponsorship, or the person must
  * already be a citizen, resident or authorized to work there) and the person needs sponsorship
@@ -628,7 +619,9 @@ function needsSponsorship(job: FilterJob, needsSponsorshipIn?: string[]): boolea
  * stays too.
  */
 export function refusesSponsorship(job: FilterJob, needsSponsorshipIn?: string[]): boolean {
-  if (!job.description || !needsSponsorship(job, needsSponsorshipIn)) return false;
+  if (!needsSponsorshipIn?.length || !job.description) return false;
+  const countries = job.locations.flatMap((l) => (l.country ? [l.country.toUpperCase()] : []));
+  if (!countries.some((c) => needsSponsorshipIn.includes(c))) return false;
   return readItFacts(job.description).sponsorship === 'not_offered';
 }
 
@@ -704,11 +697,10 @@ function judge(
   if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');
   // #615: what a kept job says beside why it matched.
   const notes: FilterReason[] = [];
-  // #554: also to whoever needs one there; a known sponsor then ranks above a job that says nothing.
-  if (search?.sponsorsOnly || needsSponsorship(job, profile.needsSponsorshipIn)) {
+  if (search?.sponsorsOnly) {
     const sponsor = knownSponsor(job);
     if (sponsor) notes.push(sponsor);
-    else if (search?.sponsorsOnly) global.push('not_known_sponsor');
+    else global.push('not_known_sponsor');
   }
   if (search?.minSalary && !statesPay(job)) notes.push('pay_not_stated');
 

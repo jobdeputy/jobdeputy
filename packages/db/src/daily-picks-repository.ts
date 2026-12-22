@@ -1,6 +1,6 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { type PickPay, sponsorRank } from '@jobdeputy/shared';
+import type { PickPay } from '@jobdeputy/shared';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { companySk, type ShownJobs } from './company-limit-repository.js';
 import type { JobFilterResult, JobPosting } from './job-repository.js';
@@ -191,7 +191,6 @@ export class DailyPicksRepository {
             ...company.shown,
             [posting.jobId]: {
               p: filter.priority,
-              ...sponsorRank(filter.reasons),
               ...(posting.postedAt !== undefined ? { t: posting.postedAt } : {}),
             },
           },

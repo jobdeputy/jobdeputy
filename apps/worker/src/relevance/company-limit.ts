@@ -2,8 +2,7 @@
  * T08c: at most N jobs shown per company (`companyKey` until the shared company list
  * exists, #40). A snapshot, ranked again on every crawl and every scoring run: the best
  * candidates are `counted`, the rest `over_limit`. "Best" is the LLM's score (T08d) when
- * there is one, then the matching role's priority, then a known visa sponsor for a person who
- * needs one (#554), then the newest posting.
+ * there is one, then the matching role's priority, then the newest posting.
  */
 
 import { compareRank, type RankedJob, type ShownEntry } from '@jobdeputy/shared';
@@ -43,7 +42,6 @@ export function applyCompanyLimit(
       p: j.p,
       ...(j.t !== undefined ? { t: j.t } : {}),
       ...(j.s !== undefined ? { s: j.s } : {}),
-      ...(j.v !== undefined ? { v: j.v } : {}),
     };
   }
   return {
