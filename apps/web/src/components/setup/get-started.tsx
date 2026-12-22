@@ -530,6 +530,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   intro={false}
                   labelledBy="get-started-title"
                   suggested={suggestedTitles(read.data)}
+                  given={answers.roles}
                   onSaved={() => {
                     saveBehind('level', { ...answers, levels });
                     next();

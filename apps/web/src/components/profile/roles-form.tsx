@@ -46,6 +46,7 @@ export function RolesForm({
   onSaved,
   onChosen,
   suggested = NONE,
+  given,
   onCancel,
 }: {
   /** The roles saved now (kept up to date as this form saves them). */
@@ -56,6 +57,11 @@ export function RolesForm({
   onChosen?: (titles: string[]) => void;
   /** #547: titles from the résumé, offered unchecked in place of the examples. */
   suggested?: readonly string[];
+  /**
+   * #694 (the set-up): the titles the person gave here before coming Back. They are saved behind, so
+   * `saved` may not have them yet: the list opens with these, or its next save would delete them.
+   */
+  given?: readonly string[];
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -69,13 +75,13 @@ export function RolesForm({
   const [chips, setChips] = useState(() =>
     withChips(
       suggested.length > 0 ? suggested : place.flow ? text.picks.slice(0, 3) : text.picks,
-      before.current,
+      given ?? before.current,
     ),
   );
   // Read after this opened, they go after the chips already there: none moves under a click.
   const late = suggested.filter((title) => !includes(chips, title));
   if (late.length > 0) setChips([...chips, ...late]);
-  const [chosen, setChosen] = useState(before.current);
+  const [chosen, setChosen] = useState<string[]>(() => (given ? [...given] : before.current));
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
   const [draft, setDraft] = useState('');

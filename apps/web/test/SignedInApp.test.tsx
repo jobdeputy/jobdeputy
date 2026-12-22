@@ -95,6 +95,41 @@ describe('the signed-in app', () => {
     });
   });
 
+  it('going Back to the roles while they save shows the ones chosen, and Continue keeps them (#694)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await renderApp(await signedIn(), {}, api);
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    const chosen = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value)
+        .sort();
+    const add = (title: string) => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    };
+    add('Nurse');
+    add('Teacher');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    expect(chosen()).toEqual(['Nurse', 'Teacher']);
+    add('Welder');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    const titles = async () =>
+      (await api.request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles
+        .map((role) => role.title)
+        .sort();
+    await waitFor(async () => expect(await titles()).toEqual(['Nurse', 'Teacher', 'Welder']));
+  });
+
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
       const api = createFakeApi({ delay: 0, checkMs: 0 });

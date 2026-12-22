@@ -30,6 +30,7 @@ export function StepRoles({
   intro = true,
   labelledBy = PLACE.labelledBy,
   suggested,
+  given,
 }: {
   onSaved: () => void;
   /** Trial (the set-up): the titles, checked here, handed on to be saved behind. */
@@ -40,6 +41,8 @@ export function StepRoles({
   labelledBy?: string;
   /** #547: the résumé's recent job titles, offered in place of the examples. */
   suggested?: string[];
+  /** #694: the titles given on this screen before, which may still be saving. */
+  given?: string[] | undefined;
 }) {
   const text = copy.setUp.roles;
   const roles = useRoles();
@@ -76,6 +79,7 @@ export function StepRoles({
             onSaved={onSaved}
             {...(onChosen ? { onChosen } : {})}
             {...(suggested ? { suggested } : {})}
+            {...(given ? { given } : {})}
             onCancel={onBack}
           />
         )}
