@@ -1024,7 +1024,7 @@ export const en = {
       intro: 'I search for these titles. Add up to {max}.',
       speech: 'I’ll search for these titles.',
       jobTitle: 'Job title',
-      placeholder: 'e.g. Staff software engineer',
+      placeholder: 'e.g. Data engineer',
       hint: 'Press Enter to add it, or pick one below.',
       add: 'Add',
       chosen: 'Roles to look for',
