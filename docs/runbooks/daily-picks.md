@@ -7,13 +7,13 @@ What it does: [flows/daily-picks.md](../flows/daily-picks.md). It ships switched
 One SSM parameter per stack, `/jobdeputy/<stack>/daily-picks`, changed without a deploy. It takes effect within 5 minutes.
 
 ```json
-{ "enabled": false, "audience": "everyone" }
+{ "enabled": false, "audience": "premium" }
 ```
 
 | Field | What it does | When left out |
 |---|---|---|
 | `enabled` | The daily picks. Off: the daily message and a new role's message end at once | `false` |
-| `audience` | Who gets them: `everyone` (decision [0035](../decisions/0035-daily-top-3-for-each-person.md)), or `premium` (only accounts in the `premium` group) | `everyone` |
+| `audience` | Who gets them, and so the daily email: `premium`, only accounts in the `premium` group (decision [0035](../decisions/0035-daily-top-3-for-each-person.md), amended 2026-12-22, #551), or `everyone` | `premium` |
 
 **It fails closed:** a missing setting, one that is not JSON, or one with an unknown field or value is off, and the worker logs `Invalid daily picks switch; off` or `The daily picks switch is missing or not JSON; off`. While SSM cannot be read, runs fail and are tried again.
 
@@ -21,7 +21,7 @@ A deploy leaves the value alone unless the parameter's resource changes (an infr
 
 ## Before switching it on
 
-1. The maintainer has said to switch it on in this stage. Who gets it is decided: everyone ([0035](../decisions/0035-daily-top-3-for-each-person.md)).
+1. The maintainer has said to switch it on in this stage. Who gets it is decided: premium accounts only ([0035](../decisions/0035-daily-top-3-for-each-person.md#amended-2026-12-22-premium-accounts-only-693)). A stage switched on earlier with `"audience":"everyone"` keeps it until the value is written again: check it with `aws ssm get-parameter --name /jobdeputy/<stack>/daily-picks --query Parameter.Value`.
 2. The shared catalog is on in the stack, with at least one adapter, and `launched` names the field and the countries ([catalog.md](catalog.md#the-switches)). Without that, runs end as `off`, `no_country` or `not_published`.
 3. The published files are there: `catalog/snapshots/v1/<country>/it/manifest.json` in the documents bucket.
 4. The cost mode is not `paused` ([crawl-limits.md](crawl-limits.md#cost-modes-275)).
@@ -31,10 +31,10 @@ A deploy leaves the value alone unless the parameter's resource changes (an infr
 
 ```sh
 aws ssm put-parameter --overwrite --name /jobdeputy/jobdeputy-dev-iad/daily-picks \
-  --value '{"enabled":true,"audience":"everyone"}' --profile jobdeputy-dev-iad
+  --value '{"enabled":true,"audience":"premium"}' --profile jobdeputy-dev-iad
 ```
 
-The next daily message (08:35 UTC) picks for everyone who may get them; a person who saves a new role gets theirs 10 minutes later. Off again: the same with `"enabled":false`. Picks already saved stay.
+The next daily message (08:35 UTC) picks for every premium account with an active role; a person who saves a new role gets theirs 10 minutes later. Off again: the same with `"enabled":false`. Picks already saved stay.
 
 ## The daily email (#546)
 
@@ -53,7 +53,7 @@ at `/jobdeputy/<stack>/daily-picks-email`, changed without a deploy, taking effe
 3. **The sending identity is shared with the account**: `/jobdeputy/mail/invite-sender-identity-arn` exists in it (`infra/bootstrap/09-invite-sender.sh`, management account). The identity's policy already allows admin@ alone, which is what the email uses.
 4. **The links' signing key is there:** `scripts/picks-email-key.sh <stack> --profile <profile>` (once per stack; `--rotate` makes every link already sent stop working). Without it no email goes out and no link is honoured.
 5. The stack has a site (`SITE_URL`) and an API address: shared stacks do; personal and PR stacks never email.
-6. Optionally, before everyone: the maintainer chooses the email on their own Profile page, switches it on, and checks the next morning's email, its links, and that one-click unsubscribe (Gmail's Unsubscribe) turns the choice off.
+6. Optionally, before the others: the maintainer (a premium account; the Profile page shows Daily email only to those) chooses the email on their own Profile page, switches it on, and checks the next morning's email, its links, and that one-click unsubscribe (Gmail's Unsubscribe) turns the choice off.
 
 ### Switch it on or off
 

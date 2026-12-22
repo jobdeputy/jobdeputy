@@ -7,7 +7,7 @@ import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState }
 import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
-import { plan } from '@/components/profile/roles-form.tsx';
+import { type GivenRoles, plan } from '@/components/profile/roles-form.tsx';
 import {
   HELP_PATH,
   PRIVACY_PATH,
@@ -125,17 +125,20 @@ export type GetStartedAnswers = {
 
 const EMPTY: GetStartedAnswers = { levels: [], setups: [], types: [] };
 const STORE = 'jobdeputy.getStarted';
-/** The answers this tab gave before signing up, if any. */
-export function storedAnswers(): GetStartedAnswers | undefined {
+/** The answers `account` gave in this tab, if any: never another account's (#694). */
+function storedAnswers(account: string): GetStartedAnswers | undefined {
   try {
-    const raw = sessionStorage.getItem(STORE);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<GetStartedAnswers>) } : undefined;
+    const stored = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as {
+      account?: string;
+      answers?: Partial<GetStartedAnswers>;
+    } | null;
+    return stored?.account === account ? { ...EMPTY, ...stored.answers } : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Forgets the answers, once they are saved to the profile. */
+/** Forgets the answers: once they are saved to the profile, and when the person signs out. */
 export function forgetAnswers() {
   try {
     sessionStorage.removeItem(STORE);
@@ -144,9 +147,9 @@ export function forgetAnswers() {
   }
 }
 
-function keep(answers: GetStartedAnswers) {
+function keepAnswers(account: string, answers: GetStartedAnswers) {
   try {
-    sessionStorage.setItem(STORE, JSON.stringify(answers));
+    sessionStorage.setItem(STORE, JSON.stringify({ account, answers }));
   } catch {
     // Storage blocked: the person signs up all the same and sets these in the set-up.
   }
@@ -237,7 +240,16 @@ function firstCountry(profile: Profile): Country {
  * (saved) and the pay, the right to work there, the résumé (uploaded and checked), then the terms.
  * `onDone` opens the app.
  */
-export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () => void }) {
+export function GetStarted({
+  profile,
+  account,
+  onDone,
+}: {
+  profile: Profile;
+  /** Whose set-up it is (their sign-in email): the answers kept in this tab are theirs alone. */
+  account: string;
+  onDone: () => void;
+}) {
   // While the set-up is on screen, the page doesn't bounce or pull to refresh (base.css).
   useEffect(() => {
     document.documentElement.dataset.settingUp = '';
@@ -248,7 +260,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const text = copy.getStarted;
   const [index, setIndex] = useState(0);
   const step: FlowStep = FLOW[index] ?? 'resume';
-  const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
+  const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers(account) ?? EMPTY);
+  const keep = (now: GetStartedAnswers) => keepAnswers(account, now);
   // Read now what later screens show (the saved job titles and résumés), and keep them while the
   // set-up is open: their screens open with them in place, so nothing moves under a click as they
   // arrive (#439: the résumé's Skip for now dropped 122 px a moment after the screen opened).
@@ -331,26 +344,44 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   // waits for them all before the app opens.
   const save = useSaveAnswers();
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers } | null>(
-    null,
-  );
-  const failedNow = useRef(false);
+  // Every step whose newest save failed (#694: one Continue starts two,
+  // and Try again saves them all). `failures` is the same, read by `finish` without a render.
+  const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers }[]>([]);
+  const failures = useRef(failed);
+  const setFailures = (now: typeof failed) => {
+    failures.current = now;
+    setFailed(now);
+  };
+  // #694: the job titles given, until their save has ended well: the roles screen opens with them.
+  // Never from the kept answers, which can be older than what is saved.
+  const [unsavedRoles, setUnsavedRoles] = useState<GivenRoles | undefined>(undefined);
+  // Each step's newest save. An older one that fails is not tried again: it would be saved over it.
+  const newest = useRef<Partial<Record<AnswerStep, number>>>({});
   const saveBehind = (step: AnswerStep, snapshot: GetStartedAnswers) => {
+    const turn = (newest.current[step] ?? 0) + 1;
+    newest.current[step] = turn;
+    if (failures.current.some((one) => one.step === step)) {
+      setFailures(failures.current.filter((one) => one.step !== step));
+    }
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
-        () => undefined,
         () => {
-          failedNow.current = true;
-          setFailed({ step, answers: snapshot });
+          if (step === 'roles') {
+            setUnsavedRoles((now) => (now?.titles === snapshot.roles ? undefined : now));
+          }
+        },
+        () => {
+          if (newest.current[step] === turn) {
+            setFailures([...failures.current, { step, answers: snapshot }]);
+          }
         },
       ),
     );
   };
   const retry = () => {
-    if (!failed) return;
-    failedNow.current = false;
-    setFailed(null);
-    saveBehind(failed.step, failed.answers);
+    const again = failures.current;
+    setFailures([]);
+    for (const one of again) saveBehind(one.step, one.answers);
   };
   const [saving, setSaving] = useState(false);
   const finish = async (snapshot: GetStartedAnswers) => {
@@ -364,11 +395,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     saveBehind('terms', snapshot);
     await queue.current;
     setSaving(false);
-    if (failedNow.current) return;
+    if (failures.current.length > 0) return;
     forgetAnswers();
     onDone();
   };
-  const saveFailed = failed !== null;
+  const saveFailed = failed.length > 0;
   const [helping, setHelping] = useState(false);
   useEffect(() => {
     const open = () => setHelping(true);
@@ -530,11 +561,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   intro={false}
                   labelledBy="get-started-title"
                   suggested={suggestedTitles(read.data)}
+                  given={unsavedRoles}
                   onSaved={() => {
                     saveBehind('level', { ...answers, levels });
                     next();
                   }}
-                  onChosen={(roles) => {
+                  onChosen={(roles, seen) => {
                     const snapshot = {
                       ...answers,
                       roles,
@@ -543,6 +575,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                     };
                     settleLevel();
                     setAnswers(snapshot);
+                    setUnsavedRoles({ titles: roles, seen });
                     saveBehind('roles', snapshot);
                     saveBehind('level', snapshot);
                     next();
@@ -591,21 +624,14 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   next();
                 }}
                 beforeFooter={
-                  <div className="grid gap-1">
-                    <TermsTick
-                      agreed={answers.agreedAt !== undefined}
-                      invalid={termsMissing}
-                      onChange={(on) => {
-                        update({ agreedAt: on ? new Date().toISOString() : undefined });
-                        setTermsMissing(false);
-                      }}
-                    />
-                    {termsMissing && (
-                      <span role="alert" className="ps-8 text-xs font-semibold text-danger-ink">
-                        {text.account.termsNeeded}
-                      </span>
-                    )}
-                  </div>
+                  <TermsTick
+                    agreed={answers.agreedAt !== undefined}
+                    invalid={termsMissing}
+                    onChange={(on) => {
+                      update({ agreedAt: on ? new Date().toISOString() : undefined });
+                      setTermsMissing(false);
+                    }}
+                  />
                 }
                 onBack={back}
                 onMood={setMood}
@@ -1556,7 +1582,11 @@ function ProfileStep({
   );
 }
 
-/** #473: the terms and privacy tick, on the résumé screen. */
+/**
+ * #473: the terms and privacy tick, on the résumé screen. #692: its words alone tick it, on a row
+ * at least 44px tall; the Terms and Privacy links sit on their own line under it, each 44px tall,
+ * so a tap meant for the box can't open a link (on a phone one opened Privacy).
+ */
 function TermsTick({
   agreed,
   invalid,
@@ -1567,19 +1597,39 @@ function TermsTick({
   onChange: (on: boolean) => void;
 }) {
   const text = copy.getStarted.account;
-  const link = 'font-semibold text-ink underline underline-offset-2 hover:text-green-ink';
+  // A short laptop window (a mouse, not a finger) takes the links' rows in, so the step fits
+  // without scrolling (#408), as the step's other short-window styles do.
+  const link =
+    'inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-green-ink [@media(min-width:1024px)_and_(max-height:780px)]:min-h-7';
   return (
-    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange}>
-      {text.termsBefore}
-      <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
-        {text.terms}
-      </a>{' '}
-      {text.termsAnd}{' '}
-      <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
-        {text.privacy}
-      </a>
-      .
-    </Tick>
+    <div className="grid gap-1">
+      <Tick
+        id="get-started-terms"
+        checked={agreed}
+        invalid={invalid}
+        onChange={onChange}
+        className="min-h-11 py-3"
+      >
+        {text.termsAgree}
+      </Tick>
+      {invalid && (
+        <span
+          id="get-started-terms-error"
+          role="alert"
+          className="ps-8 text-xs font-semibold text-danger-ink"
+        >
+          {text.termsNeeded}
+        </span>
+      )}
+      <p className="m-0 flex flex-wrap gap-x-[21px] ps-8 text-sm">
+        <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
+          {text.termsRead}
+        </a>
+        <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
+          {text.privacyRead}
+        </a>
+      </p>
+    </div>
   );
 }
 
@@ -1589,18 +1639,24 @@ function Tick({
   checked,
   invalid = false,
   onChange,
+  className,
   children,
 }: {
   id: string;
   checked: boolean;
   invalid?: boolean;
   onChange: (on: boolean) => void;
+  /** #692: the terms' row is at least 44px tall. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
     <label
       htmlFor={id}
-      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base"
+      className={cn(
+        'flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base',
+        className,
+      )}
     >
       <input
         id={id}
@@ -1727,11 +1783,14 @@ function useSaveAnswers() {
             if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
           }
           current = current.filter((kept) => kept.roleId !== role.roleId);
+          // #694: a read begun mid-save (the roles screen reopened) never lands on top of this.
+          await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);
         }
         for (const title of changes.add) {
           const role = await api.request<Role>('POST', '/me/roles', { title });
           current = [...current, role];
+          await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);
         }
         return;

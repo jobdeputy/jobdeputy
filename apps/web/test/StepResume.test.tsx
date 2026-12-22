@@ -130,6 +130,37 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     expect((await documents(api)).map((each) => each.status)).toEqual(['ready']);
   });
 
+  it('ticks the terms from their words, with the links apart from the box (#692)', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    const box = await screen.findByRole('checkbox', { name: /I agree to the/ });
+    const ticked = () => (box as HTMLInputElement).checked;
+    const words = screen.getByText('I agree to the Terms of Service and the Privacy Policy.');
+    // The set-up keeps its answers: start from the box unticked, whatever an earlier test left.
+    if (ticked()) fireEvent.click(box);
+    expect(ticked()).toBe(false);
+    fireEvent.click(words);
+    expect(ticked()).toBe(true);
+    fireEvent.click(words);
+    expect(ticked()).toBe(false);
+    // The tick's row is the 44px label; the links are outside it, each 44px tall.
+    const label = box.closest('label') as HTMLLabelElement;
+    expect(label.className).toContain('min-h-11');
+    for (const name of ['Read the Terms of Service', 'Read the Privacy Policy']) {
+      const link = screen.getByRole('link', { name });
+      expect(label.contains(link)).toBe(false);
+      expect(link.className).toContain('min-h-11');
+    }
+    // Continue without the tick: the error says why, and the box is described by it.
+    pick(pdf());
+    await waitFor(() => expect(item().getByText('Ready')).toBeTruthy());
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    const error = await screen.findByText(
+      'Tick the box to agree to the terms before you continue.',
+    );
+    expect(box.getAttribute('aria-describedby')).toBe(error.id);
+  });
+
   it('can be skipped, and goes back to step 2', async () => {
     const { onDone, onBack } = await renderStep();
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));

@@ -118,6 +118,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: (page) => uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready'),
   },
+  // #692: Continue with the terms not ticked: the 44px tick row says why, the links under it.
+  {
+    name: 'set-up-resume-terms',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTermsMissing,
+  },
   // #52: Matches, where the app opens (empty, pointing to Search; #548: what the deputy looks for
   // above it), and Search before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
@@ -527,6 +535,16 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toProfileAssistant,
+  },
+  // #692: the section links at the top, Your search's followed (shot at the window's size, where
+  // the link took the page).
+  {
+    name: 'profile-jump',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toProfileJump,
   },
   // #535: Delete account's drawer, the words typed (the red button ready).
   {
@@ -939,6 +957,13 @@ async function toFinal(page: Page) {
   await skipToReview(page);
 }
 
+/** #692: a ready résumé, then Continue without the terms ticked. */
+async function toTermsMissing(page: Page) {
+  await uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Tick the box to agree to the terms before you continue.').waitFor();
+}
+
 /** The set-up's résumé screen with this PDF chosen, once its line shows `stage`. */
 async function uploadResume(page: Page, name: string, stage: string) {
   await toStepResume(page);
@@ -1067,6 +1092,17 @@ async function toProfileSkills(page: Page) {
     .click();
   await page.getByRole('button', { name: 'Remove Kafka' }).waitFor();
   await page.getByRole('heading', { level: 2, name: 'Skills' }).scrollIntoViewIfNeeded();
+}
+
+/** #692: the Profile's section links, Your search's followed (its section at the window's top). */
+async function toProfileJump(page: Page) {
+  await toSignedIn(page);
+  await page
+    .getByRole('navigation', { name: 'Sections of your profile' })
+    .getByRole('link', { name: 'Your search' })
+    .click();
+  await page.waitForURL(/#search$/);
+  await page.getByRole('heading', { level: 2, name: 'Your search' }).waitFor();
 }
 
 /** #674: the Profile's From your résumé section, its roles shown. */

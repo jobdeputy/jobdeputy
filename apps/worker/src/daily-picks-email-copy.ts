@@ -12,7 +12,7 @@ export const picksEmailCopy = {
       : `Here are today’s ${count} job picks for you, saved to your Matches:`,
   at: 'at',
   allMatches: 'See all your matches',
-  why: 'You get this email because you asked for your daily picks by email in JobDeputy (Profile, Job preferences).',
+  why: 'You get this email because you asked for your daily picks by email in JobDeputy (Profile, Your search).',
   stop: 'Stop these emails',
   signOff: 'JobDeputy',
 } as const;

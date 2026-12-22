@@ -47,6 +47,36 @@ function groupOf(group: string): HTMLElement {
 }
 
 describe('ProfilePage', () => {
+  it('links to each of its sections at the top, each by an id on the page (#692)', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
+          <ProfilePage profile={saved} onSignedOut={() => undefined} />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Sections of your profile' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'About you',
+      'Your résumé',
+      'Skills',
+      'Job preferences',
+      'Your search',
+      'Application answers',
+      'Delete account',
+    ]);
+    // Every section of the page has its link, and every link reaches a section, in page order.
+    const sections = Array.from(document.querySelectorAll('section[aria-labelledby]'));
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      sections.map((section) => `#${section.id}`),
+    );
+    for (const link of links) {
+      const target = document.getElementById(link.getAttribute('href')?.slice(1) ?? '');
+      expect(target?.tagName).toBe('SECTION');
+    }
+  });
+
   it('shows what is saved in the prototype’s groups, and Not added for the rest', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -638,8 +668,8 @@ describe('Visa sponsorship on the Profile page (#615)', () => {
 
 describe('How actively you’re looking on the Profile page (#549)', () => {
   const label = 'How actively you’re looking';
-  async function onProfile(profile: Record<string, unknown>) {
-    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+  async function onProfile(profile: Record<string, unknown>, premium = false) {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com', premium });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', {
       version: 0,
@@ -681,6 +711,19 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     });
   });
 
+  it('says Not looking right now pauses the daily picks only to premium accounts (#551)', async () => {
+    const hint = /pause your daily picks/;
+    await onProfile({ searchStatus: 'active' }, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
+    expect(await screen.findByText(hint)).toBeTruthy();
+    cleanup();
+
+    await onProfile({ searchStatus: 'active' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
+    await screen.findByLabelText(label);
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
   it('says Not answered when the set-up was skipped, and clears an answer', async () => {
     const api = await onProfile({});
     expect(facts('Search status')).toEqual([`${label}: Not answered`]);
@@ -698,8 +741,21 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
 });
 
 describe('Daily email on the Profile page, in Your search (#546)', () => {
-  it('is off by default, and saves the choice with the rest of the profile kept', async () => {
+  it('shows nothing to a free account: the daily top 3 and its email are premium (#551)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    window.history.replaceState(null, '', '/profile');
+    await renderApp(auth, {}, api);
+    await screen.findByRole('button', { name: 'Edit Search status' });
+    // The tier is read by then (the same fake answers at once); give it a turn to settle.
+    await waitFor(() => expect(auth.tier()).resolves.toBe('free'));
+    expect(screen.queryByRole('heading', { name: 'Daily email' })).toBeNull();
+    expect(screen.queryByText('Email me my daily job picks')).toBeNull();
+  });
+
+  it('is off by default, and saves the choice with the rest of the profile kept', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com', premium: true });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', {
       version: 0,

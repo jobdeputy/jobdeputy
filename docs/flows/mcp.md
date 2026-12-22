@@ -180,6 +180,8 @@ sequenceDiagram
 
 `list_matches` with `picks: "latest"` gives the newest day's picks ([the flow](daily-picks.md)), through `GET /me/matches?picks=latest`: the same scope (`jobs:read`), role and tables as before, so no new tool, grant or right. The answer has `picks` (`day`, `isToday`, `picked`, `stoppedEarly?`; `null` when none was ever made) and the jobs, best first, whatever became of them since. Each job is as Matches gives it (its title, company, places, links, `salary`, `fit`, `sponsorship` with the year or date of its record), with `pick`: the target `role` it matched, and what its `pay` said of the person's minimum. In the plain answer, a job that was a pick has `pickedOn`.
 
+The picks are for premium accounts only (#551, [the flow](daily-picks.md#who)): a free account's answer is `picks: null`, and the tool's description tells the assistant not to promise any then.
+
 A pick has no description (`hasDescription: false`, #517), so the assistant is told to send the person to the employer's page for it.
 
 ## Rating jobs (#273)
