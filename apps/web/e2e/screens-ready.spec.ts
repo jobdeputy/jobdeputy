@@ -154,8 +154,10 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
 });
 
 test('a walk’s scroll ends at the same place wherever it starts (#650)', async ({ page }) => {
+  // Of an odd height in an even window, so its middle falls between two pixels (#711).
+  await page.setViewportSize({ width: 800, height: 600 });
   await page.setContent(
-    '<div style="height: 2000px"></div><h2 style="margin: 0">Here</h2><div style="height: 2000px"></div>',
+    '<meta name="viewport" content="width=device-width"><body style="margin: 0"><div style="height: 2000px"></div><h2 style="margin: 0; height: 25px">Here</h2><div style="height: 2000px"></div>',
   );
   const target = page.getByRole('heading', { name: 'Here' });
   const ends: number[] = [];
@@ -163,10 +165,11 @@ test('a walk’s scroll ends at the same place wherever it starts (#650)', async
   for (const start of ['0', '1950', '2050 - window.innerHeight']) {
     await page.evaluate(`window.scrollTo(0, ${start})`);
     await scrolledTo(target);
-    ends.push(await page.evaluate(() => Math.round(window.scrollY)));
+    ends.push(await page.evaluate(() => window.scrollY));
   }
   expect(new Set(ends).size, ends.join(', ')).toBe(1);
-  expect(ends[0]).toBeGreaterThan(0);
+  // 2000 + 25 / 2 - 600 / 2 = 1712.5: the whole pixel above it.
+  expect(ends[0]).toBe(1712);
 });
 
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {

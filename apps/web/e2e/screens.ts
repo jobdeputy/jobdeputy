@@ -911,9 +911,22 @@ async function walk(page: Page, screen: Screen) {
  */
 export async function scrolledTo(target: Locator) {
   await settled(target.page());
-  await target.evaluate((element) =>
-    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
-  );
+  await target.evaluate((element) => {
+    const scrolls = (box: Element) =>
+      /auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight;
+    for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+      if (box !== document.documentElement && scrolls(box)) {
+        // In a box of its own (a dialog): the browser's scroll, which moves that box too.
+        element.scrollIntoView({ block: 'center', behavior: 'instant' });
+        return;
+      }
+    }
+    // #711: one scroll, to a whole pixel. The middle can fall between two, and Firefox then ends
+    // on either, even after a second scroll to the right one. The hair counts 99.999 as 100.
+    const { top, height } = element.getBoundingClientRect();
+    const middle = window.scrollY + top + (height - window.innerHeight) / 2;
+    window.scrollTo({ top: Math.floor(middle + 0.01), behavior: 'instant' });
+  });
 }
 
 /** The boot loader's reveal has run to its end (its other, later animations aside). */
