@@ -41,13 +41,18 @@
               width="610"
               height="377"
             />
-            <img
-              class="invisible absolute inset-0 size-full motion-reduce:visible"
-              src="/jobdeputy-animated.svg#settled"
-              alt=""
-              width="610"
-              height="377"
-            />
+            <!-- #650: under reduced motion, the file that never moves, so the sign-in screen
+                 (sign-in-handoff.tsx) has it already when it needs it. -->
+            <picture class="contents">
+              <source media="(prefers-reduced-motion: reduce)" srcset="/jobdeputy-still.svg" />
+              <img
+                class="invisible absolute inset-0 size-full motion-reduce:visible"
+                src="/jobdeputy-animated.svg#settled"
+                alt=""
+                width="610"
+                height="377"
+              />
+            </picture>
             <!-- The logo's own progress track, filled in step with the story. -->
             <span
               class="absolute top-[93.63%] left-[40.49%] noscript:hidden h-[max(3px,1.06%)] w-[19.02%] overflow-hidden rounded-full bg-ink/10"

@@ -118,16 +118,23 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
 
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {
   const handoff = SCREENS.find((screen) => screen.name === 'sign-in-handoff');
-  if (!handoff) throw new Error('No sign-in-handoff screen');
-  await showScreen(page, handoff);
+  if (!handoff?.steps) throw new Error('No sign-in-handoff screen');
+  const { steps } = handoff;
+  const loaded: string[] = [];
+  page.on('requestfinished', (request) => loaded.push(new URL(request.url()).pathname));
+  await showScreen(page, {
+    ...handoff,
+    steps: async (walked) => {
+      // Loaded with the page, so it is there the moment Sign in is clicked, on any connection.
+      expect(loaded).toContain('/jobdeputy-still.svg');
+      await steps(walked);
+    },
+  });
   // The boot loader showed a settled logo already; Chrome played the story again for this one.
   const logo = page
     .getByRole('status')
     .filter({ hasText: 'Taking you to sign in…' })
     .locator('img');
-  await expect
-    .poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
-    .toBe(true);
   const first = await logo.screenshot({ animations: 'allow' });
   await new Promise((done) => setTimeout(done, 400));
   expect((await logo.screenshot({ animations: 'allow' })).equals(first)).toBe(true);

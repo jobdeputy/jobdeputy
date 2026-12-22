@@ -877,7 +877,10 @@ async function toHandoff(page: Page) {
     .filter({ visible: true })
     .first()
     .click();
-  await page.getByRole('status').filter({ hasText: 'Taking you to sign in…' }).waitFor();
+  const handoff = page.getByRole('status').filter({ hasText: 'Taking you to sign in…' });
+  await handoff.waitFor();
+  // Its logo too, drawn.
+  await handoff.locator('img').evaluate((img: HTMLImageElement) => img.decode());
 }
 
 /** #473: the set-up's résumé given, then its second screen, the search status. */
