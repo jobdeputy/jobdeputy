@@ -21,9 +21,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
  * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
- * other spelling (`respelled`).
+ * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`).
  */
-export const FILTER_VERSION = 6;
+export const FILTER_VERSION = 7;
 
 export type Seniority =
   | 'intern'
@@ -348,12 +348,11 @@ function containsPhrase(words: string[], needle: string[]): boolean {
 
 /**
  * #436: a title in one spelling: "Sysadmin" and "System Admin" are a "Systems Administrator",
- * "Cybersecurity" is "Cyber Security", "NodeJS" and "Node.js" are "Node", and a "System Engineer" is a "Systems Engineer" (not the
- * "System" of "Engineering Manager, Payment System"). Read only where the titles as written don't
- * match (`titleFound`), so it finds more jobs and never hides one. "Admin" alone stays: it is often
- * office work.
+ * "Cybersecurity" is "Cyber Security", "NodeJS" and "Node.js" are "Node", and a "System Engineer"
+ * is a "Systems Engineer" (not the "System" of "Engineering Manager, Payment System"). "Admin"
+ * alone stays: it is often office work.
  */
-export function respelled(title: string): string {
+function respelled(title: string): string {
   return title
     .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
     .replace(/\bcyber-?security\b/gi, 'cyber security')
@@ -361,40 +360,163 @@ export function respelled(title: string): string {
     .replace(/\bsystem(?=(?:\s+|-)(?:engineer(?:s|ing)?|analysts?|architects?)\b)/gi, 'systems');
 }
 
-/** A job's title as words: as written, and in one spelling when a role needs that. */
-interface JobTitle {
+/** Someone who builds things: in their title "SDR" is a radio, "TPM" a chip, "RN" React Native. */
+const BUILDER = /\b(?:engineers?|developers?|architects?|technicians?)\b/i;
+
+interface ShortForm {
+  short: RegExp;
+  long: string;
+  /** Titles where the same letters mean something else (see `meansOther`). */
+  unless?: RegExp;
+  /** The only titles where they mean this. */
+  when?: RegExp;
+}
+/**
+ * #762: short forms written out. "PM" is left as it is (a product, project or program manager, or
+ * the afternoon), and so is "CPA" (a licence asked for more often than the job).
+ */
+const SHORT_FORMS: readonly ShortForm[] = [
+  { short: /\brns?\b/gi, long: 'registered nurse', unless: BUILDER },
+  { short: /\blpns?\b/gi, long: 'licensed practical nurse' },
+  { short: /\bdbas?\b/gi, long: 'database administrator' },
+  { short: /\btpms?\b/gi, long: 'technical program manager', unless: BUILDER },
+  { short: /\bbdrs?\b/gi, long: 'business development representative', unless: BUILDER },
+  { short: /\bsdrs?\b/gi, long: 'sales development representative', unless: BUILDER },
+  {
+    // Not ServiceNow's product, nor the Scrum certificate.
+    short: /\bcsms?\b/gi,
+    long: 'customer success manager',
+    unless: /\b(?:servicenow|scrum|agile|pmp|project|engineers?|developers?)\b/i,
+  },
+  { short: /\bfp\s?&\s?a\b/gi, long: 'financial planning and analysis' },
+  { short: /\br\s?&\s?d\b/gi, long: 'research and development' },
+  { short: /\biam\b/gi, long: 'identity and access management' },
+  { short: /\binfra\b/gi, long: 'infrastructure' },
+  {
+    // Not "Power BI", nor a prefix ("bi-weekly", "bi-lingual").
+    short:
+      /(?<!\bpower[\s-]?)\bbi\b(?![\s-]?(?:weekly|monthly|annual|lingual|litera|directional))/gi,
+    long: 'business intelligence',
+  },
+  {
+    // Not hours or pay: "12 HR", "$30/hr", "30 USD/hr", "$30 an hr". "Payroll/HR Manager" is one,
+    // and so is a number's when a job's word follows: "2025 HR Intern", "Tier 1 HR Specialist".
+    short:
+      /(?<!\d\+?[\s-]{0,3}(?:usd)?\s?\/?\s{0,2}|\b(?:per|an?)[\s/]{1,2})\bhr\b|(?<=\d\s(?:-\s)?)hr(?=\s(?:interns?|managers?|assistants?|specialists?|business|generalists?|coordinators?|directors?|partners?|operations|leads?|analysts?|administrators?|representatives?)\b)/gi,
+    long: 'human resources',
+  },
+  // Not the chip, nor a home health visit's "start of care".
+  { short: /\bsoc\b/gi, long: 'security operations center', when: /\banalysts?\b/i },
+  {
+    // Capitals, or first in the title but for its level: "it" is a word. Not "Non-IT".
+    short:
+      /(?<!\b[Nn][Oo][Nn][\s-]?)\bIT\b|(?<=^\s?(?:(?:[Ss]enior|[Ss]r\.?|[Jj]unior|[Jj]r\.?|[Ll]ead|[Ss]taff|[Pp]rincipal)\s){0,2})\b[Ii]t\b(?!['’])/g,
+    long: 'information technology',
+  },
+];
+/** A hyphen beside a written-out form: "BI-Developer" is a "Business intelligence developer". */
+const LONG_FORMS = SHORT_FORMS.map(({ long }) => long).join('|');
+const JOINED = new RegExp(
+  `(?<=\\b(?:${LONG_FORMS}))-(?=\\w)|(?<=\\w)-(?=(?:${LONG_FORMS})\\b)`,
+  'gi',
+);
+
+/**
+ * Whether a short form means something else here: read in the title's first part when it is there
+ * ("Staff TPM, Developer Platform" is no developer), else in all of it ("Engineer - SDR").
+ */
+function meansOther(title: string, { short, unless }: ShortForm): boolean {
+  if (!unless?.test(title)) return false;
+  const first = title.split(TITLE_PARTS)[0] ?? '';
+  return first.search(short) < 0 || unless.test(first);
+}
+function writtenOut(title: string): string {
+  return (
+    SHORT_FORMS.reduce(
+      (text, form) =>
+        form.when?.test(title) === false || meansOther(title, form)
+          ? text
+          : text.replace(form.short, form.long),
+      respelled(title),
+    )
+      // As "FP&A" is written out, so an excluded "Planning & Analysis" is the same words.
+      .replace(/\s&\s/g, ' and ')
+      .replace(JOINED, ' ')
+  );
+}
+
+/**
+ * A title's other spellings, each read only where a job and a role don't match in the one before:
+ * so each finds more jobs, and none hides one found without it.
+ */
+export const SPELLINGS: readonly ((title: string) => string)[] = [respelled, writtenOut];
+
+/**
+ * The words the last spelling writes next to each other, two by two ("registered nurse"), without
+ * its "and"s: a search keeps them together, as words apart in a title say something else.
+ */
+export const WRITTEN_PAIRS: ReadonlySet<string> = new Set(
+  SHORT_FORMS.flatMap(({ long }) => {
+    const words = long.split(' ').filter((w) => w !== 'and');
+    return words.slice(1).map((w, i) => `${words[i]} ${w}`);
+  }),
+);
+
+/** Whether the role's `WRITTEN_PAIRS` are together in the job: "R&D" gives no "Business development". */
+function pairsTogether(jobWords: string[], roleWords: string[]): boolean {
+  const words = jobWords.filter((w) => w !== 'and');
+  return roleWords.every((w, i) => {
+    const pair = `${roleWords[i - 1]} ${w}`;
+    return !WRITTEN_PAIRS.has(pair) || words.some((x, k) => `${words[k - 1]} ${x}` === pair);
+  });
+}
+
+/** A title's words. */
+interface TitleWords {
   words: string[];
   set: Set<string>;
-  respelled: () => { words: string[]; set: Set<string> };
+}
+/** A job's title as words: as written, and in each of `SPELLINGS` when a role needs that. */
+interface JobTitle extends TitleWords {
+  spelled: (at: number) => TitleWords;
 }
 function jobTitle(title: string): JobTitle {
-  const read = (text: string) => {
-    const words = tokens(text);
-    return { words, set: new Set(words) };
+  const known = new Map<string, TitleWords>();
+  const read = (text: string): TitleWords => {
+    let found = known.get(text);
+    if (!found) {
+      const words = tokens(text);
+      found = { words, set: new Set(words) };
+      known.set(text, found);
+    }
+    return found;
   };
-  let other: ReturnType<typeof read> | undefined;
+  const spelled: TitleWords[] = [];
   return {
     ...read(title),
-    respelled: () => {
-      other ??= read(respelled(title));
-      return other;
-    },
+    // Once for a job, however many roles ask.
+    spelled: (at) => (spelled[at] ??= read(SPELLINGS[at]?.(title) ?? title)),
   };
 }
 
 /**
- * The role's title a job has, with the job's words it was found in: as written, else both in one
- * spelling (`other`), where the excluded words are then read so too.
+ * The role's title a job has, with the job's words it was found in: as written, else both in the
+ * first of `SPELLINGS` that finds it (`at`), where the excluded words are then read so too.
  */
 function titleFound(
-  c: Pick<Candidate, 'titles' | 'respelled'>,
+  c: Pick<Candidate, 'titles' | 'spelled'>,
   job: JobTitle,
-): { hit: string[]; words: string[]; other: boolean } | undefined {
+): { hit: string[]; words: string[]; at?: number } | undefined {
   const written = c.titles.find((words) => containsAll(job.set, words));
-  if (written) return { hit: written, words: job.words, other: false };
-  const { words, set } = job.respelled();
-  const hit = c.respelled.find((title) => containsAll(set, title));
-  return hit ? { hit, words, other: true } : undefined;
+  if (written) return { hit: written, words: job.words };
+  for (const [at, titles] of c.spelled.entries()) {
+    const { words, set } = job.spelled(at);
+    const hit = titles.find(
+      (title) => containsAll(set, title) && (at === 0 || pairsTogether(words, title)),
+    );
+    if (hit) return { hit, words, at };
+  }
+  return undefined;
 }
 
 /**
@@ -617,19 +739,23 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
 interface Phrase {
   text: string;
   words: string[];
-  /** #436: in one spelling, for a job found by its other one. */
-  respelled: string[];
+  /** In each of `SPELLINGS`, for a job found by one. */
+  spelled: string[][];
 }
 const phrases = (texts: readonly string[]): Phrase[] =>
-  texts.map((text) => ({ text, words: tokens(text), respelled: tokens(respelled(text)) }));
+  texts.map((text) => ({
+    text,
+    words: tokens(text),
+    spelled: SPELLINGS.map((spell) => tokens(spell(text))),
+  }));
 const excludedWord = ({ text }: Phrase): FilterReason => `excluded_word:${text.toLowerCase()}`;
 
 interface Candidate {
   roleId?: string;
   /** #755: the titles, as `namesRole` reads them. */
   names: RoleName[];
-  /** #436: `titles` in one spelling. */
-  respelled: string[][];
+  /** `titles` in each of `SPELLINGS`. */
+  spelled: string[][][];
   /** Each title's words (`titleWords`). */
   titles: string[][];
   seniority: Seniority[];
@@ -645,12 +771,21 @@ interface Candidate {
 const bothWays = (title: string): string[] =>
   /\w-\w/.test(title) ? [' ', ''].map((by) => title.replace(/(\w)-(?=\w)/g, `$1${by}`)) : [title];
 
+const spelledWords = (titles: string[]): string[][][] =>
+  SPELLINGS.map((spell) => titles.map((title) => titleWords(spell(title))));
+
 const roleNames = (title: string): RoleName[] => titleForms(title).map(roleName);
 
-/** #755: a title as `namesRole` reads it, technologies of several words as one ("Node JS"). */
-const titleForms = (title: string): string[] =>
+/**
+ * #755: a title as `namesRole` reads it, in every spelling (a job and a role name the same in any
+ * one of them), technologies of several words as one ("Ruby on Rails").
+ */
+const titleForms = (title: string): string[] => [
+  ...new Set([title, ...SPELLINGS.map((spell) => spell(title))].flatMap(oneTechnology)),
+];
+const oneTechnology = (title: string): string[] =>
   bothWays(
-    respelled(title)
+    title
       .replace(/\bruby on rails\b/gi, 'rails')
       .replace(/(?<!\w)(?:asp)?\.net(?: core)?\b/gi, '.net'),
   );
@@ -671,7 +806,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
         roleId: r.roleId,
         titles: [r.title, ...r.altTitles].map(titleWords),
         names: [r.title, ...r.altTitles].flatMap(roleNames),
-        respelled: [r.title, ...r.altTitles].map((title) => titleWords(respelled(title))),
+        spelled: spelledWords([r.title, ...r.altTitles]),
         seniority,
         asked: levelsAsked(seniority, r.title),
         places: r.locations ?? search?.locations ?? [],
@@ -695,7 +830,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
       ...common,
       titles: [titleWords(headline)],
       names: roleNames(headline),
-      respelled: [titleWords(respelled(headline))],
+      spelled: spelledWords([headline]),
       asked: levelsAsked(common.seniority, headline),
       matchedBy: 'headline_match',
     });
@@ -809,13 +944,16 @@ function judge(
   for (const c of candidates) {
     const found = titleFound(c, title);
     if (!found) continue;
+    const { at } = found;
     const reasons: FilterReason[] = [];
     const word =
       c.exclude.find((w) => containsPhrase(jobWords, w.words)) ??
       // A job found by its other spelling: every excluded word is read in it too.
-      (found.other
-        ? [...excluded, ...c.exclude].find((w) => containsPhrase(found.words, w.respelled))
-        : undefined);
+      (at === undefined
+        ? undefined
+        : [...excluded, ...c.exclude].find((w) =>
+            containsPhrase(found.words, w.spelled[at] ?? []),
+          ));
     if (word !== undefined) reasons.push(excludedWord(word));
     if (c.seniority.length > 0) {
       const levels = jobLevels(found.words, new Set(found.hit));

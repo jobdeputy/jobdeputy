@@ -14,8 +14,9 @@ import {
   type FilterSearch,
   jobFilter,
   payMeets,
-  respelled,
+  SPELLINGS,
   statesPay,
+  WRITTEN_PAIRS,
 } from '@jobdeputy/catalog/filter';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
 import {
@@ -144,8 +145,8 @@ interface Kept {
   adapter: string;
   title: string[];
   text: string[];
-  /** Its title's words in one spelling (`respelled`), where that is another. */
-  other?: string[];
+  /** Its title's words in each of the filter's `SPELLINGS`, where they are others. */
+  spelled: (string[] | undefined)[];
   /** The words of each place, apart: one place must hold all the words asked for. */
   places: string[][];
   /** #619: what the relevance filter reads that the answer's job lacks. */
@@ -197,9 +198,18 @@ const holds = (text: readonly string[], asked: readonly string[]) =>
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
-/** The two words `respelled` writes together. */
+/** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
   /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security)$/;
+
+const TOGETHER: readonly ((pair: string) => boolean)[] = [
+  (pair) => RESPELLED_PAIR.test(pair),
+  (pair) => RESPELLED_PAIR.test(pair) || WRITTEN_PAIRS.has(pair),
+];
+
+/** A title in one of `SPELLINGS`, without its "and"s: "&" is no word here, and is as usual. */
+const spelledWords = (title: string, at: number): string[] =>
+  titleWords(SPELLINGS[at]?.(title) ?? title).filter((word) => word !== 'and');
 
 /** Settings that narrow nothing. */
 const NO_SETTINGS: FilterSearch = {
@@ -221,7 +231,6 @@ function kept(line: SnapshotLine): Kept | undefined {
   const posted = Date.parse(line.postedAt ?? '');
   const seen = Date.parse(line.firstSeenAt);
   const title = titleWords(line.title);
-  const other = respelled(line.title);
   return {
     job: {
       title: line.title,
@@ -242,7 +251,11 @@ function kept(line: SnapshotLine): Kept | undefined {
     adapter: line.source.adapter,
     title,
     text: [...title, ...titleWords(companyName)],
-    ...(other === line.title ? {} : { other: titleWords(other) }),
+    spelled: SPELLINGS.map((spell, at) =>
+      spell(line.title) === line.title && !title.includes('and')
+        ? undefined
+        : spelledWords(line.title, at),
+    ),
     places: line.locations.map((p) =>
       searchWords([p.text, p.city ?? '', p.region ?? ''].join(' ')),
     ),
@@ -332,17 +345,33 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
     const words = titleWords(search.query ?? '');
-    const otherWords = titleWords(respelled(search.query ?? ''));
-    // What `respelled` writes as two words stays together in the title: "sysadmin" is no
-    // "Office Administrator" at "Cisco Systems".
-    const pairs = otherWords.flatMap((word, i) => {
-      const next = otherWords[i + 1];
-      return next && RESPELLED_PAIR.test(`${word} ${next}`) ? [[word, next] as const] : [];
+    const spelledQueries = SPELLINGS.map((_, at) => {
+      const asked = spelledWords(search.query ?? '', at);
+      // What a spelling writes as two words stays together in the title: "sysadmin" is no
+      // "Office Administrator" at "Cisco Systems".
+      const pairs = asked.flatMap((word, i) => {
+        const next = asked[i + 1];
+        return next && TOGETHER[at]?.(`${word} ${next}`) ? [[word, next] as const] : [];
+      });
+      return { asked, pairs };
     });
-    const inOther = ({ title, other = title, text }: Kept, company: boolean) =>
-      pairs.every(([a, b]) => other.some((w, i) => w === a && other[i + 1]?.startsWith(b))) &&
-      holds(company ? [...other, ...text.slice(title.length)] : other, otherWords);
-    // As written first: the other spelling only adds jobs.
+    /** Whether the title has the words in a spelling that `allowed` lets it be read in. */
+    const inOther = (
+      { title, spelled, text }: Kept,
+      company: boolean,
+      allowed: (at: number) => boolean = () => true,
+    ) =>
+      spelledQueries.some(({ asked, pairs }, at) => {
+        const other = spelled[at] ?? title;
+        return (
+          // "and" alone asks for a word this reading leaves out.
+          (asked.length > 0 || words.length === 0) &&
+          pairs.every(([a, b]) => other.some((w, i) => w === a && other[i + 1]?.startsWith(b))) &&
+          holds(company ? [...other, ...text.slice(title.length)] : other, asked) &&
+          allowed(at)
+        );
+      });
+    // As written first: the other spellings only add jobs.
     const inTitle = (have: Kept) => holds(have.title, words) || inOther(have, false);
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
@@ -352,18 +381,21 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const judge = wanted ? jobFilter(wanted) : undefined;
     // A job found by its other spelling: the excluded words are read in it too.
     const excluded = wanted?.search?.excludeKeywords ?? [];
-    const judgeOther =
+    const judgeOther = SPELLINGS.map((spell) =>
       excluded.length > 0
         ? jobFilter({
             roles: [],
             skills: [],
-            search: { ...NO_SETTINGS, excludeKeywords: excluded.map(respelled) },
+            search: { ...NO_SETTINGS, excludeKeywords: excluded.map(spell) },
           })
-        : undefined;
+        : undefined,
+    );
     const hasWords = (have: Kept) =>
       holds(have.text, words) ||
-      (inOther(have, true) &&
-        judgeOther?.({ title: respelled(have.job.title), locations: [] }).state !== 'not_relevant');
+      inOther(have, true, (at) => {
+        const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
+        return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
+      });
     const matches = (have: Kept) => {
       const { job, facts } = have;
       return (

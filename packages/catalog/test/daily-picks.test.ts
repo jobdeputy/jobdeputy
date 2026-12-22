@@ -399,6 +399,12 @@ describe('titles that name the role (#755)', () => {
     ['.NET developer', 'Developer, .NET Tools', '.NET Core Developer'],
     ['.NET Core developer', 'Developer, .NET Core Tools', '.NET Core Developer'],
     ['C# developer', 'Developer, C# Tools', 'C# Developer'],
+    // #762: by its short form, or by the same letters as the role's.
+    ['Registered nurse', 'Nurse Manager, RN Registered Staff', 'Hospice RN'],
+    ['HR manager', 'Manager, HR Software Sales', 'Human Resources Manager'],
+    ['it support specialist', 'Specialist, Sales Support for IT, It', 'IT Support Specialist'],
+    ['BI developer', 'Developer, Sales Tools for BI', 'Power BI Developer'],
+    ['BI developer', 'Developer, Sales Tools for BI', 'BI-Developer'],
     ['Node.js developer', 'Developer, Node Tools', 'NodeJS Developer'],
     ['Full-stack engineer', 'Full Stack Security Engineer', 'Full Stack Java Engineer'],
     ['Frontend engineer', 'Frontend Test Engineer', 'Frontend React/TypeScript Engineer'],
