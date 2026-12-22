@@ -37,13 +37,11 @@ export function applyCompanyLimit(
   const ranked = [...others, ...candidates].sort(compareRank);
   const kept = ranked.slice(0, limit);
   const keptIds = new Set(kept.map((j) => j.jobId));
-  // Not `w` yet (#760): the release before this one copies a saved rank into a page's cursor and
-  // refuses a field it doesn't know, and a rollback goes one release back (0030). Every release
-  // from this one reads it, so the next can store it.
   const shown: Record<string, ShownEntry> = {};
   for (const j of kept) {
     shown[j.jobId] = {
       p: j.p,
+      ...(j.w ? { w: j.w } : {}),
       ...(j.t !== undefined ? { t: j.t } : {}),
       ...(j.s !== undefined ? { s: j.s } : {}),
     };

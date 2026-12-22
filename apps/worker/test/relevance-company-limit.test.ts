@@ -45,10 +45,17 @@ describe('titles that only have the role’s words (#760)', () => {
     ]);
   });
 
-  it('is read from a page’s cursor, and not stored yet: the release before can’t read it', () => {
+  it('is stored with the company’s jobs, and read from a page’s cursor', () => {
     const words: RankedJob = { jobId: 'a', p: 10, w: true };
-    expect(applyCompanyLimit({}, new Set(['a']), [words], 1).shown).toEqual({
-      a: { p: 10 },
+    const { shown } = applyCompanyLimit({}, new Set(['a']), [words], 1);
+    expect(shown).toEqual({ a: { p: 10, w: true } });
+    // Another page's job that names the role takes the place, though it is no newer.
+    const names: RankedJob = { jobId: 'b', p: 10 };
+    expect(applyCompanyLimit(shown, new Set(['b']), [names], 1)).toEqual({
+      shown: { b: { p: 10 } },
+      counted: ['b'],
+      overLimit: [],
+      pushedOut: ['a'],
     });
     const id = 'a'.repeat(32);
     const read = rankedJobSchema.parse({ jobId: id, p: 10, w: true });

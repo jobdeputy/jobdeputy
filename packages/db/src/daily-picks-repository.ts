@@ -191,6 +191,7 @@ export class DailyPicksRepository {
             ...company.shown,
             [posting.jobId]: {
               p: filter.priority,
+              ...(filter.wordsOnly ? { w: true as const } : {}),
               ...(posting.postedAt !== undefined ? { t: posting.postedAt } : {}),
             },
           },
