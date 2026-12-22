@@ -51,6 +51,10 @@ const MCP_OPEN_ROUTES = [
   'GET /mcp',
   'POST /mcp',
 ];
+/** #546: the daily picks email's unsubscribe link, checked by its own signed token. */
+const UNSUBSCRIBE_ROUTES = ['GET /email/unsubscribe', 'POST /email/unsubscribe'];
+/** Every route open without a Cognito token at API Gateway. */
+const OPEN_ROUTES = [...MCP_OPEN_ROUTES, ...UNSUBSCRIBE_ROUTES].sort();
 
 function devTemplate(env: Record<string, string> = {}): Template {
   const app = buildApp({ stage: 'dev', env });
@@ -997,6 +1001,8 @@ describe('least privilege (T04)', () => {
       // #53: only for voluntary answers (condition tested in ai-keys.test.ts).
       'kms:Decrypt',
       'kms:Encrypt',
+      // #546: only the daily picks email's signing key, to check its unsubscribe links.
+      'ssm:GetParameter',
     ]);
     const updates = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('ProfileApiFn'))
@@ -1190,7 +1196,7 @@ describe('HTTP API (T04)', () => {
     }
   });
 
-  it('requires a Cognito token on every product API route but the MCP server’s (#122)', () => {
+  it('requires a Cognito token on every product API route but the MCP server’s (#122) and the unsubscribe link’s (#546)', () => {
     // The dev test site is a separate API (see below). The product API's only open routes are the
     // MCP server's (decision 0023): its 401 must say where to sign in, so its Lambda checks the
     // token itself (tested in apps/api/test/mcp.test.ts and the integration tests).
@@ -1215,6 +1221,8 @@ describe('HTTP API (T04)', () => {
       'DELETE /me/roles/{roleId}',
       'GET /.well-known/oauth-protected-resource/mcp',
       'GET /admin/invites',
+      // #546: open, checked by the link's signed token.
+      'GET /email/unsubscribe',
       'GET /mcp',
       'GET /me',
       'GET /me/ai-keys',
@@ -1251,6 +1259,7 @@ describe('HTTP API (T04)', () => {
       'GET /ping-jobs/{id}',
       'PATCH /me/grants/{platform}',
       'POST /admin/invites',
+      'POST /email/unsubscribe',
       'POST /mcp',
       'POST /me/ai-keys/{provider}/check',
       'POST /me/answer-drafts',
@@ -1296,7 +1305,7 @@ describe('HTTP API (T04)', () => {
     for (const route of Object.values(routes)) {
       const open =
         route.Properties.RouteKey === 'GET /test-site/{page}' ||
-        MCP_OPEN_ROUTES.includes(route.Properties.RouteKey);
+        OPEN_ROUTES.includes(route.Properties.RouteKey);
       expect(route.Properties.AuthorizationType, route.Properties.RouteKey).toBe(
         open ? 'NONE' : 'JWT',
       );
@@ -1373,7 +1382,7 @@ describe('HTTP API (T04)', () => {
     ).toEqual(['jobdeputy-dev-iad-idempotency', 'jobdeputy-dev-iad-ping-jobs']);
   });
 
-  it('has no route without a token in prod but the MCP server’s (no test site)', () => {
+  it('has no route without a token in prod but the MCP server’s and the unsubscribe link’s (no test site)', () => {
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
@@ -1387,12 +1396,7 @@ describe('HTTP API (T04)', () => {
         .filter((route) => route.Properties.AuthorizationType !== 'JWT')
         .map((route) => route.Properties.RouteKey)
         .sort(),
-    ).toEqual([
-      'DELETE /mcp',
-      'GET /.well-known/oauth-protected-resource/mcp',
-      'GET /mcp',
-      'POST /mcp',
-    ]);
+    ).toEqual(OPEN_ROUTES);
     expect(JSON.stringify(prod.toJSON())).not.toContain('test-site.ts');
     // #373: nor the fake catalog board: no function is told of a test site, and nothing may
     // read or write its lists.
@@ -1452,12 +1456,15 @@ describe('HTTP API (T04)', () => {
         ThrottlingRateLimit: 1,
         ThrottlingBurstLimit: 2,
       },
+      // #546: a new open route starts small.
+      'GET /email/unsubscribe': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'POST /email/unsubscribe': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
     });
     // Each route exists before the stage that names it (else: route not found).
     const routeIds = Object.entries(t.findResources('AWS::ApiGatewayV2::Route'))
-      .filter(([, r]) => MCP_OPEN_ROUTES.includes(r.Properties.RouteKey))
+      .filter(([, r]) => OPEN_ROUTES.includes(r.Properties.RouteKey))
       .map(([routeId]) => routeId);
-    expect(routeIds).toHaveLength(MCP_OPEN_ROUTES.length);
+    expect(routeIds).toHaveLength(OPEN_ROUTES.length);
     expect(stage?.DependsOn).toEqual(expect.arrayContaining(routeIds));
   });
 
@@ -1506,7 +1513,7 @@ describe('HTTP API (T04)', () => {
       );
       const integrations = template.findResources('AWS::ApiGatewayV2::Integration');
       const functions = template.findResources('AWS::Lambda::Function');
-      expect(routes.map((r) => r.Properties.RouteKey).sort()).toEqual(MCP_OPEN_ROUTES);
+      expect(routes.map((r) => r.Properties.RouteKey).sort()).toEqual(OPEN_ROUTES);
       return routes.reduce((total, route) => {
         const key = route.Properties.RouteKey as string;
         const limit = settings[key];
@@ -1525,9 +1532,10 @@ describe('HTTP API (T04)', () => {
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
-    // Today: prod 38 + 19 × 15 s = 323, dev 10 + 5 × 15 s = 85.
-    expect(worstCase(prod)).toBe(323);
-    expect(worstCase(t)).toBe(85);
+    // Today: prod 38 + 19 × 15 s = 323, dev 10 + 5 × 15 s = 85; #546's two unsubscribe routes
+    // add 2 × (4 + 2 × 10 s) = 48 in prod and 2 × (2 + 1 × 10 s) = 24 in dev.
+    expect(worstCase(prod)).toBe(371);
+    expect(worstCase(t)).toBe(109);
     expect(worstCase(prod)).toBeLessThanOrEqual(0.4 * ACCOUNT_CONCURRENCY);
   });
 

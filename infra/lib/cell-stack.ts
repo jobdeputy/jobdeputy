@@ -6,6 +6,7 @@ import {
   DEV_POOL_MAX_LOGINS,
   LOCAL_WEB_ORIGIN,
   MONITOR_CLIENT_ID_ENV,
+  PICKS_EMAIL_UNSUBSCRIBE_PATH,
   PREFERENCE_ATTRIBUTES,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
@@ -48,6 +49,7 @@ import {
   HttpApi,
   HttpMethod,
   HttpNoneAuthorizer,
+  type HttpRoute,
   HttpStage,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
@@ -88,7 +90,7 @@ import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
 import { CatalogPublisher } from './constructs/catalog-publisher.js';
 import { CatalogRepair } from './constructs/catalog-repair.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
-import { DailyPicks } from './constructs/daily-picks.js';
+import { DailyPicks, picksEmailKeyParameter } from './constructs/daily-picks.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
 import { AppFunction } from './constructs/node-function.js';
@@ -893,8 +895,23 @@ export class CellStack extends Stack {
         USER_POOL_ID: auth.userPool.userPoolId,
         CELL: props.cell,
         VOLUNTARY_KMS_KEY_ARN: cellKeyArn,
+        // #546: checks the daily picks email's unsubscribe links (GET and POST /email/unsubscribe).
+        PICKS_EMAIL_KEY_PARAMETER: picksEmailKeyParameter(id),
       },
     });
+    // The links' key alone (a SecureString under the AWS managed key, read through SSM).
+    profile.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          this.formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: picksEmailKeyParameter(id).slice(1),
+          }),
+        ],
+      }),
+    );
     // #53 (decision 0019): only the profile API encrypts and decrypts the voluntary
     // self-identification answers, and only with exactly the user + this purpose as encryption
     // context; so it can't touch AI keys (context user + provider), and the functions allowed
@@ -1282,7 +1299,7 @@ export class CellStack extends Stack {
     });
 
     // #551 (0035): the daily top 3, off until its own setting switches it on.
-    new DailyPicks(this, 'DailyPicks', {
+    const dailyPicks = new DailyPicks(this, 'DailyPicks', {
       namePrefix: id,
       tables: {
         preferences: preferencesTable,
@@ -1300,6 +1317,8 @@ export class CellStack extends Stack {
       maxReceives: MAX_RECEIVES,
       health: queueHealth,
       removalPolicy,
+      siteOrigin: props.siteOrigin,
+      senderIdentityParameter: INVITE_SENDER_IDENTITY_PARAMETER,
     });
 
     // T08d: LLM scoring of each AI crawl's candidates (a second Pipe on the crawls stream).
@@ -2042,6 +2061,20 @@ export class CellStack extends Stack {
       crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);
     }
 
+    // #209: routes open without a token at API Gateway, each with its own limit (below).
+    const open = new HttpNoneAuthorizer();
+    const openRoutes: HttpRoute[] = [
+      // #546: the daily picks email's unsubscribe link (its signed token is the proof): GET asks,
+      // POST (the page's button, or a mail app's one-click, RFC 8058) turns the email off.
+      ...httpApi.addRoutes({
+        path: PICKS_EMAIL_UNSUBSCRIBE_PATH,
+        methods: [HttpMethod.GET, HttpMethod.POST],
+        integration: profileIntegration,
+        authorizer: open,
+      }),
+    ];
+    dailyPicks.emailLinksTo(apiEndpoint);
+
     // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
@@ -2302,8 +2335,7 @@ export class CellStack extends Stack {
         }),
       });
       const mcpIntegration = behindApi('McpIntegration', mcpApi.fn);
-      const open = new HttpNoneAuthorizer();
-      const openRoutes = [
+      openRoutes.push(
         ...httpApi.addRoutes({
           path: MCP_PATH,
           methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
@@ -2317,28 +2349,7 @@ export class CellStack extends Stack {
           integration: mcpIntegration,
           authorizer: open,
         }),
-      ];
-      // #209: these routes take requests without a token, so each has its own limit
-      // (openRouteThrottle). The stage names each route by its key, so it is made after them;
-      // the keys come from the routes themselves, so the two never differ. Merged into any
-      // route settings already there.
-      const cfnStage = stage.node.defaultChild as CfnStage;
-      if (Token.isUnresolved(cfnStage.routeSettings)) {
-        throw new Error('The stage route settings are a token; set them in one place.');
-      }
-      const existing = (cfnStage.routeSettings ?? {}) as Record<string, unknown>;
-      cfnStage.routeSettings = {
-        ...existing,
-        ...Object.fromEntries(
-          openRoutes.map((route) => {
-            const key = (route.node.defaultChild as CfnRoute).routeKey;
-            const limit = openRouteThrottle(throttleStage, key);
-            // Raw CloudFormation (the property is free-form JSON), so its own key names.
-            return [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }];
-          }),
-        ),
-      };
-      for (const route of openRoutes) cfnStage.node.addDependency(route);
+      );
       // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
       // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.
       // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
@@ -2374,6 +2385,28 @@ export class CellStack extends Stack {
         });
       }
     }
+
+    // #209: these routes take requests without a token, so each has its own limit
+    // (openRouteThrottle). The stage names each route by its key, so it is made after them;
+    // the keys come from the routes themselves, so the two never differ. Merged into any
+    // route settings already there.
+    const cfnStage = stage.node.defaultChild as CfnStage;
+    if (Token.isUnresolved(cfnStage.routeSettings)) {
+      throw new Error('The stage route settings are a token; set them in one place.');
+    }
+    const existing = (cfnStage.routeSettings ?? {}) as Record<string, unknown>;
+    cfnStage.routeSettings = {
+      ...existing,
+      ...Object.fromEntries(
+        openRoutes.map((route) => {
+          const key = (route.node.defaultChild as CfnRoute).routeKey;
+          const limit = openRouteThrottle(throttleStage, key);
+          // Raw CloudFormation (the property is free-form JSON), so its own key names.
+          return [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }];
+        }),
+      ),
+    };
+    for (const route of openRoutes) cfnStage.node.addDependency(route);
 
     // With a trailing slash (the integration tests join paths onto it); the web app's apiUrl is
     // the endpoint without one (its paths start with a slash).

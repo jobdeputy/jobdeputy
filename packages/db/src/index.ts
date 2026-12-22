@@ -33,6 +33,7 @@ export * from './document-repository.js';
 export * from './grant-repository.js';
 export * from './job-repository.js';
 export * from './list-run-repository.js';
+export * from './picks-email.js';
 export * from './ping-repository.js';
 export * from './preferences-repository.js';
 export * from './profile-repository.js';

@@ -697,6 +697,50 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
   });
 });
 
+describe('Daily email on the Profile page, in Your search (#546)', () => {
+  it('is off by default, and saves the choice with the rest of the profile kept', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', {
+      version: 0,
+      firstName: 'Alex',
+      lastName: 'Morgan',
+      headline: 'Staff engineer',
+    });
+    window.history.replaceState(null, '', '/profile');
+    await renderApp(auth, {}, api);
+    const label = 'Email me my daily job picks';
+    await screen.findByRole('button', { name: 'Edit Daily email' });
+    expect(facts('Daily email')).toEqual([`${label}: No`]);
+    // One place: Your search, right after Search status (which pauses it), not Job preferences.
+    const yourSearch = screen.getByRole('region', { name: 'Your search' });
+    expect(
+      within(yourSearch)
+        .getAllByRole('heading', { level: 3 })
+        .slice(0, 2)
+        .map((h) => h.textContent),
+    ).toEqual(['Search status', 'Daily email']);
+    expect(screen.getAllByRole('heading', { level: 3, name: 'Daily email' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Daily email' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'yes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Daily email')).toEqual([`${label}: Yes`]));
+    expect(await api.request('GET', '/me/profile')).toMatchObject({
+      version: 2,
+      headline: 'Staff engineer',
+      picksEmail: true,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Daily email' }));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'no' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Daily email')).toEqual([`${label}: No`]));
+    expect(await api.request('GET', '/me/profile')).toMatchObject({ picksEmail: false });
+  });
+});
+
 describe('the jobs tabs (#52)', () => {
   it('shows each tab at its own address, with Jobs marked in the sidebar on each', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });

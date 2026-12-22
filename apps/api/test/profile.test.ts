@@ -114,6 +114,33 @@ describe('profile', () => {
     });
   });
 
+  it('#546: saves the daily picks email choice, and refuses anything but true or false', async () => {
+    const d = deps();
+    const res = await route(
+      event(
+        'PUT /me/profile',
+        json({ version: 0, firstName: 'Ada', lastName: 'L', picksEmail: true }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(d.profiles.save).toHaveBeenCalledWith(
+      'user-a',
+      expect.objectContaining({ picksEmail: true }),
+      0,
+      expect.anything(),
+    );
+    expect(JSON.parse(res.body)).toMatchObject({ picksEmail: true });
+    const wrong = await route(
+      event(
+        'PUT /me/profile',
+        json({ version: 1, firstName: 'Ada', lastName: 'L', picksEmail: 'daily' }),
+      ),
+      d,
+    );
+    expect(wrong.statusCode).toBe(400);
+  });
+
   it('saves for the token user, with server-set email and home cell, and hides storage keys', async () => {
     const d = deps();
     const res = await route(

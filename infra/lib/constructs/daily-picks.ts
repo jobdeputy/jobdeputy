@@ -1,4 +1,4 @@
-import { Duration, type RemovalPolicy } from 'aws-cdk-lib';
+import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type { IUserPool } from 'aws-cdk-lib/aws-cognito';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, RuleTargetInput, Schedule } from 'aws-cdk-lib/aws-events';
@@ -32,6 +32,22 @@ export interface DailyPicksProps {
   readonly maxReceives: number;
   readonly health?: QueueHealth | undefined;
   readonly removalPolicy: RemovalPolicy;
+  /**
+   * #546: the email of the day's picks. The web app's address its jobs link to (shared stacks
+   * only); without it, no email is sent. The API's address is added once the API exists
+   * (`emailLinksTo`).
+   */
+  readonly siteOrigin?: string | undefined;
+  /** The SSM parameter holding the management account's jobdeputy.com identity (the invites'). */
+  readonly senderIdentityParameter: string;
+}
+
+/**
+ * #546: the unsubscribe links' signing key, a SecureString written by `scripts/picks-email-key.sh`
+ * (never by the template). Until it is there, no email is sent.
+ */
+export function picksEmailKeyParameter(namePrefix: string): string {
+  return `/jobdeputy/${namePrefix}/daily-picks-email-key`;
 }
 
 /** A cold start reads every file of the person's countries; then a person takes well under 1 s. */
@@ -50,6 +66,8 @@ export const FIRST_PICKS_DELAY = Duration.minutes(10);
  * otherwise: the worker then reads the setting and ends.
  */
 export class DailyPicks extends Construct {
+  readonly worker: AppFunction;
+
   constructor(scope: Construct, id: string, props: DailyPicksProps) {
     super(scope, id);
     const { tables } = props;
@@ -60,6 +78,12 @@ export class DailyPicks extends Construct {
       parameterName: `/jobdeputy/${props.namePrefix}/daily-picks`,
       stringValue: '{"enabled":false}',
     });
+    // #546: the email's own switch, off; changed by hand too, so left as it is here.
+    const emailSetting = new StringParameter(this, 'EmailSetting', {
+      parameterName: `/jobdeputy/${props.namePrefix}/daily-picks-email`,
+      stringValue: '{"enabled":false}',
+    });
+    const emailKey = picksEmailKeyParameter(props.namePrefix);
     const worker = new AppFunction(this, 'Worker', {
       entry: 'apps/worker/src/daily-picks-worker.ts',
       timeout: WORKER_TIMEOUT,
@@ -79,8 +103,13 @@ export class DailyPicks extends Construct {
         CATALOG_JOBS_TABLE_NAME: tables.catalogJobs.tableName,
         CATALOG_BOARDS_TABLE_NAME: tables.catalogBoards.tableName,
         DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
+        PICKS_EMAIL_PARAMETER: emailSetting.parameterName,
+        PICKS_EMAIL_KEY_PARAMETER: emailKey,
+        PICKS_EMAIL_SENDER_PARAMETER: props.senderIdentityParameter,
+        ...(props.siteOrigin ? { SITE_URL: props.siteOrigin } : {}),
       },
     });
+    this.worker = worker;
     // The person's roles, settings, profile and right-to-work answers: read only. Scan: once a
     // day, who has an active role.
     tables.preferences.grant(worker.fn, 'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan');
@@ -117,6 +146,30 @@ export class DailyPicks extends Construct {
         ],
       }),
     );
+    // #546: the email's switch, its links' key (a SecureString under the AWS managed key, read
+    // through SSM) and the sending identity's ARN.
+    const stack = Stack.of(this);
+    worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          emailSetting.parameterArn,
+          ...[emailKey, props.senderIdentityParameter].map((name) =>
+            stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.slice(1) }),
+          ),
+        ],
+      }),
+    );
+    // Only as admin@jobdeputy.com, only through jobdeputy.com's identity in this Region (the
+    // management account's, whose sending policy names this account), and nothing but SendEmail:
+    // as the invites (#324).
+    worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ses:SendEmail'],
+        resources: [`arn:aws:ses:${stack.region}:*:identity/jobdeputy.com`],
+        conditions: { StringEquals: { 'ses:FromAddress': 'admin@jobdeputy.com' } },
+      }),
+    );
     // Who is premium: a worker has no token to read the tier from.
     props.userPool.grant(worker.fn, 'cognito-idp:ListUsersInGroup');
 
@@ -150,5 +203,10 @@ export class DailyPicks extends Construct {
         new SqsQueue(pipeline.queue, { message: RuleTargetInput.fromObject({ plan: true }) }),
       ],
     });
+  }
+
+  /** #546: the API's address (no trailing slash), which the email's unsubscribe link is on. */
+  emailLinksTo(apiEndpoint: string): void {
+    this.worker.fn.addEnvironment('API_URL', apiEndpoint);
   }
 }

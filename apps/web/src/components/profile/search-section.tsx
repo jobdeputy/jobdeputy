@@ -8,6 +8,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { type SavedAnswers, SEARCH_KEY, useSearchPreferences } from '@/lib/api/answers.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
+import { DailyEmailGroup } from './daily-email-group.tsx';
 import { type Done, type FactRow, Facts, Group, GroupForm } from './group.tsx';
 import type { FormSpec, Resource } from './profile-form.tsx';
 import { SearchStatusGroup } from './search-status-group.tsx';
@@ -34,7 +35,8 @@ const listOf = (value: unknown): string[] =>
 /**
  * #674: the set-up's answers about the search, and the search settings job matching reads
  * (`GET`/`PUT /me/preferences/search`, the same an assistant saves with save_search_settings):
- * how actively they look (#549's `SearchStatusGroup`, on the profile), the level, where and how they work, the places, the pay
+ * how actively they look (#549's `SearchStatusGroup`, on the profile) and whether the day's picks
+ * come by email (#546's `DailyEmailGroup`, on the profile too), the level, where and how they work, the places, the pay
  * floor and the words that rule a job out. Marked when an assistant saved the settings last.
  * The target roles and visa sponsorship stay in Job preferences.
  */
@@ -73,6 +75,7 @@ export function SearchSection({
       line={text.line}
     >
       <SearchStatusGroup profile={profile} say={say} />
+      <DailyEmailGroup profile={profile} say={say} />
       <Group
         id="search-kind"
         title={text.kind.title}

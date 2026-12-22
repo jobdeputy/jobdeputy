@@ -30,6 +30,15 @@ describe('auth (deployed)', () => {
     expect((await callApi(api, 'GET', 'me', undefined)).status).toBe(401);
   });
 
+  it('#546: the unsubscribe link is open without a token, and refuses a forged one', async () => {
+    for (const method of ['GET', 'POST']) {
+      const res = await fetch(`${api}email/unsubscribe?token=forged.1.x`, { method });
+      expect(res.status, method).toBe(400);
+      expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    }
+  });
+
   it('rejects a forged token', async () => {
     const forged = `${alice.accessToken.split('.').slice(0, 2).join('.')}.invalidsignature`;
     expect((await callApi(api, 'GET', 'me', forged)).status).toBe(401);

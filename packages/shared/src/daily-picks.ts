@@ -65,3 +65,21 @@ export const mayGetPicks = (audience: DailyPicksAudience, tier: Tier): boolean =
  */
 export const PICK_PAY = ['meets', 'not_stated', 'not_compared'] as const;
 export type PickPay = (typeof PICK_PAY)[number];
+
+/**
+ * #546: the daily email of a person's picks, for those who chose it (the profile's `picksEmail`).
+ * Its own switch, one SSM parameter per cell (docs/runbooks/daily-picks.md), off until switched
+ * on, and apart from the picks' own switch: picks may be made without any email going out.
+ */
+export const picksEmailSwitch = z.strictObject({
+  enabled: z.boolean().default(false),
+});
+export type PicksEmailSwitch = z.infer<typeof picksEmailSwitch>;
+
+export const PICKS_EMAIL_OFF: PicksEmailSwitch = Object.freeze({ enabled: false });
+
+/** How long an email's unsubscribe link works: well past any email a person keeps reading. */
+export const PICKS_EMAIL_UNSUBSCRIBE_DAYS = 180;
+
+/** The API's path of the unsubscribe link, open without signing in (the token is the proof). */
+export const PICKS_EMAIL_UNSUBSCRIBE_PATH = '/email/unsubscribe';

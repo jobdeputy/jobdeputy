@@ -1,6 +1,7 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { S3Client } from '@aws-sdk/client-s3';
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { SendMessageBatchCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
   AccountRepository,
@@ -11,6 +12,7 @@ import {
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
+  cachedSigningKey,
   DailyPicksRepository,
   documentClient,
   JobRepository,
@@ -19,12 +21,16 @@ import {
   ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
   ssmDailyPicksSwitch,
+  ssmPicksEmailSwitch,
+  ssmValue,
+  unsubscribeToken,
 } from '@jobdeputy/db';
 import { createLogger } from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { z } from 'zod';
 import { type DailyPicksDeps, type PicksReport, pickForPerson } from './daily-picks.js';
+import { emailPicks, type PicksEmailDeps } from './daily-picks-email.js';
 import { type PicksPlanDeps, planPicks } from './daily-picks-plan.js';
 import { poolReader } from './daily-picks-pool.js';
 import { premiumMembers } from './premium-members.js';
@@ -130,6 +136,59 @@ function defaultDeps(): PicksWorkerDeps {
       );
       if (res.Failed?.length) throw new Error(`${res.Failed.length} people were not queued`);
     },
+    now: () => new Date(),
+    email: (userId, picks) => emailPicks(userId, picks, emailDeps(users)),
+  };
+}
+
+/** Who the email comes from, and where a reply goes: as the invites (#324). */
+export const PICKS_EMAIL_FROM = 'JobDeputy <admin@jobdeputy.com>';
+export const PICKS_EMAIL_REPLY_TO = 'support@jobdeputy.com';
+
+/**
+ * #546: the email's parts. Sent as the management account's jobdeputy.com identity, which lets
+ * this account send as admin@ (infra/bootstrap/09-invite-sender.sh, the invites' own).
+ */
+function emailDeps(users: string): PicksEmailDeps {
+  const { PICKS_EMAIL_PARAMETER, PICKS_EMAIL_KEY_PARAMETER, PICKS_EMAIL_SENDER_PARAMETER } =
+    process.env;
+  const profiles = new ProfileRepository(documentClient(), users);
+  const ses = new SESv2Client({});
+  const sender = PICKS_EMAIL_SENDER_PARAMETER ? ssmValue(PICKS_EMAIL_SENDER_PARAMETER) : undefined;
+  return {
+    setting: PICKS_EMAIL_PARAMETER
+      ? ssmPicksEmailSwitch(PICKS_EMAIL_PARAMETER)
+      : async () => ({ enabled: false }),
+    signingKey: PICKS_EMAIL_KEY_PARAMETER
+      ? cachedSigningKey(ssmValue(PICKS_EMAIL_KEY_PARAMETER, { decrypt: true }))
+      : async () => undefined,
+    recipient: (userId) => profiles.get(userId),
+    token: unsubscribeToken,
+    send: async (message) => {
+      const identityArn = sender ? await sender() : undefined;
+      if (!identityArn) return false;
+      await ses.send(
+        new SendEmailCommand({
+          FromEmailAddress: PICKS_EMAIL_FROM,
+          FromEmailAddressIdentityArn: identityArn,
+          ReplyToAddresses: [PICKS_EMAIL_REPLY_TO],
+          Destination: { ToAddresses: [message.to] },
+          Content: {
+            Simple: {
+              Subject: { Data: message.subject, Charset: 'UTF-8' },
+              Body: {
+                Text: { Data: message.text, Charset: 'UTF-8' },
+                Html: { Data: message.html, Charset: 'UTF-8' },
+              },
+              Headers: message.headers.map(({ name, value }) => ({ Name: name, Value: value })),
+            },
+          },
+        }),
+      );
+      return true;
+    },
+    siteUrl: process.env.SITE_URL || undefined,
+    apiUrl: process.env.API_URL || undefined,
     now: () => new Date(),
   };
 }
