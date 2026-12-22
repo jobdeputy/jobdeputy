@@ -98,7 +98,7 @@ const LABEL_LINE = new RegExp(
 );
 /** A letter's sign-off, its writer's name on the next line. */
 export const SIGN_OFF =
-  /^(?:(?:with )?(?:(?:best|kind|kindest|warm|warmest|many) )?(?:regards|wishes|thanks)|thanks (?:and|&) (?:(?:best|kind|warm) )?regards|looking forward to (?:hearing from|meeting|speaking (?:to|with)|talking (?:to|with)) you(?: soon)?|(?:hope to )?(?:see|hear from) you soon|best|warmly|greetings|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|talk soon|speak soon|mit freundlichen grüßen|mfg|viele grüße|saludos|un saludo|cordialement|bien à vous|cordiali saluti)[\s,.!]*$/iu;
+  /^(?:(?:with )?(?:(?:best|kind|kindest|warm|warmest|many) )?(?:regards|wishes|thanks)|thanks (?:and|&) (?:(?:best|kind|warm) )?regards|(?:we )?look forward to your application|looking forward to (?:hearing from|meeting|speaking (?:to|with)|talking (?:to|with)) you(?: soon)?|(?:hope to )?(?:see|hear from) you soon|best|warmly|greetings|regards|thanks|thank you|cheers|sincerely|yours (?:sincerely|truly)|all the best|talk soon|speak soon|mit freundlichen grüßen|mfg|viele grüße|saludos|un saludo|cordialement|bien à vous|cordiali saluti)[\s,.!]*$/iu;
 /** "(she/her)": a person's pronouns, read past when looking for a name. */
 export const PRONOUNS = /\((?:she|he|they|ze|xe)\/[a-z]{2,5}\)/giu;
 /**

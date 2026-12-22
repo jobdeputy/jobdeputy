@@ -338,6 +338,17 @@ describe('scrubPersonalData, the gaps of #517', () => {
       'a @ ',
       '@\n',
       'a\n@',
+      'one ',
+      'one-',
+      '#LI-AB ',
+      'join Jane Doe’s ',
+      'application is reviewed by ',
+      'a.b/c (',
+      'a.b.c/',
+      'email a.b at ',
+      'a.b (a.',
+      'Phone: 415\n',
+      'zavinac ',
     ];
     for (const unit of units) {
       // Alone, and closed by what makes a pattern that ran to the end fail there.

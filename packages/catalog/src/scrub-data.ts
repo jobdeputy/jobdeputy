@@ -21,7 +21,7 @@ export const EMAIL = new RegExp(
   'giu',
 );
 /** An at sign in brackets or other marks: `[at]`, `(ät)`, `{arobase}`, `*at*`, `_at_`, `|at|`, `[a]`. */
-const AT_WORD = '(?:at|ät|@|arobase|arroba|chiocciola)';
+const AT_WORD = '(?:at|ät|@|arobase|arroba|chiocciola|zavin[aá][cč]|małpa|malpa|kukac)';
 const MARKED_AT = `(?:[[({<«*_|~] ?(?:${AT_WORD}|(?<=[[(])a) ?[\\])}>»*_|~]|AT_SIGN)`;
 const MARKED_DOT = `(?: ?[[({<«*_|~] ?(?:${DOT_WORD}|\\.) ?[\\])}>»*_|~] ?| ${DOT_WORD} )`;
 /**
@@ -65,6 +65,17 @@ export const ASKED_AT_EMAIL = new RegExp(
   `(?<=\\b(?:write to|e-?mail(?: to)?|mail(?: to)?|courriel|contact|reach(?: out to)?|message|applications?|(?:cv|resume|résumé|application)s? to)[:\\s]{1,3})(?!(?:us|me|our|the|them|him|her|you|team|hr|jobs|careers)\\b)[\\p{L}\\p{N}._%+-]{1,64} (?:at|[[({<] ?(?:at|ät|@|arobase) ?[\\])}>]) [\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){0,3}\\.${TLDS}(?![\\p{L}\\p{N}-])`,
   'giu',
 );
+/** "Email her at jane.doe (example.com)": the domain in brackets, after a word asking to write. */
+export const BRACKETED_DOMAIN_EMAIL = new RegExp(
+  `(?<=\\b(?:[Ee]-?mail|[Mm]ail|[Ww]rite)\\b[^\\n]{0,30} (?:at|to) )(?=[\\p{L}\\d-]{0,40}[._\\d])[\\p{Ll}\\d._-]{3,64} ?\\(@?[\\p{Ll}\\d-]{1,63}(?:\\.[\\p{Ll}\\d-]{1,63}){0,3}\\.${TLDS}\\)`,
+  'gu',
+);
+/** A page said to be a recruiter's or a hiring manager's ("github.com/janedoe (our hiring manager)"). */
+export const RECRUITERS_PAGE =
+  /(?<![\p{L}\p{N}./-])(?:https?:\/\/)?[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,3}\/[^\s()]{1,100} ?\((?:(?:our|the|your) )?(?:hiring manager|recruiter)\)/giu;
+/** A phone number in words ("four one five, five five five, …"): seven digits or more. */
+export const PHONE_IN_WORDS =
+  /(?<![\p{L}\p{N}])(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple)(?:[ ,.–-]{1,3}|(?![\p{L}\p{N}]))){7,15}(?![\p{L}\p{N}])/giu;
 export const PROFILE =
   /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?(?:linkedin\.com\/(?:in|pub|recruiter)\/|lnkd\.in\/|calendly\.com\/|cal\.com\/|zcal\.co\/|savvycal\.com\/|meetings\.hubspot\.com\/|t\.me\/|wa\.me\/|(?:api\.|web\.)?whatsapp\.com\/send|whatsapp:\/\/send)[^\s)\]]{0,200}/giu;
 /**

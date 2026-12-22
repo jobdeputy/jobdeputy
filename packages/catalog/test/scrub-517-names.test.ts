@@ -583,21 +583,7 @@ const HOLDOUT: Cases = [
 /** Still not seen: each needs a guess that would take more than it saves. */
 const KNOWN_GAPS: Cases = [
   ['moc.elpmaxe@enaj', /enaj/],
-  ['Email her at jane.doe (example.com)', /jane/],
-  ['four one five, five five five, zero one zero zero', /five five five/],
-  ['Phone: 415\n555-0100', /555/],
-  ['#LI-JD1\nJane Doe', /JD1/],
-  ['github.com/janedoe (our hiring manager)', /janedoe/],
-  ['Role owner: Sarah Lee', /Sarah/],
-  ['Reach me: Ondřej Dvořák, ondrej(zavinac)example.cz', /Ondřej|ondrej/],
-  ['Line management by Sipho Nkosi', /Sipho/],
-  ['You would join Emeka Obi’s team and report directly to them.', /Emeka/],
-  ['Referred by Rosa Alvarez? Tell us.', /Rosa/],
   ['xoxo Rosa', /Rosa/],
-  ['We look forward to your application! Rosa & Emeka', /Rosa|Emeka/],
-  ['Your application will be reviewed by Birgit Lindqvist.', /Birgit/],
-  ['Mokgadi Phiri, Recruiter, Example Corp', /Mokgadi/],
-  ['Mokgadi will be happy to answer your questions.', /Mokgadi/],
 ];
 
 /** Teams, titles, places, companies, products, headings and figures: left exactly as they are. */
@@ -910,6 +896,54 @@ describe('scrubPersonalData, the third review of #517', () => {
 
   it('keeps teams, titles, places, companies, products and figures as they are', () => {
     for (const line of KEPT) expect(scrubPersonalData(line), line).toBe(line);
+  });
+
+  // Closed on 2026-12-22: known gaps until then.
+  it.each<[string, RegExp]>([
+    ['Email her at jane.doe (example.com)', /jane/],
+    ['four one five, five five five, zero one zero zero', /five five five/],
+    ['Phone: 415\n555-0100', /555/],
+    ['#LI-JD1\nJane Doe', /JD1/],
+    ['github.com/janedoe (our hiring manager)', /janedoe/],
+    ['Role owner: Sarah Lee', /Sarah/],
+    ['Reach me: Ondřej Dvořák, ondrej(zavinac)example.cz', /Ondřej|ondrej/],
+    ['Line management by Sipho Nkosi', /Sipho/],
+    ['You would join Emeka Obi’s team and report directly to them.', /Emeka/],
+    ['Referred by Rosa Alvarez? Tell us.', /Rosa/],
+    ['We look forward to your application! Rosa & Emeka', /Rosa|Emeka/],
+    ['Your application will be reviewed by Birgit Lindqvist.', /Birgit/],
+    ['Mokgadi Phiri, Recruiter, Example Corp', /Mokgadi/],
+    ['Mokgadi will be happy to answer your questions.', /Mokgadi/],
+    ['Requisition owner: Birgit Lindqvist', /Birgit|Lindqvist/],
+    ['Call five five five, zero one zero, double nine', /five five/],
+    ['Tel: (415)\n555-0100', /555/],
+    ['Applications are screened by Heike Braun.', /Heike|Braun/],
+    ['You will be joining Thabo Nkosi’s platform team.', /Thabo|Nkosi/],
+  ])('no longer misses: %j', (input, data) => {
+    expect(scrubPersonalData(input)).not.toMatch(data);
+  });
+
+  // What the same rules must leave as it is.
+  it.each([
+    'Role owner: Platform team',
+    'Job owner: Finance',
+    'Your application will be reviewed by our hiring team.',
+    'Applications are screened by Acme Robotics.',
+    'Line management by the Head of Data.',
+    'Referred by a friend? Tell us.',
+    'You will join Google’s cloud team.',
+    'You will join Morgan Stanley’s risk team.',
+    '#LI-Remote',
+    '#LI-Hybrid',
+    'We look forward to your application!',
+    'One in three, two of five and one or two more.',
+    'Phone: 415\nFive years of experience.',
+    'Shift: 415\n555-0100 units',
+    'Email the team at Example (example.com)',
+    'github.com/example/robots (our open source work)',
+    'See example.com/jobs (the recruiter portal)',
+  ])('leaves %j as it is', (text) => {
+    expect(scrubPersonalData(text)).toBe(text);
   });
 
   it('pins the known gaps, so closing one is seen', () => {

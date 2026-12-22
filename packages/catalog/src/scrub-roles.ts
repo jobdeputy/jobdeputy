@@ -41,7 +41,8 @@ export const isFirstName = (word: string) => {
  */
 export function isPersonName(name: string): boolean {
   const words = name.split(' ');
-  const whole = name.toLowerCase();
+  // "Morgan Stanley's" is no more a person's than "Morgan Stanley".
+  const whole = name.toLowerCase().replace(/['’]s$/u, '');
   if (NOT_PEOPLE.has(whole) || NOT_PEOPLE.has(whole.replace(/\./g, ''))) return false;
   const first = words[0] ?? '';
   if (words.length === 1 && PLACES.has(bare(first))) return false;
@@ -185,7 +186,7 @@ const SEPARATOR = '["”*_]{0,3}\\s?(?::|=|\\t|\\||–|—|-(?=\\s)|(?<=\\s)-)["
 const LABELLED = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${LEAD}(?:${LABEL})${SEPARATOR}`, 'giu');
 /** Labels that head a list or a team as often: only a name that is a person's by itself. */
 const WEAK_LABELLED = new RegExp(
-  `(?<![\\p{L}\\p{N}\\p{M}])(?:hr|human resources|talent acquisition|manager|attention|questions|name|interviewer|reports? to|reporting to)${SEPARATOR}`,
+  `(?<![\\p{L}\\p{N}\\p{M}])(?:hr|human resources|talent acquisition|manager|attention|questions|name|interviewer|(?:role|job|vacancy|requisition|req) owner|reports? to|reporting to)${SEPARATOR}`,
   'giu',
 );
 const ENQUIRIES = new RegExp(
@@ -217,7 +218,7 @@ const REQUEST = new RegExp(
     '(?:(?:speak|talk|chat|connect|meet) (?:to|with)|get in (?:touch|contact) with)',
     '(?:(?:schedule|book|arrange|set up)(?: [\\p{L}\\d-]+){0,4} with)',
     '(?:drop (?:a|an) \\p{L}+ to|drop|give|apply (?:to|with|through|via)|c/o|fao|attn\\.?|posted by)',
-    '(?:work(?:ing)? under|managed by|supervised by|under the (?:supervision|direction|leadership|guidance) of)',
+    '(?:work(?:ing)? under|(?:line )?managed by|line management by|supervised by|referred by|interviewed by|under the (?:supervision|direction|leadership|guidance) of)',
     '(?:wenden sie sich(?: \\p{L}+){0,3} an|kontaktieren sie(?: bitte)?|contactez|contacter|écrivez à|contacte(?: con| a)?|contacta(?: con| a)?|contatta(?:re|te)?|scrivi a|neem contact op met|kontakta|skontaktuj się z|entre em contato com|fale com|steht ihnen|beantwortet(?: ihnen)?)',
     '(?:пишите|обращайтесь к|свяжитесь с)',
   ].join('|')})(?= )`,
@@ -232,6 +233,13 @@ const SENT_TO = [
   /(?<![\p{L}\p{N}])share(?:(?! with )[ ,/&\p{L}]){0,60} with(?= )/giu,
   /(?<![\p{L}\p{N}])(?:cv|curr[ií]culum|currículo|lebenslauf|bewerbung(?:en)?|candidatures?|candidatura)(?: \p{L}+){0,3} (?:à|a|an|para)(?= )/giu,
 ];
+/** "Your application will be reviewed by Birgit Lindqvist." */
+const READ_BY =
+  /(?<![\p{L}\p{N}])(?:applications?|cvs?|r[eé]sum[eé]s?)(?: \p{Ll}+){0,3} (?:reviewed|screened|assessed|handled|read) by(?= )/giu;
+/** "You would join Emeka Obi's team": whom one would work for. */
+const JOINS = /(?<![\p{L}\p{N}])join(?:ing)?(?= )/giu;
+/** The name is read with its "’s" (`WORD`). */
+const OWN_TEAM = /^['’]?s (?:\p{Ll}+ ){0,2}team(?!\p{L})/u;
 /** Whom the role reports to, a title before the name ("Reports to: CTO (Jane Doe)"). */
 const REPORTS_TO = /(?<![\p{L}\p{N}])report(?:s|ing)?(?: directly)? (?:in)?to\b[^.!?\n]{0,80}/giu;
 
@@ -336,6 +344,16 @@ export function* roleSpans(line: string): Generator<[number, number]> {
       if (people?.known || (sent && people !== undefined && people.words > 1)) {
         yield [found.index, people.end];
       }
+    }
+  }
+  for (const found of line.matchAll(READ_BY)) {
+    const people = peopleAt(line, from(found));
+    if (people?.known) yield [found.index, people.end];
+  }
+  for (const found of line.matchAll(JOINS)) {
+    const people = peopleAt(line, from(found));
+    if (people?.known && OWN_TEAM.test(line.slice(people.end - 2, people.end + 40))) {
+      yield [found.index, people.end];
     }
   }
   for (const found of line.matchAll(INTRODUCES)) {
