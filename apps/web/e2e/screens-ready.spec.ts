@@ -132,7 +132,9 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
           const note = (event: Event) => {
             const button = (event.target as Element).closest('button');
             if (button?.textContent !== 'Delete account') return;
-            root.dataset.pressed = root.hasAttribute('data-reading') ? 'too early' : 'once read';
+            const growing = '[data-slot="query-region-content"][aria-busy="true"]';
+            const early = root.hasAttribute('data-reading') || document.querySelector(growing);
+            root.dataset.pressed = early ? 'too early' : 'once read';
           };
           window.addEventListener('click', note, true);
         });

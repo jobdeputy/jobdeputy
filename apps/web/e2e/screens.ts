@@ -788,7 +788,16 @@ async function loaderGone(page: Page, screen: Screen) {
  * on a stopped clock (the gallery's skeleton is the shot there).
  */
 async function regionsRead(page: Page, screen: Screen) {
-  if (screen.clockUpTo !== undefined) return;
+  if (screen.clockUpTo === undefined) await settled(page);
+}
+
+/**
+ * The page as read, which moves no more by itself. #597: also before a walk clicks on a page just
+ * opened. A section's content takes its skeleton's place some time after its read has arrived, and
+ * Search's header grows once on a first visit: a button that moves between a click's press and its
+ * release gets no click (`Find jobs`, then nothing).
+ */
+async function settled(page: Page) {
   await page
     .locator('[data-slot="query-region-content"][aria-busy="true"]')
     .first()
@@ -823,6 +832,11 @@ export async function showScreen(page: Page, screen: Screen) {
   }
   await recordPresses(page);
   await page.goto(screen.path);
+  await withPresses(page, () => walk(page, screen));
+}
+
+/** From the page just opened to the screen, ready to be shot. */
+async function walk(page: Page, screen: Screen) {
   if (screen.clockUpTo !== undefined) {
     const ready = [screen.ready ?? []].flat();
     if (ready.length === 0) throw new Error(`${screen.name}: clockUpTo needs ready selectors.`);
@@ -862,9 +876,8 @@ export async function showScreen(page: Page, screen: Screen) {
       : page.getByRole('dialog')
     ).waitFor();
   }
-  const { steps } = screen;
-  if (steps) {
-    await withPresses(page, () => steps(page));
+  if (screen.steps) {
+    await screen.steps(page);
   }
   for (const ready of [screen.ready ?? []].flat()) {
     await page.locator(ready).first().waitFor();
@@ -1192,6 +1205,7 @@ async function toLookingForEdit(page: Page) {
 /** A jobs tab (#52), from the tab row. */
 async function openTab(page: Page, name: 'Search' | 'Matches' | 'Applications') {
   await page.getByRole('navigation', { name: 'Jobs' }).getByRole('link', { name }).click();
+  await settled(page);
 }
 
 /** The Search tab (#52) before any link: Find jobs, and an empty history. */
@@ -1757,13 +1771,13 @@ async function toJobsAiUsedUp(page: Page) {
 async function toSignedIn(page: Page) {
   await toJobs(page);
   await openProfile(page);
-  await readsDone(page);
+  await settled(page);
 }
 
 /** A form's save, said and read again: the page moves no more, for the next click (#597). */
 async function saved(page: Page, words: string) {
   await page.getByText(words).waitFor();
-  await readsDone(page);
+  await settled(page);
 }
 
 /** The Profile page, from the navigation (its sections may still be reading). */
