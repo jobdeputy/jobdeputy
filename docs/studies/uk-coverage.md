@@ -51,3 +51,35 @@ Each is linked exactly as it was opened, with the person's own keywords in place
 - **No results today** (the address is right): Uber, Jaguar Land Rover, Virgin Media O2.
 - **Blocked**: Capgemini (results never loaded; to check in a normal browser).
 - **Workday, not opened**: Lloyds Banking Group, John Lewis Partnership.
+
+## 2026-12-22, batch 3
+
+50 more UK sites were opened the same way, in an ordinary browser, each with "software engineer". 13 work and are now linked for GB, so GB has 50 links:
+
+| UK rank | Employer | Results | The address |
+|---|---|---|---|
+| 8 | NatWest Group | 9 | its `/in/country/united-kingdom` path (a plain search mixes in India) |
+| 21 | Vodafone | 24 | Eightfold, `location=United Kingdom` |
+| 38 | BAE Systems | 13 | its "software engineering jobs in the UK" page, a category; no keywords |
+| 39 | Rolls-Royce | 7 | `country=United Kingdom` before the keywords |
+| 41 | Leonardo UK | 275 | its UK site (the keywords match loosely) |
+| 42 | QinetiQ | 232 | `q=` (not `keywords=`) and `locationsearch=United Kingdom` |
+| 57 | Avanade | 47 | its en-gb page filters to the UK but ignores the keywords; no keywords (its US link stays its Workday site) |
+| 58 | Sopra Steria UK | 34 | its UK site |
+| 65 | Kainos | 46 | `qcountry=United Kingdom` |
+| 86 | Arm | 337 | `l=United Kingdom` |
+| 88 | Just Eat Takeaway | 15 | `qcountry=United Kingdom` |
+| 89 | Publicis Sapient | 17 | `country=United Kingdom` (beside its India address) |
+| 95 | Standard Chartered | 9 | `locationsearch=United Kingdom` (beside its India address) |
+
+Not linked:
+
+- **On Greenhouse** (they work, but belong in the catalog as boards, not as links): Sony Interactive Entertainment, Monzo, Deliveroo.
+- **Already linked**: Amazon (its UK search works: 26 results).
+- **Weak** (no UK filter, few or unrelated results, or no keyword in the address): Tesco, Ocado Group, BBC, GCHQ, Thales UK, CACI UK, Version 1, Softcat, Electronic Arts, Rockstar Games, Checkout.com, FDM Group.
+- **Keywords ignored**: Sainsbury's, Nationwide Building Society, Wise, UBS.
+- **Wrong country** (the country filter is dropped): DXC Technology, Civica, Experian, Revolut, Starling Bank.
+- **No results**: Kyndryl, Sage.
+- **Blocked** (a bot check, 403 or a page that never loads): Capgemini UK, Capita, Santander UK, Aviva.
+- **No search address found**: Legal & General, Computacenter, bet365, Kraken Technologies.
+- **Workday, not opened**: The Access Group, Leidos UK.

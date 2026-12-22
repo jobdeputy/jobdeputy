@@ -655,6 +655,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
  * America (whose Workday site, `lateral-us`, is for the US only: `employersFor` gives its India
  * address in its place). Bosch's and Bank of America's searches want the keywords amid their query,
  * so `inPath` holds the query, as those sites write it.
+ * #558, 2026-12-22, batch 3: NatWest Group to Just Eat Takeaway, and Standard Chartered's and
+ * Publicis Sapient's UK addresses, opened in a browser the same way, each as written here.
+ * BAE Systems' is its software engineering jobs in the UK, a category rather than a search, and
+ * Avanade's filters to the UK but ignores the keywords: both take none, as Sky's (Avanade keeps
+ * its Workday site in the US, as Bank of America does). Rolls-Royce's wants the country before
+ * the keywords, so `inPath` holds the query.
  */
 export const ABROAD_SITES: readonly AbroadEmployer[] = [
   {
@@ -787,6 +793,105 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
     },
   },
   {
+    company: 'NatWest Group',
+    abroad: {
+      GB: {
+        url: 'https://jobs.natwestgroup.com/search/jobs/in/country/united-kingdom',
+        search: { keywords: 'q', plus: true },
+      },
+    },
+  },
+  {
+    company: 'Vodafone',
+    abroad: {
+      GB: {
+        url: 'https://jobs.vodafone.com/careers',
+        search: { keywords: 'query', with: { location: 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'BAE Systems',
+    abroad: {
+      GB: {
+        url: 'https://jobsearch.baesystems.com/browse-jobs/software-engineering-jobs',
+        search: {},
+      },
+    },
+  },
+  {
+    company: 'Rolls-Royce',
+    abroad: {
+      GB: {
+        url: 'https://careers.rolls-royce.com/en/jobs',
+        search: { inPath: '?country=United+Kingdom&search={words}', plus: true },
+      },
+    },
+  },
+  {
+    company: 'Leonardo UK',
+    abroad: {
+      GB: {
+        url: 'https://careers.uk.leonardo.com/gb/en/search-results',
+        search: { keywords: 'keywords' },
+      },
+    },
+  },
+  {
+    company: 'QinetiQ',
+    abroad: {
+      GB: {
+        url: 'https://careers.qinetiq.com/search',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' }, plus: true },
+      },
+    },
+  },
+  {
+    company: 'Avanade',
+    abroad: {
+      GB: {
+        url: 'https://www.avanade.com/en-gb/career/search-jobs?keywords=software+engineer&country=United+Kingdom',
+        search: {},
+      },
+    },
+  },
+  {
+    company: 'Sopra Steria UK',
+    abroad: {
+      GB: {
+        url: 'https://careers.soprasteria.co.uk/uk/en/search-results',
+        search: { keywords: 'keywords' },
+      },
+    },
+  },
+  {
+    company: 'Kainos',
+    abroad: {
+      GB: {
+        url: 'https://careers.kainos.com/gb/en/search-results',
+        search: { keywords: 'keywords', with: { qcountry: 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'Arm',
+    abroad: {
+      GB: {
+        url: 'https://careers.arm.com/search-jobs',
+        search: { keywords: 'k', with: { l: 'United Kingdom' }, plus: true },
+      },
+    },
+  },
+  {
+    company: 'Just Eat Takeaway',
+    abroad: {
+      GB: {
+        url: 'https://careers.justeattakeaway.com/global/en/search-results',
+        search: { keywords: 'keywords', with: { qcountry: 'United Kingdom' } },
+      },
+    },
+  },
+  {
     company: 'Infosys',
     abroad: {
       IN: {
@@ -816,6 +921,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
   {
     company: 'Standard Chartered',
     abroad: {
+      GB: {
+        url: 'https://jobs.standardchartered.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' }, plus: true },
+      },
       IN: {
         url: 'https://jobs.standardchartered.com/search/',
         search: { keywords: 'q', with: { locationsearch: 'India' } },
@@ -825,6 +934,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
   {
     company: 'Publicis Sapient',
     abroad: {
+      GB: {
+        url: 'https://careers.publicissapient.com/job-search',
+        search: { keywords: 'keywords', with: { country: 'United Kingdom' }, plus: true },
+      },
       IN: {
         url: 'https://careers.publicissapient.com/job-search',
         search: { keywords: 'keyword', with: { country: 'India' } },
