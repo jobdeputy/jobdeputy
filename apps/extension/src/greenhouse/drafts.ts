@@ -26,6 +26,33 @@ export const POLL_LIMIT_MS = 5 * 60_000;
 /** A field limit the API takes (a larger one, a framework's default, is no limit at all). */
 const MAX_LIMIT = 100_000;
 
+/** A form's long answer, as the drafts read and fill it. */
+export interface DraftField {
+  key: string;
+  label: string;
+  element: HTMLTextAreaElement;
+  /** Where its outline goes. */
+  wrapper: HTMLElement;
+  empty: boolean;
+}
+
+/** What differs by job site: a form's long answers, and the job its page is for. */
+export interface DraftPage {
+  fields(form: ParentNode): DraftField[];
+  /** Null when it couldn't be read now: nothing is asked for. */
+  job(): DraftJob | null | Promise<DraftJob | null>;
+}
+
+/** Greenhouse's long answers. */
+function greenhouseFields(form: ParentNode): DraftField[] {
+  return scan(form).flatMap((field): DraftField[] => {
+    const [element] = field.elements;
+    if (!(element instanceof HTMLTextAreaElement)) return [];
+    const { key, label } = field;
+    return [{ key, label, element, wrapper: wrapperOf(element), empty: isEmpty(field) }];
+  });
+}
+
 /**
  * The form's open questions AI may draft: empty long answers, as `draftable` says, at most as
  * many as one run drafts (the rest wait for the next click), and none a run already found no
@@ -34,15 +61,15 @@ const MAX_LIMIT = 100_000;
 export function draftQuestions(
   form: ParentNode,
   skip: ReadonlySet<string> = new Set(),
+  fields: DraftPage['fields'] = greenhouseFields,
 ): DraftQuestion[] {
   const questions: DraftQuestion[] = [];
-  for (const field of scan(form)) {
-    const [element] = field.elements;
-    if (!(element instanceof HTMLTextAreaElement) || !isEmpty(field)) continue;
+  for (const field of fields(form)) {
+    if (!field.empty) continue;
     if (skip.has(field.key) || field.key.length > ANSWER_FIELD_ID_CHARS) continue;
     if (!field.label || !draftable({ id: field.key, label: field.label, kind: 'text' })) continue;
     const question = field.label.slice(0, ANSWER_QUESTION_CHARS);
-    const limit = element.maxLength;
+    const limit = field.element.maxLength;
     questions.push({
       id: field.key,
       question,
@@ -91,6 +118,7 @@ export function placeDrafts(
   form: ParentNode,
   answers: Record<string, string | null>,
   color: string,
+  fields: DraftPage['fields'] = greenhouseFields,
 ): number {
   const doc = (form as Node).ownerDocument ?? (form as Document);
   if (!doc.getElementById('jobdeputy-draft-style')) {
@@ -100,15 +128,13 @@ export function placeDrafts(
     doc.head.append(style);
   }
   let placed = 0;
-  for (const field of scan(form)) {
-    const draft = answers[field.key];
-    const [element] = field.elements;
-    if (!draft || !(element instanceof HTMLTextAreaElement) || !isEmpty(field)) continue;
+  for (const { key, element, wrapper, empty } of fields(form)) {
+    const draft = answers[key];
+    if (!draft || !empty) continue;
     if (!setText(element, draft)) continue;
     placed += 1;
     // Unchanged, it's the AI's words (never offered to save as the person's): by key and text.
-    rememberDraft(field.key, draft);
-    const wrapper = wrapperOf(element);
+    rememberDraft(key, draft);
     wrapper.setAttribute(DRAFT_MARK, '');
     // The outline goes once the person types in it (their own events only, not the page's).
     const typed = (event: Event) => {
@@ -176,14 +202,17 @@ export async function runDrafts(
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
   /** False once the panel that started the run is gone: nothing more is asked or placed. */
   alive: () => boolean = () => true,
+  page: DraftPage = { fields: greenhouseFields, job: () => pageJob(doc, companyKey) },
 ): Promise<DraftsOutcome> {
   let documentId = state.pending;
   if (!documentId) {
-    const questions = draftQuestions(form(), state.refused);
+    const questions = draftQuestions(form(), state.refused, page.fields);
     if (questions.length === 0) return { ok: true, placed: 0, none: 0, retry: 0, asked: false };
+    const job = await page.job();
+    if (!job || !alive()) return { ok: false, reason: 'failed' };
     const asked = (await send({
       type: 'draft-answers',
-      job: pageJob(doc, companyKey),
+      job,
       questions,
     }).catch(() => null)) as DraftsAnswer | null;
     if (!asked) return { ok: false, reason: 'failed' };
@@ -220,7 +249,8 @@ export async function runDrafts(
     failures = 0;
     if (now.state === 'drafting' || now.state === 'started' || now.state === 'busy') continue;
     // A run found under way: its questions are the ones a click would ask now.
-    const asking = state.asking ?? draftQuestions(form(), state.refused).map((q) => q.id);
+    const asking =
+      state.asking ?? draftQuestions(form(), state.refused, page.fields).map((q) => q.id);
     state.pending = undefined;
     state.asking = undefined;
     if (now.state === 'gone') return { ok: false, reason: 'stopped' };
@@ -234,7 +264,7 @@ export async function runDrafts(
     // A partial run's nulls ran out of tries: worth another click. Otherwise, refusals.
     if (now.result === 'ok') for (const id of nulls) state.refused.add(id);
     const drafted = Object.keys(now.answers).length - nulls.length;
-    const placed = placeDrafts(form(), now.answers, color);
+    const placed = placeDrafts(form(), now.answers, color, page.fields);
     // Drafts came, but their fields had answers by then (or the form changed): none went in.
     if (placed === 0 && drafted > 0) return { ok: false, reason: 'changed' };
     const partial = now.result === 'partial';

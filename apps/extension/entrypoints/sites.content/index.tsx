@@ -6,11 +6,13 @@ import {
 } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
+import { type DraftsState, draftQuestions, runDrafts } from '../../src/greenhouse/drafts.ts';
 import { Panel } from '../../src/greenhouse/panel.tsx';
 import { runFill } from '../../src/greenhouse/run.ts';
 import type { ContentRequest } from '../../src/messages.ts';
 import type { NewAnswersState, SaveAnswersResult } from '../../src/new-answers.ts';
 import type { Application } from '../../src/record.ts';
+import { sitePage } from '../../src/sites/drafts.ts';
 import { fillSite, goToSlot, watchSite } from '../../src/sites/engine.ts';
 import { siteAt } from '../../src/sites/index.ts';
 import { answersGiven, isSubmit } from '../../src/sites/new-answers.ts';
@@ -122,6 +124,8 @@ export default defineContentScript({
       if (!root || ctx.isInvalid || at !== shown) return;
       const form = site.form;
       const current = () => findRoot() ?? root;
+      const page = sitePage(form, address, document);
+      const drafting: DraftsState = { refused: new Set() };
       const next = await createShadowRootUi<Root>(ctx, {
         name: 'jobdeputy-panel',
         css,
@@ -150,6 +154,28 @@ export default defineContentScript({
                   (data) => fillSite(form, current(), data),
                 )
               }
+              // #160: AI drafts of the form's open questions, outlined in the panel's blue.
+              {...(site.drafts
+                ? {
+                    drafts: {
+                      count: () => draftQuestions(current(), drafting.refused, page.fields).length,
+                      pending: () => drafting.pending !== undefined,
+                      run: () =>
+                        runDrafts(
+                          current,
+                          document,
+                          posting.companyKey,
+                          (request) => browser.runtime.sendMessage(request),
+                          getComputedStyle(host).getPropertyValue('--color-blue').trim(),
+                          drafting,
+                          undefined,
+                          // Stops once this panel is gone (another posting, the extension reloaded).
+                          () => at === shown && !ctx.isInvalid,
+                          page,
+                        ),
+                    },
+                  }
+                : {})}
             />,
           );
           return panel;

@@ -24,6 +24,8 @@ export interface Site {
   confirmation?: (address: string) => Posting | null;
   /** The button that submits its form, where a page after it can offer to save new answers. */
   submit?: string;
+  /** AI may draft its open questions: the posting's page describes the job (`drafts.ts`). */
+  drafts?: boolean;
   /** The form sends the résumé to the site as soon as it is added: the panel says so first. */
   sendsFileAtOnce?: boolean;
 }
@@ -36,8 +38,9 @@ export const SITES: Record<OptionalSite, Site> = {
     posting: leverPosting,
     confirmation: leverConfirmation,
     submit: '#btn-submit',
+    drafts: true,
   },
-  ashby: { id: 'ashby', form: ashby, root: ASHBY_FORM, posting: ashbyPosting },
+  ashby: { id: 'ashby', form: ashby, root: ASHBY_FORM, posting: ashbyPosting, drafts: true },
   smartrecruiters: {
     id: 'smartrecruiters',
     form: smartrecruiters,

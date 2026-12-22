@@ -40,6 +40,7 @@ export function textSlot(base: Base, field: HTMLInputElement | HTMLTextAreaEleme
     kind: 'text',
     empty: () => field.value.trim() === '',
     answer: () => field.value,
+    ...(field instanceof HTMLTextAreaElement ? { long: field } : {}),
     setText: (value) => setText(field, value),
     focus: () => field.focus({ preventScroll: true }),
   };
