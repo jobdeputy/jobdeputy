@@ -6,6 +6,7 @@ import {
   type FilterRole,
   type FilterSearch,
   filterJob,
+  levelFit,
   payMeets,
   tokens,
 } from '../src/job-filter.js';
@@ -127,6 +128,26 @@ describe('code filter: titles', () => {
     expect(verdict(job(other), profile({ roles: [role({ title })] }))).toBe(
       'not_relevant title_no_match',
     );
+  });
+
+  // A word every JavaScript object has an entry for: it stopped the filter, and the whole search.
+  it('reads a title, a role or an excluded word with "constructor" like any other', () => {
+    const software = profile({ roles: [role({ title: 'Software engineer' })] });
+    expect(verdict(job('Puzzle Constructor'), software)).toBe('not_relevant title_no_match');
+    expect(verdict(job('Senior Constructor, Software Engineer'), software)).toMatch(/^candidate/);
+    const puzzles = profile({ roles: [role({ title: 'Constructor' })] });
+    expect(verdict(job('Puzzle Constructor'), puzzles)).toBe('candidate title_match');
+    // Right after the role's own words, where a grade would be ("Software Engineer II").
+    const senior = profile({
+      roles: [role({ title: 'Software engineer', seniority: ['senior'] })],
+    });
+    const after = job('Software Engineer Constructor');
+    expect(verdict(after, senior)).toBe(verdict(job('Software Engineer'), senior));
+    expect(levelFit(senior)(after, filterJob(after, senior))).toBe('not_said');
+    const titled = profile({ roles: [role({ title: 'Senior software engineer' })] });
+    expect(levelFit(titled)(after, filterJob(after, titled))).toBe('not_said');
+    const none = profile({ roles: [role({ title: 'Constructor', exclude: ['constructor'] })] });
+    expect(verdict(job('Puzzle Constructor'), none)).toMatch(/^not_relevant excluded_word/);
   });
 
   it('reads the level of a grade joined to a short form, as when it is apart', () => {
