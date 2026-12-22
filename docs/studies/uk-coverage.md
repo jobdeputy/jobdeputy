@@ -8,7 +8,7 @@ Employers are ordered by their UK headcount band in the gender pay gap service's
 
 ## The links checked in a browser on 2026-12-22
 
-Before this, the UK had 10 links, all Workday sites whose address filters no country (Barclays, Accenture, Citi, Salesforce, HP, FIS, Morgan Stanley, Mastercard, Visa, Expedia). On 2026-12-22, 36 UK addresses were opened in a real browser (never by our bot), each with the keywords "software engineer":
+Before this, the UK had 10 links, all Workday sites whose address filters no country (Barclays, Accenture, Citi, Salesforce, HP, FIS, Morgan Stanley, Mastercard, Visa, Expedia). On 2026-12-22, 36 UK addresses were opened one by one in an ordinary browser at a person's pace (no JobDeputy server or worker code ever calls these sites), each with the keywords "software engineer":
 
 - **The UK versions of the US links (28).** Each was built from the US link's parameters or from public search results, then opened. Where the proposed address was global or wrong, the UK filter was picked in the site's own search box and the address it wrote was reopened directly (Bloomberg, Cognizant, TCS, Deloitte, SAP, Wipro, TikTok).
 - **UK employers with no US link (10).** Their sites were found by web search, then opened, except the two on Workday (Lloyds, John Lewis), which were not.
