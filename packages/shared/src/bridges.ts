@@ -315,7 +315,10 @@ export interface SiteSearch {
    * or the query, for one that wants them amid it (`?country=in&search={words}`). No keywords: none.
    */
   inPath?: string | undefined;
-  /** #557: spaces written `+`, as the site's own search form writes them (`q=software+engineer`). */
+  /**
+   * #557: spaces written `+`, as the site's own search form writes them (`q=software+engineer`);
+   * #558: in `inPath` too (`?country=United+Kingdom&search={words}`).
+   */
   plus?: true | undefined;
 }
 
@@ -335,13 +338,13 @@ function siteSearchUrl(page: string, search: SiteSearch, keywords: string | unde
   if (inPath) return `${page}${search.path}${inPath}/`;
   // Words with a letter or digit only: `..` would name another page.
   const asIs = search.inPath !== undefined && /[a-z0-9]/i.test(words) ? search.inPath : '';
-  const at = page + asIs.replace('{words}', () => encodeURIComponent(words));
+  const encode = (value: string) =>
+    search.plus ? encodeURIComponent(value).replaceAll('%20', '+') : encodeURIComponent(value);
+  const at = page + asIs.replace('{words}', () => encode(words));
   const query = {
     ...(words && search.keywords ? { [search.keywords]: words } : {}),
     ...search.with,
   };
-  const encode = (value: string) =>
-    search.plus ? encodeURIComponent(value).replaceAll('%20', '+') : encodeURIComponent(value);
   const pairs = Object.entries(query).map(([key, value]) => `${key}=${encode(value)}`);
   return pairs.length > 0 ? `${at}?${pairs.join('&')}` : at;
 }

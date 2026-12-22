@@ -13,6 +13,9 @@ import { WORKDAY_EMPLOYERS } from '../src/workday-employers.js';
 
 const ALL: readonly ListedEmployer[] = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES];
 
+/** Employers in `ABROAD_SITES` that the US links at their Workday site (US-only or not). */
+const SITES_IN_US = new Set(['Bank of America', 'Avanade']);
+
 describe('the employers linked per country (#558)', () => {
   it('names only employers of the lists, each at its own address there or a Workday site that filters no country', () => {
     for (const [country, ranks] of Object.entries(RANKED_EMPLOYERS) as [
@@ -48,8 +51,8 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(37);
-    expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'Marks & Spencer']);
+    expect(gb).toHaveLength(50);
+    expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
   it('ranks each one once, from 1 to 100', () => {
@@ -187,9 +190,10 @@ describe('the UK addresses opened in a browser (#558)', () => {
   it('leaves the US addresses as they were', () => {
     const us = new Map(employersFor('US', ALL).map((e) => [e.company, e]));
     // An employer linked only outside the US is not linked in the US. #559: Bank of America is
-    // linked in the US at its Workday site, and in India at its own India address.
+    // linked in the US at its Workday site, and in India at its own India address; #558, batch 3:
+    // Avanade in the US at its Workday site, and in the UK at its own UK address.
     for (const { company } of ABROAD_SITES) {
-      expect(us.has(company), company).toBe(company === 'Bank of America');
+      expect(us.has(company), company).toBe(SITES_IN_US.has(company));
     }
     const usLinks = Object.fromEntries(
       largeEmployerBridges([...us.values()], { keywords: 'software engineer' }).map((link) => [
@@ -215,6 +219,176 @@ describe('the UK addresses opened in a browser (#558)', () => {
     );
     expect(usLinks['Tata Consultancy Services']).toBe(
       'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
+    );
+  });
+});
+
+/**
+ * #558, batch 3: 13 more UK addresses, opened in a browser on 2026-12-22 and seen to list UK jobs,
+ * each as written in `docs/studies/uk-coverage.md` for "software engineer", with its UK rank.
+ * BAE Systems' and Avanade's take no keywords.
+ */
+const CHECKED_GB_3: Readonly<Record<string, readonly [number, string]>> = {
+  'NatWest Group': [
+    8,
+    'https://jobs.natwestgroup.com/search/jobs/in/country/united-kingdom?q=software+engineer',
+  ],
+  Vodafone: [
+    21,
+    'https://jobs.vodafone.com/careers?query=software%20engineer&location=United%20Kingdom',
+  ],
+  'BAE Systems': [38, 'https://jobsearch.baesystems.com/browse-jobs/software-engineering-jobs'],
+  'Rolls-Royce': [
+    39,
+    'https://careers.rolls-royce.com/en/jobs?country=United+Kingdom&search=software+engineer',
+  ],
+  'Leonardo UK': [
+    41,
+    'https://careers.uk.leonardo.com/gb/en/search-results?keywords=software%20engineer',
+  ],
+  QinetiQ: [
+    42,
+    'https://careers.qinetiq.com/search?q=software+engineer&locationsearch=United+Kingdom',
+  ],
+  Avanade: [
+    57,
+    'https://www.avanade.com/en-gb/career/search-jobs?keywords=software+engineer&country=United+Kingdom',
+  ],
+  'Sopra Steria UK': [
+    58,
+    'https://careers.soprasteria.co.uk/uk/en/search-results?keywords=software%20engineer',
+  ],
+  Kainos: [
+    65,
+    'https://careers.kainos.com/gb/en/search-results?keywords=software%20engineer&qcountry=United%20Kingdom',
+  ],
+  Arm: [86, 'https://careers.arm.com/search-jobs?k=software+engineer&l=United+Kingdom'],
+  'Just Eat Takeaway': [
+    88,
+    'https://careers.justeattakeaway.com/global/en/search-results?keywords=software%20engineer&qcountry=United%20Kingdom',
+  ],
+  'Publicis Sapient': [
+    89,
+    'https://careers.publicissapient.com/job-search?keywords=software+engineer&country=United+Kingdom',
+  ],
+  'Standard Chartered': [
+    95,
+    'https://jobs.standardchartered.com/search/?q=software+engineer&locationsearch=United+Kingdom',
+  ],
+};
+
+describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
+  const gb = employersFor('GB', ALL, ABROAD_SITES);
+  const links = largeEmployerBridges(gb, { keywords: 'software engineer' });
+  const built = (employers: readonly LinkedEmployer[], keywords = 'software engineer') =>
+    largeEmployerBridges(employers, { keywords }).map((l) => [l.company, l.url]);
+
+  it('gives each one for GB, as it was opened, at its UK rank', () => {
+    expect(Object.keys(CHECKED_GB_3)).toHaveLength(13);
+    const given = Object.fromEntries(links.map((link) => [link.company, link.url]));
+    for (const [company, [rank, url]] of Object.entries(CHECKED_GB_3)) {
+      expect(given[company], company).toBe(url);
+      expect(GB_EMPLOYERS[company], company).toBe(rank);
+    }
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(50);
+  });
+
+  it('puts them among the UK list by rank', () => {
+    const at = (company: string) => gb.findIndex((e) => e.company === company);
+    expect(gb.map((e) => e.company).slice(0, 5)).toEqual([
+      'BT',
+      'PwC',
+      'Barclays',
+      'NatWest Group',
+      'Marks & Spencer',
+    ]);
+    // Sky (19), Vodafone (21), TCS (22); Bloomberg (34), BAE Systems (38) ... QinetiQ (42),
+    // Microsoft (45); Eviden (56), Avanade (57), Sopra Steria UK (58), Wipro (61); HCLTech (62),
+    // Kainos (65), FIS (74); TikTok (76), Arm (86), Just Eat Takeaway (88), Publicis Sapient (89),
+    // Goldman Sachs (91); Morgan Stanley (92), Standard Chartered (95), Mastercard (96).
+    const order = [
+      'Sky',
+      'Vodafone',
+      'Tata Consultancy Services',
+      'Bloomberg',
+      'BAE Systems',
+      'Rolls-Royce',
+      'Leonardo UK',
+      'QinetiQ',
+      'Microsoft',
+      'Eviden (Atos)',
+      'Avanade',
+      'Sopra Steria UK',
+      'Wipro',
+      'HCLTech',
+      'Kainos',
+      'FIS',
+      'TikTok',
+      'Arm',
+      'Just Eat Takeaway',
+      'Publicis Sapient',
+      'Goldman Sachs',
+      'Morgan Stanley',
+      'Standard Chartered',
+      'Mastercard',
+    ];
+    const places = order.map(at);
+    for (const [i, place] of places.entries()) expect(place, order[i]).toBeGreaterThanOrEqual(0);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  it('opens BAE Systems’ and Avanade’s page as it is, whatever the keywords', () => {
+    const fixed = gb.filter((e) => e.company === 'BAE Systems' || e.company === 'Avanade');
+    expect(built(fixed, 'data analyst')).toEqual(built(fixed));
+    expect(built(fixed, '')).toEqual(built(fixed));
+  });
+
+  it('writes Rolls-Royce’s keywords after its country, with `+` for a space', () => {
+    const rr = gb.filter((e) => e.company === 'Rolls-Royce');
+    expect(built(rr, 'C++ developer')[0]?.[1]).toBe(
+      'https://careers.rolls-royce.com/en/jobs?country=United+Kingdom&search=C%2B%2B+developer',
+    );
+    expect(built(rr, '')[0]?.[1]).toBe('https://careers.rolls-royce.com/en/jobs');
+  });
+
+  it('leaves the US and India addresses as they were', () => {
+    // The same lists without the batch's UK addresses: every US and India link stays the same.
+    const added = new Set(Object.keys(CHECKED_GB_3));
+    const beforeAbroad = ABROAD_SITES.flatMap((e): AbroadEmployer[] => {
+      if (!added.has(e.company)) return [e];
+      const { GB: _uk, ...rest } = e.abroad;
+      return Object.keys(rest).length > 0 ? [{ ...e, abroad: rest }] : [];
+    });
+    expect(ABROAD_SITES.length - beforeAbroad.length).toBe(11);
+    // `plus` in `inPath` is new with Rolls-Royce: no other address, US or India, has both.
+    const both = [...ALL, ...ABROAD_SITES].flatMap((e) =>
+      [
+        ...('search' in e && e.search ? [e.search] : []),
+        ...Object.values(e.abroad ?? {}).map((a) => a.search),
+      ]
+        .filter((search) => search.inPath !== undefined && search.plus)
+        .map(() => e.company),
+    );
+    expect(both).toEqual(['Rolls-Royce']);
+    expect(employersFor('US', ALL)).toHaveLength(ALL.length);
+    expect(built(employersFor('IN', ALL, ABROAD_SITES))).toEqual(
+      built(employersFor('IN', ALL, beforeAbroad)),
+    );
+    const us = Object.fromEntries(built(employersFor('US', ALL)));
+    for (const company of added) {
+      if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
+    }
+    // Avanade's US link stays its Workday site; the UK gets its own UK address in its place.
+    expect(us.Avanade).toBe(
+      'https://accenture.wd103.myworkdayjobs.com/avanadecareers?q=software%20engineer',
+    );
+    expect(gb.filter((e) => e.company === 'Avanade')).toHaveLength(1);
+    const india = Object.fromEntries(built(employersFor('IN', ALL, ABROAD_SITES)));
+    expect(india['Standard Chartered']).toBe(
+      'https://jobs.standardchartered.com/search/?q=software%20engineer&locationsearch=India',
+    );
+    expect(india['Publicis Sapient']).toBe(
+      'https://careers.publicissapient.com/job-search?keyword=software%20engineer&country=India',
     );
   });
 });
@@ -321,7 +495,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     expect(withIn).toHaveLength(20);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
-      if (company !== 'Bank of America') expect(us[company], company).toBeUndefined();
+      if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
     }
     expect(us.Wipro).toBe(
       'https://careers.wipro.com/search/?q=software%20engineer&locationsearch=United%20States',
