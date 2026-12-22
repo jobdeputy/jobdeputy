@@ -904,34 +904,71 @@ const ASIDE = new Set('software lead intern internship graduate grad new co op c
 const jobWordsOf = (text: string): string[] =>
   titleWords(text.replace(/(\w{3})\+/g, '$1')).filter((w) => !ASIDE.has(w));
 
+/** A role's title, read once for every job. */
+interface RoleName {
+  asked: Set<string>;
+  wanted: string[];
+  /** Whether `ASIDE` is left out: not from "Engineering lead", as "engineer" alone names no job. */
+  aside: boolean;
+}
+function roleName(role: string): RoleName {
+  const core = jobWordsOf(role);
+  const aside = core.length > 1;
+  return { asked: new Set(tokens(role)), wanted: aside ? core : titleWords(role), aside };
+}
+
+/** A job's title, read once for every role: its parts' words, and each part's fields. */
+interface TitleRead {
+  /** The other jobs (`OTHER_JOBS`) its first part says. */
+  others: string[];
+  /** Its parts that say nothing but other jobs: "Data Engineering - Director". */
+  alone: string[][];
+  /** Each part's words, read whole, field by field, and each field with the job's own word. */
+  ways: (aside: boolean) => string[][];
+}
+function readTitle(title: string): TitleRead {
+  const parts = title.split(TITLE_PARTS).filter((part) => /\S/.test(part));
+  const waysOf = (read: (text: string) => string[]) =>
+    parts.flatMap((part) => {
+      const fields = part.split(SIDE_BY_SIDE).map(read);
+      if (fields.length === 1) return fields;
+      const job = fields.at(-1)?.at(-1);
+      // "AI/ML Engineer" is an AI engineer and an ML engineer.
+      return [read(part), ...fields, ...(job ? fields.map((f) => [...f, job]) : [])];
+    });
+  let core: string[][] | undefined;
+  let whole: string[][] | undefined;
+  return {
+    // In the first part, or as a part of its own: not the "Ads Manager" a job works on.
+    others: tokens(parts[0] ?? '').filter((w) => OTHER_JOBS.has(w)),
+    alone: parts
+      .map(titleWords)
+      .filter((words) => words.length > 0 && words.every((w) => OTHER_JOBS.has(w))),
+    ways: (aside) => {
+      if (aside) {
+        core ??= waysOf(jobWordsOf);
+        return core;
+      }
+      whole ??= waysOf(titleWords);
+      return whole;
+    },
+  };
+}
+
 /**
  * #755: whether a title names the role, or only has its words about something else ("Data Center
  * Engineer" for a data engineer). It names it when one part has the role's words together and in
  * order ("Applied AI Engineer"), or when the parts that say nothing else have them all, in any
  * order ("Software Engineer, Backend", "Manager of Engineering").
  */
-function namesRole(title: string, role: string): boolean {
-  const parts = title.split(TITLE_PARTS).filter((part) => /\S/.test(part));
-  const asked = new Set(tokens(role));
-  const isOther = (word: string) => OTHER_JOBS.has(word) && !asked.has(word);
-  // In the first part, or as a part of its own: "Data Engineering - Director", not "Ads Manager".
-  if (tokens(parts[0] ?? '').some(isOther)) return false;
-  const alone = parts.map(titleWords).filter((words) => words.length > 0);
-  if (alone.some((words) => words.every(isOther))) return false;
-  // "Engineering lead" and "Software engineer" need every word: "engineer" alone names no job.
-  const read = jobWordsOf(role).length > 1 ? jobWordsOf : titleWords;
-  const wanted = read(role);
-  const has = (words: string[]) => containsPhrase(words, wanted);
+function namesRole(title: TitleRead, { asked, wanted, aside }: RoleName): boolean {
+  if (title.others.some((word) => !asked.has(word))) return false;
+  if (title.alone.some((words) => words.every((w) => !asked.has(w)))) return false;
+  const ways = title.ways(aside);
+  if (ways.some((words) => containsPhrase(words, wanted))) return true;
   const said = new Set<string>();
-  for (const part of parts) {
-    const fields = part.split(SIDE_BY_SIDE).map(read);
-    const job = fields.at(-1)?.at(-1);
-    // "AI/ML Engineer" is an AI engineer and an ML engineer.
-    const ways = [read(part), ...fields, ...fields.map((f) => (job ? [...f, job] : f))];
-    if (ways.some(has)) return true;
-    for (const words of ways) {
-      if (words.every((w) => wanted.includes(w))) for (const w of words) said.add(w);
-    }
+  for (const words of ways) {
+    if (words.every((w) => wanted.includes(w))) for (const w of words) said.add(w);
   }
   return wanted.every((w) => said.has(w));
 }
@@ -944,13 +981,14 @@ export function namesARole(profile: FilterProfile): (job: FilterJob, kept: JobFi
   const candidates = candidatesFrom(profile);
   // No role to name: every job is alike.
   if (candidates.length === 0) return () => true;
+  const roles = candidates.map((c) => ({ ...c, read: c.names.map(roleName) }));
   return (job, { roleIds, priority }) => {
-    const ways = bothWays(respelled(job.title));
-    return candidates.some(
+    const titles = bothWays(respelled(job.title)).map(readTitle);
+    return roles.some(
       (c) =>
         c.priority === priority &&
         (!c.roleId || roleIds.includes(c.roleId)) &&
-        c.names.some((role) => ways.some((way) => namesRole(way, role))),
+        c.read.some((role) => titles.some((title) => namesRole(title, role))),
     );
   };
 }
