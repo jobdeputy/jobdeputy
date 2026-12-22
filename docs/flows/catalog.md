@@ -379,8 +379,8 @@ sequenceDiagram
   W->>W: Add to Matches: POST /me/crawls with the job's link
 ```
 
-- **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A person who needs sponsorship there gets no job that refuses it.
-- **None:** without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
+- **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
+- **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
 - **It saves nothing.** Add to Matches starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.
 - **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above and the catalog's switches. No write.
 

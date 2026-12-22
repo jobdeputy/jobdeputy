@@ -1,6 +1,8 @@
 import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchPreferences } from './answers.ts';
 import { useApi } from './index.ts';
+import { useProfile } from './profile.ts';
 import { useRoles } from './roles.ts';
 
 /** #548: an open job the shared catalog holds (`GET /me/first-jobs`; not the person's yet). */
@@ -18,17 +20,21 @@ export interface FirstJob {
 }
 
 /**
- * The first jobs, for the job titles as they are now: read again when those change. No titles, no
- * read. An extra: a read that fails is not tried again, nor shown.
+ * The first jobs, for the job titles, settings and profile as they are now: another list once one
+ * of them changes, and read again each time the page opens (the right-to-work answers count too).
+ * No titles, no read. An extra: a read that fails is not tried again, nor shown.
  */
-export function useFirstJobs() {
+export function useFirstJobs(wanted: boolean) {
   const api = useApi();
-  const titles = useRoles().data?.map((role) => `${role.roleId}:${role.version}`);
+  const roles = useRoles().data;
+  const search = useSearchPreferences().data;
+  const profile = useProfile().data;
+  const titles = roles?.map((role) => `${role.roleId}:${role.version}`);
   return useQuery({
-    queryKey: ['first-jobs', titles],
+    queryKey: ['first-jobs', titles, search?.version, profile?.version],
     queryFn: async () => (await api.request<{ jobs: FirstJob[] }>('GET', '/me/first-jobs')).jobs,
-    enabled: titles !== undefined && titles.length > 0,
-    staleTime: 5 * 60 * 1000,
+    enabled: wanted && titles !== undefined && titles.length > 0 && !!search && !!profile,
+    staleTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
   });

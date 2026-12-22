@@ -25,8 +25,9 @@ async function person(answer: Answer = () => undefined, crawlMs = 0): Promise<Fa
   return api;
 }
 
-function open(api: FakeApi) {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const memory = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function open(api: FakeApi, queries = memory()) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
@@ -60,9 +61,13 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     const api = await person();
     open(api);
     expect(posts(api)).toHaveLength(0);
-    fireEvent.click((await section()).getByRole('button', { name: ADD }));
+    const button = (await section()).getByRole('button', { name: ADD });
+    button.focus();
+    fireEvent.click(button);
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
     expect(posts(api).map(([, , body]) => body)).toEqual([{ url: URL }]);
+    // The button is gone: the keyboard's place is the page's title.
+    await waitFor(() => expect(document.activeElement?.id).toBe('matches-title'));
     expect(screen.queryByRole('region', { name: TITLE })).toBeNull();
   });
 
@@ -74,9 +79,14 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     expect(
       await jobs.findByText('Your deputy is reading Backend engineer. It lands here in a moment.'),
     ).toBeTruthy();
+    const pressed = jobs.getByRole('button', { name: ADD });
+    pressed.focus();
     for (const button of jobs.getAllByRole('button')) {
-      expect((button as HTMLButtonElement).disabled).toBe(true);
+      // Not `disabled`: the pressed one keeps the keyboard's place.
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button);
     }
+    expect(document.activeElement).toBe(pressed);
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -106,32 +116,90 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     expect(
       await jobs.findByText('You’ve used today’s links. More from midnight UTC.'),
     ).toBeTruthy();
-    expect((jobs.getByRole('button', { name: ADD }) as HTMLButtonElement).disabled).toBe(false);
+    expect(jobs.getByRole('button', { name: ADD }).getAttribute('aria-disabled')).toBeNull();
   });
 
+  const CLOSED =
+    'Backend engineer wasn’t added: it may have closed, or it doesn’t fit your settings. You can still open its posting.';
+  const UNREAD = 'Backend engineer couldn’t be read just now. You can still open its posting.';
+  const crawl = (over: object) => ({
+    crawlId: 'c1',
+    url: URL,
+    status: 'succeeded',
+    aiSource: 'none',
+    createdAt: new Date().toISOString(),
+    finishedAt: new Date().toISOString(),
+    stats: { jobsFound: 1, jobsRelevant: 0 },
+    ...over,
+  });
+  const LONG_AGO = new Date(Date.now() - 60 * 60_000).toISOString();
+
   it.each([
-    [
-      'succeeded',
-      'Backend engineer wasn’t added: it may have closed, or it doesn’t fit your settings. You can still open its posting.',
-    ],
-    ['failed', 'Backend engineer couldn’t be read just now. You can still open its posting.'],
-  ])('says so when its search %s without a match', async (status, words) => {
-    const crawl = {
-      crawlId: 'c1',
-      url: URL,
-      status,
-      aiSource: 'none',
-      createdAt: new Date().toISOString(),
-      finishedAt: new Date().toISOString(),
-      ...(status === 'succeeded' ? { stats: { jobsFound: 1, jobsRelevant: 0 } } : {}),
-    };
+    ['found it doesn’t fit', {}, CLOSED],
+    ['failed', { status: 'failed' }, UNREAD],
+    ['could not read the page', { extraction: { outcome: 'no_readable_jobs' } }, UNREAD],
+    ['stalled', { status: 'queued', createdAt: LONG_AGO, finishedAt: undefined }, UNREAD],
+  ])('says so when its search %s', async (_, over, words) => {
     const api = await person((method, path) =>
-      method === 'POST' && path === '/me/crawls' ? crawl : undefined,
+      method === 'POST' && path === '/me/crawls' ? crawl(over) : undefined,
     );
     open(api);
     const jobs = await section();
     fireEvent.click(jobs.getByRole('button', { name: ADD }));
     expect(await jobs.findByText(words)).toBeTruthy();
+  });
+
+  it('never says a job wasn’t added while Matches is still being read', async () => {
+    let read = () => {};
+    let matchesReads = 0;
+    const api = await person(async (method, path) => {
+      if (method === 'POST' && path === '/me/crawls') return crawl({});
+      if (path !== '/me/matches') return undefined;
+      matchesReads += 1;
+      if (matchesReads > 1) await new Promise<void>((done) => (read = done));
+      return undefined;
+    });
+    open(api);
+    const jobs = await section();
+    fireEvent.click(jobs.getByRole('button', { name: ADD }));
+    await waitFor(() => expect(matchesReads).toBe(2));
+    expect(jobs.queryByText(CLOSED)).toBeNull();
+    read();
+    expect(await jobs.findByText(CLOSED)).toBeTruthy();
+  });
+
+  it('is not for someone who has applied: they may be the same jobs', async () => {
+    const api = await person((method, path) =>
+      method === 'GET' && path.startsWith('/me/applications?')
+        ? { jobs: [{ jobId: 'j1', title: 'Backend engineer', companyKey: 'x', locations: [] }] }
+        : undefined,
+    );
+    open(api);
+    await screen.findByText('No matches yet');
+    const asked = (start: string) =>
+      vi.mocked(api.request).mock.calls.some(([, path]) => path.startsWith(start));
+    await waitFor(() => expect(asked('/me/applications?')).toBe(true));
+    await screen.findByRole('list', { name: 'Job titles' });
+    expect(asked('/me/first-jobs')).toBe(false);
+  });
+
+  it('never shows the list of the settings before', async () => {
+    let title = 'Before';
+    const api = await person((method, path) =>
+      method === 'GET' && path === '/me/first-jobs'
+        ? { jobs: [{ title, companyName: 'Acme', jobUrl: URL, locations: [] }] }
+        : undefined,
+    );
+    // One app: Matches, then Profile (the settings saved there), then Matches again.
+    const queries = memory();
+    open(api, queries);
+    await screen.findByRole('link', { name: /^Before/ });
+    cleanup();
+    title = 'After';
+    queries.setQueryData(['search-preferences'], (was: object) => ({ ...was, version: 9 }));
+    open(api, queries);
+    expect(screen.queryByRole('link', { name: /^Before/ })).toBeNull();
+    await screen.findByRole('link', { name: /^After/ });
   });
 
   it.each([

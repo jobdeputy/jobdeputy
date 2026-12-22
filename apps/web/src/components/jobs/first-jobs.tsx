@@ -1,14 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { linkError, refusal } from '@/components/jobs/search-page.tsx';
 import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { type Crawl, isCrawling, latestCrawlQuery, startCrawl } from '@/lib/api/crawls.ts';
+import {
+  type Crawl,
+  isCrawling,
+  isStalled,
+  latestCrawlQuery,
+  startCrawl,
+} from '@/lib/api/crawls.ts';
 import { type FirstJob, useFirstJobs } from '@/lib/api/first-jobs.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
+import { useApplications } from '@/lib/api/jobs.ts';
 
 const text = copy.matchesPage.firstJobs;
 
@@ -17,23 +24,42 @@ const text = copy.matchesPage.firstJobs;
  * already holds that fit the job titles, each a link to the employer's posting. Add to Matches
  * starts Search's own search for that one job (one of the day's searches), followed as `latest`,
  * and Matches takes this section's place once it has the job. Nothing shows while there is none:
- * no job titles, a country the catalog doesn't cover, or a read that failed.
+ * no job titles, a country the catalog doesn't cover, or a read that failed. Nor to someone with
+ * applications: Matches is empty for them because they applied, and the jobs may be the same.
+ * `upToDate`: Matches has been read since `latest` ended, so a job still missing isn't on its way.
  */
-export function FirstJobs({ latest }: { latest: Crawl | null }) {
+export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate: boolean }) {
   const api = useApi();
   const queries = useQueryClient();
-  const jobs = useFirstJobs().data ?? [];
+  const applied = useApplications().data;
+  const jobs = useFirstJobs(applied?.length === 0).data ?? [];
   const [sending, setSending] = useState<string | null>(null);
   /** The job asked for last, and its search. */
   const [asked, setAsked] = useState<{ job: FirstJob; crawlId: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  if (jobs.length === 0) return null;
+  const list = useRef<HTMLUListElement>(null);
+  const shown = jobs.length > 0;
+  // Pressed from the keyboard, Add keeps the focus; when Matches takes this section's place, the
+  // focus goes to the page's title, not to nowhere.
+  useLayoutEffect(() => {
+    const here = list.current;
+    if (!shown || !here) return;
+    return () => {
+      if (!here.contains(document.activeElement)) return;
+      requestAnimationFrame(() => document.getElementById('matches-title')?.focus());
+    };
+  }, [shown]);
+  if (!shown) return null;
 
   const working = latest !== null && isCrawling(latest);
   const mine = asked !== null && asked.crawlId === latest?.crawlId ? asked.job : null;
-  // Its search ended and this is still here: Matches has no job.
-  const ended =
-    mine && !working ? (latest?.status === 'failed' ? text.failed : text.notKept) : null;
+  // Its search ended and, Matches read again, this is still here: it brought no job.
+  const unread =
+    latest !== null &&
+    (latest.status === 'failed' ||
+      isStalled(latest) ||
+      latest.extraction?.outcome === 'no_readable_jobs');
+  const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;
 
   async function add(job: FirstJob) {
     if (sending !== null || working) return;
@@ -74,7 +100,7 @@ export function FirstJobs({ latest }: { latest: Crawl | null }) {
       title={text.title}
       line={text.line}
     >
-      <ul className="m-0 mt-5 grid list-none gap-0 p-0">
+      <ul ref={list} className="m-0 mt-5 grid list-none gap-0 p-0">
         {jobs.map((job) => (
           <JobItem
             key={job.jobUrl}
@@ -135,7 +161,7 @@ function JobItem({
         variant="outline"
         pending={sending}
         pendingLabel={text.adding}
-        disabled={blocked}
+        aria-disabled={blocked}
         aria-label={fill(text.addLabel, { title: job.title, company: job.companyName })}
         onClick={onAdd}
       >

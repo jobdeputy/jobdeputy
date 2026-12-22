@@ -6,7 +6,7 @@ import {
   CatalogUnavailableError,
   type FoundJob,
 } from '../src/catalog-search.js';
-import { FIRST_JOBS, type FirstJobsDeps, route, spread } from '../src/first-jobs.js';
+import { addable, FIRST_JOBS, type FirstJobsDeps, route, spread } from '../src/first-jobs.js';
 
 const found = (id: string, companyName = `Company ${id}`): FoundJob => ({
   title: 'Backend Engineer',
@@ -118,22 +118,30 @@ describe('GET /me/first-jobs (#548)', () => {
     expect(search).not.toHaveBeenCalled();
   });
 
-  it('leaves out jobs that refuse sponsorship only where the person needs it', async () => {
-    const there = person({ needsSponsorship: ['US'] });
-    await route(event(), there.deps);
-    expect(there.search.mock.calls[0]?.[0].sponsor).toBe('not_wont');
-    const elsewhere = person({ needsSponsorship: ['GB'] });
-    await route(event(), elsewhere.deps);
-    expect(elsewhere.search.mock.calls[0]?.[0].sponsor).toBeUndefined();
+  it('says where the person needs sponsorship, for the search to judge job by job', async () => {
+    const { deps, search } = person({ needsSponsorship: ['GB'] });
+    await route(event(), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ needsSponsorshipIn: ['GB'] });
+    expect(search.mock.calls[0]?.[0].sponsor).toBeUndefined();
   });
 
-  it('keeps "only known sponsors", the stricter wish, for someone who needs sponsorship', async () => {
-    const { deps, search } = person({
-      needsSponsorship: ['US'],
-      settings: { locations: [], sponsorsOnly: true },
-    });
+  it.each([
+    ['https://boards.greenhouse.io/acme/jobs/4001002', true],
+    ['https://boards.greenhouse.io/acme/jobs/4001002?gh_jid=4001002', true],
+    ['https://jobs.lever.co/acme/b57f08e9-546c-4b9b-8d21-db0ebbc11363', true],
+    ['https://jobs.ashbyhq.com/acme/1affe023-3da8-4ad4-bddc-584e15cf74a8', true],
+    // A whole board, or an employer's page that may embed one.
+    ['https://boards.greenhouse.io/acme', false],
+    ['https://acme.example/careers?gh_jid=4001002', false],
+    // Read by the catalog alone; held until its adapter is on (#503).
+    ['https://acme.teamtailor.com/jobs/123-engineer', false],
+    ['https://acme.wd5.myworkdayjobs.com/Careers/job/Seattle/Engineer_JR1', false],
+    ['not a link', false],
+  ])('offers only jobs Add to Matches brings in: %s is %s', async (link, offered) => {
+    expect(addable(link)).toBe(offered);
+    const { deps, search } = person();
     await route(event(), deps);
-    expect(search.mock.calls[0]?.[0].sponsor).toBe('sponsors');
+    expect(search.mock.calls[0]?.[0].link?.(link)).toBe(offered);
   });
 
   it('answers with a few jobs, from different companies first', async () => {

@@ -21,7 +21,8 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
   useRenderAtDeadline(crawl);
   const listVersion = useListVersion(latest);
   // The list's own read (the same query): no second request.
-  const empty = useMatches(listVersion).data?.jobs.length === 0;
+  const matches = useMatches(listVersion);
+  const empty = matches.data?.jobs.length === 0;
   return (
     // Wide enough for the table beside a job's pane; the intro keeps its measure.
     <div className="grid w-full max-w-[1240px] content-start gap-8">
@@ -38,7 +39,7 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
         // The intro's measure: a few facts and tags, not a table.
         <div className="grid max-w-[880px] gap-8">
           <LookingFor />
-          <FirstJobs latest={crawl} />
+          <FirstJobs latest={crawl} upToDate={matches.isSuccess && !matches.isFetching} />
         </div>
       )}
       <MatchesList

@@ -1,4 +1,5 @@
 import { S3Client } from '@aws-sdk/client-s3';
+import { isCatalogOnly, linkTarget, pasteHeld } from '@jobdeputy/catalog';
 import {
   ApplicantRepository,
   CatalogSnapshotStore,
@@ -109,10 +110,24 @@ export function firstSearch(
     { ...saved, search: { ...saved.search, locations } },
   );
   if (!search) return undefined;
-  const searched = typeof search.country === 'string' ? [search.country] : search.country;
-  // As Matches does: a job that says it won't sponsor is no job for someone who needs it.
-  const needs = searched.some((c) => needsSponsorshipIn.includes(c));
-  return needs && !search.sponsor ? { ...search, sponsor: 'not_wont' } : search;
+  return { ...search, needsSponsorshipIn, link: addable };
+}
+
+/**
+ * Whether Add to Matches brings in this very job: its link names one posting on a job board the
+ * crawl reads. Not an employer's own page (a search of it may read the whole board it embeds), a
+ * site only the catalog reads, or a platform whose links are held (Workday's, #503).
+ */
+export function addable(jobUrl: string): boolean {
+  if (!URL.canParse(jobUrl)) return false;
+  const target = linkTarget(new URL(jobUrl));
+  return (
+    target !== undefined &&
+    target !== 'never_read' &&
+    target.posting &&
+    !isCatalogOnly(target.ref) &&
+    !pasteHeld(target, [])
+  );
 }
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;

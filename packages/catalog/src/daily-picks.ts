@@ -102,7 +102,10 @@ export function poolJob(line: SnapshotLine): PoolJob | undefined {
  * this from a description (`refusesSponsorship`); a published line has none, only what the
  * catalog read from it.
  */
-function refuses({ facts }: PoolJob, needsSponsorshipIn: readonly string[]): boolean {
+export function textRefusesSponsorship(
+  facts: Pick<FilterJob, 'locations' | 'remoteCountries' | 'sponsorshipText'>,
+  needsSponsorshipIn: readonly string[],
+): boolean {
   if (facts.sponsorshipText !== 'not_offered') return false;
   const countries = [
     ...facts.locations.flatMap((place) => (place.country ? [place.country.toUpperCase()] : [])),
@@ -172,7 +175,7 @@ export function rankPool(
   for (const job of pool) {
     if (job.firstSeenAt < oldest || !options.adapters.has(job.adapter)) continue;
     const verdict = judge(job.facts);
-    if (verdict.state !== 'candidate' || refuses(job, needs)) continue;
+    if (verdict.state !== 'candidate' || textRefusesSponsorship(job.facts, needs)) continue;
     const key = `${job.boardKey}\n${job.jobId}`;
     if (seen.has(key)) continue;
     seen.add(key);
