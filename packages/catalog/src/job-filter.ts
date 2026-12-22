@@ -348,7 +348,7 @@ function containsPhrase(words: string[], needle: string[]): boolean {
  * match (`titleFound`), so it finds more jobs and never hides one. "Admin" alone stays: it is often
  * office work.
  */
-function respelled(title: string): string {
+export function respelled(title: string): string {
   return title
     .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
     .replace(/\bcyber-?security\b/gi, 'cyber security')

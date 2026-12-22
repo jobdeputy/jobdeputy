@@ -1,5 +1,5 @@
 import { manifestKey, type SnapshotLine, shardKey, shardText } from '@jobdeputy/catalog';
-import { jobFilter } from '@jobdeputy/catalog/filter';
+import { type FilterProfile, jobFilter } from '@jobdeputy/catalog/filter';
 import { type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js';
@@ -324,6 +324,54 @@ describe('the catalog search (#608)', () => {
     expect(await ids('Sr. SWE')).toEqual(['1', '2']);
     expect(await ids('software engineer')).toEqual(['1', '2', '3']);
     expect(await ids('sr')).toEqual(['1', '2', '4']);
+  });
+
+  it('finds a job by the other spelling of its title', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'System Administrator' }),
+          line('2', { title: 'Linux Systems Admin' }),
+          line('3', { title: 'Sysadmins' }),
+          line('4', { title: 'Sys Admin II' }),
+          line('5', { title: 'Cyber Security Engineer' }),
+          line('6', { title: 'Cybersecurity Engineer' }),
+          line('7', { title: 'Admin Assistant' }),
+          line('8', { title: 'Software Engineer, Systematic Trading' }),
+          line('9', { title: 'Office Administrator', companyName: 'Cisco Systems' }),
+          line('10', { title: 'Database Administrator, Payroll Systems' }),
+          line('11', { title: 'Physical Security Guard', companyName: 'CyberArk' }),
+          line('12', { title: 'Cyber Security Analyst', companyName: 'Cisco Systems' }),
+        ],
+      }),
+    );
+    const ids = async (query: string, wanted?: FilterProfile) =>
+      (await search({ country: 'US', query, ...(wanted ? { wanted } : {}) })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    for (const query of ['system administrator', 'sysadmin', 'sys admin'])
+      expect(await ids(query)).toEqual(expect.arrayContaining(['1', '2', '3', '4']));
+    expect(await ids('sysadmin')).toEqual(['1', '2', '3', '4']);
+    expect(await ids('cybersecurity')).toEqual(['12', '5', '6']);
+    expect(await ids('cisco systems cybersecurity')).toEqual(['12']);
+    for (const query of ['cybersecurity engineer', 'cyber security engineer'])
+      expect(await ids(query)).toEqual(['5', '6']);
+    expect(await ids('sysadmin acme')).toEqual(['1', '2', '3', '4']);
+    // As written, as before: the start of a word, and an "Admin Assistant" is no "administrator".
+    expect(await ids('cybersec')).toEqual(['6']);
+    expect(await ids('administrator')).toEqual(['1', '10', '2', '3', '4', '9']);
+    expect(await ids('systems engineer')).toEqual([]);
+    // A word the person excluded is read in the other spelling too.
+    expect(await ids('security engineer', wants({ excludeKeywords: ['cyber security'] }))).toEqual(
+      [],
+    );
+    // The saved role reads the same spellings.
+    expect(await ids('sysadmin', wants({}, ['Systems administrator']))).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+    ]);
   });
 
   it('finds senior software engineers for "sr sde" with that role saved too', async () => {
