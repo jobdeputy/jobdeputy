@@ -89,6 +89,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `playwright.config.ts` | browser tests on the built app: all seven devices, or a pull request's (`E2E_DEVICES=pr`); one more try for a failed test in CI |
 | `e2e/devices.ts` | #622: the seven devices, and the tier a pull request runs (every test on desktop Chrome, iPhone and the 320px phone; the iPad for the screenshot proof and look comparisons only) |
 | `e2e/flaky-reporter.ts` | #622: names each test that passed only on its second try in CI (a warning, the run's summary, and `test-results/flaky.txt`, which keeps the report) |
+| `e2e/presses.ts` | #597: a screen's walk that fails ends its error with the page's newest presses and what each landed on (`recordPresses`, `withPresses`, both in `showScreen`), for a click that now and then does nothing |
 | `e2e/landing.spec.ts` | the landing page in real browsers: content, tokens, no sideways scroll, axe, drawer open/close by mouse and keyboard, reduced motion |
 | `e2e/boot-loader.spec.ts` | the boot loader in real browsers, with the app's script held back: hand-over to the app (the track full), the 300 ms reveal, a screen shot only once the loader has gone (#650), the 8 s reload offer, the no-JavaScript line, axe, no sideways scroll, reduced motion, forced colours |
 | `e2e/auth.spec.ts` | sign-up with its code, sign-in, wrong fields and details, the pending button, signed in and out, on the test build's in-memory accounts |

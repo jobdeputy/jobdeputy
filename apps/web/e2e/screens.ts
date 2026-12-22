@@ -9,6 +9,7 @@ import {
   serverWork,
   skipToReview,
 } from './checks.ts';
+import { recordPresses, withPresses } from './presses.ts';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -820,6 +821,7 @@ export async function showScreen(page: Page, screen: Screen) {
     // #622: the test build's server work passes on this clock, not the wall's (serverWork).
     hasOwnClock(page);
   }
+  await recordPresses(page);
   await page.goto(screen.path);
   if (screen.clockUpTo !== undefined) {
     const ready = [screen.ready ?? []].flat();
@@ -860,8 +862,9 @@ export async function showScreen(page: Page, screen: Screen) {
       : page.getByRole('dialog')
     ).waitFor();
   }
-  if (screen.steps) {
-    await screen.steps(page);
+  const { steps } = screen;
+  if (steps) {
+    await withPresses(page, () => steps(page));
   }
   for (const ready of [screen.ready ?? []].flat()) {
     await page.locator(ready).first().waitFor();
