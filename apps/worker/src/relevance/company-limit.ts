@@ -2,7 +2,8 @@
  * T08c: at most N jobs shown per company (`companyKey` until the shared company list
  * exists, #40). A snapshot, ranked again on every crawl and every scoring run: the best
  * candidates are `counted`, the rest `over_limit`. "Best" is the LLM's score (T08d) when
- * there is one, then the matching role's priority, then the newest posting.
+ * there is one, then the matching role's priority, then a title that names the role (#760), then
+ * the newest posting.
  */
 
 import { compareRank, type RankedJob, type ShownEntry } from '@jobdeputy/shared';
@@ -36,6 +37,9 @@ export function applyCompanyLimit(
   const ranked = [...others, ...candidates].sort(compareRank);
   const kept = ranked.slice(0, limit);
   const keptIds = new Set(kept.map((j) => j.jobId));
+  // Not `w` yet (#760): the release before this one copies a saved rank into a page's cursor and
+  // refuses a field it doesn't know, and a rollback goes one release back (0030). Every release
+  // from this one reads it, so the next can store it.
   const shown: Record<string, ShownEntry> = {};
   for (const j of kept) {
     shown[j.jobId] = {

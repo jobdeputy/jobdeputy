@@ -25,6 +25,7 @@ import {
   type CrawlLimitsConfig,
   callerFromEvent,
   companyLimitFor,
+  compareRank,
   createLogger,
   createTailoringInput,
   DOWNLOAD_URL_SECONDS,
@@ -47,6 +48,7 @@ import {
   tailoringKeys,
   tailoringsQuery,
   validationProblem,
+  withTitle,
 } from '@jobdeputy/shared';
 import { AUTO_APPLY_ERRORS } from '@jobdeputy/shared/auto-apply';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
@@ -205,15 +207,18 @@ export async function tailoringJobs(
     deps.shown.get(userId, companyKey),
     deps.companyJobsLimit(userId),
   ]);
-  const ranked = rankShown(shown).map((r) => r.jobId);
-  const found = new Map((await deps.jobs.getSummaries(userId, ranked)).map((j) => [j.jobId, j]));
+  const ranks = rankShown(shown);
+  const ids = ranks.map((r) => r.jobId);
+  const found = new Map((await deps.jobs.getSummaries(userId, ids)).map((j) => [j.jobId, j]));
   return (
-    ranked
-      .map((id) => found.get(id))
-      .filter(
-        (j): j is NonNullable<typeof j> =>
-          j !== undefined && j.closedAt === undefined && !isHidden(j),
-      )
+    ranks
+      .flatMap((rank) => {
+        const job = found.get(rank.jobId);
+        return job ? [{ rank: withTitle(rank, job), job }] : [];
+      })
+      .sort((a, b) => compareRank(a.rank, b.rank))
+      .map(({ job }) => job)
+      .filter((j) => j.closedAt === undefined && !isHidden(j))
       // #385: a brought employer's jobs are not held to the jobs-per-company limit.
       .slice(0, Math.min(TAILORING_JOBS, companyLimitFor(companyKey, perCompany)))
   );

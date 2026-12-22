@@ -64,6 +64,7 @@ import {
   sponsorshipFor,
   toRankedJob,
   validationProblem,
+  withTitle,
 } from '@jobdeputy/shared';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { EXTENSION_STAGE_CHANGE } from '@jobdeputy/shared/extension';
@@ -204,12 +205,16 @@ function currentMatch(j: Pick<JobSummaryItem, 'match'>) {
 
 /**
  * #170: a job's rank by the fit shown (its AI score capped by today's ATS match), so a company's
- * slots and the order agree with the fit on screen.
+ * slots and the order agree with the fit on screen; and #760 by whether its title names the role.
  */
-function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'match'>): RankedJob {
+function shownRank(
+  rank: RankedJob,
+  job: Pick<JobSummaryItem, 'relevance' | 'match' | 'filter'>,
+): RankedJob {
+  const titled = withTitle(rank, job);
   return job.relevance
-    ? { ...rank, s: fitScore(job.relevance.score, currentMatch(job)).score }
-    : rank;
+    ? { ...titled, s: fitScore(job.relevance.score, currentMatch(job)).score }
+    : titled;
 }
 
 /** #399: the job's two stored signals, combined (the text first), as `{sponsorship}` or none. */

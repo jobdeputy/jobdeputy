@@ -13,7 +13,6 @@ import {
   type FilterProfile,
   type FilterSearch,
   jobFilter,
-  namesARole,
   payMeets,
   respelled,
   statesPay,
@@ -422,15 +421,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const pay = ({ job }: Kept) => (minPay && !payMeets(job, minPay) ? 1 : 0);
     // #758: a title that names a saved role, before one that only has its words. Any of the roles:
     // the search does not rank by their priority, so they are read as equals.
-    const equals = wanted && {
-      ...wanted,
-      roles: wanted.roles.map((role) => ({ ...role, priority: 0 })),
-    };
-    const names = equals && { a: namesARole(equals), judge: jobFilter(equals) };
-    const named = ({ job, facts }: Kept) => {
-      const read = { ...job, ...facts };
-      return !names || names.a(read, names.judge(read)) ? 0 : 1;
-    };
+    const byTitle =
+      wanted &&
+      jobFilter({ ...wanted, roles: wanted.roles.map((role) => ({ ...role, priority: 0 })) });
+    const named = ({ job, facts }: Kept) => (byTitle?.({ ...job, ...facts }).wordsOnly ? 1 : 0);
     // Every word in the title first, then the titles that name the role, then the newest; the link
     // settles a tie, so pages hold still.
     const ranked = found

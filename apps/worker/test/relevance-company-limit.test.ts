@@ -3,10 +3,12 @@ import {
   companyLimitFor,
   compareRank,
   type RankedJob,
+  rankedJobSchema,
+  toRankedJob,
 } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { applyCompanyLimit } from '../src/relevance/company-limit.js';
-import { rankCompany } from '../src/relevance/fit.js';
+import { fitJobs, rankCompany } from '../src/relevance/fit.js';
 
 const j = (jobId: string, p = 50, t?: string): RankedJob => ({ jobId, p, ...(t ? { t } : {}) });
 
@@ -20,6 +22,89 @@ describe('compareRank', () => {
       j('a', 50),
     ];
     expect(jobs.sort(compareRank).map((x) => x.jobId)).toEqual(['c', 'b', 'd', 'a', 'e']);
+  });
+});
+
+describe('titles that only have the role’s words (#760)', () => {
+  it('go after ones that name it, within a score and a priority, and before the date', () => {
+    const jobs: RankedJob[] = [
+      { jobId: 'words-new', p: 50, w: true, t: '2026-12-20' },
+      { jobId: 'names-old', p: 50, t: '2026-12-01' },
+      { jobId: 'words-high', p: 90, w: true },
+      { jobId: 'words-scored', p: 50, s: 80, w: true },
+      { jobId: 'names-scored', p: 50, s: 80 },
+      { jobId: 'names-scored-low', p: 50, s: 60 },
+    ];
+    expect(jobs.sort(compareRank).map((x) => x.jobId)).toEqual([
+      'names-scored',
+      'words-scored',
+      'names-scored-low',
+      'words-high',
+      'names-old',
+      'words-new',
+    ]);
+  });
+
+  it('is read from a page’s cursor, and not stored yet: the release before can’t read it', () => {
+    const words: RankedJob = { jobId: 'a', p: 10, w: true };
+    expect(applyCompanyLimit({}, new Set(['a']), [words], 1).shown).toEqual({
+      a: { p: 10 },
+    });
+    const id = 'a'.repeat(32);
+    const read = rankedJobSchema.parse({ jobId: id, p: 10, w: true });
+    expect(toRankedJob(read)).toEqual({ jobId: id, p: 10, w: true });
+    // One saved before this field reads as it did.
+    expect(toRankedJob(rankedJobSchema.parse({ jobId: id, p: 10 }))).toEqual({ jobId: id, p: 10 });
+  });
+
+  it('a crawl gives the company’s places to the jobs that name the role', async () => {
+    const posting = (jobId: string, title: string, postedAt: string, origin?: 'pasted') =>
+      ({
+        jobId,
+        companyKey: 'greenhouse:acme',
+        title,
+        postedAt,
+        locations: [],
+        ...(origin ? { origin } : {}),
+      }) as unknown as Parameters<typeof fitJobs>[1][number];
+    const store = { get: async () => ({ shown: {}, version: 0 }), put: async () => undefined };
+    const roles = [
+      {
+        roleId: 'r1',
+        title: 'Data engineer',
+        altTitles: [],
+        priority: 50,
+        seniority: [],
+        exclude: [],
+      },
+    ];
+    const inputs = { profile: { roles, skills: [] }, companyLimit: 2 } as unknown as Parameters<
+      typeof fitJobs
+    >[2];
+    const result = await fitJobs(
+      'u',
+      [
+        posting('center', 'Data Center Engineer', '2026-12-20'),
+        posting('names', 'Data Engineer', '2026-12-02'),
+        posting('split', 'Software Engineer, Data', '2026-12-01'),
+      ],
+      inputs,
+      store,
+    );
+    expect(result.ranked).toEqual(['names', 'split', 'center']);
+    expect(result.jobs.map((x) => [x.jobId, x.fit?.limitState])).toEqual([
+      ['center', 'over_limit'],
+      ['names', 'counted'],
+      ['split', 'counted'],
+    ]);
+    // A job the person brought is their choice, whatever its title.
+    const brought = await fitJobs(
+      'u',
+      [posting('mine', 'Data Center Engineer', '2026-12-20', 'pasted')],
+      inputs,
+      store,
+    );
+    expect(brought.jobs[0]?.fit?.filter).not.toHaveProperty('wordsOnly');
   });
 });
 

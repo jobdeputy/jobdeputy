@@ -11,7 +11,6 @@ import {
   knownSponsor,
   type LevelFit,
   levelFit,
-  namesARole,
   payMeets,
   statesPay,
 } from './job-filter.js';
@@ -159,7 +158,6 @@ export function rankPool(
 ): PoolJob[] {
   const judge = jobFilter(profile);
   const levelOf = levelFit(profile);
-  const named = namesARole(profile);
   const needs = profile.needsSponsorshipIn ?? [];
   const now = options.now.getTime();
   const oldest = now - DAILY_PICKS_MAX_AGE_DAYS * DAY_MS;
@@ -185,7 +183,7 @@ export function rankPool(
     ranked.push({
       job,
       priority: verdict.priority,
-      named: named(job.facts, verdict) ? 0 : 1,
+      named: verdict.wordsOnly ? 1 : 0,
       level: LEVEL_RANK[levelOf(job.facts, verdict)],
       recent: options.recent?.has(job.employers) ? 1 : 0,
       pay: pickPay(job.facts, profile) === 'meets' ? 0 : 1,

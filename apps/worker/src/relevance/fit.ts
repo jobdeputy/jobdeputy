@@ -105,8 +105,10 @@ const BROUGHT_PRIORITY = 100;
  * it matched.
  */
 function verdict(job: JobPosting, profile: FilterProfile): JobFilter {
-  const filter = filterJob(job, profile);
-  if (job.origin !== 'pasted' && job.origin !== 'agent') return filter;
+  const verdict = filterJob(job, profile);
+  if (job.origin !== 'pasted' && job.origin !== 'agent') return verdict;
+  // Chosen by hand, so how its title compares says nothing (#760).
+  const { wordsOnly: _, ...filter } = verdict;
   return {
     ...filter,
     state: 'candidate',
@@ -145,7 +147,14 @@ export async function fitJobs(
       const candidates: RankedJob[] = companyJobs.flatMap((j) => {
         const f = filters.get(j.jobId);
         if (f?.state !== 'candidate') return [];
-        return [{ jobId: j.jobId, p: f.priority, ...(j.postedAt ? { t: j.postedAt } : {}) }];
+        return [
+          {
+            jobId: j.jobId,
+            p: f.priority,
+            ...(f.wordsOnly ? { w: true as const } : {}),
+            ...(j.postedAt ? { t: j.postedAt } : {}),
+          },
+        ];
       });
       const result = await rankCompany(
         store,
@@ -173,6 +182,7 @@ export async function fitJobs(
       ranked.push({
         jobId: job.jobId,
         p: filter.priority,
+        ...(filter.wordsOnly ? { w: true as const } : {}),
         ...(job.postedAt ? { t: job.postedAt } : {}),
         shown: state === 'counted',
       });

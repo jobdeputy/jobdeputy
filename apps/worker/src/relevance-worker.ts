@@ -371,6 +371,7 @@ async function applyScores(
       kept.map((j) => ({
         jobId: j.jobId,
         p: j.filter?.priority ?? 0,
+        ...(j.filter?.wordsOnly ? { w: true as const } : {}),
         s: (scores.get(j.jobId) as JobRelevance).score,
         ...(j.postedAt ? { t: j.postedAt } : {}),
       })),
