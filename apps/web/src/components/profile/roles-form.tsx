@@ -84,13 +84,19 @@ export function RolesForm({
   const [suggesting, setSuggesting] = useState(false);
   // The title the arrows are on; null until they are used on what is typed now.
   const [moved, setMoved] = useState<string | null>(null);
+  // Escape pressed on the titles offered for what is typed now: it is meant as typed.
+  const [dismissed, setDismissed] = useState(false);
   const { titles: matches, named } = titlesFor(draft, {
     titles: text.suggestions,
     shortForms: text.shortForms,
     chosen,
   });
+  // What the field means, for Enter, Add and Continue alike: the title a whole short form names
+  // ("SWE"), chosen already or not, else what was typed.
+  const meant = place.flow && named && !dismissed ? named : draft;
   // Where Enter is: the arrows' title, else the one a short form names; -1: on what was typed.
-  const active = matches.indexOf((moved !== null && matches.includes(moved) ? moved : named) ?? '');
+  const at = moved !== null && matches.includes(moved) ? moved : dismissed ? undefined : named;
+  const active = at === undefined ? -1 : matches.indexOf(at);
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
     setSuggesting(false);
@@ -160,7 +166,7 @@ export function RolesForm({
    * Adds the typed title (a chip of its own at the front, or its chip checked), and returns the
    * chosen titles with it; null when it can't be added (the reason is shown).
    */
-  function addDraft(moveFocus: boolean, from: string = draft): string[] | null {
+  function addDraft(moveFocus: boolean, from: string = meant): string[] | null {
     const title = clean(from);
     if (!title) {
       fail(text.empty, moveFocus);
@@ -224,6 +230,7 @@ export function RolesForm({
         event.nativeEvent.stopImmediatePropagation();
         event.stopPropagation();
         setSuggesting(false);
+        setDismissed(true);
         return;
       }
       const match = matches[active];
@@ -236,8 +243,7 @@ export function RolesForm({
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!clean(draft)) return;
     event.preventDefault();
-    // A short form for a title chosen already (so not offered) is that title, not a role of its own.
-    if (!pending) addDraft(false, place.flow ? named : undefined);
+    if (!pending) addDraft(false);
   }
 
   function toggle(title: string, checked: boolean) {
@@ -300,7 +306,7 @@ export function RolesForm({
       setListError(null);
     });
     // A title typed but not added yet is meant: it is added first (one already chosen just is).
-    const typed = clean(draft);
+    const typed = clean(meant);
     let titles: string[] | null = chosen;
     if (typed && includes(chosen, typed)) {
       setDraft('');
@@ -483,6 +489,7 @@ export function RolesForm({
           onChange={(event) => {
             setDraft(event.target.value);
             setMoved(null);
+            setDismissed(false);
             setSuggesting(true);
             // A reason shown, about to be said or just said, no longer applies.
             if (error) hush();

@@ -96,7 +96,8 @@ describe('the signed-in app', () => {
   });
 
   it('offers titles for a short form, and Enter adds the first; a full title is added as typed (#436)', async () => {
-    await renderApp(await signedIn(), {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await renderApp(await signedIn(), {}, api);
     await passResumeScreen();
     fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
     const field = await screen.findByRole('combobox', { name: 'Job title' });
@@ -139,6 +140,28 @@ describe('the signed-in app', () => {
     enter();
     expect(screen.getByText('Software engineer is already on your list.')).toBeTruthy();
     expect(chosen()).not.toContain('SWE');
+    // Add means the same as Enter; Escape turns the short form down, and it is added as typed.
+    type('TPM');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(chosen()).toContain('Technical program manager');
+    type('EM');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.focus(field);
+    expect(offered()[0]?.getAttribute('aria-selected')).toBe('false');
+    enter();
+    expect(chosen()).toContain('EM');
+    expect(chosen()).not.toContain('Engineering manager');
+    // So does Continue, for a title chosen already too: it goes on, with no role "SWE".
+    type('SWE');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    const titles = async () =>
+      (await api.request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles.map(
+        (role) => role.title,
+      );
+    await waitFor(async () => expect(await titles()).toContain('EM'));
+    expect(await titles()).toContain('Software engineer');
+    expect(await titles()).not.toContain('SWE');
   });
 
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
