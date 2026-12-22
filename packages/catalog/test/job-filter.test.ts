@@ -833,6 +833,81 @@ describe('only employers known to sponsor (#615)', () => {
   });
 });
 
+describe('code filter: a saved city (#770)', () => {
+  const NYC = ['New York', 'NY'] as const;
+  const DC = ['Washington', 'DC'] as const;
+  const PORTLAND = ['Portland', 'OR'] as const;
+  it.each([
+    [['New York City', 'NY'], { text: 'New York, NY' }, true],
+    [['NYC', 'NY'], { text: 'New York, New York, United States' }, true],
+    [['Brooklyn', 'NY'], { text: 'New York, NY' }, true],
+    [NYC, { text: 'New York City' }, true],
+    [NYC, { text: 'Bronx, NY', region: 'NY' }, true],
+    [NYC, { text: 'Albany, New York', city: 'Albany', region: 'New York' }, false],
+    [NYC, { text: 'Albany, New York; New York, NY', city: 'Albany', region: 'NY' }, true],
+    [DC, { text: 'Seattle, Washington, United States', city: 'Seattle', region: 'WA' }, false],
+    [DC, { text: 'Washington, D.C.' }, true],
+    [['Washington, D.C.', 'DC'], { text: 'Washington, DC', city: 'Washington' }, true],
+    [DC, { text: 'Washington, D.C.', city: 'Arlington', region: 'Virginia' }, true],
+    [DC, { text: 'Washington, United States' }, true],
+    [PORTLAND, { text: 'Portland, ME', city: 'Portland', region: 'ME' }, false],
+    [PORTLAND, { text: 'Portland, OR', city: 'Portland', region: 'Oregon' }, true],
+    [PORTLAND, { text: 'Portland', city: 'Portland' }, true],
+    [['Portland', undefined], { text: 'Portland, ME', region: 'ME' }, true],
+    [['St. Louis', 'MO'], { text: 'Saint Louis, MO' }, true],
+    [['Kansas City', 'MO'], { text: 'Kansas City, KS', region: 'KS' }, true],
+    [
+      ['Seattle', 'WA'],
+      { text: 'Seattle and San Francisco', city: 'San Francisco', region: 'CA' },
+      true,
+    ],
+    [
+      ['Seattle', 'WA'],
+      { text: 'Seattle & San Francisco', city: 'San Francisco', region: 'CA' },
+      true,
+    ],
+    [['New York', undefined], { text: 'Manhattan, KS' }, false],
+    [['New York', undefined], { text: 'Manhattan Beach, CA' }, false],
+    [['New York', undefined], { text: 'Brooklyn Park, MN' }, false],
+    [['New York', undefined], { text: 'Brooklyn, NY' }, true],
+    [['Manhattan', 'KS'], { text: 'Manhattan, KS' }, true],
+    [NYC, { text: 'Harlem, New York', city: 'Harlem', region: 'NY' }, true],
+    [['Brooklyn', 'NY'], { text: 'Brooklyn NY 11201' }, true],
+    [['Brooklyn', 'NY'], { text: 'Downtown Brooklyn, NY' }, true],
+    [['Brooklyn', 'NY'], { text: 'US-NY-Brooklyn' }, true],
+    [['Washington, D.C.', undefined], { text: 'Seattle, Washington' }, false],
+    [['Washington, D.C.', undefined], { text: 'Washington, DC' }, true],
+    [['Manhattan Beach', undefined], { text: 'Manhattan Beach, CA' }, true],
+  ] as const)('for %j, a job in %j is kept: %s', ([city, region], where, kept) => {
+    const wanted = { city, country: 'US', ...(region ? { region } : {}) };
+    const found = job('Backend Engineer', { locations: [{ country: 'US', ...where }] });
+    expect(verdict(found, profile({ search: search({ locations: [wanted] }) }))).toBe(
+      kept ? 'candidate title_match' : 'not_relevant place',
+    );
+  });
+
+  it.each([
+    ['London', 'GB', 'Canary Wharf, London', 'Canary Wharf'],
+    ['Bangalore', 'IN', 'Whitefield, Bangalore', 'Whitefield'],
+  ])('keeps a part of %s', (city, country, text, part) => {
+    const found = job('Backend Engineer', { locations: [{ text, city: part, country }] });
+    const p = profile({ search: search({ locations: [{ city, country }] }) });
+    expect(verdict(found, p)).toBe('candidate title_match');
+  });
+
+  it('keeps Chandigarh, the capital of two states, under either', () => {
+    const found = job('Backend Engineer', {
+      locations: [{ text: 'Chandigarh, Punjab', country: 'IN' }],
+    });
+    for (const region of ['Chandigarh', 'Haryana', 'Punjab']) {
+      const wanted = { city: 'Chandigarh', region, country: 'IN' };
+      expect(verdict(found, profile({ search: search({ locations: [wanted] }) }))).toBe(
+        'candidate title_match',
+      );
+    }
+  });
+});
+
 describe('code filter: a saved region (#619)', () => {
   const at = (over: Partial<FilterJob> = {}): FilterJob => job('Backend Engineer', over);
   const wants = (region: string, country = 'US') =>
