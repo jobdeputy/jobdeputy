@@ -44,9 +44,9 @@ export default defineConfig(({ mode }) => ({
       },
     },
     modulePreload: {
-      // The signed-in pages' code (lib/signed-in-code.ts) is imported without preload links: after
-      // one fails, Safari waits for it for good, even once the page has loaded again.
-      resolveDependencies: (file, deps) => (/\/signed-in-pages-/.test(file) ? [] : deps),
+      // Code loaded when it is needed (signing in, the signed-in pages) is imported without
+      // preload links: after one fails, Safari waits for it for good, so Try again never works.
+      resolveDependencies: (_file, deps, { hostType }) => (hostType === 'js' ? [] : deps),
     },
     // The test build has its own folder, so a deploy (which uploads dist/) can never pick it up.
     ...(mode === 'e2e' ? { outDir: 'dist-e2e' } : {}),

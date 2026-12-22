@@ -14,17 +14,12 @@ import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './ty
  * is stored), so the landing page does not carry it for everyone. The OAuth listener finishes a
  * sign-in managed login came back with as soon as Amplify is configured.
  */
-const amplify = () =>
-  Promise.all([
-    import('aws-amplify'),
-    import('aws-amplify/auth'),
-    import('aws-amplify/auth/enable-oauth-listener'),
-  ]);
+const amplify = () => import('./amplify-code.ts');
 
 /** Where Amplify keeps a signed-in session in localStorage (its key prefix). */
 const SESSION_KEYS = 'CognitoIdentityServiceProvider.';
 
-type Amplified = Awaited<ReturnType<typeof amplify>>[1];
+type Amplified = Awaited<ReturnType<typeof amplify>>;
 
 let configured: Promise<Amplified> | undefined;
 /** Which set-up is the live one: one given up on must not configure Amplify late. */
@@ -41,13 +36,13 @@ function configure(): Promise<Amplified> {
   configured ??= within(
     (async (setUp: number) => {
       // Amplify's code and the config load side by side; the config is read whole within 8 s.
-      const [[{ Amplify }, auth], config] = await Promise.all([amplify(), readConfig()]);
+      const [auth, config] = await Promise.all([amplify(), readConfig()]);
       if (!config?.userPoolId || !config.userPoolClientId || !config.authDomain) {
         throw new AuthError('not-set-up');
       }
       if (setUp !== setUps) throw new AuthError('offline');
       const origin = window.location.origin;
-      Amplify.configure({
+      auth.Amplify.configure({
         Auth: {
           Cognito: {
             userPoolId: config.userPoolId,
@@ -290,7 +285,7 @@ async function finish(): Promise<FinishedSignIn> {
   let stop = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { Hub } = await import('aws-amplify/utils');
+    const { Hub } = await within(amplify());
     const outcome = new Promise<'done' | 'failed'>((resolve) => {
       stop = Hub.listen('auth', ({ payload }) => {
         if (payload.event === 'signInWithRedirect') resolve('done');

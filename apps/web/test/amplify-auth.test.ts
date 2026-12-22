@@ -265,6 +265,22 @@ describe('amplifyAuth', () => {
     await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'sign-in-failed' });
   });
 
+  it('says so when Amplify’s own code never arrives on the way back from signing in', async () => {
+    returning();
+    vi.resetModules();
+    vi.doMock('../src/lib/auth/amplify-code.ts', () => new Promise(() => {}));
+    const { amplifyAuth: auth } = await import('../src/lib/auth/amplify.ts');
+    vi.useFakeTimers();
+    try {
+      const finished = expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'offline' });
+      await vi.advanceTimersByTimeAsync(CALL_LIMIT_MS);
+      await finished;
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock('../src/lib/auth/amplify-code.ts');
+    }
+  });
+
   it('waits out a slow exchange, then lets the session say (a new account’s long sign-up too)', async () => {
     returning();
     const auth = await load();
@@ -275,6 +291,8 @@ describe('amplifyAuth', () => {
     try {
       amplify.fetchAuthSession.mockResolvedValue(sessionOf('a@example.com'));
       const email = auth.finishSignIn();
+      // Amplify's code is really read, whatever this clock says: not before it is here.
+      await vi.waitFor(() => expect(hub.listeners.size).toBe(1));
       await vi.advanceTimersByTimeAsync(FINISH_LIMIT_MS);
       await expect(email).resolves.toEqual({ email: 'a@example.com', fresh: true });
     } finally {
@@ -291,6 +309,8 @@ describe('amplifyAuth', () => {
     try {
       amplify.fetchAuthSession.mockResolvedValue({ tokens: undefined });
       const result = expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'sign-in-failed' });
+      // Amplify's code is really read, whatever this clock says: not before it is here.
+      await vi.waitFor(() => expect(hub.listeners.size).toBe(1));
       await vi.advanceTimersByTimeAsync(FINISH_LIMIT_MS);
       await result;
     } finally {
