@@ -3315,10 +3315,15 @@ export const en = {
     atsChecker: 'Free ATS checker',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
-    /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
+    /**
+     * The bottom bar's right side: the social logos, each a link to our page there (a new tab).
+     * Instagram has no page yet, so its logo is not a link.
+     */
     social: {
       label: 'Social media',
       linkedin: 'JobDeputy on LinkedIn',
+      youtube: 'JobDeputy on YouTube',
+      github: 'JobDeputy on GitHub',
       instagram: 'JobDeputy on Instagram',
     },
     /** Read after Help's and Privacy's names from inside the app. */

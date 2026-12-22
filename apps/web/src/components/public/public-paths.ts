@@ -25,6 +25,17 @@ export const ATS_PATH = '/ats-checker';
 /** Prod's address, the only site search engines may list (an infra test ties it to prod's domain). */
 export const SITE_ORIGIN = new URL(CRAWLER_PAGE_URL).origin;
 
+/**
+ * JobDeputy's pages on other sites, one address each. The footer links them, and the home page names
+ * them to search engines as the same organisation (`sameAs`, page-head.ts). A new page goes here
+ * and in every list docs/runbooks/search-engines.md names, so each page links the others.
+ */
+export const SOCIAL_PAGES = {
+  linkedin: 'https://www.linkedin.com/company/jobdeputy',
+  youtube: 'https://www.youtube.com/@jobdeputy',
+  github: 'https://github.com/jobdeputy',
+} as const;
+
 /** Every public page but the landing (`/`); the sitemap lists them too (#604, search-files.ts). */
 export const PUBLIC_PATHS = [
   PRIVACY_PATH,

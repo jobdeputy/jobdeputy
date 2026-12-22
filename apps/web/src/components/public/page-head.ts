@@ -5,6 +5,7 @@ import {
   PRIVACY_PATH,
   type PublicPath,
   SITE_ORIGIN,
+  SOCIAL_PAGES,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { copy, fill } from '@/copy/index.ts';
@@ -71,6 +72,7 @@ export function showHead({ title, description, url }: PageHead): void {
 /**
  * The site's name and logo as schema.org data (JSON-LD), for the home page only: where Google reads
  * what to call a site. The bare domain goes last, in lower case, as the backup Google asks for.
+ * `sameAs` names our pages on other sites, so a search engine ties them to this one.
  */
 export function siteData(): string {
   const name = copy.shell.wordmark.join('');
@@ -85,6 +87,7 @@ export function siteData(): string {
       name,
       url: HOME_HEAD.url,
       logo: `${SITE_ORIGIN}/icons/jobdeputy-512.png`,
+      sameAs: Object.values(SOCIAL_PAGES),
     },
   });
 }

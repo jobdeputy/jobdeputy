@@ -25,3 +25,16 @@ A name has one TXT record set, so another service's TXT value is added to this o
 3. After a fix is live on prod, *Request indexing*. Asking again doesn't move it up the queue. A new read can take days to weeks.
 
 What a crawler gets is decided in the code: the public pages' own files (`apps/web/prerender.ts`), the sitemap and robots.txt (`apps/web/search-files.ts`). dev is kept out of search on purpose (`noindex`, `infra/lib/web-stack.ts`).
+
+## Our pages on other sites
+
+Each of our pages links the others, so a person who finds one finds the rest and a search engine ties them to jobdeputy.com (#765). Only the maintainer signs in to them, and nothing is posted from them without the maintainer asking.
+
+| Page | Address | Where its links to the others are |
+|---|---|---|
+| Website | <https://jobdeputy.com> | `SOCIAL_PAGES` in `apps/web/src/components/public/public-paths.ts`: the footer's logos and the home page's `sameAs` |
+| GitHub | <https://github.com/jobdeputy> | the links line in `README.md`, the same line in the organisation's profile (`profile/README.md` in the `.github` repository), and the organisation's settings (*Social accounts*) |
+| LinkedIn | <https://www.linkedin.com/company/jobdeputy> | *Edit page*: the custom button (the website), and the end of the overview (LinkedIn shows those addresses as text, not links) |
+| YouTube | <https://www.youtube.com/@jobdeputy> | YouTube Studio, *Customisation*, *Profile*: *Links* |
+
+**A new page** (Instagram is next: the footer shows its logo, not linked yet) gets a row here and its address in every place the last column names.

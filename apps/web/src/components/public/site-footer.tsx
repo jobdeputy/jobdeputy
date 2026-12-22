@@ -7,6 +7,7 @@ import {
   CREDITS_PATH,
   HELP_PATH,
   PRIVACY_PATH,
+  SOCIAL_PAGES,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { copy } from '@/copy/index.ts';
@@ -18,7 +19,8 @@ import { followLink, usePath } from '@/lib/router.ts';
  * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
  * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
- * and the social logos on the right (stacked on the left on phones). From the landing page or the
+ * and the social logos on the right (stacked on the left on phones): LinkedIn, YouTube and GitHub
+ * link to our pages there, always in a new tab; Instagram has no page yet, so it is a logo only. From the landing page or the
  * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
  * pages they open here.
  */
@@ -124,26 +126,73 @@ export function SiteFooter({
             ),
           )}
         </nav>
+        {/* Each logo sits in a 44px box to tap, so the row's ends are pulled in by the box's
+            10px of air to line up with the bar's edges. The row wraps, so it still fits a 320px
+            phone with the text at 200%. */}
         <ul
           aria-label={text.social.label}
-          className="flex items-center gap-4 text-white md:justify-self-end"
+          className="-ms-2.5 flex flex-wrap items-center text-white md:ms-0 md:-me-2.5 md:justify-self-end"
         >
-          <li>
-            <LinkedInLogo label={text.social.linkedin} />
-          </li>
-          <li>
-            <InstagramLogo label={text.social.instagram} />
-          </li>
+          <SocialLogo label={text.social.linkedin} href={SOCIAL_PAGES.linkedin}>
+            <LinkedInLogo />
+          </SocialLogo>
+          <SocialLogo label={text.social.youtube} href={SOCIAL_PAGES.youtube}>
+            <YouTubeLogo />
+          </SocialLogo>
+          <SocialLogo label={text.social.github} href={SOCIAL_PAGES.github}>
+            <GitHubLogo />
+          </SocialLogo>
+          <SocialLogo label={text.social.instagram}>
+            <InstagramLogo />
+          </SocialLogo>
         </ul>
       </div>
     </footer>
   );
 }
 
-/** LinkedIn's mark, drawn simply in white: a rounded square with "in". Not a link yet. */
-function LinkedInLogo({ label }: { label: string }) {
+/**
+ * One social logo in the bottom bar: a link to our page there (a new tab, which its name says) when
+ * there is one (`href`), else the logo alone, with its name for a screen reader.
+ */
+function SocialLogo({
+  label,
+  href,
+  children,
+}: {
+  label: string;
+  href?: string;
+  children: ReactNode;
+}) {
+  const box = 'inline-flex size-11 items-center justify-center';
   return (
-    <svg viewBox="0 0 24 24" role="img" aria-label={label} className="size-6">
+    <li>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener"
+          className={`${box} rounded-[9px] transition-colors duration-180 hover:text-green focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring focus-visible:outline-solid`}
+        >
+          {children}
+          <span className="sr-only">
+            {label} {copy.footer.newTabHint}
+          </span>
+        </a>
+      ) : (
+        <span className={box}>
+          {children}
+          <span className="sr-only">{label}</span>
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** LinkedIn's mark, drawn simply in white: a rounded square with "in". */
+function LinkedInLogo() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6">
       <rect x="2" y="2" width="20" height="20" rx="4" fill="currentColor" />
       <g className="fill-ink">
         <rect x="6" y="10" width="2.6" height="8" />
@@ -154,13 +203,31 @@ function LinkedInLogo({ label }: { label: string }) {
   );
 }
 
+/** YouTube's mark, drawn simply in white: a rounded screen with the play triangle. */
+function YouTubeLogo() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6">
+      <rect x="1.5" y="4.5" width="21" height="15" rx="4.5" fill="currentColor" />
+      <path d="M10 8.6v6.8l5.8-3.4z" className="fill-ink" />
+    </svg>
+  );
+}
+
+/** GitHub's mark (the Simple Icons path), in white; it fills its box, so it is drawn a little smaller. */
+function GitHubLogo() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5.5" fill="currentColor">
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  );
+}
+
 /** Instagram's mark, drawn simply in white: a rounded square, the lens and the flash. */
-function InstagramLogo({ label }: { label: string }) {
+function InstagramLogo() {
   return (
     <svg
       viewBox="0 0 24 24"
-      role="img"
-      aria-label={label}
+      aria-hidden="true"
       className="size-6"
       fill="none"
       stroke="currentColor"

@@ -88,6 +88,15 @@ describe('the public pages’ own HTML (#603)', () => {
       url: 'https://jobdeputy.com/',
       publisher: { '@type': 'Organization', name: 'JobDeputy', url: 'https://jobdeputy.com/' },
     });
+    // Our pages on other sites, so a search engine ties them to this one; the page links each.
+    expect(site.publisher.sameAs).toEqual([
+      'https://www.linkedin.com/company/jobdeputy',
+      'https://www.youtube.com/@jobdeputy',
+      'https://github.com/jobdeputy',
+    ]);
+    for (const page of site.publisher.sameAs) {
+      expect(file('home.html')).toContain(`href="${page}"`);
+    }
     // Google's backup name: the bare domain, last and in lower case.
     expect(site.alternateName.at(-1)).toBe('jobdeputy.com');
     // The logo is one we ship, at least the 112 px Google asks for, and robots.txt leaves it open.
