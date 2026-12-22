@@ -164,6 +164,221 @@ describe('the signed-in app', () => {
     expect(await titles()).not.toContain('SWE');
   });
 
+  it('going Back to the roles while they save shows the ones chosen, and Continue keeps them (#694)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await renderApp(await signedIn(), {}, api);
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    const chosen = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value)
+        .sort();
+    const add = (title: string) => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    };
+    add('Nurse');
+    add('Teacher');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    expect(chosen()).toEqual(['Nurse', 'Teacher']);
+    add('Welder');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    const titles = async () =>
+      (await api.request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles
+        .map((role) => role.title)
+        .sort();
+    await waitFor(async () => expect(await titles()).toEqual(['Nurse', 'Teacher', 'Welder']));
+  });
+
+  it('a read begun while the job titles save never replaces them when it ends late (#694)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    let saveTeacher: (() => void) | undefined;
+    let endRead: (() => void) | undefined;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'POST' && (body as { title?: string } | undefined)?.title === 'Teacher') {
+        await new Promise<void>((resolve) => {
+          saveTeacher = resolve;
+        });
+      }
+      const answer = await request(method, path, body);
+      // The first read after Back, begun with only Nurse saved.
+      if (method === 'GET' && path === '/me/roles' && saveTeacher && !endRead) {
+        await new Promise<void>((resolve) => {
+          endRead = resolve;
+        });
+      }
+      return answer as never;
+    });
+    await renderApp(await signedIn(), {}, api);
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    for (const title of ['Nurse', 'Teacher']) {
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(saveTeacher).toBeDefined());
+    fireEvent.click(await screen.findByRole('button', { name: /Back/ }));
+    await waitFor(() => expect(endRead).toBeDefined());
+    await act(async () => saveTeacher?.());
+    await waitFor(async () =>
+      expect((await request<{ roles: unknown[] }>('GET', '/me/roles')).roles).toHaveLength(2),
+    );
+    await act(async () => endRead?.());
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    const chosen = screen
+      .getAllByRole<HTMLInputElement>('checkbox')
+      .filter((box) => box.name === 'role' && box.checked)
+      .map((box) => box.value);
+    expect(chosen.sort()).toEqual(['Nurse', 'Teacher']);
+  });
+
+  describe('job titles changed while an earlier save is under way (#694)', () => {
+    const box = (title: string) =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .find((one) => one.name === 'role' && one.value === title);
+    const add = async (title: string) => {
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    };
+    const onward = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    };
+    const goBack = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      await screen.findByRole('combobox', { name: 'Job title' });
+    };
+    /** The roles screen, where each new title's save waits for `answer`. */
+    async function held() {
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
+      const request = api.request.bind(api);
+      const answers: ((ok: boolean) => void)[] = [];
+      vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+        if (method === 'POST' && path === '/me/roles') {
+          const ok = await new Promise<boolean>((resolve) => {
+            answers.push(resolve);
+          });
+          if (!ok) throw new ApiError('offline');
+        }
+        return (await request(method, path, body)) as never;
+      });
+      await renderApp(await signedIn(), {}, api);
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      const answer = async (at: number, ok: boolean) => {
+        await waitFor(() => expect(answers.length).toBeGreaterThan(at));
+        await act(async () => answers[at]?.(ok));
+      };
+      const saved = async () =>
+        (await request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles.map(
+          (role) => role.title,
+        );
+      return { answer, answers, saved };
+    }
+
+    it('a title removed before it was saved stays removed on coming Back again', async () => {
+      const { answer, answers, saved } = await held();
+      await add('Nurse');
+      await add('Teacher');
+      await onward();
+      await goBack();
+      fireEvent.click(box('Nurse') as HTMLElement);
+      await onward();
+      // The first save lands, with the title since removed; the second has not run.
+      await answer(0, true);
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await goBack();
+      expect(box('Nurse')?.checked ?? false).toBe(false);
+      expect(box('Teacher')?.checked).toBe(true);
+      await onward();
+      await answer(1, true);
+      await waitFor(async () => expect(await saved()).toEqual(['Teacher']));
+    });
+
+    it('an older list that failed is not offered to try again once a newer one is on its way', async () => {
+      const { answer, saved } = await held();
+      await add('Nurse');
+      await onward();
+      await goBack();
+      fireEvent.click(box('Nurse') as HTMLElement);
+      await add('Teacher');
+      await onward();
+      await answer(0, false);
+      // The newer list's save has begun.
+      await answer(1, true);
+      expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull();
+      await waitFor(async () => expect(await saved()).toEqual(['Teacher']));
+    });
+  });
+
+  describe('the answers kept in the tab (#694)', () => {
+    const STORE = 'jobdeputy.getStarted';
+    const keptFor = (account: string, roles: string[]) =>
+      sessionStorage.setItem(
+        STORE,
+        JSON.stringify({ account, answers: { levels: ['senior'], status: 'open', roles } }),
+      );
+    const checked = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value)
+        .sort();
+
+    it('never stand in for the saved job titles, which can be newer', async () => {
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
+      for (const title of ['Nurse', 'Welder']) await api.request('POST', '/me/roles', { title });
+      keptFor('new@example.com', ['Nurse']);
+      await renderApp(await signedIn(), {}, api);
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      await screen.findByRole('combobox', { name: 'Job title' });
+      expect(checked()).toEqual(['Nurse', 'Welder']);
+    });
+
+    it.each([
+      [
+        'the person’s own are shown again after a reload',
+        'new@example.com',
+        'Your level, by experience',
+      ],
+      // Without a level of their own, the one their résumé says is shown, named so.
+      ['another account’s never are', 'someone-else@example.com', 'Your level, from your résumé'],
+    ])('%s', async (_what, account, label) => {
+      keptFor(account, []);
+      await renderApp(await signedIn());
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      expect(await screen.findByLabelText(label)).toBeTruthy();
+    });
+
+    it('are forgotten at sign-out', async () => {
+      keptFor('new@example.com', ['Nurse']);
+      await renderApp(await signedIn());
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+      await waitFor(() => expect(sessionStorage.getItem(STORE)).toBeNull());
+    });
+  });
+
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
       const api = createFakeApi({ delay: 0, checkMs: 0 });
@@ -250,6 +465,12 @@ describe('the signed-in app', () => {
     // The next screen opens without waiting for the save; its failure is said there.
     await screen.findByRole('heading', { level: 1, name: /Can you work/ });
     expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
+    // Both have failed: the job titles, then the level.
+    const saves = () => failing.mock.calls.filter(([method]) => method !== 'GET');
+    await waitFor(() =>
+      expect(saves().map(([, path]) => path)).toEqual(['/me/roles', '/me/preferences/search']),
+    );
+    await act(async () => {});
     failing.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
@@ -262,6 +483,8 @@ describe('the signed-in app', () => {
         }),
       { timeout: 10_000 },
     );
+    // #694: and the job titles, whose save failed first.
+    expect((await api.request<{ roles: unknown[] }>('GET', '/me/roles')).roles).not.toEqual([]);
   });
 
   it('saves nothing for a screen skipped (#408)', async () => {

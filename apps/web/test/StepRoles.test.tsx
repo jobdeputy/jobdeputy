@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { plan, reconcile } from '../src/components/profile/roles-form.tsx';
+import { openedWith, plan, reconcile } from '../src/components/profile/roles-form.tsx';
 import { StepRoles } from '../src/components/setup/step-roles.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
@@ -862,5 +862,21 @@ describe('Set it up, the search status (#546)', () => {
     expect(screen.queryByText(/every day/i)).toBeNull();
     // The other tick on this screen stays.
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+});
+
+describe('the titles checked on coming Back (#694)', () => {
+  it.each([
+    [
+      'those given, though not saved yet',
+      ['Nurse', 'Teacher'],
+      [],
+      ['Nurse'],
+      ['Nurse', 'Teacher'],
+    ],
+    ['one saved elsewhere since, too', ['Nurse'], [], ['Welder'], ['Nurse', 'Welder']],
+    ['not one the person dropped', ['Nurse'], ['Welder'], ['Welder'], ['Nurse']],
+  ])('%s', (_what, titles, seen, saved, expected) => {
+    expect(openedWith({ titles, seen }, saved)).toEqual(expected);
   });
 });

@@ -45,7 +45,7 @@ import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
 import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
-import { GetStarted } from '@/components/setup/get-started.tsx';
+import { forgetAnswers, GetStarted } from '@/components/setup/get-started.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -233,6 +233,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     // #164: what a report would attach was this person's (every way out: the button, the
     // extension's sign-out, a session that ended).
     clearReportContext();
+    // #694: nor are the set-up's answers the next person's.
+    forgetAnswers();
     onSignedOut();
   };
   // And when another account takes this app's place (never on a first render, nor on React's
@@ -298,7 +300,12 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           consent ? (
             <ConsentPage email={email} onSignedOut={signedOut} />
           ) : settingUp ? (
-            <GetStarted profile={data} onDone={() => setSetUp('done')} />
+            <GetStarted
+              key={email}
+              account={email}
+              profile={data}
+              onDone={() => setSetUp('done')}
+            />
           ) : page === HOME_PAGE ? (
             <JobsArea path={tab.path} />
           ) : page.path === '/resumes' ? (
