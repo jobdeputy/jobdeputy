@@ -125,17 +125,20 @@ export type GetStartedAnswers = {
 
 const EMPTY: GetStartedAnswers = { levels: [], setups: [], types: [] };
 const STORE = 'jobdeputy.getStarted';
-/** The answers this tab gave before signing up, if any. */
-export function storedAnswers(): GetStartedAnswers | undefined {
+/** The answers `account` gave in this tab, if any: never another account's (#694). */
+function storedAnswers(account: string): GetStartedAnswers | undefined {
   try {
-    const raw = sessionStorage.getItem(STORE);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<GetStartedAnswers>) } : undefined;
+    const stored = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as {
+      account?: string;
+      answers?: Partial<GetStartedAnswers>;
+    } | null;
+    return stored?.account === account ? { ...EMPTY, ...stored.answers } : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Forgets the answers, once they are saved to the profile. */
+/** Forgets the answers: once they are saved to the profile, and when the person signs out. */
 export function forgetAnswers() {
   try {
     sessionStorage.removeItem(STORE);
@@ -144,9 +147,9 @@ export function forgetAnswers() {
   }
 }
 
-function keep(answers: GetStartedAnswers) {
+function keepAnswers(account: string, answers: GetStartedAnswers) {
   try {
-    sessionStorage.setItem(STORE, JSON.stringify(answers));
+    sessionStorage.setItem(STORE, JSON.stringify({ account, answers }));
   } catch {
     // Storage blocked: the person signs up all the same and sets these in the set-up.
   }
@@ -237,7 +240,16 @@ function firstCountry(profile: Profile): Country {
  * (saved) and the pay, the right to work there, the résumé (uploaded and checked), then the terms.
  * `onDone` opens the app.
  */
-export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () => void }) {
+export function GetStarted({
+  profile,
+  account,
+  onDone,
+}: {
+  profile: Profile;
+  /** Whose set-up it is (their sign-in email): the answers kept in this tab are theirs alone. */
+  account: string;
+  onDone: () => void;
+}) {
   // While the set-up is on screen, the page doesn't bounce or pull to refresh (base.css).
   useEffect(() => {
     document.documentElement.dataset.settingUp = '';
@@ -248,7 +260,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const text = copy.getStarted;
   const [index, setIndex] = useState(0);
   const step: FlowStep = FLOW[index] ?? 'resume';
-  const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
+  const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers(account) ?? EMPTY);
+  const keep = (now: GetStartedAnswers) => keepAnswers(account, now);
   // Read now what later screens show (the saved job titles and résumés), and keep them while the
   // set-up is open: their screens open with them in place, so nothing moves under a click as they
   // arrive (#439: the résumé's Skip for now dropped 122 px a moment after the screen opened).
@@ -335,10 +348,17 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     null,
   );
   const failedNow = useRef(false);
+  // #694: the job titles given, until their save has ended well: the roles screen opens with them.
+  // Never from the kept answers, which can be older than what is saved.
+  const [unsavedRoles, setUnsavedRoles] = useState<string[] | undefined>(undefined);
   const saveBehind = (step: AnswerStep, snapshot: GetStartedAnswers) => {
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
-        () => undefined,
+        () => {
+          if (step === 'roles') {
+            setUnsavedRoles((now) => (now === snapshot.roles ? undefined : now));
+          }
+        },
         () => {
           failedNow.current = true;
           setFailed({ step, answers: snapshot });
@@ -530,7 +550,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   intro={false}
                   labelledBy="get-started-title"
                   suggested={suggestedTitles(read.data)}
-                  given={answers.roles}
+                  given={unsavedRoles}
                   onSaved={() => {
                     saveBehind('level', { ...answers, levels });
                     next();
@@ -544,6 +564,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                     };
                     settleLevel();
                     setAnswers(snapshot);
+                    setUnsavedRoles(roles);
                     saveBehind('roles', snapshot);
                     saveBehind('level', snapshot);
                     next();

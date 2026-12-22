@@ -130,6 +130,55 @@ describe('the signed-in app', () => {
     await waitFor(async () => expect(await titles()).toEqual(['Nurse', 'Teacher', 'Welder']));
   });
 
+  describe('the answers kept in the tab (#694)', () => {
+    const STORE = 'jobdeputy.getStarted';
+    const keptFor = (account: string, roles: string[]) =>
+      sessionStorage.setItem(
+        STORE,
+        JSON.stringify({ account, answers: { levels: ['senior'], status: 'open', roles } }),
+      );
+    const checked = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value)
+        .sort();
+
+    it('never stand in for the saved job titles, which can be newer', async () => {
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
+      for (const title of ['Nurse', 'Welder']) await api.request('POST', '/me/roles', { title });
+      keptFor('new@example.com', ['Nurse']);
+      await renderApp(await signedIn(), {}, api);
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      await screen.findByRole('combobox', { name: 'Job title' });
+      expect(checked()).toEqual(['Nurse', 'Welder']);
+    });
+
+    it.each([
+      [
+        'the person’s own are shown again after a reload',
+        'new@example.com',
+        'Your level, by experience',
+      ],
+      // Without a level of their own, the one their résumé says is shown, named so.
+      ['another account’s never are', 'someone-else@example.com', 'Your level, from your résumé'],
+    ])('%s', async (_what, account, label) => {
+      keptFor(account, []);
+      await renderApp(await signedIn());
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      expect(await screen.findByLabelText(label)).toBeTruthy();
+    });
+
+    it('are forgotten at sign-out', async () => {
+      keptFor('new@example.com', ['Nurse']);
+      await renderApp(await signedIn());
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+      await waitFor(() => expect(sessionStorage.getItem(STORE)).toBeNull());
+    });
+  });
+
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
       const api = createFakeApi({ delay: 0, checkMs: 0 });
