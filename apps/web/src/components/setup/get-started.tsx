@@ -624,21 +624,14 @@ export function GetStarted({
                   next();
                 }}
                 beforeFooter={
-                  <div className="grid gap-1">
-                    <TermsTick
-                      agreed={answers.agreedAt !== undefined}
-                      invalid={termsMissing}
-                      onChange={(on) => {
-                        update({ agreedAt: on ? new Date().toISOString() : undefined });
-                        setTermsMissing(false);
-                      }}
-                    />
-                    {termsMissing && (
-                      <span role="alert" className="ps-8 text-xs font-semibold text-danger-ink">
-                        {text.account.termsNeeded}
-                      </span>
-                    )}
-                  </div>
+                  <TermsTick
+                    agreed={answers.agreedAt !== undefined}
+                    invalid={termsMissing}
+                    onChange={(on) => {
+                      update({ agreedAt: on ? new Date().toISOString() : undefined });
+                      setTermsMissing(false);
+                    }}
+                  />
                 }
                 onBack={back}
                 onMood={setMood}
@@ -1589,7 +1582,11 @@ function ProfileStep({
   );
 }
 
-/** #473: the terms and privacy tick, on the résumé screen. */
+/**
+ * #473: the terms and privacy tick, on the résumé screen. #692: its words alone tick it, on a row
+ * at least 44px tall; the Terms and Privacy links sit on their own line under it, each 44px tall,
+ * so a tap meant for the box can't open a link (on a phone one opened Privacy).
+ */
 function TermsTick({
   agreed,
   invalid,
@@ -1600,19 +1597,39 @@ function TermsTick({
   onChange: (on: boolean) => void;
 }) {
   const text = copy.getStarted.account;
-  const link = 'font-semibold text-ink underline underline-offset-2 hover:text-green-ink';
+  // A short laptop window (a mouse, not a finger) takes the links' rows in, so the step fits
+  // without scrolling (#408), as the step's other short-window styles do.
+  const link =
+    'inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-green-ink [@media(min-width:1024px)_and_(max-height:780px)]:min-h-7';
   return (
-    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange}>
-      {text.termsBefore}
-      <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
-        {text.terms}
-      </a>{' '}
-      {text.termsAnd}{' '}
-      <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
-        {text.privacy}
-      </a>
-      .
-    </Tick>
+    <div className="grid gap-1">
+      <Tick
+        id="get-started-terms"
+        checked={agreed}
+        invalid={invalid}
+        onChange={onChange}
+        className="min-h-11 py-3"
+      >
+        {text.termsAgree}
+      </Tick>
+      {invalid && (
+        <span
+          id="get-started-terms-error"
+          role="alert"
+          className="ps-8 text-xs font-semibold text-danger-ink"
+        >
+          {text.termsNeeded}
+        </span>
+      )}
+      <p className="m-0 flex flex-wrap gap-x-[21px] ps-8 text-sm">
+        <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
+          {text.termsRead}
+        </a>
+        <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
+          {text.privacyRead}
+        </a>
+      </p>
+    </div>
   );
 }
 
@@ -1622,18 +1639,24 @@ function Tick({
   checked,
   invalid = false,
   onChange,
+  className,
   children,
 }: {
   id: string;
   checked: boolean;
   invalid?: boolean;
   onChange: (on: boolean) => void;
+  /** #692: the terms' row is at least 44px tall. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
     <label
       htmlFor={id}
-      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base"
+      className={cn(
+        'flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base',
+        className,
+      )}
     >
       <input
         id={id}

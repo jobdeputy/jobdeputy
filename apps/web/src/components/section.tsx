@@ -12,7 +12,8 @@ export const SECTION_TITLE_CLASS = 'm-0 text-xl font-[700] tracking-[-0.02em]';
  * A page's section card (the round 7 prototype's `.task-surface`): its icon, its title (an h2,
  * `${id}-title`, which names the section) and a line under it (if any), then its content. `aside` sits at
  * the end of the title row (under it on a narrow card); `headingRef` makes the title focusable, for
- * a page that moves focus to it (the Résumés page, after a delete).
+ * a page that moves focus to it (the Résumés page, after a delete). The card itself takes `id`, so
+ * a link can jump to it (#692: the Profile page's section links).
  */
 export function Section({
   id,
@@ -32,7 +33,7 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={`${id}-title`} className={CARD_CLASS}>
+    <section id={id} aria-labelledby={`${id}-title`} className={cn(CARD_CLASS, 'scroll-mt-6')}>
       <div
         className={cn(
           'grid grid-cols-[44px_minmax(0,1fr)] gap-[21px]',
