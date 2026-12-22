@@ -8,8 +8,11 @@ import { isConditionFailure } from './client.js';
  * if nobody changed it meanwhile (`version`), so two crawls at once stay exact.
  */
 export interface ShownJobs {
-  /** jobId → what it was ranked by: role priority `p`, `postedAt` `t`, T08d LLM score `s`. */
-  shown: Record<string, { p: number; t?: string; s?: number }>;
+  /**
+   * jobId → what it was ranked by: role priority `p`, #760 `w` (its title only has the role's
+   * words), `postedAt` `t`, T08d LLM score `s`.
+   */
+  shown: Record<string, { p: number; w?: true; t?: string; s?: number }>;
   /** 0 when the item does not exist yet. */
   version: number;
 }

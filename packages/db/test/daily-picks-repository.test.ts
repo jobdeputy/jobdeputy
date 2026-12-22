@@ -99,6 +99,21 @@ describe('DailyPicksRepository (#551)', () => {
     expect(await repo.isDone(USER, '2026-12-21')).toBe(false);
   });
 
+  it('remembers a title that only has the role’s words, to rank the company’s jobs (#760)', async () => {
+    const { repo, of } = setUp();
+    const words = pick('a');
+    await repo.save(USER, DAY, [{ ...words, filter: { ...words.filter, wordsOnly: true } }], {
+      stoppedEarly: false,
+      audit: audit('1'),
+    });
+    expect(of('usage')).toContainEqual(
+      expect.objectContaining({
+        sk: 'COMPANY#greenhouse:a',
+        shown: { a: { p: 60, w: true, t: '2026-12-18' } },
+      }),
+    );
+  });
+
   it('keeps a day without picks as done, with no audit entry', async () => {
     const { repo, of } = setUp();
     expect(await repo.save(USER, DAY, [], { stoppedEarly: true, audit: audit('1') })).toBe('saved');
