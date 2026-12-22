@@ -23,6 +23,10 @@ test('a screen fails when the policy refuses something on it', async ({ page }) 
             image.addEventListener('error', () => done());
             image.src = 'https://images.example.test/logo.png';
             document.body.append(image);
+            // A style of the app's own on a <select>, which is excused only without one.
+            const select = document.createElement('select');
+            select.setAttribute('style', 'color: red');
+            document.body.append(select);
           }),
       );
     },
@@ -31,4 +35,5 @@ test('a screen fails when the policy refuses something on it', async ({ page }) 
     (failure: Error) => failure,
   );
   expect(failed.message).toContain('img-src: https://images.example.test');
+  expect(failed.message).toMatch(/style-src-attr: inline, by .* on <select/);
 });

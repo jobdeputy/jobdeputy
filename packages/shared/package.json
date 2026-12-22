@@ -32,6 +32,7 @@
     "./match-score": "./src/match-score.ts",
     "./grants": "./src/grants.ts",
     "./mcp": "./src/mcp.ts",
+    "./no-eval": "./src/no-eval.ts",
     "./profile": "./src/profile.ts",
     "./questions": "./src/questions.ts",
     "./reports": "./src/reports.ts",

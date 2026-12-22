@@ -23,9 +23,21 @@ export async function recordRefusals(page: Page) {
       if (what === 'inline' && (directive === 'style-src-elem' || directive === 'style-src')) {
         return;
       }
+      // WebKit reports its own insides of any <select>, on an empty page too: nothing the app wrote.
+      const { target } = event;
+      if (
+        what === 'inline' &&
+        directive === 'style-src-attr' &&
+        target instanceof HTMLSelectElement &&
+        !target.hasAttribute('style')
+      ) {
+        return;
+      }
       // Looked up when it is called: Firefox adds the binding after this script has run.
+      const on = target instanceof Element ? target.outerHTML.slice(0, 200) : '';
+      const by = `${event.sourceFile}:${event.lineNumber}:${event.columnNumber}`;
       void (window as unknown as { __refused?: (said: string) => Promise<void> }).__refused?.(
-        `${directive}: ${what}`,
+        `${directive}: ${what}, by ${by}${on && `, on ${on}`}`,
       );
     });
   });
