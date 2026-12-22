@@ -206,12 +206,18 @@ const OTHER_FAMILY_SOLUTIONS = [
 ];
 
 /**
- * #379: beside an architect of a named technology ("Salesforce Architect"): what a cloud's
- * solutions architect refuses, another family's word, and "Business", who may be an analyst.
+ * #379: beside an architect of a named technology ("Salesforce Architect"): pre-sales, support, a
+ * manager, a building's architect, and another family's words. An industry or a module ("SAP
+ * Architect, Energy", "Workday Payroll Architect") is what the technology is used for. "Business"
+ * is refused because a "Business Architect" may be an analyst.
  */
 const NOT_TECHNOLOGY_ARCHITECT = [
-  ...NOT_CLOUD_SOLUTIONS,
-  ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'business'],
+  ...['pre', 'presale', 'presales', 'partner', 'alliance', 'channel', 'gtm', 'commercial', 'smb'],
+  ...['success', 'support', 'manager', 'director', 'head', 'chief', 'business'],
+  ...['landscape', 'interior', 'lighting', 'building', 'urban', 'residential'],
+  // "Salesforce Data 360" and "Commerce Cloud" are products; a data or a cloud architect is
+  // already its own family's by an earlier rule.
+  ...OTHER_FAMILY_SOLUTIONS.filter((word) => word !== 'data' && word !== 'cloud'),
 ];
 
 /** #515: print and graphic design, not a website's. */
@@ -669,19 +675,44 @@ const IT_RULES: readonly TitleRule[] = [
       // #379: an architect of a technology whose name means nothing else. "Dynamics" alone may be
       // a vehicle's, so it needs its maker or its number.
       ...[
-        ...['java', '.net', 'salesforce', 'servicenow', 'sharepoint', 'mulesoft', 'pega'],
-        ...['workday', 'oracle', 'sap'],
-      ].map((tech) => ({
-        all: [tech, 'architect'],
-        none: NOT_TECHNOLOGY_ARCHITECT,
+        ...['java', 'salesforce', 'servicenow', 'sharepoint', 'mulesoft', 'pega', 'workday'],
+        ...['oracle', 'sap', 'd365'],
+      ]
+        .map((tech) => [tech])
+        .concat([
+          ['microsoft', 'dynamics'],
+          ['dynamics', '365'],
+        ])
+        .flatMap((tech) => [
+          {
+            all: [...tech, 'architect'],
+            none: [...NOT_TECHNOLOGY_ARCHITECT, 'solution'],
+            ...SOLUTIONS_ARCHITECT,
+          },
+          // A solutions architect of another family is left out, as without the technology.
+          {
+            all: [...tech, 'solution', 'architect'],
+            none: [...NOT_TECHNOLOGY_ARCHITECT, ...OTHER_FAMILY_SOLUTIONS, 'field'],
+            ...SOLUTIONS_ARCHITECT,
+          },
+        ]),
+      // Products with "Business" in their name.
+      ...[
+        ['sap', 'business', 'technology', 'platform'],
+        ['sap', 'business', 'object'],
+        ['oracle', 'business', 'suite'],
+      ].map((product) => ({
+        all: [...product, 'architect'],
+        none: NOT_TECHNOLOGY_ARCHITECT.filter((word) => word !== 'business'),
         ...SOLUTIONS_ARCHITECT,
       })),
-      ...['microsoft dynamics', 'dynamics 365'].flatMap((tech) =>
-        ['architect', 'technical architect', 'solution architect'].map((role) => ({
-          phrase: `${tech} ${role}`,
+      // Next to the role only: the dot is not read, and a "Net Zero Architect" is no developer.
+      ...['architect', 'technical architect', 'solution architect', 'application architect'].map(
+        (role) => ({
+          phrase: `.net ${role}`,
           none: NOT_TECHNOLOGY_ARCHITECT,
           ...SOLUTIONS_ARCHITECT,
-        })),
+        }),
       ),
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
