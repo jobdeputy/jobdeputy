@@ -37,6 +37,15 @@ function mayReload(now = Date.now()): boolean {
   }
 }
 
+/** The person asked to try again: the page may load again for it, however soon. */
+export function allowReload(): void {
+  try {
+    sessionStorage.removeItem(RELOADED_KEY);
+  } catch {
+    // Storage refused: the page is never loaded again by itself.
+  }
+}
+
 /** Whether the site itself answers (not a dropped connection, nor wifi's own sign-in page). */
 async function siteAnswers(): Promise<boolean> {
   try {

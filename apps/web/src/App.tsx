@@ -61,7 +61,13 @@ import {
 } from '@/lib/extension-sign-out.ts';
 import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
-import { likelySignedIn, preloadSignedInCode, useSignedInCode } from '@/lib/signed-in-code.ts';
+import { forgetAnswers } from '@/lib/set-up-answers.ts';
+import {
+  allowReload,
+  likelySignedIn,
+  preloadSignedInCode,
+  useSignedInCode,
+} from '@/lib/signed-in-code.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -233,7 +239,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     // extension's sign-out, a session that ended).
     clearReportContext();
     // #694: nor are the set-up's answers the next person's.
-    code.data?.forgetAnswers();
+    forgetAnswers();
     onSignedOut();
   };
   // And when another account takes this app's place (never on a first render, nor on React's
@@ -264,6 +270,14 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // either one's error shows.
   useFinishBoot(profile.isError || code.isError || (!opening && code.data !== undefined));
   const Pages = code.data?.SignedInPage;
+  // Whatever failed is asked for again, both when both did.
+  const retry = () => {
+    if (code.isError) {
+      allowReload();
+      void code.refetch();
+    }
+    if (profile.isError) void profile.refetch();
+  };
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -289,9 +303,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         query={code.data === undefined ? code : profile}
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
-        error={
-          <ProfileFailed onRetry={() => (code.isError ? code.refetch() : profile.refetch())} />
-        }
+        error={<ProfileFailed onRetry={retry} />}
         className={cn(
           'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
           settingUp

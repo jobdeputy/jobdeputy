@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { likelySignedIn, readSignedInCode } from '../src/lib/signed-in-code.ts';
+import { allowReload, likelySignedIn, readSignedInCode } from '../src/lib/signed-in-code.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -49,6 +49,10 @@ describe('the signed-in pages’ code', () => {
     // The page it loaded fails too: said, not loaded again.
     await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
     expect(reload).toHaveBeenCalledTimes(1);
+    // Unless the person asks to try again: the new release may be out by now.
+    allowReload();
+    void readSignedInCode(gone, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
   });
 
   it('keeps the page when the site doesn’t answer', async () => {

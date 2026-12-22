@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { copy } from '../src/copy/index.ts';
+import { ApiError } from '../src/lib/api/client.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { SET_UP_ANSWERS_KEY } from '../src/lib/set-up-answers.ts';
+import { renderApp } from './render-app.tsx';
+
+/** Whether the signed-in pages' file can be read. */
+const file = vi.hoisted(() => ({ gone: true }));
+vi.mock('../src/lib/signed-in-code.ts', async (original) => {
+  const real = await original<typeof import('../src/lib/signed-in-code.ts')>();
+  const { useQuery } = await import('@tanstack/react-query');
+  return {
+    ...real,
+    useSignedInCode: () =>
+      useQuery({
+        queryKey: ['signed-in-code'],
+        queryFn: async () => {
+          if (file.gone) throw new TypeError('Importing a module script failed.');
+          return import('../src/components/signed-in-pages.tsx');
+        },
+        retry: false,
+      }),
+  };
+});
+
+beforeEach(() => {
+  file.gone = true;
+});
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  localStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+const signedIn = () => createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+
+const failed = () => screen.findByRole('heading', { level: 1, name: copy.profile.failed });
+
+describe('the signed-in app while its pages’ code has failed', () => {
+  it('signs out, and forgets the set-up’s answers', async () => {
+    sessionStorage.setItem(SET_UP_ANSWERS_KEY, JSON.stringify({ account: 'new@example.com' }));
+    await renderApp(signedIn());
+    await failed();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(sessionStorage.getItem(SET_UP_ANSWERS_KEY)).toBeNull());
+  });
+
+  it('opens on one Try again when the profile had failed too', async () => {
+    const api = createFakeApi({ delay: 0 });
+    const request = api.request.bind(api);
+    let down = true;
+    vi.spyOn(api, 'request').mockImplementation((method, path, ...rest) =>
+      down
+        ? Promise.reject(new ApiError('server', { status: 500 }))
+        : request(method, path, ...rest),
+    );
+    const { queries } = await renderApp(signedIn(), {}, api);
+    await failed();
+    await waitFor(() => expect(queries.getQueryState(['profile'])?.status).toBe('error'));
+    down = false;
+    file.gone = false;
+    fireEvent.click(screen.getByRole('button', { name: copy.profile.retry }));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { level: 1, name: copy.profile.failed })).toBeNull(),
+    );
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(queries.getQueryState(['profile'])?.status).toBe('success');
+  });
+});

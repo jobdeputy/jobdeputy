@@ -16,8 +16,6 @@ import { ConsentPage } from '@/components/settings/consent-page.tsx';
 import { GetStarted } from '@/components/setup/get-started.tsx';
 import type { Profile } from '@/lib/api/profile.ts';
 
-export { forgetAnswers } from '@/components/setup/get-started.tsx';
-
 /**
  * The signed-in app's page at an address: an assistant's consent first (#238), then the set-up
  * until it is done, then the app's own pages. In a script of its own (`lib/signed-in-code.ts`),
