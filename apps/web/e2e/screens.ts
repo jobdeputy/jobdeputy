@@ -923,8 +923,13 @@ export async function scrolledTo(target: Locator) {
     }
     // #711: one scroll, to a whole pixel. The middle can fall between two, and Firefox then ends
     // on either, even after a second scroll to the right one. The hair counts 99.999 as 100.
-    const { top, height } = element.getBoundingClientRect();
-    const middle = window.scrollY + top + (height - window.innerHeight) / 2;
+    // The page's room for its sticky header and the target's own margin count, as in the browser's.
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const { top, bottom } = element.getBoundingClientRect();
+    const [page, own] = [getComputedStyle(document.documentElement), getComputedStyle(element)];
+    const target = top - px(own.scrollMarginTop) + bottom + px(own.scrollMarginBottom);
+    const room = px(page.scrollPaddingTop) + window.innerHeight - px(page.scrollPaddingBottom);
+    const middle = window.scrollY + (target - room) / 2;
     window.scrollTo({ top: Math.floor(middle + 0.01), behavior: 'instant' });
   });
 }

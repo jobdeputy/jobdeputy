@@ -157,7 +157,7 @@ test('a walk’s scroll ends at the same place wherever it starts (#650)', async
   // Of an odd height in an even window, so its middle falls between two pixels (#711).
   await page.setViewportSize({ width: 800, height: 600 });
   await page.setContent(
-    '<meta name="viewport" content="width=device-width"><body style="margin: 0"><div style="height: 2000px"></div><h2 style="margin: 0; height: 25px">Here</h2><div style="height: 2000px"></div>',
+    '<meta name="viewport" content="width=device-width"><style>html { scroll-padding-top: 80px } h2 { scroll-margin-top: 24px }</style><body style="margin: 0"><div style="height: 2000px"></div><h2 style="margin: 0; height: 25px">Here</h2><div style="height: 2000px"></div>',
   );
   const target = page.getByRole('heading', { name: 'Here' });
   const ends: number[] = [];
@@ -168,8 +168,14 @@ test('a walk’s scroll ends at the same place wherever it starts (#650)', async
     ends.push(await page.evaluate(() => window.scrollY));
   }
   expect(new Set(ends).size, ends.join(', ')).toBe(1);
-  // 2000 + 25 / 2 - 600 / 2 = 1712.5: the whole pixel above it.
-  expect(ends[0]).toBe(1712);
+  // The heading with its margin (1976 to 2025) in the window below its padding (80 to 600):
+  // 2000.5 - 340 = 1660.5, and the whole pixel above it.
+  expect(ends[0]).toBe(1660);
+  // Where the browser's own scroll ends too, to the pixel.
+  await target.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  );
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - 1660)).toBeLessThanOrEqual(1);
 });
 
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {
