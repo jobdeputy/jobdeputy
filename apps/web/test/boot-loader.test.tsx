@@ -260,3 +260,13 @@ describe('boot loader markup (index.html)', () => {
     expect(delays.map((match) => Number(match[1]))).toEqual([PENDING_DELAY_MS, PENDING_DELAY_MS]);
   });
 });
+
+// #650: the logo that never moves, for people who ask for less motion.
+it('the still logo is the animated one, its settled rules always on', () => {
+  const animated = readFileSync('public/jobdeputy-animated.svg', 'utf8');
+  const reduced = '@media (prefers-reduced-motion: reduce) {';
+  expect(animated.split(reduced)).toHaveLength(2);
+  expect(readFileSync('public/jobdeputy-still.svg', 'utf8')).toBe(
+    animated.replace(reduced, '@media all {'),
+  );
+});
