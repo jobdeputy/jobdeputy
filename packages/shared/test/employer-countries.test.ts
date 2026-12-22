@@ -699,8 +699,8 @@ describe('4 more US addresses opened in a browser (#557)', () => {
 /** #557: 3 of the 100 largest, opened the same way on 2026-12-22; none takes keywords. */
 const CHECKED_US_TOP: Readonly<Record<string, readonly [number, string]>> = {
   'Mastech Digital': [146, 'https://jobs.mastech.com/'],
-  'HTC Global Services': [128, 'https://www.htcinc.com/careers-job-listing-us/'],
-  CitiusTech: [124, 'https://www.citiustech.com/careers'],
+  'HTC Global Services': [127, 'https://www.htcinc.com/careers-job-listing-us/'],
+  CitiusTech: [123, 'https://www.citiustech.com/careers'],
 };
 
 describe('Mastech Digital, HTC Global Services and CitiusTech in the US (#557)', () => {
@@ -718,12 +718,12 @@ describe('Mastech Digital, HTC Global Services and CitiusTech in the US (#557)',
 
   it('puts them among the US list by weight', () => {
     const at = (company: string) => us.findIndex((e) => e.company === company);
-    // Zensar (146) before Mastech Digital (146), then Uber (143); ADP (131), HTC (128), SAP (124).
+    // Zensar (146) before Mastech Digital (146), then Uber (143); ADP (131), HTC (127), SAP (124).
     expect(at('Zensar')).toBeLessThan(at('Mastech Digital'));
     expect(at('Mastech Digital')).toBeLessThan(at('Uber'));
     expect(at('ADP')).toBeLessThan(at('HTC Global Services'));
     expect(at('HTC Global Services')).toBeLessThan(at('SAP'));
-    // SAP (124) before CitiusTech (124), then FedEx (115).
+    // SAP (124) before CitiusTech (123), then FedEx (115).
     expect(at('SAP')).toBeLessThan(at('CitiusTech'));
     expect(at('CitiusTech')).toBeLessThan(at('FedEx'));
   });
@@ -734,5 +734,67 @@ describe('Mastech Digital, HTC Global Services and CitiusTech in the US (#557)',
       for (const company of Object.keys(CHECKED_US_TOP))
         expect(names, company).not.toContain(company);
     }
+  });
+});
+
+/** #557: 6 more, opened the same way on 2026-12-22, each as written here, at its weight. */
+const CHECKED_US_SIX: Readonly<Record<string, readonly [number, string]>> = {
+  'L&T Technology Services': [
+    108,
+    'https://jobs.ltts.com/search/?q=software+engineer&optionsFacetsDD_country=US',
+  ],
+  Apexon: [104, 'https://careers.smartrecruiters.com/Apexon1'],
+  'ERP Analysts': [98, 'https://careers.smartrecruiters.com/ERPAnalysts1'],
+  Synopsys: [
+    73,
+    'https://synopsys.avature.net/careers/SearchJobs/software%20engineer?2001=21399&listFilterMode=1',
+  ],
+  'Denken Solutions': [52, 'https://denkensolutions.com/careers/corporate-usa/'],
+  Infomatics: [48, 'https://infomaticscorp.com/jobs/'],
+};
+
+describe('6 more US addresses opened in a browser (#557)', () => {
+  const us = employersFor('US', ALL);
+
+  it('gives each one for the US, as it was opened, at its weight', () => {
+    const given = Object.fromEntries(
+      largeEmployerBridges(us, { keywords: 'software engineer' }).map((l) => [l.company, l.url]),
+    );
+    for (const [company, [weight, url]] of Object.entries(CHECKED_US_SIX)) {
+      expect(given[company], company).toBe(url);
+      expect(us.find((e) => e.company === company)?.weight, company).toBe(weight);
+    }
+    expect(Object.values(CHECKED_US_SIX).reduce((sum, [weight]) => sum + weight, 0)).toBe(483);
+  });
+
+  it('puts them among the US list by weight', () => {
+    const at = (company: string) => us.findIndex((e) => e.company === company);
+    for (const [first, next] of [
+      ['Humana', 'L&T Technology Services'],
+      ['L&T Technology Services', 'Apexon'],
+      ['Apexon', 'Atlassian'],
+      ['ERP Analysts', 'American Airlines'],
+      ['Akamai', 'Synopsys'],
+      ['Synopsys', 'Ericsson'],
+      ['Nutanix', 'Denken Solutions'],
+      ['Denken Solutions', 'NetApp'],
+      ['Delta Air Lines', 'Infomatics'],
+    ] as const) {
+      expect(at(first), `${first} before ${next}`).toBeLessThan(at(next));
+    }
+  });
+
+  it('opens L&T’s and Synopsys’ US search with no keywords', () => {
+    const page = (company: string) =>
+      largeEmployerBridges(
+        us.filter((e) => e.company === company),
+        {},
+      )[0]?.url;
+    expect(page('L&T Technology Services')).toBe(
+      'https://jobs.ltts.com/search/?optionsFacetsDD_country=US',
+    );
+    expect(page('Synopsys')).toBe(
+      'https://synopsys.avature.net/careers/SearchJobs?2001=21399&listFilterMode=1',
+    );
   });
 });
