@@ -12,7 +12,13 @@
  */
 
 import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
-import { LEVEL_OF_THE_ROLE, NOT_PEOPLE_MANAGERS, SENIOR_OF_THE_ROLE } from './classify/clean.js';
+import {
+  CONTRACT_ROLES,
+  INTERNS_OF_THE_ROLE,
+  LEVEL_OF_THE_ROLE,
+  NOT_PEOPLE_MANAGERS,
+  SENIOR_OF_THE_ROLE,
+} from './classify/clean.js';
 import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
@@ -25,9 +31,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
  * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
  * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
- * too low to be a year's (`LEAST_A_YEAR`).
+ * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  */
-export const FILTER_VERSION = 11;
+export const FILTER_VERSION = 12;
 
 export type Seniority =
   | 'intern'
@@ -1064,6 +1070,63 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
+// --- Job type ---
+
+/** After "part-time" or "full-time" these are what is taught or run, not the job's hours. */
+const PROGRAMS: ReadonlySet<string> = new Set(
+  'mba program programs students studies degree'.split(' '),
+);
+const NONE: ReadonlySet<string> = new Set();
+/** What each word of a title says of the job's type, unless one of `except` comes right after. */
+const HOURS = [
+  // "Full or Part Time" says "time" once for both.
+  {
+    word: /\bpart(?:[- ]?time|-? ?(?:or|and|&|\/) ?full[- ]?time)\b/gi,
+    except: PROGRAMS,
+    types: ['part_time'],
+  },
+  {
+    word: /\bfull(?:[- ]?time|-? ?(?:or|and|&|\/) ?part[- ]?time)\b/gi,
+    except: PROGRAMS,
+    types: ['full_time'],
+  },
+  // Shifts as needed: no full-time job, and as well part time as temporary or contract work.
+  {
+    word: /\b(?:per[- ]diem|prn)\b/gi,
+    except: NONE,
+    types: ['part_time', 'temporary', 'contract'],
+  },
+];
+const KINDS = [
+  { word: /\bintern(?:ship)?s?\b/gi, except: INTERNS_OF_THE_ROLE, types: ['internship'] },
+  { word: /\b(?:temporary|temp|seasonal)\b/gi, except: NONE, types: ['temporary'] },
+  {
+    word: /\b(?:contract|contractor|fixed[- ]term)\b/gi,
+    except: CONTRACT_ROLES,
+    types: ['contract'],
+  },
+];
+const typesSaid = (title: string, said: typeof HOURS): string[] =>
+  said.flatMap(({ word, except, types }) =>
+    [...title.matchAll(word)].some(({ 0: found, index }) => {
+      const next = /^ (\w+)/.exec(title.slice(index + found.length))?.[1];
+      return !except.has(next?.toLowerCase() ?? '');
+    })
+      ? types
+      : [],
+  );
+
+/**
+ * #780: the types a job is known to be: its field's, and those its title says beside it. An
+ * internship is often typed full time, and a nurse's "PRN" (shifts as needed) not at all. Empty:
+ * nothing says. "Intern", "temporary" and "contract" are read beside another type only, so they
+ * never hide a job.
+ */
+function jobTypes({ title, employmentType }: FilterJob): string[] {
+  const types = [...(employmentType ? [employmentType] : []), ...typesSaid(title, HOURS)];
+  return types.length > 0 ? [...types, ...typesSaid(title, KINDS)] : types;
+}
+
 // --- The filter ---
 
 /** Words to look for, read once for all the jobs a filter is asked about. */
@@ -1241,13 +1304,10 @@ function judge(
   ) {
     global.push('workplace');
   }
-  if (
-    search &&
-    search.employmentTypes.length > 0 &&
-    job.employmentType &&
-    !search.employmentTypes.includes(job.employmentType)
-  ) {
-    global.push('employment_type');
+  if (search && search.employmentTypes.length > 0) {
+    const types = jobTypes(job);
+    if (types.length > 0 && !types.some((type) => search.employmentTypes.includes(type)))
+      global.push('employment_type');
   }
   if (search?.minSalary && payMeets(job, search.minSalary) === false) global.push('salary_below');
   if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');

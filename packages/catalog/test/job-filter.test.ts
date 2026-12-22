@@ -1046,6 +1046,43 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('the job type a title says (#780)', () => {
+  it.each([
+    ['Engineer, PRN', undefined, 'full_time', false],
+    ['Engineer (Per Diem)', undefined, 'part_time', true],
+    ['Per Diem Engineer', undefined, 'contract', true],
+    ['Engineer, PRN', undefined, 'internship', false],
+    ['Engineer, Full Time or PRN', undefined, 'full_time', true],
+    ['Part-Time Engineer', undefined, 'full_time', false],
+    ['Engineering Intern', 'full_time', 'internship', true],
+    ['Engineering Intern', 'full_time', 'full_time', true],
+    ['Engineering Intern', 'full_time', 'contract', false],
+    ['Engineer, Full-Time or Part-Time', 'full_time', 'part_time', true],
+    ['Engineer, Intern Program Manager', 'full_time', 'internship', false],
+    ['Engineer, Internal Tools', 'full_time', 'internship', false],
+    ['Engineer, Internships', undefined, 'full_time', true],
+    ['Contract Engineer', undefined, 'full_time', true],
+    ['Engineering Intern (Part-Time)', undefined, 'internship', true],
+    ['Temporary Full-Time Engineer', undefined, 'temporary', true],
+    ['Engineer (Full-Time Contract)', undefined, 'contract', true],
+    ['Engineer (Contract)', 'full_time', 'contract', true],
+    ['Contract Specialist, Engineer', 'full_time', 'contract', false],
+    ['Engineer, Internship Recruitment', 'full_time', 'internship', false],
+    ['Engineer Intern - Recruiting', 'full_time', 'internship', true],
+    ['Director, Part-Time MBA Program', undefined, 'full_time', true],
+    ['Part-Time Behavior Technician', undefined, 'full_time', false],
+    ['Senior Full Stack Engineer - Full or Part Time', undefined, 'full_time', true],
+    ['Engineer (Full/Part-Time)', undefined, 'full_time', true],
+    ['Engineer, Full- & Part-Time', undefined, 'part_time', true],
+    ['Engineer, Part or Full Time', undefined, 'part_time', true],
+    ['Engineer', undefined, 'part_time', true],
+  ] as const)('"%s" typed %s, for %s: kept %s', (title, employmentType, wanted, kept) => {
+    const found = job(title, employmentType ? { employmentType } : {});
+    const p = profile({ roles: [], search: search({ employmentTypes: [wanted] }) });
+    expect(filterJob(found, p).state).toBe(kept ? 'candidate' : 'not_relevant');
+  });
+});
+
 describe('a yearly pay too low to be one (#777)', () => {
   const salary = (max: number, period: 'year' | 'hour' = 'year') => ({
     max,
