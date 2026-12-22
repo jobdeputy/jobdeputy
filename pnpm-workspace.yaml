@@ -42,3 +42,7 @@ overrides:
   # their own ranges start at the fixed versions or later.
   'glob@>=13.0.5 <14.0.6': 14.0.6
   'minimatch@>=7.0.0 <11.0.10': 11.0.10
+  # High GHSA-42h4-gpjh-8xhf (slow on deeply nested documents, fixed in 4.1.0), Dec 2026, through
+  # the extension's build tool only (wxt > linkedom): never in a shipped bundle or a Lambda.
+  # Remove once css-select's and htmlparser2's own ranges start at 4.1.0 or later.
+  'domutils@>=1.3.0 <4.1.0': 4.1.0
