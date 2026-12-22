@@ -50,6 +50,7 @@ describe('pickCompanies (#50)', () => {
       matched: 3,
       companiesMatched: 2,
       skipped: 0,
+      held: [],
       companies: [
         {
           name: 'Acme',
@@ -210,8 +211,36 @@ describe('pickCompanies: Workday held until its adapter is on (#498, #503)', () 
       ]);
       // Acme and Globex: "companies skipped: their sites can't be read yet".
       expect(picked).toMatchObject({ rows: 5, matched: 5, companiesMatched: 4, skipped: 2 });
+      // #580: each with its board's own link, best ranked first; not Gamma, which is read.
+      expect(picked.held).toEqual([
+        { name: 'Acme', url: 'https://acme.wd5.myworkdayjobs.com/External' },
+        { name: 'Globex', url: 'https://wd3.myworkdaysite.com/recruiting/globex/Careers' },
+      ]);
     },
   );
+
+  it('keeps five held companies at most, one per board, and none we can’t read for another reason (#580)', () => {
+    const many = Array.from({ length: 7 }, (_, i) => row(`Co${i}`, WD.replace('acme', `co${i}`)));
+    const picked = pickCompanies(
+      [...many, row('Co0 Inc', WD.replace('acme', 'co0')), row('Other', 'https://example.com/j/1')],
+      PROFILE,
+      20,
+    );
+    expect(picked.skipped).toBe(9);
+    expect(picked.held.map((c) => c.name)).toEqual(['Co0', 'Co1', 'Co2', 'Co3', 'Co4']);
+  });
+
+  it('keeps two employers whose sites on the shared host have one name (#580)', () => {
+    const picked = pickCompanies(
+      [row('Globex', WD_SITE), row('Initech', WD_SITE.replace('globex', 'initech'))],
+      PROFILE,
+      20,
+    );
+    expect(picked.held.map((c) => c.url)).toEqual([
+      'https://wd3.myworkdaysite.com/recruiting/globex/Careers',
+      'https://wd3.myworkdaysite.com/recruiting/initech/Careers',
+    ]);
+  });
 
   it('picks them again once the Workday adapter is on', () => {
     const picked = pickCompanies(rows, PROFILE, 20, { adaptersOn: ['workday'] });
@@ -222,6 +251,7 @@ describe('pickCompanies: Workday held until its adapter is on (#498, #503)', () 
       expect.stringMatching(/^workday:/),
     ]);
     expect(picked.skipped).toBe(0);
+    expect(picked.held).toEqual([]);
   });
 });
 

@@ -14,6 +14,7 @@ import { Section } from '@/components/section.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useSearchPreferences } from '@/lib/api/answers.ts';
+import { useHeldEmployers } from '@/lib/api/crawls.ts';
 import { useApplications, useEmployerLinks, useMatches } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import { useRoles } from '@/lib/api/roles.ts';
@@ -43,11 +44,15 @@ export function useBridgeFilters():
  * person opens one. `sites`: one per site serving their country and field. `employers` (part 2):
  * one per Workday career site in their own jobs (Matches and their applications' first page),
  * while the Workday adapter is off (Matches' `adaptersOn`). Each list is empty until what it
- * needs is read, and when a read fails. Matches is read for the list's `listVersion` (as the
+ * needs is read, and when a read fails. #580: with the companies their latest GitHub list run
+ * skipped as held (`fromList`), after their own jobs' employers. Matches is read for the list's `listVersion` (as the
  * Matches tab reads it, so the two share it); none given, no employers. `linkCountry` (#634,
  * #558): set once `employers` is settled, so a large employer is never shown and then taken back.
  */
-export function useBridges(listVersion?: string): {
+export function useBridges(
+  listVersion?: string,
+  listRun?: string,
+): {
   sites: BridgeLink[];
   employers: BridgeLink[];
   keywords?: string | undefined;
@@ -56,20 +61,25 @@ export function useBridges(listVersion?: string): {
   const filters = useBridgeFilters();
   const matches = useMatches(listVersion);
   const applications = useApplications(undefined, listVersion !== undefined);
+  const listed = useHeldEmployers(listVersion, listRun);
   if (!filters) return { sites: [], employers: [], linkCountry: undefined };
   const adaptersOn = matches.data?.adaptersOn ?? [];
   return {
     sites: bridgesFor(filters, { adaptersOn }),
-    // Once Matches is read (it says which adapters are on) and the applications have answered
-    // (read or failed), so the links don't reorder as the second read comes in.
+    // Once Matches is read (it says which adapters are on) and the applications and the list run
+    // have answered (read or failed), so the links don't reorder as the second read comes in.
     employers:
-      matches.data && !applications.isPending
+      matches.data && !applications.isPending && !listed.isPending
         ? employerBridgesFor([...(applications.data ?? []), ...matches.data.jobs], filters, {
             adaptersOn,
+            listed: listed.data ?? [],
           })
         : [],
     keywords: filters.keywords,
-    linkCountry: !matches.isPending && !applications.isPending ? filters.linkCountry : undefined,
+    linkCountry:
+      !matches.isPending && !applications.isPending && !listed.isPending
+        ? filters.linkCountry
+        : undefined,
   };
 }
 
@@ -79,12 +89,20 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
 /**
  * #498: Search's Also search here: job sites JobDeputy may not read, each a link to the site's own
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
- * career sites JobDeputy may not read yet, from the person's own jobs; then (#634) large
+ * career sites JobDeputy may not read yet, from the person's own jobs, then (#580) from their
+ * latest GitHub list; then (#634) large
  * employers' own, a few at a time, for a person who searches in the US or (#558) the UK. Nothing shows when there
  * is none; an empty group is left out.
  */
-export function BridgeLinks({ listVersion }: { listVersion?: string | undefined } = {}) {
-  const { sites, employers, keywords, linkCountry } = useBridges(listVersion);
+export function BridgeLinks({
+  listVersion,
+  listRun,
+}: {
+  listVersion?: string | undefined;
+  /** #580: the newest run's ID, when it is a list run that has read its list. */
+  listRun?: string | undefined;
+} = {}) {
+  const { sites, employers, keywords, linkCountry } = useBridges(listVersion, listRun);
   const large = useEmployerLinks(linkCountry);
   const listed = linkCountry ? (large.data?.pages.flatMap((page) => page.employers) ?? []) : [];
   const largeLinks = largeEmployerBridges(listed, keywords ? { keywords } : {}, employers);
@@ -109,22 +127,16 @@ export function BridgeLinks({ listVersion }: { listVersion?: string | undefined 
           ))}
         </BridgeList>
       )}
-      {employers.length > 0 && (
-        <section aria-labelledby="bridges-employers-title" className="mt-8 grid">
-          <h3 id="bridges-employers-title" className="m-0 text-base font-[650]">
-            {text.employers.title}
-          </h3>
-          <BridgeList className="mt-4">
-            {employers.map((bridge) => (
-              <BridgeItem
-                key={bridge.url}
-                bridge={bridge}
-                label={fill(text.employers.link, { company: bridge.company ?? bridge.site })}
-              />
-            ))}
-          </BridgeList>
-        </section>
-      )}
+      <EmployerGroup
+        id="bridges-employers-title"
+        title={text.employers.title}
+        links={employers.filter((bridge) => !bridge.fromList)}
+      />
+      <EmployerGroup
+        id="bridges-listed-title"
+        title={text.employers.listed}
+        links={employers.filter((bridge) => bridge.fromList)}
+      />
       {showLarge && linkCountry && (
         <LargeEmployers
           country={linkCountry}
@@ -136,6 +148,27 @@ export function BridgeLinks({ listVersion }: { listVersion?: string | undefined 
         />
       )}
     </Section>
+  );
+}
+
+/** Employers' own career sites under their heading; nothing when there is none. */
+function EmployerGroup({ id, title, links }: { id: string; title: string; links: BridgeLink[] }) {
+  if (links.length === 0) return null;
+  return (
+    <section aria-labelledby={id} className="mt-8 grid">
+      <h3 id={id} className="m-0 text-base font-[650]">
+        {title}
+      </h3>
+      <BridgeList className="mt-4">
+        {links.map((bridge) => (
+          <BridgeItem
+            key={bridge.url}
+            bridge={bridge}
+            label={fill(text.employers.link, { company: bridge.company ?? bridge.site })}
+          />
+        ))}
+      </BridgeList>
+    </section>
   );
 }
 

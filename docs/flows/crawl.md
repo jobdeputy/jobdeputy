@@ -243,7 +243,7 @@ sequenceDiagram
 | The admin set `listsPerDay` to 0 | `409 lists-turned-off` at submit (a list already in progress is still returned); nothing counted |
 | The list cannot be moved on after a company crawl ended (a DynamoDB error) | the crawl stays `succeeded`; its message comes back (30 s, 120 s) and moves the list on; the 3rd failure is dead-lettered at once (alarm) |
 | A company's board link is one we would refuse to crawl | not readable when choosing: skipped and counted (the worker checks again before queueing, as a guard) |
-| A company's board is on Workday while the Workday adapter is off (#498, until #503), or the switches can't be read | not picked: the company's other board link if a row has one, else skipped and counted ("companies skipped: their sites can’t be read yet"); no request to Workday. A company crawl that still reaches Workday (a list chosen before) is refused by the fetcher and ends `never_read` |
+| A company's board is on Workday while the Workday adapter is off (#498, until #503), or the switches can't be read | not picked: the company's other board link if a row has one, else skipped and counted ("companies skipped: their sites can’t be read yet"); no request to Workday. A company crawl that still reaches Workday (a list chosen before) is refused by the fetcher and ends `never_read`. #580: the first 5 are kept in `list.held`, which Search and the assistants link to the companies' own search ([catalog.md](catalog.md#bridge-links-498)) |
 
 ## 4. The user sees the result
 

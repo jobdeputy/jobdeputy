@@ -12,6 +12,7 @@ import {
   bridgeText,
   EMPLOYER_BRIDGES_MAX,
   employerBridgesFor,
+  heldEmployersOf,
   largeEmployerBridges,
   managesPeople,
   searchesIn,
@@ -558,6 +559,41 @@ describe('Workday employer links (#498 part 2)', () => {
       employerBridgesFor(jobs, {}, { first: `${NVIDIA}/apply` }).map((l) => l.company),
     ).toEqual(['NVIDIA', 'Acme']);
     expect(employerBridgesFor([], {}, { first: 'https://example.com/jobs' })).toEqual([]);
+  });
+
+  it('adds the latest list’s held companies after the person’s own, five in all (#580)', () => {
+    const at = (name: string) => ({
+      name,
+      url: `https://${name.toLowerCase()}.wd5.myworkdayjobs.com/Jobs`,
+    });
+    const jobs = [job({ jobUrl: at('acme').url, companyName: 'Acme' })];
+    const listed = ['Acme', 'Bco', 'Cco', 'Dco', 'Eco', 'Fco'].map(at);
+    const links = employerBridgesFor(jobs, { keywords: 'nurse' }, { listed });
+    expect(links.map((l) => [l.company, l.fromList])).toEqual([
+      ['Acme', undefined],
+      ['Bco', true],
+      ['Cco', true],
+      ['Dco', true],
+      ['Eco', true],
+    ]);
+    expect(links[1]?.url).toBe('https://bco.wd5.myworkdayjobs.com/Jobs?q=nurse');
+    expect(employerBridgesFor(jobs, {}, { listed, adaptersOn: ['workday'] })).toEqual([]);
+  });
+
+  it('never links a listed employer twice, whichever of its sites the list names (#580)', () => {
+    const acme = (site: string) => `https://acme.wd5.myworkdayjobs.com/${site}`;
+    const listed = [{ name: 'Acme', url: acme('University') }];
+    const jobs = [job({ jobUrl: acme('External'), companyName: 'Acme' })];
+    expect(employerBridgesFor(jobs, {}, { listed }).map((l) => l.url)).toEqual([acme('External')]);
+    const two = [...listed, { name: 'Acme Labs', url: acme('Labs') }];
+    expect(employerBridgesFor([], {}, { listed: two })).toHaveLength(1);
+  });
+
+  it('takes only the newest run that read its list (#580)', () => {
+    const held = [{ name: 'Acme', url: 'https://acme.wd5.myworkdayjobs.com/Jobs' }];
+    expect(heldEmployersOf([{}, { list: { held } }])).toEqual(held);
+    expect(heldEmployersOf([{ list: {} }, { list: { held } }])).toEqual([]);
+    expect(heldEmployersOf([])).toEqual([]);
   });
 
   it('gates Amazon on never_read: shown whatever adapters are on', () => {

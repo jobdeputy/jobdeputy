@@ -1,4 +1,3 @@
-import { linkTarget, sitemapHostKey } from '@jobdeputy/catalog';
 import { createLogger } from '@jobdeputy/shared';
 import { gateOpen, type LinkedEmployer, WORKDAY_BRIDGE } from '@jobdeputy/shared/bridges';
 import {
@@ -9,6 +8,7 @@ import {
 import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { z } from 'zod';
+import { type BoardStatus, boardShown } from './board-shown.js';
 
 const logger = createLogger('api-employer-links');
 
@@ -40,9 +40,6 @@ const EMPLOYERS: Readonly<Record<LinkCountry, readonly LinkedEmployer[]>> = {
   GB: employersFor('GB', ALL),
 };
 
-/** A board the employer asked us to leave alone, or the maintainer paused: never linked. */
-const HIDDEN: ReadonlySet<string> = new Set(['opted_out', 'paused']);
-
 /**
  * #634, #653: a few large employers' own career sites to link to, largest first, for a person who
  * searches in `country` (#558: the US or GB). None on
@@ -57,7 +54,7 @@ export async function employerLinksPage(
     country?: LinkCountry;
     adaptersOn: () => Promise<readonly string[]>;
     /** The catalog's row of a board. Absent: a stack without the catalog. */
-    boardStatus?: ((boardKey: string) => Promise<{ status: string } | undefined>) | undefined;
+    boardStatus?: BoardStatus | undefined;
     employers?: readonly LinkedEmployer[];
   },
 ): Promise<EmployerLinksPage> {
@@ -67,25 +64,9 @@ export async function employerLinksPage(
   const all = workday ? listed : listed.filter((employer) => employer.search);
   if (offset >= all.length) return { employers: [] };
   const { boardStatus } = deps;
-  const shown = async ({ url, search }: LinkedEmployer): Promise<boolean> => {
-    const target = linkTarget(new URL(url));
-    // An employer's own site may be on no platform the catalog knows: its host's row then says
-    // whether the employer opted out. A Workday link must be a board.
-    const known = target === undefined || target === 'never_read' ? undefined : target.boardKey;
-    if (known === undefined && !search) return false;
-    const boardKey = known ?? sitemapHostKey(new URL(url));
-    if (!boardStatus || boardKey === undefined) return true;
-    try {
-      const board = await boardStatus(boardKey);
-      return board === undefined || !HIDDEN.has(board.status);
-    } catch (error) {
-      logger.warn('Board status unread; employer not linked', {
-        boardKey,
-        error: error as Error,
-      });
-      return false;
-    }
-  };
+  // A Workday link must be a board.
+  const shown = ({ url, search }: LinkedEmployer): Promise<boolean> =>
+    boardShown(url, !search, boardStatus, logger);
   const end = offset + EMPLOYER_LINKS_PAGE;
   const page = all.slice(offset, end);
   const keep = await Promise.all(page.map(shown));

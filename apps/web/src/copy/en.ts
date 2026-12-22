@@ -1265,6 +1265,8 @@ export const en = {
        */
       employers: {
         title: 'Employers you’ve saved or applied to',
+        /** #580: companies on the person's latest GitHub list whose sites can't be read yet. */
+        listed: 'Employers on your GitHub list',
         link: 'Search jobs at {company}',
       },
       /**

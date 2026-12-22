@@ -113,6 +113,7 @@ describe('Also search here (#498)', () => {
       hint: 'Opens {host} in a new tab',
       employers: {
         title: 'Employers you’ve saved or applied to',
+        listed: 'Employers on your GitHub list',
         link: 'Search jobs at {company}',
       },
       large: {
@@ -171,6 +172,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     ...ALL,
     '/me/matches': MATCHES,
     '/me/applications?limit=50': APPLIED,
+    '/me/crawls?limit=10&held=true': { crawls: [] },
     '/me/employer-links?offset=0': { employers: [] },
   };
   const GROUP = 'Employers you’ve saved or applied to';
@@ -219,7 +221,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     const api = stubApi({ ...JOBS, '/me/matches': { ...MATCHES, adaptersOn: ['workday'] } });
     renderWith(api);
     await screen.findByRole('link', { name: 'Search on Amazon' });
-    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(7));
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('region', { name: GROUP })).toBeNull();
     expect(screen.queryByRole('link', { name: /^Search jobs at/ })).toBeNull();
@@ -233,7 +235,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     });
     renderWith(api);
     await screen.findByRole('link', { name: 'Search on Amazon' });
-    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(7));
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
   });
@@ -270,6 +272,72 @@ describe('Also search here: employers (#498 part 2)', () => {
       '/me/profile',
       '/me/roles',
     ]);
+  });
+
+  describe('companies the latest list run skipped as held (#580)', () => {
+    const LISTED = 'Employers on your GitHub list';
+    const run = (...names: string[]) => ({
+      crawlId: names.join('-'),
+      list: {
+        held: names.map((name) => ({
+          name,
+          url: `https://${name.toLowerCase()}.wd5.myworkdayjobs.com/NorthwindCareers`,
+        })),
+      },
+    });
+    const withRuns = (...crawls: object[]) =>
+      stubApi({ ...JOBS, '/me/crawls?limit=10&held=true': { crawls } });
+    const names = (group: HTMLElement) =>
+      [...group.querySelectorAll('a')].map((a) => a.textContent);
+
+    it('links them under their own heading, never one the person’s own jobs link', async () => {
+      // A page read since, then the latest list, then an older one that counts no more.
+      renderWith(withRuns({ crawlId: 'page' }, run('Northwind', 'Tailspin'), run('Oldco')));
+      const listed = await screen.findByRole('region', { name: LISTED });
+      expect(names(listed)).toEqual(['Search jobs at Tailspin']);
+      expect(listed.querySelector('a')?.getAttribute('href')).toBe(
+        'https://tailspin.wd5.myworkdayjobs.com/NorthwindCareers?q=software%20engineer',
+      );
+      expect(names(screen.getByRole('region', { name: GROUP }))).toEqual([
+        'Search jobs at Contoso Health',
+        'Search jobs at Northwind Traders',
+      ]);
+    });
+
+    it('keeps the limit of five over both groups', async () => {
+      renderWith(withRuns(run('Aco', 'Bco', 'Cco', 'Dco', 'Eco')));
+      expect(names(await screen.findByRole('region', { name: LISTED }))).toHaveLength(3);
+    });
+
+    it('shows a newer list’s companies though its run fails (the version stays)', async () => {
+      const answers = { ...JOBS, '/me/crawls?limit=10&held=true': { crawls: [run('Oldco')] } };
+      const api = stubApi(answers);
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (listRun?: string) => (
+        <QueryClientProvider client={queries}>
+          <ApiContext.Provider value={api}>
+            <BridgeLinks listVersion="v1" listRun={listRun} />
+          </ApiContext.Provider>
+        </QueryClientProvider>
+      );
+      const { rerender } = render(page());
+      await screen.findByRole('link', { name: 'Search jobs at Oldco' });
+      answers['/me/crawls?limit=10&held=true'] = { crawls: [run('Newco'), run('Oldco')] };
+      rerender(page('Newco'));
+      await screen.findByRole('link', { name: 'Search jobs at Newco' });
+      expect(screen.queryByRole('link', { name: 'Search jobs at Oldco' })).toBeNull();
+    });
+
+    it('still links the person’s own when the runs can’t be read', async () => {
+      renderWith(
+        stubApi({
+          ...JOBS,
+          '/me/crawls?limit=10&held=true': new ApiError('server', { status: 500 }),
+        }),
+      );
+      await screen.findByRole('region', { name: GROUP });
+      expect(screen.queryByRole('region', { name: LISTED })).toBeNull();
+    });
   });
 
   describe('large US employers (#634)', () => {
@@ -387,6 +455,8 @@ describe('Also search here: employers (#498 part 2)', () => {
   it('keeps the maintainer’s words for the group', () => {
     expect(copy.searchPage.bridges.employers).toEqual({
       title: 'Employers you’ve saved or applied to',
+      // #580: Claude's words, for the companies that are only on a list.
+      listed: 'Employers on your GitHub list',
       link: 'Search jobs at {company}',
     });
   });

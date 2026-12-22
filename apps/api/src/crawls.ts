@@ -30,6 +30,7 @@ import {
   callerFromEvent,
   crawlId as crawlIdSchema,
   crawlsCompanies,
+  crawlsPageQuery,
   createCrawlInput,
   createLogger,
   dailyLimitMessage,
@@ -43,7 +44,6 @@ import {
   listUrl,
   nextPlatformRunAt,
   nextUtcMidnight,
-  pageQuery,
   parseCrawlUrl,
   parseJsonBody,
   problem,
@@ -59,6 +59,7 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { AgentWrite } from './authorize.js';
+import { boardShown } from './board-shown.js';
 import { BRING_JOB_ROUTE, bringJob } from './brought-jobs.js';
 import {
   type CatalogDeps,
@@ -227,6 +228,25 @@ async function settingsView(userId: string, deps: CrawlsDeps) {
     companyJobsMax: config.companyJobsMax,
     version: settings?.version ?? 0,
   };
+}
+
+/**
+ * #580 (`held=true`): the runs, newest first, as the API shows them; the newest list run's also with the
+ * companies it skipped as held (`list.held`), for the person to search themselves. One whose board
+ * is opted out or paused in the catalog now is left out, whenever that came.
+ */
+async function withHeld(items: Crawl[], deps: CrawlsDeps) {
+  const at = items.findIndex((c) => c.list);
+  const held = items[at]?.list?.held ?? [];
+  const keep = await Promise.all(
+    held.map(({ url }) => boardShown(url, true, deps.catalog?.board, logger)),
+  );
+  return items.map((c, i) => {
+    const view = crawlView(c);
+    if (i !== at || !view.list || held.length === 0) return view;
+    const shown = held.filter((_, n) => keep[n]).map(({ name, url }) => ({ name, url }));
+    return { ...view, list: { ...view.list, held: shown } };
+  });
 }
 
 /** What the API shows: no storage keys or internal fields. */
@@ -695,11 +715,11 @@ export async function route(event: Event, base: CrawlsDeps): Promise<HttpRespons
       return bringJob(caller, input.data, 'web', deps, requestId, 'pasted');
     }
     case 'GET /me/crawls': {
-      const query = pageQuery.safeParse(event.queryStringParameters ?? {});
+      const query = crawlsPageQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const page = await deps.repo.listCrawls(userId, query.data.limit, query.data.cursor);
       return json(200, {
-        crawls: page.items.map(crawlView),
+        crawls: query.data.held ? await withHeld(page.items, deps) : page.items.map(crawlView),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
     }

@@ -1,7 +1,8 @@
+import { type HeldEmployer, heldEmployersOf, LIST_RUNS_READ } from '@jobdeputy/shared/bridges';
 import { type CrawlWork, isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
 import { githubListFromUrl } from '@jobdeputy/shared/lists';
 
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
 
 // #122: the "still at work" rule, shared with the MCP server's overview.
@@ -68,6 +69,8 @@ export interface CrawlList {
   companies: { name: string; url: string }[];
   /** Companies with matching roles on sites the deputy can't read yet. */
   skipped: number;
+  /** #580: the first few of those the person can search on the company's own site. */
+  held?: HeldEmployer[];
   /** Chosen companies whose board was already being read. */
   busy: number;
   /** Company crawls not started yet, at work now, and ended. */
@@ -171,6 +174,33 @@ export function useLatestCrawl(checkEvery = CRAWL_CHECK_EVERY_MS) {
     refetchInterval: ({ state }) => nextCrawlCheck(state, checkEvery),
     // Back from another tab (where a link may have been sent), it is read again.
     refetchOnWindowFocus: true,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/**
+ * #580: the companies the person's latest list run skipped because their site can't be read yet, to
+ * search there themselves. Read for the list's `version`, as Matches is (`useMatches`), and again
+ * once a newer list is read (`listRun`, its run's ID): that run may still fail, which changes no
+ * version, and its companies count all the same.
+ */
+export function useHeldEmployers(version: string | undefined, listRun: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['crawls', 'held', version ?? '', listRun ?? ''],
+    queryFn: async () =>
+      heldEmployersOf(
+        (
+          await api.request<{ crawls: Crawl[] }>(
+            'GET',
+            `/me/crawls?limit=${LIST_RUNS_READ}&held=true`,
+          )
+        ).crawls,
+      ),
+    enabled: version !== undefined,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

@@ -252,6 +252,11 @@ describe('runList (#50)', () => {
         'https://job-boards.greenhouse.io/co0',
         'https://job-boards.greenhouse.io/co1',
       ]);
+      // #580: kept with the run, for the person to search there themselves.
+      expect(list().list?.held).toEqual([
+        { name: 'Acme', url: 'https://acme.wd5.myworkdayjobs.com/External' },
+        { name: 'Globex', url: 'https://wd3.myworkdaysite.com/recruiting/globex/Careers' },
+      ]);
       // The list file only: no request to any Workday host, and no Workday crawl queued.
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([`${RAW}${LISTINGS_PATH}`]);
       const queued = deps.lists.queueCompany.mock.calls.map(([, , company]) => company.url);
@@ -265,6 +270,7 @@ describe('runList (#50)', () => {
       await runList(list(), deps);
       expect(list().list?.companies.map((c) => c.name)).toEqual(['Acme', 'Globex', 'Co0', 'Co1']);
       expect(list().list?.skipped).toBe(0);
+      expect(list().list).not.toHaveProperty('held');
     });
   });
 });

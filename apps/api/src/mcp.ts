@@ -74,6 +74,9 @@ import {
   bridgeFilters,
   bridgesFor,
   employerBridgesFor,
+  type HeldEmployer,
+  heldEmployersOf,
+  LIST_RUNS_READ,
   largeEmployerBridges,
   searchesIn,
   workdayBoardOf,
@@ -1091,6 +1094,27 @@ function toolsFor(
   };
 
   /**
+   * #580: the companies the person's latest list run skipped because their board is held, where the
+   * grant may read their searches (`jobs:read`). A read that fails gives none.
+   */
+  const listedEmployers = async (): Promise<readonly HeldEmployer[]> => {
+    if (granted && !granted.has('jobs:read')) return [];
+    try {
+      const res = await deps.crawls(
+        apiEvent('GET /me/crawls', asMcp, requestId, {
+          limit: String(LIST_RUNS_READ),
+          held: 'true',
+        }),
+      );
+      if (res.statusCode !== 200) return [];
+      const { crawls } = JSON.parse(res.body) as { crawls?: Parameters<typeof heldEmployersOf>[0] };
+      return heldEmployersOf(crawls ?? []);
+    } catch {
+      return [];
+    }
+  };
+
+  /**
    * #498: a tool's answer with the person's bridge links (`bridges: [{site, company?, url}]`):
    * job sites JobDeputy may not read, searched on the site itself with their own filters, and
    * (part 2) the Workday career sites in their own jobs while the Workday adapter is off. Only
@@ -1115,10 +1139,11 @@ function toolsFor(
           ? workdayBoardOf(pasted)
           : undefined;
       if (result.isError && !held) return result;
-      const [sources, on, jobs] = await Promise.all([
+      const [sources, on, jobs, listed] = await Promise.all([
         deps.bridgeSources(userId),
         deps.adaptersOn?.() ?? [],
         bridgeJobs(tool, body),
+        listedEmployers(),
       ]);
       const filters = bridgeFilters(sources);
       alsoRead.push('profile');
@@ -1127,6 +1152,7 @@ function toolsFor(
         // The link refused first, named by its tenant (JobDeputy hasn't read its company).
         ...employerBridgesFor(jobs, filters, {
           adaptersOn: on,
+          listed,
           ...(held ? { first: pasted } : {}),
         }),
       ];
@@ -1301,7 +1327,7 @@ function toolsFor(
     {
       title: 'Search employers’ own sites',
       description:
-        'Links to large employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US or the UK and wants more places to look (the US’s employers when they search in both). Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they search in neither country, or there are none to show. An employer the person already has a job at may be left out here: its link is in list_matches’ `bridges`.',
+        'Links to large employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US or the UK and wants more places to look (the US’s employers when they search in both). Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they search in neither country, or there are none to show. An employer the person already has a job at, or whose jobs were on their GitHub list, may be left out here: its link is in list_matches’ `bridges`.',
       inputSchema: { offset: z.number().int().min(0).max(10_000).optional() },
       annotations: readOnly,
     },
@@ -1312,14 +1338,15 @@ function toolsFor(
         const country = sources && LINK_COUNTRIES.find((c) => searchesIn(c, sources));
         if (!sources || !deps.employerLinks || !country) return json(200, { links: [] });
         const filters = bridgeFilters(sources);
-        const [page, own] = await Promise.all([
+        const [page, own, listed] = await Promise.all([
           deps.employerLinks(offset ?? 0, country),
           bridgeJobs('list_employer_links', {}),
+          listedEmployers(),
         ]);
         const links = largeEmployerBridges(
           page.employers,
           filters,
-          employerBridgesFor(own, filters),
+          employerBridgesFor(own, filters, { listed }),
         ).map(({ company, url }) => ({ company, url }));
         return json(200, {
           links,

@@ -148,6 +148,12 @@ export const pageQuery = z.strictObject({
   cursor: ulidId.optional(),
 });
 
+/**
+ * Paging for the person's runs. #580: `held=true` adds the companies the newest list run skipped as
+ * held, each checked in the catalog, so the progress polls don't ask for them.
+ */
+export const crawlsPageQuery = pageQuery.extend({ held: z.literal('true').optional() });
+
 /** T07b: a job's key (a hash, 0008). */
 export const jobId = z.string().regex(/^[0-9a-f]{32}$/, 'Not a job ID');
 
