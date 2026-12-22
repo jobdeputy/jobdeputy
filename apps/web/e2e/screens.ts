@@ -696,6 +696,22 @@ async function loaderGone(page: Page, screen: Screen) {
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
 }
 
+/**
+ * #650: every part of the page read from the server has arrived: no region still on its first
+ * read (`QueryRegion` keeps its content `aria-busy` until then, its skeleton's 500 ms included).
+ * A walk waits for what it is about, not for every section around it: the Profile page's
+ * heading came with its sections still reading (the application answers empty, two skills lists
+ * missing), and `profile-delete-account` was shot so in one run and complete in the next. Not
+ * on a stopped clock (the gallery's skeleton is the shot there).
+ */
+async function regionsRead(page: Page, screen: Screen) {
+  if (screen.clockUpTo !== undefined) return;
+  await page
+    .locator('[data-slot="query-region-content"][aria-busy="true"]')
+    .first()
+    .waitFor({ state: 'detached' });
+}
+
 export async function showScreen(page: Page, screen: Screen) {
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -760,6 +776,7 @@ export async function showScreen(page: Page, screen: Screen) {
   // And again at the end: the test build's sign-up (`open`) loads the page a second time, with
   // a loader of its own.
   await loaderGone(page, screen);
+  await regionsRead(page, screen);
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -804,9 +821,9 @@ async function toStepRoles(page: Page) {
   await skipTo(page, /kind of roles/);
   await page.getByRole('combobox', { name: 'Job title' }).fill('Staff engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByText('Engineering manager', { exact: true }).click();
+  await page.getByText('Senior software engineer', { exact: true }).click();
   await page
-    .locator('input[name="role"][value="Engineering manager"]:checked')
+    .locator('input[name="role"][value="Senior software engineer"]:checked')
     .waitFor({ state: 'attached' });
 }
 
@@ -995,7 +1012,7 @@ async function toProfileEdit(page: Page) {
 }
 
 /** Set up and signed in: the app opens on Matches (#52), empty. */
-async function toJobs(page: Page) {
+export async function toJobs(page: Page) {
   await toFinal(page);
   await confirmProfile(page);
   await page.getByRole('link', { name: 'Go to Search' }).waitFor();
@@ -1022,9 +1039,24 @@ async function openTab(page: Page, name: 'Search' | 'Matches' | 'Applications') 
 async function toSearch(page: Page) {
   await toJobs(page);
   await openTab(page, 'Search');
+  await searchShown(page);
+}
+
+/**
+ * Search's tab, open, once all of it is read: the history, and Also search here (#498) with its
+ * large US employers (#634; the screens' person searches in the US), which come last, after
+ * Matches, the applications and the employers' own read. #650: without that last wait the shot
+ * had them in one run and not in the next (`search-premium`: 8070 or 10215 px tall on the iPhone).
+ */
+export async function searchShown(page: Page) {
   await page.getByText('No searches yet').waitFor();
   // #498: Also search here shows once the person's profile, search and roles are read.
   await page.locator('#bridges-title').waitFor();
+  await page
+    .getByRole('region', { name: 'Large US employers' })
+    .getByRole('link')
+    .first()
+    .waitFor();
 }
 
 /** #498: Search with its Also search here block in the window. */
@@ -1526,6 +1558,11 @@ async function toJobsAiUsedUp(page: Page) {
 /** Signed in, on the Profile page. */
 async function toSignedIn(page: Page) {
   await toJobs(page);
+  await openProfile(page);
+}
+
+/** The Profile page, from the navigation (its sections may still be reading). */
+export async function openProfile(page: Page) {
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Profile' })

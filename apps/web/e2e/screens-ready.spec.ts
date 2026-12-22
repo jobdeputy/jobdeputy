@@ -1,0 +1,96 @@
+import { expect, type Page, test } from '@playwright/test';
+import { openProfile, type Screen, searchShown, showScreen, toJobs } from './screens.ts';
+
+/**
+ * #650: a screen is shot only once everything on it has been read. The test build's reads take
+ * 200 ms on the page's clock (src/lib/api/fake.ts), usually over before a walk's last wait, but
+ * not always on a loaded runner: the PR's screenshot comment then listed screens a PR never
+ * touched. These tests hold the page's clock as the walk opens the page, so its reads are still
+ * on their way when the walk's own wait is over, then let it go: where `showScreen` ends is where
+ * the shot is taken, so what is on the page then is checked without waiting.
+ */
+
+/**
+ * The page's clock, stopped (the fake API's reads wait on it). A little ahead of the time read,
+ * which the clock has passed by the time it is stopped (it can't be stopped in the past).
+ */
+async function holdClock(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 100);
+}
+
+/**
+ * Walks to a screen whose last page opens with its clock held: `open` goes there, `seen` says
+ * it is there (its reads not yet answered), and the clock then runs again.
+ */
+async function showWithReadsHeld(
+  page: Page,
+  open: (page: Page) => Promise<void>,
+  seen: (page: Page) => Promise<void>,
+) {
+  let held = () => {};
+  const atPage = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const screen: Screen = {
+    name: 'reads-held',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (walked) => {
+      await toJobs(walked);
+      await holdClock(walked);
+      held();
+      await open(walked);
+    },
+  };
+  const shown = showScreen(page, screen);
+  await atPage;
+  await seen(page);
+  await page.clock.resume();
+  await shown;
+}
+
+test.describe('a screen is shot only once its reads have arrived (#650)', () => {
+  // The whole set-up first, as a screenshot's walk: its limit (screenshots.spec.ts).
+  test.beforeEach(() => test.setTimeout(120_000));
+
+  test('the Profile page: every section read', async ({ page }) => {
+    const reading = page.locator('[data-slot="query-region-content"][aria-busy="true"]');
+    await showWithReadsHeld(page, openProfile, async () => {
+      // The page is there, its sections still reading.
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(reading.first()).toBeAttached();
+    });
+    // No waiting here: where the walk ends is where the shot is taken.
+    expect(await reading.count()).toBe(0);
+    expect(await page.getByRole('heading', { level: 3, name: 'Skills you’ll learn' }).count()).toBe(
+      1,
+    );
+  });
+
+  test('Search: Also search here with its large US employers', async ({ page }) => {
+    const large = page.getByRole('region', { name: 'Large US employers' });
+    await showWithReadsHeld(
+      page,
+      async (walked) => {
+        await walked
+          .getByRole('navigation', { name: 'Jobs' })
+          .getByRole('link', { name: 'Search' })
+          .click();
+        await searchShown(walked);
+      },
+      async () => {
+        await expect(page.getByRole('heading', { level: 2, name: 'Find jobs' })).toBeVisible();
+        // One read's time (the fake's 200 ms), and a little: the history and Matches are read,
+        // and the large employers' read, which waits for Matches, is on its way. The walk's
+        // other waits are over here.
+        await page.clock.runFor(250);
+        await expect(page.getByText('No searches yet')).toBeVisible();
+        await expect(page.locator('#bridges-title')).toBeVisible();
+        expect(await large.count()).toBe(0);
+      },
+    );
+    expect(await large.getByRole('link').count()).toBeGreaterThan(0);
+  });
+});

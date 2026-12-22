@@ -16,6 +16,11 @@ export function resumePdf(): File {
 export async function passResumeScreen() {
   await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
   fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+  await giveResume();
+}
+
+/** A PDF picked and ready on the set-up's first screen, the terms agreed already; then Continue. */
+export async function giveResume() {
   await screen.findByRole('button', { name: 'Choose a file' });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
   if (!input) throw new Error('No file picker on screen');

@@ -64,6 +64,8 @@ export type PicksOutcome =
   /** The account is being deleted; its final sweep takes what a run already under way wrote. */
   | 'being_deleted'
   | 'no_role'
+  /** #549: the person said they are not looking; picks start again once they say otherwise. */
+  | 'not_looking'
   /** The person's places name no country the catalog shows. */
   | 'no_country'
   /** Nothing is published yet for their countries. */
@@ -123,6 +125,7 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
 
   const inputs = await deps.inputs(userId);
   if (inputs.profile.roles.length === 0) return ended('no_role');
+  if (inputs.searchStatus === 'not_looking') return ended('not_looking');
   const { fields, countries: launched } = switches.launched;
   const countries = countriesWanted(inputs.profile).filter((c) => launched.includes(c));
   if (countries.length === 0 || fields.length === 0) return ended('no_country');

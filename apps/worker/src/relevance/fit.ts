@@ -15,6 +15,7 @@ import {
   compareRank,
   effectiveCompanyJobsLimit,
   type RankedJob,
+  type SearchStatus,
 } from '@jobdeputy/shared';
 import { applyCompanyLimit, type LimitResult } from './company-limit.js';
 
@@ -29,6 +30,8 @@ export interface FitInputs {
   relevanceMaxJobs: number;
   /** T08d: a score below this hides the job. */
   relevanceMinScore: number;
+  /** #549: how actively the person is looking (the set-up's answer, or the Profile page's). */
+  searchStatus?: SearchStatus;
 }
 
 /** Reads what the filter and the ranking need: active roles, search, profile, limits. */
@@ -63,6 +66,7 @@ export function fitInputsLoader(repos: {
       expiryDays: config.jobExpiryDays,
       relevanceMaxJobs: config.relevanceMaxJobs,
       relevanceMinScore: config.relevanceMinScore,
+      ...(profile?.searchStatus ? { searchStatus: profile.searchStatus } : {}),
     };
   };
 }

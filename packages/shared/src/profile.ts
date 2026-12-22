@@ -48,10 +48,22 @@ export const SENIORITY = [
   'executive',
 ] as const;
 
-/** A profile's skills: at most this many, each at most SKILL_MAX characters. */
-/** #408: where a person is in their search (the set-up's second screen). */
-export const SEARCH_STATUSES = ['active', 'open', 'exploring', 'student', 'switching'] as const;
+/**
+ * #408: where a person is in their search (the set-up's second screen). #549: `not_looking` is
+ * chosen on the Profile page only (the set-up asks a person who is looking); it stops the daily
+ * top 3 (docs/flows/daily-picks.md) until another answer is saved.
+ */
+export const SEARCH_STATUSES = [
+  'active',
+  'open',
+  'exploring',
+  'student',
+  'switching',
+  'not_looking',
+] as const;
+export type SearchStatus = (typeof SEARCH_STATUSES)[number];
 
+/** A profile's skills: at most this many, each at most SKILL_MAX characters. */
 export const MAX_SKILLS = 100;
 export const SKILL_MAX = 60;
 

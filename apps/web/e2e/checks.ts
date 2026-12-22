@@ -143,7 +143,7 @@ export async function passResumeStep(page: Page) {
 export async function skipToReview(page: Page) {
   await moveToStep(page, 'Skip', /kind of roles/);
   // The roles screen needs a title (it has no Skip).
-  await page.getByText('Engineering manager', { exact: true }).click();
+  await page.getByText('Senior software engineer', { exact: true }).click();
   await moveToStep(page, 'Continue', /Can you work/);
   await moveToStep(page, 'Skip', 'When can you start?');
   // Not focused at once: the screen is chosen once the résumé's details are asked for.

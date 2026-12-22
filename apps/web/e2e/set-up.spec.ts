@@ -21,7 +21,7 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
   await passResumeStep(page);
   await each('status');
   await moveToStep(page, 'Skip', /kind of roles/);
-  await page.getByText('Engineering manager', { exact: true }).click();
+  await page.getByText('Senior software engineer', { exact: true }).click();
   await each('roles');
   await moveToStep(page, 'Continue', /Can you work/);
   await each('right');

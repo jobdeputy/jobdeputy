@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils.ts';
 const TITLE = createRoleInput.shape.title;
 
 const MAX = String(MAX_ROLES);
+const NONE: readonly string[] = [];
 
 /** Where the roles editor is, and what its buttons and its reasons say there. */
 export type RolesFormPlace = {
@@ -44,6 +45,7 @@ export function RolesForm({
   place,
   onSaved,
   onChosen,
+  suggested = NONE,
   onCancel,
 }: {
   /** The roles saved now (kept up to date as this form saves them). */
@@ -52,6 +54,8 @@ export function RolesForm({
   onSaved: () => void;
   /** Trial (the set-up): the titles, checked, handed on to be saved behind instead of here. */
   onChosen?: (titles: string[]) => void;
+  /** #547: titles from the résumé, offered unchecked in place of the examples. */
+  suggested?: readonly string[];
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -63,8 +67,14 @@ export function RolesForm({
   const before = useRef(titlesOf(saved));
   // Every chip: titles of the person's own first (saved or typed), then the picks.
   const [chips, setChips] = useState(() =>
-    withChips(place.flow ? text.picks.slice(0, 3) : text.picks, before.current),
+    withChips(
+      suggested.length > 0 ? suggested : place.flow ? text.picks.slice(0, 3) : text.picks,
+      before.current,
+    ),
   );
+  // Read after this opened, they go after the chips already there: none moves under a click.
+  const late = suggested.filter((title) => !includes(chips, title));
+  if (late.length > 0) setChips([...chips, ...late]);
   const [chosen, setChosen] = useState(before.current);
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
@@ -549,16 +559,25 @@ export function RolesForm({
             {place.flow ? count : `· ${count}`}
           </span>
         </legend>
-        {chips.map((title) => (
-          <Chip
-            key={title}
-            title={title}
-            checked={includes(chosen, title)}
-            locked={pending}
-            compact={place.flow}
-            onChange={(checked) => toggle(title, checked)}
-          />
-        ))}
+        {/* #547: on a short laptop window the set-up's chips keep to one row, so it never scrolls. */}
+        <div
+          className={cn(
+            'contents',
+            place.flow &&
+              '[@media(min-width:1024px)_and_(max-height:700px)]:-m-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:flex [@media(min-width:1024px)_and_(max-height:700px)]:gap-2 [@media(min-width:1024px)_and_(max-height:700px)]:overflow-x-auto [@media(min-width:1024px)_and_(max-height:700px)]:p-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:shrink-0 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:whitespace-nowrap',
+          )}
+        >
+          {chips.map((title) => (
+            <Chip
+              key={title}
+              title={title}
+              checked={includes(chosen, title)}
+              locked={pending}
+              compact={place.flow}
+              onChange={(checked) => toggle(title, checked)}
+            />
+          ))}
+        </div>
       </fieldset>
       <p
         id={listErrorId}

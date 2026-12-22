@@ -1,6 +1,6 @@
 # Flow: the daily top 3 (#551)
 
-Once a day, each person with a saved active role gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md) (proposed). **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
+Once a day, each person with a saved active role, unless they said they are not looking, gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md) (proposed). **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -54,7 +54,7 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 | What happens | What the run does |
 |---|---|
 | A manifest or file is damaged, missing or refused; a setting or a table cannot be read | Throws. Nothing is saved; the message is tried again, 3 times in all, then waits in the dead-letter queue |
-| Nothing is published yet for the person's countries, no country saved, no active role, not eligible, switched off | Ends. No day is saved, so a later run that day can still make it |
+| Nothing is published yet for the person's countries, no country saved, no active role, not looking (#549: the profile's `searchStatus` is `not_looking`, chosen on the Profile page), not eligible, switched off | Ends. No day is saved, so a later run that day can still make it |
 | Another run saved the day first | Ends: one transaction makes the day, on the condition that there is none |
 | A crawl saved one of the jobs, or changed a company's places, meanwhile | Chooses again from what is there now, 3 times at most |
 | The account is being deleted | Ends, writing nothing. The picks and their records are in `usage`, `jobs` and `audit`, which deletion erases; its final sweep, 15 minutes later, takes what a run already under way wrote |

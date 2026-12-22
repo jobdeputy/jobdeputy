@@ -22,6 +22,22 @@ async function clickWayIn(page: Page, name: string) {
 
 const NAME_STEP = FIRST_STEP;
 
+/**
+ * How long a way in may take to come back: the page is left and loaded again (the test build's
+ * sign-in page is a redirect back), the sign-in finished (the fake's 400 ms on each side), the
+ * account read, and the set-up's part of the app loaded. Expect's default 5 s is for a change on
+ * the page; two page loads of the built app under a loaded machine took longer (#676: the
+ * unfinished sign-in's Try again, which passed alone 3 of 3).
+ */
+const RETURN_MS = 15_000;
+
+/** Back from the sign-in page, signed in, on the set-up's first screen. */
+async function expectBackAtSetUp(page: Page) {
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible({
+    timeout: RETURN_MS,
+  });
+}
+
 /** Skips the set-up screen open now, then checks the next one, `next`, has focus. */
 /**
  * Clicks `button` until the step titled `next` has the focus. A click can land while the step's
@@ -107,8 +123,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await jobTitle.press('Enter');
   await expect(page.getByRole('checkbox', { name: 'Staff engineer' })).toBeChecked();
   await expect(jobTitle).toBeFocused();
-  await page.getByText('Engineering manager', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
+  // #547: the level and the titles come from the résumé (the fake's sample); a title is picked.
+  await expect(page.getByLabel('Your level, from your résumé')).toHaveValue('lead');
+  await page.getByText('Senior software engineer', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Senior software engineer' })).toBeChecked();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await moveTo(page, 'Continue', 'Can you work in the US?');
@@ -241,7 +259,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('checkbox', { name: 'Engineering manager' }).check();
+  // The chip, as a person clicks it (its checkbox is out of sight).
+  await page.getByText('Engineering manager', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('button', { name: 'Edit Target roles' })).toBeFocused();
   await expect(page.getByRole('list', { name: 'Target roles' })).toContainText(
@@ -322,7 +342,7 @@ test('the set-up’s terms must be agreed to before it moves on (#408, #473)', a
 test('Sign in goes straight to the sign-in page, and comes back home', async ({ page }) => {
   // #408: straight to the sign-in page (the test build's: back at once).
   await clickWayIn(page, 'Sign in');
-  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
+  await expectBackAtSetUp(page);
   // The return address is gone, and Back does not offer it.
   await expect(page).toHaveURL(/\/$/);
 });
@@ -363,7 +383,7 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
     .filter({ visible: true })
     .first()
     .click();
-  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
+  await expectBackAtSetUp(page);
   // Back at the job's address (the test build's account has no profile yet, so its set-up
   // shows first), the sign-in's code gone.
   await expect(page).toHaveURL(/\/matches\/job-from-a-link$/);
@@ -379,7 +399,28 @@ test('a sign-in that came back unfinished says so on the landing, with Try again
   await expect(page).toHaveURL(/\/$/);
   await expectNoAccessibilityViolations(page);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
+  await expectBackAtSetUp(page);
+});
+
+test('a slow return from the sign-in page is still waited for (#676)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'the wait, not the browser');
+  // The app's script held on the way back for longer than a change on the page is given, as a
+  // loaded machine's page load can take: the way in still lands on the set-up.
+  // Its first script only: the parts loaded later go at once.
+  const HELD_MS = 6_000;
+  let held = false;
+  await page.route('**/assets/*.js', async (route) => {
+    const back = new URL(route.request().frame().url()).pathname.startsWith('/auth/callback');
+    if (back && !held) {
+      held = true;
+      await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+    }
+    await route.continue();
+  });
+  await clickWayIn(page, 'Sign in');
+  await expectBackAtSetUp(page);
 });
 
 // The real sign-in tells a site without its config ("not set up") from someone else's page by

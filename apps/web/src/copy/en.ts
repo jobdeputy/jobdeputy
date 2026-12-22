@@ -732,6 +732,9 @@ export const en = {
       title: 'What kind of roles are you looking for?',
       line: 'Pick the level your experience fits, then add up to {max} job titles.',
       level: 'Your level, by experience',
+      /** #547: the same field while it shows the level read from the résumé. */
+      levelRead: 'Your level, from your résumé',
+      levelSaid: 'Level set to {level}, from your résumé. Change it if it’s not right.',
       anyLevel: 'Any level',
     },
     /** #473: the last screen while the résumé is still being read (or couldn't be). */
@@ -2828,6 +2831,19 @@ export const en = {
         tooMany: 'Up to {max} roles fit, and {count} are chosen. Remove {extra} to save.',
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',
+      },
+      /**
+       * #549: the set-up's "How actively are you looking?", saved on the profile. Its options are
+       * the set-up's (`getStarted.status.options`) and one more, chosen only here.
+       */
+      status: {
+        title: 'Your search',
+        label: 'How actively you’re looking',
+        hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
+        notLooking: 'Not looking right now',
+        savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
+        changedElsewhere:
+          'This answer changed somewhere else. It shows here now: check it, then save.',
       },
       /** #615: the search setting an assistant can save too (save_search_settings). */
       sponsors: {
