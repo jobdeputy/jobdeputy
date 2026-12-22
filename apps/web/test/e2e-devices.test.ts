@@ -34,6 +34,14 @@ describe('the browser tests’ devices', () => {
     expect(deviceTier('pr')).toBe('pr');
   });
 
+  it('draw whole tiles on every Chromium device, so a shot is the same each run (#650)', () => {
+    for (const { name, use } of ALL_DEVICES) {
+      const args = use?.launchOptions?.args ?? [];
+      const chromium = use?.defaultBrowserType === 'chromium';
+      expect([name, args.includes('--disable-partial-raster')]).toEqual([name, chromium]);
+    }
+  });
+
   it('never test less because of a mistyped tier', () => {
     expect(() => deviceTier('PR')).toThrow(/E2E_DEVICES/);
     expect(() => deviceTier('three')).toThrow(/E2E_DEVICES/);
