@@ -8,6 +8,13 @@ import {
 export type Device = Project<PlaywrightTestOptions, PlaywrightWorkerOptions>;
 
 /**
+ * #650: Chrome redraws only the part of a tile that changed, and the edges it smooths where that
+ * part ends come out differently from run to run (20 to 53 pixels of the panda's outline). Whole
+ * tiles are drawn the same each time.
+ */
+const WHOLE_TILES = { launchOptions: { args: ['--disable-partial-raster'] } };
+
+/**
  * The devices the browser tests run on (decision 0012, amended in #622).
  *
  * - **all** (`pnpm test:e2e`; CI on `main`): every test on all seven.
@@ -19,14 +26,17 @@ export type Device = Project<PlaywrightTestOptions, PlaywrightWorkerOptions>;
  *   release to prod (.github/workflows/web.yml).
  */
 export const ALL_DEVICES: Device[] = [
-  { name: 'desktop-chrome', use: { ...devices['Desktop Chrome'] } },
+  { name: 'desktop-chrome', use: { ...devices['Desktop Chrome'], ...WHOLE_TILES } },
   { name: 'desktop-firefox', use: { ...devices['Desktop Firefox'] } },
   { name: 'desktop-safari', use: { ...devices['Desktop Safari'] } },
   { name: 'ipad', use: { ...devices['iPad (gen 11)'] } },
   { name: 'iphone', use: { ...devices['iPhone 15'] } },
-  { name: 'pixel', use: { ...devices['Pixel 7'] } },
+  { name: 'pixel', use: { ...devices['Pixel 7'], ...WHOLE_TILES } },
   // The narrowest screen still in use (320px): where layouts overflow first.
-  { name: 'small-phone', use: { ...devices['Pixel 7'], viewport: { width: 320, height: 640 } } },
+  {
+    name: 'small-phone',
+    use: { ...devices['Pixel 7'], ...WHOLE_TILES, viewport: { width: 320, height: 640 } },
+  },
 ];
 
 /** On a pull request: every test. */
