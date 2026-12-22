@@ -897,11 +897,13 @@ describe('GET /me/matches (#52)', () => {
       needs: string[],
       over: Record<string, Partial<Job>>,
       companies = three(),
+      perCompany?: number,
     ) => {
       const jobs = stored(over);
       const d = deps(
         { getSummaries: vi.fn(async (_u, ids) => jobs.filter((j) => ids.includes(j.jobId))) },
         companies,
+        perCompany,
       );
       d.applicants.get.mockResolvedValue({
         workAuthorization: [
@@ -937,6 +939,46 @@ describe('GET /me/matches (#52)', () => {
       expect(
         await titles(['US'], { c: { ...record('uscis_h1b'), sponsorshipText: 'not_offered' } }),
       ).toEqual(newest);
+    });
+
+    it('counts a job’s own offer only where the person needs it, when its country is known', async () => {
+      const offer = (text: string, country?: string) => ({
+        c: {
+          sponsorshipText: 'offered' as const,
+          locations: [{ text, ...(country ? { country } : {}) }],
+        },
+      });
+      const newest = ['A', 'B', 'C'];
+      const first = ['C', 'A', 'B'];
+      expect(await titles(['GB'], offer('Austin', 'US'))).toEqual(newest);
+      expect(await titles(['GB'], offer('Austin, TX, United States'))).toEqual(newest);
+      expect(await titles(['GB'], offer('London', 'GB'))).toEqual(first);
+      expect(await titles(['GB'], offer('Remote'))).toEqual(first);
+    });
+
+    it('leaves a company’s places as the crawl gave them', async () => {
+      const one: CompanyShown[] = [
+        {
+          companyKey: 'greenhouse:acme',
+          shown: { [id('a')]: { p: 50, t: '2026-10-03' }, [id('b')]: { p: 50, t: '2026-10-01' } },
+        },
+      ];
+      const sponsor = { b: { sponsorshipText: 'offered' as const } };
+      expect(await titles(['US'], sponsor, one)).toEqual(['B', 'A']);
+      expect(await titles(['US'], sponsor, one, 1)).toEqual(['A']);
+    });
+
+    it('is only for the web app: an assistant’s list says nothing of the person’s answers', async () => {
+      const jobs = stored({ c: record('uscis_h1b') });
+      const d = deps(
+        { getSummaries: vi.fn(async (_u, ids) => jobs.filter((j) => ids.includes(j.jobId))) },
+        three(),
+      );
+      d.applicants.get.mockRejectedValue(new Error('not read'));
+      const res = await route(event('GET /me/matches', {}, 'user-a', 'mcp/jobs'), d);
+      const body = JSON.parse(res.body as string);
+      expect(body.jobs.map((j: { title: string }) => j.title)).toEqual(['A', 'B', 'C']);
+      expect(d.applicants.get).not.toHaveBeenCalled();
     });
 
     it('never passes a better score', async () => {

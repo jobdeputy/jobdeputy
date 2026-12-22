@@ -1,3 +1,4 @@
+import { countryInText } from '@jobdeputy/catalog/filter';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -28,6 +29,7 @@ import {
   applicationsCursor,
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
+  type Caller,
   type CatalogAdapterId,
   type CatalogSwitches,
   type CoolingDownReason,
@@ -504,6 +506,18 @@ async function companiesPage(
   };
 }
 
+/**
+ * #554: whether the job is known to sponsor where the person needs it (`sponsorshipFor`, what the
+ * page shows). An offer in the job's text counts only for a job there, when its country is known.
+ */
+function sponsorsFor(job: JobSummaryItem, needs: ReadonlySet<string>): boolean {
+  const sponsorship = sponsorshipFor(sponsorshipOf(job).sponsorship, needs);
+  if (sponsorship?.value !== 'sponsors') return false;
+  if (sponsorship.from !== 'job_text') return true;
+  const countries = job.locations.flatMap((l) => l.country ?? countryInText(l.text) ?? []);
+  return countries.length === 0 || countries.some((c) => needs.has(c.toUpperCase()));
+}
+
 /** #52: when a job the user stops acting on (an undone apply) expires, if closed or hidden. */
 async function expiresAt(deps: JobsDeps): Promise<number> {
   const { jobExpiryDays } = await deps.limits();
@@ -548,8 +562,9 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
 /**
  * #52: Matches, every job not applied to yet that is shown now and was seen in the last
  * `MATCHES_WINDOW_DAYS` days, best first (the crawl's rank: score, then role priority, then
- * newest; #554: before newest, a known visa sponsor, for a person who needs one: the sponsorship
- * the page shows them, read now, so a changed answer or record counts at once), at most `MATCHES_MAX`. All rows come at once, so the browser can sort any column
+ * newest; #554: before newest, a known visa sponsor, for a person who needs one, read now, so a
+ * changed answer or record counts at once; in the web app only: an assistant's grant may not cover
+ * the person's right-to-work answers, and the order would tell), at most `MATCHES_MAX`. All rows come at once, so the browser can sort any column
  * over all of them. Each company's places are counted as `GET /me/companies` counts them
  * (open, shown jobs, at most the user's jobs per company), and a job applied to keeps its
  * place while its posting is open: it leaves a gap rather than letting the next job in. `truncated` says
@@ -559,14 +574,18 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
  * recorded). #539: next to it, `coolingDownReason`: `limit` when the applications alone reach the
  * limit, `held` when only the other jobs' running holds bring them to it.
  */
-async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
+async function matches(
+  { userId, webScope: ownApp }: Pick<Caller, 'userId' | 'webScope'>,
+  deps: JobsDeps,
+  sponsor?: SponsorFilter,
+) {
   const [shown, perCompany, applied, limits, on, applicant] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
     deps.applications.list(userId),
     deps.limits(),
     stageAdaptersOn(deps),
-    deps.applicants.get(userId),
+    ownApp ? deps.applicants.get(userId) : undefined,
   ]);
   const now = deps.now();
   const needs = new Set(
@@ -619,13 +638,7 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)),
       )
-      .map(({ rank, job }) => ({
-        rank: {
-          ...shownRank(rank, job),
-          sponsor: sponsorshipFor(sponsorshipOf(job).sponsorship, needs)?.value === 'sponsors',
-        },
-        job,
-      }))
+      .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {
@@ -645,7 +658,8 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
           // #188: Matches only: the job's ready cover letter (linked once the letter ended ready).
           ...(letter ? { materials: { coverLetterDocumentId: letter } } : {}),
         };
-        rows.push({ rank, view });
+        // #554: in the order alone, never in which jobs have the company's places.
+        rows.push({ rank: { ...rank, sponsor: sponsorsFor(job, needs) }, view });
       }
     }
   }
@@ -800,7 +814,7 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
         200,
         picks
           ? await latestPicks(caller.userId, deps, sponsor)
-          : await matches(caller.userId, deps, sponsor),
+          : await matches(caller, deps, sponsor),
       );
     }
     case 'GET /me/employer-links': {
