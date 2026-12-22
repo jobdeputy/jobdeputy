@@ -437,6 +437,35 @@ describe('the catalog search (#608)', () => {
     expect(await ids('rn', wants({}, ['Registered nurse']))).toEqual(['1', '2']);
   });
 
+  it('finds a job whose word is written another way (#764)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Solution Architect' }),
+          line('2', { title: 'Senior Solutions Architect' }),
+          line('3', { title: 'Architect, Tax Solutions' }),
+          line('4', { title: 'Datacenter Technician' }),
+          line('5', { title: 'Technician, Data Center' }),
+          line('6', { title: 'Data Technician, Learning Center' }),
+          line('7', { title: 'Home Health Care - LPN' }),
+          line('8', { title: 'GenAI Architect, Industry Solutions' }),
+          line('9', { title: 'Backend Developer', companyName: 'Go Ahead' }),
+          line('10', { title: 'Backend Developer (Go)' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    for (const query of ['solution architect', 'solutions architect'])
+      expect(await ids(query)).toEqual(['1', '2', '3', '8']);
+    expect(await ids('solutions architect generative ai')).toEqual(['8']);
+    expect(await ids('datacenter technician')).toEqual(['4', '5']);
+    expect(await ids('home care practical nurse')).toEqual(['7']);
+    expect(await ids('golang developer')).toEqual(['10']);
+  });
+
   it('finds senior software engineers for "sr sde" with that role saved too', async () => {
     const { search } = searcher(
       published({
