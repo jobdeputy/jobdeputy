@@ -311,6 +311,37 @@ describe('web app hosting (decision 0011)', () => {
     withContent.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 14 });
   });
 
+  it('uploads the scripts before the pages, and keeps the earlier releases’ for open tabs', () => {
+    const uploads = stack('jobdeputy-dev-web', builtApp()).findResources(
+      'Custom::CDKBucketDeployment',
+    );
+    const pick = (prune: boolean) => {
+      const found = Object.entries(uploads).filter(([, each]) => each.Properties.Prune === prune);
+      expect(found).toHaveLength(1);
+      return found[0] as [string, (typeof uploads)[string]];
+    };
+    const [assetsId, assets] = pick(false);
+    const [, content] = pick(true);
+    expect(assets.Properties).toMatchObject({
+      Exclude: ['*'],
+      Include: ['assets/*'],
+      SystemMetadata: { 'cache-control': 'public, max-age=31536000, immutable' },
+    });
+    // The upload that deletes what the build no longer has never touches them.
+    expect(content.Properties.Exclude).toEqual(['assets/*']);
+    expect(content.DependsOn).toContain(assetsId);
+    // Both read the one build.
+    expect(content.Properties.SourceObjectKeys).toContain(assets.Properties.SourceObjectKeys[0]);
+  });
+
+  it('expires none of the site’s files: the current release’s may be as old as any', () => {
+    for (const site of Object.values(
+      stack('jobdeputy-dev-web', builtApp()).findResources('AWS::S3::Bucket'),
+    )) {
+      expect(site.Properties.LifecycleConfiguration).toBeUndefined();
+    }
+  });
+
   it('lets search engines list prod only: any other site says noindex, where crawlers can read it (#604, #734)', () => {
     // Dev and prod upload the same build, whose robots.txt is prod's.
     const dist = builtApp();
@@ -320,7 +351,9 @@ describe('web app hosting (decision 0011)', () => {
       const app = buildApp({ stage, env: {}, webContentDir: dist });
       const outDir = app.synth().directory;
       const web = Template.fromStack(app.node.findChild(`jobdeputy-${stage}-web`) as never);
-      const [deployment] = Object.values(web.findResources('Custom::CDKBucketDeployment')) as {
+      const [deployment] = Object.values(
+        web.findResources('Custom::CDKBucketDeployment', { Properties: { Prune: true } }),
+      ) as {
         Properties: { SourceObjectKeys: string[] };
       }[];
       // Every copy of the file among the sources: two would leave the winner to their order.
@@ -384,7 +417,9 @@ describe('web app hosting (decision 0011)', () => {
     const web = Template.fromStack(webStack);
     expect(JSON.stringify(web.toJSON())).not.toContain('"Fn::ImportValue":"jobdeputy-dev-iad:');
     expect(Object.values(web.findParameters('*')).map((p) => p.Default)).toContain(parameter);
-    const [deployment] = Object.values(web.findResources('Custom::CDKBucketDeployment')) as {
+    const [deployment] = Object.values(
+      web.findResources('Custom::CDKBucketDeployment', { Properties: { Prune: true } }),
+    ) as {
       Properties: { SourceObjectKeys: unknown[] };
     }[];
     // The build, dev's own robots.txt (#604), and config.json.
