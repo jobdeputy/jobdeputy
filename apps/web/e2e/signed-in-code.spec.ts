@@ -169,6 +169,36 @@ test('with the site out of reach, the page stays and says so', async ({
   });
 });
 
+test('leaving before the site has answered keeps the page', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'gone' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    let answer = () => {};
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    await tab.route('/', async (route) => {
+      if (route.request().method() === 'HEAD') await held;
+      await route.fallback();
+    });
+    const asked = tab.waitForRequest((request) => request.method() === 'HEAD');
+    await toApp(tab);
+    await asked;
+    await tab.goBack();
+    await expect(tab).toHaveURL(/\/privacy$/);
+    const answered = tab.waitForResponse((response) => response.request().method() === 'HEAD');
+    answer();
+    await answered;
+    // Long enough for a load of the page to have begun.
+    await tab.waitForTimeout(500);
+    expect(loads()).toBe(0);
+    await expect(tab).toHaveURL(/\/privacy$/);
+  });
+});
+
 test('code still on its way shows the app opening', async ({ page, browser, contextOptions }) => {
   const code: { answer: Answer } = { answer: 'held' };
   await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {

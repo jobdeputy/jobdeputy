@@ -21,23 +21,24 @@ export function likelySignedIn(path = window.location.pathname): boolean {
   return (path !== '/' && !isPublicPage(path)) || keepsSession();
 }
 
-/** When this tab last loaded the page again for the code, so it never does so in a loop. */
+/**
+ * That this tab loaded the page again for the code. Kept until the code loads or the person tries
+ * again, however long a failure takes, so the page never loads in a loop.
+ */
 const RELOADED_KEY = 'jobdeputy.reloaded-for-code';
-const RELOAD_AGAIN_MS = 60_000;
 
-/** Marks a reload as made; false when one was made just now, or when no mark can be kept. */
-function mayReload(now = Date.now()): boolean {
+/** Marks a reload as made; false when one was made already, or when no mark can be kept. */
+function mayReload(): boolean {
   try {
-    const last = Number(sessionStorage.getItem(RELOADED_KEY));
-    if (last > 0 && now - last < RELOAD_AGAIN_MS) return false;
-    sessionStorage.setItem(RELOADED_KEY, String(now));
+    if (sessionStorage.getItem(RELOADED_KEY)) return false;
+    sessionStorage.setItem(RELOADED_KEY, '1');
     return true;
   } catch {
     return false;
   }
 }
 
-/** The person asked to try again: the page may load again for it, however soon. */
+/** The code loaded, or the person asked to try again: the page may load again for it. */
 export function allowReload(): void {
   try {
     sessionStorage.removeItem(RELOADED_KEY);
@@ -59,16 +60,20 @@ async function siteAnswers(): Promise<boolean> {
 /**
  * The code, for `useSignedInCode`. Its file can be gone: a release deletes the last one's, and this
  * page may be older than it (a tab left open, or a page the browser kept). While the site answers,
- * the page loads again, once, for the new release's; anything else is a failed load.
+ * the page loads again, once, for the new release's; anything else is a failed load. Never once
+ * `signal` says nobody waits for it any more (signed out, or back on a public page).
  */
 export async function readSignedInCode(
+  signal: AbortSignal,
   read: typeof load = load,
   reload = () => window.location.reload(),
 ): ReturnType<typeof load> {
   try {
-    return await read();
+    const code = await read();
+    allowReload();
+    return code;
   } catch (error) {
-    if (!(await siteAnswers()) || !mayReload()) throw error;
+    if (!(await siteAnswers()) || signal.aborted || !mayReload()) throw error;
     reload();
     // Still loading, until the page goes.
     return new Promise<never>(() => {});
@@ -82,7 +87,7 @@ export async function readSignedInCode(
 export function useSignedInCode() {
   return useQuery({
     queryKey: ['signed-in-code'],
-    queryFn: () => readSignedInCode(),
+    queryFn: ({ signal }) => readSignedInCode(signal),
     staleTime: Infinity,
     gcTime: Infinity,
     // Cut off as the connection dropped: asked again once it is back.

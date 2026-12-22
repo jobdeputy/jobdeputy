@@ -35,6 +35,7 @@ describe('who gets the signed-in app’s code early', () => {
 
 describe('the signed-in pages’ code', () => {
   const gone = () => Promise.reject(new TypeError('Importing a module script failed.'));
+  const waiting = new AbortController().signal;
   const answers = (ok: boolean) =>
     vi.stubGlobal(
       'fetch',
@@ -44,26 +45,56 @@ describe('the signed-in pages’ code', () => {
   it('loads the page again when its file is gone, once', async () => {
     answers(true);
     const reload = vi.fn();
-    void readSignedInCode(gone, reload);
+    void readSignedInCode(waiting, gone, reload);
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     // The page it loaded fails too: said, not loaded again.
-    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
     expect(reload).toHaveBeenCalledTimes(1);
     // Unless the person asks to try again: the new release may be out by now.
     allowReload();
-    void readSignedInCode(gone, reload);
+    void readSignedInCode(waiting, gone, reload);
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not load it again however long the next failure takes, until the code has loaded', async () => {
+    answers(true);
+    const reload = vi.fn();
+    void readSignedInCode(waiting, gone, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    const later = Date.now() + 60 * 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
+    clock.mockRestore();
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Loaded since: the next release may need it again.
+    await readSignedInCode(waiting, () => import('../src/components/signed-in-pages.tsx'), reload);
+    void readSignedInCode(waiting, gone, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the page once nobody waits for the code', async () => {
+    const left = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        left.abort();
+        return new Response('');
+      }),
+    );
+    const reload = vi.fn();
+    await expect(readSignedInCode(left.signal, gone, reload)).rejects.toThrow('Importing');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('keeps the page when the site doesn’t answer', async () => {
     const reload = vi.fn();
     answers(false);
-    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
     );
-    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -77,7 +108,7 @@ describe('the signed-in pages’ code', () => {
       clear: () => {},
     });
     const reload = vi.fn();
-    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
     expect(reload).not.toHaveBeenCalled();
   });
 });
