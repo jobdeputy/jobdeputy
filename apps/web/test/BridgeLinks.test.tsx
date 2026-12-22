@@ -117,7 +117,11 @@ describe('Also search here (#498)', () => {
         link: 'Search jobs at {company}',
       },
       large: {
-        title: { US: 'Large US employers', GB: 'Large UK employers' },
+        title: {
+          US: 'Large US employers',
+          GB: 'Large UK employers',
+          IN: 'Large employers in India',
+        },
         more: 'More employers',
         loadingMore: 'Loading more employers',
         moreFailed: 'More employers didn’t load. Press More employers to try again.',
@@ -427,10 +431,34 @@ describe('Also search here: employers (#498 part 2)', () => {
       expect(asked(api)).toEqual(['/me/employer-links?offset=0&country=GB']);
     });
 
-    it('asks for none for a person who searches only outside the US and the UK', async () => {
+    it('asks for India’s for a person who searches only in India, under its own heading (#559)', async () => {
       const api = stubApi({
         ...WITH,
         '/me/preferences/search': { ...SEARCH, locations: [{ city: 'Pune', country: 'IN' }] },
+        '/me/employer-links?offset=0&country=IN': {
+          employers: [
+            {
+              company: 'Accenture',
+              url: 'https://accenture.wd103.myworkdayjobs.com/AccentureCareers',
+            },
+            { company: 'Genpact', url: 'https://genpact.wd108.myworkdayjobs.com/External_Careers' },
+          ],
+        },
+      });
+      renderWith(api);
+      const group = await screen.findByRole('region', { name: 'Large employers in India' });
+      expect([...group.querySelectorAll('a')].map((a) => a.href)).toEqual([
+        'https://accenture.wd103.myworkdayjobs.com/AccentureCareers?q=software%20engineer',
+        'https://genpact.wd108.myworkdayjobs.com/External_Careers?q=software%20engineer',
+      ]);
+      expect(screen.queryByRole('region', { name: LARGE })).toBeNull();
+      expect(asked(api)).toEqual(['/me/employer-links?offset=0&country=IN']);
+    });
+
+    it('asks for none for a person who searches only outside the US, the UK and India', async () => {
+      const api = stubApi({
+        ...WITH,
+        '/me/preferences/search': { ...SEARCH, locations: [{ city: 'Paris', country: 'FR' }] },
       });
       renderWith(api);
       await screen.findByRole('region', { name: GROUP });

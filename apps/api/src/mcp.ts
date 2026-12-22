@@ -1335,7 +1335,7 @@ function toolsFor(
     {
       title: 'Search employers’ own sites',
       description:
-        'Links to large employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US or the UK and wants more places to look (the US’s employers when they search in both). Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they search in neither country, or there are none to show. An employer the person already has a job at, or whose jobs were on their GitHub list, may be left out here: its link is in list_matches’ `bridges`.',
+        'Links to large employers’ own career sites that JobDeputy may not read yet, largest employers first, a few at a time, each opening that employer’s own search with the person’s target role: for a person who searches in the US, the UK or India and wants more places to look (the first of those countries they search in, in that order). Give them the links so they can search there themselves; don’t fetch the sites. When they pick a job there, save it with bring_job. Pass `nextOffset` as `offset` for more. `links` is empty when they search in none of them, or there are none to show. An employer the person already has a job at, or whose jobs were on their GitHub list, may be left out here: its link is in list_matches’ `bridges`.',
       inputSchema: { offset: z.number().int().min(0).max(10_000).optional() },
       annotations: readOnly,
     },

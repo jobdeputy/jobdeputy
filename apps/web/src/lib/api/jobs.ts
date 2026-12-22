@@ -202,7 +202,7 @@ export interface EmployerLinks {
 
 /**
  * #634: large employers' career sites to link to, a few at a time, for a person who searches in
- * `country` (#558: the US or GB); none asked for without one.
+ * `country` (#558: the US or GB; #559: IN); none asked for without one.
  */
 export function useEmployerLinks(country: LinkCountry | undefined) {
   const api = useApi();
@@ -211,7 +211,7 @@ export function useEmployerLinks(country: LinkCountry | undefined) {
     queryFn: ({ pageParam }) =>
       api.request<EmployerLinks>(
         'GET',
-        `/me/employer-links?offset=${pageParam}${country === 'GB' ? '&country=GB' : ''}`,
+        `/me/employer-links?offset=${pageParam}${country && country !== 'US' ? `&country=${country}` : ''}`,
       ),
     initialPageParam: 0,
     getNextPageParam: (page: EmployerLinks) => page.nextOffset,

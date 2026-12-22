@@ -91,7 +91,7 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
  * career sites JobDeputy may not read yet, from the person's own jobs, then (#580) from their
  * latest GitHub list; then (#634) large
- * employers' own, a few at a time, for a person who searches in the US or (#558) the UK. Nothing shows when there
+ * employers' own, a few at a time, for a person who searches in the US, (#558) the UK or (#559) India. Nothing shows when there
  * is none; an empty group is left out.
  */
 export function BridgeLinks({

@@ -3615,13 +3615,41 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       expect(employerLinks).toHaveBeenCalledWith(0, 'US');
     });
 
-    it('gives none, and asks for none, for a person who searches in neither country', async () => {
+    it('asks for India’s employers for a person who searches only in India (#559)', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      await ask({
+        employerLinks,
+        bridgeSources: async () => ({
+          profile: { location: { country: 'US' } },
+          search: { locations: [{ city: 'Pune', country: 'IN' }] },
+        }),
+      });
+      expect(employerLinks).toHaveBeenCalledWith(0, 'IN');
+    });
+
+    it('asks for the UK’s employers for a person who searches in the UK and India (#559)', async () => {
+      const employerLinks = vi.fn(async () => PAGE);
+      await ask({
+        employerLinks,
+        bridgeSources: async () => ({
+          search: {
+            locations: [
+              { city: 'Pune', country: 'IN' },
+              { city: 'London', country: 'GB' },
+            ],
+          },
+        }),
+      });
+      expect(employerLinks).toHaveBeenCalledWith(0, 'GB');
+    });
+
+    it('gives none, and asks for none, for a person who searches in none of the countries', async () => {
       const employerLinks = vi.fn(async () => PAGE);
       const result = await ask({
         employerLinks,
         bridgeSources: async () => ({
           profile: { location: { country: 'US' } },
-          search: { locations: [{ city: 'Pune', country: 'IN' }] },
+          search: { locations: [{ city: 'Paris', country: 'FR' }] },
         }),
       });
       expect(JSON.parse(result.content[0].text)).toEqual({ links: [] });

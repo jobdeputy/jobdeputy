@@ -824,13 +824,19 @@ describe('GET /me/employer-links (#634)', () => {
     for (const offset of ['-1', 'x', '1.5']) expect((await ask({ offset })).statusCode).toBe(400);
   });
 
-  it('gives the UK’s employers for country GB, and refuses a country with none (#558)', async () => {
+  it('gives the UK’s employers for country GB, India’s for IN, and refuses a country with none (#558, #559)', async () => {
     const gb = JSON.parse((await ask({ country: 'GB' })).body as string);
     expect(gb.employers[0]).toEqual({
       company: 'Barclays',
       url: 'https://barclays.wd3.myworkdayjobs.com/External_Career_Site_Barclays',
     });
-    for (const country of ['IN', 'gb', 'UK']) {
+    // #559: India's, the largest there first.
+    const india = JSON.parse((await ask({ country: 'IN' })).body as string);
+    expect(india.employers[0]).toEqual({
+      company: 'Accenture',
+      url: 'https://accenture.wd103.myworkdayjobs.com/AccentureCareers',
+    });
+    for (const country of ['FR', 'in', 'gb', 'UK']) {
       expect((await ask({ country })).statusCode).toBe(400);
     }
   });
