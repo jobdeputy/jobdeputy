@@ -49,6 +49,7 @@ jobs:
       devices: ${{ steps.parts.outputs.devices }}
       total: ${{ steps.parts.outputs.total }}
       shards: ${{ steps.parts.outputs.shards }}
+      baseline: ${{ steps.baseline.outputs.cache-matched-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +69,26 @@ jobs:
             echo "total=$total"
             echo "shards=[$(seq 1 "$total" | paste -sd, -)]"
           } >> "$GITHUB_OUTPUT"
+      # The main commit this run tests the PR on: the merge commit's first parent (read from the
+      # commit itself, which a shallow checkout keeps). Not the event's base.sha, which can be
+      # older than the main the merge commit was built on.
+      - name: The main commit under the PR
+        id: main
+        if: github.event_name == 'pull_request'
+        run: echo "sha=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')" >> "$GITHUB_OUTPUT"
+      # Which of main's screenshots every part compares with: those of that commit, else the newest
+      # (main's run failed, isn't over, or did not touch the web app). Picked here once, not in
+      # each part: main can save a newer set between two parts' starts, and the comment, which
+      # needs one set for all, then listed every screen (#719, #650). Looked up, not downloaded.
+      - name: Which of main's screenshots to compare with
+        id: baseline
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/web/screenshots-main
+          key: ui-screenshots-main-${{ steps.main.outputs.sha }}
+          restore-keys: ui-screenshots-main-
+          lookup-only: true
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -361,25 +382,16 @@ jobs:
           key: playwright-debs-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ env.JD_DEBS_KEY }}
       # Main's screenshots (saved by "Keep main's screenshots" below): the suite's teardown
       # (e2e/compare-screenshots.ts) lists which of this part's shots differ, so the PR comment
-      # shows only those. Those of the main commit the PR is tested on, else the newest (main's
-      # run failed or did not touch the web app). None (evicted after 7 days unused): the
-      # comment shows them all. A stacked PR is compared with main too, so its comment also
-      # shows the screens its base PRs change.
-      # The main commit this run tests the PR on: the merge commit's first parent (read from the
-      # commit itself, which a shallow checkout keeps). Not the event's base.sha, which can be
-      # older than the main the merge commit was built on.
-      - name: The main commit under the PR
-        id: main
-        if: github.event_name == 'pull_request'
-        run: echo "sha=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')" >> "$GITHUB_OUTPUT"
+      # shows only those. The lint job picked which, once for every part (#650). None (no entry,
+      # or evicted since): the comment shows them all. A stacked PR is compared with main too, so
+      # its comment also shows the screens its base PRs change.
       - name: Main's screenshots, to compare with
         id: baseline
-        if: github.event_name == 'pull_request'
+        if: needs.lint.outputs.baseline != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/web/screenshots-main
-          key: ui-screenshots-main-${{ steps.main.outputs.sha }}
-          restore-keys: ui-screenshots-main-
+          key: ${{ needs.lint.outputs.baseline }}
       - name: Playwright on this run's devices (a PR's three, or main's seven)
         env:
           UI_BASELINE_DIR: ${{ github.workspace }}/apps/web/screenshots-main
