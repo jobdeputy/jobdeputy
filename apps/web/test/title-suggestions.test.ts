@@ -18,16 +18,33 @@ describe('job titles offered as one is typed (#436)', () => {
     ['pm', 'Product manager'],
     ['front-end', 'Frontend engineer'],
     ['fullstack', 'Full-stack engineer'],
+    ['sysadmin', 'Systems administrator'],
+    ['System administrator', 'Systems administrator'],
   ])('knows the short form %s', (typed, title) => {
     expect(offered(typed)[0]).toBe(title);
   });
 
   it('knows the titles that were missing, and the UK’s word', () => {
     expect(offered('ai')).toEqual(['AI engineer', 'AI product manager', 'Applied AI engineer']);
-    expect(offered('developer')).toEqual(['Software developer']);
+    expect(offered('developer')).toEqual(['Software developer', 'Salesforce developer']);
     expect(offered('devops')).toEqual(['DevOps engineer']);
     expect(offered('forward')).toEqual(['Forward deployed engineer']);
     expect(offered('data')).toEqual(['Data engineer', 'Data scientist', 'Data analyst']);
+  });
+
+  it('knows networks, systems, support and phones, which had no title', () => {
+    expect(offered('network')).toEqual(['Network engineer']);
+    expect(offered('systems')).toEqual(['Systems engineer', 'Systems administrator']);
+    expect(offered('it su')).toEqual(['IT support specialist']);
+    expect(offered('embedded')).toEqual(['Embedded software engineer']);
+    expect(offered('ios')).toEqual(['iOS engineer']);
+    expect(offered('ux')).toEqual(['UX designer']);
+  });
+
+  it('never offers a level with no field, which matches every engineer’s job', () => {
+    for (const title of titles) {
+      expect(title).not.toMatch(/^(senior|staff|principal|lead) (engineer|developer)$/i);
+    }
   });
 
   it('matches any one word, or several from the title’s start, hyphens as spaces', () => {
@@ -66,7 +83,7 @@ describe('job titles offered as one is typed (#436)', () => {
     expect(offer('software', ['software engineer']).titles).toEqual([
       'Software developer',
       'Software engineer in test',
-      'Senior software engineer',
+      'Software architect',
     ]);
   });
 

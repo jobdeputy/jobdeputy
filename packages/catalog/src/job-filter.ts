@@ -20,9 +20,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
- * engineer", "SDE-2" and "Dev Ops" as their other spellings.
+ * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
+ * other spelling (`respelled`).
  */
-export const FILTER_VERSION = 5;
+export const FILTER_VERSION = 6;
 
 export type Seniority =
   | 'intern'
@@ -341,6 +342,56 @@ function containsPhrase(words: string[], needle: string[]): boolean {
 }
 
 /**
+ * #436: a title in one spelling: "Sysadmin" and "System Admin" are a "Systems Administrator",
+ * "Cybersecurity" is "Cyber Security", and a "System Engineer" is a "Systems Engineer" (not the
+ * "System" of "Engineering Manager, Payment System"). Read only where the titles as written don't
+ * match (`titleFound`), so it finds more jobs and never hides one. "Admin" alone stays: it is often
+ * office work.
+ */
+function respelled(title: string): string {
+  return title
+    .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
+    .replace(/\bcyber-?security\b/gi, 'cyber security')
+    .replace(/\bsystem(?=(?:\s+|-)(?:engineer(?:s|ing)?|analysts?|architects?)\b)/gi, 'systems');
+}
+
+/** A job's title as words: as written, and in one spelling when a role needs that. */
+interface JobTitle {
+  words: string[];
+  set: Set<string>;
+  respelled: () => { words: string[]; set: Set<string> };
+}
+function jobTitle(title: string): JobTitle {
+  const read = (text: string) => {
+    const words = tokens(text);
+    return { words, set: new Set(words) };
+  };
+  let other: ReturnType<typeof read> | undefined;
+  return {
+    ...read(title),
+    respelled: () => {
+      other ??= read(respelled(title));
+      return other;
+    },
+  };
+}
+
+/**
+ * The role's title a job has, with the job's words it was found in: as written, else both in one
+ * spelling (`other`), where the excluded words are then read so too.
+ */
+function titleFound(
+  c: Pick<Candidate, 'titles' | 'respelled'>,
+  job: JobTitle,
+): { hit: string[]; words: string[]; other: boolean } | undefined {
+  const written = c.titles.find((words) => containsAll(job.set, words));
+  if (written) return { hit: written, words: job.words, other: false };
+  const { words, set } = job.respelled();
+  const hit = c.respelled.find((title) => containsAll(set, title));
+  return hit ? { hit, words, other: true } : undefined;
+}
+
+/**
  * #619: the grades that say a level when they come right after the role's title ("Software
  * Engineer II"). Companies differ on III and up, so those say nothing.
  */
@@ -560,12 +611,17 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
 interface Phrase {
   text: string;
   words: string[];
+  /** #436: in one spelling, for a job found by its other one. */
+  respelled: string[];
 }
 const phrases = (texts: readonly string[]): Phrase[] =>
-  texts.map((text) => ({ text, words: tokens(text) }));
+  texts.map((text) => ({ text, words: tokens(text), respelled: tokens(respelled(text)) }));
+const excludedWord = ({ text }: Phrase): FilterReason => `excluded_word:${text.toLowerCase()}`;
 
 interface Candidate {
   roleId?: string;
+  /** #436: `titles` in one spelling. */
+  respelled: string[][];
   /** Each title's words (`titleWords`). */
   titles: string[][];
   seniority: Seniority[];
@@ -592,6 +648,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
       return {
         roleId: r.roleId,
         titles: [r.title, ...r.altTitles].map(titleWords),
+        respelled: [r.title, ...r.altTitles].map((title) => titleWords(respelled(title))),
         seniority,
         asked: levelsAsked(seniority, r.title),
         places: r.locations ?? search?.locations ?? [],
@@ -614,6 +671,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
     out.push({
       ...common,
       titles: [titleWords(headline)],
+      respelled: [titleWords(respelled(headline))],
       asked: levelsAsked(common.seniority, headline),
       matchedBy: 'headline_match',
     });
@@ -672,8 +730,8 @@ function judge(
   { candidates, excluded, skills }: ProfileWords,
 ): JobFilter {
   const search = profile.search;
-  const jobWords = tokens(job.title);
-  const jobSet = new Set(jobWords);
+  const title = jobTitle(job.title);
+  const jobWords = title.words;
   const result = (
     state: JobFilter['state'],
     reasons: FilterReason[],
@@ -684,7 +742,7 @@ function judge(
   // Settings that apply to every role.
   const global: FilterReason[] = [];
   const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
-  if (unwanted !== undefined) global.push(`excluded_word:${unwanted.text.toLowerCase()}`);
+  if (unwanted !== undefined) global.push(excludedWord(unwanted));
   if (
     search &&
     search.workplace.length > 0 &&
@@ -725,13 +783,18 @@ function judge(
   /** Reasons from the first role whose title matched but something else did not. */
   let closest: FilterReason[] | undefined;
   for (const c of candidates) {
-    const titleHit = c.titles.find((words) => containsAll(jobSet, words));
-    if (!titleHit) continue;
+    const found = titleFound(c, title);
+    if (!found) continue;
     const reasons: FilterReason[] = [];
-    const word = c.exclude.find((w) => containsPhrase(jobWords, w.words));
-    if (word !== undefined) reasons.push(`excluded_word:${word.text.toLowerCase()}`);
+    const word =
+      c.exclude.find((w) => containsPhrase(jobWords, w.words)) ??
+      // A job found by its other spelling: every excluded word is read in it too.
+      (found.other
+        ? [...excluded, ...c.exclude].find((w) => containsPhrase(found.words, w.respelled))
+        : undefined);
+    if (word !== undefined) reasons.push(excludedWord(word));
     if (c.seniority.length > 0) {
-      const levels = jobLevels(jobWords, new Set(titleHit));
+      const levels = jobLevels(found.words, new Set(found.hit));
       if (levels.size > 0 && ![...levels].some((l) => c.seniority.includes(l))) {
         reasons.push('seniority');
       }
@@ -804,14 +867,13 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
   const candidates = candidatesFrom(profile);
   if (candidates.every((c) => c.asked.length === 0)) return () => 'asked';
   return (job, { roleIds, priority }) => {
-    const words = tokens(job.title);
-    const set = new Set(words);
+    const title = jobTitle(job.title);
     const fits = candidates.flatMap((c): LevelFit[] => {
       if (c.priority !== priority || (c.roleId && !roleIds.includes(c.roleId))) return [];
-      const hit = c.titles.find((title) => containsAll(set, title));
-      if (!hit) return [];
+      const found = titleFound(c, title);
+      if (!found) return [];
       if (c.asked.length === 0) return ['asked'];
-      const said = levelsSaid(words, new Set(hit));
+      const said = levelsSaid(found.words, new Set(found.hit));
       if (said.length === 0) return ['not_said'];
       return [said.every((levels) => isAsked(levels, c.asked)) ? 'asked' : 'other'];
     });

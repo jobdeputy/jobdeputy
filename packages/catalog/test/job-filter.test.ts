@@ -108,6 +108,18 @@ describe('code filter: titles', () => {
     ['DevOps engineer', 'Dev Ops Engineer'],
     ['DevOps engineer', 'Dev-Ops Engineer'],
     ['Dev-Ops engineer', 'DevOps Engineer'],
+    // #436: a system or systems, a sysadmin, and cyber security.
+    ['Systems administrator', 'System Administrator'],
+    ['System administrator', 'Sr. Systems Admin'],
+    ['Systems administrator', 'Linux Sysadmin'],
+    ['Sysadmin', 'IT Systems Administrator'],
+    ['Sysadmin', 'Linux Sys-Admin'],
+    ['Systems engineer', 'System Engineer II'],
+    ['Systems engineer', 'Embedded-Systems Engineer'],
+    ['Cybersecurity engineer', 'Cyber Security Engineer'],
+    ['Cyber security engineer', 'Cybersecurity Engineer'],
+    ['Cyber-security analyst', 'Cybersecurity Analyst'],
+    ['DevOps engineer', 'AWS-Dev-Ops Engineer'],
     ['Business development manager', 'Business Development Manager'],
     ['Software engineer', 'Software Dev, Ops Tools'],
     ['Software engineer', 'Senior Software Dev - Ops Platform'],
@@ -124,6 +136,13 @@ describe('code filter: titles', () => {
     ['Software development manager', 'Software Manager'],
     ['Software development engineer', 'Business Development Engineer'],
     ['DevOps engineer', 'Software Developer'],
+    ['Cybersecurity engineer', 'Security Engineer'],
+    ['Systems administrator', 'Office Admin'],
+    ['Systems engineer', 'Engineering Manager, Payment System'],
+    ['Systems engineer', 'Product Manager, Billing System - Engineering'],
+    ['Systems administrator', 'Business Administrator, System Sales'],
+    ['Admin', 'Database Administrator'],
+    ['Administrator', 'Office Admin'],
   ])('the role %s does not find %s', (title, other) => {
     expect(verdict(job(other), profile({ roles: [role({ title })] }))).toBe(
       'not_relevant title_no_match',
@@ -148,6 +167,50 @@ describe('code filter: titles', () => {
     expect(levelFit(titled)(after, filterJob(after, titled))).toBe('not_said');
     const none = profile({ roles: [role({ title: 'Constructor', exclude: ['constructor'] })] });
     expect(verdict(job('Puzzle Constructor'), none)).toMatch(/^not_relevant excluded_word/);
+  });
+
+  it.each([
+    ['Security engineer', 'cyber security', 'Cybersecurity Engineer'],
+    ['Security engineer', 'cyber-security', 'Cybersecurity Engineer'],
+    ['Security engineer', 'cyber', 'Cybersecurity Engineer'],
+    ['Systems administrator', 'sysadmin', 'System Admin'],
+    ['Systems administrator', 'sys-admin', 'Sysadmin'],
+  ])(
+    'the role %s without "%s" does not find %s by its other spelling (#436)',
+    (title, exclude, found) => {
+      const reason = `not_relevant excluded_word:${exclude}`;
+      const own = role({ title, exclude: [exclude] });
+      expect(verdict(job(found), profile({ roles: [own] }))).toBe(reason);
+      const all = profile({
+        roles: [role({ title })],
+        search: search({ excludeKeywords: [exclude] }),
+      });
+      expect(verdict(job(found), all)).toBe(reason);
+    },
+  );
+
+  it.each([
+    ['Systems administrator', 'admin', 'Systems Administrator'],
+    ['Cybersecurity engineer', 'security', 'Cybersecurity Engineer'],
+    ['System engineer', 'systems', 'System Engineer'],
+    ['Salesforce admin', 'administrator', 'Salesforce Admin'],
+  ])(
+    'the role %s without "%s" keeps %s, which matches as written (#436)',
+    (title, exclude, found) => {
+      const p = profile({ roles: [role({ title, exclude: [exclude] })] });
+      expect(verdict(job(found), p)).toBe('candidate title_match');
+    },
+  );
+
+  it('reads the level after a title in its other spelling (#436)', () => {
+    const asks = (seniority: FilterRole['seniority']) =>
+      profile({ roles: [role({ title: 'Systems administrator', seniority })] });
+    for (const title of ['System Admin II', 'Systems Administrator II']) {
+      expect(verdict(job(title), asks(['mid']))).toMatch(/^candidate/);
+      expect(verdict(job(title), asks(['director']))).toBe('not_relevant seniority');
+      const kept = filterJob(job(title), asks(['mid']));
+      expect(levelFit(asks(['mid']))(job(title), kept)).toBe('asked');
+    }
   });
 
   it('reads the level of a grade joined to a short form, as when it is apart', () => {
