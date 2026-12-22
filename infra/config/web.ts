@@ -39,8 +39,8 @@ export interface WebSite {
    */
   readonly googleSignIn?: boolean;
   /**
-   * #604: search engines may list this site (prod only). Left out, its robots.txt turns every
-   * crawler away.
+   * #604: search engines may list this site (prod only). Left out, every page says
+   * `noindex` (#734).
    */
   readonly searchable?: boolean;
 }

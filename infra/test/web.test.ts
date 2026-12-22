@@ -12,7 +12,7 @@ import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
 import { WebDnsStack } from '../lib/web-dns-stack.js';
-import { CLOSED_ROBOTS_TXT, viewerRequestCode, WebStack, webCsp } from '../lib/web-stack.js';
+import { UNLISTED_ROBOTS_TXT, viewerRequestCode, WebStack, webCsp } from '../lib/web-stack.js';
 
 function stack(name: string, webContentDir?: string): Template {
   const app = buildApp({ stage: 'dev', env: {}, ...(webContentDir ? { webContentDir } : {}) });
@@ -280,6 +280,8 @@ describe('web app hosting (decision 0011)', () => {
             },
             { Header: 'Cross-Origin-Opener-Policy', Value: 'same-origin', Override: true },
             { Header: 'Cross-Origin-Resource-Policy', Value: 'same-origin', Override: true },
+            // #734: dev is not for search engines.
+            { Header: 'X-Robots-Tag', Value: 'noindex', Override: true },
           ],
         },
         RemoveHeadersConfig: { Items: [{ Header: 'Server' }] },
@@ -309,7 +311,7 @@ describe('web app hosting (decision 0011)', () => {
     withContent.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 14 });
   });
 
-  it('lets search engines list prod only: any other site turns every crawler away (#604)', () => {
+  it('lets search engines list prod only: any other site says noindex, where crawlers can read it (#604, #734)', () => {
     // Dev and prod upload the same build, whose robots.txt is prod's.
     const dist = builtApp();
     writeFileSync(join(dist, 'robots.txt'), 'the build’s');
@@ -328,8 +330,22 @@ describe('web app hosting (decision 0011)', () => {
         .map((path) => readFileSync(path, 'utf8'));
     };
     expect(uploaded('prod', 'robots.txt')).toEqual(['the build’s']);
-    expect(uploaded('dev', 'robots.txt')).toEqual([CLOSED_ROBOTS_TXT]);
-    expect(CLOSED_ROBOTS_TXT).toBe('User-agent: *\nDisallow: /\n');
+    expect(uploaded('dev', 'robots.txt')).toEqual([UNLISTED_ROBOTS_TXT]);
+    // An empty Disallow blocks nothing: a blocked crawler would never see the header below.
+    expect(UNLISTED_ROBOTS_TXT).toBe('User-agent: *\nDisallow:\n');
+    const robotsHeaders = (stage: 'dev' | 'prod') => {
+      const app = buildApp({ stage, env: {} });
+      const site = Template.fromStack(app.node.findChild(`jobdeputy-${stage}-web`) as never);
+      return Object.values(site.findResources('AWS::CloudFront::ResponseHeadersPolicy')).flatMap(
+        (policy) =>
+          policy.Properties.ResponseHeadersPolicyConfig.CustomHeadersConfig.Items.filter(
+            (item: { Header: string }) => item.Header.toLowerCase() === 'x-robots-tag',
+          ).map((item: { Value: string }) => item.Value),
+      );
+    };
+    expect(robotsHeaders('dev')).toEqual(['noindex']);
+    // On prod it would take the whole site out of search.
+    expect(robotsHeaders('prod')).toEqual([]);
     expect(uploaded('prod', 'sitemap.xml')).toEqual(['<urlset/>']);
     expect(Object.entries(WEB_SITES).filter(([, site]) => site?.searchable)).toHaveLength(1);
   });
