@@ -189,6 +189,25 @@ test('a walk’s scroll to something in a dialog leaves the page behind it (#711
   expect(await page.evaluate(() => window.scrollY)).toBe(1000);
 });
 
+test('nothing is shot under the pointer a walk’s last click left (#650)', async ({ page }) => {
+  await showScreen(page, {
+    name: 'pointer-left',
+    path: '/',
+    still: true,
+    steps: async (walked) => {
+      const box = await walked
+        .getByRole('button', { name: 'Get started free', exact: true })
+        .filter({ visible: true })
+        .first()
+        .boundingBox();
+      if (!box) throw new Error('No button to leave the pointer on.');
+      await walked.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(walked.locator('button:hover')).toHaveCount(1);
+    },
+  });
+  expect(await page.locator('button:hover, a:hover, input:hover').count()).toBe(0);
+});
+
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {
   const handoff = SCREENS.find((screen) => screen.name === 'sign-in-handoff');
   if (!handoff?.steps) throw new Error('No sign-in-handoff screen');
