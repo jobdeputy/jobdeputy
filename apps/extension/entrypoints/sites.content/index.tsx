@@ -1,3 +1,5 @@
+// First, before any schema is made: an extension's policy refuses the eval Zod would try.
+import '@jobdeputy/shared/no-eval';
 import { createRoot, type Root } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import {

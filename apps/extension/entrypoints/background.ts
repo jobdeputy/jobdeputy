@@ -1,3 +1,5 @@
+// First, before any schema is made: an extension's policy refuses the eval Zod would try.
+import '@jobdeputy/shared/no-eval';
 import { FORM_SITES } from '@jobdeputy/shared/extension';
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
