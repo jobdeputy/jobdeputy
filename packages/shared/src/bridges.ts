@@ -315,6 +315,8 @@ export interface SiteSearch {
    * or the query, for one that wants them amid it (`?country=in&search={words}`). No keywords: none.
    */
   inPath?: string | undefined;
+  /** #557: spaces written `+`, as the site's own search form writes them (`q=software+engineer`). */
+  plus?: true | undefined;
 }
 
 /**
@@ -338,7 +340,9 @@ function siteSearchUrl(page: string, search: SiteSearch, keywords: string | unde
     ...(words && search.keywords ? { [search.keywords]: words } : {}),
     ...search.with,
   };
-  const pairs = Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`);
+  const encode = (value: string) =>
+    search.plus ? encodeURIComponent(value).replaceAll('%20', '+') : encodeURIComponent(value);
+  const pairs = Object.entries(query).map(([key, value]) => `${key}=${encode(value)}`);
   return pairs.length > 0 ? `${at}?${pairs.join('&')}` : at;
 }
 

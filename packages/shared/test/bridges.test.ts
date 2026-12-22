@@ -735,6 +735,43 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       Bloomberg: `https://bloomberg.avature.net/careers/SearchJobs/${words}`,
       Intuit: `https://jobs.intuit.com/search-jobs/${words}`,
       'DISH (EchoStar)': `https://echostar.directapply.one/jobs/search/q-${words}/l-United%20States?keywords=${words}`,
+      // #557: opened in a browser on 2026-12-22.
+      Atlassian:
+        'https://www.atlassian.com/company/careers/all-jobs?search=software%20engineer&team=&location=United%20States',
+      'American Airlines':
+        'https://jobs.aa.com/search/?q=software+engineer&locationsearch=United+States',
+      Starbucks:
+        'https://apply.starbucks.com/careers?query=software%20engineer&location=United%20States',
+      EPAM: 'https://careers.epam.com/en/jobs/united_states_of_america?query=software%20engineer',
+      Perficient:
+        'https://fa-etqd-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+      Citizens:
+        'https://hcgn.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+      'John Deere':
+        'https://careers.deere.com/careers?query=software%20engineer&location=United%20States',
+      KPMG: 'https://www.kpmguscareers.com/job-search/?keyword=software%20engineer',
+      GlobalLogic:
+        'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=united-states',
+      Akamai:
+        'https://jobs.akamai.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+      Ericsson:
+        'https://ericsson.eightfold.ai/careers?query=software%20engineer&location=United%20States',
+      Netflix:
+        'https://explore.jobs.netflix.net/careers?query=software%20engineer&location=United%20States',
+      KPIT: 'https://www.kpit.com/job-listing/?search=software&country=United+States',
+      Nokia:
+        'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+      Collabera: 'https://www.collabera.com/job-search/?keyword=software+engineer',
+      "Macy's":
+        'https://ebwh.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?keyword=software%20engineer&location=United%20States',
+      Visionet:
+        'https://www.visionet.com/job?field_job_category_target_id=12&field_job_country_target_id=10',
+      Fortinet:
+        'https://edel.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs?keyword=software%20engineer&location=United%20States',
+      Photon:
+        'https://fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs?keyword=software%20engineer&location=United%20States',
+      Verisk:
+        'https://fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
       // These take no search in their address.
       LTIMindtree: 'https://ltm.ripplehire.com/ripplehire/careers',
       LinkedIn: 'https://www.linkedin.com/company/linkedin/jobs/',

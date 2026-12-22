@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type LinkedEmployer, largeEmployerBridges, workdayBoardOf } from '../src/bridges.js';
 import {
+  type AbroadEmployer,
   employersFor,
   GB_EMPLOYERS,
   IN_EMPLOYERS,
@@ -198,7 +199,7 @@ describe('the UK addresses opened in a browser (#558)', () => {
     );
     // Every one with a UK address keeps a US link of its own, unlike the UK's.
     const withGb = EMPLOYER_SITES.filter((e) => e.abroad?.GB).map((e) => e.company);
-    expect(withGb).toHaveLength(15);
+    expect(withGb).toHaveLength(16);
     for (const company of withGb) expect(usLinks[company], company).not.toBe(CHECKED_GB[company]);
     expect(usLinks.PwC).toBe(
       'https://jobs-us.pwc.com/us/en/search-results?keywords=software%20engineer',
@@ -317,7 +318,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     const us = Object.fromEntries(built(employersFor('US', ALL)));
     const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
-    expect(withIn).toHaveLength(19);
+    expect(withIn).toHaveLength(20);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
       if (company !== 'Bank of America') expect(us[company], company).toBeUndefined();
@@ -327,6 +328,146 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     expect(us['Bank of America']).toBe(
       'https://ghr.wd1.myworkdayjobs.com/lateral-us?q=software%20engineer',
+    );
+  });
+});
+
+/**
+ * #557: each US address as it was opened in a browser on 2026-12-22, for "software engineer", with
+ * the employer's weight (`packages/catalog/data/us-employers`, `docs/studies/us-coverage.md`).
+ */
+const CHECKED_US: Readonly<Record<string, readonly [number, string]>> = {
+  Atlassian: [
+    103,
+    'https://www.atlassian.com/company/careers/all-jobs?search=software%20engineer&team=&location=United%20States',
+  ],
+  'American Airlines': [
+    95,
+    'https://jobs.aa.com/search/?q=software+engineer&locationsearch=United+States',
+  ],
+  Starbucks: [
+    89,
+    'https://apply.starbucks.com/careers?query=software%20engineer&location=United%20States',
+  ],
+  EPAM: [88, 'https://careers.epam.com/en/jobs/united_states_of_america?query=software%20engineer'],
+  Perficient: [
+    87,
+    'https://fa-etqd-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Citizens: [
+    81,
+    'https://hcgn.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  'John Deere': [
+    78,
+    'https://careers.deere.com/careers?query=software%20engineer&location=United%20States',
+  ],
+  KPMG: [77, 'https://www.kpmguscareers.com/job-search/?keyword=software%20engineer'],
+  GlobalLogic: [
+    74,
+    'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=united-states',
+  ],
+  Akamai: [
+    74,
+    'https://jobs.akamai.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Ericsson: [
+    69,
+    'https://ericsson.eightfold.ai/careers?query=software%20engineer&location=United%20States',
+  ],
+  Netflix: [
+    68,
+    'https://explore.jobs.netflix.net/careers?query=software%20engineer&location=United%20States',
+  ],
+  KPIT: [64, 'https://www.kpit.com/job-listing/?search=software&country=United+States'],
+  Nokia: [
+    62,
+    'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Collabera: [60, 'https://www.collabera.com/job-search/?keyword=software+engineer'],
+  "Macy's": [
+    59,
+    'https://ebwh.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Visionet: [
+    58,
+    'https://www.visionet.com/job?field_job_category_target_id=12&field_job_country_target_id=10',
+  ],
+  Fortinet: [
+    57,
+    'https://edel.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Photon: [
+    55,
+    'https://fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Verisk: [
+    54,
+    'https://fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+};
+
+describe('the 20 US addresses opened in a browser (#557)', () => {
+  const us = employersFor('US', ALL);
+  const links = largeEmployerBridges(us, { keywords: 'software engineer' });
+
+  it('gives each one for the US, as it was opened, at its weight', () => {
+    expect(Object.keys(CHECKED_US)).toHaveLength(20);
+    const given = Object.fromEntries(links.map((link) => [link.company, link.url]));
+    for (const [company, [weight, url]] of Object.entries(CHECKED_US)) {
+      expect(given[company], company).toBe(url);
+      expect(us.find((e) => e.company === company)?.weight, company).toBe(weight);
+    }
+    expect(Object.values(CHECKED_US).reduce((sum, [weight]) => sum + weight, 0)).toBe(1452);
+  });
+
+  it('puts them among the US list by weight', () => {
+    expect(us.map((e) => e.weight)).toEqual(us.map((e) => e.weight).sort((a, b) => b - a));
+    const at = (company: string) => us.findIndex((e) => e.company === company);
+    // Humana (114) before Atlassian (103), Atlassian before American Airlines (95), Photon (55)
+    // before Verisk (54).
+    expect(at('Humana')).toBeLessThan(at('Atlassian'));
+    expect(at('Atlassian')).toBeLessThan(at('American Airlines'));
+    expect(at('Photon')).toBeLessThan(at('Verisk'));
+  });
+
+  it('writes a space as `+` only where the site does, and keeps signs inside their parameter', () => {
+    const aa = EMPLOYER_SITES.filter((e) => e.company === 'American Airlines');
+    expect(largeEmployerBridges(aa, { keywords: 'C++ r&d' })[0]?.url).toBe(
+      'https://jobs.aa.com/search/?q=C%2B%2B+r%26d&locationsearch=United+States',
+    );
+    expect(largeEmployerBridges(aa, {})[0]?.url).toBe(
+      'https://jobs.aa.com/search/?locationsearch=United+States',
+    );
+  });
+
+  it('leaves the UK and India addresses as they were', () => {
+    // As before: the 20 not in the US list, and KPMG and Ericsson linked only outside the US.
+    const added = new Set(Object.keys(CHECKED_US));
+    const before = ALL.filter((e) => !added.has(e.company));
+    const beforeAbroad: AbroadEmployer[] = [
+      ...ABROAD_SITES,
+      ...EMPLOYER_SITES.filter((e) => added.has(e.company) && e.abroad).map((e) => ({
+        company: e.company,
+        abroad: e.abroad ?? {},
+      })),
+    ];
+    expect(beforeAbroad.map((e) => e.company).slice(-2)).toEqual(['KPMG', 'Ericsson']);
+    const built = (employers: readonly LinkedEmployer[]) =>
+      largeEmployerBridges(employers, { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]);
+    for (const country of ['GB', 'IN'] as const) {
+      expect(built(employersFor(country, ALL, ABROAD_SITES)), country).toEqual(
+        built(employersFor(country, before, beforeAbroad)),
+      );
+    }
+    expect(Object.fromEntries(built(employersFor('GB', ALL, ABROAD_SITES))).KPMG).toBe(
+      'https://experienced.kpmgcareers.co.uk/search/?q=software%20engineer',
+    );
+    expect(Object.fromEntries(built(employersFor('IN', ALL, ABROAD_SITES))).Ericsson).toBe(
+      'https://ericsson.eightfold.ai/careers?query=software%20engineer&location=India',
     );
   });
 });

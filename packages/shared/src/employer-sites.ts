@@ -15,6 +15,11 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * #558: `abroad.GB` is the employer's UK address, opened in a browser on 2026-12-22 and seen to
  * list UK jobs; #559: `abroad.IN` its India address, opened the same way that day and seen to list
  * India's jobs. Its US address stays as it is, for the US only.
+ * #557: the 20 from Atlassian to Verisk were opened one by one in a browser on 2026-12-22, each
+ * address as written here. KPMG and Ericsson, linked before only outside the US, moved here with
+ * their UK and India addresses unchanged. `plus`: the site's form writes spaces as `+`. KPIT's and
+ * Visionet's addresses fix their search (KPIT's word `software`, Visionet's software category), as
+ * the checked addresses did: neither takes the person's keywords.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -486,6 +491,135 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     search: { keywords: 'keywords' },
     weight: 114,
   },
+  {
+    company: 'Atlassian',
+    url: 'https://www.atlassian.com/company/careers/all-jobs',
+    search: { keywords: 'search', with: { team: '', location: 'United States' } },
+    weight: 103,
+  },
+  {
+    company: 'American Airlines',
+    url: 'https://jobs.aa.com/search/',
+    search: { keywords: 'q', with: { locationsearch: 'United States' }, plus: true },
+    weight: 95,
+  },
+  {
+    company: 'Starbucks',
+    url: 'https://apply.starbucks.com/careers',
+    search: { keywords: 'query', with: { location: 'United States' } },
+    weight: 89,
+  },
+  {
+    company: 'EPAM',
+    url: 'https://careers.epam.com/en/jobs/united_states_of_america',
+    search: { keywords: 'query' },
+    weight: 88,
+  },
+  {
+    company: 'Perficient',
+    url: 'https://fa-etqd-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 87,
+  },
+  {
+    company: 'Citizens',
+    url: 'https://hcgn.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 81,
+  },
+  {
+    company: 'John Deere',
+    url: 'https://careers.deere.com/careers',
+    search: { keywords: 'query', with: { location: 'United States' } },
+    weight: 78,
+  },
+  {
+    company: 'KPMG',
+    url: 'https://www.kpmguscareers.com/job-search/',
+    search: { keywords: 'keyword' },
+    abroad: {
+      GB: { url: 'https://experienced.kpmgcareers.co.uk/search/', search: { keywords: 'q' } },
+    },
+    weight: 77,
+  },
+  {
+    company: 'GlobalLogic',
+    url: 'https://www.globallogic.com/career-search-page/',
+    search: { keywords: 'keywords', with: { 'location%5B%5D': 'united-states' } },
+    weight: 74,
+  },
+  {
+    company: 'Akamai',
+    url: 'https://jobs.akamai.com/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 74,
+  },
+  {
+    company: 'Ericsson',
+    url: 'https://ericsson.eightfold.ai/careers',
+    search: { keywords: 'query', with: { location: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://ericsson.eightfold.ai/careers',
+        search: { keywords: 'query', with: { location: 'India' } },
+      },
+    },
+    weight: 69,
+  },
+  {
+    company: 'Netflix',
+    url: 'https://explore.jobs.netflix.net/careers',
+    search: { keywords: 'query', with: { location: 'United States' } },
+    weight: 68,
+  },
+  {
+    company: 'KPIT',
+    url: 'https://www.kpit.com/job-listing/',
+    search: { with: { search: 'software', country: 'United States' }, plus: true },
+    weight: 64,
+  },
+  {
+    company: 'Nokia',
+    url: 'https://jobs.nokia.com/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 62,
+  },
+  {
+    company: 'Collabera',
+    url: 'https://www.collabera.com/job-search/',
+    search: { keywords: 'keyword', plus: true },
+    weight: 60,
+  },
+  {
+    company: "Macy's",
+    url: 'https://ebwh.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 59,
+  },
+  {
+    company: 'Visionet',
+    url: 'https://www.visionet.com/job',
+    search: { with: { field_job_category_target_id: '12', field_job_country_target_id: '10' } },
+    weight: 58,
+  },
+  {
+    company: 'Fortinet',
+    url: 'https://edel.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 57,
+  },
+  {
+    company: 'Photon',
+    url: 'https://fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 55,
+  },
+  {
+    company: 'Verisk',
+    url: 'https://fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 54,
+  },
 ];
 
 /**
@@ -544,12 +678,6 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
   {
     company: 'Sky',
     abroad: { GB: { url: 'https://careers.sky.com/jobs?team=product+and+technology', search: {} } },
-  },
-  {
-    company: 'KPMG',
-    abroad: {
-      GB: { url: 'https://experienced.kpmgcareers.co.uk/search/', search: { keywords: 'q' } },
-    },
   },
   {
     company: 'Google',
@@ -688,15 +816,6 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       IN: {
         url: 'https://eofe.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/BNY-Careers/jobs',
         search: { keywords: 'keyword', with: { location: 'India' } },
-      },
-    },
-  },
-  {
-    company: 'Ericsson',
-    abroad: {
-      IN: {
-        url: 'https://ericsson.eightfold.ai/careers',
-        search: { keywords: 'query', with: { location: 'India' } },
       },
     },
   },

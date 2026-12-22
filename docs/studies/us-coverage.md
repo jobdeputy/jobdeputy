@@ -18,6 +18,8 @@ Among the 100 largest employers, the share is 36.0% today and 37.0% with what is
 
 **After this measurement (2026-12-21):** links to the largest employers' own searches (#636, #653, #657, #660) bring the 100 largest to 93, counting two whose boards the catalog reads once they are added. This is a count by hand; the tables here are not measured again. The other 7: CitiusTech and Mphasis listed no US job that day, Persistent Systems showed no job list, and Mastech Digital, HTC Global Services, Eficens Systems and L&T Technology Services have none we could find. eBay and Verizon are now linked too, so 15 of the study's Workday employers are not.
 
+**2026-12-22: 20 more links checked in a browser (#557).** Atlassian (103), American Airlines (95), Starbucks (89), EPAM (88), Perficient (87), Citizens (81), John Deere (78), KPMG (77), GlobalLogic (74), Akamai (74), Ericsson (69), Netflix (68), KPIT (64), Nokia (62), Collabera (60), Macy's (59), Visionet (58), Fortinet (57), Photon (55) and Verisk (54) are now linked in the US, at their own job search. Together they add a weight of 1,452 (estimated IT petitions, the number in brackets), about 1.3% of the study's 107,893 petitions. Each address was opened one by one in an ordinary browser, at a person's pace, and seen to list US jobs; no JobDeputy server or worker code calls these sites (a guard test keeps their hosts out of it). Some are weaker than a full search: Atlassian's page seemed to ignore the keywords, KPIT's address searches the word "software", and Visionet's the software category in North America. Like the note above, this is a count by hand; the tables are not measured again.
+
 ## What adds the most
 
 | Action | Employers | Adds | Weighted |
