@@ -1132,7 +1132,13 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'Analytics Lead, Market Insights',
     'Analytics Lead, Rider Memberships',
   ),
-  ...it('security', 'Analyst II - SIEM/SecOps', 'SIEM Engineer', 'SecOps Engineer'),
+  ...it(
+    'security',
+    'Analyst II - SIEM/SecOps',
+    'SIEM Engineer',
+    'SecOps Engineer',
+    'SIEM Content Engineer',
+  ),
   ...it('product', 'SecOps Product Manager', 'SIEM Product Manager'),
   ...not(
     'Another field’s lead or consultant, though it names analytics or a technical lead (#398).',
@@ -1159,6 +1165,8 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'SecOps Customer Success Manager',
     'Partner Manager, SecOps',
     'SIEM Technical Writer',
+    'SecOps Training Specialist',
+    'SIEM Documentation Specialist',
   ),
   // #379: an architect of a named technology, as dev's boards write them.
   ...it(

@@ -254,6 +254,9 @@ const NOT_TECHNOLOGY_LEAD = [
   ...['education', 'enablement', 'content'],
 ];
 
+/** #398: beside a SIEM or SecOps role. A "SIEM Content Engineer" writes its detection rules. */
+const NOT_SIEM_ROLE = [...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'content'), 'customer'];
+
 /** #515: print and graphic design, not a website's. */
 const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
@@ -437,7 +440,7 @@ const IT_RULES: readonly TitleRule[] = [
       // #398: the tools and the team of a security operations centre, beside who runs them.
       ...['siem', 'secops'].flatMap((what) =>
         ['analyst', 'engineer', 'architect', 'administrator', 'specialist', 'consultant'].map(
-          (role) => ({ all: [what, role], none: ['partner', 'success', 'customer', 'support'] }),
+          (role) => ({ all: [what, role], none: NOT_SIEM_ROLE }),
         ),
       ),
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
@@ -716,7 +719,7 @@ const IT_RULES: readonly TitleRule[] = [
       // #398: a technical lead of a named technology, and the consultant who sets it up (India's
       // "Techno-Functional Consultant"). A bare "Technical Lead" leads any field's work.
       ...NAMED_TECHNOLOGIES.flatMap((tech) => [
-        { all: [...tech, 'technical', 'lead'], none: NOT_TECHNOLOGY_LEAD },
+        { all: [...tech, 'technical', 'lead'], none: [...NOT_TECHNOLOGY_LEAD, 'architect'] },
         {
           all: [...tech, 'functional', 'consultant'],
           none: NOT_TECHNOLOGY_LEAD,

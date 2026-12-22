@@ -415,7 +415,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #379: an architect of a named technology (Salesforce, Java, Workday) is software.
   7: '7ed63b5f16d50836',
   // #398: titles India's boards write (a named technology's technical lead, SIEM, analytics lead).
-  8: '7b3b0c16c66bb9fa',
+  8: 'c1438283a14f89f9',
 };
 
 /**
