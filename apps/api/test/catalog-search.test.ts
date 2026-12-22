@@ -403,6 +403,40 @@ describe('the catalog search (#608)', () => {
     ]);
   });
 
+  it('finds a job by the short form of its title, and the reverse (#762)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Registered Nurse, Operating Room' }),
+          line('2', { title: 'Hospice RN' }),
+          line('3', { title: 'Senior FP&A Analyst' }),
+          line('4', { title: 'Analyst, Financial Planning and Analysis' }),
+          line('5', { title: 'Electrical Engineer - SDR Hardware' }),
+          line('6', { title: 'Sales Development Representative' }),
+          line('7', { title: 'Analyst, Financial Planning & Analysis' }),
+          line('8', { title: 'Information Technology Manager' }),
+          line('9', { title: 'Technology Manager, Information Security' }),
+          line('10', { title: 'Sales Manager', companyName: 'Acme Information Technology' }),
+          line('11', { title: 'IT Manager' }),
+        ],
+      }),
+    );
+    const ids = async (query: string, wanted?: FilterProfile) =>
+      (await search({ country: 'US', query, ...(wanted ? { wanted } : {}) })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    for (const query of ['rn', 'registered nurse']) expect(await ids(query)).toEqual(['1', '2']);
+    for (const query of ['fp&a analyst', 'financial planning and analysis analyst'])
+      expect(await ids(query)).toEqual(expect.arrayContaining(['3', '4']));
+    expect(await ids('fp&a analyst')).toEqual(['3', '4', '7']);
+    expect(await ids('and')).toEqual(['4']);
+    // Either case, and the written-out words together: not at a company of that name.
+    for (const query of ['it manager', 'IT manager']) expect(await ids(query)).toEqual(['11', '8']);
+    expect(await ids('sales development representative')).toEqual(['6']);
+    // The saved role reads them too.
+    expect(await ids('rn', wants({}, ['Registered nurse']))).toEqual(['1', '2']);
+  });
+
   it('finds senior software engineers for "sr sde" with that role saved too', async () => {
     const { search } = searcher(
       published({
