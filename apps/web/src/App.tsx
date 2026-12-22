@@ -1,17 +1,13 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AdminPage } from '@/components/admin/admin-page.tsx';
 import {
-  ADMIN_PAGE,
-  AI_MODEL_PATH,
   AppNav,
   CONSENT_PAGE_PATH,
   HOME_PAGE,
   isAppPage,
   pageAt,
 } from '@/components/app-shell.tsx';
-import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
@@ -23,7 +19,6 @@ import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
-import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
@@ -41,11 +36,6 @@ import {
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
-import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
-import { AiPage } from '@/components/settings/ai-page.tsx';
-import { ConnectPage } from '@/components/settings/connect-page.tsx';
-import { ConsentPage } from '@/components/settings/consent-page.tsx';
-import { forgetAnswers, GetStarted } from '@/components/setup/get-started.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -71,6 +61,13 @@ import {
 } from '@/lib/extension-sign-out.ts';
 import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
+import { forgetAnswers } from '@/lib/set-up-answers.ts';
+import {
+  likelySignedIn,
+  loadPageAgain,
+  preloadSignedInCode,
+  useSignedInCode,
+} from '@/lib/signed-in-code.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -114,6 +111,8 @@ export function App() {
   const [failed, setFailed] = useState<AuthErrorKind | undefined>(undefined);
   useEffect(() => {
     let current = true;
+    // Alongside the session's check, so a signed-in person doesn't wait for one, then the other.
+    if (likelySignedIn()) preloadSignedInCode();
     const returning = window.location.pathname === WEB_SIGN_IN_CALLBACK_PATH;
     // #152: back from a sign-in without a page (following the extension): never said as failed.
     const quietReturn = returning && takeQuietReturn();
@@ -200,6 +199,10 @@ export function App() {
       current = false;
     };
   }, [session, extension, queries]);
+  // Signed in on a public page: ready before the way back to the app is pressed.
+  useEffect(() => {
+    if (user) preloadSignedInCode();
+  }, [user]);
   // #304: the public pages (privacy, help) show at once, the same for everyone, signed in or not.
   const path = usePath();
   const publicPage = isPublicPage(path);
@@ -222,6 +225,8 @@ export function App() {
  */
 function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () => void }) {
   const profile = useProfile();
+  // The pages' own code, read alongside the profile (usually here already).
+  const code = useSignedInCode();
   // #324: the Admin page's place in the nav (the API refuses anyone else itself).
   const admin = useIsAdmin(email);
   const queryClient = useQueryClient();
@@ -256,13 +261,23 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   useEffect(() => {
     if (settingUp && setUp === null) setSetUp('on');
   }, [settingUp, setUp]);
-  // The app's pages, once the profile is read and the set-up is done.
-  const pages = !settingUp && profile.data !== undefined;
+  // The app's pages, once the profile and their code are read and the set-up is done.
+  const pages = !settingUp && profile.data !== undefined && code.data !== undefined;
   // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
-  // quiet header and no footer, so the app's full footer never flashes before the set-up.
-  const opening = !consent && !settingUp && profile.data === undefined;
-  // The boot loader ends once the page is known: the profile read (or its error shown).
-  useFinishBoot(!opening || profile.isError);
+  // quiet header and no footer, so the app's full footer never flashes before the set-up. Nor the
+  // set-up's own footer before its code: its Help opens there.
+  const opening =
+    !consent && (profile.data === undefined || (settingUp && code.data === undefined));
+  // The boot loader ends once the page is known (the profile read) and its code is here, or once
+  // either one's error shows.
+  useFinishBoot(profile.isError || code.isError || (!opening && code.data !== undefined));
+  const Pages = code.data?.SignedInPage;
+  // Offline, the code waits for the connection instead: the page couldn't load again.
+  const retry = () => {
+    if (code.isError && onlineManager.isOnline()) return loadPageAgain();
+    if (code.isError) void code.refetch();
+    if (profile.isError) void profile.refetch();
+  };
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -285,10 +300,10 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
           while offline. The region holds the page's width and gutters. */}
       <QueryRegion
-        query={profile}
+        query={code.data === undefined && !(profile.isError && !profile.data) ? code : profile}
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
-        error={<ProfileFailed onRetry={() => profile.refetch()} />}
+        error={<ProfileFailed onRetry={retry} />}
         className={cn(
           'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
           settingUp
@@ -296,29 +311,17 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
             : 'py-8 md:py-14',
         )}
       >
-        {(data) =>
-          consent ? (
-            <ConsentPage email={email} onSignedOut={signedOut} />
-          ) : settingUp ? (
-            <GetStarted
-              key={email}
-              account={email}
-              profile={data}
-              onDone={() => setSetUp('done')}
+        {() =>
+          Pages && profile.data ? (
+            <Pages
+              path={path}
+              email={email}
+              profile={profile.data}
+              settingUp={settingUp}
+              onSetUp={() => setSetUp('done')}
+              onSignedOut={signedOut}
             />
-          ) : page === HOME_PAGE ? (
-            <JobsArea path={tab.path} />
-          ) : page.path === '/resumes' ? (
-            <ResumesPage />
-          ) : page.path === AI_MODEL_PATH ? (
-            <AiPage />
-          ) : page.path === '/settings/connect' ? (
-            <ConnectPage />
-          ) : page === ADMIN_PAGE ? (
-            <AdminPage />
-          ) : (
-            <ProfilePage profile={data} onSignedOut={signedOut} />
-          )
+          ) : null
         }
       </QueryRegion>
     </SignedInLayout>

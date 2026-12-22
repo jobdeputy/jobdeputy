@@ -1,7 +1,10 @@
 import {
+  CLAUDE_CLIENT_DOCUMENT,
+  CLAUDE_CODE_CLIENT_DOCUMENT,
   CLIENT_DOCUMENTS,
   codexCallbackIdOf,
   codexClientDocument,
+  PROD_MCP_URL,
   VS_CODE_CLIENT_DOCUMENT,
 } from '@jobdeputy/shared/mcp';
 import { AuthError } from './auth/types.ts';
@@ -40,6 +43,17 @@ export interface McpConnect {
    */
   readonly clientDocuments?: readonly string[];
 }
+
+/**
+ * Prod's values as the Help page uses them, known before its config is read: the address, which
+ * Claude and Claude Code take alone (#582). For the page the build renders (`prerender.tsx`), and
+ * for the open page until the config answers.
+ */
+export const PROD_CONNECT: McpConnect = {
+  url: PROD_MCP_URL,
+  clientId: '',
+  clientDocuments: [CLAUDE_CLIENT_DOCUMENT, CLAUDE_CODE_CLIENT_DOCUMENT],
+};
 
 /** #582: whether the pool admits this client document, so its app needs only the address. */
 export function admitsDocument(connect: McpConnect, document: string): boolean {

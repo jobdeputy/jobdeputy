@@ -1,8 +1,3 @@
-import {
-  CLAUDE_CLIENT_DOCUMENT,
-  CLAUDE_CODE_CLIENT_DOCUMENT,
-  PROD_MCP_URL,
-} from '@jobdeputy/shared/mcp';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,21 +5,11 @@ import { Landing, PublicPage } from './App.tsx';
 import { atsFaqData, type PageHead, pageHead } from './components/public/page-head.ts';
 import { ATS_PATH, PUBLIC_PATHS } from './components/public/public-paths.ts';
 import { copy } from './copy/index.ts';
-import type { McpConnect } from './lib/config.ts';
-
-/**
- * Prod's connection values, which the Help page otherwise reads from the site's config once it is
- * open: the address, as Claude and Claude Code take it alone (#582).
- */
-const CONNECT: McpConnect = {
-  url: PROD_MCP_URL,
-  clientId: '',
-  clientDocuments: [CLAUDE_CLIENT_DOCUMENT, CLAUDE_CODE_CLIENT_DOCUMENT],
-};
+import { PROD_CONNECT } from './lib/config.ts';
 
 function render(page: ReactNode): string {
   const queries = new QueryClient();
-  queries.setQueryData(['mcp-connect'], CONNECT);
+  queries.setQueryData(['mcp-connect'], PROD_CONNECT);
   return plainMarkup(
     renderToStaticMarkup(<QueryClientProvider client={queries}>{page}</QueryClientProvider>),
   );

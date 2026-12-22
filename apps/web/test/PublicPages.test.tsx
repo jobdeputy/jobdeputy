@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ICON_SIZES } from '../scripts/icon-sizes.ts';
 import { CreditsPage } from '../src/components/public/credits-page.tsx';
@@ -14,11 +14,12 @@ import {
   CREDITS_PATH,
   isPublicPage,
   publicPageAt,
+  SITE_ORIGIN,
 } from '../src/components/public/public-paths.ts';
 import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import type { McpConnect } from '../src/lib/config.ts';
+import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -33,16 +34,55 @@ const VALUES: McpConnect = {
   claudeCodeClientId: 'code-456',
 };
 
-function renderHelp(values: McpConnect | null) {
+function renderHelp(values: McpConnect | null, read = async () => values) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
-      <HelpPage read={async () => values} />
+      <HelpPage read={read} />
     </QueryClientProvider>,
   );
 }
 
 describe('the public pages (#304)', () => {
+  it('shows prod’s steps at once on prod, before its config answers, and nowhere else', () => {
+    const unanswered = () => new Promise<McpConnect | null>(() => {});
+    renderHelp(null, unanswered);
+    expect(screen.queryByText(PROD_CONNECT.url)).toBeNull();
+    expect(screen.getByText(copy.connectPage.loading)).toBeTruthy();
+    cleanup();
+    vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+    renderHelp(null, unanswered);
+    expect(screen.getAllByText(PROD_CONNECT.url).length).toBeGreaterThan(0);
+    // The cell's own client ID isn't known yet: its command's place is kept, unseen.
+    expect(screen.getByText(/--client-id x+ /).closest('.invisible')).toBeTruthy();
+    expect(screen.queryByText(copy.connectPage.loading)).toBeNull();
+  });
+
+  it('makes the kept command’s box as tall as the real one, once the config answers', async () => {
+    // As if every 10 characters took a line.
+    const tall = vi
+      .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: HTMLTextAreaElement) {
+        return Math.ceil(this.value.length / 10) * 20;
+      });
+    try {
+      vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+      const id = 'a-client-id-longer-than-the-place-kept-for-it';
+      renderHelp({ ...VALUES, claudeCodeClientId: id });
+      const command = await screen.findByText<HTMLTextAreaElement>(new RegExp(`--client-id ${id}`));
+      expect(command.style.height).toBe(`${Math.ceil(command.value.length / 10) * 20 + 2}px`);
+    } finally {
+      tall.mockRestore();
+    }
+  });
+
+  it('keeps prod’s steps when its config can’t be read, with no empty place left in them', async () => {
+    vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+    renderHelp(null, () => Promise.reject(new Error('offline')));
+    await waitFor(() => expect(screen.queryByText(/--client-id/)).toBeNull());
+    expect(screen.getAllByText(PROD_CONNECT.url).length).toBeGreaterThan(0);
+  });
+
   it('are /privacy and /help, with or without a trailing slash, and nothing else', () => {
     expect(isPublicPage('/privacy')).toBe(true);
     expect(isPublicPage('/help/')).toBe(true);

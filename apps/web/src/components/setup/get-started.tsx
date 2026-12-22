@@ -36,6 +36,7 @@ import {
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { putResumeContact } from '@/lib/resume-contact.ts';
 import { withHistory } from '@/lib/resume-history.ts';
+import { forgetAnswers, SET_UP_ANSWERS_KEY } from '@/lib/set-up-answers.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { levelsWith, suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
 import { cn } from '@/lib/utils.ts';
@@ -124,11 +125,10 @@ export type GetStartedAnswers = {
 };
 
 const EMPTY: GetStartedAnswers = { levels: [], setups: [], types: [] };
-const STORE = 'jobdeputy.getStarted';
 /** The answers `account` gave in this tab, if any: never another account's (#694). */
 function storedAnswers(account: string): GetStartedAnswers | undefined {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as {
+    const stored = JSON.parse(sessionStorage.getItem(SET_UP_ANSWERS_KEY) ?? 'null') as {
       account?: string;
       answers?: Partial<GetStartedAnswers>;
     } | null;
@@ -138,18 +138,9 @@ function storedAnswers(account: string): GetStartedAnswers | undefined {
   }
 }
 
-/** Forgets the answers: once they are saved to the profile, and when the person signs out. */
-export function forgetAnswers() {
-  try {
-    sessionStorage.removeItem(STORE);
-  } catch {
-    // Storage blocked: nothing was kept.
-  }
-}
-
 function keepAnswers(account: string, answers: GetStartedAnswers) {
   try {
-    sessionStorage.setItem(STORE, JSON.stringify({ account, answers }));
+    sessionStorage.setItem(SET_UP_ANSWERS_KEY, JSON.stringify({ account, answers }));
   } catch {
     // Storage blocked: the person signs up all the same and sets these in the set-up.
   }

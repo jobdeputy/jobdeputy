@@ -365,6 +365,20 @@ function clearInflight(): void {
   }
 }
 
+/**
+ * Whether this browser keeps a sign-in (Amplify's own key for who it is). Read without Amplify, as
+ * a hint only: the session itself may have ended.
+ */
+export function keepsSession(): boolean {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+    return keys.some((key) => key?.startsWith(SESSION_KEYS) && key.endsWith('.LastAuthUser'));
+  } catch {
+    // Storage unavailable: nothing kept that can be read.
+    return false;
+  }
+}
+
 /** Forgets a stored session here only (its keys), so a new sign-in can start. */
 function clearStoredSession(): void {
   try {

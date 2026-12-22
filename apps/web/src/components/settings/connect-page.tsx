@@ -32,6 +32,9 @@ export function claudeCodeCommand(connect: McpConnect): string | undefined {
   return claudeCodeClientCommand(connect);
 }
 
+/** A Cognito client ID's length, for a place kept for one. */
+const CLIENT_ID_LENGTH = 25;
+
 /**
  * The command with Claude Code's own client ID (#243: never the hosted Claude client's, which no
  * longer returns to localhost) and the fixed port it signs in back to. For a pool that admits no
@@ -178,15 +181,20 @@ export function Claude({ connect, say }: { connect: McpConnect; say: (words: str
 export function ClaudeCode({
   connect,
   say,
+  pending = false,
 }: {
   connect: McpConnect;
   say: (words: string) => void;
+  /** The cell's client ID is still being read: its command's place is kept, unseen. */
+  pending?: boolean;
 }) {
   const text = copy.connectPage;
   const command = claudeCodeCommand(connect);
   // #582: the address alone needs a Claude Code that sends its own client document.
   const older = admitsDocument(connect, CLAUDE_CODE_CLIENT_DOCUMENT)
-    ? claudeCodeClientCommand(connect)
+    ? claudeCodeClientCommand(
+        pending ? { ...connect, claudeCodeClientId: 'x'.repeat(CLIENT_ID_LENGTH) } : connect,
+      )
     : undefined;
   return (
     <Section
@@ -203,7 +211,7 @@ export function ClaudeCode({
         )}
       </div>
       {older ? (
-        <div className="mt-6 grid gap-2">
+        <div className={cn('mt-6 grid gap-2', pending && 'invisible')}>
           <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.older}</p>
           <Value label={text.claudeCode.olderCommand} value={older} say={say} multiline />
         </div>
@@ -322,6 +330,7 @@ function Value({
   const id = useId();
   // A long value's box is as tall as its lines at this width, in every browser.
   const area = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new value (Help's command, once the config answers) can take more lines.
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -334,7 +343,7 @@ function Value({
     const watch = new ResizeObserver(fit);
     watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [value]);
   // A read-only field: labelled, selectable and copyable by hand too; long values (the command)
   // wrap in a box of their own height.
   const box =
