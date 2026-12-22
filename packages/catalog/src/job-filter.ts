@@ -867,12 +867,15 @@ const BOROUGH =
 /** Cities with a state's name: after another city it is the state ("Albany, New York"). */
 const NAMED_AS_STATE = new Set(['new york', 'washington']);
 /** Between the places of one text, and between a place and its state. */
-const PLACE_BREAK = /[,;|/()&+–—]|\s*-\s+|\s+(?:and|or)\s+/i;
+const PLACE_BREAK = /[,;|/()&+–—]|- | (?:and|or) /i;
+/** Between two places only: a comma may stand before a state. One space at most: `oneSpaced`. */
+const TWO_PLACES = /[;|/&+]| (?:and|or) /i;
+const oneSpaced = (text: string): string => text.split(/\s/).filter(Boolean).join(' ');
 /** `text` with each city under one name. `boroughs`: nothing says it is outside New York. */
 function cityKey(text: string, boroughs: boolean): string {
   const key = CITY_NAMES.reduce((all, [names, city]) => all.replace(names, city), placeKey(text));
   if (!boroughs || !NAMES_BOROUGH.test(key)) return key;
-  return text
+  return oneSpaced(text)
     .split(PLACE_BREAK)
     .map((part) => (BOROUGH.test(placeKey(part)) ? 'new york' : cityKey(part, false)))
     .filter((part) => part !== '')
@@ -918,11 +921,13 @@ function cityMatch(
   // The job's words over the feed's fields: "Washington, D.C." filed under Arlington, Virginia, and
   // "Seattle and San Francisco" filed under California, whose state is the other city's.
   const others = own !== '' && !names(own);
-  const said = words.text.split(/[;|/&+]|\s+(?:and|or)\s+/i).some((part) => {
-    if (!names(cityKey(part, boroughs))) return false;
-    const match = regionMatch({ ...words, text: part }, place.country, region);
-    return match === 'yes' || (others && match === 'unknown');
-  });
+  const said = oneSpaced(words.text)
+    .split(TWO_PLACES)
+    .some((part) => {
+      if (!names(cityKey(part, boroughs))) return false;
+      const match = regionMatch({ ...words, text: part }, place.country, region);
+      return match === 'yes' || (others && match === 'unknown');
+    });
   if (said) return 'yes';
   // "Washington, United States": the state or the city.
   const first = cityKey(location.text.split(',')[0] ?? '', boroughs);

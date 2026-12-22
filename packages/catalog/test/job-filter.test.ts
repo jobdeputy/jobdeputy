@@ -895,6 +895,16 @@ describe('code filter: a saved city (#770)', () => {
     expect(verdict(found, p)).toBe('candidate title_match');
   });
 
+  it('reads a place of many spaces as fast as any', () => {
+    const text = `Brooklyn${'\t '.repeat(50_000)}and${' '.repeat(50_000)}Queens`;
+    const found = job('Backend Engineer', { locations: [{ text, country: 'US' }] });
+    const wanted = { city: 'New York', region: 'NY', country: 'US' };
+    const p = profile({ search: search({ locations: [wanted] }) });
+    const start = performance.now();
+    expect(verdict(found, p)).toBe('candidate title_match');
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it('keeps Chandigarh, the capital of two states, under either', () => {
     const found = job('Backend Engineer', {
       locations: [{ text: 'Chandigarh, Punjab', country: 'IN' }],
