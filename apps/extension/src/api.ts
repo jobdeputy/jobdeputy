@@ -1,5 +1,6 @@
 import { type Auth, AuthError } from './auth/session.ts';
 import type { Settings } from './settings.ts';
+import type { Trace } from './trace.ts';
 
 /**
  * #54: reads from the API with the signed-in person's own token (decision 0020), in the service
@@ -15,21 +16,34 @@ export interface Answer {
   body: unknown;
 }
 
-export function createApi(deps: { settings: Settings; auth: Auth; fetch: typeof fetch }) {
+export function createApi(deps: {
+  settings: Settings;
+  auth: Auth;
+  fetch: typeof fetch;
+  /** #164: keeps each call's requestId for a report of a problem. */
+  trace?: Trace;
+}) {
   async function call(
     token: string,
     path: string,
     body?: unknown,
     method: 'PUT' | 'POST' = 'PUT',
   ): Promise<Response | null> {
+    const by = await deps.trace?.person();
     try {
-      return await deps.fetch(`${deps.settings.apiUrl}${path}`, {
+      const res = await deps.fetch(`${deps.settings.apiUrl}${path}`, {
         headers: {
           authorization: `Bearer ${token}`,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { method, body: JSON.stringify(body) }),
       });
+      const id = res.headers.get('apigw-requestid');
+      // Never a report's own.
+      if (id && by !== undefined && path !== '/me/reports') {
+        void deps.trace?.record(id, !res.ok, by);
+      }
+      return res;
     } catch {
       return null;
     }

@@ -1085,11 +1085,13 @@ describe('HTTP API (T04)', () => {
     // #118's adds details only where the profile has none (aligned 2026-11-28).
     // #160's asks for AI drafts on the person's click (aligned 2026-11-28: one AI run a click):
     // it writes only the run, never the profile or the person's saved answers.
+    // #164's sends the person's own report of a problem (decided 2026-11-29 on the issue).
     const writes: string[] = [
       'PUT /me/jobs/{jobId}/stage',
       'POST /me/questions/answers',
       'POST /me/profile/fill-ins',
       'POST /me/answer-drafts',
+      'POST /me/reports',
     ];
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });

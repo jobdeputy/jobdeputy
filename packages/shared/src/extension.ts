@@ -65,6 +65,9 @@ export const EXTENSION_API_ROUTES: readonly string[] = [
   // own key), and the run's drafts once ready. Its only write is the run itself.
   'POST /me/answer-drafts',
   'GET /me/answer-drafts/{documentId}',
+  // #164: "Report a problem" in the popup: what the person wrote and sends (5 a day), never an
+  // answer, a résumé or their email. It writes the report alone.
+  'POST /me/reports',
 ];
 
 /**

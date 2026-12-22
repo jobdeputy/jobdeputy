@@ -46,12 +46,18 @@ test('signed in, it says who and what the deputy can fill in, read from the API'
       '/me/applicant': { version: 0, workAuthorization: [], workSetups: [] },
     };
     const seen: string[] = [];
+    const reports: { requestIds: string[] }[] = [];
     await context.route(`${apiUrl}/**`, (route) => {
       const { pathname } = new URL(route.request().url());
       seen.push(`${route.request().headers().authorization} ${pathname}`);
+      if (pathname === '/me/reports') {
+        reports.push(route.request().postDataJSON());
+        return route.fulfill({ status: 202, json: { reportId: 'r1' } });
+      }
       return route.fulfill({
         json: bodies[pathname] ?? {},
         status: pathname in bodies ? 200 : 404,
+        headers: { 'apigw-requestid': `req-${pathname.split('/').pop()}` },
       });
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -91,6 +97,22 @@ test('signed in, it says who and what the deputy can fill in, read from the API'
       'Bearer e2e-access /me/profile',
     ]);
     await page.screenshot({ path: 'screenshots/popup-signed-in.png' });
+
+    // #164: Report a problem: what is sent with it, read from the requests above, then sent.
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    await expect(page.getByText('Your last 3 requests to JobDeputy')).toBeVisible();
+    await page.getByRole('textbox', { name: /What happened/ }).fill('The form stayed empty.');
+    await page.screenshot({ path: 'screenshots/popup-report.png' });
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByRole('status')).toHaveText(/Your report is sent/);
+    await page.screenshot({ path: 'screenshots/popup-report-sent.png' });
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ description: 'The form stayed empty.', path: '/extension' });
+    expect(reports[0]?.requestIds.toSorted()).toEqual([
+      'req-applicant',
+      'req-documents',
+      'req-profile',
+    ]);
   } finally {
     await close();
   }

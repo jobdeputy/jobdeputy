@@ -75,6 +75,35 @@ export const copy = {
       failed: 'Couldn’t read your details.',
       retry: 'Try again',
     },
+    /** #164: Report a problem (the web app's words where the same is said). */
+    report: {
+      open: 'Report a problem',
+      title: 'Report a problem',
+      line: 'Tell us what went wrong. We read every report.',
+      what: 'What happened, and on which site?',
+      whatRequired: 'Say what happened, so we know what to look for.',
+      attached: 'Sent with it, so we can find what happened',
+      attachedVersion: 'Extension version: {version}',
+      attachedBrowser: 'Your browser: {browser}',
+      attachedReading: 'Your last requests to JobDeputy…',
+      attachedRequest: 'Your last request to JobDeputy (its ID only)',
+      attachedRequests: 'Your last {count} requests to JobDeputy (their IDs only)',
+      attachedNoRequests: 'No requests to JobDeputy yet',
+      attachedPrivacy: 'Never your answers, résumés, or email.',
+      send: 'Send report',
+      sending: 'Sending…',
+      back: 'Back',
+      sent: 'Thanks. Your report is sent, and we’ll look into it.',
+      refused: {
+        'signed-out': 'You’re signed out. Copy what you wrote, go back and sign in, then send it.',
+        unsure:
+          'We couldn’t tell whether your report was sent. Check your connection, and send it again only if it matters: it may arrive twice.',
+        daily: 'You’ve sent today’s {count} reports. You can send another from {time}.',
+        invalid:
+          'This report wasn’t accepted. Try sending it again; if it’s refused again, the fault is ours.',
+        failed: 'Your report wasn’t sent. Try again in a moment.',
+      },
+    },
   },
   /** #54 PR C: the panel on a Greenhouse application form. */
   panel: {

@@ -5,7 +5,7 @@ A person tells us something went wrong. The app attaches what traces it, shows t
 ```mermaid
 sequenceDiagram
   actor P as Person
-  participant W as Web app
+  participant W as Web app (or the extension's popup)
   participant A as Reports API
   participant DB as DynamoDB
   participant T as Alarm topic (email)
@@ -30,6 +30,15 @@ sequenceDiagram
 - **Attached:** the page's path (never its query), the build's commit, the browser, the last 5 API requests' IDs, and the last 5 unhandled errors.
 - **Where those come from:** the API client records each response's `apigw-requestid`; CORS exposes it to the site. `watchErrors` records errors.
 - **The limit:** the day's limit is said in words.
+
+## In the extension
+
+**Report a problem** sits beside **Sign out** in the toolbar popup (signed in only: the report goes with the person's own token). It opens a form in the popup, which shows what is sent with the person's words.
+
+- **Attached:** the extension's version, the browser, and the last 5 API requests' IDs, failed ones first. The path is always `/extension`: the job site is never sent, so the form asks for it.
+- **No errors are attached,** unlike the web app: the extension handles a form's answers, and an error's message can quote one.
+- **Where the IDs come from:** the service worker's API client keeps them in `chrome.storage.session` (`src/trace.ts`), as Chrome stops the worker after some 30 seconds. They belong to one sign-in and are never read in another.
+- The popup sends the report through the service worker, which alone holds the token. No answer is said as "it may have been sent", never as a failure.
 
 ## Tracing
 

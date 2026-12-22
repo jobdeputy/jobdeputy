@@ -13,6 +13,8 @@ function worker(answers: {
   'sign-in'?: string | (() => string);
   'sign-in-wait'?: string | (() => string);
   readiness?: ApiResult<Readiness> | (() => ApiResult<Readiness>);
+  'report-trace'?: string[];
+  report?: string | (() => string);
 }) {
   const sent: Request[] = [];
   const send = vi.fn(async (request: Request) => {
@@ -294,5 +296,89 @@ describe('Popup: where the deputy fills in (#54, decision 0020)', () => {
     render(<Popup version="0.1.0" send={send} sites={sites} />);
     await screen.findByRole('button', { name: 'Sign in' });
     expect(screen.queryByRole('region', { name: 'Where your deputy fills in' })).toBeNull();
+  });
+});
+
+describe('Report a problem in the popup (#164)', () => {
+  const signedIn: Status = { state: 'signed-in', email: 'ada@example.com', signingIn: false };
+  const open = async (answers: { report?: string; trace?: string[] } = {}) => {
+    const fake = worker({
+      status: signedIn,
+      readiness: ready,
+      'report-trace': answers.trace ?? ['req-2', 'req-1'],
+      ...(answers.report ? { report: answers.report } : {}),
+    });
+    render(<Popup version="0.1.0" send={fake.send} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Report a problem' }));
+    return fake;
+  };
+  const write = (words: string) =>
+    fireEvent.change(screen.getByRole('textbox', { name: /What happened/ }), {
+      target: { value: words },
+    });
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('shows what is sent, sends exactly that, and goes back to its button', async () => {
+    const { sent } = await open({ report: 'sent' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /What happened/ }));
+    await screen.findByText('Your last 2 requests to JobDeputy (their IDs only)');
+    screen.getByText('Extension version: 0.1.0');
+    screen.getByText(`Your browser: ${navigator.userAgent}`);
+    write('  The form stayed empty.  ');
+    press('Send report');
+    await screen.findByText(/Your report is sent/);
+    expect(sent.filter((request) => request.type === 'report')).toEqual([
+      {
+        type: 'report',
+        report: {
+          description: 'The form stayed empty.',
+          path: '/extension',
+          appVersion: '0.1.0',
+          userAgent: navigator.userAgent,
+          requestIds: ['req-2', 'req-1'],
+        },
+      },
+    ]);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
+    press('Back');
+    await screen.findByText('Signed in as ada@example.com');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Report a problem' }));
+  });
+
+  it('asks for the words first', async () => {
+    const { sent } = await open();
+    await screen.findByText(/Your last 2 requests/);
+    write('   ');
+    press('Send report');
+    await screen.findByText('Say what happened, so we know what to look for.');
+    expect(sent.some((request) => request.type === 'report')).toBe(false);
+  });
+
+  it('says why a report was not sent, and keeps the words', async () => {
+    for (const [report, words] of [
+      ['daily', /You’ve sent today’s 5 reports/],
+      ['unsure', /couldn’t tell whether your report was sent/],
+      ['signed-out', /You’re signed out/],
+      ['failed', /wasn’t sent/],
+      // The worker never answered: it may have been sent.
+      [undefined, /couldn’t tell whether your report was sent/],
+    ] as const) {
+      await open(report ? { report } : {});
+      await screen.findByText(/Your last 2 requests/);
+      write('The form stayed empty.');
+      press('Send report');
+      expect((await screen.findByRole('alert')).textContent).toMatch(words);
+      expect(
+        (screen.getByRole('textbox', { name: /What happened/ }) as HTMLTextAreaElement).value,
+      ).toBe('The form stayed empty.');
+      cleanup();
+    }
+  });
+
+  it('is offered only signed in: the report goes with the person’s own token', async () => {
+    const { send } = worker({ status: signedOut });
+    render(<Popup version="0.1.0" send={send} />);
+    await screen.findByRole('button', { name: 'Sign in' });
+    expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
   });
 });
