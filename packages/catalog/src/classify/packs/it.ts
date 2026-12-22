@@ -205,6 +205,15 @@ const OTHER_FAMILY_SOLUTIONS = [
   ...['datacentre', 'blockchain', 'web3', 'crypto'],
 ];
 
+/**
+ * #379: beside an architect of a named technology ("Salesforce Architect"): what a cloud's
+ * solutions architect refuses, another family's word, and "Business", who may be an analyst.
+ */
+const NOT_TECHNOLOGY_ARCHITECT = [
+  ...NOT_CLOUD_SOLUTIONS,
+  ...['security', 'cyber', 'cybersecurity', 'network', 'networking', 'business'],
+];
+
 /** #515: print and graphic design, not a website's. */
 const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
@@ -657,6 +666,23 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: 'professional service engineer',
         none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
       },
+      // #379: an architect of a technology whose name means nothing else. "Dynamics" alone may be
+      // a vehicle's, so it needs its maker or its number.
+      ...[
+        ...['java', '.net', 'salesforce', 'servicenow', 'sharepoint', 'mulesoft', 'pega'],
+        ...['workday', 'oracle', 'sap'],
+      ].map((tech) => ({
+        all: [tech, 'architect'],
+        none: NOT_TECHNOLOGY_ARCHITECT,
+        ...SOLUTIONS_ARCHITECT,
+      })),
+      ...['microsoft dynamics', 'dynamics 365'].flatMap((tech) =>
+        ['architect', 'technical architect', 'solution architect'].map((role) => ({
+          phrase: `${tech} ${role}`,
+          none: NOT_TECHNOLOGY_ARCHITECT,
+          ...SOLUTIONS_ARCHITECT,
+        })),
+      ),
       // IT or ICT and a role that builds software, before the bare words below.
       ...['it', 'ict'].flatMap((it) =>
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),

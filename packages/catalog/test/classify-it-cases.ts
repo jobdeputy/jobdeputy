@@ -1106,6 +1106,38 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
     'Staff Solutions Architect, AI Subject Matter Expert',
   ),
   ...it('software', 'Solutions Architect, Benefits Technology'),
+  // #379: an architect of a named technology, as dev's boards write them.
+  ...it(
+    'software',
+    'Java Architect',
+    'Java Application Architect',
+    'Principal Salesforce Architect',
+    'Salesforce Technical Architect (UK)',
+    'Salesforce Architect (Loyalty & Data 360)',
+    'ServiceNow Technical Architect',
+    'Senior Workday Integration Architect',
+    'Senior Oracle Fusion Financials Architect',
+    'SAP Extended Warehouse Management (EWM) Architect',
+    'Pega Systems Architect - Vice President',
+    'SharePoint (M365) Architect / Team Leader',
+    'Senior Microsoft Dynamics Architect (m/f/d)',
+    'Dynamics 365 Solution Architect',
+    '.NET Architect',
+  ),
+  ...it('data', 'Salesforce Data Architect'),
+  ...it('security', 'SAP Security Architect'),
+  ...it('cloud', 'Oracle Cloud Architect'),
+  ...not(
+    'A vehicle’s dynamics, pre-sales, an account or a manager is no technology’s architect; a "Business Architect" may be an analyst (#379).',
+    'Chassis Electronics Architect, Vehicle Dynamics Control Systems',
+    'Vehicle Dynamics Architect',
+    'Oracle Pre-Sales Architect',
+    'Salesforce Partner Solutions Architect',
+    'Salesforce Account Architect',
+    'Salesforce Architect Manager',
+    'SAP Architect, Energy',
+    'Pega Business Architect Lead',
+  ),
 ];
 
 /** Every case the pack must get right. */
