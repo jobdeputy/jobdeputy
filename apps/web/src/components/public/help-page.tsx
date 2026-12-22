@@ -1,12 +1,12 @@
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
-import { useQuery } from '@tanstack/react-query';
 import { PageIntro } from '@/components/page-intro.tsx';
-import { PRIVACY_PATH, SITE_ORIGIN } from '@/components/public/public-paths.ts';
+import { PRIVACY_PATH } from '@/components/public/public-paths.ts';
 import { QuestionList, TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
+import { useConnect } from '@/components/public/use-connect.ts';
 import { Claude, ClaudeCode } from '@/components/settings/connect-page.tsx';
 import { useSaying } from '@/components/setup/parts.tsx';
 import { copy } from '@/copy/index.ts';
-import { type McpConnect, PROD_CONNECT, readMcpConnect } from '@/lib/config.ts';
+import { type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { followLink } from '@/lib/router.ts';
 
 /**
@@ -22,21 +22,7 @@ export function HelpPage({
   read?: () => Promise<McpConnect | null>;
 } = {}) {
   const text = copy.helpPage;
-  // No retry or error state of its own: without values, the steps say where to find them.
-  const values = useQuery({
-    queryKey: ['mcp-connect'],
-    queryFn: read,
-    staleTime: Infinity,
-    retry: false,
-  });
-  // On prod the steps show at once: added when the config answers, they pushed the rest of the
-  // page down as it was being read.
-  const connect =
-    values.data !== undefined
-      ? values.data
-      : window.location.origin === SITE_ORIGIN
-        ? PROD_CONNECT
-        : null;
+  const { connect, pending } = useConnect(read);
   const { spoken, say } = useSaying();
   return (
     <>
@@ -53,11 +39,11 @@ export function HelpPage({
             details: connect ? (
               <>
                 <Claude connect={connect} say={say} />
-                <ClaudeCode connect={connect} say={say} pending={values.isPending} />
+                <ClaudeCode connect={connect} say={say} pending={pending} />
               </>
             ) : (
               <p className="m-0 text-muted-foreground">
-                {values.isPending ? copy.connectPage.loading : text.claude.signInForValues}
+                {pending ? copy.connectPage.loading : text.claude.signInForValues}
               </p>
             ),
           },

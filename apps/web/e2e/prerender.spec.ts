@@ -8,7 +8,16 @@ import { expect, test } from '@playwright/test';
 const PAGES = [
   { path: '/ats-checker', title: /^Free ATS résumé checker/, h1: /Will an ATS read your résumé/ },
   { path: '/help', title: /^Help · JobDeputy$/, h1: /Connect your assistant/ },
+  // #788: a guide, with its questions as data.
+  {
+    path: '/job-search-with-claude',
+    title: /^Job search with Claude · JobDeputy$/,
+    h1: /Run your job search from Claude/,
+  },
 ];
+
+/** The pages that carry their questions as schema.org data. */
+const WITH_DATA = new Set(['/ats-checker', '/job-search-with-claude']);
 
 for (const { path, title, h1 } of PAGES) {
   test(`${path} is readable without scripts, then the app replaces it`, async ({
@@ -28,7 +37,7 @@ for (const { path, title, h1 } of PAGES) {
       `https://jobdeputy.com${path}`,
     );
     expect(await page.locator('script[type="application/ld+json"]').count()).toBe(
-      path === '/ats-checker' ? 1 : 0,
+      WITH_DATA.has(path) ? 1 : 0,
     );
   });
 }

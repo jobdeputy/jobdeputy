@@ -2,9 +2,11 @@ import { fill } from '@jobdeputy/shared/text';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { backToTop } from '@/components/landing/site-header.tsx';
+import { GUIDES } from '@/components/public/guides.ts';
 import {
   ATS_PATH,
   CREDITS_PATH,
+  GUIDE_PATHS,
   HELP_PATH,
   PRIVACY_PATH,
   SOCIAL_PAGES,
@@ -15,7 +17,7 @@ import { followLink, usePath } from '@/lib/router.ts';
 
 /**
  * #304: the footer under every page, signed in or not, on ink: the header's brand and the support address on the left, the landing's
- * Product and Coming soon columns on the right (`sections`),
+ * Product, #788 Guides and Coming soon columns on the right (`sections`),
  * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
  * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
@@ -33,7 +35,7 @@ export function SiteFooter({
 }: {
   newTab?: boolean;
   /**
-   * The Product and Coming soon columns: `true` on the landing page (its sections, here), `'home'`
+   * The Product, Guides and Coming soon columns: `true` on the landing page (its sections, here), `'home'`
    * on the public pages (#408: the landing's sections, from there).
    */
   sections?: boolean | 'home';
@@ -85,6 +87,15 @@ export function SiteFooter({
               <FooterLink href={ATS_PATH} compact>
                 {text.atsChecker}
               </FooterLink>
+            </FooterColumn>
+          ) : null}
+          {sections ? (
+            <FooterColumn title={copy.guides.footer.title} label={copy.guides.footer.label}>
+              {GUIDE_PATHS.map((path) => (
+                <FooterLink key={path} href={path} compact>
+                  {GUIDES[path].tabTitle}
+                </FooterLink>
+              ))}
             </FooterColumn>
           ) : null}
           {sections ? (

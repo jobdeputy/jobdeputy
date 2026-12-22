@@ -22,6 +22,7 @@ import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
+import { ClaudeGuidePage } from '@/components/public/guide-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
@@ -30,6 +31,7 @@ import {
   ATS_PATH,
   BOT_PATH,
   CREDITS_PATH,
+  GUIDE_CLAUDE_PATH,
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
@@ -499,7 +501,10 @@ function useSignInButtons(failed?: AuthErrorKind) {
   return { problem, auth, bar };
 }
 
-/** #304: a public page (privacy, terms, help, #384 the crawler's, #376 the credits) in its frame. */
+/**
+ * #304: a public page (privacy, terms, help, #384 the crawler's, #376 the credits, #788 a guide) in
+ * its frame.
+ */
 export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
   const page = publicPageAt(path);
   // #408: the landing's header, its section links opening the home page there; signed out, Log
@@ -524,6 +529,8 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       />
     ) : page === CREDITS_PATH ? (
       <CreditsPage key="credits" />
+    ) : page === GUIDE_CLAUDE_PATH ? (
+      <ClaudeGuidePage key="guide-claude" />
     ) : (
       <HelpPage key="help" />
     );

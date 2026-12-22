@@ -26,6 +26,16 @@ A name has one TXT record set, so another service's TXT value is added to this o
 
 What a crawler gets is decided in the code: the public pages' own files (`apps/web/prerender.ts`), the sitemap and robots.txt (`apps/web/search-files.ts`). dev is kept out of search on purpose (`noindex`, `infra/lib/web-stack.ts`).
 
+## Guide pages
+
+The site's guides answer what people search for (#788), one page each, listed in the footer's *Guides* column and in the sitemap. The first is `/job-search-with-claude`.
+
+**A new guide** needs: its words in `copy.guides` (`apps/web/src/copy/en.ts`), its address in `GUIDE_PATHS` (`apps/web/src/components/public/public-paths.ts`), an entry in `GUIDES` (`guides.ts`), its title and description in `pageHead` (`page-head.ts`), its page in `App.tsx`'s `PublicPage`, and a row in `apps/web/e2e/screens.ts` and `apps/web/e2e/prerender.spec.ts`. The build then writes its file, the sitemap lists it and the footer links it. Keep its claims the same as the privacy policy's and the help page's.
+
+## The repository on GitHub
+
+The repository's topics (#787) are how it shows up in GitHub's topic pages and search: `mcp`, `mcp-server`, `model-context-protocol`, `job-search`, `resume`, `resume-builder`, `cover-letter`, `ats`, `ai-agents`, `claude`, `typescript`, `aws`, `serverless`, `open-source`. Change them on the repository's page (the gear beside *About*) or with `gh repo edit --add-topic` and `--remove-topic`.
+
 ## Our pages on other sites
 
 Each of our pages links the others, so a person who finds one finds the rest and a search engine ties them to jobdeputy.com (#765, #782). Only the maintainer signs in to them, and nothing is posted from them without the maintainer asking.

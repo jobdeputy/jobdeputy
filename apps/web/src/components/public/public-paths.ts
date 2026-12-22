@@ -3,7 +3,7 @@ import { CRAWLER_PAGE_PATH, CRAWLER_PAGE_URL } from '@jobdeputy/shared/crawler';
 /**
  * #304: the public pages, open to anyone, signed in or not: the privacy policy, the terms (#408) and help (the
  * store listings link to both), #384 the crawler's page (its user agent links to it), and #376 the
- * data credits. The site serves
+ * data credits, #561 the ATS checker, and #788 the guides. The site serves
  * each from the file the build renders for it (infra/lib/web-stack.ts).
  */
 export const PRIVACY_PATH = '/privacy';
@@ -21,6 +21,11 @@ export const BOT_PATH = CRAWLER_PAGE_PATH;
 export const CREDITS_PATH = '/credits';
 /** #561: the free ATS checker. */
 export const ATS_PATH = '/ats-checker';
+/** #788: the guide to using JobDeputy from Claude. */
+export const GUIDE_CLAUDE_PATH = '/job-search-with-claude';
+/** #788: every guide page, in the order the footer lists them. */
+export const GUIDE_PATHS = [GUIDE_CLAUDE_PATH] as const;
+export type GuidePath = (typeof GUIDE_PATHS)[number];
 
 /** Prod's address, the only site search engines may list (an infra test ties it to prod's domain). */
 export const SITE_ORIGIN = new URL(CRAWLER_PAGE_URL).origin;
@@ -45,6 +50,7 @@ export const PUBLIC_PATHS = [
   BOT_PATH,
   CREDITS_PATH,
   ATS_PATH,
+  ...GUIDE_PATHS,
 ] as const;
 export type PublicPath = (typeof PUBLIC_PATHS)[number];
 
