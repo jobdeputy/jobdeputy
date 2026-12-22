@@ -3,8 +3,8 @@ import { CRAWLER_PAGE_PATH, CRAWLER_PAGE_URL } from '@jobdeputy/shared/crawler';
 /**
  * #304: the public pages, open to anyone, signed in or not: the privacy policy, the terms (#408) and help (the
  * store listings link to both), #384 the crawler's page (its user agent links to it), and #376 the
- * data credits. The site
- * serves the app at any path (infra/lib/web-stack.ts).
+ * data credits. The site serves
+ * each from the file the build renders for it (infra/lib/web-stack.ts).
  */
 export const PRIVACY_PATH = '/privacy';
 /** #408: the terms of service. */

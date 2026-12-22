@@ -209,8 +209,8 @@ export async function checkScriptAsset(
   try {
     const res = await get(fetchImpl, url);
     if (res.status !== 200) return fail(name, `GET ${url} gave ${res.status}`);
-    // The site answers a missing file with index.html and a 200 (web-stack.ts `errorResponses`),
-    // so only a JavaScript content-type proves the script itself is there.
+    // A missing file is a 404 (web-stack.ts `errorResponses`). A page with a 200 in the script's
+    // place (a fallback gone wrong) is caught by its content-type.
     const type = res.headers.get('content-type') ?? '';
     if (!JAVASCRIPT_TYPE.test(type)) {
       return fail(name, `GET ${url} gave content-type "${type}", not JavaScript (missing file?)`);

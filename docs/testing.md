@@ -57,7 +57,7 @@ The browser tests were 75% of all CI time, and one run held 16 of the organisati
 1. **The site's page:** `GET /` gives 200 `text/html` with the security headers CloudFront's response-headers policy sets (`infra/lib/web-stack.ts`): HSTS of at least a year with `includeSubDomains`, CSP, `nosniff`, `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy, COOP and CORP, and not S3's `Server: AmazonS3` (CloudFront then sends its own `Server: CloudFront`, which a response-headers policy can't remove, so that one is allowed).
 2. **`http://` redirects** to `https://` on the same host.
 3. **The config:** `/config.json` is JSON with `apiUrl`, `userPoolId` and `userPoolClientId`.
-4. **A script asset:** the first `<script src>` the page names gives 200 with a JavaScript content-type (the site answers a missing file with `index.html` and a 200, so the type is what proves it).
+4. **A script asset:** the first `<script src>` the page names gives 200 with a JavaScript content-type (a missing file is a 404; the type catches a page answered in the script's place).
 5. **The API is up:** `GET {apiUrl}/me` with no token gives 401 (the API answers and its authorizer refuses).
 6. **MCP metadata** (when the config has `mcp`): the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp` on the API) gives 200 JSON whose `resource` is the MCP server's URL.
 7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200, or a redirect to the login page on the same host that then gives 200; never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.

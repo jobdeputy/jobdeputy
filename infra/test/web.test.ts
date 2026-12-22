@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { MCP_PATH, PROD_MCP_URL } from '@jobdeputy/shared/mcp';
+import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -129,8 +130,20 @@ describe('web app hosting (decision 0011)', () => {
       expect(asked('/')).toBe('/home.html');
       expect(asked('/ats-checker')).toBe('/ats-checker.html');
       expect(asked('/help/')).toBe('/help.html');
-      // An app page: no such file, so index.html answers (the 403 and 404 rule below).
-      expect(asked('/matches/abc')).toBe('/matches/abc.html');
+      // The signed-in app's addresses, and what lies under them, are the app itself: a 200. A
+      // job's ID may hold a dot, which must not make it a file.
+      for (const path of APP_ONLY_PATHS) {
+        const bare = path.replace(/\/$/, '');
+        for (const uri of [bare, `${bare}/`, `${bare}/abc`, `${bare}/a.b`]) {
+          expect(asked(uri)).toBe('/index.html');
+        }
+      }
+      // Anything else has no file, so the 403 and 404 rule below answers: a page of the domain's
+      // earlier site, and an address that only starts like one of the app's.
+      expect(asked('/fulfillment-centre-manager-at-omnibiz-africa/')).toBe(
+        '/fulfillment-centre-manager-at-omnibiz-africa.html',
+      );
+      expect(asked('/matches-old')).toBe('/matches-old.html');
       for (const file of ['/index.html', '/config.json', '/robots.txt', '/assets/app-1a.js']) {
         expect(asked(file)).toBe(file);
       }
@@ -208,12 +221,12 @@ describe('web app hosting (decision 0011)', () => {
     });
   });
 
-  it('routes unknown paths to the app (403 and 404 serve index.html)', () => {
+  it('answers a path with no file with a real 404, the app as its page', () => {
     web.hasResourceProperties('AWS::CloudFront::Distribution', {
       DistributionConfig: Match.objectLike({
         CustomErrorResponses: [403, 404].map((code) => ({
           ErrorCode: code,
-          ResponseCode: 200,
+          ResponseCode: 404,
           ResponsePagePath: '/index.html',
           ErrorCachingMinTTL: 0,
         })),
