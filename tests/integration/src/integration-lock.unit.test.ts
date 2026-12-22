@@ -18,6 +18,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
  * (`scripts/integration-lock.sh`), run against a stand-in `gh` that keeps refs and tag messages
  * in files, so no GitHub repository is reached. Creating a ref is atomic there too (noclobber),
  * as GitHub's is. `FAKE_FAIL` names an API path that fails as an outage would.
+ *
+ * #706: time is the test's own. A stand-in `date` reads the `clock` file and a stand-in `sleep`
+ * only moves it on, so no test waits, and none depends on how fast the machine is.
  */
 const SCRIPT = new URL('../../../scripts/integration-lock.sh', import.meta.url).pathname;
 const FAKE_GH = `#!/usr/bin/env bash
@@ -47,9 +50,9 @@ fi
 case "$method $path" in
   "GET repos/o/r/git/matching-refs/tags/integration-lock")
     for f in "$FAKE_DIR"/refs/*; do
-      [ -e "$f" ] && echo "refs/tags/$(basename "$f") $(cat "$f")"
+      [ -e "$f" ] && echo "refs/tags/\${f##*/} $(<"$f")"
     done; exit 0 ;;
-  "GET repos/o/r/git/tags/"*) cat "$FAKE_DIR/tags/\${path##*/}"; exit 0 ;;
+  "GET repos/o/r/git/tags/"*) echo "$(<"$FAKE_DIR/tags/\${path##*/}")"; exit 0 ;;
   "GET repos/o/r/commits/main") echo main-sha; exit 0 ;;
   "POST repos/o/r/git/tags"|"GET repos/o/r/git/tags")
     sha=tag-$RANDOM$RANDOM
@@ -67,26 +70,48 @@ esac
 echo "fake gh: unknown call $method $path" >&2; exit 2
 `;
 
+const FAKE_DATE = `#!/usr/bin/env bash
+echo "$(<"$FAKE_DIR/clock")"
+`;
+const FAKE_SLEEP = `#!/usr/bin/env bash
+[ "$1" = 0 ] && exit 0
+echo "$1" >> "$FAKE_DIR/sleeps"
+echo "$(($(<"$FAKE_DIR/clock") + $1))" > "$FAKE_DIR/clock"
+`;
+/** The time every test starts at, in seconds. */
+const START = 1_800_000_000;
+/**
+ * A run starts some tens of processes (bash, sed, the stand-ins), which take seconds together on
+ * a loaded machine: a hang still fails, a slow start doesn't.
+ */
+const LIMIT = 60_000;
+
 let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'integration-lock-'));
   mkdirSync(join(dir, 'bin'));
   mkdirSync(join(dir, 'refs'));
   mkdirSync(join(dir, 'tags'));
-  writeFileSync(join(dir, 'bin', 'gh'), FAKE_GH);
-  chmodSync(join(dir, 'bin', 'gh'), 0o755);
+  for (const [name, script] of Object.entries({
+    gh: FAKE_GH,
+    date: FAKE_DATE,
+    sleep: FAKE_SLEEP,
+  })) {
+    writeFileSync(join(dir, 'bin', name), script);
+    chmodSync(join(dir, 'bin', name), 0o755);
+  }
+  writeFileSync(join(dir, 'clock'), `${START}\n`);
   writeFileSync(join(dir, 'log'), '');
   writeFileSync(join(dir, 'output'), '');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const now = () => Math.floor(Date.now() / 1000);
 const tagOf = (slot: number) => (slot === 1 ? 'integration-lock' : `integration-lock-${slot}`);
 
 /** Puts a slot in the holder's hands, taken `ago` seconds ago. */
 function hold(slot: number, holder: string, ago = 0) {
   const sha = `seed-${slot}`;
-  writeFileSync(join(dir, 'tags', sha), `holder=${holder} at=${now() - ago} pr=1\n`);
+  writeFileSync(join(dir, 'tags', sha), `holder=${holder} at=${START - ago} pr=1\n`);
   writeFileSync(join(dir, 'refs', tagOf(slot)), `${sha}\n`);
 }
 
@@ -119,7 +144,6 @@ function run(command: string, env: Record<string, string> = {}): Promise<Run> {
         HOLDER: 'run-a',
         FAKE_DIR: dir,
         GITHUB_OUTPUT: join(dir, 'output'),
-        LOCK_POLL_SECONDS: '1',
         LOCK_SETTLE_SECONDS: '0',
         LOCK_READ_TRIES: '2',
         // Three slots here, whatever packages/shared says (one test reads that instead).
@@ -139,9 +163,14 @@ function run(command: string, env: Record<string, string> = {}): Promise<Run> {
   });
 }
 
+/** How long the script slept, each time, on the test's clock. */
+const sleeps = () => {
+  const file = join(dir, 'sleeps');
+  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(Number) : [];
+};
 const output = () => readFileSync(join(dir, 'output'), 'utf8');
 
-describe('the Integration lock (decision 0026, #456)', () => {
+describe('the Integration lock (decision 0026, #456)', { timeout: LIMIT }, () => {
   describe('take', () => {
     it("takes slot 1 when all are free (today's tag name, so older runs still see it)", async () => {
       const result = await run('take');
@@ -165,10 +194,12 @@ describe('the Integration lock (decision 0026, #456)', () => {
       expect(output()).toBe('slot=3\n');
 
       rmSync(join(dir, 'output'));
-      const fourth = await run('take', { HOLDER: 'run-d', LOCK_WAIT_MINUTES: '0' });
+      const fourth = await run('take', { HOLDER: 'run-d', LOCK_WAIT_MINUTES: '2' });
       expect(fourth.status).toBe(1);
       expect(fourth.stdout).toContain('all 3 are busy');
-      expect(fourth.stdout).toContain('Waited 0 minutes');
+      expect(fourth.stdout).toContain('Waited 2 minutes');
+      // A poll a minute, until it has waited longer than two; all on the test's clock.
+      expect(sleeps()).toEqual([60, 60, 60]);
       expect(holders()).toEqual({ 1: 'run-b', 2: 'run-c', 3: 'run-a' });
     });
 
@@ -177,6 +208,14 @@ describe('the Integration lock (decision 0026, #456)', () => {
       const result = await run('take', { INTEGRATION_SLOTS: '', LOCK_WAIT_MINUTES: '0' });
       expect(result.status).toBe(1);
       expect(result.stdout).toContain(`all ${INTEGRATION_SLOTS} are busy`);
+    });
+
+    it('a waiting run takes a slot once its holder has held it too long', async () => {
+      for (const slot of [1, 2, 3]) hold(slot, `run-${slot}`, slot === 2 ? 74 * 60 : 0);
+      const result = await run('take');
+      expect(result.status, result.stderr).toBe(0);
+      expect(holders()).toEqual({ 1: 'run-1', 2: 'run-a', 3: 'run-3' });
+      expect(sleeps()).toEqual([60, 60]);
     });
 
     it('a slot count of 1 is the one lock of before', async () => {
