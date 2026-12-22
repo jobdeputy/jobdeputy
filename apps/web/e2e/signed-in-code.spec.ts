@@ -8,8 +8,8 @@ import {
 } from '@playwright/test';
 import { showScreen } from './screens.ts';
 
-/** The signed-in app's own script (lib/signed-in-code.ts). */
-const CODE = /\/assets\/signed-in-app-[^/]+\.js$/;
+/** The signed-in pages' own script (lib/signed-in-code.ts). */
+const CODE = /\/assets\/signed-in-pages-[^/]+\.js$/;
 
 /** Every request the page makes for it. */
 function requestsFor(page: Page): string[] {
@@ -20,7 +20,7 @@ function requestsFor(page: Page): string[] {
   return asked;
 }
 
-test('signed out, the site opens without the signed-in app’s code', async ({ page }) => {
+test('signed out, the site opens without the signed-in pages’ code', async ({ page }) => {
   const asked = requestsFor(page);
   for (const path of ['/', '/help', '/ats-checker']) {
     await page.goto(path);
@@ -36,6 +36,8 @@ const app = (page: Page) => page.getByRole('heading', { level: 1, name: /begin w
 
 type Answer = 'gone' | 'held' | 'dropped' | 'sent';
 
+const signOut = (page: Page) => page.getByRole('banner').getByRole('button', { name: 'Sign out' });
+
 /**
  * Signed in, on the privacy page, in a browser that has none of the site's files yet (Safari would
  * open the app from its cache). `code.answer` is how the server answers for the app's code.
@@ -50,6 +52,7 @@ async function onPublicPage(
     Pick<PlaywrightTestOptions, 'contextOptions'>,
   code: { answer: Answer },
   steps: (page: Page, loads: () => number) => Promise<void>,
+  path = '/privacy',
 ) {
   await showScreen(first, {
     name: 'signed-in-code',
@@ -73,8 +76,8 @@ async function onPublicPage(
       return route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' }, body: '' });
     });
     // Not its load event: Firefox holds that back for a script still on its way.
-    await page.goto('/privacy', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('#boot-loader')).toHaveCount(0);
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
+    if (path === '/privacy') await expect(page.locator('#boot-loader')).toHaveCount(0);
     let loads = 0;
     page.on('request', (request) => {
       if (request.isNavigationRequest()) loads += 1;
@@ -106,7 +109,39 @@ test('a tab older than the last release loads the page again on the way back to 
   });
 });
 
-test('code that still fails after that is said, with a way to try again, and never loops', async ({
+test('so does a page the browser kept from before it, as it opens', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'held' };
+  await onPublicPage(
+    { page, browser, contextOptions },
+    code,
+    async (tab, loads) => {
+      tab.on('request', (request) => {
+        if (request.isNavigationRequest()) code.answer = 'sent';
+      });
+      code.answer = 'gone';
+      await expect(app(tab)).toBeVisible();
+      expect(loads()).toBe(1);
+    },
+    '/',
+  );
+});
+
+/** The failure, in the app's frame: Sign out is there, and Try again opens it without a load. */
+async function saysItFailed(tab: Page, code: { answer: Answer }) {
+  await expect(
+    tab.getByRole('heading', { level: 1, name: 'Your search desk didn’t open.' }),
+  ).toBeVisible();
+  await expect(signOut(tab)).toBeVisible();
+  code.answer = 'sent';
+  await tab.getByRole('button', { name: 'Try again' }).click();
+  await expect(app(tab)).toBeVisible();
+}
+
+test('code that still fails after that is said, and never loops', async ({
   page,
   browser,
   contextOptions,
@@ -114,13 +149,23 @@ test('code that still fails after that is said, with a way to try again, and nev
   const code: { answer: Answer } = { answer: 'gone' };
   await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
     await toApp(tab);
-    const failed = tab.getByRole('heading', { level: 1, name: 'Your search desk didn’t open.' });
-    await expect(failed).toBeVisible();
+    await saysItFailed(tab, code);
     expect(loads()).toBe(1);
-    code.answer = 'sent';
-    await tab.getByRole('main').getByRole('button').click();
-    await expect(app(tab)).toBeVisible();
-    expect(loads()).toBe(2);
+  });
+});
+
+test('with the site out of reach, the page stays and says so', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'dropped' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    // Wifi with no internet: the browser still says it is online.
+    await tab.route('/', (route) => route.abort());
+    await toApp(tab);
+    await saysItFailed(tab, code);
+    expect(loads()).toBe(0);
   });
 });
 
@@ -130,6 +175,7 @@ test('code still on its way shows the app opening', async ({ page, browser, cont
     await toApp(tab);
     await expect(tab.getByText('Opening your search desk')).toBeAttached();
     await expect(tab.locator('[data-slot="query-region"][data-state="loading"]')).toBeVisible();
+    await expect(signOut(tab)).toBeVisible();
     code.answer = 'sent';
     await expect(app(tab)).toBeVisible();
     expect(loads()).toBe(0);

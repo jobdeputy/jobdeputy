@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ICON_SIZES } from '../scripts/icon-sizes.ts';
 import { CreditsPage } from '../src/components/public/credits-page.tsx';
@@ -56,6 +56,13 @@ describe('the public pages (#304)', () => {
     // The cell's own client ID isn't known yet: its command's place is kept, unseen.
     expect(screen.getByText(/--client-id x+ /).closest('.invisible')).toBeTruthy();
     expect(screen.queryByText(copy.connectPage.loading)).toBeNull();
+  });
+
+  it('keeps prod’s steps when its config can’t be read, with no empty place left in them', async () => {
+    vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+    renderHelp(null, () => Promise.reject(new Error('offline')));
+    await waitFor(() => expect(screen.queryByText(/--client-id/)).toBeNull());
+    expect(screen.getAllByText(PROD_CONNECT.url).length).toBeGreaterThan(0);
   });
 
   it('are /privacy and /help, with or without a trailing slash, and nothing else', () => {

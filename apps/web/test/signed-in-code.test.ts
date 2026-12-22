@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { likelySignedIn } from '../src/lib/signed-in-code.ts';
+import { likelySignedIn, readSignedInCode } from '../src/lib/signed-in-code.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('who gets the signed-in app’s code early', () => {
@@ -29,5 +30,50 @@ describe('who gets the signed-in app’s code early', () => {
       },
     });
     expect(likelySignedIn('/')).toBe(false);
+  });
+});
+
+describe('the signed-in pages’ code', () => {
+  const gone = () => Promise.reject(new TypeError('Importing a module script failed.'));
+  const answers = (ok: boolean) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: ok ? 200 : 503 })),
+    );
+
+  it('loads the page again when its file is gone, once', async () => {
+    answers(true);
+    const reload = vi.fn();
+    void readSignedInCode(gone, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // The page it loaded fails too: said, not loaded again.
+    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the page when the site doesn’t answer', async () => {
+    const reload = vi.fn();
+    answers(false);
+    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('never loads the page again where it can’t remember that it did', async () => {
+    answers(true);
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('refused');
+      },
+      clear: () => {},
+    });
+    const reload = vi.fn();
+    await expect(readSignedInCode(gone, reload)).rejects.toThrow('Importing');
+    expect(reload).not.toHaveBeenCalled();
   });
 });

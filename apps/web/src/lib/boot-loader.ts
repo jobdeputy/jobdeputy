@@ -14,12 +14,6 @@ export function isRevealed(): boolean {
   return !loader || loader.dataset.state === 'done';
 }
 
-/** Whether the boot loader is still up, waiting for the app (not ending, fading or gone). */
-export function isBooting(): boolean {
-  const loader = document.getElementById('boot-loader');
-  return loader !== null && !loader.dataset.state;
-}
-
 /** Calls `onChange` when the page is revealed; returns the unsubscribe (useSyncExternalStore). */
 export function onRevealed(onChange: () => void): () => void {
   window.addEventListener(REVEALED, onChange);
