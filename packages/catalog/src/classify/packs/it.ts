@@ -238,6 +238,20 @@ const NOT_ANALYTICS_LEAD = [
   ...['strategy', 'compensation', 'reward', 'people', 'hr', 'workforce', 'revenue', 'risk'],
   ...['compliance', 'finance', 'financial', 'operation', 'clinical', 'laboratory', 'web', 'seo'],
   ...['pricing', 'fraud', 'credit', 'reporting', 'gtm', 'commercial', 'sport'],
+  ...['payroll', 'benefit', 'employee', 'actuarial', 'supply', 'merchandising', 'investment'],
+  ...['media', 'research', 'learning', 'sustainability', 'logistics', 'inventory', 'insurance'],
+];
+
+/**
+ * #398: beside a technical lead or a functional consultant of a named technology: pre-sales,
+ * support, a manager, and who writes or teaches about it. A cloud, a database or "Business
+ * Central" is what the lead works with: no other family has a rule for one.
+ */
+const NOT_TECHNOLOGY_LEAD = [
+  ...['pre', 'presale', 'presales', 'partner', 'alliance', 'channel', 'gtm', 'commercial', 'smb'],
+  ...['success', 'support', 'manager', 'director', 'head', 'chief'],
+  ...['writer', 'writing', 'documentation', 'training', 'trainer', 'curriculum', 'instructor'],
+  ...['education', 'enablement', 'content'],
 ];
 
 /** #515: print and graphic design, not a website's. */
@@ -420,9 +434,12 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'information assurance' },
       { phrase: 'security operations center' },
       { phrase: 'soc analyst' },
-      // #398: the tools and the team of a security operations centre.
-      { all: ['siem'] },
-      { all: ['secops'] },
+      // #398: the tools and the team of a security operations centre, beside who runs them.
+      ...['siem', 'secops'].flatMap((what) =>
+        ['analyst', 'engineer', 'architect', 'administrator', 'specialist', 'consultant'].map(
+          (role) => ({ all: [what, role], none: ['partner', 'success', 'customer', 'support'] }),
+        ),
+      ),
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
       { phrase: 'threat hunter' },
@@ -699,10 +716,10 @@ const IT_RULES: readonly TitleRule[] = [
       // #398: a technical lead of a named technology, and the consultant who sets it up (India's
       // "Techno-Functional Consultant"). A bare "Technical Lead" leads any field's work.
       ...NAMED_TECHNOLOGIES.flatMap((tech) => [
-        { all: [...tech, 'technical', 'lead'], none: NOT_TECHNOLOGY_ARCHITECT },
+        { all: [...tech, 'technical', 'lead'], none: NOT_TECHNOLOGY_LEAD },
         {
           all: [...tech, 'functional', 'consultant'],
-          none: NOT_TECHNOLOGY_ARCHITECT,
+          none: NOT_TECHNOLOGY_LEAD,
           ...SYSTEMS_ANALYST,
         },
       ]),
