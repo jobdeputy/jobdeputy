@@ -22,9 +22,10 @@ import {
   countriesWanted,
   type DailyPicksDeps,
   pickForPerson,
+  poolParts,
 } from '../src/daily-picks.js';
 import { planPicks } from '../src/daily-picks-plan.js';
-import { POOL_CACHE_MS, poolReader } from '../src/daily-picks-pool.js';
+import { POOL_CACHE_MS, poolReader, roleFamilies } from '../src/daily-picks-pool.js';
 import { type PicksWorkerDeps, processRecord } from '../src/daily-picks-worker.js';
 import { premiumMembers } from '../src/premium-members.js';
 import type { FitInputs } from '../src/relevance/fit.js';
@@ -43,6 +44,9 @@ const H1B = {
   approvals: 4,
   asOf: '2026-11-01',
 } as const;
+
+/** The catalog's own classifier, made once for the file. */
+const familyOf = roleFamilies();
 
 interface Posting {
   slug: string;
@@ -169,6 +173,7 @@ async function world(postings: Posting[], over: Partial<PicksWorkerDeps> = {}) {
     isBeingDeleted: async () => false,
     inputs: async () => inputs(),
     pool: poolReader({ get }, () => clock.now.getTime()),
+    familyOf,
     picks: new DailyPicksRepository(
       tables.client,
       { usage: 'usage', jobs: 'jobs' },
@@ -708,6 +713,142 @@ describe('who and when not (#551)', () => {
     );
     for (const id of w.ids) w.set('jobs', { userId: USER, jobId: id });
     expect(await w.run()).toMatchObject({ picked: 0, stoppedEarly: true });
+  });
+});
+
+describe('only the files a person’s roles need (#699)', () => {
+  /** A published layout: per country, the families of `it` and their shard counts. */
+  const layout = {
+    us: { software: 2, data: 1, qa: 1 },
+    gb: { software: 1, data: 1 },
+  } as const;
+
+  /** The catalog split by country and family, each file holding one posting of its own. */
+  async function split(w: Awaited<ReturnType<typeof world>>) {
+    w.files.clear();
+    const keys: string[] = [];
+    for (const [country, families] of Object.entries(layout)) {
+      const manifest: Record<string, unknown> = {};
+      for (const [family, shards] of Object.entries(families)) {
+        const files: Record<string, { seq: number; jobs: number }> = {};
+        for (let i = 0; i < shards; i++) {
+          const name = `${shards}-${i}`;
+          const { line } = await posting({
+            slug: `${country}-${family}-${i}`,
+            over: {
+              family,
+              title: family === 'data' ? 'Data Engineer' : 'Backend Engineer',
+              countries: [country.toUpperCase()],
+            },
+          });
+          const key = shardKey({ country, field: 'it', family }, name);
+          w.files.set(key, shardText({ seq: 1, lines: [line], gone: [] }));
+          keys.push(key);
+          files[name] = { seq: 1, jobs: 1 };
+        }
+        manifest[family] = { seq: 1, shards, files, jobs: shards, updatedAt: NOW };
+      }
+      w.files.set(
+        manifestKey(country, 'it'),
+        JSON.stringify({ v: 1, country, field: 'it', updatedAt: NOW, families: manifest }),
+      );
+    }
+    return keys;
+  }
+
+  const role = (title: string, over: Partial<FitInputs['profile']['roles'][number]> = {}) => ({
+    roleId: title,
+    title,
+    altTitles: [],
+    seniority: [],
+    exclude: [],
+    priority: 50,
+    ...over,
+  });
+  const reads = (w: Awaited<ReturnType<typeof world>>) =>
+    w.get.mock.calls.map(([key]) => key as string).sort();
+  const us = (family: string, shard = '1-0') =>
+    shardKey({ country: 'us', field: 'it', family }, shard);
+
+  it('a US software role reads the US software files alone, and the picks are the same', async () => {
+    const w = await world([]);
+    await split(w);
+    w.deps.inputs = async () => inputs({ roles: [role('Senior Backend Engineer')] });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', fitting: 2 });
+    expect(reads(w)).toEqual([
+      manifestKey('us', 'it'),
+      us('software', '2-0'),
+      us('software', '2-1'),
+    ]);
+  });
+
+  it('a title of another family, or another country, adds its files', async () => {
+    const w = await world([]);
+    await split(w);
+    w.deps.inputs = async () =>
+      inputs({
+        roles: [
+          role('Backend Engineer', { altTitles: ['Data Engineer'] }),
+          role('QA Engineer', { locations: [{ country: 'UK' }] }),
+        ],
+      });
+    await w.run();
+    expect(reads(w)).toEqual(
+      [
+        manifestKey('gb', 'it'),
+        manifestKey('us', 'it'),
+        us('data'),
+        us('software', '2-0'),
+        us('software', '2-1'),
+        // The UK role's family has no file there: its manifest alone is read.
+      ].sort(),
+    );
+  });
+
+  it('a role whose family cannot be known reads all of the field’s files, never none', async () => {
+    const w = await world([]);
+    const keys = await split(w);
+    w.deps.inputs = async () => inputs({ roles: [role('Engineer')] });
+    await w.run();
+    expect(reads(w)).toEqual(
+      [manifestKey('us', 'it'), ...keys.filter((key) => key.includes('/us/'))].sort(),
+    );
+  });
+
+  it('keeps each file by its key: the next role reads only what it adds', async () => {
+    const w = await world([]);
+    await split(w);
+    w.deps.inputs = async () => inputs({ roles: [role('Backend Engineer')] });
+    await w.run();
+    w.get.mockClear();
+    w.deps.inputs = async () =>
+      inputs({ roles: [role('Backend Engineer', { altTitles: ['Data Engineer'] })] });
+    await pickForPerson('00000000-0000-4000-8000-000000000002', w.deps);
+    expect(reads(w)).toEqual([us('data')]);
+  });
+
+  it('places a role title as the catalog placed its jobs', () => {
+    expect(familyOf('Senior Backend Engineer')).toEqual({ field: 'it', family: 'software' });
+    expect(familyOf('Machine Learning Engineer')).toEqual({ field: 'it', family: 'data' });
+    expect(familyOf('Engineer').family).toBeUndefined();
+  });
+
+  it('lists each country’s field once, with its families or none for all', () => {
+    const parts = poolParts(
+      inputs({
+        roles: [
+          role('Backend Engineer'),
+          role('Data Scientist'),
+          role('Engineer', { locations: [{ country: 'GB' }, { country: 'IN' }] }),
+        ],
+      }).profile,
+      { countries: ['US', 'GB'], fields: ['it'] },
+      familyOf,
+    );
+    expect(parts).toEqual([
+      { country: 'GB', field: 'it' },
+      { country: 'US', field: 'it', families: new Set(['software', 'data']) },
+    ]);
   });
 });
 

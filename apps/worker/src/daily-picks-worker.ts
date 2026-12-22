@@ -32,7 +32,7 @@ import { z } from 'zod';
 import { type DailyPicksDeps, type PicksReport, pickForPerson } from './daily-picks.js';
 import { emailPicks, type PicksEmailDeps } from './daily-picks-email.js';
 import { type PicksPlanDeps, planPicks } from './daily-picks-plan.js';
-import { poolReader } from './daily-picks-pool.js';
+import { poolReader, roleFamilies } from './daily-picks-pool.js';
 import { premiumMembers } from './premium-members.js';
 import { fitInputsLoader } from './relevance/fit.js';
 
@@ -113,6 +113,7 @@ function defaultDeps(): PicksWorkerDeps {
       new CatalogSnapshotStore(new S3Client({}), need('DOCUMENTS_BUCKET_NAME')),
       Date.now,
     ),
+    familyOf: roleFamilies(),
     picks: new DailyPicksRepository(client, { usage, jobs }),
     jobs: new JobRepository(client, jobs),
     companies: new CompanyLimitRepository(client, usage),

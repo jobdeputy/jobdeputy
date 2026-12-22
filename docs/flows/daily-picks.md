@@ -10,7 +10,7 @@ flowchart LR
   P[(preferences)] -->|stream, Pipe:<br/>new role, first settings| Q
   Q --> W[Daily picks worker]
   W -->|one message a person| Q
-  F[(S3: catalog/snapshots)] -->|read once per container| W
+  F[(S3: catalog/snapshots)] -->|#699: the files the roles need,<br/>kept per container| W
   C[(catalog-jobs,<br/>catalog-boards)] -->|each pick read again| W
   W -->|one transaction| U[(usage<br/>PICKS#day, COMPANY#)]
   W --> J[(jobs<br/>pickedOn)]
@@ -36,7 +36,7 @@ A day is made once. Changing a role or a setting changes the next day's picks.
 
 ## Which jobs
 
-1. **The jobs:** every open job published for the countries of the person's places (a role's own places, else the settings'), in the launched countries and fields, from adapters that are on.
+1. **The jobs:** every open job published for the countries of the person's places (a role's own places, else the settings'), in the launched countries and fields, from adapters that are on. **Only the files the roles need (#699):** each role's title and other titles are classified by the catalog's own classifier (`roleFamilies`, made once a container), so a role reads the family its jobs were placed in, in its own countries: a US software engineer reads `catalog/snapshots/v1/us/it/software/*`, never the UK's or another family's. A title whose family cannot be known (the classifier gives none, or a field not launched) reads all of the launched fields' files in the role's countries, never none. A job the filter would take but the catalog placed in another family (a "Software Engineer in Test", in `qa`, for a "Software Engineer" role) is not read unless one of the role's titles names that family.
 2. **The filter:** `jobFilter`, as for Matches and `search_jobs`, and one rule more: a job whose text refuses sponsorship is left out where the person needs it (a published line has no description, which is where the filter looks for this).
 3. **Left out:**
    - a job first seen more than 30 days ago;
@@ -62,7 +62,7 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 
 | What happens | What the run does |
 |---|---|
-| A manifest or file is damaged, missing or refused; a setting or a table cannot be read | Throws. Nothing is saved; the message is tried again, 3 times in all, then waits in the dead-letter queue |
+| A manifest or a file the person's roles need is damaged, missing or refused; a setting or a table cannot be read | Throws. Nothing is saved; the message is tried again, 3 times in all, then waits in the dead-letter queue |
 | Nothing is published yet for the person's countries, no country saved, no active role, not looking (#549: the profile's `searchStatus` is `not_looking`, chosen on the Profile page), not eligible, switched off | Ends. No day is saved, so a later run that day can still make it |
 | Another run saved the day first | Ends: one transaction makes the day, on the condition that there is none |
 | A crawl saved one of the jobs, or changed a company's places, meanwhile | Chooses again from what is there now, 3 times at most |
@@ -97,10 +97,23 @@ For 1,000 people a day (only premium accounts count, #551), an estimate from lis
 | Lambda (1 GB, ARM): about 0.3 s, ranking included | 0.3 GB-s | about $0.004 (within the free tier) |
 | DynamoDB reads: roles, settings, earlier picks, limits (about 10), 50 jobs asked about, 3 picks read again | about 75 units | about $0.009 |
 | DynamoDB writes: the day, 3 jobs, 3 companies, the audit entry, in a transaction | about 22 units | about $0.014 |
-| SQS, S3 (each container reads about 11 files), the scan of `preferences` | | under $0.002 |
+| SQS, S3 (each container reads a manifest a country and the files of its people's families, #699), the scan of `preferences` | | under $0.002 |
 | **Total** | | **about $0.03 a day, $0.90 a month** |
 | #546's email, to those who chose it: SES at $0.10 per 1,000, one profile read and two SSM reads (cached) | | about $0.10 a day if all 1,000 chose it |
 
 It grows with the number of people, most of it database writes: about $3 a day, $90 a month, for 100,000. That cost at scale is one reason the picks are for premium accounts only (#551).
 
-Two containers at once take about 3 minutes for 1,000 people. A container holds 8,662 jobs in about 15 MB, and 100,000 in about 100 MB (measured on a laptop with made-up jobs; ranking them took 31 ms and 265 ms a person). Switched off, the whole of it is one short run a day.
+Two containers at once take about 3 minutes for 1,000 people.
+
+### Memory and time at scale (#699)
+
+A container keeps the files it read for 15 minutes, each by its key, and up to 150,000 jobs between people (the files being read are always kept). Measured on a laptop with made-up jobs (`pnpm --filter @jobdeputy/worker measure:picks`, about 15 seconds; no AWS, no real data): half the jobs in the US, a quarter each in the UK and India, the IT pack's nine families (software 35%), one person with one US "Backend Engineer" role. "First person" is a cold container: the files read, then ranked; "next" is each later person with the same role, from the cache.
+
+| Catalog | What is read | Jobs read | Memory held | First person | Next person |
+|---|---|---|---|---|---|
+| 100,000 jobs | Before #699: the US field, all families | 50,000 | 41 MB | 222 ms | 42 ms |
+| 100,000 jobs | #699: the US software files | 17,500 | 15 MB | 83 ms | 15 ms |
+| 1,000,000 jobs | Before #699: the US field, all families | 500,000 | 402 MB | 2,426 ms | 785 ms |
+| 1,000,000 jobs | #699: the US software files | 175,000 | 142 MB | 938 ms | 211 ms |
+
+The classifier adds about 20 MB and 0.4 s once a container. At 1,000,000 jobs, a container that serves people of several large families goes past the 150,000 jobs it keeps, so it reads a family's files again for the next person of that family: still within the 1 GB container, at about 1 s a person. Earlier, with 8,662 jobs, a container held about 15 MB and ranked in 31 ms a person. Switched off, the whole of it is one short run a day.

@@ -44,6 +44,8 @@ export interface DailyPicksDeps {
   isBeingDeleted: (userId: string) => Promise<boolean>;
   inputs: (userId: string) => Promise<FitInputs>;
   pool: PoolReader;
+  /** #699: which family's files a role's titles need (the catalog's classifier, made once a container). */
+  familyOf: FamilyOf;
   picks: Pick<DailyPicksRepository, 'isDone' | 'pickedBefore' | 'save'>;
   jobs: Pick<JobRepository, 'sightings' | 'getSummaries'>;
   companies: Pick<CompanyLimitRepository, 'get' | 'listShown'>;
@@ -97,17 +99,74 @@ export const PICK_ATTEMPTS = 3;
 /** A board whose jobs may be given out. */
 const GIVES_OUT = new Set(['new', 'ok', 'failing', 'blocked']);
 
+const countryOf = (place: { country: string }) => {
+  const country = place.country.toUpperCase();
+  return country === 'UK' ? 'GB' : country;
+};
+
+type Role = FitInputs['profile']['roles'][number];
+
+/** The countries one role looks in: its own places, else the settings'. */
+const roleCountries = (role: Role, profile: FitInputs['profile']): string[] =>
+  (role.locations ?? profile.search?.locations ?? []).map(countryOf);
+
 /** The countries the person looks in: each active role's own places, else the settings'. */
 export function countriesWanted(profile: FitInputs['profile']): string[] {
-  const home = profile.search?.locations ?? [];
-  return [
-    ...new Set(
-      profile.roles
-        .flatMap((role) => role.locations ?? home)
-        .map((place) => place.country.toUpperCase())
-        .map((country) => (country === 'UK' ? 'GB' : country)),
-    ),
-  ].sort();
+  return [...new Set(profile.roles.flatMap((role) => roleCountries(role, profile)))].sort();
+}
+
+/** #699: a role title's field and job family, as the catalog placed its jobs (its classifier). */
+export type FamilyOf = (title: string) => { field: string; family?: string | undefined };
+
+/** #699: the snapshot files one run reads: a country's field, and which of its families (all when absent). */
+export interface PoolPart {
+  country: string;
+  field: string;
+  families?: ReadonlySet<string>;
+}
+
+/**
+ * #699: the files a person's roles need, in the launched countries and fields: for each role, its
+ * countries, and the field and family each of its titles is classified in. A title whose family
+ * cannot be known (no family, or a field not launched) reads every launched field's files in the
+ * role's countries, never nothing: the filter still judges every job read.
+ */
+export function poolParts(
+  profile: FitInputs['profile'],
+  launched: { countries: readonly string[]; fields: readonly string[] },
+  familyOf: FamilyOf,
+): PoolPart[] {
+  // Per country and field: the families, or `undefined` for all of them.
+  const wanted = new Map<string, Map<string, Set<string> | undefined>>();
+  for (const role of profile.roles) {
+    const countries = roleCountries(role, profile).filter((c) => launched.countries.includes(c));
+    if (countries.length === 0) continue;
+    const places: { field: string; family?: string }[] = [];
+    for (const title of [role.title, ...role.altTitles]) {
+      const { field, family } = familyOf(title);
+      if (family !== undefined && launched.fields.includes(field)) places.push({ field, family });
+      else for (const any of launched.fields) places.push({ field: any });
+    }
+    for (const country of countries) {
+      const fields = wanted.get(country) ?? new Map<string, Set<string> | undefined>();
+      wanted.set(country, fields);
+      for (const { field, family } of places) {
+        if (family === undefined) fields.set(field, undefined);
+        else if (!fields.has(field)) fields.set(field, new Set([family]));
+        else fields.get(field)?.add(family);
+      }
+    }
+  }
+  const parts: PoolPart[] = [];
+  for (const country of [...wanted.keys()].sort()) {
+    const fields = wanted.get(country) as Map<string, Set<string> | undefined>;
+    for (const field of launched.fields) {
+      if (!fields.has(field)) continue;
+      const families = fields.get(field);
+      parts.push(families === undefined ? { country, field } : { country, field, families });
+    }
+  }
+  return parts;
 }
 
 /**
@@ -138,11 +197,14 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
   const countries = countriesWanted(inputs.profile).filter((c) => launched.includes(c));
   if (countries.length === 0 || fields.length === 0) return ended('no_country');
   const pools: PoolJob[][] = [];
-  for (const country of countries) {
-    for (const field of fields) {
-      const jobs = await deps.pool(country, field);
-      if (jobs) pools.push(jobs);
-    }
+  // #699: only the files the person's roles need.
+  for (const { country, field, families } of poolParts(
+    inputs.profile,
+    { countries: launched, fields },
+    deps.familyOf,
+  )) {
+    const jobs = await deps.pool(country, field, families);
+    if (jobs) pools.push(jobs);
   }
   if (pools.length === 0) return ended('not_published');
   const pool = pools.flat();
