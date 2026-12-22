@@ -5,14 +5,14 @@ const A = 'a'.repeat(32);
 const B = 'b'.repeat(32);
 
 /** What a browser says it is (`userAgentData`: Chromium's only). */
-function stubBrowser(mobile: boolean, ...brands: string[]) {
+function stubBrowser(mobile: boolean, platform: string, ...brands: string[]) {
   vi.stubGlobal('navigator', {
-    userAgentData: { mobile, brands: brands.map((brand) => ({ brand })) },
+    userAgentData: { mobile, platform, brands: brands.map((brand) => ({ brand })) },
   });
 }
 
 beforeEach(() => {
-  stubBrowser(false, 'Not)A;Brand', 'Chromium', 'Google Chrome');
+  stubBrowser(false, 'macOS', 'Not)A;Brand', 'Chromium', 'Google Chrome');
 });
 
 afterEach(() => {
@@ -54,9 +54,12 @@ describe('the extension, as the page reaches it (#54 PR D3)', () => {
 
   it('says so where the browser can’t have the extension: not Chromium, or a phone (#55)', async () => {
     const check = () => createExtensionLink(async () => [A]).check();
-    stubBrowser(false, 'Chromium', 'Microsoft Edge');
+    stubBrowser(false, 'Windows', 'Chromium', 'Microsoft Edge');
     expect(await check()).toEqual({ state: 'missing' });
-    stubBrowser(true, 'Chromium', 'Google Chrome');
+    stubBrowser(true, 'Android', 'Chromium', 'Google Chrome');
+    expect(await check()).toEqual({ state: 'other-browser' });
+    // A tablet: not "mobile".
+    stubBrowser(false, 'Android', 'Chromium', 'Google Chrome');
     expect(await check()).toEqual({ state: 'other-browser' });
     // Firefox and Safari say nothing.
     vi.stubGlobal('navigator', {});

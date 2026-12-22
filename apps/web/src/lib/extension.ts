@@ -114,13 +114,18 @@ function isAnswer(value: unknown): value is AutoApplyAnswer {
 
 /**
  * Whether this browser can have the extension: Chrome, Edge and others built on Chromium, on a
- * computer. Only they say what they are here (`userAgentData`); Firefox and Safari have none.
+ * computer. Only they say what they are here (`userAgentData`); Firefox and Safari have none. An
+ * Android tablet says it isn't mobile, so its platform counts too.
  */
 function runsExtension(): boolean {
   const { userAgentData: browser } = navigator as {
-    userAgentData?: { mobile?: boolean; brands?: { brand: string }[] };
+    userAgentData?: { mobile?: boolean; platform?: string; brands?: { brand: string }[] };
   };
-  return browser?.mobile === false && !!browser.brands?.some(({ brand }) => brand === 'Chromium');
+  return (
+    browser?.mobile === false &&
+    browser.platform !== 'Android' &&
+    !!browser.brands?.some(({ brand }) => brand === 'Chromium')
+  );
 }
 
 export function createExtensionLink(ids: () => Promise<readonly string[]>): ExtensionLink {
