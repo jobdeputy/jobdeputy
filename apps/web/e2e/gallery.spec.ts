@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
 
 // The component gallery (#17): every loading state, checked on every device.
 
@@ -19,7 +19,7 @@ test('fits the screen', async ({ page }) => {
 });
 
 test('fits the screen with text at 200%', async ({ page }) => {
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await doubleText(page);
   await expectNoHorizontalScroll(page);
 });
 

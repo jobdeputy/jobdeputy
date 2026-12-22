@@ -4,9 +4,9 @@ import { confirmProfile, passResumeStep, skipToReview } from './checks.ts';
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
  * does not shift where its scrollbar was. The deployed CSP allows styles from the site's own files
- * only (infra/lib/web-stack.ts), which blocks the <style> Radix injects for this; the test build
- * sends no CSP, so the first test adds that directive to the page, and the second runs without
- * it, where Radix's own style does the work.
+ * only (packages/shared/src/web-csp.ts), which blocks the <style> Radix injects for this; the test
+ * build is served under the same CSP. The second test takes it off the page, as in local dev,
+ * where Radix's own style does the work.
  */
 
 // Headless Chromium hides its scrollbars; shown, on Linux (CI) they take room, as on Windows,
@@ -54,16 +54,6 @@ function scrollbarsTakeRoom(projectName: string) {
 test('under the site’s CSP, an open drawer keeps the page behind it still', async ({
   page,
 }, testInfo) => {
-  await page.route(
-    (url) => url.pathname === '/' || url.pathname === '/auth/callback',
-    async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({
-        response,
-        headers: { ...response.headers(), 'content-security-policy': "style-src 'self'" },
-      });
-    },
-  );
   // Counted in the page, by the standard event every browser fires when its CSP refuses a style.
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => {
@@ -100,6 +90,14 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
 test('without a CSP, Radix’s own style keeps the page still, and ours stands aside', async ({
   page,
 }) => {
+  await page.route(
+    (url) => url.pathname === '/' || url.pathname === '/auth/callback',
+    async (route) => {
+      const response = await route.fetch();
+      const { 'content-security-policy': _, ...headers } = response.headers();
+      await route.fulfill({ response, headers });
+    },
+  );
   const width = await openDrawerOnTallPage(page);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');

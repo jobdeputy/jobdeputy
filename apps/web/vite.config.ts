@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { siteCsp } from '@jobdeputy/shared/web-csp';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
@@ -22,7 +23,12 @@ export default defineConfig(({ mode }) => ({
   // Always this port: dev stacks let managed login return only to it (LOCAL_WEB_ORIGIN, #111).
   server: { port: 5173, strictPort: true },
   // Preview would follow the dev server's strictPort; it may move to a free port as before.
-  preview: { strictPort: false },
+  // The test build is served under the site's own policy, so a browser test fails on what the
+  // deployed site would refuse. Its API is the test's own, on this origin.
+  preview: {
+    strictPort: false,
+    ...(mode === 'e2e' ? { headers: { 'Content-Security-Policy': siteCsp() } } : {}),
+  },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

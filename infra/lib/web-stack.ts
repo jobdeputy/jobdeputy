@@ -1,3 +1,4 @@
+import { siteCsp } from '@jobdeputy/shared/web-csp';
 import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import {
   Annotations,
@@ -139,23 +140,10 @@ export function cognitoOrigin(region: string): string {
  * own origins: its API and its documents bucket (#33; a deploy-time value from the cell).
  */
 export const webCsp = (signInRegion?: string, cellOrigins?: string): string =>
-  [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    [
-      'connect-src',
-      "'self'",
-      ...(signInRegion ? [cognitoOrigin(signInRegion)] : []),
-      ...(cellOrigins ? [cellOrigins] : []),
-    ].join(' '),
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join('; ');
+  siteCsp([
+    ...(signInRegion ? [cognitoOrigin(signInRegion)] : []),
+    ...(cellOrigins ? [cellOrigins] : []),
+  ]);
 
 /**
  * Decision 0011: the web app as static files in a private S3 bucket behind CloudFront,

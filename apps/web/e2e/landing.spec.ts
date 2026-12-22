@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  doubleText,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   openHome,
@@ -126,7 +127,7 @@ test.describe('landing page', () => {
   test('keeps the header usable with text at 200%', async ({ page }) => {
     // Doubles the root font, so every rem-sized part grows (WCAG 1.4.4). Unlike a browser's
     // text-size setting it leaves the breakpoints where they are, so each device keeps its layout.
-    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await doubleText(page);
     const header = page.locator('header');
     const box = await header.boundingBox();
     if (!box) throw new Error('The header has no box.');

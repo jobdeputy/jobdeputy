@@ -51,7 +51,7 @@ export default defineConfig({
   },
   projects: projectsFor(deviceTier(process.env.E2E_DEVICES)),
   webServer: {
-    command: `vite build --mode e2e && vite preview --outDir dist-e2e --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `vite build --mode e2e && vite preview --mode e2e --outDir dist-e2e --host 127.0.0.1 --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}`,
     // Always build and serve fresh: reusing a server could test stale code.
     reuseExistingServer: false,
