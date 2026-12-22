@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertIcon, DocumentIcon, UploadIcon } from '@/components/icons.tsx';
@@ -16,6 +17,7 @@ import {
   ACCEPT,
   checkFile,
   type Document,
+  documentsQuery,
   isChecking,
   isUnusable,
   startingDocument,
@@ -188,6 +190,18 @@ function ResumeForm({
     const document = startingDocument(saved);
     return document ? { kind: 'document', document } : { kind: 'none' };
   });
+  // #682: the list this step starts from is read once, as the set-up opens: a résumé given or
+  // removed here is changed in it too, so going Back shows what was done, not an empty step.
+  const queries = useQueryClient();
+  const listed = useCallback(
+    (change: (list: Document[]) => Document[]) => {
+      const { queryKey } = documentsQuery(api);
+      // A read already on its way answers from before the change.
+      void queries.cancelQueries({ queryKey, exact: true });
+      queries.setQueryData<Document[]>(queryKey, (list) => list && change(list));
+    },
+    [api, queries],
+  );
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const { spoken, say, hush } = useSaying();
@@ -225,6 +239,12 @@ function ResumeForm({
 
   const polled = useDocument(held.kind === 'document' ? held.document : null, checkEvery);
   const document = held.kind === 'document' ? (polled.data ?? held.document) : null;
+  // Its latest status too: a ready résumé is still ready on Back, not being checked again.
+  const latest = polled.data;
+  useEffect(() => {
+    if (!latest) return;
+    listed((list) => list.map((each) => (each.documentId === latest.documentId ? latest : each)));
+  }, [latest, listed]);
   // The polling stopped because asking again can't help: nothing is being followed any more.
   const pollEnded = isFinal(polled.error) ? refusalText(polled.error) : null;
   const checking = document !== null && isChecking(document) && pollEnded === null;
@@ -264,12 +284,13 @@ function ResumeForm({
   /** The résumé is gone (removed here, or elsewhere): forgotten, the step starts over, and says so. */
   const cleared = useCallback(
     (document: Document, focus: boolean) => {
+      listed((list) => list.filter((each) => each.documentId !== document.documentId));
       setError(null);
       setRemoving(false);
       startOver(focus);
       say(fill(text.said.removed, { name: document.fileName }));
     },
-    [say, startOver, text],
+    [listed, say, startOver, text],
   );
 
   // Removed somewhere else while being followed here (a Remove under way here settles it itself).
@@ -313,6 +334,7 @@ function ResumeForm({
       return;
     }
     // In: the server checks it now (the API's next read says so too).
+    listed((list) => [sent.document, ...list]);
     flushSync(() => setHeld({ kind: 'document', document: sent.document }));
     keepFocus();
     say(fill(text.said.checking, { name }));

@@ -19,7 +19,12 @@ import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy } from '@/copy/index.ts';
 import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
-import { useDocuments } from '@/lib/api/documents.ts';
+import {
+  type Document,
+  documentsQuery,
+  startingDocument,
+  useDocuments,
+} from '@/lib/api/documents.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import {
@@ -299,10 +304,20 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     title.current?.focus();
   }, [index]);
   const queries = useQueryClient();
+  const resumeGiven = useRef<string | undefined>(undefined);
+  const [anyLevelSeen, setAnyLevelSeen] = useState(false);
   const next = () => {
     keep(answers);
-    // #547: another résumé may just have been given: what the one before it said is dropped.
-    if (index === 0) void queries.resetQueries({ queryKey: ['resume-suggestions'] });
+    if (index === 0) {
+      // #547: with another résumé, what the one before it said is dropped, and its level may show.
+      const list = queries.getQueryData<Document[]>(documentsQuery(api).queryKey) ?? [];
+      const given = startingDocument(list)?.documentId;
+      if (given !== resumeGiven.current) {
+        resumeGiven.current = given;
+        setAnyLevelSeen(false);
+        void queries.resetQueries({ queryKey: ['resume-suggestions'] });
+      }
+    }
     setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
   // Each screen's answers are saved when the person presses Continue (Skip saves nothing): to the
@@ -356,12 +371,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     window.addEventListener(SET_UP_HELP_EVENT, open);
     return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
   }, []);
-  const [anyLevelSeen, setAnyLevelSeen] = useState(false);
-  const back = () => {
-    // Back at the résumé, another may be given: its level is then shown from the start.
-    if (index === 1) setAnyLevelSeen(false);
-    setIndex(Math.max(index - 1, 0));
-  };
+  const back = () => setIndex((current) => Math.max(current - 1, 0));
   // #417: the résumé is read while the questions are answered: its location or phone number
   // names the country by the right-to-work screen.
   const read = useResumeSuggestions({ enabled: index > 0 });
