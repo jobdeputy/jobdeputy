@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openProfile, type Screen, searchShown, showScreen, toJobs } from './screens.ts';
+import { openProfile, SCREENS, type Screen, searchShown, showScreen, toJobs } from './screens.ts';
 
 /**
  * #650: a screen is shot only once everything on it has been read. The test build's reads take
@@ -64,6 +64,8 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     });
     // No waiting here: where the walk ends is where the shot is taken.
     expect(await reading.count()).toBe(0);
+    // The résumé's roles and schools too: they once said "None found." until they were read.
+    expect(await page.getByText('None found.').count()).toBe(0);
     expect(await page.getByRole('heading', { level: 3, name: 'Skills you’ll learn' }).count()).toBe(
       1,
     );
@@ -92,5 +94,24 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
       },
     );
     expect(await large.getByRole('link').count()).toBeGreaterThan(0);
+  });
+
+  test('the set-up’s roles: what the résumé says of them', async ({ page }) => {
+    const roles = SCREENS.find((screen) => screen.name === 'set-up-roles');
+    if (!roles?.steps) throw new Error('No set-up-roles screen');
+    const { steps } = roles;
+    await showScreen(page, {
+      ...roles,
+      steps: async (walked) => {
+        // Each read of the test build takes 2 s, not 200 ms, as if on a loaded runner.
+        await walked.evaluate(() => {
+          const wait = window.setTimeout.bind(window);
+          window.setTimeout = ((run: () => void, ms?: number) =>
+            wait(run, ms === 200 ? 2_000 : ms)) as typeof window.setTimeout;
+        });
+        await steps(walked);
+      },
+    });
+    expect(await page.getByLabel('Your level, from your résumé').count()).toBe(1);
   });
 });

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { markReads } from './lib/mark-reads.ts';
 import { watchErrors } from './lib/report-context.ts';
 import { keepScrollLock } from './lib/scroll-lock.ts';
 
@@ -11,6 +12,7 @@ if (!root) {
 }
 
 const queryClient = new QueryClient();
+if (import.meta.env.MODE === 'e2e') markReads(queryClient);
 keepScrollLock();
 // #164: the last errors, for a report of a problem.
 watchErrors();
