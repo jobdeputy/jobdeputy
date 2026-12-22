@@ -601,7 +601,11 @@ describe('Target roles on the Profile page', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Platform engineer' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
     await waitFor(() => expect(shownTitles()).toEqual(['Staff engineer', 'Engineering manager']));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Target roles' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Edit Target roles' }),
+      ),
+    );
     expect(await screen.findByText('Target roles saved.')).toBeTruthy();
     expect(await savedTitles(api)).toEqual(['Staff engineer', 'Engineering manager']);
   });

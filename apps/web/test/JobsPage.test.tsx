@@ -261,7 +261,7 @@ describe('Job matches: Find jobs (#49)', () => {
     type('boards.greenhouse.io/acme');
     findJobs();
     await waitFor(() => expect(fieldError()).toBe(said));
-    expect(document.activeElement).toBe(input());
+    await waitFor(() => expect(document.activeElement).toBe(input()));
   });
 });
 
@@ -289,7 +289,7 @@ describe('Job matches: when the free AI runs are used up (#49)', () => {
     await waitFor(() => expect(input().value).toBe(''));
     expect(screen.queryByRole('button', { name: 'Find jobs without AI scores' })).toBeNull();
     // The focus goes on to the field, not lost with the button.
-    expect(document.activeElement).toBe(input());
+    await waitFor(() => expect(document.activeElement).toBe(input()));
   });
 
   it('drops the offer when the link changes (it was for that link)', async () => {
