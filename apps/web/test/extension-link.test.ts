@@ -1,8 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExtensionLink } from '../src/lib/extension.ts';
 
 const A = 'a'.repeat(32);
 const B = 'b'.repeat(32);
+
+/** What a browser says it is (`userAgentData`: Chromium's only). */
+function stubBrowser(mobile: boolean, ...brands: string[]) {
+  vi.stubGlobal('navigator', {
+    userAgentData: { mobile, brands: brands.map((brand) => ({ brand })) },
+  });
+}
+
+beforeEach(() => {
+  stubBrowser(false, 'Not)A;Brand', 'Chromium', 'Google Chrome');
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -39,6 +50,20 @@ describe('the extension, as the page reaches it (#54 PR D3)', () => {
     expect(await createExtensionLink(async () => [A]).check()).toEqual({ state: 'missing' });
     vi.stubGlobal('chrome', undefined);
     expect(await createExtensionLink(async () => [A]).check()).toEqual({ state: 'missing' });
+  });
+
+  it('says so where the browser can’t have the extension: not Chromium, or a phone (#55)', async () => {
+    const check = () => createExtensionLink(async () => [A]).check();
+    stubBrowser(false, 'Chromium', 'Microsoft Edge');
+    expect(await check()).toEqual({ state: 'missing' });
+    stubBrowser(true, 'Chromium', 'Google Chrome');
+    expect(await check()).toEqual({ state: 'other-browser' });
+    // Firefox and Safari say nothing.
+    vi.stubGlobal('navigator', {});
+    expect(await check()).toEqual({ state: 'other-browser' });
+    // One that answers is there, whatever the browser says.
+    stubChrome({ [A]: () => ({ version: '1.2.0', signedIn: true }) });
+    expect(await check()).toMatchObject({ state: 'ready' });
   });
 
   it('finds the trusted ID that answers, and hands jobs to that one', async () => {

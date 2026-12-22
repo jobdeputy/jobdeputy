@@ -373,6 +373,7 @@ function autoState(
     );
   }
   if (extension.state === 'missing') return off(text.autoMissing);
+  if (extension.state === 'other-browser') return off(text.autoOtherBrowser);
   // An extension that doesn't say fills on Greenhouse alone.
   if (site && !(extension.sites ?? ['greenhouse']).includes(site)) return off(siteOff(site));
   return {

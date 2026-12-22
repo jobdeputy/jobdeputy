@@ -1806,6 +1806,8 @@ export const en = {
         'Opens the application and fills it in. Sign in to the JobDeputy extension from your browser’s toolbar first.',
       autoMissing:
         'Add the JobDeputy browser extension, and your deputy fills in this application for you.',
+      /** #55: a browser the extension isn't made for, or a phone. */
+      autoOtherBrowser: 'Autofill works in Chrome or Edge on a computer. Use Manual apply here.',
       /** Not a job site whose form the site can open. */
       autoNoSite:
         'Autofill opens Greenhouse, Lever and Ashby applications for now. Use Manual apply here.',
