@@ -1389,7 +1389,7 @@ export const en = {
       reading: 'Your deputy is reading {title}. It lands here in a moment.',
       /** Its search ended without it: closed meanwhile, or not a fit after all. */
       notKept:
-        '{title} wasn’t added: it may have closed, or it doesn’t fit your settings. You can still open its posting.',
+        '{title} wasn’t added: it may have closed, or it doesn’t fit your settings. Its posting says more.',
       failed: '{title} couldn’t be read just now. You can still open its posting.',
     },
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */

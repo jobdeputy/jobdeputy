@@ -82,6 +82,12 @@ describe('GET /me/first-jobs (#548)', () => {
     });
   });
 
+  it('searches the country too for a role whose own list of places is empty', async () => {
+    const { deps, search } = person({ roles: [{ ...ROLE, locations: [] }] });
+    expect(jobsOf(await route(event(), deps))).toHaveLength(1);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US' });
+  });
+
   it('keeps to the saved places and settings when there are some', async () => {
     const { deps, search } = person({
       settings: {

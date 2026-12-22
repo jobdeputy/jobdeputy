@@ -31,8 +31,12 @@ const text = copy.matchesPage.firstJobs;
 export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate: boolean }) {
   const api = useApi();
   const queries = useQueryClient();
-  const applied = useApplications().data;
-  const jobs = useFirstJobs(applied?.length === 0).data ?? [];
+  // Read since this came on: a job applied to in Matches a moment ago is not in the list kept.
+  const applications = useApplications();
+  const none = applications.isFetchedAfterMount && applications.data?.length === 0;
+  const first = useFirstJobs(none);
+  // A query turned off still gives what it last read.
+  const jobs = none ? (first.data ?? []) : [];
   const [sending, setSending] = useState<string | null>(null);
   /** The job asked for last, and its search. */
   const [asked, setAsked] = useState<{ job: FirstJob; crawlId: string } | null>(null);
@@ -56,7 +60,7 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
   // Its search ended and, Matches read again, this is still here: it brought no job.
   const unread =
     latest !== null &&
-    (latest.status === 'failed' ||
+    ((latest.status === 'failed' && latest.error?.code !== 'not_found') ||
       isStalled(latest) ||
       latest.extraction?.outcome === 'no_readable_jobs');
   const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;

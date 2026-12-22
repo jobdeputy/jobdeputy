@@ -107,7 +107,13 @@ export function firstSearch(
         : [];
   const { search } = searchWith(
     { limit: SEARCH_PAGE_MAX },
-    { ...saved, search: { ...saved.search, locations } },
+    {
+      // A role with an empty list of places is open to any, as Matches reads it: the person's own.
+      roles: saved.roles.map((role) =>
+        role.locations?.length === 0 ? { ...role, locations: undefined } : role,
+      ),
+      search: { ...saved.search, locations },
+    },
   );
   if (!search) return undefined;
   return { ...search, needsSponsorshipIn, link: addable };

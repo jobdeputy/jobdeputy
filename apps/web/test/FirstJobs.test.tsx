@@ -120,7 +120,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
   });
 
   const CLOSED =
-    'Backend engineer wasn’t added: it may have closed, or it doesn’t fit your settings. You can still open its posting.';
+    'Backend engineer wasn’t added: it may have closed, or it doesn’t fit your settings. Its posting says more.';
   const UNREAD = 'Backend engineer couldn’t be read just now. You can still open its posting.';
   const crawl = (over: object) => ({
     crawlId: 'c1',
@@ -136,7 +136,12 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
 
   it.each([
     ['found it doesn’t fit', {}, CLOSED],
-    ['failed', { status: 'failed' }, UNREAD],
+    ['failed', { status: 'failed', error: { code: 'timeout', message: 'Too slow' } }, UNREAD],
+    [
+      'found the posting gone',
+      { status: 'failed', error: { code: 'not_found', message: 'Not found' } },
+      CLOSED,
+    ],
     ['could not read the page', { extraction: { outcome: 'no_readable_jobs' } }, UNREAD],
     ['stalled', { status: 'queued', createdAt: LONG_AGO, finishedAt: undefined }, UNREAD],
   ])('says so when its search %s', async (_, over, words) => {
@@ -181,6 +186,27 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     await waitFor(() => expect(asked('/me/applications?')).toBe(true));
     await screen.findByRole('list', { name: 'Job titles' });
     expect(asked('/me/first-jobs')).toBe(false);
+  });
+
+  it('goes once they apply to the job just added, whatever was read before', async () => {
+    let applied: object[] = [];
+    const api = await person((method, path) =>
+      method === 'GET' && path.startsWith('/me/applications?') ? { jobs: applied } : undefined,
+    );
+    const queries = memory();
+    open(api, queries);
+    await section();
+    cleanup();
+    applied = [{ jobId: 'j1', title: 'Backend engineer', companyKey: 'x', locations: [] }];
+    open(api, queries);
+    expect(screen.queryByRole('region', { name: TITLE })).toBeNull();
+    await waitFor(() =>
+      expect(queries.getQueriesData({ queryKey: ['applications'] })[0]?.[1]).toMatchObject({
+        pages: [{ jobs: applied }],
+      }),
+    );
+    await screen.findByText('No matches yet');
+    expect(screen.queryByRole('region', { name: TITLE })).toBeNull();
   });
 
   it('never shows the list of the settings before', async () => {
