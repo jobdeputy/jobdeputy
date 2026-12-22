@@ -19,8 +19,8 @@ import { followLink, usePath } from '@/lib/router.ts';
  * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
  * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
- * and the social logos on the right (stacked on the left on phones): LinkedIn, YouTube and GitHub
- * link to our pages there, always in a new tab; Instagram has no page yet, so it is a logo only. From the landing page or the
+ * and the social logos on the right (stacked on the left on phones): LinkedIn, YouTube, GitHub and
+ * Instagram, each a link to our page there, always in a new tab. From the landing page or the
  * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
  * pages they open here.
  */
@@ -142,7 +142,7 @@ export function SiteFooter({
           <SocialLogo label={text.social.github} href={SOCIAL_PAGES.github}>
             <GitHubLogo />
           </SocialLogo>
-          <SocialLogo label={text.social.instagram}>
+          <SocialLogo label={text.social.instagram} href={SOCIAL_PAGES.instagram}>
             <InstagramLogo />
           </SocialLogo>
         </ul>
@@ -152,8 +152,8 @@ export function SiteFooter({
 }
 
 /**
- * One social logo in the bottom bar: a link to our page there (a new tab, which its name says) when
- * there is one (`href`), else the logo alone, with its name for a screen reader.
+ * One social logo in the bottom bar: a link to our page there, in a new tab, which its name says
+ * to a screen reader.
  */
 function SocialLogo({
   label,
@@ -161,30 +161,22 @@ function SocialLogo({
   children,
 }: {
   label: string;
-  href?: string;
+  href: string;
   children: ReactNode;
 }) {
-  const box = 'inline-flex size-11 items-center justify-center';
   return (
     <li>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener"
-          className={`${box} rounded-[9px] transition-colors duration-180 hover:text-green focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring focus-visible:outline-solid`}
-        >
-          {children}
-          <span className="sr-only">
-            {label} {copy.footer.newTabHint}
-          </span>
-        </a>
-      ) : (
-        <span className={box}>
-          {children}
-          <span className="sr-only">{label}</span>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener"
+        className="inline-flex size-11 items-center justify-center rounded-[9px] transition-colors duration-180 hover:text-green focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring focus-visible:outline-solid"
+      >
+        {children}
+        <span className="sr-only">
+          {label} {copy.footer.newTabHint}
         </span>
-      )}
+      </a>
     </li>
   );
 }

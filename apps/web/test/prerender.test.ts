@@ -93,6 +93,7 @@ describe('the public pages’ own HTML (#603)', () => {
       'https://www.linkedin.com/company/jobdeputy',
       'https://www.youtube.com/@jobdeputy',
       'https://github.com/jobdeputy',
+      'https://www.instagram.com/jobdeputy',
     ]);
     for (const page of site.publisher.sameAs) {
       expect(file('home.html')).toContain(`href="${page}"`);

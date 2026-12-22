@@ -34,6 +34,7 @@ export const SOCIAL_PAGES = {
   linkedin: 'https://www.linkedin.com/company/jobdeputy',
   youtube: 'https://www.youtube.com/@jobdeputy',
   github: 'https://github.com/jobdeputy',
+  instagram: 'https://www.instagram.com/jobdeputy',
 } as const;
 
 /** Every public page but the landing (`/`); the sitemap lists them too (#604, search-files.ts). */

@@ -28,7 +28,7 @@ What a crawler gets is decided in the code: the public pages' own files (`apps/w
 
 ## Our pages on other sites
 
-Each of our pages links the others, so a person who finds one finds the rest and a search engine ties them to jobdeputy.com (#765). Only the maintainer signs in to them, and nothing is posted from them without the maintainer asking.
+Each of our pages links the others, so a person who finds one finds the rest and a search engine ties them to jobdeputy.com (#765, #782). Only the maintainer signs in to them, and nothing is posted from them without the maintainer asking.
 
 | Page | Address | Where its links to the others are |
 |---|---|---|
@@ -36,5 +36,6 @@ Each of our pages links the others, so a person who finds one finds the rest and
 | GitHub | <https://github.com/jobdeputy> | the links line in `README.md`, the same line in the organisation's profile (`profile/README.md` in the `.github` repository), and the organisation's settings (*Social accounts*) |
 | LinkedIn | <https://www.linkedin.com/company/jobdeputy> | *Edit page*: the custom button (the website), and the end of the overview (LinkedIn shows those addresses as text, not links) |
 | YouTube | <https://www.youtube.com/@jobdeputy> | YouTube Studio, *Customisation*, *Profile*: *Links* |
+| Instagram | <https://www.instagram.com/jobdeputy> | *Edit profile*: the bio names the website as text. The profile's link field can only be changed in Instagram's phone app |
 
-**A new page** (Instagram is next: the footer shows its logo, not linked yet) gets a row here and its address in every place the last column names.
+**A new page** gets a row here and its address in every place the last column names.

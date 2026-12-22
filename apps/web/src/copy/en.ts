@@ -3317,7 +3317,6 @@ export const en = {
     copyright: '© {year} JobDeputy. All rights reserved.',
     /**
      * The bottom bar's right side: the social logos, each a link to our page there (a new tab).
-     * Instagram has no page yet, so its logo is not a link.
      */
     social: {
       label: 'Social media',

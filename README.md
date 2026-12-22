@@ -11,7 +11,7 @@
 
 **[Website](https://jobdeputy.com) · [Connect your AI](#connect-your-ai) · [How it works](#how-it-works) · [Run it yourself](#run-it-yourself) · [Docs](#documentation)**
 
-**[LinkedIn](https://www.linkedin.com/company/jobdeputy) · [YouTube](https://www.youtube.com/@jobdeputy)**
+**[LinkedIn](https://www.linkedin.com/company/jobdeputy) · [YouTube](https://www.youtube.com/@jobdeputy) · [Instagram](https://www.instagram.com/jobdeputy)**
 
 </div>
 
