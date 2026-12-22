@@ -28,7 +28,7 @@ describe('the signed-in app', () => {
   it('starts a new account (no profile yet: version 0) on the set-up, its résumé first (#473)', async () => {
     await renderApp(await signedIn());
     const title = await screen.findByRole('heading', { level: 1, name: FIRST });
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(screen.getByText('Step 1 of 6')).toBeTruthy();
     // Sign out stays; Report a problem waits for the app.
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
@@ -696,7 +696,7 @@ describe('the signed-in app', () => {
     const failed = await screen.findByRole('region', {
       name: /^Your search desk didn’t open\. Check your connection, then try again\./,
     });
-    expect(document.activeElement).toBe(failed);
+    await waitFor(() => expect(document.activeElement).toBe(failed));
     // Never a trap: Sign out is in the header.
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -785,7 +785,7 @@ describe('the signed-in app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
     expect(screen.getByLabelText('Last name').getAttribute('aria-invalid')).toBe('true');
-    expect(document.activeElement).toBe(screen.getByLabelText('First name'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('First name')));
     // What this screen saves (an earlier screen's save may still be finishing behind it).
     const mine = save.mock.calls.filter(
       ([method, path]) => method !== 'GET' && (path === '/me/profile' || path === '/me/applicant'),

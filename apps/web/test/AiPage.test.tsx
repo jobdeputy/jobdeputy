@@ -131,7 +131,7 @@ describe('the AI model page (#197)', () => {
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
     fireEvent.click(nav.getByRole('link', { name: 'AI model' }));
     const title = await screen.findByRole('heading', { level: 1, name: 'What runs your AI.' });
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/settings/ai');
     expect(document.title).toBe('AI model · JobDeputy');
     expect(nav.getByRole('link', { name: 'AI model' }).getAttribute('aria-current')).toBe('page');

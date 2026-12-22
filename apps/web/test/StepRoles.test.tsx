@@ -214,7 +214,7 @@ describe('Set it up, step 2: target roles', () => {
     const request = vi.spyOn(api, 'request');
     await continueOn();
     expect(screen.getByText('Add at least one role, or pick a suggestion.')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText('Job title'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Job title')));
     expect(onSaved).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });

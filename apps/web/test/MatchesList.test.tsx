@@ -856,7 +856,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     await waitFor(() => expect(document.activeElement).toBe(row));
     release();
     const said = await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
-    expect(document.activeElement).toBe(said);
+    await waitFor(() => expect(document.activeElement).toBe(said));
   });
 
   it('puts the job back at once on Undo, before the list is read again', async () => {

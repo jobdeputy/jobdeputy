@@ -78,8 +78,10 @@ describe('Application answers (#53)', () => {
   it('saves work authorization for the US, and goes back to the facts with Saved', async () => {
     const api = await onProfile();
     const form = await edit('Work authorization');
-    expect(document.activeElement).toBe(
-      within(form).getByLabelText('Can you legally work in the United States?'),
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(form).getByLabelText('Can you legally work in the United States?'),
+      ),
     );
     choose(form, 'Can you legally work in the United States?', 'yes');
     choose(form, 'Will you need visa sponsorship, now or in the future?', 'no');
@@ -269,7 +271,7 @@ describe('Application answers (#53)', () => {
     Object.defineProperty(start, 'validity', { value: { badInput: true }, configurable: true });
     save(form);
     expect(await within(form).findByText('Use a real date.')).toBeTruthy();
-    expect(document.activeElement).toBe(start);
+    await waitFor(() => expect(document.activeElement).toBe(start));
     expect((await applicant(api)).earliestStartDate).toBe('2027-01-04');
   });
 
@@ -387,7 +389,9 @@ describe('Your questions (#119)', () => {
     choose(form, 'Your answer, Question 2', 'a month');
     save(form);
     expect(await within(form).findByText('You have this question already.')).toBeTruthy();
-    expect(document.activeElement).toBe(within(form).getByLabelText('Question 2'));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(form).getByLabelText('Question 2')),
+    );
     expect((await questions(api)).version).toBe(0);
   });
 

@@ -138,7 +138,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     const rewrite = await section.findByRole('button', { name: 'Rewrite' });
     // Write had the focus: Rewrite, a new button in the letter's actions, takes it (round 3).
-    expect(document.activeElement).toBe(rewrite);
+    await waitFor(() => expect(document.activeElement).toBe(rewrite));
     expect(section.queryByText('Writing your cover letter…')).toBeNull();
     expect(section.getByText(/^Written .+, from your base résumé\.$/)).toBeTruthy();
     // Said once ready (the letter shows outside the status region).
