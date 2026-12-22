@@ -25,6 +25,8 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
  * CitiusTech's careers page links to its job list (which listed a US job that day); the list's own
  * address carries a token, so the link is the careers page, one click from Open Roles.
+ * #559: L&T Technology Services', Nokia's, KPIT's, EPAM's and Synopsys' India addresses were opened
+ * the same way on 2026-12-22 and seen to list India's jobs (Synopsys' search takes "India" after the keywords).
  * #557: L&T Technology Services, Apexon, ERP Analysts, Synopsys, Denken Solutions and Infomatics were
  * opened the same way on 2026-12-22, each address as written here, and seen to list US jobs. L&T's
  * and Synopsys' take the keywords with the United States; the other four are small boards of US
@@ -512,6 +514,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'L&T Technology Services',
     url: 'https://jobs.ltts.com/search/',
     search: { keywords: 'q', with: { optionsFacetsDD_country: 'US' }, plus: true },
+    abroad: {
+      IN: {
+        url: 'https://jobs.ltts.com/search/',
+        search: { keywords: 'q', with: { optionsFacetsDD_country: 'IN' }, plus: true },
+      },
+    },
     weight: 108,
   },
   {
@@ -548,6 +556,9 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'EPAM',
     url: 'https://careers.epam.com/en/jobs/united_states_of_america',
     search: { keywords: 'query' },
+    abroad: {
+      IN: { url: 'https://careers.epam.com/en/jobs/india', search: { keywords: 'query' } },
+    },
     weight: 88,
   },
   {
@@ -593,6 +604,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'Synopsys',
     url: 'https://synopsys.avature.net/careers/SearchJobs',
     search: { inPath: '/{words}', with: { '2001': '21399', listFilterMode: '1' } },
+    abroad: {
+      IN: {
+        url: 'https://synopsys.avature.net/careers/SearchJobs',
+        search: { inPath: '/{words}%20India' },
+      },
+    },
     weight: 73,
   },
   {
@@ -617,12 +634,24 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'KPIT',
     url: 'https://www.kpit.com/job-listing/',
     search: { with: { search: 'software', country: 'United States' }, plus: true },
+    abroad: {
+      IN: {
+        url: 'https://www.kpit.com/job-listing/',
+        search: { with: { search: 'software', country: 'India' }, plus: true },
+      },
+    },
     weight: 64,
   },
   {
     company: 'Nokia',
     url: 'https://jobs.nokia.com/en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://jobs.nokia.com/en/sites/CX_1/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
+    },
     weight: 62,
   },
   {

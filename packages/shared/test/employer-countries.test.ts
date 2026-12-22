@@ -76,7 +76,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(54);
+    expect(india).toHaveLength(59);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -492,7 +492,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     const us = Object.fromEntries(built(employersFor('US', ALL)));
     const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
-    expect(withIn).toHaveLength(20);
+    expect(withIn).toHaveLength(25);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
       if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
@@ -621,7 +621,9 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
     const before = ALL.filter((e) => !added.has(e.company));
     const beforeAbroad: AbroadEmployer[] = [
       ...ABROAD_SITES,
-      ...EMPLOYER_SITES.filter((e) => added.has(e.company) && e.abroad).map((e) => ({
+      ...EMPLOYER_SITES.filter(
+        (e) => added.has(e.company) && e.abroad && !INDIA_559.has(e.company),
+      ).map((e) => ({
         company: e.company,
         abroad: e.abroad ?? {},
       })),
@@ -633,9 +635,14 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
         l.url,
       ]);
     for (const country of ['GB', 'IN'] as const) {
-      expect(built(employersFor(country, ALL, ABROAD_SITES)), country).toEqual(
-        built(employersFor(country, before, beforeAbroad)),
+      // #559's later India addresses aside.
+      const now = built(employersFor(country, ALL, ABROAD_SITES)).filter(
+        ([company]) => !INDIA_559.has(company as string),
       );
+      const then = built(employersFor(country, before, beforeAbroad)).filter(
+        ([company]) => country === 'GB' || !INDIA_559.has(company as string),
+      );
+      expect(now, country).toEqual(then);
     }
     expect(Object.fromEntries(built(employersFor('GB', ALL, ABROAD_SITES))).KPMG).toBe(
       'https://experienced.kpmgcareers.co.uk/search/?q=software%20engineer',
@@ -845,5 +852,53 @@ describe('5 more UK addresses opened in a browser (#558, batch 4)', () => {
       )[0]?.url;
     expect(page('Tesco')).toBe('https://careers.tesco.com/en_GB/careers/SearchJobs');
     expect(page('Electronic Arts')).toBe('https://jobs.ea.com/en_US/careers/SearchJobs');
+  });
+});
+
+/** #559: India addresses for 5 US employers, opened the same way on 2026-12-22, at their India rank. */
+const INDIA_559_CHECKED: Readonly<Record<string, readonly [number, string]>> = {
+  'L&T Technology Services': [
+    33,
+    'https://jobs.ltts.com/search/?q=software+engineer&optionsFacetsDD_country=IN',
+  ],
+  Nokia: [
+    51,
+    'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=India',
+  ],
+  KPIT: [60, 'https://www.kpit.com/job-listing/?search=software&country=India'],
+  EPAM: [72, 'https://careers.epam.com/en/jobs/india?query=software%20engineer'],
+  Synopsys: [99, 'https://synopsys.avature.net/careers/SearchJobs/software%20engineer%20India'],
+};
+const INDIA_559 = new Set(Object.keys(INDIA_559_CHECKED));
+
+describe('5 India addresses opened in a browser (#559)', () => {
+  const india = employersFor('IN', ALL, ABROAD_SITES);
+
+  it('gives each one for India, as it was opened, at its India rank', () => {
+    const given = Object.fromEntries(
+      largeEmployerBridges(india, { keywords: 'software engineer' }).map((l) => [l.company, l.url]),
+    );
+    for (const [company, [rank, url]] of Object.entries(INDIA_559_CHECKED)) {
+      expect(given[company], company).toBe(url);
+      expect(IN_EMPLOYERS[company], company).toBe(rank);
+    }
+  });
+
+  it('leaves their US addresses as they were', () => {
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect(us.Nokia).toBe(
+      'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+    );
+    expect(us.EPAM).toBe(
+      'https://careers.epam.com/en/jobs/united_states_of_america?query=software%20engineer',
+    );
+    expect(us.Synopsys).toBe(
+      'https://synopsys.avature.net/careers/SearchJobs/software%20engineer?2001=21399&listFilterMode=1',
+    );
   });
 });
