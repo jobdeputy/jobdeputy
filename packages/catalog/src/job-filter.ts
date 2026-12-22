@@ -19,9 +19,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
 /**
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
- * `pay_not_stated`. #619: 4 compares a saved place's region.
+ * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
+ * engineer", "SDE-2" and "Dev Ops" as their other spellings.
  */
-export const FILTER_VERSION = 4;
+export const FILTER_VERSION = 5;
 
 export type Seniority =
   | 'intern'
@@ -213,6 +214,7 @@ const CANONICAL: Record<string, string> = {
   fullstack: 'full stack',
   'full-stack': 'full stack',
   devops: 'dev ops',
+  'dev-ops': 'dev ops',
   qa: 'quality assurance',
   ml: 'machine learning',
   ai: 'artificial intelligence',
@@ -265,6 +267,9 @@ function bareWord(word: string): string {
   return word.slice(start, end);
 }
 
+/** #693: a short form with its grade ("SDE-2", "SDE2", "SWE-III"): two words, as in "SDE 2". */
+const GRADED = /^(swe|sde|sdet|sre|mle)(?:-?([1-9])|-(i{1,3}|iv|v))$/;
+
 export function tokens(text: string): string[] {
   const words = text
     .normalize('NFKD')
@@ -274,9 +279,18 @@ export function tokens(text: string): string[] {
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
     .map(bareWord)
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap((word) => {
+      const graded = GRADED.exec(word);
+      return graded ? [graded[1] ?? '', graded[2] ?? graded[3] ?? ''] : [word];
+    });
   const out: string[] = [];
-  for (const word of words) {
+  for (const [at, word] of words.entries()) {
+    // #693: "Dev Ops" is DevOps, not a developer.
+    if (word === 'dev' && words[at + 1] === 'ops') {
+      out.push(word);
+      continue;
+    }
     const canonical = CANONICAL[word];
     if (canonical !== undefined) {
       out.push(...canonical.split(' '));
@@ -292,9 +306,18 @@ export function tokens(text: string): string[] {
   return out.map((w) => EQUIVALENT[w] ?? w);
 }
 
-/** The words a title must contain: no level or filler words (unless it is only those). */
+/**
+ * The words a title must contain: no level or filler words (unless it is only those). #693: nor the
+ * "development" of "Software development engineer", which most employers leave out. Only there: a
+ * "Business development manager" needs it, and a job's own title keeps it (`tokens`).
+ */
 function titleWords(title: string): string[] {
-  const all = tokens(title).filter((w) => !STOP_WORDS.has(w));
+  const all = tokens(title)
+    .filter(
+      (w, i, words) =>
+        w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
+    )
+    .filter((w) => !STOP_WORDS.has(w));
   const core = all.filter((w) => !LEVEL_WORDS.has(w));
   return core.length > 0 ? core : all;
 }
