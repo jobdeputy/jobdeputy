@@ -1030,7 +1030,9 @@ export function isInPlace(location: FilterJob['locations'][number], place: Filte
 function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
   if (places.length === 0 || job.locations.length === 0) return 'unknown';
   const remote = isRemote(job);
-  if (remote && places.some((place) => job.remoteCountries?.includes(place.country))) return 'yes';
+  // One place of the text may be the remote one: "Remote (US); Toronto, Canada".
+  const { workplace: _, ...where } = job;
+  if (remote && places.some((place) => isOpenRemotely(where, [place.country]))) return 'yes';
   let unknown = false;
   for (const location of job.locations) {
     for (const place of places) {
@@ -1090,19 +1092,15 @@ export function isOpenRemotely(
   if (job.workplace === 'remote') return true;
   const asked = (country: string) => countries.length === 0 || countries.includes(country);
   if (job.remoteCountries?.length) return job.remoteCountries.some(asked);
-  return job.locations.some(({ text, country = countryInText(text) }) => {
-    if (!AT_HOME.test(text) || NOT_AT_HOME.test(text)) return false;
-    return country === undefined || asked(country);
+  // "San Francisco (Hybrid); Remote (US)": each place says it for itself.
+  return job.locations.some(({ text, country: own }) => {
+    const places = text.split(/[;|]/);
+    return places.some((place) => {
+      if (!AT_HOME.test(place) || NOT_AT_HOME.test(place)) return false;
+      const country = countryInText(place) ?? own;
+      return country === undefined || asked(country);
+    });
   });
-}
-
-/** The countries a person looks in: each role's own places, else the settings'. Empty: any. */
-function countriesWanted({ roles, search }: FilterProfile): string[] {
-  const shared = search?.locations ?? [];
-  const each = roles.length > 0 ? roles.map((role) => role.locations ?? shared) : [shared];
-  return each.some((places) => places.length === 0)
-    ? []
-    : [...new Set(each.flat().map((place) => place.country))];
 }
 
 // --- Job type ---
@@ -1331,15 +1329,20 @@ function judge(
   const global: FilterReason[] = [];
   const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
   if (unwanted !== undefined) global.push(excludedWord(unwanted));
-  if (
-    search &&
+  // #784: a job typed hybrid may be remote too, in the countries of the role it matches.
+  const typedOff =
+    search !== undefined &&
     search.workplace.length > 0 &&
-    job.workplace &&
-    !search.workplace.includes(job.workplace) &&
-    !(search.workplace.includes('remote') && isOpenRemotely(job, countriesWanted(profile)))
-  ) {
-    global.push('workplace');
-  }
+    job.workplace !== undefined &&
+    !search.workplace.includes(job.workplace);
+  const remoteToo = typedOff && search.workplace.includes('remote') && isOpenRemotely(job, []);
+  if (typedOff && !remoteToo) global.push('workplace');
+  const wrongWorkplace = (places: FilterPlace[]) =>
+    remoteToo &&
+    !isOpenRemotely(
+      job,
+      places.map((place) => place.country),
+    );
   if (search && search.employmentTypes.length > 0) {
     const types = jobTypes(job);
     if (types.length > 0 && !types.some((type) => search.employmentTypes.includes(type)))
@@ -1359,7 +1362,9 @@ function judge(
   if (candidates.length === 0) {
     // No roles and no headline: skills in the title add a reason; nothing is dropped for
     // lacking one (titles rarely name skills). The search settings still apply.
-    if (placesMatch(job, search?.locations ?? []) === 'no') global.push('place');
+    const places = search?.locations ?? [];
+    if (wrongWorkplace(places)) global.push('workplace');
+    if (placesMatch(job, places) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
     const skill = skills.some((s) => containsPhrase(jobWords, s.words));
     return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
@@ -1388,6 +1393,7 @@ function judge(
         reasons.push('seniority');
       }
     }
+    if (wrongWorkplace(c.places)) reasons.push('workplace');
     if (placesMatch(job, c.places) === 'no') reasons.push('place');
     if (reasons.length === 0) matched.push(c);
     else closest ??= reasons;
@@ -1397,7 +1403,7 @@ function judge(
   if (matched.length === 0 && profile.roles.length === 0) {
     const places = search?.locations ?? [];
     const skill = skills.some((s) => containsPhrase(jobWords, s.words));
-    if (skill && placesMatch(job, places) !== 'no') {
+    if (skill && !wrongWorkplace(places) && placesMatch(job, places) !== 'no') {
       matched.push({
         ...candidates[0],
         priority: DEFAULT_PRIORITY,

@@ -1060,6 +1060,9 @@ describe('a remote place beside the workplace (#784)', () => {
     ['hybrid', ['Hybrid Remote, Austin, TX'], ['remote'], false],
     ['onsite', ['Austin, TX (Non-remote)'], ['remote'], false],
     ['onsite', ['Anywhere, USA'], ['remote'], false],
+    ['hybrid', ['Remote (US); Toronto, Canada'], ['remote'], true],
+    ['hybrid', ['Remote (Canada); Austin, TX'], ['remote'], false],
+    ['hybrid', ['San Francisco (Hybrid); Remote (US)'], ['remote'], true],
   ] as const)('typed %s at %j, for %j: kept %s', (workplace, places, wanted, kept) => {
     const found = job('Engineer', { workplace, locations: places.map((text) => ({ text })) });
     const p = profile({ roles: [], search: search({ workplace: [...wanted], locations: HOME }) });
@@ -1085,6 +1088,18 @@ describe('the countries a job is open to remotely (#784)', () => {
   it('counts them, though no place says remote', () => {
     expect(verdict(at(['US']), wants(undefined, 'US'))).toBe('candidate title_match');
     expect(verdict(at(['CA']), wants(undefined, 'US'))).toBe('not_relevant workplace');
+  });
+
+  it('asks it of the role the job matches, not of another role', () => {
+    const p = profile({
+      roles: [
+        role({ title: 'Backend Engineer', locations: [{ country: 'US' }] }),
+        role({ roleId: 'r2', title: 'Data Analyst', locations: [{ country: 'CA' }] }),
+      ],
+      search: search({ workplace: ['remote'] }),
+    });
+    expect(verdict(at(['CA']), p)).toBe('not_relevant workplace');
+    expect(verdict(at(['US']), p)).toBe('candidate title_match');
   });
 
   it('reads a role’s own places before the settings’', () => {
