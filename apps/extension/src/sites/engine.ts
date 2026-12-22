@@ -35,6 +35,8 @@ export interface Slot {
   empty(): boolean;
   /** What it holds now, as the person reads it ("" for nothing); none where it's never saved. */
   answer?(): string;
+  /** Text: its box when the answer is a long one, which AI may draft (#160). */
+  long?: HTMLTextAreaElement;
   /** Text: put the value in. Whether it took. */
   setText?(value: string): boolean;
   /** A file: attach it. Whether it took. */

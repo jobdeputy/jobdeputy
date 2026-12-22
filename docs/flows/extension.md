@@ -132,7 +132,7 @@ sequenceDiagram
 - Lever's form is plain HTML: each `.application-question` is a slot (text, native list, radio buttons, checkboxes, the résumé, the place search: typed, then the one listed place that is the person's city, pressed). Ashby's is React: each `[data-field-path]` entry (the form and, beside it, the self-ID survey) is a slot (text, Yes and No buttons, radio groups, checkbox groups, the place search, a date). Lever's and Ashby's own fields are known by name or path (`full_name`: the first and last names; `race_survey`: a race list naming Hispanic or Latino with each race; the US self-ID questions); every other question by its label, as on Greenhouse.
 - An Ashby place search that lists only countries (a company may ask for one) lists nothing for a city: then the person's country is searched, and chosen only when it's listed as it is.
 - The same rules as Greenhouse's filler: never submits, never changes what the person answered, never guesses (one matching option or none), several answers and consents left for the person.
-- Lever's page after a submit (`/<company>/<id>/thanks`) offers "Mark as applied?" and "Save N new answers" as Greenhouse's does. The answers are read as the person clicks Lever's Submit (`src/sites/new-answers.ts`): the button only starts a CAPTCHA, whose script sends the form later. Ashby has no page of its own after a submit, so neither is offered there. Auto apply opens both sites' forms once the person has turned the site on ([below](#auto-apply-and-recording-the-application-54-pr-d)). Not yet: AI drafts on their forms.
+- Lever's page after a submit (`/<company>/<id>/thanks`) offers "Mark as applied?" and "Save N new answers" as Greenhouse's does. The answers are read as the person clicks Lever's Submit (`src/sites/new-answers.ts`): the button only starts a CAPTCHA, whose script sends the form later. Ashby has no page of its own after a submit, so neither is offered there. Auto apply opens both sites' forms once the person has turned the site on ([below](#auto-apply-and-recording-the-application-54-pr-d)). AI drafts of a form's long questions work on both ([below](#ai-drafts-of-a-forms-open-questions-160)); SmartRecruiters' forms have none.
 
 ### SmartRecruiters (#553)
 
@@ -145,6 +145,8 @@ The same flow on `jobs.smartrecruiters.com/oneclick-ui/company/<company>/publica
 - SmartRecruiters may show a CAPTCHA to browsers it takes for bots. The filler does nothing about one: it's the person's.
 
 ## AI drafts of a form's open questions (#160)
+
+On Lever's and Ashby's forms too (#54, `src/sites/drafts.ts`): the same run, with each site's long answers from its slots (`Slot.long`). Lever's form page has no description, so on the person's click the page script reads the posting's own page on the same site (no cookies, 10 seconds at most) and takes the job from its schema.org `JobPosting`. A page that can't be read asks for nothing, so no AI run is spent.
 
 After a fill, the panel offers **Draft N answers with AI** while the form has open long answers (text areas `draftable` allows: no rule, profile field or saved answer covers them; never legal, consent, self-ID, security-code or factual questions such as referrals, visas, pay, dates or how they heard). One click is one AI run (the person's AI setting chooses the model).
 
