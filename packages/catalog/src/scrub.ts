@@ -64,7 +64,7 @@
  *
  * Known gaps (`KNOWN_GAPS` in `scrub-517-names.test.ts`): where the words may as well name a
  * company or a product ("Follow …", "Connect with …"), a name whose first name is not in
- * `FIRST_NAMES`; a number in words; a phone broken over two lines; an address written backwards.
+ * `FIRST_NAMES`; an address written backwards.
  * A company named like a person that is not in `NOT_PEOPLE`, and "Austin" and other cities that
  * are also first names after "report to", are taken as people.
  */
@@ -72,6 +72,7 @@
 import {
   ACCOUNT,
   ASKED_AT_EMAIL,
+  BRACKETED_DOMAIN_EMAIL,
   DASHED_EMAIL,
   DOTTED_AT_EMAIL,
   EMAIL,
@@ -79,6 +80,7 @@ import {
   LETTERS_EMAIL,
   MAIL_OR_TEL,
   PROFILE,
+  RECRUITERS_PAGE,
   removePhones,
   SOCIAL_AFTER,
   SOCIAL_BEFORE,
@@ -108,7 +110,7 @@ const CONTACT_LINE_CHARS = 300;
 
 /** An at sign, in any of the ways the email patterns read one: most lines hold none. */
 const MAY_HOLD_AN_EMAIL =
-  /@|%40|&#|&commat|(?<!\p{L})(?:at|ät|arobase|arroba|chiocciola)(?!\p{L})|[[(]a[\])]/iu;
+  /@|%40|&#|&commat|(?<!\p{L})(?:at|ät|arobase|arroba|chiocciola|zavin[aá][cč]|małpa|malpa|kukac)(?!\p{L})|[[(]a[\])]/iu;
 
 /** Stands where contact data was, until the names beside it are gone too. A private-use character. */
 const MARK = '\uE000';
@@ -141,7 +143,14 @@ function normalise(text: string): string {
     // Letters and digits in circles or a mathematical face, and the digits of other scripts,
     // read as plain ones (`𝟒𝟏𝟓`, `ⓙane@…`, `٤١٥`).
     .replace(/[\u24B6-\u24E9\u{1D400}-\u{1D7FF}]/gu, (char) => char.normalize('NFKC'))
-    .replace(/(?![0-9])\p{Nd}/gu, asciiDigit);
+    .replace(/(?![0-9])\p{Nd}/gu, asciiDigit)
+    // A recruiter's initials in LinkedIn's own tag (`#LI-JD1`; `#LI-Remote` says something).
+    .replace(/(?<![\p{L}\p{N}])#LI-[A-Z]{2,3}\d{0,3}(?![\p{L}\p{N}])/gu, '')
+    // A labelled phone broken over two lines after its area code ("Phone: 415" / "555-0100").
+    .replace(
+      /(?<=(?<![\p{L}\p{N}])(?:phone|tel|telephone|mobile|cell|call)[^\n\p{L}\d]{0,4}(?:\+?1[ .-]?)?\(?\d{3}\)?)\n(?=\d{3}[ .-]\d{4}(?!\d))/giu,
+      '-',
+    );
   if (!read.includes('@')) return read;
   // An address broken over two lines at its @ is one address: a line that is only its local
   // part over `@example.com` (`jane.doe<br>@example.com`), or a line ending in its `@`. A line
@@ -204,7 +213,11 @@ function namedAcrossLines(lines: readonly string[]): Set<number> {
 /** "Kind regards, Jane Doe": a sign-off and its writer on one line. */
 function signedInLine(line: string): boolean {
   const comma = /^([^,!.]{3,40})[,!.]\s*(?=\p{Lu})/u.exec(line);
-  if (comma === null || !SIGN_OFF.test(comma[1] ?? '')) return false;
+  // "We look forward to your application! Rosa": here only, where a first name must follow. On a
+  // line of its own it stands over headings and the company's name.
+  const signs = (words: string) =>
+    SIGN_OFF.test(words) || /^(?:we |i )?look forward to your application$/iu.test(words);
+  if (comma === null || !signs(comma[1] ?? '')) return false;
   // "Best, Brightest": only a sign-off that is nothing else takes any name of two words.
   const surely = /regards|sincerely|yours|grüß|saludo|cordial|saluti/iu.test(comma[1] ?? '');
   const rest = line.slice(comma[0].length);
@@ -356,6 +369,8 @@ export function scrubPersonalData(text: string): string {
     strip(MAIL_OR_TEL);
     strip(PROFILE);
     strip(SOCIAL_PROFILE);
+    strip(RECRUITERS_PAGE);
+    strip(BRACKETED_DOMAIN_EMAIL);
     if (MAY_HOLD_AN_EMAIL.test(line)) {
       strip(EMAIL);
       strip(SPELLED_EMAIL);
