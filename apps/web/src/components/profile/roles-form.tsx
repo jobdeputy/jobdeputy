@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { titlesFor } from '@/lib/title-suggestions.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useTypingPlaceholder } from '@/lib/use-typing-placeholder.ts';
 import { cn } from '@/lib/utils.ts';
@@ -82,19 +83,7 @@ export function RolesForm({
   // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
   const [suggesting, setSuggesting] = useState(false);
   const [active, setActive] = useState(0);
-  const query = clean(draft).toLowerCase();
-  const matches = query
-    ? text.suggestions
-        .filter(
-          (title) =>
-            title
-              .toLowerCase()
-              .split(/[\s/-]+/)
-              .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
-        )
-        .filter((title) => !same(title, query))
-        .slice(0, 3)
-    : [];
+  const matches = titlesFor(draft, { titles: text.suggestions, shortForms: text.shortForms });
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
     setSuggesting(false);
@@ -528,7 +517,8 @@ export function RolesForm({
                 onClick={() => {
                   if (!pending) pickSuggestion(title);
                 }}
-                onMouseEnter={() => setActive(index)}
+                // Moved, not entered: a list opening under a still mouse must not change what Enter picks.
+                onMouseMove={() => setActive(index)}
                 className={cn(
                   'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
                   index === active && 'bg-green-soft',

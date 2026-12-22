@@ -95,6 +95,36 @@ describe('the signed-in app', () => {
     });
   });
 
+  it('offers titles for a short form, and Enter adds the first; a full title is added as typed (#436)', async () => {
+    await renderApp(await signedIn(), {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    const field = await screen.findByRole('combobox', { name: 'Job title' });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'SWE' } });
+    const offered = () =>
+      within(screen.getByRole('listbox', { name: 'Suggested job titles' })).getAllByRole('option');
+    expect(offered().map((option) => option.textContent)).toEqual(['Software engineer']);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const chosen = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value);
+    expect(chosen()).toEqual(['Software engineer']);
+    fireEvent.change(field, { target: { value: 'Product manager' } });
+    expect(screen.queryByRole('listbox', { name: 'Suggested job titles' })).toBeNull();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(chosen().sort()).toEqual(['Product manager', 'Software engineer']);
+    // The list opening under a still mouse changes nothing; the mouse moving over a title does.
+    fireEvent.change(field, { target: { value: 'data' } });
+    const [first, second] = offered();
+    fireEvent.mouseEnter(second as HTMLElement);
+    expect(first?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.mouseMove(second as HTMLElement);
+    expect(second?.getAttribute('aria-selected')).toBe('true');
+  });
+
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
       const api = createFakeApi({ delay: 0, checkMs: 0 });

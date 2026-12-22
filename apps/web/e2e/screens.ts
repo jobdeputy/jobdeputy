@@ -94,6 +94,14 @@ export const SCREENS: Screen[] = [
   { name: 'set-up', path: '/', open: 'Get started free', still: true },
   // The job titles with a typed title and a picked one chosen.
   { name: 'set-up-roles', path: '/', open: 'Get started free', still: true, steps: toStepRoles },
+  // #436: the titles offered for a short form being typed.
+  {
+    name: 'set-up-roles-suggested',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toSuggestedRoles,
+  },
   // The résumé: the drop zone; a file being checked (the deputy at work); a ready résumé.
   { name: 'set-up-resume', path: '/', open: 'Get started free', still: true, steps: toStepResume },
   {
@@ -861,6 +869,13 @@ async function toStatus(page: Page) {
 async function skipTo(page: Page, next: string | RegExp) {
   // #429, #439: clicks again if the card redraws under the click.
   await moveToStep(page, 'Skip', next);
+}
+
+async function toSuggestedRoles(page: Page) {
+  await toStatus(page);
+  await skipTo(page, /kind of roles/);
+  await page.getByRole('combobox', { name: 'Job title' }).fill('SDE');
+  await page.getByRole('option', { name: 'Software engineer in test' }).waitFor();
 }
 
 async function toStepRoles(page: Page) {

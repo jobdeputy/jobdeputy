@@ -1041,27 +1041,67 @@ export const en = {
       ],
       /** Trial: the name of the set-up's own suggestion list under the field. */
       suggestionsLabel: 'Suggested job titles',
-      /** Offered as the person types. */
+      /**
+       * Offered as the person types, three at a time in this order: the likeliest first (#436: by
+       * judgement, not yet counted in the catalog), with the US and UK words for a job.
+       */
       suggestions: [
         'Software engineer',
         'Senior software engineer',
-        'Staff engineer',
-        'Principal engineer',
-        'Product engineer',
-        'Engineering manager',
+        'Software developer',
+        'Full-stack engineer',
         'Backend engineer',
         'Frontend engineer',
-        'Full-stack engineer',
-        'Platform engineer',
-        'Site reliability engineer',
         'Data engineer',
+        'Data scientist',
+        'Data analyst',
+        'AI engineer',
+        'Applied AI engineer',
         'Machine learning engineer',
+        'DevOps engineer',
+        'Cloud engineer',
+        'Site reliability engineer',
+        'Platform engineer',
+        'Product manager',
+        'AI product manager',
+        'Technical program manager',
+        'Engineering manager',
+        'Engineering lead',
+        'QA engineer',
+        'Test engineer',
+        'Software engineer in test',
         'Mobile engineer',
         'Security engineer',
+        'Product engineer',
+        'Product designer',
+        'Solutions engineer',
         'Solutions architect',
-        'Technical program manager',
-        'Product manager',
+        'Forward deployed engineer',
+        'Staff engineer',
+        'Principal engineer',
       ],
+      /**
+       * #436: what people type for a title (lowercase, spaces for hyphens), and the title offered:
+       * one the job filter matches widely. "Software development engineer" (SDE, common in India)
+       * is offered as "Software engineer", which finds SDE jobs too; as a role of its own it finds
+       * only jobs with "development" in the title.
+       */
+      shortForms: {
+        swe: 'Software engineer',
+        sde: 'Software engineer',
+        'software development engineer': 'Software engineer',
+        sdet: 'Software engineer in test',
+        sre: 'Site reliability engineer',
+        ml: 'Machine learning engineer',
+        mle: 'Machine learning engineer',
+        pm: 'Product manager',
+        tpm: 'Technical program manager',
+        em: 'Engineering manager',
+        fde: 'Forward deployed engineer',
+        fullstack: 'Full-stack engineer',
+        'back end': 'Backend engineer',
+        'front end': 'Frontend engineer',
+      },
       empty: 'Type a job title first, or pick one below.',
       duplicate: '{title} is already on your list.',
       full: 'You can add up to {max} roles. Remove one to add another.',
