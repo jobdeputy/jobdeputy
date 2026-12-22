@@ -139,13 +139,13 @@ const JOB_TYPES: readonly (readonly [EmploymentType, Words[]])[] = [
   ['temporary', phrases('temp to perm', 'temp to hire', 'temporary', 'seasonal', 'temp')],
 ];
 /** "Internship Program Manager" runs the interns' programme: there the word stays. */
-const INTERNS_OF_THE_ROLE = new Set(
+export const INTERNS_OF_THE_ROLE: ReadonlySet<string> = new Set(
   'program programs programme programmes coordinator manager director recruiter recruiting recruitment specialist office supervisor'.split(
     ' ',
   ),
 );
 /** "Contract Manager" and "Contracts Administrator" are roles: there the word stays. */
-const CONTRACT_ROLES = new Set(
+export const CONTRACT_ROLES: ReadonlySet<string> = new Set(
   'manager administrator specialist analyst negotiator attorney officer lawyer coordinator associate director counsel paralegal management compliance law'.split(
     ' ',
   ),

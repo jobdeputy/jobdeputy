@@ -12,7 +12,13 @@
  */
 
 import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
-import { LEVEL_OF_THE_ROLE, NOT_PEOPLE_MANAGERS, SENIOR_OF_THE_ROLE } from './classify/clean.js';
+import {
+  CONTRACT_ROLES,
+  INTERNS_OF_THE_ROLE,
+  LEVEL_OF_THE_ROLE,
+  NOT_PEOPLE_MANAGERS,
+  SENIOR_OF_THE_ROLE,
+} from './classify/clean.js';
 import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
@@ -1066,34 +1072,50 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
 
 // --- Job type ---
 
-const PART_TIME = /\bpart[- ]?time\b/i;
-/** Shifts as needed: no full-time job, and as well part time as temporary or contract work. */
-const AS_NEEDED = /\b(?:per[- ]diem|prn)\b/i;
-const TEMPORARY = /\b(?:temporary|temp|seasonal)\b/i;
-const CONTRACT = /\b(?:contract|contractor|fixed[- ]term)\b/i;
-const FULL_TIME = /\bfull[- ]?time\b/i;
-/** Not who runs the interns: "Intern Program Manager", "Internship Coordinator". */
-const INTERN =
-  /\bintern(?:ship)?s?\b(?! (?:program|coordinator|manager|director|recruiter|supervisor|advisor))/i;
+/** After "part-time" or "full-time" these are what is taught or run, not the job's hours. */
+const PROGRAMS: ReadonlySet<string> = new Set(
+  'mba program programs students studies degree'.split(' '),
+);
+const NONE: ReadonlySet<string> = new Set();
+/** What each word of a title says of the job's type, unless one of `except` comes right after. */
+const HOURS = [
+  { word: /\bpart[- ]?time\b/gi, except: PROGRAMS, types: ['part_time'] },
+  { word: /\bfull[- ]?time\b/gi, except: PROGRAMS, types: ['full_time'] },
+  // Shifts as needed: no full-time job, and as well part time as temporary or contract work.
+  {
+    word: /\b(?:per[- ]diem|prn)\b/gi,
+    except: NONE,
+    types: ['part_time', 'temporary', 'contract'],
+  },
+];
+const KINDS = [
+  { word: /\bintern(?:ship)?s?\b/gi, except: INTERNS_OF_THE_ROLE, types: ['internship'] },
+  { word: /\b(?:temporary|temp|seasonal)\b/gi, except: NONE, types: ['temporary'] },
+  {
+    word: /\b(?:contract|contractor|fixed[- ]term)\b/gi,
+    except: CONTRACT_ROLES,
+    types: ['contract'],
+  },
+];
+const typesSaid = (title: string, said: typeof HOURS): string[] =>
+  said.flatMap(({ word, except, types }) =>
+    [...title.matchAll(word)].some(({ 0: found, index }) => {
+      const next = /^ (\w+)/.exec(title.slice(index + found.length))?.[1];
+      return !except.has(next?.toLowerCase() ?? '');
+    })
+      ? types
+      : [],
+  );
 
 /**
  * #780: the types a job is known to be: its field's, and those its title says beside it. An
  * internship is often typed full time, and a nurse's "PRN" (shifts as needed) not at all. Empty:
- * nothing says.
+ * nothing says. "Intern", "temporary" and "contract" are read beside another type only, so they
+ * never hide a job.
  */
 function jobTypes({ title, employmentType }: FilterJob): string[] {
-  const types = employmentType ? [employmentType] : [];
-  if (PART_TIME.test(title)) types.push('part_time');
-  if (AS_NEEDED.test(title)) types.push('part_time', 'temporary', 'contract');
-  if (FULL_TIME.test(title)) types.push('full_time');
-  // Beside another type only, so they never hide a job: alone, a "Contract Specialist" or an
-  // "Intern Recruiter" is about them.
-  if (types.length > 0) {
-    if (INTERN.test(title)) types.push('internship');
-    if (TEMPORARY.test(title)) types.push('temporary');
-    if (CONTRACT.test(title)) types.push('contract');
-  }
-  return types;
+  const types = [...(employmentType ? [employmentType] : []), ...typesSaid(title, HOURS)];
+  return types.length > 0 ? [...types, ...typesSaid(title, KINDS)] : types;
 }
 
 // --- The filter ---
