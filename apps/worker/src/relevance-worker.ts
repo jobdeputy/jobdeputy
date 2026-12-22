@@ -35,7 +35,13 @@ import {
   scoreRelevance,
   stubRelevanceSource,
 } from '@jobdeputy/llm';
-import { type AiSource, crawlMessage, createLogger, RELEVANCE_ERRORS } from '@jobdeputy/shared';
+import {
+  type AiSource,
+  crawlMessage,
+  createLogger,
+  RELEVANCE_ERRORS,
+  sponsorRank,
+} from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
@@ -371,6 +377,7 @@ async function applyScores(
       kept.map((j) => ({
         jobId: j.jobId,
         p: j.filter?.priority ?? 0,
+        ...sponsorRank(j.filter?.reasons),
         s: (scores.get(j.jobId) as JobRelevance).score,
         ...(j.postedAt ? { t: j.postedAt } : {}),
       })),

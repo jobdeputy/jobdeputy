@@ -62,7 +62,7 @@ flowchart TD
   C -->|title matches a role,<br/>or the headline, or a skill| K[candidate<br/>title_match, headline_match, skill_in_title]
   C -->|no roles set yet| K2[candidate<br/>no_target_roles]
   C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417),<br/>not a known sponsor (#615, if asked)| N[not_relevant<br/>hidden, expires in 7 days]
-  K --> R[Rank each company's candidates:<br/>AI score if known, role priority, date]
+  K --> R[Rank each company's candidates:<br/>AI score if known, role priority, known sponsor, date]
   K2 --> R
   R --> T{Within the company limit?<br/>default 3}
   T -->|yes| S[limitState: counted<br/>shown]
@@ -76,7 +76,9 @@ flowchart TD
 
 **Only employers known to sponsor (#615).** `SEARCH` `sponsorsOnly`, off by default, set on the Profile page (Job preferences, Visa sponsorship) or by an assistant. On, a job is kept only when its text offers sponsorship (reason `sponsor_in_text`) or its employer has a sponsor record (`sponsor_record`: USCIS H-1B approvals, or the UK register). The text wins: one that refuses is hidden whatever the record. Every other job is hidden as `not_known_sponsor`, including one where nothing is known. The filter has only what the crawl read: an employer's record comes with a catalog answer, never with a read of the site itself, and a board whose list carries no descriptions gives no text at this step, so more of those jobs are hidden. A GitHub list's rows say nothing of sponsorship, so picking its companies ignores the setting and each company's own crawl applies it.
 
-**A minimum pay and a job that states none (#615).** Kept, with the reason `pay_not_stated` beside why it matched. It is not ranked below jobs that meet the minimum: the order is the AI score, then the role's priority, then the date. A job is hidden (`salary_below`) only when its stated top is below the minimum in the same currency.
+**A person who needs sponsorship sees known sponsors first (#554).** With the setting above off, a job in a country where the person needs sponsorship still gets the reason `sponsor_in_text` or `sponsor_record` when one is known, and nothing is hidden for lacking it. Among jobs with the same AI score (or none) and the same role priority, a known sponsor comes before a job that says nothing, and then the date decides. It never passes a better score. The place is saved in the company's `shown` (`v`), so a job already shown gets it when its company is next read or scored.
+
+**A minimum pay and a job that states none (#615).** Kept, with the reason `pay_not_stated` beside why it matched. It is not ranked below jobs that meet the minimum: the order is the AI score, then the role's priority, then a known visa sponsor (#554), then the date. A job is hidden (`salary_below`) only when its stated top is below the minimum in the same currency.
 
 **Levels (#619).** Read from the title: a level word ("Senior", "Staff", "Lead"), else a grade right after the role's own title. "Software Engineer I" is junior; "II" is junior or mid. III and up say nothing, since companies differ. A title with no level is kept.
 
