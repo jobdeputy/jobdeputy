@@ -471,3 +471,53 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
     );
   });
 });
+
+/** #557: 4 more, opened the same way on 2026-12-22, each as written here, at its weight. */
+const CHECKED_US_MORE: Readonly<Record<string, readonly [number, string]>> = {
+  Staples: [
+    53,
+    'https://fa-exhh-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/StaplesInc/jobs?keyword=software%20engineer&location=United%20States',
+  ],
+  Nutanix: [
+    52,
+    'https://careers.nutanix.com/en/jobs/?search=software+engineer&country=United+States',
+  ],
+  NetApp: [
+    51,
+    'https://careers.netapp.com/search-jobs/software%20engineer/United%20States/27600/1/2/6252001/39x76/-98x5/50/2',
+  ],
+  'Delta Air Lines': [48, 'https://delta.avature.net/en_US/careers/SearchJobs/software%20engineer'],
+};
+
+describe('4 more US addresses opened in a browser (#557)', () => {
+  const us = employersFor('US', ALL);
+  const links = largeEmployerBridges(us, { keywords: 'software engineer' });
+
+  it('gives each one for the US, as it was opened, at its weight', () => {
+    const given = Object.fromEntries(links.map((link) => [link.company, link.url]));
+    for (const [company, [weight, url]] of Object.entries(CHECKED_US_MORE)) {
+      expect(given[company], company).toBe(url);
+      expect(us.find((e) => e.company === company)?.weight, company).toBe(weight);
+    }
+    expect(Object.values(CHECKED_US_MORE).reduce((sum, [weight]) => sum + weight, 0)).toBe(204);
+  });
+
+  it('puts them among the US list by weight', () => {
+    const at = (company: string) => us.findIndex((e) => e.company === company);
+    // Verisk (54) before Staples (53), then Nutanix (52), NetApp (51) and Delta Air Lines (48).
+    expect(at('Verisk')).toBeLessThan(at('Staples'));
+    expect(at('Staples')).toBeLessThan(at('Nutanix'));
+    expect(at('Nutanix')).toBeLessThan(at('NetApp'));
+    expect(at('NetApp')).toBeLessThan(at('Delta Air Lines'));
+  });
+
+  it('opens NetApp’s and Delta’s search page with no keywords', () => {
+    const page = (company: string) =>
+      largeEmployerBridges(
+        us.filter((e) => e.company === company),
+        {},
+      )[0]?.url;
+    expect(page('NetApp')).toBe('https://careers.netapp.com/search-jobs');
+    expect(page('Delta Air Lines')).toBe('https://delta.avature.net/en_US/careers/SearchJobs');
+  });
+});

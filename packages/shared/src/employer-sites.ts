@@ -20,6 +20,7 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * their UK and India addresses unchanged. `plus`: the site's form writes spaces as `+`. KPIT's and
  * Visionet's addresses fix their search (KPIT's word `software`, Visionet's software category), as
  * the checked addresses did: neither takes the person's keywords.
+ * #557: Staples, Nutanix, NetApp and Delta Air Lines were opened the same way on 2026-12-22.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -619,6 +620,30 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     url: 'https://fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 54,
+  },
+  {
+    company: 'Staples',
+    url: 'https://fa-exhh-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/StaplesInc/jobs',
+    search: { keywords: 'keyword', with: { location: 'United States' } },
+    weight: 53,
+  },
+  {
+    company: 'Nutanix',
+    url: 'https://careers.nutanix.com/en/jobs/',
+    search: { keywords: 'search', with: { country: 'United States' }, plus: true },
+    weight: 52,
+  },
+  {
+    company: 'NetApp',
+    url: 'https://careers.netapp.com/search-jobs',
+    search: { inPath: '/{words}/United%20States/27600/1/2/6252001/39x76/-98x5/50/2' },
+    weight: 51,
+  },
+  {
+    company: 'Delta Air Lines',
+    url: 'https://delta.avature.net/en_US/careers/SearchJobs',
+    search: { inPath: '/{words}' },
+    weight: 48,
   },
 ];
 
