@@ -1004,4 +1004,45 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       },
     },
   },
+  // #558, batch 4: opened in a browser on 2026-12-22 and seen to list UK jobs. Tesco's and EA's
+  // searches take no country, but "United Kingdom" after the keywords gives their UK jobs (as
+  // their own search box does); with no keywords the page is the employer's whole list.
+  // GCHQ, CACI UK and Nationwide Building Society list UK jobs only and take no keywords.
+  {
+    company: 'Tesco',
+    abroad: {
+      GB: {
+        url: 'https://careers.tesco.com/en_GB/careers/SearchJobs',
+        search: { inPath: '/{words}%20United%20Kingdom' },
+      },
+    },
+  },
+  {
+    company: 'Nationwide Building Society',
+    abroad: { GB: { url: 'https://nationwide-jobs.co.uk/jobs', search: {} } },
+  },
+  {
+    company: 'GCHQ',
+    abroad: {
+      GB: {
+        url: 'https://recruitmentservices.applicationtrack.com/vx/lang-en-GB/mobile-0/appcentre-a36/brand-7/candidate/jobboard/vacancy/3',
+        search: {},
+      },
+    },
+  },
+  {
+    company: 'CACI UK',
+    abroad: {
+      GB: { url: 'https://jobs.dayforcehcm.com/en-GB/caciltd/CANDIDATEPORTAL', search: {} },
+    },
+  },
+  {
+    company: 'Electronic Arts',
+    abroad: {
+      GB: {
+        url: 'https://jobs.ea.com/en_US/careers/SearchJobs',
+        search: { inPath: '/{words}%20United%20Kingdom' },
+      },
+    },
+  },
 ];
