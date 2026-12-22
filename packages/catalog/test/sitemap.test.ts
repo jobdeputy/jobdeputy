@@ -861,7 +861,7 @@ describe('the caps (#391)', () => {
     const elsewhere = `<urlset><url><loc>https://jobs.acme.example/jobs/1001/sre/job</loc></url><url><loc>https://jobs.acme.example/jobs/1002/analyst/job</loc></url></urlset>`;
     const fetch = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: elsewhere }));
     const error = await adapter.listJobs(icims, {}, ctx(fetch)).catch((e: unknown) => e);
-    // The visit maps a ForeignHostError that is not NeverReadError to `failed` (`invalid_url`),
+    // The visit maps it to `failed` (`invalid_board`),
     // logs it as an error naming the board, and counts nothing against the adapter.
     expect(error).toBeInstanceOf(OffHostSitemapError);
     expect(error).toBeInstanceOf(ForeignHostError);

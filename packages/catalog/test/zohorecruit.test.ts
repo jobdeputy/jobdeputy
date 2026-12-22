@@ -4,12 +4,12 @@ import {
   type AdapterFetch,
   adapterById,
   adapterForUrl,
+  BoardMovedError,
   boardFromHtml,
   boardFromUrl,
   FeedFormatError,
   hostChecked,
   linkTarget,
-  NeverReadError,
 } from '../src/index.js';
 import {
   parseZohoRecruit,
@@ -199,7 +199,7 @@ describe("Zoho Recruit's feed", () => {
     expect(page.jobs.map((j) => j.title)).toEqual(['Ours']);
     expect(page.skipped).toBe(1);
     const theirsOnly = rss(item('111', 'Theirs', '', 'rival.zohorecruit.in'));
-    expect(() => read(theirsOnly)).toThrow(NeverReadError);
+    expect(() => read(theirsOnly)).toThrow(BoardMovedError);
     // The company's own domain (no Zoho Recruit host) is still the board's.
     expect(read(rss(item('112', 'Own domain', '', 'careers.acme.example'))).jobs).toHaveLength(1);
   });
@@ -223,7 +223,7 @@ describe("Zoho Recruit's feed", () => {
         host,
       ).toEqual(['Ours']);
       expect(page.skipped, host).toBe(1);
-      expect(() => read(rss(item('111', 'Theirs', '', host))), host).toThrow(NeverReadError);
+      expect(() => read(rss(item('111', 'Theirs', '', host))), host).toThrow(BoardMovedError);
     }
     // The board's own host, in any case, and an employer's own domain are still the board's.
     for (const host of [
@@ -339,11 +339,11 @@ describe("Zoho Recruit's feed", () => {
     const body = rss(
       '<item><title>A</title><link>https://evil.example/x</link><guid>1</guid></item>',
     );
-    expect(() => read(body)).toThrow(NeverReadError);
+    expect(() => read(body)).toThrow(BoardMovedError);
     const fetch: AdapterFetch = async (url) => ({ url, text: body });
     await expect(
       zohoRecruit.listJobs({ ats: 'zohorecruit', slug: HOST }, {}, { fetch, now: NOW }),
-    ).rejects.toThrow(NeverReadError);
+    ).rejects.toThrow(BoardMovedError);
   });
 
   it('reads no field but the description from a CDATA section', () => {

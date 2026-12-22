@@ -204,9 +204,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * #396: the board's sitemap lists only another host's pages: its row names the wrong host (`www.`
  * for a bare host, an iCIMS or Phenom vanity domain). A `ForeignHostError` that is not a
- * `NeverReadError`, so the visit ends `failed` (`invalid_url`), logs an error naming the board and
- * this message, and counts nothing toward the adapter's trip. (A `BadRowError`'s `invalid_board`
- * would fit better; that class is the visit's own, in `apps/worker/src/catalog-visit.ts`.)
+ * `NeverReadError`; the visit ends `failed` (`invalid_board`: the row is what to fix), logs an
+ * error naming the board and this message, and counts nothing toward the adapter's trip.
  */
 export class OffHostSitemapError extends ForeignHostError {
   override name = 'OffHostSitemapError';

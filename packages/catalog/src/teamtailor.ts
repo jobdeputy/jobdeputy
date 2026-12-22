@@ -1,4 +1,4 @@
-import { type CatalogOnlyBoard, NeverReadError } from './adapter.js';
+import { BoardMovedError, type CatalogOnlyBoard } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -194,9 +194,9 @@ export function parseTeamtailor(
   const read = items.map((item) => teamtailorItem(ref, item, now));
   if (read.length > 0 && read.every((raw) => raw.foreign)) {
     // Every item links somewhere that is not this board: the board, not the feed's format,
-    // is what changed. A board-level refusal (`blocked`, never_read) that does not count
+    // is what changed. A board-level refusal (`blocked`, `moved`) that does not count
     // toward switching Teamtailor off for everyone, as a changed format would.
-    throw new NeverReadError(`Every job of ${ref.slug}.teamtailor.com links to another host`);
+    throw new BoardMovedError(`Every job of ${ref.slug}.teamtailor.com links to another host`);
   }
   const raws = read.map(({ foreign: _, ...raw }) => raw);
   const context = {

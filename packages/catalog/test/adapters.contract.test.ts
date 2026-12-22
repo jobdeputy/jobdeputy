@@ -8,6 +8,7 @@ import {
   adapterFor,
   adapterForUrl,
   ashby,
+  BoardGoneError,
   type BoardRef,
   boardKey,
   FeedFormatError,
@@ -18,7 +19,6 @@ import {
   type ListedJob,
   lever,
   listValidator,
-  NeverReadError,
   pinpoint,
   type SourceAdapter,
   teamtailor,
@@ -658,14 +658,14 @@ describe('#397 review: a departed Keka tenant, and validators from the parsed jo
     vi.fn<AdapterFetch>(async () => ({ url, text }));
 
   it('refuses the board, not the adapter, when the list redirects to TenantNotFound.html', async () => {
-    // A board-level refusal (`blocked`, never_read, `formatFailure: false`): it never counts
+    // The board is gone, as a 404 says (`failed`, `not_found`, `formatFailure: false`): it never counts
     // toward the adapter's trip, as a changed format (`FeedFormatError`) would.
     for (const url of [
       'https://acme.keka.com/careers/Content/TenantNotFound.html',
       'https://acme.keka.com/careers/content/tenantnotfound.HTML?x=1',
     ]) {
       const result = keka.listJobs(ref, {}, ctx(gone(url)));
-      await expect(result).rejects.toThrow(NeverReadError);
+      await expect(result).rejects.toThrow(BoardGoneError);
       await expect(keka.listJobs(ref, {}, ctx(gone(url)))).rejects.not.toThrow(FeedFormatError);
     }
   });

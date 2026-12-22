@@ -1,4 +1,4 @@
-import { type AdapterResponse, type CatalogOnlyBoard, NeverReadError } from './adapter.js';
+import { type AdapterResponse, BoardGoneError, type CatalogOnlyBoard } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -179,9 +179,8 @@ const TENANT_NOT_FOUND = 'tenantnotfound.html';
  * #397 review: a company that left Keka. Its list redirects to `…/TenantNotFound.html`, an HTML
  * page that would otherwise fail as a changed format and count toward switching Keka off for
  * every board. Judged by the final address's last segment only, never by the body. The board is
- * refused as `NeverReadError` (`blocked`, never_read, not counted toward the adapter's trip): the
- * worker's own `FetchError('not_found')` lives in the worker, which this package cannot import,
- * and the visit's mapping (`catalog-visit.ts`) is not changed here.
+ * gone (`BoardGoneError`): the visit ends as a 404's does (`failed`, `not_found`), not counted
+ * toward the adapter's trip.
  */
 export function kekaRefuse(_ref: KekaBoard, response: AdapterResponse): void {
   let last: string | undefined;
@@ -191,7 +190,7 @@ export function kekaRefuse(_ref: KekaBoard, response: AdapterResponse): void {
     return;
   }
   if (last?.toLowerCase() === TENANT_NOT_FOUND) {
-    throw new NeverReadError(`${new URL(response.url).hostname} is no Keka career page any more`);
+    throw new BoardGoneError(`${new URL(response.url).hostname} is no Keka career page any more`);
   }
 }
 
