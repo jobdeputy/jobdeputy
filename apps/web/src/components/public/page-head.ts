@@ -68,6 +68,27 @@ export function showHead({ title, description, url }: PageHead): void {
   document.querySelector('link[rel="canonical"]')?.setAttribute('href', url);
 }
 
+/**
+ * The site's name and logo as schema.org data (JSON-LD), for the home page only: where Google reads
+ * what to call a site. The bare domain goes last, in lower case, as the backup Google asks for.
+ */
+export function siteData(): string {
+  const name = copy.shell.wordmark.join('');
+  return JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name,
+    alternateName: [new URL(SITE_ORIGIN).hostname],
+    url: HOME_HEAD.url,
+    publisher: {
+      '@type': 'Organization',
+      name,
+      url: HOME_HEAD.url,
+      logo: `${SITE_ORIGIN}/icons/jobdeputy-512.png`,
+    },
+  });
+}
+
 /** The ATS checker's questions as schema.org data (JSON-LD). */
 export function atsFaqData(): string {
   return JSON.stringify({

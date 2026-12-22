@@ -75,6 +75,33 @@ describe('the public pages’ own HTML (#603)', () => {
     expect(shell).not.toContain('canonical');
   });
 
+  it('tells search engines the site’s name and logo, on the home page only', () => {
+    const data = (html: string) =>
+      [...parse(html).querySelectorAll('script[type="application/ld+json"]')].map((one) =>
+        JSON.parse(one.textContent),
+      );
+    const [site, ...more] = data(file('home.html'));
+    expect(more).toEqual([]);
+    expect(site).toMatchObject({
+      '@type': 'WebSite',
+      name: 'JobDeputy',
+      url: 'https://jobdeputy.com/',
+      publisher: { '@type': 'Organization', name: 'JobDeputy', url: 'https://jobdeputy.com/' },
+    });
+    // Google's backup name: the bare domain, last and in lower case.
+    expect(site.alternateName.at(-1)).toBe('jobdeputy.com');
+    // The logo is one we ship, at least the 112 px Google asks for, and robots.txt leaves it open.
+    const logo = new URL(site.publisher.logo);
+    expect(logo.origin).toBe('https://jobdeputy.com');
+    const png = readFileSync(new URL(`../public${logo.pathname}`, import.meta.url));
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect(Math.min(png.readUInt32BE(16), png.readUInt32BE(20))).toBeGreaterThanOrEqual(112);
+    expect(APP_ONLY_PATHS.some((path) => logo.pathname.startsWith(path))).toBe(false);
+    for (const page of pages.filter((one) => one.file !== 'home.html')) {
+      expect(data(pageHtml(shell, page)).map((one) => one['@type'])).not.toContain('WebSite');
+    }
+  });
+
   it('carries the ATS checker’s words and questions', () => {
     const html = file('ats-checker.html');
     expect(html).toContain(`<title>${copy.atsPage.tabTitle} · JobDeputy</title>`);
