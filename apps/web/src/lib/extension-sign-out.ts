@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './auth/index.ts';
-import { runSignOut } from './auth/signing-out.ts';
 import { useExtension } from './extension.ts';
 
 /** How often the site asks the extension, while in view. */
@@ -243,7 +242,7 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
     if (data?.state !== 'ready' || data.signedIn || data.signedOutAt === undefined) return;
     if (data.signedOutAt <= signedInAt() || signingOut.current) return;
     signingOut.current = true;
-    runSignOut(() => auth.signOut()).then(
+    auth.signOut().then(
       () => {
         forgetSignedIn();
         done.current();

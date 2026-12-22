@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, useAuth } from '@/lib/auth/index.ts';
-import { runSignOut } from '@/lib/auth/signing-out.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
@@ -41,11 +40,9 @@ export function SignOutButton({
           setFailed(null);
           let signedOut = false;
           try {
-            await runSignOut(async () => {
-              // #120: the extension signs out too (heard before the page leaves for /logout).
-              await extension.tell('site-signed-out');
-              await auth.signOut();
-            });
+            // #120: the extension signs out too (heard before the page leaves for /logout).
+            await extension.tell('site-signed-out');
+            await auth.signOut();
             forgetSignedIn();
             signedOut = true;
           } catch (error) {

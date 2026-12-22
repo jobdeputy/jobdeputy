@@ -1,13 +1,14 @@
+import { onlineManager } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copy } from '../src/copy/index.ts';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { isSigningOut } from '../src/lib/auth/signing-out.ts';
 import { SET_UP_ANSWERS_KEY } from '../src/lib/set-up-answers.ts';
 import { renderApp } from './render-app.tsx';
 
+const pageLoad = vi.hoisted(() => vi.fn());
 /** Whether the signed-in pages' file can be read. */
 const file = vi.hoisted(() => ({ gone: true, slow: false }));
 vi.mock('../src/lib/signed-in-code.ts', async (original) => {
@@ -15,6 +16,7 @@ vi.mock('../src/lib/signed-in-code.ts', async (original) => {
   const { useQuery } = await import('@tanstack/react-query');
   return {
     ...real,
+    loadPageAgain: pageLoad,
     useSignedInCode: () =>
       useQuery({
         queryKey: ['signed-in-code'],
@@ -31,6 +33,7 @@ vi.mock('../src/lib/signed-in-code.ts', async (original) => {
 beforeEach(() => {
   file.gone = true;
   file.slow = false;
+  pageLoad.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -52,21 +55,6 @@ describe('the signed-in app while its pages’ code has failed', () => {
     await waitFor(() => expect(sessionStorage.getItem(SET_UP_ANSWERS_KEY)).toBeNull());
   });
 
-  it('counts as signing out from the press until it ends, so no reload cuts it off', async () => {
-    const auth = signedIn();
-    const signOut = auth.signOut.bind(auth);
-    const during: boolean[] = [];
-    vi.spyOn(auth, 'signOut').mockImplementation(async () => {
-      during.push(isSigningOut());
-      await signOut();
-    });
-    await renderApp(auth);
-    await failed();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    await waitFor(() => expect(during).toEqual([true]));
-    await waitFor(() => expect(isSigningOut()).toBe(false));
-  });
-
   it('offers no set-up Help, which opens in that code', async () => {
     const { queries } = await renderApp(signedIn());
     await failed();
@@ -82,25 +70,27 @@ describe('the signed-in app while its pages’ code has failed', () => {
     expect(await failed()).toBeTruthy();
   });
 
-  it('opens on one Try again when the profile had failed too', async () => {
-    const api = createFakeApi({ delay: 0 });
-    const request = api.request.bind(api);
-    let down = true;
-    vi.spyOn(api, 'request').mockImplementation((method, path, ...rest) =>
-      down
-        ? Promise.reject(new ApiError('server', { status: 500 }))
-        : request(method, path, ...rest),
-    );
-    const { queries } = await renderApp(signedIn(), {}, api);
+  it('loads the page again on Try again, never by itself', async () => {
+    await renderApp(signedIn());
     await failed();
-    await waitFor(() => expect(queries.getQueryState(['profile'])?.status).toBe('error'));
-    down = false;
-    file.gone = false;
+    expect(pageLoad).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: copy.profile.retry }));
+    expect(pageLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the page on Try again while offline', async () => {
+    await renderApp(signedIn());
+    await failed();
+    onlineManager.setOnline(false);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: copy.profile.retry }));
+      expect(pageLoad).not.toHaveBeenCalled();
+      file.gone = false;
+    } finally {
+      onlineManager.setOnline(true);
+    }
     await waitFor(() =>
       expect(screen.queryByRole('heading', { level: 1, name: copy.profile.failed })).toBeNull(),
     );
-    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
-    expect(queries.getQueryState(['profile'])?.status).toBe('success');
   });
 });

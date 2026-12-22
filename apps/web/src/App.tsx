@@ -1,5 +1,5 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppNav,
@@ -63,8 +63,8 @@ import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 import { forgetAnswers } from '@/lib/set-up-answers.ts';
 import {
-  allowReload,
   likelySignedIn,
+  loadPageAgain,
   preloadSignedInCode,
   useSignedInCode,
 } from '@/lib/signed-in-code.ts';
@@ -272,12 +272,10 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // either one's error shows.
   useFinishBoot(profile.isError || code.isError || (!opening && code.data !== undefined));
   const Pages = code.data?.SignedInPage;
-  // Whatever failed is asked for again, both when both did.
+  // Offline, the code waits for the connection instead: the page couldn't load again.
   const retry = () => {
-    if (code.isError) {
-      allowReload();
-      void code.refetch();
-    }
+    if (code.isError && onlineManager.isOnline()) return loadPageAgain();
+    if (code.isError) void code.refetch();
     if (profile.isError) void profile.refetch();
   };
   // The page shown is the one marked: Matches also at an address that is no page.

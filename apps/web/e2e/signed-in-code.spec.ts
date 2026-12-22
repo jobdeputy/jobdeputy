@@ -92,20 +92,28 @@ async function onPublicPage(
 const toApp = (page: Page) =>
   page.getByRole('banner').getByRole('link', { name: 'Go to my dashboard' }).click();
 
-test('a tab older than the last release loads the page again on the way back to the app', async ({
+/** The failure, in the app's frame: Sign out is there, and Try again opens the app. */
+async function saysItFailed(tab: Page, code: { answer: Answer }, loads: () => number) {
+  await expect(
+    tab.getByRole('heading', { level: 1, name: 'Your search desk didn’t open.' }),
+  ).toBeVisible();
+  await expect(signOut(tab)).toBeVisible();
+  expect(loads()).toBe(0);
+  code.answer = 'sent';
+  await tab.getByRole('button', { name: 'Try again' }).click();
+  await expect(app(tab)).toBeVisible();
+  expect(loads()).toBe(1);
+}
+
+test('a tab older than the last release says so on the way back to the app, and Try again opens it', async ({
   page,
   browser,
   contextOptions,
 }) => {
   const code: { answer: Answer } = { answer: 'gone' };
   await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
-    // The new release's page asks for its own file, which is there.
-    tab.on('request', (request) => {
-      if (request.isNavigationRequest()) code.answer = 'sent';
-    });
     await toApp(tab);
-    await expect(app(tab)).toBeVisible();
-    expect(loads()).toBe(1);
+    await saysItFailed(tab, code, loads);
   });
 });
 
@@ -114,88 +122,20 @@ test('so does a page the browser kept from before it, as it opens', async ({
   browser,
   contextOptions,
 }) => {
-  const code: { answer: Answer } = { answer: 'held' };
+  const code: { answer: Answer } = { answer: 'gone' };
   await onPublicPage(
     { page, browser, contextOptions },
     code,
-    async (tab, loads) => {
-      tab.on('request', (request) => {
-        if (request.isNavigationRequest()) code.answer = 'sent';
-      });
-      code.answer = 'gone';
-      await expect(app(tab)).toBeVisible();
-      expect(loads()).toBe(1);
-    },
+    (tab, loads) => saysItFailed(tab, code, loads),
     '/',
   );
 });
 
-/** The failure, in the app's frame: Sign out is there, and Try again opens it without a load. */
-async function saysItFailed(tab: Page, code: { answer: Answer }) {
-  await expect(
-    tab.getByRole('heading', { level: 1, name: 'Your search desk didn’t open.' }),
-  ).toBeVisible();
-  await expect(signOut(tab)).toBeVisible();
-  code.answer = 'sent';
-  await tab.getByRole('button', { name: 'Try again' }).click();
-  await expect(app(tab)).toBeVisible();
-}
-
-test('code that still fails after that is said, and never loops', async ({
-  page,
-  browser,
-  contextOptions,
-}) => {
-  const code: { answer: Answer } = { answer: 'gone' };
-  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
-    await toApp(tab);
-    await saysItFailed(tab, code);
-    expect(loads()).toBe(1);
-  });
-});
-
-test('with the site out of reach, the page stays and says so', async ({
-  page,
-  browser,
-  contextOptions,
-}) => {
+test('and a download that is cut off', async ({ page, browser, contextOptions }) => {
   const code: { answer: Answer } = { answer: 'dropped' };
   await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
-    // Wifi with no internet: the browser still says it is online.
-    await tab.route('/', (route) => route.abort());
     await toApp(tab);
-    await saysItFailed(tab, code);
-    expect(loads()).toBe(0);
-  });
-});
-
-test('leaving before the site has answered keeps the page', async ({
-  page,
-  browser,
-  contextOptions,
-}) => {
-  const code: { answer: Answer } = { answer: 'gone' };
-  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
-    let answer = () => {};
-    const held = new Promise<void>((done) => {
-      answer = done;
-    });
-    await tab.route('/', async (route) => {
-      if (route.request().method() === 'HEAD') await held;
-      await route.fallback();
-    });
-    const asked = tab.waitForRequest((request) => request.method() === 'HEAD');
-    await toApp(tab);
-    await asked;
-    await tab.goBack();
-    await expect(tab).toHaveURL(/\/privacy$/);
-    const answered = tab.waitForResponse((response) => response.request().method() === 'HEAD');
-    answer();
-    await answered;
-    // Long enough for a load of the page to have begun.
-    await tab.waitForTimeout(500);
-    expect(loads()).toBe(0);
-    await expect(tab).toHaveURL(/\/privacy$/);
+    await saysItFailed(tab, code, loads);
   });
 });
 

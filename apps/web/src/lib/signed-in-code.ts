@@ -1,7 +1,6 @@
-import { onlineManager, useQuery } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, useQuery } from '@tanstack/react-query';
 import { isPublicPage } from '@/components/public/public-paths.ts';
 import { keepsSession } from '@/lib/auth/amplify.ts';
-import { isSigningOut } from '@/lib/auth/signing-out.ts';
 
 /**
  * The signed-in pages' code, in a file of its own: the landing and the public pages open without
@@ -22,89 +21,34 @@ export function likelySignedIn(path = window.location.pathname): boolean {
   return (path !== '/' && !isPublicPage(path)) || keepsSession();
 }
 
-/**
- * That this tab loaded the page again for the code. Kept until the code loads or the person tries
- * again, however long a failure takes, so the page never loads in a loop.
- */
-const RELOADED_KEY = 'jobdeputy.reloaded-for-code';
-
-/** Marks a reload as made; false when one was made already, or when no mark can be kept. */
-function mayReload(): boolean {
-  try {
-    if (sessionStorage.getItem(RELOADED_KEY)) return false;
-    sessionStorage.setItem(RELOADED_KEY, '1');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The code loaded, or the person asked to try again: the page may load again for it. */
-export function allowReload(): void {
-  try {
-    sessionStorage.removeItem(RELOADED_KEY);
-  } catch {
-    // Storage refused: the page is never loaded again by itself.
-  }
-}
-
-/** Whether the site itself answers (not a dropped connection, nor wifi's own sign-in page). */
-async function siteAnswers(): Promise<boolean> {
-  try {
-    const signal = AbortSignal.timeout(8000);
-    return (await fetch('/', { method: 'HEAD', cache: 'no-store', signal })).ok;
-  } catch {
-    return false;
-  }
-}
+const CODE_KEY = ['signed-in-code'];
 
 /** How long the code may take before its wait is said to have failed. */
 export const CODE_LIMIT_MS = 30_000;
-/** How long after asking for the page again this one, if still here, says the code failed. */
-export const RELOAD_LIMIT_MS = 10_000;
-
-/** Fails after `ms`; `stop` ends its timer. */
-function limit(ms: number) {
-  let stop = () => {};
-  const over = new Promise<never>((_, reject) => {
-    const timer = setTimeout(() => reject(new Error('The signed-in pages took too long.')), ms);
-    stop = () => clearTimeout(timer);
-  });
-  return { over, stop };
-}
 
 /**
- * The code, for `useSignedInCode`. Its file can be gone: a release deletes the last one's, and this
- * page may be older than it (a tab left open, or a page the browser kept). While the site answers,
- * the page loads again, once, for the new release's; anything else is a failed load. Never once
- * `signal` says nobody waits for it any more (signed out, or back on a public page), nor during a
- * sign-out, nor for a slow download: that goes on, and Try again waits for the same one.
+ * The code, for `useSignedInCode`. A download over `CODE_LIMIT_MS` is said to have failed, but goes
+ * on: the app opens by itself once it arrives.
  */
 export async function readSignedInCode(
-  signal: AbortSignal,
+  queries: QueryClient,
   read: typeof load = load,
-  reload = () => window.location.reload(),
 ): ReturnType<typeof load> {
   const reading = read();
-  const { over, stop } = limit(CODE_LIMIT_MS);
-  // Whether the download itself failed, rather than ran out of time.
-  let failed = false;
-  reading.catch(() => {
-    failed = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The signed-in pages took too long.'));
+      reading.then(
+        (code) => queries.setQueryData(CODE_KEY, code),
+        () => {},
+      );
+    }, CODE_LIMIT_MS);
   });
   try {
-    const code = await Promise.race([reading, over]);
-    allowReload();
-    return code;
-  } catch (error) {
-    if (!failed || !(await siteAnswers()) || signal.aborted || isSigningOut() || !mayReload()) {
-      throw error;
-    }
-    reload();
-    // Still loading, until the page goes (the person may stop that).
-    return await limit(RELOAD_LIMIT_MS).over;
+    return await Promise.race([reading, over]);
   } finally {
-    stop();
+    clearTimeout(timer);
   }
 }
 
@@ -114,11 +58,20 @@ export async function readSignedInCode(
  */
 export function useSignedInCode() {
   return useQuery({
-    queryKey: ['signed-in-code'],
-    queryFn: ({ signal }) => readSignedInCode(signal),
+    queryKey: CODE_KEY,
+    queryFn: ({ client }) => readSignedInCode(client),
     staleTime: Infinity,
     gcTime: Infinity,
     // Cut off as the connection dropped: asked again once it is back.
     retry: () => !onlineManager.isOnline(),
   });
+}
+
+/**
+ * Try again, once the code has failed: the whole page, since its file can be gone (a release
+ * deletes the last one's) or its download dead, and the browser would hand the same one back. Only
+ * ever as the person asks: by itself it could cut off a sign-out, or what they are typing.
+ */
+export function loadPageAgain(): void {
+  window.location.reload();
 }
