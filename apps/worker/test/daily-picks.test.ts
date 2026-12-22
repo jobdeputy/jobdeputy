@@ -23,6 +23,7 @@ import {
   type DailyPicksDeps,
   pickForPerson,
   poolParts,
+  withHomeCountry,
 } from '../src/daily-picks.js';
 import { planPicks } from '../src/daily-picks-plan.js';
 import { POOL_CACHE_MS, poolReader, roleFamilies } from '../src/daily-picks-pool.js';
@@ -745,6 +746,37 @@ describe('who and when not (#551)', () => {
       });
     await nothing({ inputs: at() }, 'no_country');
     await nothing({ inputs: at('IN') }, 'no_country');
+  });
+
+  it('no place saved: the person’s own country, whole, as the first jobs take it', async () => {
+    const { search } = inputs().profile;
+    const none = { ...(search as NonNullable<typeof search>), locations: [] };
+    const w = await world([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: 'd' }], {
+      inputs: async () => ({ ...inputs({ search: none }), homeCountry: 'US' }),
+    });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 3 });
+    // Lives in a country not launched: still none.
+    await nothing(
+      { inputs: async () => ({ ...inputs({ search: none }), homeCountry: 'IN' }) },
+      'no_country',
+    );
+  });
+
+  it('a saved place wins over the person’s own country; an empty role list is open to any', () => {
+    const [role] = inputs().profile.roles;
+    const r = role as NonNullable<typeof role>;
+    const saved = withHomeCountry({ ...inputs(), homeCountry: 'GB' });
+    expect(countriesWanted(saved.profile)).toEqual(['US']);
+    const { search } = inputs().profile;
+    const open = withHomeCountry({
+      ...inputs({
+        roles: [{ ...r, locations: [] }],
+        search: { ...(search as NonNullable<typeof search>), locations: [] },
+      }),
+      homeCountry: 'uk',
+    });
+    expect(countriesWanted(open.profile)).toEqual(['GB']);
+    expect(withHomeCountry(inputs({ search: undefined })).profile.search).toBeUndefined();
   });
 
   it('takes a role’s own places before the settings’', () => {

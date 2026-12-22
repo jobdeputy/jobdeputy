@@ -121,6 +121,26 @@ type Role = FitInputs['profile']['roles'][number];
 const roleCountries = (role: Role, profile: FitInputs['profile']): string[] =>
   (role.locations ?? profile.search?.locations ?? []).map(countryOf);
 
+/**
+ * As the first jobs (`apps/api/src/first-jobs.ts`): the set-up asks for a country, not for places,
+ * so with no place saved in the settings the person's own country, whole. A role with an empty
+ * list of places is open to any, as Matches reads it: the settings' places, then that country.
+ */
+export function withHomeCountry(inputs: FitInputs): FitInputs {
+  const { profile, homeCountry } = inputs;
+  const roles = profile.roles.map((role) =>
+    role.locations?.length === 0 ? { ...role, locations: undefined } : role,
+  );
+  if ((profile.search?.locations.length ?? 0) > 0 || !homeCountry) {
+    return { ...inputs, profile: { ...profile, roles } };
+  }
+  const home = [{ country: countryOf({ country: homeCountry }) }];
+  const search = profile.search
+    ? { ...profile.search, locations: home }
+    : { locations: home, workplace: [], employmentTypes: [], seniority: [], excludeKeywords: [] };
+  return { ...inputs, profile: { ...profile, roles, search } };
+}
+
 /** The countries the person looks in: each active role's own places, else the settings'. */
 export function countriesWanted(profile: FitInputs['profile']): string[] {
   return [...new Set(profile.roles.flatMap((role) => roleCountries(role, profile)))].sort();
@@ -202,7 +222,7 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
   if (isAwayFromPicks(await deps.seenOn(userId), now)) return ended('inactive');
   if (await deps.picks.isDone(userId, day)) return ended('day_done');
 
-  const inputs = await deps.inputs(userId);
+  const inputs = withHomeCountry(await deps.inputs(userId));
   if (inputs.profile.roles.length === 0) return ended('no_role');
   if (inputs.searchStatus === 'not_looking') return ended('not_looking');
   const { fields, countries: launched } = switches.launched;
