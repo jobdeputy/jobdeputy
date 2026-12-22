@@ -695,3 +695,44 @@ describe('4 more US addresses opened in a browser (#557)', () => {
     expect(page('Delta Air Lines')).toBe('https://delta.avature.net/en_US/careers/SearchJobs');
   });
 });
+
+/** #557: 3 of the 100 largest, opened the same way on 2026-12-22; none takes keywords. */
+const CHECKED_US_TOP: Readonly<Record<string, readonly [number, string]>> = {
+  'Mastech Digital': [146, 'https://jobs.mastech.com/'],
+  'HTC Global Services': [128, 'https://www.htcinc.com/careers-job-listing-us/'],
+  CitiusTech: [124, 'https://www.citiustech.com/careers'],
+};
+
+describe('Mastech Digital, HTC Global Services and CitiusTech in the US (#557)', () => {
+  const us = employersFor('US', ALL);
+
+  it('gives each one for the US, as it was opened, whatever the keywords, at its weight', () => {
+    const given = Object.fromEntries(
+      largeEmployerBridges(us, { keywords: 'software engineer' }).map((l) => [l.company, l.url]),
+    );
+    for (const [company, [weight, url]] of Object.entries(CHECKED_US_TOP)) {
+      expect(given[company], company).toBe(url);
+      expect(us.find((e) => e.company === company)?.weight, company).toBe(weight);
+    }
+  });
+
+  it('puts them among the US list by weight', () => {
+    const at = (company: string) => us.findIndex((e) => e.company === company);
+    // Zensar (146) before Mastech Digital (146), then Uber (143); ADP (131), HTC (128), SAP (124).
+    expect(at('Zensar')).toBeLessThan(at('Mastech Digital'));
+    expect(at('Mastech Digital')).toBeLessThan(at('Uber'));
+    expect(at('ADP')).toBeLessThan(at('HTC Global Services'));
+    expect(at('HTC Global Services')).toBeLessThan(at('SAP'));
+    // SAP (124) before CitiusTech (124), then FedEx (115).
+    expect(at('SAP')).toBeLessThan(at('CitiusTech'));
+    expect(at('CitiusTech')).toBeLessThan(at('FedEx'));
+  });
+
+  it('gives neither outside the US', () => {
+    for (const country of ['GB', 'IN'] as const) {
+      const names = employersFor(country, ALL, ABROAD_SITES).map((e) => e.company);
+      for (const company of Object.keys(CHECKED_US_TOP))
+        expect(names, company).not.toContain(company);
+    }
+  });
+});

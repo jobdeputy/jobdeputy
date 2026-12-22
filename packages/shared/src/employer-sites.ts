@@ -21,6 +21,10 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * Visionet's addresses fix their search (KPIT's word `software`, Visionet's software category), as
  * the checked addresses did: neither takes the person's keywords.
  * #557: Staples, Nutanix, NetApp and Delta Air Lines were opened the same way on 2026-12-22.
+ * #557: Mastech Digital's and HTC Global Services' job lists were opened the same way that day and
+ * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
+ * CitiusTech's careers page links to its job list (which listed a US job that day); the list's own
+ * address carries a token, so the link is the careers page, one click from Open Roles.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -420,6 +424,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     },
     weight: 146,
   },
+  { company: 'Mastech Digital', url: 'https://jobs.mastech.com/', search: {}, weight: 146 },
   {
     company: 'Uber',
     url: 'https://iaziqy.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/UberCareers/jobs',
@@ -465,6 +470,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     weight: 131,
   },
   {
+    company: 'HTC Global Services',
+    url: 'https://www.htcinc.com/careers-job-listing-us/',
+    search: {},
+    weight: 128,
+  },
+  {
     company: 'SAP',
     url: 'https://jobs.sap.com/en/jobs/',
     search: { keywords: 'search', with: { location: 'All cities' } },
@@ -480,6 +491,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     },
     weight: 124,
   },
+  { company: 'CitiusTech', url: 'https://www.citiustech.com/careers', search: {}, weight: 124 },
   {
     company: 'FedEx',
     url: 'https://careers.fedex.com/jobs',
