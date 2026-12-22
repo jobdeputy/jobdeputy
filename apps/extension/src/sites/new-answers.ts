@@ -16,12 +16,14 @@ export function answersGiven(
   site: SiteForm,
   root: ParentNode,
 ): { answers: NewAnswer[]; details: NewDetail[] } {
-  const given = site.scan(root).flatMap((slot): Given[] => {
+  const given = site.scan(root).flatMap((slot): (Given & { own: boolean })[] => {
     if ((slot.kind !== 'text' && slot.kind !== 'choice') || slot.multi || !slot.answer) return [];
     const { kind, label } = slot;
-    return [{ id: slot.answerAs ?? slot.key, label, kind, answer: slot.answer() }];
+    return [
+      { id: slot.answerAs ?? slot.key, label, kind, answer: slot.answer(), own: slot.own === true },
+    ];
   });
-  return { answers: newAnswersOf(given), details: detailsOf(given) };
+  return { answers: newAnswersOf(given.filter((one) => !one.own)), details: detailsOf(given) };
 }
 
 /**

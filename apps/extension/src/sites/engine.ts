@@ -25,6 +25,11 @@ export interface Slot {
   required: boolean;
   /** Where its outline goes, and where "go to" scrolls to: around the label too. */
   wrapper: HTMLElement;
+  /**
+   * The site's own field, not a question the company asked (Lever's current company, its note to
+   * the employer): never saved for other forms, where it would go stale or reach another employer.
+   */
+  own?: boolean;
   /** Several answers ("select all that apply"): never filled. */
   multi?: boolean;
   empty(): boolean;

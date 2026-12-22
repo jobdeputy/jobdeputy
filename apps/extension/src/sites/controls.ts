@@ -6,7 +6,7 @@ import type { Slot } from './engine.ts';
  * list, a group of radio buttons or of buttons, a file. Each is filled the way a person would
  * (the native setter, a click, the page's own events) and checked to have taken the answer.
  */
-type Base = Pick<Slot, 'key' | 'label' | 'required' | 'wrapper'>;
+type Base = Pick<Slot, 'key' | 'label' | 'required' | 'wrapper' | 'own'>;
 
 /** A label as people read it: one line, without a required mark (`*`, Lever's `✱`). */
 export function clean(text: string | null | undefined): string {

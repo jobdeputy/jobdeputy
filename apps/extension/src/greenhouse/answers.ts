@@ -918,13 +918,6 @@ const SELF_ID =
 const GREENHOUSE_OWN =
   /^(school|degree|discipline|start-(year|month)|end-(year|month)|company-name|title|employment-[\w-]+|education-[\w-]+)(--?\d+)?$|^candidate-location$|^security-input/;
 
-/**
- * Lever's fields but the company's own questions (`cards[…]`, `surveysResponses[…]`): the current
- * company, the note to this employer, the disability form's name and date. As on Greenhouse, a
- * saved one would go stale or reach another employer.
- */
-const LEVER_OWN = /^name:(?!(cards|surveysResponses)\[)/;
-
 /** Nothing saved: what the profile's own fields would answer, by the field's ID alone. */
 const NOTHING: FillData = {
   person: { links: {} },
@@ -946,7 +939,7 @@ export function savable(question: Question): boolean {
   if (question.kind === 'file' || /^(resume|cover_letter)[_-]text$/.test(question.id)) return false;
   // Greenhouse's own fields that aren't questions: education and employment rows, the
   // location, a security code. A saved one would fill the wrong row, or go stale.
-  if (GREENHOUSE_OWN.test(question.id) || LEVER_OWN.test(question.id)) return false;
+  if (GREENHOUSE_OWN.test(question.id)) return false;
   if (byId(question, NOTHING) !== undefined) return false;
   const label = norm(question.label);
   // #159: a place question names a rule only when it names a place ("What city do you live

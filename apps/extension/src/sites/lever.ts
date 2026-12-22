@@ -117,6 +117,8 @@ function slotOf(question: HTMLElement, index: number): Slot | null {
     label,
     required: isRequired(question, fields),
     wrapper: question,
+    // The company's own questions are its cards and surveys.
+    own: !/^(cards|surveysResponses)\[/.test(name),
   };
   if (first instanceof HTMLInputElement && first.type === 'file') {
     return fileSlot(base, first);

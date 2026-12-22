@@ -48,6 +48,16 @@ describe('the questions the person answered themselves, as the form is submitted
       { question: 'Tell us about a project you’re proud of', answer: 'A crawler' },
     ]);
   });
+
+  it('offers a question whose field has a name and no ID (its key is not Lever’s own field)', () => {
+    document.body.innerHTML =
+      '<form><label>Describe a project you led<textarea name="answers[0][text]"></textarea></label></form>';
+    const form = document.querySelector('form') as HTMLFormElement;
+    (form.querySelector('textarea') as HTMLTextAreaElement).value = 'A queue.';
+    expect(collectNewAnswers(form)).toEqual([
+      { question: 'Describe a project you led', answer: 'A queue.' },
+    ]);
+  });
 });
 
 describe('what a page may send about them (#119)', () => {
