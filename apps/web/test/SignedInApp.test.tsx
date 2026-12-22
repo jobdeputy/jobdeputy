@@ -95,6 +95,75 @@ describe('the signed-in app', () => {
     });
   });
 
+  it('offers titles for a short form, and Enter adds the first; a full title is added as typed (#436)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await renderApp(await signedIn(), {}, api);
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    const field = await screen.findByRole('combobox', { name: 'Job title' });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'SWE' } });
+    const offered = () =>
+      within(screen.getByRole('listbox', { name: 'Suggested job titles' })).getAllByRole('option');
+    expect(offered().map((option) => option.textContent)).toEqual(['Software engineer']);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const chosen = () =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.name === 'role' && box.checked)
+        .map((box) => box.value);
+    expect(chosen()).toEqual(['Software engineer']);
+    fireEvent.change(field, { target: { value: 'Product manager' } });
+    expect(screen.queryByRole('listbox', { name: 'Suggested job titles' })).toBeNull();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(chosen().sort()).toEqual(['Product manager', 'Software engineer']);
+    // The mouse over a title changes nothing: Enter adds what was typed, whatever is offered.
+    const type = (value: string) => fireEvent.change(field, { target: { value } });
+    const enter = () => fireEvent.keyDown(field, { key: 'Enter' });
+    type('Analyst');
+    const [option] = offered();
+    fireEvent.mouseEnter(option as HTMLElement);
+    fireEvent.mouseMove(option as HTMLElement);
+    expect(option?.getAttribute('aria-selected')).toBe('false');
+    expect(field.getAttribute('aria-activedescendant')).toBeNull();
+    enter();
+    expect(chosen()).toContain('Analyst');
+    // An arrow goes to a title, and Enter adds it.
+    type('data');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(offered()[1]?.getAttribute('aria-selected')).toBe('true');
+    enter();
+    expect(chosen()).toContain('Data scientist');
+    // A short form of a title chosen already is no role of its own.
+    type('SWE');
+    enter();
+    expect(screen.getByText('Software engineer is already on your list.')).toBeTruthy();
+    expect(chosen()).not.toContain('SWE');
+    // Add means the same as Enter; Escape turns the short form down, and it is added as typed.
+    type('TPM');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(chosen()).toContain('Technical program manager');
+    type('EM');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.focus(field);
+    expect(offered()[0]?.getAttribute('aria-selected')).toBe('false');
+    enter();
+    expect(chosen()).toContain('EM');
+    expect(chosen()).not.toContain('Engineering manager');
+    // So does Continue, for a title chosen already too: it goes on, with no role "SWE".
+    type('SWE');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    const titles = async () =>
+      (await api.request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles.map(
+        (role) => role.title,
+      );
+    await waitFor(async () => expect(await titles()).toContain('EM'));
+    expect(await titles()).toContain('Software engineer');
+    expect(await titles()).not.toContain('SWE');
+  });
+
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
     for (const edit of [true, false]) {
       const api = createFakeApi({ delay: 0, checkMs: 0 });

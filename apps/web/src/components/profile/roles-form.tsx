@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { titlesFor } from '@/lib/title-suggestions.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useTypingPlaceholder } from '@/lib/use-typing-placeholder.ts';
 import { cn } from '@/lib/utils.ts';
@@ -81,20 +82,21 @@ export function RolesForm({
   const [draft, setDraft] = useState('');
   // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
   const [suggesting, setSuggesting] = useState(false);
-  const [active, setActive] = useState(0);
-  const query = clean(draft).toLowerCase();
-  const matches = query
-    ? text.suggestions
-        .filter(
-          (title) =>
-            title
-              .toLowerCase()
-              .split(/[\s/-]+/)
-              .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
-        )
-        .filter((title) => !same(title, query))
-        .slice(0, 3)
-    : [];
+  // The title the arrows are on; null until they are used on what is typed now.
+  const [moved, setMoved] = useState<string | null>(null);
+  // Escape pressed on the titles offered for what is typed now: it is meant as typed.
+  const [dismissed, setDismissed] = useState(false);
+  const { titles: matches, named } = titlesFor(draft, {
+    titles: text.suggestions,
+    shortForms: text.shortForms,
+    chosen,
+  });
+  // What the field means, for Enter, Add and Continue alike: the title a whole short form names
+  // ("SWE"), chosen already or not, else what was typed.
+  const meant = place.flow && named && !dismissed ? named : draft;
+  // Where Enter is: the arrows' title, else the one a short form names; -1: on what was typed.
+  const at = moved !== null && matches.includes(moved) ? moved : dismissed ? undefined : named;
+  const active = at === undefined ? -1 : matches.indexOf(at);
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
     setSuggesting(false);
@@ -164,7 +166,7 @@ export function RolesForm({
    * Adds the typed title (a chip of its own at the front, or its chip checked), and returns the
    * chosen titles with it; null when it can't be added (the reason is shown).
    */
-  function addDraft(moveFocus: boolean, from: string = draft): string[] | null {
+  function addDraft(moveFocus: boolean, from: string = meant): string[] | null {
     const title = clean(from);
     if (!title) {
       fail(text.empty, moveFocus);
@@ -216,18 +218,19 @@ export function RolesForm({
     if (listShown) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setActive((n) => Math.min(n + 1, matches.length - 1));
+        setMoved(matches[Math.min(active + 1, matches.length - 1)] ?? null);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setActive((n) => Math.max(n - 1, 0));
+        setMoved(matches[Math.max(active - 1, 0)] ?? null);
         return;
       }
       if (event.key === 'Escape') {
         event.nativeEvent.stopImmediatePropagation();
         event.stopPropagation();
         setSuggesting(false);
+        setDismissed(true);
         return;
       }
       const match = matches[active];
@@ -303,7 +306,7 @@ export function RolesForm({
       setListError(null);
     });
     // A title typed but not added yet is meant: it is added first (one already chosen just is).
-    const typed = clean(draft);
+    const typed = clean(meant);
     let titles: string[] | null = chosen;
     if (typed && includes(chosen, typed)) {
       setDraft('');
@@ -463,7 +466,8 @@ export function RolesForm({
                 'aria-autocomplete': 'list' as const,
                 'aria-expanded': listShown,
                 'aria-controls': `${listId}-list`,
-                'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
+                'aria-activedescendant':
+                  listShown && active >= 0 ? `${listId}-${active}` : undefined,
               }
             : { list: listId })}
           placeholder={place.flow ? typed : text.placeholder}
@@ -474,6 +478,7 @@ export function RolesForm({
           onBlur={() => {
             setTyping(true);
             setSuggesting(false);
+            setMoved(null);
           }}
           autoComplete="off"
           autoCapitalize="sentences"
@@ -483,7 +488,8 @@ export function RolesForm({
           className={pending ? '[&_input]:opacity-60' : undefined}
           onChange={(event) => {
             setDraft(event.target.value);
-            setActive(0);
+            setMoved(null);
+            setDismissed(false);
             setSuggesting(true);
             // A reason shown, about to be said or just said, no longer applies.
             if (error) hush();
@@ -528,10 +534,10 @@ export function RolesForm({
                 onClick={() => {
                   if (!pending) pickSuggestion(title);
                 }}
-                onMouseEnter={() => setActive(index)}
                 className={cn(
                   'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
-                  index === active && 'bg-green-soft',
+                  // The mouse only shows where a click would land: it never changes what Enter adds.
+                  index === active ? 'bg-green-soft' : 'hover:bg-paper-deep',
                 )}
               >
                 {title}
