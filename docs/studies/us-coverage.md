@@ -22,7 +22,7 @@ Among the 100 largest employers, the share is 36.0% today and 37.0% with what is
 
 4 more, checked the same way that day: Staples (53), Nutanix (52), NetApp (51) and Delta Air Lines (48), a weight of 204 (about 0.2% of the petitions).
 
-**2026-12-22: the 100 largest reach 95.** Two of the 7 above were opened again in an ordinary browser, one load each, and seen to list US jobs: Mastech Digital (146) at its consultant job list (jobs.mastech.com), and HTC Global Services (128) at its US job list. Both are now linked in the US, a weight of 274; neither address takes keywords, so the person searches there. Of the other 5, L&T Technology Services' careers page refused the browser (access denied), and Persistent Systems' careers site did not load; CitiusTech, Mphasis and Eficens Systems were not checked again.
+**2026-12-22: the 100 largest reach 96.** Three of the 7 above were opened again in an ordinary browser, a load or two each, and seen to list US jobs: Mastech Digital (146) at its consultant job list (jobs.mastech.com), HTC Global Services (128) at its US job list, and CitiusTech (124), whose job list (33 jobs, mostly in India) had one in Nashville, TN. All three are now linked in the US, a weight of 398; no address takes keywords, so the person searches there. CitiusTech's job list address carries a token, so the link is its careers page, one click from Open Roles. Of the other 4, L&T Technology Services' careers page refused the browser (access denied), Persistent Systems' careers site did not load, Eficens Systems' careers page was not found, and Mphasis was not checked again.
 
 ## What adds the most
 

@@ -696,13 +696,14 @@ describe('4 more US addresses opened in a browser (#557)', () => {
   });
 });
 
-/** #557: 2 of the 100 largest, opened the same way on 2026-12-22; neither takes keywords. */
+/** #557: 3 of the 100 largest, opened the same way on 2026-12-22; none takes keywords. */
 const CHECKED_US_TOP: Readonly<Record<string, readonly [number, string]>> = {
   'Mastech Digital': [146, 'https://jobs.mastech.com/'],
   'HTC Global Services': [128, 'https://www.htcinc.com/careers-job-listing-us/'],
+  CitiusTech: [124, 'https://www.citiustech.com/careers'],
 };
 
-describe('Mastech Digital and HTC Global Services in the US (#557)', () => {
+describe('Mastech Digital, HTC Global Services and CitiusTech in the US (#557)', () => {
   const us = employersFor('US', ALL);
 
   it('gives each one for the US, as it was opened, whatever the keywords, at its weight', () => {
@@ -722,6 +723,9 @@ describe('Mastech Digital and HTC Global Services in the US (#557)', () => {
     expect(at('Mastech Digital')).toBeLessThan(at('Uber'));
     expect(at('ADP')).toBeLessThan(at('HTC Global Services'));
     expect(at('HTC Global Services')).toBeLessThan(at('SAP'));
+    // SAP (124) before CitiusTech (124), then FedEx (115).
+    expect(at('SAP')).toBeLessThan(at('CitiusTech'));
+    expect(at('CitiusTech')).toBeLessThan(at('FedEx'));
   });
 
   it('gives neither outside the US', () => {
