@@ -15,6 +15,8 @@ export type ExtensionState =
   | { state: 'unsupported' }
   /** None answered: not installed, or turned off. */
   | { state: 'missing' }
+  /** None answered, and this browser can't have it (#55: Firefox, Safari, any phone). */
+  | { state: 'other-browser' }
   | ({ state: 'ready' } & ExtensionHello);
 
 /**
@@ -110,6 +112,22 @@ function isAnswer(value: unknown): value is AutoApplyAnswer {
   return answer?.ok === true || (answer?.ok === false && REASONS.has(answer.reason as string));
 }
 
+/**
+ * Whether this browser can have the extension: Chrome, Edge and others built on Chromium, on a
+ * computer. Only they say what they are here (`userAgentData`); Firefox and Safari have none. An
+ * Android tablet says it isn't mobile, so its platform counts too.
+ */
+function runsExtension(): boolean {
+  const { userAgentData: browser } = navigator as {
+    userAgentData?: { mobile?: boolean; platform?: string; brands?: { brand: string }[] };
+  };
+  return (
+    browser?.mobile === false &&
+    browser.platform !== 'Android' &&
+    !!browser.brands?.some(({ brand }) => brand === 'Chromium')
+  );
+}
+
 export function createExtensionLink(ids: () => Promise<readonly string[]>): ExtensionLink {
   /** The ID that last answered hello: the one to hand jobs to. */
   let answering: string | undefined;
@@ -125,7 +143,9 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
     );
     const found = hellos.find(({ hello }) => isHello(hello));
     answering = found?.id;
-    if (!found || !isHello(found.hello)) return { state: 'missing' };
+    if (!found || !isHello(found.hello)) {
+      return { state: runsExtension() ? 'missing' : 'other-browser' };
+    }
     const { version, signedIn } = found.hello;
     // Only a real time: anything else is left out (the extension still works).
     const signedOutAt = Number.isFinite(found.hello.signedOutAt)

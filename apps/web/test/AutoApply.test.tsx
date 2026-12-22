@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchesList } from '../src/components/jobs/matches-list.tsx';
+import { copy } from '../src/copy/index.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import {
@@ -151,6 +152,14 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     expect(hintOf(auto)).toMatch(/Add the JobDeputy browser extension/);
     fireEvent.click(auto);
     expect(link.autoApply).not.toHaveBeenCalled();
+  });
+
+  it('where the browser can’t have it, says which can, never to add it (#55)', async () => {
+    const link = fakeLink({ state: 'other-browser' });
+    const { pane } = await renderWith(link);
+    await pane.findByText(copy.matchesPage.apply.autoOtherBrowser);
+    expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
+    expect(pane.queryByText(/Add the JobDeputy browser extension/)).toBeNull();
   });
 
   it('hands over a Lever or an Ashby job once its site is turned on in the extension (#54)', async () => {
