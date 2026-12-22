@@ -24,9 +24,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
  * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
  * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
- * 10 compares a saved city by its names and its state (`cityMatch`).
+ * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
+ * too low to be a year's (`LEAST_A_YEAR`).
  */
-export const FILTER_VERSION = 10;
+export const FILTER_VERSION = 11;
 
 export type Seniority =
   | 'intern'
@@ -1038,6 +1039,12 @@ function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
 
 const PER_YEAR: Record<string, number> = { year: 1, month: 12, week: 52, day: 260, hour: 2080 };
 
+/**
+ * #777: less than this a year is no yearly pay: "200 to 330" in thousands, or "23" an hour. What was
+ * meant is not said, so it is not compared.
+ */
+const LEAST_A_YEAR = 1_000;
+
 /** The job's top pay against a minimum; `undefined` when it states none we can compare. */
 export function payMeets(
   job: Pick<FilterJob, 'salary'>,
@@ -1048,6 +1055,7 @@ export function payMeets(
   const jobRate = PER_YEAR[job.salary.period];
   const minRate = PER_YEAR[min.period];
   if (top === undefined || jobRate === undefined || minRate === undefined) return undefined;
+  if (top * jobRate < LEAST_A_YEAR) return undefined;
   return top * jobRate >= min.amount * minRate;
 }
 
