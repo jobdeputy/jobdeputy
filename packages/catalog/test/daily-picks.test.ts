@@ -367,6 +367,56 @@ describe('the level asked for (#551)', () => {
   });
 });
 
+describe('titles that name the role (#755)', () => {
+  const inOrder = (title: string, titles: string[]) =>
+    ranked(
+      titles.map((t, i) => job(t, { title: t, postedAt: `2026-12-${19 - i}` })),
+      profile({ roles: [role({ title })] }),
+    );
+
+  it.each([
+    ['Data engineer', 'Data Center Engineer', 'Senior Data Engineer II'],
+    ['Data engineer', 'Civil Engineer - Data Center', 'Software Engineer, Data'],
+    ['Data engineer', 'Civil Engineer, Data', 'Data & ML Engineer'],
+    ['Data engineer', 'Senior Manager, Data Engineering', 'Data Engineer'],
+    ['Data engineer', 'Head of Data Engineering', 'Data Engineer'],
+    ['Data engineer', 'Data Engineering - Senior Manager', 'Data Engineer (Partner Team)'],
+    ['Data engineer', 'Sr. Mgr, Data Engineering', 'Data Engineer'],
+    ['Data engineer', 'Data Center Engineer', 'Data Engineer (the)'],
+    ['VP of Engineering', 'VP, Sales Engineering', 'Vice President, Engineering'],
+    ['Pre-Sales Engineer', 'Engineer, Pre-Sales Tools', 'Pre-Sales Engineer'],
+    ['Lead Data Engineer', 'Lead Data Center Engineer', 'Lead Software Engineer, Data'],
+    ['Backend engineer', 'Engineer, Backend Tools', 'Software Engineer, Backend (Payments)'],
+    ['Backend engineer', 'Engineer, Backend Tools', 'Back-End Software Engineer'],
+    ['Backend engineer', 'Engineer, Backend Tools', 'Senior Backend Engineer, Ads Manager'],
+    ['Backend engineer', 'Engineer, Backend Tools', 'Senior Software Engineer II Backend'],
+    ['Backend engineer', 'Engineer, Backend Tools', 'Software Engineer Intern, Backend'],
+    ['Software Engineer, Backend', 'Software Engineer, Backend Tools', 'Backend Software Engineer'],
+    ['AI engineer', 'Network Engineer, AI Infra', 'AI/ML Engineer'],
+    ['Platform engineer', 'Engineer, Platform Tools', 'Staff+ Software Engineer, Platform'],
+    ['C++ developer', 'Developer, C++ Tools', 'C++ Developer'],
+    ['Engineering lead', 'Lead Quality Engineer', 'Engineering Lead, Payments'],
+    ['AI/ML Engineer', 'AI Engineer, ML Tools', 'Software Engineer, AI/ML'],
+    ['Presales Engineer', 'Engineer, Presales Tools', 'Pre-Sales Engineer'],
+    ['Systems engineer', 'Mechanical Engineer, Infotainment Systems', 'System Engineer'],
+    ['Engineering manager', 'Manager, Engineering Tools', 'Senior Manager, Engineering'],
+    ['Engineering manager', 'Manager, Engineering Tools', 'Manager of Software Engineering'],
+    ['Product engineer', 'Sr. Counsel - Product, Engineering & AI', 'Product Engineer'],
+    ['Product manager', 'Product Operations Manager', 'Product Manager, Growth'],
+    ['Product manager', 'Engineering Manager, Product', 'Product Manager'],
+    ['AI product manager', 'Product Operations Manager, AI Tools', 'Senior Product Manager, AI'],
+  ])('%s: "%s" comes after "%s", though newer', (title, shares, names) => {
+    expect(inOrder(title, [shares, names])).toEqual([names, shares]);
+  });
+
+  it('leaves the order alone where every title names the role, or none does', () => {
+    const names = ['Data Engineer, Growth', 'Staff Data Engineer'];
+    expect(inOrder('Data engineer', names)).toEqual(names);
+    const shares = ['Data Center Engineer', 'Engineer, Data Tools'];
+    expect(inOrder('Data engineer', shares)).toEqual(shares);
+  });
+});
+
 describe('employers picked lately (#551)', () => {
   const lately = (...names: string[][]) => {
     const recent = new EmployersOut();

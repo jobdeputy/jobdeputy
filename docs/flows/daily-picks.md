@@ -57,11 +57,12 @@ A day is made once. Changing a role or a setting changes the next day's picks.
    - a company with all its places in Matches taken: a pick there would be hidden, or would hide another job.
 4. **The order.** Each line only decides between jobs that are equal on the ones above it. None of them leaves a job out:
    1. the matched role's priority;
-   2. the level the person asked for: the saved one, else the one in the role's title. A job of that level first, then one whose title says none, then one of another level the filter let through. "Staff" can mean senior, so the filter keeps it for a person who asked for senior, but here it goes last. A role that asks for no level is answered by any;
-   3. an employer not picked for the person in the last 7 picks days;
-   4. a stated pay that meets the minimum;
-   5. how sure a sponsor it is: its text offers it, or the employer is on the UK register or has a US record of 5 approved petitions or more; then a US record of fewer, or with no count; then neither. "Only known sponsors" keeps all of the first two;
-   6. the newest (posted, else first seen).
+   2. a title that names the role (#755): its words together ("Senior Data Engineer II"), or split as employers do ("Software Engineer, Backend" for a backend engineer). Then one that only has the words, about something else ("Data Center Engineer" or "Manager, Data Engineering" for a data engineer);
+   3. the level the person asked for: the saved one, else the one in the role's title. A job of that level first, then one whose title says none, then one of another level the filter let through. "Staff" can mean senior, so the filter keeps it for a person who asked for senior, but here it goes last. A role that asks for no level is answered by any;
+   4. an employer not picked for the person in the last 7 picks days;
+   5. a stated pay that meets the minimum;
+   6. how sure a sponsor it is: its text offers it, or the employer is on the UK register or has a US record of 5 approved petitions or more; then a US record of fewer, or with no count; then neither. "Only known sponsors" keeps all of the first two;
+   7. the newest (posted, else first seen).
 
    The job's ID settles a tie.
 5. **One an employer:** jobs share an employer when they share a board, the employer's name (no case, accents or legal suffix) or a government sponsor record. The day's record keeps these names for each pick, which is how the next 7 days know the employer again.
