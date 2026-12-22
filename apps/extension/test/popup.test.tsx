@@ -339,10 +339,15 @@ describe('Report a problem in the popup (#164)', () => {
         },
       },
     ]);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
+    // React moves the focus just after it shows the words.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' })),
+    );
     press('Back');
     await screen.findByText('Signed in as ada@example.com');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Report a problem' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Report a problem' })),
+    );
   });
 
   it('asks for the words first', async () => {
