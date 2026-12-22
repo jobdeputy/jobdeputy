@@ -285,7 +285,7 @@ async function finish(): Promise<FinishedSignIn> {
   let stop = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { Hub } = await amplify();
+    const { Hub } = await within(amplify());
     const outcome = new Promise<'done' | 'failed'>((resolve) => {
       stop = Hub.listen('auth', ({ payload }) => {
         if (payload.event === 'signInWithRedirect') resolve('done');
