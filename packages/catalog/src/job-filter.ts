@@ -1079,8 +1079,17 @@ const PROGRAMS: ReadonlySet<string> = new Set(
 const NONE: ReadonlySet<string> = new Set();
 /** What each word of a title says of the job's type, unless one of `except` comes right after. */
 const HOURS = [
-  { word: /\bpart[- ]?time\b/gi, except: PROGRAMS, types: ['part_time'] },
-  { word: /\bfull[- ]?time\b/gi, except: PROGRAMS, types: ['full_time'] },
+  // "Full or Part Time" says "time" once for both.
+  {
+    word: /\bpart(?:[- ]?time|-? ?(?:or|and|&|\/) ?full[- ]?time)\b/gi,
+    except: PROGRAMS,
+    types: ['part_time'],
+  },
+  {
+    word: /\bfull(?:[- ]?time|-? ?(?:or|and|&|\/) ?part[- ]?time)\b/gi,
+    except: PROGRAMS,
+    types: ['full_time'],
+  },
   // Shifts as needed: no full-time job, and as well part time as temporary or contract work.
   {
     word: /\b(?:per[- ]diem|prn)\b/gi,

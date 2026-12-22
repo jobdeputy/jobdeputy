@@ -1071,6 +1071,10 @@ describe('the job type a title says (#780)', () => {
     ['Engineer Intern - Recruiting', 'full_time', 'internship', true],
     ['Director, Part-Time MBA Program', undefined, 'full_time', true],
     ['Part-Time Behavior Technician', undefined, 'full_time', false],
+    ['Senior Full Stack Engineer - Full or Part Time', undefined, 'full_time', true],
+    ['Engineer (Full/Part-Time)', undefined, 'full_time', true],
+    ['Engineer, Full- & Part-Time', undefined, 'part_time', true],
+    ['Engineer, Part or Full Time', undefined, 'part_time', true],
     ['Engineer', undefined, 'part_time', true],
   ] as const)('"%s" typed %s, for %s: kept %s', (title, employmentType, wanted, kept) => {
     const found = job(title, employmentType ? { employmentType } : {});
