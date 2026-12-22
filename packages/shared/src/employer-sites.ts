@@ -21,6 +21,8 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * Visionet's addresses fix their search (KPIT's word `software`, Visionet's software category), as
  * the checked addresses did: neither takes the person's keywords.
  * #557: Staples, Nutanix, NetApp and Delta Air Lines were opened the same way on 2026-12-22.
+ * #557: Mastech Digital's and HTC Global Services' job lists were opened the same way that day and
+ * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -420,6 +422,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     },
     weight: 146,
   },
+  { company: 'Mastech Digital', url: 'https://jobs.mastech.com/', search: {}, weight: 146 },
   {
     company: 'Uber',
     url: 'https://iaziqy.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/UberCareers/jobs',
@@ -463,6 +466,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
       with: { mylocation: 'United States', lat: '38.7945952', lng: '-106.5348379' },
     },
     weight: 131,
+  },
+  {
+    company: 'HTC Global Services',
+    url: 'https://www.htcinc.com/careers-job-listing-us/',
+    search: {},
+    weight: 128,
   },
   {
     company: 'SAP',

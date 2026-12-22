@@ -790,6 +790,8 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       Coforge: 'https://careers.coforge.com/coforge/',
       'Infinite Computer Solutions':
         'https://careers.infinite.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008',
+      'Mastech Digital': 'https://jobs.mastech.com/',
+      'HTC Global Services': 'https://www.htcinc.com/careers-job-listing-us/',
     });
   });
 
