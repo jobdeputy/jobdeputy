@@ -779,6 +779,10 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       NetApp:
         'https://careers.netapp.com/search-jobs/software%20engineer/United%20States/27600/1/2/6252001/39x76/-98x5/50/2',
       'Delta Air Lines': 'https://delta.avature.net/en_US/careers/SearchJobs/software%20engineer',
+      'L&T Technology Services':
+        'https://jobs.ltts.com/search/?q=software+engineer&optionsFacetsDD_country=US',
+      Synopsys:
+        'https://synopsys.avature.net/careers/SearchJobs/software%20engineer?2001=21399&listFilterMode=1',
       // These take no search in their address.
       LTIMindtree: 'https://ltm.ripplehire.com/ripplehire/careers',
       LinkedIn: 'https://www.linkedin.com/company/linkedin/jobs/',
@@ -793,6 +797,10 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
       'Mastech Digital': 'https://jobs.mastech.com/',
       'HTC Global Services': 'https://www.htcinc.com/careers-job-listing-us/',
       CitiusTech: 'https://www.citiustech.com/careers',
+      Apexon: 'https://careers.smartrecruiters.com/Apexon1',
+      'ERP Analysts': 'https://careers.smartrecruiters.com/ERPAnalysts1',
+      'Denken Solutions': 'https://denkensolutions.com/careers/corporate-usa/',
+      Infomatics: 'https://infomaticscorp.com/jobs/',
     });
   });
 

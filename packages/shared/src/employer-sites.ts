@@ -25,6 +25,10 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
  * CitiusTech's careers page links to its job list (which listed a US job that day); the list's own
  * address carries a token, so the link is the careers page, one click from Open Roles.
+ * #557: L&T Technology Services, Apexon, ERP Analysts, Synopsys, Denken Solutions and Infomatics were
+ * opened the same way on 2026-12-22, each address as written here, and seen to list US jobs. L&T's
+ * and Synopsys' take the keywords with the United States; the other four are small boards of US
+ * jobs only, and take nothing. Synopsys' weight counts Ansys, merged into it.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -473,7 +477,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'HTC Global Services',
     url: 'https://www.htcinc.com/careers-job-listing-us/',
     search: {},
-    weight: 128,
+    weight: 127,
   },
   {
     company: 'SAP',
@@ -491,7 +495,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     },
     weight: 124,
   },
-  { company: 'CitiusTech', url: 'https://www.citiustech.com/careers', search: {}, weight: 124 },
+  { company: 'CitiusTech', url: 'https://www.citiustech.com/careers', search: {}, weight: 123 },
   {
     company: 'FedEx',
     url: 'https://careers.fedex.com/jobs',
@@ -505,10 +509,28 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     weight: 114,
   },
   {
+    company: 'L&T Technology Services',
+    url: 'https://jobs.ltts.com/search/',
+    search: { keywords: 'q', with: { optionsFacetsDD_country: 'US' }, plus: true },
+    weight: 108,
+  },
+  {
+    company: 'Apexon',
+    url: 'https://careers.smartrecruiters.com/Apexon1',
+    search: {},
+    weight: 104,
+  },
+  {
     company: 'Atlassian',
     url: 'https://www.atlassian.com/company/careers/all-jobs',
     search: { keywords: 'search', with: { team: '', location: 'United States' } },
     weight: 103,
+  },
+  {
+    company: 'ERP Analysts',
+    url: 'https://careers.smartrecruiters.com/ERPAnalysts1',
+    search: {},
+    weight: 98,
   },
   {
     company: 'American Airlines',
@@ -566,6 +588,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     url: 'https://jobs.akamai.com/en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
     weight: 74,
+  },
+  {
+    company: 'Synopsys',
+    url: 'https://synopsys.avature.net/careers/SearchJobs',
+    search: { inPath: '/{words}', with: { '2001': '21399', listFilterMode: '1' } },
+    weight: 73,
   },
   {
     company: 'Ericsson',
@@ -646,6 +674,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     weight: 52,
   },
   {
+    company: 'Denken Solutions',
+    url: 'https://denkensolutions.com/careers/corporate-usa/',
+    search: {},
+    weight: 52,
+  },
+  {
     company: 'NetApp',
     url: 'https://careers.netapp.com/search-jobs',
     search: { inPath: '/{words}/United%20States/27600/1/2/6252001/39x76/-98x5/50/2' },
@@ -657,6 +691,7 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     search: { inPath: '/{words}' },
     weight: 48,
   },
+  { company: 'Infomatics', url: 'https://infomaticscorp.com/jobs/', search: {}, weight: 48 },
 ];
 
 /**
