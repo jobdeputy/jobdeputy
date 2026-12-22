@@ -862,6 +862,42 @@ describe('answers to missing skills (#614)', () => {
   });
 });
 
+describe('the visit an MCP call records (#700)', () => {
+  const grants = (allow: boolean) => ({
+    enforce: true,
+    platformFor: () => 'claude' as const,
+    authorize: vi.fn(async () =>
+      allow
+        ? {
+            allow: true as const,
+            grant: {
+              userId: 'user-1',
+              platform: 'claude',
+              grantId: 'G1',
+              version: 1,
+              scopes: new Set(['documents:read']),
+            } as unknown as import('@jobdeputy/db').Grant,
+          }
+        : {
+            allow: false as const,
+            refusal: { code: 'consent_required' as const, missingScopes: [] },
+          },
+    ),
+    table: 'Grants',
+  });
+
+  it('a call the grant allows records the visit; a refused one does not', async () => {
+    const seen = vi.fn(async () => {});
+    const { d } = deps({ seen, grants: grants(true) });
+    await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(seen).toHaveBeenCalledWith('user-1');
+    const refused = vi.fn(async () => {});
+    const { d: other } = deps({ seen: refused, grants: grants(false) });
+    await rpc(other, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(refused).not.toHaveBeenCalled();
+  });
+});
+
 describe('save_skills (#273)', () => {
   const profileWith = (skills: string[]) =>
     vi.fn(async () => ok({ version: 1, firstName: 'Ada', skills }));

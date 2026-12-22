@@ -35,6 +35,27 @@ export const isRecentPicksDay = (day: string, today: string): boolean => {
 };
 
 /**
+ * #700: a person whose last visit (a signed-in call to the web app's API, or an MCP call; the
+ * `usage` `SEEN` item, written at most once a UTC day) is more than this many days old gets no
+ * picks, and so no email, until they visit again.
+ */
+export const PICKS_INACTIVE_AFTER_DAYS = 30;
+
+/**
+ * #700: visits are recorded from this UTC day (when the `SEEN` item shipped). A person with none
+ * recorded counts as seen on it, so nobody's picks pause the day it ships, and an account nobody
+ * uses pauses 30 days later.
+ */
+export const PICKS_SEEN_KEPT_SINCE = '2026-12-22';
+
+/** #700: whether a person last seen on `seenOn` (YYYY-MM-DD, UTC; absent: none recorded) is away at `now`. */
+export const isAwayFromPicks = (seenOn: string | undefined, now: Date): boolean => {
+  const last = Date.parse(seenOn ?? PICKS_SEEN_KEPT_SINCE);
+  const today = Date.parse(now.toISOString().slice(0, 10));
+  return (today - last) / 86_400_000 > PICKS_INACTIVE_AFTER_DAYS;
+};
+
+/**
  * Who gets the daily picks: `premium` (the maintainer's decision, 2026-12-22, #551: cost at scale,
  * and a reason to upgrade; it replaced 2026-12-20's `everyone`), or `everyone`.
  */

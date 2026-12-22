@@ -37,7 +37,7 @@ const OPTIONS = [
  * #549: Your search → Search status (#674's `SearchSection`): the set-up's "How actively are you looking?" answer
  * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
  * pauses the daily top 3 (docs/flows/daily-picks.md). #551: the picks are premium only, so only the
- * premium tier is told so.
+ * premium tier is told so. #700: and that they pause after 30 days away (the worker's `inactive`).
  */
 export function SearchStatusGroup({
   profile,
@@ -48,12 +48,20 @@ export function SearchStatusGroup({
 }) {
   const saved = profile.searchStatus;
   const words = typeof saved === 'string' ? STATUS_WORDS[saved as SearchStatus] : undefined;
+  const tier = useTier(typeof profile.email === 'string' ? profile.email : '');
   return (
     <Group
       id="search-status"
       title={text.title}
       say={say}
-      view={<Facts empty={copy.profilePage.answers.notAnswered} facts={[[text.label, words]]} />}
+      view={
+        <>
+          <Facts empty={copy.profilePage.answers.notAnswered} facts={[[text.label, words]]} />
+          {tier === 'premium' ? (
+            <p className="m-0 mt-[13px] text-[0.8125rem] text-muted-foreground">{text.awayPause}</p>
+          ) : null}
+        </>
+      }
       editor={(done) => <StatusForm profile={profile} {...done} />}
     />
   );

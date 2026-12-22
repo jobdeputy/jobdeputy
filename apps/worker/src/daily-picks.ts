@@ -24,6 +24,7 @@ import {
   type CrawlLimitsConfig,
   DAILY_PICKS_MAX,
   type DailyPicksSwitch,
+  isAwayFromPicks,
   isRecentPicksDay,
   mayGetPicks,
   picksDay,
@@ -42,6 +43,11 @@ export interface DailyPicksDeps {
   premium: () => Promise<ReadonlySet<string>>;
   /** T12: nothing is written for an account being deleted. */
   isBeingDeleted: (userId: string) => Promise<boolean>;
+  /**
+   * #700: the UTC day of the person's last visit (`usage` `SEEN`); undefined when none is
+   * recorded. Throws while it cannot be read.
+   */
+  seenOn: (userId: string) => Promise<string | undefined>;
   inputs: (userId: string) => Promise<FitInputs>;
   pool: PoolReader;
   /** #699: which family's files a role's titles need (the catalog's classifier, made once a container). */
@@ -71,6 +77,11 @@ export type PicksOutcome =
   | 'not_eligible'
   /** The account is being deleted; its final sweep takes what a run already under way wrote. */
   | 'being_deleted'
+  /**
+   * #700: no visit (the web app or an MCP call) in more than 30 days: nothing saved, no email.
+   * Picks start again the day after their next visit is recorded.
+   */
+  | 'inactive'
   | 'no_role'
   /** #549: the person said they are not looking; picks start again once they say otherwise. */
   | 'not_looking'
@@ -188,6 +199,7 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
   const premium = setting.audience === 'everyone' || (await deps.premium()).has(userId);
   if (!mayGetPicks(setting.audience, premium ? 'premium' : 'free')) return ended('not_eligible');
   if (await deps.isBeingDeleted(userId)) return ended('being_deleted');
+  if (isAwayFromPicks(await deps.seenOn(userId), now)) return ended('inactive');
   if (await deps.picks.isDone(userId, day)) return ended('day_done');
 
   const inputs = await deps.inputs(userId);

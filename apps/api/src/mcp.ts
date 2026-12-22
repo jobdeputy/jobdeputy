@@ -482,6 +482,11 @@ export interface McpDeps {
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
   /**
+   * #700: records the person's visit (`usage` `SEEN`, at most once a UTC day) on each tool call
+   * that passes the grant check. Never throws. Absent: nothing is recorded.
+   */
+  seen?: (userId: string) => Promise<void>;
+  /**
    * #237 (0027): agent grants. Every tool runs `authorize()` first (a tool with no action in
    * MCP_TOOL_ACTIONS can't even be registered). Agents without a grant are refused
    * where `enforce` is set (`AGENT_GRANTS=enforce`): every stack since #242.
@@ -865,6 +870,8 @@ function toolsFor(
               return refuse(limited);
             }
           }
+          // #700: an MCP call is a visit: the daily top 3 keeps going (at most a write a day).
+          await deps.seen?.(userId);
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
           granted = decision.grant?.scopes;
           grantSeen = decision.grant;
@@ -891,6 +898,7 @@ function toolsFor(
             return result;
           }
         }
+        if (!(platform && deps.grants)) await deps.seen?.(userId);
         return handler(...args);
       }) as never,
     );
@@ -2716,6 +2724,8 @@ function defaultDeps(): McpDeps {
     resource: MCP_RESOURCE,
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
+    // #700: the profile function's marker: one container's visits, one write a person a day.
+    ...(profileDeps.seen ? { seen: profileDeps.seen } : {}),
     // #498: the bridge links' filters, from the person's own items (never another's).
     bridgeSources: async (userId) => {
       const [p, search, roles] = await Promise.all([

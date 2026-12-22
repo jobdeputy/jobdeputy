@@ -171,6 +171,7 @@ async function world(postings: Posting[], over: Partial<PicksWorkerDeps> = {}) {
     limits: async () => DEFAULT_CRAWL_LIMITS,
     premium: async () => new Set(),
     isBeingDeleted: async () => false,
+    seenOn: async () => '2026-12-19',
     inputs: async () => inputs(),
     pool: poolReader({ get }, () => clock.now.getTime()),
     familyOf,
@@ -686,6 +687,46 @@ describe('who and when not (#551)', () => {
     w.deps.inputs = async () => ({ ...inputs(), searchStatus: 'exploring' });
     expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1, email: 'sent' });
     expect(email).toHaveBeenCalledTimes(1);
+  });
+
+  it('#700: away more than 30 days: no picks, no email, no day saved; a visit brings them back', async () => {
+    const email = vi.fn(async () => 'sent' as const);
+    const inputsRead = vi.fn(async () => inputs());
+    // Last seen 2026-11-19: 31 days before the picks day.
+    const w = await nothing(
+      { seenOn: async () => '2026-11-19', email, inputs: inputsRead },
+      'inactive',
+    );
+    expect(email).not.toHaveBeenCalled();
+    // Nothing of the person is read past the visit.
+    expect(inputsRead).not.toHaveBeenCalled();
+    expect(w.get).not.toHaveBeenCalled();
+    // Exactly 30 days away still gets them.
+    const edge = await world([{ slug: 'a' }], { seenOn: async () => '2026-11-20' });
+    expect(await edge.run()).toMatchObject({ outcome: 'saved', picked: 1 });
+    // They visit (the API records today): the same day's run picks for them, and emails them.
+    w.deps.seenOn = async () => '2026-12-20';
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1, email: 'sent' });
+    expect(email).toHaveBeenCalledTimes(1);
+  });
+
+  it('#700: no visit recorded counts as one on the day visits began to be kept', async () => {
+    const w = await world([{ slug: 'a' }], { seenOn: async () => undefined });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 1 });
+    // 31 days after that day, still none recorded: paused.
+    const later = await world([{ slug: 'a' }], { seenOn: async () => undefined });
+    later.clock.now = new Date('2027-01-23T09:00:00.000Z');
+    expect(await later.run()).toEqual({ outcome: 'inactive', day: '2027-01-23' });
+  });
+
+  it('#700: tries again when the last visit cannot be read', async () => {
+    const w = await world([{ slug: 'a' }], {
+      seenOn: async () => {
+        throw new Error('throttled');
+      },
+    });
+    await expect(w.run()).rejects.toThrow('throttled');
+    expect([...w.items]).toEqual([]);
   });
 
   it('no place saved, or none in a launched country: no day is saved', async () => {

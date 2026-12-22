@@ -80,7 +80,7 @@ Unsubscribes: the profile function's `Unsubscribed from the daily picks email` a
 The worker (`DailyPicksWorker`) logs one line a message, with no personal data:
 
 - `Daily picks planned`: `withRole`, `queued`.
-- `Daily picks run`: `outcome` (`saved`, `day_done`, `off`, `not_eligible`, `being_deleted`, `no_role`, `not_looking` (#549), `no_country`, `not_published`), `day`, `picked` (0 to 3), `fitting` (jobs that passed the person's filter), `stoppedEarly`, `email` (#546, above), `ms`.
+- `Daily picks run`: `outcome` (`saved`, `day_done`, `off`, `not_eligible`, `being_deleted`, `inactive` (#700: no visit in more than 30 days), `no_role`, `not_looking` (#549), `no_country`, `not_published`), `day`, `picked` (0 to 3), `fitting` (jobs that passed the person's filter), `stoppedEarly`, `email` (#546, above), `ms`.
 - `Daily picks run failed`: with the error; the message is tried again.
 
 In CloudWatch Logs Insights, a day's outcomes:

@@ -6,11 +6,13 @@ import {
   addAgentAnswers,
   cachedSigningKey,
   documentClient,
+  LastSeenRepository,
   PreferencesRepository,
   ProfileRepository,
   QuestionsRepository,
   RoleLimitError,
   SkillAnswersRepository,
+  seenMarker,
   ssmValue,
   VersionConflictError,
   VoluntaryRepository,
@@ -89,6 +91,12 @@ export interface ProfileDeps {
    * the unsubscribe routes are not served here.
    */
   picksEmailKey?: () => Promise<string | undefined>;
+  /**
+   * #700: records the person's visit (`usage` `SEEN`, at most once a UTC day), so the daily top 3
+   * keeps going while they use JobDeputy. Never throws. Called on `GET /me/profile`, which the web
+   * app reads on every visit. Absent: nothing is recorded.
+   */
+  seen?: (userId: string) => Promise<void>;
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
@@ -163,6 +171,10 @@ export function defaultDeps(): ProfileDeps {
     ),
     emailOf: cognitoEmailLookup(USER_POOL_ID),
     audit: userAudit(AUDIT_TABLE_NAME, ulid),
+    seen: seenMarker(new LastSeenRepository(client, USAGE_TABLE_NAME, now), {
+      now,
+      onError: (error) => logger.warn('Visit not recorded', { error: error as Error }),
+    }),
     ...(PICKS_EMAIL_KEY_PARAMETER
       ? {
           picksEmailKey: cachedSigningKey(ssmValue(PICKS_EMAIL_KEY_PARAMETER, { decrypt: true })),
@@ -232,6 +244,7 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
   try {
     switch (event.routeKey) {
       case 'GET /me/profile': {
+        await deps.seen?.(userId);
         const profile = await deps.profiles.get(userId);
         if (profile) return json(200, view(profile));
         const email = await deps.emailOf(caller.username);

@@ -114,6 +114,15 @@ describe('profile', () => {
     });
   });
 
+  it('#700: reading the profile (every web visit) records the visit; other routes do not', async () => {
+    const seen = vi.fn(async () => {});
+    const d = { ...deps(), seen };
+    expect((await route(event('GET /me/profile'), d)).statusCode).toBe(200);
+    expect(seen).toHaveBeenCalledWith('user-a');
+    await route(event('GET /me/preferences/search'), d);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
   it('#546: saves the daily picks email choice, and refuses anything but true or false', async () => {
     const d = deps();
     const res = await route(

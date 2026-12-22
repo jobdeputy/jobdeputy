@@ -16,6 +16,7 @@ import {
   DailyPicksRepository,
   documentClient,
   JobRepository,
+  LastSeenRepository,
   PreferencesRepository,
   ProfileRepository,
   ssmCatalogSwitchesOrThrow,
@@ -93,6 +94,7 @@ function defaultDeps(): PicksWorkerDeps {
   const users = need('USERS_TABLE_NAME');
   const preferences = new PreferencesRepository(client, need('PREFERENCES_TABLE_NAME'));
   const account = new AccountRepository(client, users);
+  const lastSeen = new LastSeenRepository(client, usage);
   const sqs = new SQSClient({});
   const queueUrl = need('QUEUE_URL');
   const limits = ssmCrawlLimits(need('CRAWL_LIMITS_PARAMETER'));
@@ -102,6 +104,7 @@ function defaultDeps(): PicksWorkerDeps {
     limits,
     premium: premiumMembers(new CognitoIdentityProviderClient({}), need('USER_POOL_ID')),
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
+    seenOn: (userId) => lastSeen.seenOn(userId),
     inputs: fitInputsLoader({
       preferences,
       profiles: new ProfileRepository(client, users),
