@@ -51,6 +51,15 @@ async function showWithReadsHeld(
   await shown;
 }
 
+/** Each read of the test build takes 2 s, not 200 ms, as if on a loaded runner. */
+async function slowReads(page: Page) {
+  await page.evaluate(() => {
+    const wait = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number) =>
+      wait(run, ms === 200 ? 2_000 : ms)) as typeof window.setTimeout;
+  });
+}
+
 test.describe('a screen is shot only once its reads have arrived (#650)', () => {
   // The whole set-up first, as a screenshot's walk: its limit (screenshots.spec.ts).
   test.beforeEach(() => test.setTimeout(120_000));
@@ -103,16 +112,36 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     await showScreen(page, {
       ...roles,
       steps: async (walked) => {
-        // Each read of the test build takes 2 s, not 200 ms, as if on a loaded runner.
-        await walked.evaluate(() => {
-          const wait = window.setTimeout.bind(window);
-          window.setTimeout = ((run: () => void, ms?: number) =>
-            wait(run, ms === 200 ? 2_000 : ms)) as typeof window.setTimeout;
-        });
+        await slowReads(walked);
         await steps(walked);
       },
     });
     expect(await page.getByLabel('Your level, from your résumé').count()).toBe(1);
+  });
+
+  test('the Profile page: no click while a section still grows (#597)', async ({ page }) => {
+    const screen = SCREENS.find(({ name }) => name === 'profile-delete-account');
+    if (!screen?.steps) throw new Error('No profile-delete-account screen');
+    const { steps } = screen;
+    await showScreen(page, {
+      ...screen,
+      steps: async (walked) => {
+        await slowReads(walked);
+        await walked.evaluate(() => {
+          const root = document.documentElement;
+          const note = (event: Event) => {
+            const button = (event.target as Element).closest('button');
+            if (button?.textContent !== 'Delete account') return;
+            const growing = '[data-slot="query-region-content"][aria-busy="true"]';
+            const early = root.hasAttribute('data-reading') || document.querySelector(growing);
+            root.dataset.pressed = early ? 'too early' : 'once read';
+          };
+          window.addEventListener('click', note, true);
+        });
+        await steps(walked);
+      },
+    });
+    await expect(page.locator('html')).toHaveAttribute('data-pressed', 'once read');
   });
 });
 

@@ -9,6 +9,7 @@ import {
   serverWork,
   skipToReview,
 } from './checks.ts';
+import { recordPresses, withPresses } from './presses.ts';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -787,18 +788,40 @@ async function loaderGone(page: Page, screen: Screen) {
  * on a stopped clock (the gallery's skeleton is the shot there).
  */
 async function regionsRead(page: Page, screen: Screen) {
-  if (screen.clockUpTo !== undefined) return;
-  await page
-    .locator('[data-slot="query-region-content"][aria-busy="true"]')
-    .first()
-    .waitFor({ state: 'detached' });
-  await readsDone(page);
-  // "Updating…" stays a moment after the read it was for.
-  await page
-    .locator('[data-slot="query-region"][data-state="refreshing"]')
-    .first()
-    .waitFor({ state: 'detached' });
+  if (screen.clockUpTo === undefined) await settled(page);
 }
+
+/**
+ * The page as read, which moves no more by itself. #597: also before a walk clicks on a page just
+ * opened. A section's content takes its skeleton's place some time after its read has arrived, and
+ * Search's header grows once on a first visit: a button that moves between a click's press and its
+ * release gets no click (`Find jobs`, then nothing).
+ */
+async function settled(page: Page) {
+  await page.evaluate(() => Object.assign(window, { __still: undefined }));
+  await page.waitForFunction(
+    ({ moving, frames }) => {
+      const root = document.documentElement;
+      const page = window as unknown as { __still?: { tall: number; for: number } };
+      const quiet = !root.hasAttribute('data-reading') && !document.querySelector(moving);
+      const before = page.__still;
+      const tall = root.scrollHeight;
+      page.__still = { tall, for: quiet && before?.tall === tall ? before.for + 1 : 0 };
+      return page.__still.for >= frames;
+    },
+    { moving: MOVING, frames: STILL_FRAMES },
+    { polling: 'raf' },
+  );
+}
+
+/** A section still on its first read, or one saying "Updating…" (a moment longer than its read). */
+const MOVING =
+  '[data-slot="query-region-content"][aria-busy="true"], [data-slot="query-region"][data-state="refreshing"]';
+/**
+ * All of it at once, and for this many frames in a row: one read can start where another ends, and
+ * a read's mark goes before its answer is drawn.
+ */
+const STILL_FRAMES = 5;
 
 /** No read is on its way (the test build marks the page while one is: src/lib/mark-reads.ts). */
 async function readsDone(page: Page) {
@@ -806,6 +829,8 @@ async function readsDone(page: Page) {
 }
 
 export async function showScreen(page: Page, screen: Screen) {
+  // Before the page's clock is replaced: the presses keep the browser's own time.
+  await recordPresses(page);
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
   }
@@ -821,6 +846,11 @@ export async function showScreen(page: Page, screen: Screen) {
     hasOwnClock(page);
   }
   await page.goto(screen.path);
+  await withPresses(page, () => walk(page, screen));
+}
+
+/** From the page just opened to the screen, ready to be shot. */
+async function walk(page: Page, screen: Screen) {
   if (screen.clockUpTo !== undefined) {
     const ready = [screen.ready ?? []].flat();
     if (ready.length === 0) throw new Error(`${screen.name}: clockUpTo needs ready selectors.`);
@@ -1072,7 +1102,7 @@ async function toProfileAnswers(page: Page) {
   await page.getByLabel('Can you legally work in the United States?').selectOption('yes');
   await page.getByLabel('Will you need visa sponsorship, now or in the future?').selectOption('no');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Work authorization saved.').waitFor();
+  await saved(page, 'Work authorization saved.');
   await page.getByRole('button', { name: 'Edit Voluntary self-identification' }).click();
   await page.getByLabel('Race').waitFor();
 }
@@ -1149,7 +1179,7 @@ async function toProfileQuestions(page: Page) {
     .getByLabel('Your answer, Question 1')
     .fill('I want to build tools that help people find work they love.');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Your questions saved.').waitFor();
+  await saved(page, 'Your questions saved.');
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
   await page.getByRole('button', { name: 'Add a question' }).click();
   await page.getByLabel('Question 2', { exact: true }).fill('What is your notice period?');
@@ -1188,6 +1218,7 @@ async function toLookingForEdit(page: Page) {
 /** A jobs tab (#52), from the tab row. */
 async function openTab(page: Page, name: 'Search' | 'Matches' | 'Applications') {
   await page.getByRole('navigation', { name: 'Jobs' }).getByRole('link', { name }).click();
+  await settled(page);
 }
 
 /** The Search tab (#52) before any link: Find jobs, and an empty history. */
@@ -1348,7 +1379,7 @@ async function toMatchesSponsor(page: Page) {
     .getByLabel('Will you need visa sponsorship, now or in the future?')
     .selectOption('yes');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Work authorization saved.').waitFor();
+  await saved(page, 'Work authorization saved.');
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Jobs' })
@@ -1750,10 +1781,20 @@ async function toJobsAiUsedUp(page: Page) {
   await page.getByRole('button', { name: 'Find jobs without AI scores' }).waitFor();
 }
 
-/** Signed in, on the Profile page. */
+/**
+ * Signed in, on the Profile page, all of it read. #597, #650: its sections grow as they are read,
+ * and a click meanwhile landed beside its button, or left the page scrolled to another place.
+ */
 async function toSignedIn(page: Page) {
   await toJobs(page);
   await openProfile(page);
+  await settled(page);
+}
+
+/** A form's save, said and read again: the page moves no more, for the next click (#597). */
+async function saved(page: Page, words: string) {
+  await page.getByText(words).waitFor();
+  await settled(page);
 }
 
 /** The Profile page, from the navigation (its sections may still be reading). */
