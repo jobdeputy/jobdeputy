@@ -30,7 +30,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { AaaaRecord, ARecord, type IHostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from 'aws-cdk-lib/aws-s3';
-import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import { BucketDeployment, CacheControl, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import type { CellStack, WebConfig } from './cell-stack.js';
@@ -43,6 +43,8 @@ export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), pay
  * turns no crawler away: one that can't read a page never sees this, and may list its address.
  */
 export const NOINDEX_HEADER = { header: 'X-Robots-Tag', value: 'noindex' } as const;
+/** The build's folder of scripts and styles, each named by its content (Vite's default). */
+const ASSETS = 'assets';
 export const UNLISTED_ROBOTS_TXT = 'User-agent: *\nDisallow:\n';
 
 export interface WebStackProps extends StackProps {
@@ -297,14 +299,33 @@ export class WebStack extends Stack {
     }
 
     if (props.contentDir) {
-      new BucketDeployment(this, 'Content', {
+      const build = Source.asset(
+        props.contentDir,
+        props.searchable ? {} : { exclude: ['robots.txt'] },
+      );
+      // Decision 0005: the upload function's logs are kept 14 days.
+      const logGroup = new LogGroup(this, 'ContentLogs', {
+        retention: RetentionDays.TWO_WEEKS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      });
+      // The built scripts and styles, named by their content. First, so no page ever asks for one
+      // that isn't there yet; and the earlier releases' stay, for the tabs still open on them (the
+      // signed-in pages load when they are needed). Never expire them by age: a file still in use
+      // may be as old as the last release.
+      const assets = new BucketDeployment(this, 'Assets', {
+        sources: [build],
+        destinationBucket: siteBucket,
+        exclude: ['*'],
+        include: [`${ASSETS}/*`],
+        prune: false,
+        // A name never gets other content.
+        cacheControl: [CacheControl.fromString('public, max-age=31536000, immutable')],
+        logGroup,
+      });
+      const content = new BucketDeployment(this, 'Content', {
         sources: [
-          ...(props.searchable
-            ? [Source.asset(props.contentDir)]
-            : [
-                Source.asset(props.contentDir, { exclude: ['robots.txt'] }),
-                Source.data('robots.txt', UNLISTED_ROBOTS_TXT),
-              ]),
+          build,
+          ...(props.searchable ? [] : [Source.data('robots.txt', UNLISTED_ROBOTS_TXT)]),
           // Fetched with cache: 'no-store' (src/lib/auth/amplify.ts), so browsers never keep it;
           // each deploy clears CloudFront's copy.
           ...(signInParameters
@@ -317,17 +338,15 @@ export class WebStack extends Stack {
             : []),
         ],
         destinationBucket: siteBucket,
-        // Every deploy replaces the whole site; one '/*' invalidation counts as one path
+        // Every deploy replaces all the rest of the site; one '/*' invalidation counts as one path
         // (1,000 free a month).
+        exclude: [`${ASSETS}/*`],
         distribution: this.distribution,
         distributionPaths: ['/*'],
         prune: true,
-        // Decision 0005: the upload function's logs are kept 14 days.
-        logGroup: new LogGroup(this, 'ContentLogs', {
-          retention: RetentionDays.TWO_WEEKS,
-          removalPolicy: RemovalPolicy.DESTROY,
-        }),
+        logGroup,
       });
+      content.node.addDependency(assets);
     }
 
     new CfnOutput(this, 'SiteUrl', { value: `https://${props.domain}` });
