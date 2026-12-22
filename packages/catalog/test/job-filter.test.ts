@@ -1046,6 +1046,30 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a yearly pay too low to be one (#777)', () => {
+  const salary = (max: number, period: 'year' | 'hour' = 'year') => ({
+    max,
+    currency: 'USD',
+    period,
+  });
+  const p = profile({
+    search: search({ minSalary: { amount: 100_000, currency: 'USD', period: 'year' } }),
+  });
+
+  it.each([330, 25])('keeps a job that states %s a year', (max) => {
+    expect(verdict(job('Backend Engineer', { salary: salary(max) }), p)).toBe(
+      'candidate title_match',
+    );
+  });
+
+  it('still hides one that states a low pay', () => {
+    for (const low of [salary(4_300), salary(25, 'hour')])
+      expect(verdict(job('Backend Engineer', { salary: low }), p)).toBe(
+        'not_relevant salary_below',
+      );
+  });
+});
+
 describe('payMeets (#619)', () => {
   const min = { amount: 150_000, currency: 'USD', period: 'year' };
   it.each([
