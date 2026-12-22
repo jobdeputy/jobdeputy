@@ -919,9 +919,31 @@ async function walk(page: Page, screen: Screen) {
  */
 export async function scrolledTo(target: Locator) {
   await settled(target.page());
-  await target.evaluate((element) =>
-    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
-  );
+  await target.evaluate((element) => {
+    // In a box of its own, or one that keeps its place in the window (a dialog, a side pane):
+    // the browser's scroll, which moves that box, or nothing.
+    const own = (box: Element) => {
+      const { overflowY, position } = getComputedStyle(box);
+      const scrolls = /auto|scroll/.test(overflowY) && box.scrollHeight > box.clientHeight;
+      return scrolls || position === 'fixed' || position === 'sticky';
+    };
+    for (let box: Element | null = element; box && box !== document.body; box = box.parentElement) {
+      if (own(box)) {
+        element.scrollIntoView({ block: 'center', behavior: 'instant' });
+        return;
+      }
+    }
+    // #711: one scroll, to a whole pixel. The middle can fall between two, and Firefox then ends
+    // on either, even after a second scroll to the right one. The hair counts 99.999 as 100.
+    // The page's room for its sticky header and the target's own margin count, as in the browser's.
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const { top, bottom } = element.getBoundingClientRect();
+    const [page, box] = [getComputedStyle(document.documentElement), getComputedStyle(element)];
+    const target = top - px(box.scrollMarginTop) + bottom + px(box.scrollMarginBottom);
+    const room = px(page.scrollPaddingTop) + window.innerHeight - px(page.scrollPaddingBottom);
+    const middle = window.scrollY + (target - room) / 2;
+    window.scrollTo({ top: Math.floor(middle + 0.01), behavior: 'instant' });
+  });
 }
 
 /** The boot loader's reveal has run to its end (its other, later animations aside). */
