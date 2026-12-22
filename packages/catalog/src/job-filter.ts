@@ -203,10 +203,9 @@ const STOP_WORDS = new Set([
 
 /** One spelling per word, so "Sr. Software Dev" matches "Senior Software Developer". */
 const CANONICAL: Record<string, string> = {
-  // #792: a level or higher. A grade's ("Engineer II+") says no level, as III does.
+  // #792: staff already reads as every level above senior. "Senior+" and "II+" mean more than their
+  // word, so they say no level.
   'staff+': 'staff',
-  'senior+': 'senior staff',
-  'sr+': 'senior staff',
   sr: 'senior',
   snr: 'senior',
   jr: 'junior',

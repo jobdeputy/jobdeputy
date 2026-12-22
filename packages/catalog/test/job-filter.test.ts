@@ -1058,11 +1058,13 @@ describe('a level with a plus sign (#792)', () => {
     },
   );
 
-  it('reads "or higher": a principal is asked for by "Senior+", a senior by "II+"', () => {
-    expect(at('Senior+ Software Engineer', ['principal']).state).toBe('candidate');
-    expect(at('Senior+ Software Engineer', ['junior']).reasons).toEqual(['seniority']);
-    expect(at('Software Engineer II+', ['senior']).state).toBe('candidate');
-  });
+  it.each(['Senior+ Software Engineer', 'Software Engineer II+'])(
+    'reads no level in %j, which means more than its word',
+    (title) => {
+      expect(at(title, ['principal']).state).toBe('candidate');
+      expect(at(title, ['senior']).state).toBe('candidate');
+    },
+  );
 
   it('hides it for a person who excludes the word', () => {
     const p = profile({ roles: [], search: search({ excludeKeywords: ['staff'] }) });
