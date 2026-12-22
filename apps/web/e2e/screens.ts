@@ -1076,7 +1076,7 @@ async function toProfileAnswers(page: Page) {
   await page.getByLabel('Can you legally work in the United States?').selectOption('yes');
   await page.getByLabel('Will you need visa sponsorship, now or in the future?').selectOption('no');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Work authorization saved.').waitFor();
+  await saved(page, 'Work authorization saved.');
   await page.getByRole('button', { name: 'Edit Voluntary self-identification' }).click();
   await page.getByLabel('Race').waitFor();
 }
@@ -1153,7 +1153,7 @@ async function toProfileQuestions(page: Page) {
     .getByLabel('Your answer, Question 1')
     .fill('I want to build tools that help people find work they love.');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Your questions saved.').waitFor();
+  await saved(page, 'Your questions saved.');
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
   await page.getByRole('button', { name: 'Add a question' }).click();
   await page.getByLabel('Question 2', { exact: true }).fill('What is your notice period?');
@@ -1348,7 +1348,7 @@ async function toMatchesSponsor(page: Page) {
     .getByLabel('Will you need visa sponsorship, now or in the future?')
     .selectOption('yes');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Work authorization saved.').waitFor();
+  await saved(page, 'Work authorization saved.');
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Jobs' })
@@ -1750,10 +1750,20 @@ async function toJobsAiUsedUp(page: Page) {
   await page.getByRole('button', { name: 'Find jobs without AI scores' }).waitFor();
 }
 
-/** Signed in, on the Profile page. */
+/**
+ * Signed in, on the Profile page, all of it read. #597, #650: its sections grow as they are read,
+ * and a click meanwhile landed beside its button, or left the page scrolled to another place.
+ */
 async function toSignedIn(page: Page) {
   await toJobs(page);
   await openProfile(page);
+  await readsDone(page);
+}
+
+/** A form's save, said and read again: the page moves no more, for the next click (#597). */
+async function saved(page: Page, words: string) {
+  await page.getByText(words).waitFor();
+  await readsDone(page);
 }
 
 /** The Profile page, from the navigation (its sections may still be reading). */
