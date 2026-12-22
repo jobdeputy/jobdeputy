@@ -138,12 +138,17 @@ describe("what the person answered on Lever's form, as they submit it (#54, #119
       ${question('Which tools do you know?', '<label><input type="checkbox" name="cards[a][field3]" checked>Git</label>')}
       ${question('Why do you want to work here?', '<textarea name="cards[a][field4]">The mission</textarea>')}
       ${question('Anything you skipped?', '<input name="cards[a][field5]" value="">')}
+      ${question('Current company', '<input name="org" value="Acme">')}
+      ${question('Additional information', '<textarea name="comments">For this employer</textarea>')}
+      ${question('Today’s date', '<input name="eeo[disabilitySignatureDate]" value="12/21/2026">')}
+      ${question('What is your preferred first name and last name?', '<input name="cards[a][field6]" value="Sam Example">')}
+      ${question('Veteran status', '<select name="eeo[veteran]"><option value="">Select…</option><option value="v" selected>I am a veteran</option></select>')}
       ${question('GitHub URL', '<input name="urls[GitHub]" value="https://github.com/sam">')}
       </ul><button id="btn-submit" type="button"><span>Submit application</span></button><button type="button" id="other">Other</button></form>`;
     return document.querySelector(LEVER_FORM) as HTMLFormElement;
   };
 
-  it('keeps their own questions and details, never the name, several answers or the company’s', () => {
+  it('keeps their own questions and details, never the name, Lever’s own fields, several answers or more than they said', () => {
     const { answers, details } = answersGiven(lever, page());
     expect(answers).toEqual([
       { question: 'What is your favourite programming language?', answer: 'TypeScript' },

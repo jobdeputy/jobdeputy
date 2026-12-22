@@ -465,6 +465,15 @@ describe('profile details from a form (#118)', () => {
       value: 'female',
     });
     expect(profileDetailOf(q('gender', 'Gender', 'choice'), 'I don’t wish to answer')).toBeNull();
+    // Protected only when the option says so: a veteran may not be one.
+    const veteran = (option: string) =>
+      profileDetailOf(q('veteran_status', 'Veteran status', 'choice'), option);
+    expect(veteran('I am a veteran')).toBeNull();
+    expect(veteran('I am a protected veteran')?.value).toBe('protected');
+    expect(
+      veteran('I identify as one or more of the classifications of a protected veteran')?.value,
+    ).toBe('protected');
+    expect(veteran('I am not a veteran')?.value).toBe('not_protected');
     expect(profileDetailOf(q('first_name', 'First Name'), 'Sam')).toBeNull();
     expect(
       profileDetailOf(q('question_4', 'What are your salary expectations?'), '$150k'),

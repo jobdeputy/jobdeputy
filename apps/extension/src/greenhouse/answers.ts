@@ -725,7 +725,7 @@ const RULES: {
  * where it says to answer only if it differs ("if applicable", "you do not need to respond").
  */
 function preferredNameWant(q: Question, d: FillData, label: string): Want | null {
-  if (/\blast name\b|\bfull name\b|\bsurname\b|\bfamily name\b/.test(label)) return null;
+  if (MORE_THAN_FIRST.test(label)) return null;
   if (d.person.preferredName) return textWant(q, d.person.preferredName);
   const onlyIfDifferent =
     /\bif (applicable|different|any|other than|it differs)|\bneed to respond|\bleave (it |this )?blank|\bif you have one/;
@@ -733,6 +733,9 @@ function preferredNameWant(q: Question, d: FillData, label: string): Want | null
     ? textWant(q, d.person.firstName)
     : null;
 }
+
+/** Asks for more of a name than the one a person goes by. */
+const MORE_THAN_FIRST = /\blast name\b|\bfull name\b|\bsurname\b|\bfamily name\b/;
 
 /** #118: a web address the profile keeps (https only, as the API checks). */
 function link(answer: string): string | undefined {
@@ -791,6 +794,8 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
       .filter(([, matches]) => matches(chosen))
       .map(([value]) => value);
     const [value] = values;
+    // "I am a veteran" (Lever's) fills from "protected", but doesn't say it.
+    if (value === 'protected' && !/protected/.test(chosen)) return null;
     return values.length === 1 && value && value !== 'decline'
       ? { field: `voluntary.${voluntary}` as FillInField, value }
       : null;
@@ -812,6 +817,8 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   }
   const rule = ruleFor(label);
   if (!rule?.detail) return null;
+  // "Your preferred first and last name": a whole name, never the one they go by.
+  if (rule.detail.field === 'preferredName' && MORE_THAN_FIRST.test(label)) return null;
   // Relocation only as a willingness ("willing to relocate", "open to relocation").
   if (
     rule.detail.field === 'willingToRelocate' &&
@@ -911,6 +918,13 @@ const SELF_ID =
 const GREENHOUSE_OWN =
   /^(school|degree|discipline|start-(year|month)|end-(year|month)|company-name|title|employment-[\w-]+|education-[\w-]+)(--?\d+)?$|^candidate-location$|^security-input/;
 
+/**
+ * Lever's fields but the company's own questions (`cards[…]`, `surveysResponses[…]`): the current
+ * company, the note to this employer, the disability form's name and date. As on Greenhouse, a
+ * saved one would go stale or reach another employer.
+ */
+const LEVER_OWN = /^name:(?!(cards|surveysResponses)\[)/;
+
 /** Nothing saved: what the profile's own fields would answer, by the field's ID alone. */
 const NOTHING: FillData = {
   person: { links: {} },
@@ -932,7 +946,7 @@ export function savable(question: Question): boolean {
   if (question.kind === 'file' || /^(resume|cover_letter)[_-]text$/.test(question.id)) return false;
   // Greenhouse's own fields that aren't questions: education and employment rows, the
   // location, a security code. A saved one would fill the wrong row, or go stale.
-  if (GREENHOUSE_OWN.test(question.id)) return false;
+  if (GREENHOUSE_OWN.test(question.id) || LEVER_OWN.test(question.id)) return false;
   if (byId(question, NOTHING) !== undefined) return false;
   const label = norm(question.label);
   // #159: a place question names a rule only when it names a place ("What city do you live
