@@ -10,6 +10,7 @@ import {
   isAppPage,
   pageAt,
 } from '@/components/app-shell.tsx';
+import { DeskFailed } from '@/components/desk-failed.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
@@ -19,7 +20,6 @@ import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
 import { forgetAnswers, GetStarted } from '@/components/setup/get-started.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useIsAdmin } from '@/lib/api/admin.ts';
@@ -103,7 +103,7 @@ export function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut
         query={profile}
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
-        error={<ProfileFailed onRetry={() => profile.refetch()} />}
+        error={<DeskFailed onRetry={() => profile.refetch()} />}
         className={cn(
           'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
           settingUp
@@ -168,37 +168,4 @@ function usePageAddress(pages: boolean, path: string, label: string) {
     canonical.remove();
     return () => document.head.append(canonical);
   }, [pages]);
-}
-
-/**
- * The profile could not be read: say so, and offer to try again (Sign out is in the header, so an
- * account that can no longer be read never traps its person). The section takes focus each time
- * it shows, named by its title and reason, so a failed retry is announced again.
- */
-function ProfileFailed({ onRetry }: { onRetry: () => void }) {
-  const section = useRef<HTMLElement>(null);
-  useEffect(() => {
-    section.current?.focus();
-  }, []);
-  return (
-    <section
-      ref={section}
-      tabIndex={-1}
-      // Named by its title and reason, so taking focus reads both on every screen reader
-      // (a description can be read late, or only as a hint).
-      aria-labelledby="profile-failed-title profile-failed-reason"
-      className="grid max-w-[480px] justify-items-start gap-3 outline-none"
-    >
-      <h1
-        id="profile-failed-title"
-        className="m-0 font-display text-[clamp(1.75rem,6vw,2.25rem)] leading-tight font-medium tracking-[-0.03em]"
-      >
-        {copy.profile.failed}
-      </h1>
-      <p id="profile-failed-reason" className="m-0 text-[0.9375rem] text-muted-foreground">
-        {copy.profile.failedReason}
-      </p>
-      <Button onClick={onRetry}>{copy.profile.retry}</Button>
-    </section>
-  );
 }

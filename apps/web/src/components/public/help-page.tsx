@@ -53,7 +53,7 @@ export function HelpPage({
             details: connect ? (
               <>
                 <Claude connect={connect} say={say} />
-                <ClaudeCode connect={connect} say={say} />
+                <ClaudeCode connect={connect} say={say} pending={values.data === undefined} />
               </>
             ) : (
               <p className="m-0 text-muted-foreground">

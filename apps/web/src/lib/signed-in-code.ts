@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { onlineManager, useQuery } from '@tanstack/react-query';
 import { isPublicPage } from '@/components/public/public-paths.ts';
 import { keepsSession } from '@/lib/auth/amplify.ts';
 
@@ -22,16 +22,16 @@ export function likelySignedIn(path = window.location.pathname): boolean {
 }
 
 /**
- * The signed-in app. Its file can be gone: a release deletes the last one's, and a tab may have
- * been open since before it. Under the boot loader nothing more is done: it offers Reload itself.
- * Later (from a public page), the page loads again at the address asked for, once: the boot loader
- * is there then.
+ * The signed-in app's code as a query, so its wait is any other's: it waits for a connection while
+ * offline, and says when it failed.
  */
-export const SignedInApp = lazy(async () => {
-  try {
-    return { default: (await load()).SignedInApp };
-  } catch {
-    if (!document.getElementById('boot-loader')) window.location.reload();
-    return new Promise<never>(() => {});
-  }
-});
+export function useSignedInCode() {
+  return useQuery({
+    queryKey: ['signed-in-code'],
+    queryFn: async () => (await load()).SignedInApp,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    // Cut off as the connection dropped: asked again once it is back. Any other failure is final.
+    retry: () => !onlineManager.isOnline(),
+  });
+}

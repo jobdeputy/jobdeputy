@@ -1,4 +1,11 @@
-import { expect, type Page, test } from '@playwright/test';
+import {
+  expect,
+  type Page,
+  type PlaywrightTestArgs,
+  type PlaywrightTestOptions,
+  type PlaywrightWorkerArgs,
+  test,
+} from '@playwright/test';
 import { showScreen } from './screens.ts';
 
 /** The signed-in app's own script (lib/signed-in-code.ts). */
@@ -24,23 +31,33 @@ test('signed out, the site opens without the signed-in app’s code', async ({ p
   }
 });
 
-test('a tab older than the last release loads the page again on the way back to the app', async ({
-  page: first,
-  browser,
-  contextOptions,
-}) => {
-  // The test build's server forgets the profile at each load, so the app opens on its set-up.
-  const app = (page: Page) =>
-    page.getByRole('heading', { level: 1, name: /begin with your résumé/ });
+/** The test build's server forgets the profile at each load, so the app opens on its set-up. */
+const app = (page: Page) => page.getByRole('heading', { level: 1, name: /begin with your résumé/ });
+
+type Answer = 'gone' | 'held' | 'dropped' | 'sent';
+
+/**
+ * Signed in, on the privacy page, in a browser that has none of the site's files yet (Safari would
+ * open the app from its cache). `code.answer` is how the server answers for the app's code.
+ */
+async function onPublicPage(
+  {
+    page: first,
+    browser,
+    contextOptions,
+  }: Pick<PlaywrightTestArgs, 'page'> &
+    Pick<PlaywrightWorkerArgs, 'browser'> &
+    Pick<PlaywrightTestOptions, 'contextOptions'>,
+  code: { answer: Answer },
+  steps: (page: Page, loads: () => number) => Promise<void>,
+) {
   await showScreen(first, {
-    name: 'release-gone',
+    name: 'signed-in-code',
     path: '/',
     open: 'Get started free',
     still: true,
     steps: (page) => app(page).waitFor(),
   });
-  // The same sign-in in a browser that has none of the site's files yet: Safari would open the
-  // app from its cache, with no need to load again.
   const session = await first.evaluate(() => Object.entries(sessionStorage));
   const context = await browser.newContext(contextOptions);
   try {
@@ -48,26 +65,90 @@ test('a tab older than the last release loads the page again on the way back to 
     await page.addInitScript((entries) => {
       for (const [key, value] of entries) sessionStorage.setItem(key, value);
     }, session);
-    // A release deletes the last one's files: 404, as the site answers, until the
-    // page itself loads again.
-    let gone = true;
-    let loads = 0;
-    await page.route(CODE, (route) =>
-      gone
-        ? route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' }, body: '' })
-        : route.fallback(),
-    );
-    await page.goto('/privacy');
-    await expect(page.locator('#boot-loader')).toHaveCount(0);
-    page.on('request', (request) => {
-      if (!request.isNavigationRequest()) return;
-      loads += 1;
-      gone = false;
+    await page.route(CODE, async (route) => {
+      while (code.answer === 'held') await new Promise((done) => setTimeout(done, 50));
+      if (code.answer === 'sent') return route.fallback();
+      if (code.answer === 'dropped') return route.abort();
+      // As the site answers for a file it no longer has.
+      return route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' }, body: '' });
     });
-    await page.getByRole('banner').getByRole('link', { name: 'Go to my dashboard' }).click();
-    await expect(app(page)).toBeVisible();
-    expect(loads).toBe(1);
+    // Not its load event: Firefox holds that back for a script still on its way.
+    await page.goto('/privacy', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#boot-loader')).toHaveCount(0);
+    let loads = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) loads += 1;
+    });
+    await steps(page, () => loads);
   } finally {
+    code.answer = 'sent';
     await context.close();
   }
+}
+
+const toApp = (page: Page) =>
+  page.getByRole('banner').getByRole('link', { name: 'Go to my dashboard' }).click();
+
+test('a tab older than the last release loads the page again on the way back to the app', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'gone' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    // The new release's page asks for its own file, which is there.
+    tab.on('request', (request) => {
+      if (request.isNavigationRequest()) code.answer = 'sent';
+    });
+    await toApp(tab);
+    await expect(app(tab)).toBeVisible();
+    expect(loads()).toBe(1);
+  });
+});
+
+test('code that still fails after that is said, with a way to try again, and never loops', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'gone' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    await toApp(tab);
+    const failed = tab.getByRole('heading', { level: 1, name: 'Your search desk didn’t open.' });
+    await expect(failed).toBeVisible();
+    expect(loads()).toBe(1);
+    code.answer = 'sent';
+    await tab.getByRole('main').getByRole('button').click();
+    await expect(app(tab)).toBeVisible();
+    expect(loads()).toBe(2);
+  });
+});
+
+test('code still on its way shows the app opening', async ({ page, browser, contextOptions }) => {
+  const code: { answer: Answer } = { answer: 'held' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    await toApp(tab);
+    await expect(tab.getByText('Opening your search desk')).toBeAttached();
+    await expect(tab.locator('[data-slot="query-region"][data-state="loading"]')).toBeVisible();
+    code.answer = 'sent';
+    await expect(app(tab)).toBeVisible();
+    expect(loads()).toBe(0);
+  });
+});
+
+test('offline, the app waits for the connection and then opens', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'dropped' };
+  await onPublicPage({ page, browser, contextOptions }, code, async (tab, loads) => {
+    await tab.context().setOffline(true);
+    await toApp(tab);
+    await expect(tab.getByText('Waiting for a connection…', { exact: true })).toBeVisible();
+    code.answer = 'sent';
+    await tab.context().setOffline(false);
+    await expect(app(tab)).toBeVisible();
+    expect(loads()).toBe(0);
+  });
 });

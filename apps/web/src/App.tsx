@@ -1,7 +1,8 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAppPage } from '@/components/app-shell.tsx';
+import { DeskFailed } from '@/components/desk-failed.tsx';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
@@ -29,6 +30,8 @@ import {
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
+import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { copy } from '@/copy/index.ts';
 import {
   AuthError,
   type AuthErrorKind,
@@ -38,7 +41,7 @@ import {
   useAuth,
 } from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
-import { useFinishBoot } from '@/lib/boot-loader.ts';
+import { isBooting, useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
   markSignedIn,
@@ -46,7 +49,7 @@ import {
   useFollowExtensionSignIn,
 } from '@/lib/extension-sign-out.ts';
 import { navigate, usePath } from '@/lib/router.ts';
-import { likelySignedIn, preloadSignedInApp, SignedInApp } from '@/lib/signed-in-code.ts';
+import { likelySignedIn, preloadSignedInApp, useSignedInCode } from '@/lib/signed-in-code.ts';
 
 /**
  * The app: the public landing page (the story of what the deputy does, and the way in), or, for a
@@ -192,15 +195,39 @@ export function App() {
     return <PublicPage path={path} who={user === undefined ? 'unknown' : user ? 'in' : 'out'} />;
   }
   if (user === undefined) return null;
-  if (user) {
-    // Nothing while its code loads: the boot loader is still over the page.
-    return (
-      <Suspense fallback={null}>
-        <SignedInApp email={user} onSignedOut={() => setUser(null)} />
-      </Suspense>
-    );
-  }
+  if (user) return <SignedIn email={user} onSignedOut={() => setUser(null)} />;
   return <Landing {...(failed ? { failed } : {})} />;
+}
+
+/**
+ * The signed-in app, once its code is here (`lib/signed-in-code.ts`). On the first load the boot
+ * loader waits for it. Coming from a public page before it is, the shared loading states show
+ * (#17), "Waiting for a connection…" included.
+ */
+function SignedIn({ email, onSignedOut }: { email: string; onSignedOut: () => void }) {
+  const code = useSignedInCode();
+  // Its file can be gone: a release deletes the last one's, and this tab may be older than it. The
+  // page loads again, for the new one: once, as the boot loader is then up, and says so if it fails.
+  const [reloading] = useState(() => !isBooting());
+  const failed = code.isError;
+  useEffect(() => {
+    if (failed && reloading) window.location.reload();
+  }, [failed, reloading]);
+  useFinishBoot(failed);
+  const App = code.data;
+  if (App) return <App email={email} onSignedOut={onSignedOut} />;
+  return (
+    <main className="mx-auto w-full max-w-[1120px] px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14">
+      <QueryRegion
+        query={code}
+        skeleton={{ kind: 'block', rows: 4 }}
+        label={copy.profile.loading}
+        error={reloading ? null : <DeskFailed onRetry={() => window.location.reload()} />}
+      >
+        {() => null}
+      </QueryRegion>
+    </main>
+  );
 }
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */

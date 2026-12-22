@@ -53,6 +53,8 @@ describe('the public pages (#304)', () => {
     vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
     renderHelp(null, unanswered);
     expect(screen.getAllByText(PROD_CONNECT.url).length).toBeGreaterThan(0);
+    // The cell's own client ID isn't known yet: its command's place is kept, unseen.
+    expect(screen.getByText(/--client-id x+ /).closest('.invisible')).toBeTruthy();
     expect(screen.queryByText(copy.connectPage.loading)).toBeNull();
   });
 
