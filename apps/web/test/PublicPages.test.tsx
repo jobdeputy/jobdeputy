@@ -260,6 +260,24 @@ describe('the footer (#304)', () => {
     );
   });
 
+  it('links our pages on other sites, each in a new tab', () => {
+    render(<SiteFooter />);
+    const social = within(screen.getByRole('list', { name: 'Social media' }));
+    for (const [name, href] of [
+      ['JobDeputy on LinkedIn', 'https://www.linkedin.com/company/jobdeputy'],
+      ['JobDeputy on YouTube', 'https://www.youtube.com/@jobdeputy'],
+      ['JobDeputy on GitHub', 'https://github.com/jobdeputy'],
+    ]) {
+      const link = social.getByRole('link', { name: `${name} (opens in a new tab)` });
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener');
+    }
+    // There is no Instagram page yet: its logo is named, and is not a link.
+    expect(social.getByText('JobDeputy on Instagram').closest('a')).toBeNull();
+    expect(social.getAllByRole('link')).toHaveLength(3);
+  });
+
   it('marks the page you are on, not as a link (#408)', () => {
     window.history.replaceState(null, '', '/terms');
     render(<SiteFooter />);
