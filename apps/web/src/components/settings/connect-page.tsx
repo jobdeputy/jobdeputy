@@ -330,6 +330,7 @@ function Value({
   const id = useId();
   // A long value's box is as tall as its lines at this width, in every browser.
   const area = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new value (Help's command, once the config answers) can take more lines.
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -342,7 +343,7 @@ function Value({
     const watch = new ResizeObserver(fit);
     watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [value]);
   // A read-only field: labelled, selectable and copyable by hand too; long values (the command)
   // wrap in a box of their own height.
   const box =

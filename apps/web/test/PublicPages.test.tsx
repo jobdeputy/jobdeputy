@@ -58,6 +58,24 @@ describe('the public pages (#304)', () => {
     expect(screen.queryByText(copy.connectPage.loading)).toBeNull();
   });
 
+  it('makes the kept command’s box as tall as the real one, once the config answers', async () => {
+    // As if every 10 characters took a line.
+    const tall = vi
+      .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: HTMLTextAreaElement) {
+        return Math.ceil(this.value.length / 10) * 20;
+      });
+    try {
+      vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+      const id = 'a-client-id-longer-than-the-place-kept-for-it';
+      renderHelp({ ...VALUES, claudeCodeClientId: id });
+      const command = await screen.findByText<HTMLTextAreaElement>(new RegExp(`--client-id ${id}`));
+      expect(command.style.height).toBe(`${Math.ceil(command.value.length / 10) * 20 + 2}px`);
+    } finally {
+      tall.mockRestore();
+    }
+  });
+
   it('keeps prod’s steps when its config can’t be read, with no empty place left in them', async () => {
     vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
     renderHelp(null, () => Promise.reject(new Error('offline')));
