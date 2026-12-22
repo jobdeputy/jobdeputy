@@ -5,7 +5,7 @@ import {
   LINK_COUNTRIES,
   type LinkCountry,
 } from '@jobdeputy/shared/employer-countries';
-import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
+import { ABROAD_SITES, EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { z } from 'zod';
 import { type BoardStatus, boardShown } from './board-shown.js';
@@ -32,13 +32,14 @@ export interface EmployerLinksPage {
 
 /**
  * #653: every employer to link to, whichever kind of site it has; #558: per country, the largest
- * there first.
+ * there first, each at its address for that country (`ABROAD_SITES`: those linked only outside
+ * the US).
  */
 const ALL = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES];
 const EMPLOYERS: Readonly<Record<LinkCountry, readonly LinkedEmployer[]>> = {
   US: employersFor('US', ALL),
-  GB: employersFor('GB', ALL),
-  IN: employersFor('IN', ALL),
+  GB: employersFor('GB', ALL, ABROAD_SITES),
+  IN: employersFor('IN', ALL, ABROAD_SITES),
 };
 
 /**

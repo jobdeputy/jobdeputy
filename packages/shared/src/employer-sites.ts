@@ -1,4 +1,5 @@
 import type { LinkedEmployer } from './bridges.js';
+import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
 
 /**
  * #653: large US IT employers whose own job search (not on Workday) every person who searches in
@@ -11,20 +12,36 @@ import type { LinkedEmployer } from './bridges.js';
  * United States as that site writes it; where it is absent, the address takes the keywords only, and
  * the person picks the place there. An empty `search`: the address takes nothing, and the person
  * searches there. ADP's `lat` and `lng` are the middle of the United States, as its own search writes it.
+ * #558: `abroad.GB` is the employer's UK address, opened in a browser on 2026-12-22 and seen to
+ * list UK jobs; its US address stays as it is, for the US only.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
-export const EMPLOYER_SITES: readonly (LinkedEmployer &
-  Required<Pick<LinkedEmployer, 'search'>> & { weight: number })[] = [
+export const EMPLOYER_SITES: readonly (ListedEmployer &
+  Required<Pick<LinkedEmployer, 'search'>>)[] = [
   {
     company: 'Tata Consultancy Services',
     url: 'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
     search: {},
+    abroad: {
+      GB: {
+        url: 'https://ibegin.tcsapps.com/candidate/next/en-GB/jobs/search',
+        search: {
+          with: { page: '1', size: '10', regular: 'true', walkin: 'true', sort: 'relevance desc' },
+        },
+      },
+    },
     weight: 3739,
   },
   {
     company: 'Deloitte',
     url: 'https://apply.deloitte.com/en_US/careers/SearchJobs',
     search: { inPath: '/{words}' },
+    abroad: {
+      GB: {
+        url: 'https://apply.deloitte.co.uk/UKCareers/SearchJobs',
+        search: { inPath: '/{words}' },
+      },
+    },
     weight: 1522,
   },
   {
@@ -40,18 +57,42 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
       keywords: 'q',
       with: { searchResultView: 'LIST', facetFilters: '{"custCountryRegion":["United States"]}' },
     },
+    abroad: {
+      GB: {
+        url: 'https://careers.hcltech.com/search/',
+        search: {
+          keywords: 'q',
+          with: {
+            searchResultView: 'LIST',
+            facetFilters: '{"custCountryRegion":["United Kingdom"]}',
+          },
+        },
+      },
+    },
     weight: 1310,
   },
   {
     company: 'JPMorgan Chase',
     url: 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs',
+        search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
+      },
+    },
     weight: 1281,
   },
   {
     company: 'IBM',
     url: 'https://www.ibm.com/careers/search',
     search: { keywords: 'q', with: { 'field_keyword_05[0]': 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://www.ibm.com/careers/search',
+        search: { keywords: 'q', with: { 'field_keyword_05[0]': 'United Kingdom' } },
+      },
+    },
     weight: 1105,
   },
   {
@@ -64,12 +105,24 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'Oracle',
     url: 'https://careers.oracle.com/en/sites/jobsearch/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://careers.oracle.com/en/sites/jobsearch/jobs',
+        search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
+      },
+    },
     weight: 953,
   },
   {
     company: 'Wipro',
     url: 'https://careers.wipro.com/search/',
     search: { keywords: 'q', with: { locationsearch: 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://careers.wipro.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+    },
     weight: 834,
   },
   {
@@ -89,6 +142,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'EY',
     url: 'https://careers.ey.com/ey/search/',
     search: { keywords: 'q', with: { optionsFacetsDD_country: 'US' } },
+    abroad: {
+      GB: {
+        url: 'https://careers.ey.com/ey/search/',
+        search: { keywords: 'q', with: { optionsFacetsDD_country: 'GB' } },
+      },
+    },
     weight: 512,
   },
   {
@@ -107,6 +166,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'Eviden (Atos)',
     url: 'https://jobs.atos.net/search/',
     search: { keywords: 'q', with: { locationsearch: 'US' } },
+    abroad: {
+      GB: {
+        url: 'https://jobs.atos.net/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
+      },
+    },
     weight: 368,
   },
   {
@@ -131,6 +196,9 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'PwC',
     url: 'https://jobs-us.pwc.com/us/en/search-results',
     search: { keywords: 'keywords' },
+    abroad: {
+      GB: { url: 'https://jobs.pwc.co.uk/uk/en/search-results', search: { keywords: 'keywords' } },
+    },
     weight: 330,
   },
   {
@@ -156,6 +224,15 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'Bloomberg',
     url: 'https://bloomberg.avature.net/careers/SearchJobs',
     search: { inPath: '/{words}' },
+    abroad: {
+      GB: {
+        url: 'https://bloomberg.avature.net/careers/SearchJobs',
+        search: {
+          inPath: '/{words}',
+          with: { '1845': '[162558]', '1845_format': '3996', listFilterMode: '1' },
+        },
+      },
+    },
     weight: 258,
   },
   {
@@ -174,6 +251,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'Dell Technologies',
     url: 'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs',
+        search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
+      },
+    },
     weight: 231,
   },
   {
@@ -222,6 +305,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'Goldman Sachs',
     url: 'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      GB: {
+        url: 'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs',
+        search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
+      },
+    },
     weight: 156,
   },
   {
@@ -249,6 +338,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'ServiceNow',
     url: 'https://careers.servicenow.com/jobs/',
     search: { keywords: 'search', with: { country: 'United States of America' } },
+    abroad: {
+      GB: {
+        url: 'https://careers.servicenow.com/jobs/',
+        search: { keywords: 'search', with: { country: 'United Kingdom' } },
+      },
+    },
     weight: 139,
   },
   { company: 'Coforge', url: 'https://careers.coforge.com/coforge/', search: {}, weight: 136 },
@@ -277,6 +372,12 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     company: 'SAP',
     url: 'https://jobs.sap.com/en/jobs/',
     search: { keywords: 'search', with: { location: 'All cities' } },
+    abroad: {
+      GB: {
+        url: 'https://jobs.sap.com/en/jobs/',
+        search: { keywords: 'search', with: { country: 'United Kingdom' } },
+      },
+    },
     weight: 124,
   },
   {
@@ -290,5 +391,117 @@ export const EMPLOYER_SITES: readonly (LinkedEmployer &
     url: 'https://careers.humana.com/us/en/search-results',
     search: { keywords: 'keywords' },
     weight: 114,
+  },
+];
+
+/**
+ * #558: large employers linked only for people who search outside the US, with their address for
+ * that country. Some are UK employers; Google, Apple, Microsoft, Meta and Cognizant have their US
+ * links among the bridge sites (`bridges.ts`), and TikTok is ByteDance's UK name. Opened in a
+ * browser like the rest, never by our bot.
+ */
+export const ABROAD_SITES: readonly AbroadEmployer[] = [
+  {
+    company: 'BT',
+    abroad: {
+      GB: {
+        url: 'https://jobs.bt.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'Marks & Spencer',
+    abroad: {
+      GB: {
+        url: 'https://jobs.marksandspencer.com/job-search',
+        search: { keywords: 'query', with: { 'country%5B0%5D': 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'Cognizant',
+    abroad: {
+      GB: {
+        url: 'https://careers.cognizant.com/uki-en/jobs/',
+        search: {
+          keywords: 'keyword',
+          with: { location: 'United Kingdom', cname: 'United Kingdom', ccode: 'GB' },
+        },
+      },
+    },
+  },
+  {
+    company: 'Fujitsu',
+    abroad: {
+      GB: {
+        url: 'https://www.jobs.global.fujitsu.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+    },
+  },
+  {
+    company: 'Sky',
+    abroad: { GB: { url: 'https://careers.sky.com/jobs?team=product+and+technology', search: {} } },
+  },
+  {
+    company: 'KPMG',
+    abroad: {
+      GB: { url: 'https://experienced.kpmgcareers.co.uk/search/', search: { keywords: 'q' } },
+    },
+  },
+  {
+    company: 'Google',
+    abroad: {
+      GB: {
+        url: 'https://www.google.com/about/careers/applications/jobs/results/',
+        search: { keywords: 'q', with: { location: 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'HSBC',
+    abroad: {
+      GB: {
+        url: 'https://apply.careers.hsbc.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+    },
+  },
+  {
+    company: 'Microsoft',
+    abroad: {
+      GB: {
+        url: 'https://apply.careers.microsoft.com/careers',
+        search: { keywords: 'query', with: { location: 'United Kingdom' } },
+      },
+    },
+  },
+  {
+    company: 'Apple',
+    abroad: {
+      GB: {
+        url: 'https://jobs.apple.com/en-gb/search',
+        search: { keywords: 'search', with: { location: 'united-kingdom-GBR' } },
+      },
+    },
+  },
+  {
+    company: 'Meta',
+    abroad: {
+      GB: {
+        url: 'https://www.metacareers.com/jobsearch/',
+        search: { keywords: 'q', with: { 'offices[0]': 'London, UK' } },
+      },
+    },
+  },
+  {
+    company: 'TikTok',
+    abroad: {
+      GB: {
+        url: 'https://lifeattiktok.com/search',
+        search: { keywords: 'keyword', with: { location_code_list: 'CT_93' } },
+      },
+    },
   },
 ];
