@@ -2,6 +2,7 @@ import { SEARCH_STATUSES, type SearchStatus } from '@jobdeputy/shared/profile';
 import { SelectField } from '@/components/auth/fields.tsx';
 import { copy } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import { useTier } from '@/lib/auth/use-tier.ts';
 import { putText } from './fields.ts';
 import { type Done, Facts, Group, GroupForm } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
@@ -35,7 +36,8 @@ const OPTIONS = [
 /**
  * #549: Your search → Search status (#674's `SearchSection`): the set-up's "How actively are you looking?" answer
  * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
- * pauses the daily top 3 (docs/flows/daily-picks.md).
+ * pauses the daily top 3 (docs/flows/daily-picks.md). #551: the picks are premium only, so only the
+ * premium tier is told so.
  */
 export function SearchStatusGroup({
   profile,
@@ -58,12 +60,13 @@ export function SearchStatusGroup({
 }
 
 function StatusForm({ profile, ...done }: Done & { profile: Profile }) {
+  const tier = useTier(typeof profile.email === 'string' ? profile.email : '');
   return (
     <GroupForm spec={statusSpec} profile={profile} {...done}>
       {(bind) => (
         <SelectField
           label={text.label}
-          hint={text.hint}
+          {...(tier === 'premium' ? { hint: text.hint } : {})}
           options={OPTIONS}
           className="col-span-full"
           {...bind('searchStatus')}

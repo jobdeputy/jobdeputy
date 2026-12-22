@@ -49,9 +49,15 @@ esac
 name="/jobdeputy/$stack/daily-picks-email-key"
 account="$(aws sts get-caller-identity ${profile[@]+"${profile[@]}"} --query Account --output text)"
 echo "Writing to AWS account $account, $region, for $stack."
-if [[ "$rotate" != true ]] &&
-  aws ssm get-parameter ${profile[@]+"${profile[@]}"} --region "$region" --name "$name" \
-    --query Parameter.Version --output text >/dev/null 2>&1; then
+# Is a key there already? Only "not found" means no: any other error (no access, a throttle, no
+# network) stops here, so a rerun can never replace a live key by mistake.
+if ! found="$(aws ssm get-parameter ${profile[@]+"${profile[@]}"} --region "$region" --name "$name" \
+  --query Parameter.Version --output text 2>&1)"; then
+  if [[ "$found" != *ParameterNotFound* ]]; then
+    echo "Could not check for $name: $found" >&2
+    exit 1
+  fi
+elif [[ "$rotate" != true ]]; then
   echo "$name is there already. Use --rotate to replace it (old links stop working)." >&2
   exit 1
 fi
@@ -59,8 +65,9 @@ fi
 input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
 chmod 600 "$input"
-printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' \
-  "$name" "$(openssl rand -hex 32)" >"$input"
+# Overwrite only when asked to rotate: without it SSM itself refuses to replace a key.
+printf '{"Name":"%s","Type":"SecureString","Overwrite":%s,"Value":"%s"}' \
+  "$name" "$rotate" "$(openssl rand -hex 32)" >"$input"
 aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region "$region" \
   --cli-input-json "file://$input" >/dev/null
 rm -f "$input"

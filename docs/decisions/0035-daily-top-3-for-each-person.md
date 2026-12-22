@@ -1,6 +1,6 @@
-# 0035: The daily top 3: picked in code, saved once a day, free for everyone
+# 0035: The daily top 3: picked in code, saved once a day, for premium accounts
 
-- **Status:** Accepted (the maintainer chose who gets them on 2026-12-20)
+- **Status:** Accepted (the maintainer chose who gets them on 2026-12-20, and changed it on 2026-12-22: [Amended](#amended-2026-12-22-premium-accounts-only-551))
 - **Date:** 2026-12-20
 - **Task:** #551
 
@@ -23,7 +23,7 @@ Matches fills only when a person starts a search. The shared catalog ([0034](003
 - **The order** of the jobs that fit: the role's priority, the exact level asked for, an employer not picked in the last 7 picks days, stated pay that meets the minimum, how sure a sponsor, the newest, then the job's ID. A trial on the dev catalog showed why the level, the employer and the sponsor's strength are in it: a "Senior Software Engineer" got Staff jobs first, the same company came two days running, and an employer with one approved petition counted as a sure sponsor. These only order: the filter still decides what fits, and `sponsorsOnly` still takes any record.
 - **Picks never displace anything:** a company with all its places in Matches taken gets no pick.
 - **Any catalog file that cannot be read stops the run** for that person, and it is tried again: a day made from part of the jobs could not be corrected later.
-- **Everyone gets them, free** (the maintainer's decision, 2026-12-20): they use no AI and cost about $0.03 a day for 1,000 people. It is one setting (`audience`): `everyone`, the default, or `premium`, read by one function (`mayGetPicks`). This amends [0018](0018-shared-job-catalog-and-matching.md), section 7: automatic matching with AI scoring stays premium.
+- **Premium accounts get them** (the maintainer's decision, 2026-12-22; it replaced "everyone, free" of 2026-12-20: [Amended](#amended-2026-12-22-premium-accounts-only-551)). It is one setting (`audience`): `premium`, the default, or `everyone`, read by one function (`mayGetPicks`). The daily email (#546) goes only with a day's picks, so it is premium too. [0018](0018-shared-job-catalog-and-matching.md), section 7, keeps automatic matching with AI scoring premium.
 - **Off by default** in every environment (`enabled`), in a setting of its own.
 - **No description is stored** (#517): a pick holds the posting's facts and its link.
 
@@ -40,3 +40,10 @@ Matches fills only when a person starts a search. The shared catalog ([0034](003
 - The worker may list the premium group: a worker has no token to read a tier from.
 - A pick whose posting closes stays in Matches until it leaves the 30-day window: no page the person saved lists it, so no crawl closes it. A follow-up.
 - An employer with two boards under different names, and no government record in common, can still take two places (#528).
+
+## Amended 2026-12-22: premium accounts only (#551)
+
+- **Before:** everyone got the daily top 3, free (2026-12-20), with `audience` defaulting to `everyone`.
+- **Now:** the daily top 3 and its email (#546) are for premium accounts only. `audience` defaults to `premium`; `everyone` stays a choice in the setting, so the maintainer can change it back without a deploy.
+- **The maintainer's reason:** cost at scale, and a reason to upgrade. The picks use no AI, but their cost grows with every person: about $0.03 a day for 1,000 people, $3 a day ($90 a month) for 100,000, most of it database writes ([the flow's cost](../flows/daily-picks.md#cost)). Counting only premium accounts keeps it to those who pay.
+- **What changed with it:** the Profile page shows Daily email, and says Not looking right now pauses the picks, only to premium accounts. The worker already asked the premium group when `audience` is `premium`: nothing else in the run changed.

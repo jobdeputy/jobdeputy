@@ -2956,13 +2956,14 @@ export const en = {
       status: {
         title: 'Search status',
         label: 'How actively you’re looking',
+        /** #551: shown to premium accounts only (the daily picks are premium). */
         hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
         notLooking: 'Not looking right now',
         savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
         changedElsewhere:
           'This answer changed somewhere else. It shows here now: check it, then save.',
       },
-      /** #546: the day's picks by email (the profile's `picksEmail`); off unless chosen. */
+      /** #546: the day's picks by email (the profile's `picksEmail`); off unless chosen. #551: shown to premium accounts only. */
       dailyEmail: {
         title: 'Daily email',
         label: 'Email me my daily job picks',
