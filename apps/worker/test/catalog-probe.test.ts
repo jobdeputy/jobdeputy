@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { BoardGoneError, BoardMovedError } from '@jobdeputy/catalog';
 import { MockAgent } from 'undici';
 import { describe, expect, it } from 'vitest';
 import {
@@ -54,6 +55,14 @@ describe('the catalog probe (#375)', () => {
     });
     expect(probeFailure(new FetchError('timeout', true))).toMatchObject({ outcome: 'not_now' });
     expect(probeFailure(new FetchError('unreachable', true))).toMatchObject({ outcome: 'failed' });
+    expect(probeFailure(new BoardGoneError('gone'))).toMatchObject({
+      outcome: 'failed',
+      code: 'not_found',
+    });
+    expect(probeFailure(new BoardMovedError('moved'))).toMatchObject({
+      outcome: 'refused',
+      code: 'moved',
+    });
     expect(probeFailure(new Error('boom'))).toMatchObject({ outcome: 'failed', message: 'boom' });
   });
 

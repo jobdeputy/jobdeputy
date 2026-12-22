@@ -146,7 +146,7 @@ describe('SuccessFactors in the sitemap adapter: a visit', () => {
       [`https://${HOST}/robots.txt`]: '',
       [`https://${HOST}/sitemap.xml`]: moved,
     });
-    // A row to fix (`failed`, `invalid_url`, logged), not counted toward the adapter's trip.
+    // A row to fix (`failed`, `invalid_board`, logged), not counted toward the adapter's trip.
     const error = await reviewed.listJobs(board, {}, ctx(fetch)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(OffHostSitemapError);
     expect(error).toBeInstanceOf(ForeignHostError);

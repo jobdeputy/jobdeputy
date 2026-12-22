@@ -8,6 +8,7 @@ import {
   BACKOFF,
   BlockedByRobotsError,
   BoardGoneError,
+  BoardMovedError,
   type BoardRef,
   backoffUntil,
   boardResult,
@@ -34,6 +35,7 @@ import {
   linkReposts,
   NeverReadError,
   newestPosting,
+  OffHostSitemapError,
   overBudget,
   parseVisitMessage,
   type RobotsAnswer,
@@ -1982,12 +1984,22 @@ export async function runVisit(
     if (error instanceof BoardGoneError) {
       return { kind: 'failed', code: 'not_found' };
     }
+    // #380: every job links to another host: the employer left the platform.
+    if (error instanceof BoardMovedError) return { kind: 'blocked', code: 'moved' };
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };
     }
     // #391: robots.txt disallows every sitemap of the board, or every job page.
     if (error instanceof BlockedByRobotsError)
       return { kind: 'blocked', code: 'blocked_by_robots' };
+    // #396: the row names the wrong host of a site that moved. Before `ForeignHostError`, its parent.
+    if (error instanceof OffHostSitemapError) {
+      deps.log('error', 'A catalog board’s sitemap lists only another host’s pages', {
+        boardKey,
+        detail: error.message,
+      });
+      return { kind: 'failed', code: 'invalid_board' };
+    }
     if (error instanceof ForeignHostError) {
       // A board row that points its adapter at a host it does not declare: a bug in the row.
       deps.log('error', 'A catalog board asked for a host its adapter may not call', {

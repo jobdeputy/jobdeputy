@@ -249,6 +249,16 @@ export class BoardGoneError extends Error {
 }
 
 /**
+ * #380: every job the board lists links to another host: the employer moved off the platform (or
+ * the board is another's). Not a changed format, so it never counts toward the adapter's trip.
+ * The visit ends `blocked` (`moved`): tried weekly, its jobs closed after 30 days, as a board
+ * that refuses us.
+ */
+export class BoardMovedError extends Error {
+  override name = 'BoardMovedError';
+}
+
+/**
  * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
  * board row cannot point a request elsewhere. Where a declared host redirects is the safe
  * fetcher's to check (public addresses only, robots.txt), as for every crawl.

@@ -4,6 +4,8 @@ import {
   BACKOFF,
   type BoardCandidate,
   type BoardCheck,
+  BoardGoneError,
+  BoardMovedError,
   type BoardRef,
   backoffUntil,
   FeedFormatError,
@@ -12,6 +14,7 @@ import {
   hostTimedOut,
   judgeRead,
   NeverReadError,
+  OffHostSitemapError,
   type RobotsAnswer,
   type RobotsCache,
   RobotsUnreachable,
@@ -177,7 +180,11 @@ export async function checkBoard(
     if (error instanceof NeverReadError || error instanceof RefusedHostError) {
       return { verdict: 'blocked', code: 'never_read' };
     }
+    // The site says so in its body (Gem) or by where it sends us (Keka): as a 404 is.
+    if (error instanceof BoardGoneError) return { verdict: 'failed', code: 'not_found' };
+    if (error instanceof BoardMovedError) return { verdict: 'blocked', code: 'moved' };
     if (error instanceof FeedFormatError) return { verdict: 'failed', code: 'unreadable_feed' };
+    if (error instanceof OffHostSitemapError) return { verdict: 'failed', code: 'invalid_board' };
     if (error instanceof ForeignHostError) return { verdict: 'failed', code: 'invalid_url' };
     if (error instanceof FetchError) {
       const http = error.http;

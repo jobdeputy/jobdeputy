@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import {
   type AdapterFetch,
   adapterById,
+  BoardGoneError,
+  BoardMovedError,
   isNeverRead,
   type ListResult,
   NeverReadError,
@@ -110,6 +112,12 @@ export function probeFailure(error: unknown): ProbeFailure {
       message: error.message,
       atRobots: failedAtRobots.has(error),
     };
+  }
+  if (error instanceof BoardGoneError) {
+    return { outcome: 'failed', code: 'not_found', message: error.message, atRobots: false };
+  }
+  if (error instanceof BoardMovedError) {
+    return { outcome: 'refused', code: 'moved', message: error.message, atRobots: false };
   }
   if (!(error instanceof FetchError)) {
     return {

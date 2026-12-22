@@ -3,13 +3,13 @@ import { CATALOG_OFF, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   type AdapterFetch,
+  BoardMovedError,
   boardFromHtml,
   boardFromUrl,
   boardRefusal,
   catalogJobId,
   FeedFormatError,
   linkTarget,
-  NeverReadError,
   parsePinpoint,
   pinpoint,
   pinpointBoardFromUrl,
@@ -281,12 +281,12 @@ describe("Pinpoint's postings", () => {
         url: p.url.replace('acme.pinpointhq.com', 'careers.acme.example'),
       })),
     });
-    // The visit ends the board `blocked` (never_read), never counted against the adapter.
-    expect(() => read(body)).toThrow(NeverReadError);
+    // The visit ends the board `blocked` (`moved`), never counted against the adapter.
+    expect(() => read(body)).toThrow(BoardMovedError);
     const fetch: AdapterFetch = async (url) => ({ url, text: body });
     await expect(
       pinpoint.listJobs({ ats: 'pinpoint', slug: 'acme' }, {}, { fetch, now: NOW }),
-    ).rejects.toBeInstanceOf(NeverReadError);
+    ).rejects.toBeInstanceOf(BoardMovedError);
     expect(read('{"data":[]}').jobs).toEqual([]);
   });
 

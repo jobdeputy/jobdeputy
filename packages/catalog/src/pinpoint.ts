@@ -1,4 +1,4 @@
-import { type CatalogOnlyBoard, NeverReadError } from './adapter.js';
+import { BoardMovedError, type CatalogOnlyBoard } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments, UUID } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -191,9 +191,9 @@ export function parsePinpoint(
     postings.every((p) => filled(p.url) !== undefined && ownLink(ref, p) === undefined)
   ) {
     // Every posting links somewhere that is not this board: the board, not the feed's format,
-    // is what changed. A board-level refusal (`blocked`, never_read) that does not count toward
+    // is what changed. A board-level refusal (`blocked`, `moved`) that does not count toward
     // switching Pinpoint off for everyone, as a changed format would.
-    throw new NeverReadError(`Every posting of ${ref.slug}.pinpointhq.com links to another host`);
+    throw new BoardMovedError(`Every posting of ${ref.slug}.pinpointhq.com links to another host`);
   }
   const kept =
     ref.job === undefined ? postings : postings.filter((p) => uuidOf(ref, p) === ref.job);

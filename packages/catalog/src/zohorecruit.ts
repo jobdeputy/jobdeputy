@@ -1,4 +1,4 @@
-import { type CatalogOnlyBoard, NeverReadError } from './adapter.js';
+import { BoardMovedError, type CatalogOnlyBoard } from './adapter.js';
 import { feedAdapter } from './adapters.js';
 import { segments } from './boards.js';
 import { FeedFormatError, type FeedPage } from './feeds.js';
@@ -244,9 +244,9 @@ export function parseZohoRecruit(
   const read = items.map((item) => zohoItem(ref, item, now));
   if (read.length > 0 && read.every((raw) => raw.foreign)) {
     // Every item links somewhere that is not a job page: the board, not the feed's format, is
-    // what changed. A board-level refusal (`blocked`, never_read) that does not count toward
+    // what changed. A board-level refusal (`blocked`, `moved`) that does not count toward
     // switching the adapter off for everyone, as a changed format would.
-    throw new NeverReadError(`Every job of ${ref.slug} links elsewhere`);
+    throw new BoardMovedError(`Every job of ${ref.slug} links elsewhere`);
   }
   const raws = read.map(({ foreign: _, ...raw }) => raw);
   const context = { method: 'ats_feed' as const, companyKey, baseUrl: `https://${ref.slug}/` };

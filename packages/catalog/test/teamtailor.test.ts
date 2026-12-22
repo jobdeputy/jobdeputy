@@ -3,6 +3,7 @@ import { CATALOG_OFF, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   type AdapterFetch,
+  BoardMovedError,
   boardFromHtml,
   boardFromUrl,
   boardRefusal,
@@ -10,7 +11,6 @@ import {
   closePlan,
   FeedFormatError,
   linkTarget,
-  NeverReadError,
   parseTeamtailor,
   resolveLink,
   teamtailor,
@@ -358,13 +358,13 @@ describe("Teamtailor's feed", () => {
     const off = (n: number) =>
       `<item><title>Job ${n}</title><link>https://careers.acme.example/about/${n}</link></item>`;
     const body = rss([1, 2, 3, 4, 5].map(off).join(''));
-    // NeverReadError: the visit ends the board `blocked` (never_read), never counted against
+    // BoardMovedError: the visit ends the board `blocked` (`moved`), never counted against
     // the adapter (a FeedFormatError would be, and five such boards switch Teamtailor off).
-    expect(() => read(body)).toThrow(NeverReadError);
+    expect(() => read(body)).toThrow(BoardMovedError);
     const fetch: AdapterFetch = async (url) => ({ url, text: body });
     await expect(
       teamtailor.listJobs({ ats: 'teamtailor', slug: 'acme' }, {}, { fetch, now: NOW }),
-    ).rejects.toBeInstanceOf(NeverReadError);
+    ).rejects.toBeInstanceOf(BoardMovedError);
     // One off-host item among readable ones is only skipped; an empty page is no refusal.
     expect(read(rss(off(1) + items(1).join(''))).skipped).toBe(1);
     expect(read(rss('')).jobs).toEqual([]);

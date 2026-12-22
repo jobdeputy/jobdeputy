@@ -107,7 +107,9 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
       if (page.robotsBlocked) throw new real.BlockedByRobotsError('robots.txt disallows it all');
       // #395: every listing links to another host (Teamtailor's and Pinpoint's refusal).
-      if (page.offHost) throw new real.NeverReadError('Every job links to another host');
+      if (page.offHost) throw new real.BoardMovedError('Every job links to another host');
+      // #396: a sitemap that lists only another host's pages.
+      if (page.offHostSitemap) throw new real.OffHostSitemapError('acme.test', 'www.acme.test');
       // #392: a 200 whose body says the board is not there (Gem's list).
       if (page.gone) throw new real.BoardGoneError('The site says the board is not there');
       if (page.validator !== undefined && page.validator === from.validator) {
@@ -4723,7 +4725,9 @@ describe('a site that refuses or fails (#372)', () => {
 
   it('blocks a board whose every listing links to another host, and counts nothing against its adapter (#395)', async () => {
     const w = world({ answers: { [LIST]: { offHost: true } } });
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'never_read' });
+    // #380: said as what it is, not as a host we never read.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'moved' });
+    expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'moved' });
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
     expect(w.calls.tripped).toEqual([]);
   });
@@ -4761,6 +4765,15 @@ describe('a site that refuses or fails (#372)', () => {
       requests: 0,
     });
     expect(w.calls.logs).toContainEqual(['error', expect.stringContaining('may not call')]);
+  });
+
+  it('fails a row whose sitemap lists only another host’s pages, and says so in its own words (#380)', async () => {
+    const w = world({ answers: { [LIST]: { offHostSitemap: true } } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'invalid_board' });
+    expect(w.calls.logs).toContainEqual(['error', expect.stringContaining('another host’s pages')]);
+    expect(w.calls.logs).not.toContainEqual(['error', expect.stringContaining('may not call')]);
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    expect(w.calls.tripped).toEqual([]);
   });
 
   it('fails on a page whose listings mostly could not be read, and closes nothing', async () => {

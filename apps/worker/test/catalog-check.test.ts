@@ -1,4 +1,10 @@
-import { type BoardCandidate, candidateOf } from '@jobdeputy/catalog';
+import {
+  type BoardCandidate,
+  BoardGoneError,
+  BoardMovedError,
+  candidateOf,
+  OffHostSitemapError,
+} from '@jobdeputy/catalog';
 import { CatalogVisitStore } from '@jobdeputy/db';
 import { describe, expect, it, vi } from 'vitest';
 import { type CheckDeps, checkBoard } from '../src/catalog-check.js';
@@ -251,6 +257,13 @@ describe('checking a board before it joins (#387)', () => {
       [httpError(200, null, true), { verdict: 'blocked', code: 'blocked' }],
       [new RefusedHostError('www.linkedin.com'), { verdict: 'blocked', code: 'never_read' }],
       [undefined, { verdict: 'failed', code: 'not_found' }],
+      // #380: judged as a visit judges them, never thrown out of the check.
+      [new BoardGoneError('gone'), { verdict: 'failed', code: 'not_found' }],
+      [new BoardMovedError('moved'), { verdict: 'blocked', code: 'moved' }],
+      [
+        new OffHostSitemapError('acme.test', 'www.acme.test'),
+        { verdict: 'failed', code: 'invalid_board' },
+      ],
       [{ not: 'a feed' }, { verdict: 'failed', code: 'unreadable_feed' }],
     ];
     for (const [answer, check] of cases) {
