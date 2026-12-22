@@ -895,7 +895,10 @@ async function toHandoff(page: Page) {
     .filter({ visible: true })
     .first()
     .click();
-  await page.getByRole('status').filter({ hasText: 'Taking you to sign in…' }).waitFor();
+  const handoff = page.getByRole('status').filter({ hasText: 'Taking you to sign in…' });
+  await handoff.waitFor();
+  // Its logo too, drawn.
+  await handoff.locator('img').evaluate((img: HTMLImageElement) => img.decode());
 }
 
 /** #473: the set-up's résumé given, then its second screen, the search status. */
@@ -964,6 +967,9 @@ async function toTermsMissing(page: Page) {
 /** The set-up's résumé screen with this PDF chosen, once its line shows `stage`. */
 async function uploadResume(page: Page, name: string, stage: string) {
   await toStepResume(page);
+  // #650: picked from the button, as a person does. Its line takes the focus over from it; from
+  // the screen's title, which has the focus or not by the time the file is there, it may not.
+  await page.getByRole('button', { name: 'Choose a file' }).focus();
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.alloc(184_320, 'a') });
@@ -984,15 +990,8 @@ async function toResumesEdit(page: Page) {
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Résumés' })
     .click();
-  // The fake tailors from any résumé: one is added here to edit.
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'Alex_Morgan_Resume.pdf',
-    mimeType: 'application/pdf',
-    buffer: Buffer.alloc(184_320, 'a'),
-  });
-  // Its own row, once it is ready (the only one, so the default): never a row mid-upload.
+  // The set-up's résumé, ready already (#650: a second one added here was shot mid-upload).
   const list = page.getByRole('list', { name: 'Your résumés' });
-  await serverWork(page, list.getByText('Default'), 20_000);
   await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
 }
@@ -1281,6 +1280,10 @@ async function toLargeEmployers(page: Page) {
 async function toWorkdayHeld(page: Page) {
   await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
   await page.getByRole('link', { name: 'Search jobs at Northwind' }).waitFor();
+  // #650: the field takes the focus back, and its long link shows from its start or its end.
+  await page.getByLabel('Careers page link').evaluate((field) => {
+    field.scrollLeft = 0;
+  });
 }
 
 /** `link` given in Search. */
