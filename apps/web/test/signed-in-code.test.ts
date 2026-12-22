@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { allowReload, likelySignedIn, readSignedInCode } from '../src/lib/signed-in-code.ts';
+import { runSignOut } from '../src/lib/auth/signing-out.ts';
+import {
+  allowReload,
+  CODE_LIMIT_MS,
+  likelySignedIn,
+  readSignedInCode,
+} from '../src/lib/signed-in-code.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -84,6 +90,52 @@ describe('the signed-in pages’ code', () => {
     const reload = vi.fn();
     await expect(readSignedInCode(left.signal, gone, reload)).rejects.toThrow('Importing');
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('never cuts off a sign-out, from its first step', async () => {
+    answers(true);
+    const reload = vi.fn();
+    let end = () => {};
+    const out = runSignOut(
+      () =>
+        new Promise<void>((done) => {
+          end = done;
+        }),
+    );
+    await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
+    expect(reload).not.toHaveBeenCalled();
+    end();
+    await out;
+    // It failed, say: still signed in, the page may load again.
+    void readSignedInCode(waiting, gone, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('says a stalled download failed, and loads the page again only on the next try', async () => {
+    answers(true);
+    const reload = vi.fn();
+    let fail = (_: Error) => {};
+    const stalls = () =>
+      new Promise<never>((_, reject) => {
+        fail = reject;
+      });
+    vi.useFakeTimers();
+    try {
+      const first = expect(readSignedInCode(waiting, stalls, reload)).rejects.toThrow('too long');
+      await vi.advanceTimersByTimeAsync(CODE_LIMIT_MS);
+      await first;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(reload).not.toHaveBeenCalled();
+    void readSignedInCode(waiting, stalls, reload);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Ended meanwhile: the next try reads it anew.
+    fail(new TypeError('cut off'));
+    const code = await vi.waitFor(() =>
+      readSignedInCode(waiting, () => import('../src/components/signed-in-pages.tsx'), reload),
+    );
+    expect(code.SignedInPage).toBeTruthy();
   });
 
   it('keeps the page when the site doesn’t answer', async () => {

@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthContext } from '../src/lib/auth/index.ts';
+import { isSigningOut } from '../src/lib/auth/signing-out.ts';
 import {
   ExtensionContext,
   type ExtensionLink,
@@ -30,9 +31,10 @@ function Follow({ onSignedOut }: { onSignedOut: () => void }) {
   return <p>{data?.state ?? 'asking'}</p>;
 }
 
-function renderWith(state: ExtensionState) {
+function renderWith(state: ExtensionState, leave?: () => Promise<void>) {
   const auth = createFakeAuth({ delay: 0, signedInAs: 'you@example.com' });
   const signOut = vi.spyOn(auth, 'signOut');
+  if (leave) signOut.mockImplementation(leave);
   const onSignedOut = vi.fn();
   const link = {
     check: vi.fn(async () => state),
@@ -62,6 +64,20 @@ describe('one sign-out for both: following the extension (#120)', () => {
     });
     await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts as signing out while it does, so the page is never loaded again under it', async () => {
+    markSignedIn(1_000);
+    const during: boolean[] = [];
+    const { onSignedOut } = renderWith(
+      { state: 'ready', version: '0.1.0', signedIn: false, signedOutAt: 2_000 },
+      async () => {
+        during.push(isSigningOut());
+      },
+    );
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+    expect(during).toEqual([true]);
+    expect(isSigningOut()).toBe(false);
   });
 
   it('stays signed in for a sign-out from before its own sign-in, or with the extension signed in', async () => {

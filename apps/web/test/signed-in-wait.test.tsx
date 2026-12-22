@@ -4,6 +4,7 @@ import { copy } from '../src/copy/index.ts';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { isSigningOut } from '../src/lib/auth/signing-out.ts';
 import { SET_UP_ANSWERS_KEY } from '../src/lib/set-up-answers.ts';
 import { renderApp } from './render-app.tsx';
 
@@ -47,6 +48,21 @@ describe('the signed-in app while its pages’ code has failed', () => {
     await failed();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(sessionStorage.getItem(SET_UP_ANSWERS_KEY)).toBeNull());
+  });
+
+  it('counts as signing out from the press until it ends, so no reload cuts it off', async () => {
+    const auth = signedIn();
+    const signOut = auth.signOut.bind(auth);
+    const during: boolean[] = [];
+    vi.spyOn(auth, 'signOut').mockImplementation(async () => {
+      during.push(isSigningOut());
+      await signOut();
+    });
+    await renderApp(auth);
+    await failed();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(during).toEqual([true]));
+    await waitFor(() => expect(isSigningOut()).toBe(false));
   });
 
   it('opens on one Try again when the profile had failed too', async () => {
