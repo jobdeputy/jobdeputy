@@ -130,23 +130,28 @@ describe('large employers to link to (#634)', () => {
         .map(([company]) => company),
     );
     expect(given.slice(0, 3).map((e) => e.company)).toEqual([
+      'Tata Consultancy Services',
       'Accenture',
-      'Genpact',
-      'DXC Technology',
+      'Infosys',
     ]);
-    // Each a Workday site whose address filters no country: never one that searches the US.
-    const usOnly = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES].filter(
+    // Each at its own India address, or a Workday site whose address filters no country: never
+    // a US address (#559).
+    const us = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES].filter(
       (e) => 'search' in e || /-us$/.test(new URL(e.url).pathname),
     );
     for (const employer of given) {
-      expect(employer.search, employer.company).toBeUndefined();
-      expect(new URL(employer.url).search, employer.company).toBe('');
-      expect(
-        usOnly.map((e) => e.url),
-        employer.company,
-      ).not.toContain(employer.url);
+      const usSame = us.find((e) => e.url === employer.url);
+      if (usSame) {
+        expect(employer.search, employer.company).not.toEqual(
+          'search' in usSame ? usSame.search : undefined,
+        );
+      }
+      if (!employer.search) expect(new URL(employer.url).search, employer.company).toBe('');
+      expect(JSON.stringify(employer.search ?? {}), employer.company).not.toMatch(/United States/);
     }
-    expect(given.map((e) => e.company)).not.toContain('Bank of America');
+    expect(given.find((e) => e.company === 'Bank of America')?.url).toBe(
+      'https://careers.bankofamerica.com/en-us/job-search',
+    );
   });
 
   it('still gives the US’s employers when no country is given', async () => {

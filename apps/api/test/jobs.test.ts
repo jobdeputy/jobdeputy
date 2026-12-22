@@ -835,11 +835,14 @@ describe('GET /me/employer-links (#634)', () => {
       url: 'https://jobs.bt.com/search/',
       search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
     });
-    // #559: India's, the largest there first.
+    // #559: India's, the largest there first, at its India address.
     const india = JSON.parse((await ask({ country: 'IN' })).body as string);
     expect(india.employers[0]).toEqual({
-      company: 'Accenture',
-      url: 'https://accenture.wd103.myworkdayjobs.com/AccentureCareers',
+      company: 'Tata Consultancy Services',
+      url: 'https://ibegin.tcsapps.com/candidate/next/en-IN/jobs/search',
+      search: {
+        with: { page: '1', size: '10', regular: 'true', walkin: 'true', sort: 'relevance desc' },
+      },
     });
     for (const country of ['FR', 'in', 'gb', 'UK']) {
       expect((await ask({ country })).statusCode).toBe(400);

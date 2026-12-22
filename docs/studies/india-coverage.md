@@ -2,7 +2,7 @@
 
 Measured 2026-12-21 for #559. **Before this study JobDeputy reached none of the 100 for someone searching in India**: India is not a launched country in the catalog, and employer links were given only in the US and GB.
 
-**Step 1 is done:** the Workday links already built for the US are shown to people who search in India, under "Large employers in India" (`IN_EMPLOYERS` in `packages/shared/src/employer-countries.ts`; see [catalog.md](../flows/catalog.md#bridge-links-498)). That is 21 of the 100. With work already in reach, about 51 of the 100 get a link or a read.
+**Step 1 is done:** the Workday links already built for the US are shown to people who search in India, under "Large employers in India" (`IN_EMPLOYERS` in `packages/shared/src/employer-countries.ts`; see [catalog.md](../flows/catalog.md#bridge-links-498)). That is 21 of the 100. **Step 2 is done:** 33 India addresses opened in a browser on 2026-12-22 are linked too ([below](#the-links-checked-in-a-browser-on-2026-12-22)), 30 of them among the 100, so 51 of the 100, plus Amazon through its own search link (the Amazon bridge, which already serves IN) now have a link.
 
 ## The measure, and its limits
 
@@ -33,12 +33,61 @@ Measured 2026-12-21 for #559. **Before this study JobDeputy reached none of the 
 | Oracle reading (#507) | 12 | permission |
 | SuccessFactors reading (#396) | 11 | SAP's terms review; the most staff by headcount |
 
-Not linked for India, though they have a link for the US:
+Never given for India, though linked for the US (since 2026-12-22 most of them are linked for India at an address of their own, [below](#the-links-checked-in-a-browser-on-2026-12-22)):
 
-- **Bank of America:** its Workday site (`lateral-us`) is for the US only; India's jobs are on its own site.
-- **Every `EMPLOYER_SITES` link** whose address searches the United States, by a location or country filter (JPMorgan Chase, IBM, Oracle, Wipro, HCLTech, EY, Birlasoft, Hexaware, Dell Technologies, American Express, Ford, Goldman Sachs, Zensar's location facet, UnitedHealth Group for Optum) or by being the US site (Capgemini's `us-en`, PwC's `jobs-us`, Deloitte's US `apply.deloitte.com`). The others among the 100 (TCS, Tech Mahindra, Cisco, Virtusa, NTT DATA, UST, Coforge, CGI, LTIMindtree, SAP) filter no country in their address, but are not yet opened for India: they wait for a person to open an India address.
+- **Bank of America's Workday site** (`lateral-us`): it is for the US only; India's jobs are on its own site.
+- **Every `EMPLOYER_SITES` US link** whose address searches the United States, by a location or country filter (JPMorgan Chase, IBM, Oracle, Wipro, HCLTech, EY, Birlasoft, Hexaware, Dell Technologies, American Express, Ford, Goldman Sachs, Zensar's location facet, UnitedHealth Group for Optum) or by being the US site (Capgemini's `us-en`, PwC's `jobs-us`, Deloitte's US `apply.deloitte.com`). The others among the 100 (TCS, Tech Mahindra, Cisco, Virtusa, NTT DATA, UST, Coforge, CGI, LTIMindtree, SAP) filter no country in their address, but are not yet opened for India: they wait for a person to open an India address.
 
 Uncertain: for Northern Trust and PayPal, that India's jobs are on the same Workday site is not confirmed. Naukri, foundit and Internshala stay never-read; a partnership request is the only way in. Darwinbox and Keka do not appear among the 100; a sample of mid-size Indian employers would show whether either is worth building.
+
+## The links checked in a browser on 2026-12-22
+
+Before this, India had 21 links, all Workday sites whose address filters no country. On 2026-12-22, 51 India addresses were opened one by one in an ordinary browser at a person's pace, each with the keywords "software engineer"; no JobDeputy server or worker code calls these sites, and a guard test keeps their hosts out of it. The 7 Workday employers among the 100 were not opened (no Workday host is opened). Each address was built from the US or UK link's parameters, or found on the employer's own careers page; where a site rewrote the address it was given (Bank of America's `country=India`), the address it wrote is the one linked.
+
+An address counts as **works** when, reopened directly, it listed jobs in India for the keywords (or, for TCS, Infosys and Flipkart, whose addresses take no keywords, India's jobs). 34 work; 33 are now linked for IN (Amazon is left to the Amazon bridge, which already serves India, so it is not shown twice), at the address as it was opened (`abroad.IN` in `packages/shared/src/employer-sites.ts`, or `ABROAD_SITES` for those with no US entry), with the person's own keywords in place of "software engineer"; the US and UK addresses are unchanged. Apple, Meta and ServiceNow are not among the 100 and come after them in `IN_EMPLOYERS` (101 to 103). Bank of America is linked at its own India site, never its US-only Workday site.
+
+| India rank | Employer | Results | Where the address came from |
+|---|---|---|---|
+| 1 | Tata Consultancy Services | 1208 | its en-IN search; no keywords (as for the UK) |
+| 3 | Infosys | 1022 | `countrycode=IN`; no keywords (typed on the page, not in the address) |
+| 4 | Cognizant | 291 | its india-en site with the country fields |
+| 5 | Wipro | 2840 | `locationsearch=India` |
+| 6 | HCLTech | 5333 | the country facet set to India |
+| 8 | Deloitte (USI) | 135 | its USI site, India only; keywords in the path |
+| 9 | IBM | 1829 | the US link with India |
+| 14 | EY GDS | 1532 | the country facet set to IN |
+| 15 | JPMorgan Chase | 96 | the US link with India |
+| 16 | HSBC | 31 | `locationsearch=India` |
+| 18 | NTT DATA | 301 | NTT DATA Inc's SuccessFactors site (not the global Phenom one) |
+| 19 | Optum / UnitedHealth Group | 133 | its TalentBrew path with India's ID (the short path does not filter) |
+| 21 | Oracle | 257 | the US link with India |
+| 25 | Bank of America | 5 | its own site, `searchstring=India` (5 on the first page) |
+| 26 | Bosch Global Software Technologies | 677 | jobs.bosch.com, `country=in` |
+| 27 | Standard Chartered | 85 | its SuccessFactors site, `locationsearch=India` |
+| 28 | Hexaware | 5 | the US link with India (5 jobs, loosely matched) |
+| 32 | Publicis Sapient | 65 | `country=India` (without it, the site adds the United States) |
+| 34 | Dell Technologies | 49 | the US link with India |
+| 37 | Flipkart | 69 | its job list, India only; no keywords |
+| 39 | BNY | 69 | its Oracle site with `location=India` |
+| 45 | Microsoft | 97 | the UK link with India |
+| 46 | SAP Labs India | 77 | its country filter |
+| 50 | Ericsson | 53 | its Eightfold site with India |
+| 68 | Google | 120 | the UK link with India |
+| 73 | PwC Acceleration Centers India | 514 | its AC India page (514 jobs: the keywords may be ignored) |
+| 76 | Birlasoft | 106 | the US link with `locationsearch=India` |
+| 79 | Goldman Sachs | 45 | the US link with India |
+| 80 | Zensar | 26 | its Oracle site with `location=India` |
+| 85 | American Express | 10 | the US link with India |
+| - | Apple | 183 | its en-in site, `india-INDC` (`india-IND` is Indianapolis) |
+| - | Meta | 11 | its office filter, one per city (Bangalore, Hyderabad, Gurgaon, Mumbai) |
+| - | ServiceNow | 81 | its country filter |
+
+Infosys refused our bot (#560) and Optum's terms forbid scraping: both are links only, as every one here is. Some counts are loose keyword matches (Wipro 2,840, HCLTech 5,333). Not linked:
+
+- **Wrong country** (no address filters India; the person would pick it on the page): Tech Mahindra, Cisco, Virtusa, CGI, LTIMindtree, UST, Coforge, Quest Global, UBS, GlobalLogic, Kyndryl.
+- **No list found**: Mphasis, Jio Platforms, Persistent Systems, L&T Technology Services, Zomato / Eternal (it hires by referral only).
+- **Blocked**: Capgemini (results never loaded; to check in a person's own browser).
+- **Workday, not opened**: Accenture, Genpact, DXC Technology, Citi, Deutsche Bank, State Street and Qualcomm, already linked at their Workday sites.
 
 ## The 100
 
