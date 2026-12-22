@@ -326,6 +326,35 @@ describe('the catalog search (#608)', () => {
     expect(await ids('sr')).toEqual(['1', '2', '4']);
   });
 
+  it('puts titles that name the saved role before newer ones that only have its words', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Data Engineer', ...at(11) }),
+          line('2', { title: 'Data Center Engineer', ...at(13) }),
+          line('3', { title: 'Software Engineer, Data', ...at(12) }),
+        ],
+      }),
+    );
+    const ids = async (query?: string) =>
+      (
+        await search({
+          country: 'US',
+          wanted: wants({}, query ? [] : ['Data engineer']),
+          ...(query ? { query } : {}),
+        })
+      ).jobs.map((job) => job.jobUrl.split('/').pop());
+    expect(await ids()).toEqual(['3', '1', '2']);
+    // Two roles: naming either counts, whatever their priority.
+    const both = wants({}, ['Data engineer', 'Data center engineer']);
+    if (both.roles[0]) both.roles[0].priority = 90;
+    const { jobs } = await search({ country: 'US', wanted: both });
+    expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['2', '3', '1']);
+    // Words of their own: the newest first, as before.
+    expect(await ids('data engineer')).toEqual(['2', '3', '1']);
+  });
+
   it('finds a job by the other spelling of its title', async () => {
     const { search } = searcher(
       published({

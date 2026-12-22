@@ -13,6 +13,7 @@ import {
   type FilterProfile,
   type FilterSearch,
   jobFilter,
+  namesARole,
   payMeets,
   respelled,
   statesPay,
@@ -419,13 +420,31 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const minPay = wanted?.search?.minSalary;
     // #619: with a minimum pay, the jobs that state enough come before those that can't be told.
     const pay = ({ job }: Kept) => (minPay && !payMeets(job, minPay) ? 1 : 0);
-    // Every word in the title first, then the newest; the link settles a tie, so pages hold still.
+    // #758: a title that names a saved role, before one that only has its words. Any of the roles:
+    // the search does not rank by their priority, so they are read as equals.
+    const equals = wanted && {
+      ...wanted,
+      roles: wanted.roles.map((role) => ({ ...role, priority: 0 })),
+    };
+    const names = equals && { a: namesARole(equals), judge: jobFilter(equals) };
+    const named = ({ job, facts }: Kept) => {
+      const read = { ...job, ...facts };
+      return !names || names.a(read, names.judge(read)) ? 0 : 1;
+    };
+    // Every word in the title first, then the titles that name the role, then the newest; the link
+    // settles a tie, so pages hold still.
     const ranked = found
-      .map((entry) => ({ entry, pay: pay(entry), inTitle: inTitle(entry) ? 0 : 1 }))
+      .map((entry) => ({
+        entry,
+        pay: pay(entry),
+        inTitle: inTitle(entry) ? 0 : 1,
+        named: named(entry),
+      }))
       .sort(
         (a, b) =>
           a.pay - b.pay ||
           a.inTitle - b.inTitle ||
+          a.named - b.named ||
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
       );
