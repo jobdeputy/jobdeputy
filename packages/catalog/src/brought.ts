@@ -2,7 +2,7 @@ import type { CatalogJob } from '@jobdeputy/shared';
 import { boardKey } from './boards.js';
 import { NEVER_READ } from './never-read.js';
 import { ADAPTER_SITES } from './owned-hosts.js';
-import { linkTarget } from './resolve.js';
+import { catalogJobId, linkTarget } from './resolve.js';
 
 /**
  * #385 (decision 0034 §9, docs/flows/catalog.md "Jobs people bring themselves"): a job a person
@@ -26,6 +26,31 @@ export interface BroughtBoard {
 /** Platforms whose boards are keyed by a slug that is often the employer's name. */
 const NAMED_PLATFORMS = ['greenhouse', 'lever', 'ashby', 'workable'] as const;
 
+/**
+ * The posting an employer's own page names: the platform's embed puts the posting's ID in the
+ * page's address (`acme.com/careers?gh_jid=4001002`), which names no board.
+ */
+const EMBEDDED_POSTINGS = [
+  { ats: 'greenhouse', param: 'gh_jid', id: /^\d{1,20}$/ },
+  {
+    ats: 'ashby',
+    param: 'ashby_jid',
+    id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  },
+] as const;
+
+function embeddedPosting(
+  link: string | undefined,
+): { ats: 'greenhouse' | 'ashby'; job: string } | undefined {
+  if (link === undefined || !URL.canParse(link)) return undefined;
+  const params = new URL(link).searchParams;
+  for (const { ats, param, id } of EMBEDDED_POSTINGS) {
+    const job = params.get(param)?.toLowerCase();
+    if (job !== undefined && id.test(job)) return { ats, job };
+  }
+  return undefined;
+}
+
 /** Lowercase letters (with their marks) and digits of any script, single spaces. */
 export function cleanedName(text: string): string {
   return text
@@ -38,6 +63,8 @@ export function cleanedName(text: string): string {
 /**
  * The boards to look in: the one the person's link names, else the boards on the slug
  * platforms keyed by the employer's name, joined and dashed (`acmerobotics`, `acme-robotics`).
+ * An employer's own page that names its posting (`embeddedPosting`) is looked for on that
+ * platform alone, by the posting: never another job by its title.
  */
 export function broughtBoards(link: string | undefined, companyName: string): BroughtBoard[] {
   if (link !== undefined) {
@@ -65,6 +92,15 @@ export function broughtBoards(link: string | undefined, companyName: string): Br
   const slugs = [
     ...new Set([words.join(''), words.join('-'), plain.join(''), plain.join('-')]),
   ].filter((slug) => slug !== '');
+  const posting = embeddedPosting(link);
+  if (posting !== undefined) {
+    return slugs.map((slug) => {
+      const ref = { ats: posting.ats, slug, job: posting.job };
+      const key = boardKey(ref);
+      const jobId = catalogJobId(key, ref);
+      return { boardKey: key, ...(jobId !== undefined ? { jobId } : {}), byName: true };
+    });
+  }
   return NAMED_PLATFORMS.flatMap((ats) =>
     slugs.map((slug) => ({
       boardKey: boardKey(ats === 'lever' ? { ats, slug, eu: false } : { ats, slug }),
