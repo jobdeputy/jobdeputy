@@ -907,6 +907,10 @@ async function walk(page: Page, screen: Screen) {
   // And again at the end: the test build's sign-up (`open`) loads the page a second time, with
   // a loader of its own.
   await loaderGone(page, screen);
+  // #650: the pointer to the corner. It stays where the walk's last click was, and what the page
+  // has there was shot hovered in one run and not in the next. Before the wait below, whose frames
+  // also give the set-up's deputy time to look there.
+  await page.mouse.move(0, 0);
   await regionsRead(page, screen);
   await page.evaluate(() => document.fonts.ready);
 }
