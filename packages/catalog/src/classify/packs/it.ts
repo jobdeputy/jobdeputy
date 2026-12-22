@@ -220,6 +220,43 @@ const NOT_TECHNOLOGY_ARCHITECT = [
   ...OTHER_FAMILY_SOLUTIONS.filter((word) => word !== 'data' && word !== 'cloud'),
 ];
 
+/**
+ * #379: technologies whose name means nothing else in a title, as the words to find. "Dynamics"
+ * alone may be a vehicle's, so it needs its maker or its number.
+ */
+const NAMED_TECHNOLOGIES: readonly (readonly string[])[] = [
+  ...[
+    ...['java', 'salesforce', 'servicenow', 'sharepoint', 'mulesoft', 'pega', 'workday'],
+    ...['oracle', 'sap', 'd365'],
+  ].map((tech) => [tech]),
+  ['microsoft', 'dynamics'],
+  ['dynamics', '365'],
+];
+
+/** #398: beside an "Analytics Lead": a lead of another field's strategy, pay, risk or people. */
+const NOT_ANALYTICS_LEAD = [
+  ...['strategy', 'compensation', 'reward', 'people', 'hr', 'workforce', 'revenue', 'risk'],
+  ...['compliance', 'finance', 'financial', 'operation', 'clinical', 'laboratory', 'web', 'seo'],
+  ...['pricing', 'fraud', 'credit', 'reporting', 'gtm', 'commercial', 'sport'],
+  ...['payroll', 'benefit', 'employee', 'actuarial', 'supply', 'merchandising', 'investment'],
+  ...['media', 'research', 'learning', 'sustainability', 'logistics', 'inventory', 'insurance'],
+];
+
+/**
+ * #398: beside a technical lead or a functional consultant of a named technology: pre-sales,
+ * support, a manager, and who writes or teaches about it. A cloud, a database or "Business
+ * Central" is what the lead works with: no other family has a rule for one.
+ */
+const NOT_TECHNOLOGY_LEAD = [
+  ...['pre', 'presale', 'presales', 'partner', 'alliance', 'channel', 'gtm', 'commercial', 'smb'],
+  ...['success', 'support', 'manager', 'director', 'head', 'chief'],
+  ...['writer', 'writing', 'documentation', 'training', 'trainer', 'curriculum', 'instructor'],
+  ...['education', 'enablement', 'content'],
+];
+
+/** #398: beside a SIEM or SecOps role. A "SIEM Content Engineer" writes its detection rules. */
+const NOT_SIEM_ROLE = [...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'content'), 'customer'];
+
 /** #515: print and graphic design, not a website's. */
 const NOT_WEB = ['print', 'printing', 'printed', 'graphic', 'graphics', 'packaging', 'signage'];
 
@@ -400,6 +437,12 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'information assurance' },
       { phrase: 'security operations center' },
       { phrase: 'soc analyst' },
+      // #398: the tools and the team of a security operations centre, beside who runs them.
+      ...['siem', 'secops'].flatMap((what) =>
+        ['analyst', 'engineer', 'architect', 'administrator', 'specialist', 'consultant'].map(
+          (role) => ({ all: [what, role], none: NOT_SIEM_ROLE }),
+        ),
+      ),
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
       { phrase: 'threat hunter' },
@@ -452,6 +495,7 @@ const IT_RULES: readonly TitleRule[] = [
         all: ['bi', role],
       })),
       { phrase: 'analytics engineer' },
+      { phrase: 'analytics lead', none: NOT_ANALYTICS_LEAD },
       ...builds('tableau'),
     ),
     ...coded(
@@ -672,30 +716,30 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: 'professional service engineer',
         none: [...NOT_SOFTWARE_SOLUTIONS, ...OTHER_FAMILY_SOLUTIONS],
       },
-      // #379: an architect of a technology whose name means nothing else. "Dynamics" alone may be
-      // a vehicle's, so it needs its maker or its number.
-      ...[
-        ...['java', 'salesforce', 'servicenow', 'sharepoint', 'mulesoft', 'pega', 'workday'],
-        ...['oracle', 'sap', 'd365'],
-      ]
-        .map((tech) => [tech])
-        .concat([
-          ['microsoft', 'dynamics'],
-          ['dynamics', '365'],
-        ])
-        .flatMap((tech) => [
-          {
-            all: [...tech, 'architect'],
-            none: [...NOT_TECHNOLOGY_ARCHITECT, 'solution'],
-            ...SOLUTIONS_ARCHITECT,
-          },
-          // A solutions architect of another family is left out, as without the technology.
-          {
-            all: [...tech, 'solution', 'architect'],
-            none: [...NOT_TECHNOLOGY_ARCHITECT, ...OTHER_FAMILY_SOLUTIONS, 'field'],
-            ...SOLUTIONS_ARCHITECT,
-          },
-        ]),
+      // #398: a technical lead of a named technology, and the consultant who sets it up (India's
+      // "Techno-Functional Consultant"). A bare "Technical Lead" leads any field's work.
+      ...NAMED_TECHNOLOGIES.flatMap((tech) => [
+        { all: [...tech, 'technical', 'lead'], none: [...NOT_TECHNOLOGY_LEAD, 'architect'] },
+        {
+          all: [...tech, 'functional', 'consultant'],
+          none: NOT_TECHNOLOGY_LEAD,
+          ...SYSTEMS_ANALYST,
+        },
+      ]),
+      // #379: an architect of a named technology.
+      ...NAMED_TECHNOLOGIES.flatMap((tech) => [
+        {
+          all: [...tech, 'architect'],
+          none: [...NOT_TECHNOLOGY_ARCHITECT, 'solution'],
+          ...SOLUTIONS_ARCHITECT,
+        },
+        // A solutions architect of another family is left out, as without the technology.
+        {
+          all: [...tech, 'solution', 'architect'],
+          none: [...NOT_TECHNOLOGY_ARCHITECT, ...OTHER_FAMILY_SOLUTIONS, 'field'],
+          ...SOLUTIONS_ARCHITECT,
+        },
+      ]),
       // Products with "Business" in their name.
       ...[
         ['sap', 'business', 'technology', 'platform'],

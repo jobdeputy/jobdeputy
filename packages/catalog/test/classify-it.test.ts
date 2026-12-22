@@ -49,6 +49,18 @@ describe('the IT field pack (#377)', () => {
     (_, one) => check(one),
   );
 
+  it('gives an architect who leads the architect’s codes, not a developer’s (#398)', () => {
+    for (const title of [
+      'Salesforce Technical Architect Lead',
+      'Lead Salesforce Technical Architect',
+    ]) {
+      expect(classify({ title }).occ, title).toMatchObject({ onet: '15-1299.08', isco: '2511' });
+    }
+    expect(classify({ title: 'Salesforce Technical Lead' }).occ).toMatchObject({
+      onet: '15-1252.00',
+    });
+  });
+
   it('has titles for every family it claims, and IT words in other fields’ titles', () => {
     const families = new Set(FAMILY_CASES.map((one) => one.family));
     for (const family of IT_FAMILIES) expect(families, family).toContain(family);

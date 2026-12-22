@@ -18,7 +18,8 @@ import { loadLabelledSet, measure, type Scored } from './labelled-set.js';
  * 84.5% (328/388); after #379's scope ruling (solutions architects and professional-services
  * engineers are software, and the bare solutions architect r0420 relabelled `it` by it), 99.7%
  * (330/331) and 84.8% (330/389); with architects of a named technology (2026-12-22), 99.7%
- * (332/333) and 85.3% (332/389), so recall meets its target and is gated at it. Never lower a
+ * (332/333) and 85.3% (332/389), so recall meets its target and is gated at it. Since #398 the
+ * US, the UK and India each pass the same gate on their own rows. Never lower a
  * threshold or change a label to make this pass.
  *
  * Precision depends on how much of the set is IT (28.6% of its rows; a real feed has far less), so
@@ -68,4 +69,23 @@ describe('the IT pack on the labelled set (#379)', () => {
       RECALL_TARGET,
     );
   });
+
+  // #398: a country's jobs are published only as good as the whole set's.
+  it.each(['US', 'GB', 'IN'] as const)(
+    'passes the same gate on the rows of %s alone',
+    (country) => {
+      const { precision, recall, notCalledIt } = measure(
+        rows.filter((row) => row.country === country),
+      );
+      expect(precision.value, `precision ${precision.hits}/${precision.of}`).toBeGreaterThanOrEqual(
+        PRECISION_TARGET,
+      );
+      expect(recall.value, `recall ${recall.hits}/${recall.of}`).toBeGreaterThanOrEqual(
+        RECALL_TARGET,
+      );
+      expect(notCalledIt.value, `${notCalledIt.hits}/${notCalledIt.of}`).toBeLessThanOrEqual(
+        NOT_CALLED_IT_MAX,
+      );
+    },
+  );
 });
