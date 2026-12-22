@@ -267,15 +267,15 @@ describe('the footer (#304)', () => {
       ['JobDeputy on LinkedIn', 'https://www.linkedin.com/company/jobdeputy'],
       ['JobDeputy on YouTube', 'https://www.youtube.com/@jobdeputy'],
       ['JobDeputy on GitHub', 'https://github.com/jobdeputy'],
+      ['JobDeputy on Instagram', 'https://www.instagram.com/jobdeputy'],
     ]) {
       const link = social.getByRole('link', { name: `${name} (opens in a new tab)` });
       expect(link.getAttribute('href')).toBe(href);
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener');
     }
-    // There is no Instagram page yet: its logo is named, and is not a link.
-    expect(social.getByText('JobDeputy on Instagram').closest('a')).toBeNull();
-    expect(social.getAllByRole('link')).toHaveLength(3);
+    // Every logo is a link: none is left as a picture only.
+    expect(social.getAllByRole('link')).toHaveLength(4);
   });
 
   it('marks the page you are on, not as a link (#408)', () => {
