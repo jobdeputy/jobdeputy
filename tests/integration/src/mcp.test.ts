@@ -175,11 +175,23 @@ describe('the MCP server (#122, deployed)', () => {
     });
     expect((await callApi(api, 'GET', 'me/roles', bob.accessToken)).body.roles).toEqual([]);
     // #548: the web app's first jobs, now that she has a role and a country: her saved answers and
-    // the catalog's switches, read with that function's own rights (one missing is a 500). A test
-    // stack's catalog is off, so there are none.
+    // the catalog's switches, read with that function's own rights (one missing is a 500). A
+    // personal or PR stack's catalog is off, so there are none; the shared dev stack's is on,
+    // with real open jobs that change by the hour (none is possible too).
     const first = await callApi(api, 'GET', 'me/first-jobs', alice.accessToken);
     expect(first.status, JSON.stringify(first.body)).toBe(200);
-    expect(first.body).toEqual({ jobs: [] });
+    if (stackName() === 'jobdeputy-dev-iad') {
+      expect(first.body).toEqual({ jobs: expect.any(Array) });
+      for (const job of first.body.jobs) {
+        expect(job).toMatchObject({
+          title: expect.any(String),
+          companyName: expect.any(String),
+          jobUrl: expect.stringMatching(/^https:\/\//),
+        });
+      }
+    } else {
+      expect(first.body).toEqual({ jobs: [] });
+    }
     // #619: a search that names only a country uses them, and says so.
     expect(await save('search_jobs', { country: 'ZZ' })).toMatchObject({
       savedFilters: {
