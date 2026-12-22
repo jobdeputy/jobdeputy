@@ -1,4 +1,3 @@
-import { countryInText } from '@jobdeputy/catalog/filter';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -508,14 +507,17 @@ async function companiesPage(
 
 /**
  * #554: whether the job is known to sponsor where the person needs it (`sponsorshipFor`, what the
- * page shows). An offer in the job's text counts only for a job there, when its country is known.
+ * page shows). An offer in the job's text counts unless every place of the job states its country
+ * and none is one of those; a place's words are never read for one ("Atlanta, Georgia").
  */
 function sponsorsFor(job: JobSummaryItem, needs: ReadonlySet<string>): boolean {
   const sponsorship = sponsorshipFor(sponsorshipOf(job).sponsorship, needs);
   if (sponsorship?.value !== 'sponsors') return false;
   if (sponsorship.from !== 'job_text') return true;
-  const countries = job.locations.flatMap((l) => l.country ?? countryInText(l.text) ?? []);
-  return countries.length === 0 || countries.some((c) => needs.has(c.toUpperCase()));
+  return (
+    job.locations.length === 0 ||
+    job.locations.some((l) => !l.country || needs.has(l.country.toUpperCase()))
+  );
 }
 
 /** #52: when a job the user stops acting on (an undone apply) expires, if closed or hidden. */

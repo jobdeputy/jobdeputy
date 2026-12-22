@@ -941,19 +941,23 @@ describe('GET /me/matches (#52)', () => {
       ).toEqual(newest);
     });
 
-    it('counts a job’s own offer only where the person needs it, when its country is known', async () => {
-      const offer = (text: string, country?: string) => ({
-        c: {
-          sponsorshipText: 'offered' as const,
-          locations: [{ text, ...(country ? { country } : {}) }],
-        },
+    it('counts a job’s own offer unless all its places are known to be elsewhere', async () => {
+      const offer = (...locations: { text: string; country?: string }[]) => ({
+        c: { sponsorshipText: 'offered' as const, locations },
       });
+      const toronto = { text: 'Toronto, ON', country: 'CA' };
       const newest = ['A', 'B', 'C'];
       const first = ['C', 'A', 'B'];
-      expect(await titles(['GB'], offer('Austin', 'US'))).toEqual(newest);
-      expect(await titles(['GB'], offer('Austin, TX, United States'))).toEqual(newest);
-      expect(await titles(['GB'], offer('London', 'GB'))).toEqual(first);
-      expect(await titles(['GB'], offer('Remote'))).toEqual(first);
+      expect(await titles(['US'], offer(toronto))).toEqual(newest);
+      expect(await titles(['US'], offer(toronto, { text: 'Austin', country: 'US' }))).toEqual(
+        first,
+      );
+      // A place with no country may be there: its words are not guessed from.
+      for (const text of ['San Francisco', 'New York, NY; London, UK', 'Atlanta, Georgia']) {
+        expect(await titles(['US'], offer({ text }))).toEqual(first);
+        expect(await titles(['US'], offer(toronto, { text }))).toEqual(first);
+      }
+      expect(await titles(['US'], offer())).toEqual(first);
     });
 
     it('leaves a company’s places as the crawl gave them', async () => {
