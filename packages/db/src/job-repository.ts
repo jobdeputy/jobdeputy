@@ -99,6 +99,8 @@ export interface JobFilterResult {
   roleIds: string[];
   reasons: string[];
   priority: number;
+  /** #760: its title only has the role's words, about something else (for ranking). */
+  wordsOnly?: true;
   version: number;
 }
 

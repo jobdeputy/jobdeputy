@@ -933,6 +933,36 @@ describe('GET /me/matches (#52)', () => {
       expect(await titles(['GB'], { b: record('uk_sponsor_register') })).toEqual(['B', 'A', 'C']);
     });
 
+    it('and after the titles that name the role, which come before newer ones that don’t (#760)', async () => {
+      const wordsOnly = {
+        filter: {
+          state: 'candidate' as const,
+          roleIds: ['r1'],
+          reasons: ['title_match'],
+          priority: 50,
+          wordsOnly: true as const,
+          version: 6,
+        },
+      };
+      expect(await titles([], { a: wordsOnly })).toEqual(['B', 'C', 'A']);
+      expect(await titles(['US'], { a: { ...wordsOnly, ...record('uscis_h1b') } })).toEqual([
+        'B',
+        'C',
+        'A',
+      ]);
+      // A better AI score still comes first.
+      const relevance = (score: number) => ({
+        relevance: { score } as NonNullable<Job['relevance']>,
+      });
+      expect(
+        await titles(
+          [],
+          { a: { ...wordsOnly, ...relevance(90) }, b: relevance(60), c: relevance(50) },
+          three({ a: 90, b: 60, c: 50 }),
+        ),
+      ).toEqual(['A', 'B', 'C']);
+    });
+
     it('needs no country on the job: many feeds give only a place’s words', async () => {
       const place = { locations: [{ text: 'Austin, TX' }] };
       expect(await titles(['US'], { c: { ...record('uscis_h1b'), ...place } })).toEqual([

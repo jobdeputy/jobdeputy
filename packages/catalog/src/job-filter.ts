@@ -143,6 +143,11 @@ export interface JobFilter {
   reasons: FilterReason[];
   /** For the per-company ranking: the best matching role's priority (1–100). */
   priority: number;
+  /**
+   * #760: kept, but its title names none of the roles that rank it: it only has their words, about
+   * something else (`namesRole`). For ranking only, after the priority; absent when it names one.
+   */
+  wordsOnly?: true;
   version: number;
 }
 
@@ -343,7 +348,7 @@ function containsPhrase(words: string[], needle: string[]): boolean {
 
 /**
  * #436: a title in one spelling: "Sysadmin" and "System Admin" are a "Systems Administrator",
- * "Cybersecurity" is "Cyber Security", and a "System Engineer" is a "Systems Engineer" (not the
+ * "Cybersecurity" is "Cyber Security", "NodeJS" and "Node.js" are "Node", and a "System Engineer" is a "Systems Engineer" (not the
  * "System" of "Engineering Manager, Payment System"). Read only where the titles as written don't
  * match (`titleFound`), so it finds more jobs and never hides one. "Admin" alone stays: it is often
  * office work.
@@ -352,6 +357,7 @@ export function respelled(title: string): string {
   return title
     .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
     .replace(/\bcyber-?security\b/gi, 'cyber security')
+    .replace(/\b(node|react|vue|angular)[ .-]?js\b/gi, '$1')
     .replace(/\bsystem(?=(?:\s+|-)(?:engineer(?:s|ing)?|analysts?|architects?)\b)/gi, 'systems');
 }
 
@@ -620,8 +626,8 @@ const excludedWord = ({ text }: Phrase): FilterReason => `excluded_word:${text.t
 
 interface Candidate {
   roleId?: string;
-  /** #755: the titles as text, in one spelling. */
-  names: string[];
+  /** #755: the titles, as `namesRole` reads them. */
+  names: RoleName[];
   /** #436: `titles` in one spelling. */
   respelled: string[][];
   /** Each title's words (`titleWords`). */
@@ -639,6 +645,16 @@ interface Candidate {
 const bothWays = (title: string): string[] =>
   /\w-\w/.test(title) ? [' ', ''].map((by) => title.replace(/(\w)-(?=\w)/g, `$1${by}`)) : [title];
 
+const roleNames = (title: string): RoleName[] => titleForms(title).map(roleName);
+
+/** #755: a title as `namesRole` reads it, technologies of several words as one ("Node JS"). */
+const titleForms = (title: string): string[] =>
+  bothWays(
+    respelled(title)
+      .replace(/\bruby on rails\b/gi, 'rails')
+      .replace(/(?<!\w)(?:asp)?\.net(?: core)?\b/gi, '.net'),
+  );
+
 /** The saved levels, else what the role's own title says ("Senior Software Engineer"). */
 const levelsAsked = (seniority: Seniority[], title: string): Seniority[][] =>
   seniority.length > 0
@@ -654,7 +670,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
       return {
         roleId: r.roleId,
         titles: [r.title, ...r.altTitles].map(titleWords),
-        names: [r.title, ...r.altTitles].flatMap((title) => bothWays(respelled(title))),
+        names: [r.title, ...r.altTitles].flatMap(roleNames),
         respelled: [r.title, ...r.altTitles].map((title) => titleWords(respelled(title))),
         seniority,
         asked: levelsAsked(seniority, r.title),
@@ -678,7 +694,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
     out.push({
       ...common,
       titles: [titleWords(headline)],
-      names: bothWays(respelled(headline)),
+      names: roleNames(headline),
       respelled: [titleWords(respelled(headline))],
       asked: levelsAsked(common.seniority, headline),
       matchedBy: 'headline_match',
@@ -831,7 +847,16 @@ function judge(
   if (global.length > 0) return result('not_relevant', global);
   const roleIds = matched.flatMap((c) => (c.roleId ? [c.roleId] : []));
   const reasons = [...new Set(matched.map((c) => c.matchedBy)), ...notes];
-  return result('candidate', reasons, roleIds, Math.max(...matched.map((c) => c.priority)));
+  const priority = Math.max(...matched.map((c) => c.priority));
+  const titles = titleForms(job.title).map(readTitle);
+  const named = matched.some(
+    (c) =>
+      c.priority === priority && c.names.some((role) => titles.some((t) => namesRole(t, role))),
+  );
+  return {
+    ...result('candidate', reasons, roleIds, priority),
+    ...(named ? {} : { wordsOnly: true as const }),
+  };
 }
 
 /**
@@ -900,6 +925,14 @@ const OTHER_JOBS = new Set(
 /** Words that say how a job is done or at what level, not what it is. */
 const ASIDE = new Set('software lead intern internship graduate grad new co op coop'.split(' '));
 
+/** What the work is done with: a "Backend Java Engineer" is a backend engineer. */
+const TECHNOLOGIES = new Set(
+  (
+    'java python go golang rust ruby rails php scala kotlin swift react angular vue vue.js node ' +
+    'node.js javascript typescript net c# c++ django spring sql aws azure gcp kubernetes linux'
+  ).split(' '),
+);
+
 /** A title's words that say what the job is ("Staff+" is a level; "C++" is not "C"). */
 const jobWordsOf = (text: string): string[] =>
   titleWords(text.replace(/(\w{3})\+/g, '$1')).filter((w) => !ASIDE.has(w));
@@ -910,11 +943,15 @@ interface RoleName {
   wanted: string[];
   /** Whether `ASIDE` is left out: not from "Engineering lead", as "engineer" alone names no job. */
   aside: boolean;
+  /** The technologies it asks for: any other in a job's title is left aside. */
+  uses: string[];
 }
 function roleName(role: string): RoleName {
   const core = jobWordsOf(role);
   const aside = core.length > 1;
-  return { asked: new Set(tokens(role)), wanted: aside ? core : titleWords(role), aside };
+  const wanted = aside ? core : titleWords(role);
+  const uses = wanted.filter((w) => TECHNOLOGIES.has(w));
+  return { asked: new Set(tokens(role)), wanted, aside, uses };
 }
 
 /** A job's title, read once for every role: its parts' words, and each part's fields. */
@@ -924,7 +961,7 @@ interface TitleRead {
   /** Its parts that say nothing but other jobs: "Data Engineering - Director". */
   alone: string[][];
   /** Each part's words, read whole, field by field, and each field with the job's own word. */
-  ways: (aside: boolean) => string[][];
+  ways: (role: RoleName) => string[][];
 }
 function readTitle(title: string): TitleRead {
   const parts = title.split(TITLE_PARTS).filter((part) => /\S/.test(part));
@@ -936,21 +973,24 @@ function readTitle(title: string): TitleRead {
       // "AI/ML Engineer" is an AI engineer and an ML engineer.
       return [read(part), ...fields, ...(job ? fields.map((f) => [...f, job]) : [])];
     });
-  let core: string[][] | undefined;
-  let whole: string[][] | undefined;
+  const known = new Map<string, string[][]>();
   return {
     // In the first part, or as a part of its own: not the "Ads Manager" a job works on.
     others: tokens(parts[0] ?? '').filter((w) => OTHER_JOBS.has(w)),
     alone: parts
       .map(titleWords)
       .filter((words) => words.length > 0 && words.every((w) => OTHER_JOBS.has(w))),
-    ways: (aside) => {
-      if (aside) {
-        core ??= waysOf(jobWordsOf);
-        return core;
+    ways: ({ aside, uses }) => {
+      const key = `${aside} ${uses.join(' ')}`;
+      let ways = known.get(key);
+      if (!ways) {
+        const read = aside ? jobWordsOf : titleWords;
+        ways = waysOf((text) =>
+          read(text).filter((w) => !TECHNOLOGIES.has(w) || uses.includes(w)),
+        ).filter((words) => words.length > 0);
+        known.set(key, ways);
       }
-      whole ??= waysOf(titleWords);
-      return whole;
+      return ways;
     },
   };
 }
@@ -961,34 +1001,15 @@ function readTitle(title: string): TitleRead {
  * order ("Applied AI Engineer"), or when the parts that say nothing else have them all, in any
  * order ("Software Engineer, Backend", "Manager of Engineering").
  */
-function namesRole(title: TitleRead, { asked, wanted, aside }: RoleName): boolean {
+function namesRole(title: TitleRead, role: RoleName): boolean {
+  const { asked, wanted } = role;
   if (title.others.some((word) => !asked.has(word))) return false;
   if (title.alone.some((words) => words.every((w) => !asked.has(w)))) return false;
-  const ways = title.ways(aside);
+  const ways = title.ways(role);
   if (ways.some((words) => containsPhrase(words, wanted))) return true;
   const said = new Set<string>();
   for (const words of ways) {
     if (words.every((w) => wanted.includes(w))) for (const w of words) said.add(w);
   }
   return wanted.every((w) => said.has(w));
-}
-
-/**
- * #755: whether a job one person's filter kept names a role it matched, for ranking only: it drops
- * nothing. As `levelFit`, of the roles it matched the one that ranks it counts.
- */
-export function namesARole(profile: FilterProfile): (job: FilterJob, kept: JobFilter) => boolean {
-  const candidates = candidatesFrom(profile);
-  // No role to name: every job is alike.
-  if (candidates.length === 0) return () => true;
-  const roles = candidates.map((c) => ({ ...c, read: c.names.map(roleName) }));
-  return (job, { roleIds, priority }) => {
-    const titles = bothWays(respelled(job.title)).map(readTitle);
-    return roles.some(
-      (c) =>
-        c.priority === priority &&
-        (!c.roleId || roleIds.includes(c.roleId)) &&
-        c.read.some((role) => titles.some((title) => namesRole(title, role))),
-    );
-  };
 }
