@@ -17,7 +17,7 @@ export const EMPLOYER_LINKS_PAGE = 6;
 
 /**
  * `GET /me/employer-links?offset=&country=`: where to go on from (a previous answer's
- * `nextOffset`), and the country the person searches in (#558; the US when not given).
+ * `nextOffset`), and the country the person searches in (#558, #559; the US when not given).
  */
 export const employerLinksQuery = z.strictObject({
   offset: z.coerce.number().int().min(0).max(10_000).default(0),
@@ -38,11 +38,12 @@ const ALL = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES];
 const EMPLOYERS: Readonly<Record<LinkCountry, readonly LinkedEmployer[]>> = {
   US: employersFor('US', ALL),
   GB: employersFor('GB', ALL),
+  IN: employersFor('IN', ALL),
 };
 
 /**
  * #634, #653: a few large employers' own career sites to link to, largest first, for a person who
- * searches in `country` (#558: the US or GB). None on
+ * searches in `country` (#558: the US or GB; #559: IN). None on
  * Workday while the catalog reads Workday (`gateOpen`), nor one whose board opted out or is paused
  * in the catalog. A board whose status can't be read is left out of this answer, never linked on a guess.
  * No request is made to any of these sites.

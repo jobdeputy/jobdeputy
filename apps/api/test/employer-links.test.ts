@@ -1,4 +1,4 @@
-import { GB_EMPLOYERS } from '@jobdeputy/shared/employer-countries';
+import { GB_EMPLOYERS, IN_EMPLOYERS } from '@jobdeputy/shared/employer-countries';
 import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { WORKDAY_EMPLOYERS } from '@jobdeputy/shared/workday-employers';
 import { describe, expect, it, vi } from 'vitest';
@@ -115,6 +115,38 @@ describe('large employers to link to (#634)', () => {
         .map(([company]) => company),
     );
     expect(given.slice(0, 3)).toEqual(['Barclays', 'Accenture', 'Citi']);
+  });
+
+  it('gives a person who searches in IN only India’s employers, by their India rank (#559)', async () => {
+    const given: { company: string; url: string; search?: unknown }[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const page = await employerLinksPage(offset, { adaptersOn: off, country: 'IN' });
+      given.push(...page.employers);
+      offset = page.nextOffset;
+    }
+    expect(given.map((e) => e.company)).toEqual(
+      Object.entries(IN_EMPLOYERS)
+        .sort(([, a], [, b]) => a - b)
+        .map(([company]) => company),
+    );
+    expect(given.slice(0, 3).map((e) => e.company)).toEqual([
+      'Accenture',
+      'Genpact',
+      'DXC Technology',
+    ]);
+    // Each a Workday site whose address filters no country: never one that searches the US.
+    const usOnly = [...WORKDAY_EMPLOYERS, ...EMPLOYER_SITES].filter(
+      (e) => 'search' in e || /-us$/.test(new URL(e.url).pathname),
+    );
+    for (const employer of given) {
+      expect(employer.search, employer.company).toBeUndefined();
+      expect(new URL(employer.url).search, employer.company).toBe('');
+      expect(
+        usOnly.map((e) => e.url),
+        employer.company,
+      ).not.toContain(employer.url);
+    }
+    expect(given.map((e) => e.company)).not.toContain('Bank of America');
   });
 
   it('still gives the US’s employers when no country is given', async () => {

@@ -788,8 +788,8 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       );
     }
     case 'GET /me/employer-links': {
-      // #634: the web app adds the person's keywords, and asks only for a search in the US or
-      // (#558) GB.
+      // #634: the web app adds the person's keywords, and asks only for a search in the US,
+      // (#558) GB or (#559) IN.
       const query = employerLinksQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       return json(200, await stageEmployerLinks(query.data.offset, deps, query.data.country));

@@ -1311,10 +1311,14 @@ export const en = {
       },
       /**
        * #634, #653: large employers' own career sites, for a person who searches in the US;
-       * #558: in the UK, its own (GB).
+       * #558: in the UK, its own (GB); #559: in India, its own (IN).
        */
       large: {
-        title: { US: 'Large US employers', GB: 'Large UK employers' },
+        title: {
+          US: 'Large US employers',
+          GB: 'Large UK employers',
+          IN: 'Large employers in India',
+        },
         more: 'More employers',
         loadingMore: 'Loading more employers',
         moreFailed: 'More employers didn’t load. Press More employers to try again.',
