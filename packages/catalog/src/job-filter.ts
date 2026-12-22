@@ -199,7 +199,7 @@ const CANONICAL: Record<string, string> = {
   developers: 'developer',
   programmer: 'developer',
   swe: 'software engineer',
-  sde: 'software developer engineer',
+  sde: 'software engineer',
   // The rest of the short forms search_jobs writes out (#616, catalog-search.ts): what a search
   // finds by them, the filter must not drop. A test there holds the two lists together.
   sdet: 'software engineer test',
@@ -275,6 +275,8 @@ export function tokens(text: string): string[] {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
+    // #693: "Dev Ops" is DevOps; in "Software Dev, Ops Tools" the two stay apart.
+    .replace(/\bdev\s+ops\b/g, 'devops')
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
@@ -285,12 +287,7 @@ export function tokens(text: string): string[] {
       return graded ? [graded[1] ?? '', graded[2] ?? graded[3] ?? ''] : [word];
     });
   const out: string[] = [];
-  for (const [at, word] of words.entries()) {
-    // #693: "Dev Ops" is DevOps, not a developer.
-    if (word === 'dev' && words[at + 1] === 'ops') {
-      out.push(word);
-      continue;
-    }
+  for (const word of words) {
     const canonical = CANONICAL[word];
     if (canonical !== undefined) {
       out.push(...canonical.split(' '));

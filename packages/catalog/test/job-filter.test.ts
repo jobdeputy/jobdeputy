@@ -108,6 +108,8 @@ describe('code filter: titles', () => {
     ['DevOps engineer', 'Dev-Ops Engineer'],
     ['Dev-Ops engineer', 'DevOps Engineer'],
     ['Business development manager', 'Business Development Manager'],
+    ['Software engineer', 'Software Dev, Ops Tools'],
+    ['Software engineer', 'Senior Software Dev - Ops Platform'],
     ['Software development', 'Software Development Engineer'],
     ['Software development manager', 'Software Development Manager'],
   ])('the role %s finds %s', (title, found) => {
@@ -134,6 +136,17 @@ describe('code filter: titles', () => {
       expect(verdict(job(title), p(['mid']))).toMatch(/^candidate/);
       expect(verdict(job(title), p(['director']))).toMatch(/^not_relevant/);
     }
+  });
+
+  it('hides an SDE of a grade by the excluded words "software engineer II"', () => {
+    const p = profile({
+      roles: [role({ title: 'Software engineer' })],
+      search: search({ excludeKeywords: ['software engineer II'] }),
+    });
+    for (const title of ['Software Engineer II', 'SDE II', 'SDE-II']) {
+      expect(verdict(job(title), p)).toMatch(/^not_relevant excluded_word/);
+    }
+    expect(verdict(job('SDE-III'), p)).toBe('candidate title_match');
   });
 
   it('still hides a job by the excluded words "software development"', () => {
