@@ -14,11 +14,12 @@ import {
   CREDITS_PATH,
   isPublicPage,
   publicPageAt,
+  SITE_ORIGIN,
 } from '../src/components/public/public-paths.ts';
 import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import type { McpConnect } from '../src/lib/config.ts';
+import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -33,16 +34,28 @@ const VALUES: McpConnect = {
   claudeCodeClientId: 'code-456',
 };
 
-function renderHelp(values: McpConnect | null) {
+function renderHelp(values: McpConnect | null, read = async () => values) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
-      <HelpPage read={async () => values} />
+      <HelpPage read={read} />
     </QueryClientProvider>,
   );
 }
 
 describe('the public pages (#304)', () => {
+  it('shows prod’s steps at once on prod, before its config answers, and nowhere else', () => {
+    const unanswered = () => new Promise<McpConnect | null>(() => {});
+    renderHelp(null, unanswered);
+    expect(screen.queryByText(PROD_CONNECT.url)).toBeNull();
+    expect(screen.getByText(copy.connectPage.loading)).toBeTruthy();
+    cleanup();
+    vi.stubGlobal('location', { ...window.location, origin: SITE_ORIGIN });
+    renderHelp(null, unanswered);
+    expect(screen.getAllByText(PROD_CONNECT.url).length).toBeGreaterThan(0);
+    expect(screen.queryByText(copy.connectPage.loading)).toBeNull();
+  });
+
   it('are /privacy and /help, with or without a trailing slash, and nothing else', () => {
     expect(isPublicPage('/privacy')).toBe(true);
     expect(isPublicPage('/help/')).toBe(true);

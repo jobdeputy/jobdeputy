@@ -43,6 +43,11 @@ export default defineConfig(({ mode }) => ({
           : {}),
       },
     },
+    modulePreload: {
+      // The signed-in app's code (lib/signed-in-code.ts) is imported without preload links: after
+      // one fails, Safari waits for it for good, even once the page has loaded again.
+      resolveDependencies: (file, deps) => (/\/signed-in-app-/.test(file) ? [] : deps),
+    },
     // The test build has its own folder, so a deploy (which uploads dist/) can never pick it up.
     ...(mode === 'e2e' ? { outDir: 'dist-e2e' } : {}),
   },
