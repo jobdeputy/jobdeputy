@@ -54,6 +54,13 @@ function regionIn(pack: CountryPack, text: string): string | undefined {
   return undefined;
 }
 
+/** #772: a region by its own code or name only ("TX", "Texas state"), never by a city in it. */
+export function regionNamed(country: string, text: string): string | undefined {
+  const known = REGIONS.get(country.toUpperCase());
+  const key = placeKey(text);
+  return known?.get(key) ?? known?.get(key.replace(/^state of /, '').replace(/ state$/, ''));
+}
+
 /**
  * #619: a region as the country's pack stores it, from a code or a name ("WA", "Washington",
  * "Washington state"), or from an area or city in it ("Bay Area"). `undefined`: no pack for the
@@ -62,13 +69,7 @@ function regionIn(pack: CountryPack, text: string): string | undefined {
 export function readRegion(country: string, text: string): string | undefined {
   const pack = countryPack(country);
   if (!pack) return undefined;
-  const key = placeKey(text);
-  const known = REGIONS.get(pack.country);
-  return (
-    known?.get(key) ??
-    known?.get(key.replace(/^state of /, '').replace(/ state$/, '')) ??
-    regionIn(pack, text)
-  );
+  return regionNamed(pack.country, text) ?? regionIn(pack, text);
 }
 
 /**
