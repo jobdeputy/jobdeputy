@@ -51,6 +51,7 @@ export function ProfilePage({
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="profile-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <SectionLinks />
       <AboutYou profile={profile} say={say} />
       <ResumeSection profile={profile} say={say} />
       <SkillsSection profile={profile} say={say} marks={marks} />
@@ -62,6 +63,33 @@ export function ProfilePage({
         {spoken}
       </p>
     </div>
+  );
+}
+
+/**
+ * #692: a link to each section, at the top (the page is long on a phone). One row that scrolls
+ * sideways on its own on a phone (as the app's navigation does; its 4px padding, taken back by the
+ * margin, holds a link's focus ring), wrapping from tablet up. Each link is 44px tall. The nav
+ * takes no minimum width, so the row never widens the page.
+ */
+function SectionLinks() {
+  const text = copy.profilePage.jump;
+  return (
+    // min-w-0: the row scrolls inside the page's width, never widening the page (#692).
+    <nav aria-label={text.label} className="min-w-0">
+      <ul className="-m-1 flex list-none gap-2 overflow-x-auto p-1 sm:flex-wrap sm:overflow-visible">
+        {Object.entries(text.links).map(([id, label]) => (
+          <li key={id} className="shrink-0">
+            <a
+              href={`#${id}`}
+              className="flex min-h-11 items-center rounded-full border border-line bg-surface px-[13px] text-sm font-[650] whitespace-nowrap text-ink no-underline outline-none hover:border-line-strong hover:bg-paper-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
+            >
+              {label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

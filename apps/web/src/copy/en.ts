@@ -847,10 +847,10 @@ export const en = {
       title: 'Your deputy is',
       titleAccent: 'ready to start.',
       line: 'Agree to the terms, and choose whether we email you tips.',
-      termsBefore: 'I agree to the ',
-      terms: 'Terms of Service',
-      termsAnd: 'and',
-      privacy: 'Privacy Policy',
+      /** #692: the tick's words (they tick it); the links are on their own line under it. */
+      termsAgree: 'I agree to the Terms of Service and the Privacy Policy.',
+      termsRead: 'Read the Terms of Service',
+      privacyRead: 'Read the Privacy Policy',
       termsNeeded: 'Tick the box to agree to the terms before you continue.',
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
       submit: 'Start my search',
@@ -2786,6 +2786,19 @@ export const en = {
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
     intro: 'Everything your deputy uses to apply. Nothing reaches an employer without you.',
+    /** #692: the links at the top, one per section (keyed by the section's id), in page order. */
+    jump: {
+      label: 'Sections of your profile',
+      links: {
+        about: 'About you',
+        'resume-read': 'Your résumé',
+        skills: 'Skills',
+        preferences: 'Job preferences',
+        search: 'Your search',
+        answers: 'Application answers',
+        'delete-account': 'Delete account',
+      } as Record<string, string>,
+    },
     /** A fact with nothing saved yet. */
     notAdded: 'Not added',
     /** A group's button that opens its form; the group's title follows it, for screen readers. */

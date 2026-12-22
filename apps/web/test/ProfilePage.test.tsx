@@ -47,6 +47,36 @@ function groupOf(group: string): HTMLElement {
 }
 
 describe('ProfilePage', () => {
+  it('links to each of its sections at the top, each by an id on the page (#692)', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
+          <ProfilePage profile={saved} onSignedOut={() => undefined} />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Sections of your profile' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'About you',
+      'Your résumé',
+      'Skills',
+      'Job preferences',
+      'Your search',
+      'Application answers',
+      'Delete account',
+    ]);
+    // Every section of the page has its link, and every link reaches a section, in page order.
+    const sections = Array.from(document.querySelectorAll('section[aria-labelledby]'));
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      sections.map((section) => `#${section.id}`),
+    );
+    for (const link of links) {
+      const target = document.getElementById(link.getAttribute('href')?.slice(1) ?? '');
+      expect(target?.tagName).toBe('SECTION');
+    }
+  });
+
   it('shows what is saved in the prototype’s groups, and Not added for the rest', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
