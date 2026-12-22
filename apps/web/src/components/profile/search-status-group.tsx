@@ -1,0 +1,74 @@
+import { SEARCH_STATUSES, type SearchStatus } from '@jobdeputy/shared/profile';
+import { SelectField } from '@/components/auth/fields.tsx';
+import { copy } from '@/copy/index.ts';
+import type { Profile } from '@/lib/api/profile.ts';
+import { putText } from './fields.ts';
+import { type Done, Facts, Group, GroupForm } from './group.tsx';
+import type { FormSpec } from './profile-form.tsx';
+
+const text = copy.profilePage.preferences.status;
+
+/** Each answer in words: the set-up's, and Not looking right now, chosen only here. */
+export const STATUS_WORDS: Record<SearchStatus, string> = {
+  ...copy.getStarted.status.options,
+  not_looking: text.notLooking,
+};
+
+const statusSpec: FormSpec<'searchStatus'> = {
+  fields: {
+    searchStatus: {
+      read: (saved) => (typeof saved.searchStatus === 'string' ? saved.searchStatus : ''),
+      paths: ['searchStatus'],
+      invalid: copy.profilePage.answers.errors.choiceInvalid,
+    },
+  },
+  apply: (body, answers) => putText(body, 'searchStatus', answers.searchStatus),
+  savedMeanwhile: text.savedMeanwhile,
+  changedElsewhere: text.changedElsewhere,
+};
+
+const OPTIONS = [
+  { value: '', label: copy.profilePage.answers.notAnswered },
+  ...SEARCH_STATUSES.map((value) => ({ value, label: STATUS_WORDS[value] })),
+];
+
+/**
+ * #549: Job preferences → Your search: the set-up's "How actively are you looking?" answer
+ * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
+ * pauses the daily top 3 (docs/flows/daily-picks.md).
+ */
+export function SearchStatusGroup({
+  profile,
+  say,
+}: {
+  profile: Profile;
+  say: (words: string) => void;
+}) {
+  const saved = profile.searchStatus;
+  const words = typeof saved === 'string' ? STATUS_WORDS[saved as SearchStatus] : undefined;
+  return (
+    <Group
+      id="preferences-status"
+      title={text.title}
+      say={say}
+      view={<Facts empty={copy.profilePage.answers.notAnswered} facts={[[text.label, words]]} />}
+      editor={(done) => <StatusForm profile={profile} {...done} />}
+    />
+  );
+}
+
+function StatusForm({ profile, ...done }: Done & { profile: Profile }) {
+  return (
+    <GroupForm spec={statusSpec} profile={profile} {...done}>
+      {(bind) => (
+        <SelectField
+          label={text.label}
+          hint={text.hint}
+          options={OPTIONS}
+          className="col-span-full"
+          {...bind('searchStatus')}
+        />
+      )}
+    </GroupForm>
+  );
+}

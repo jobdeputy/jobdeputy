@@ -636,6 +636,65 @@ describe('Visa sponsorship on the Profile page (#615)', () => {
   });
 });
 
+describe('How actively you’re looking on the Profile page (#549)', () => {
+  const label = 'How actively you’re looking';
+  async function onProfile(profile: Record<string, unknown>) {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', {
+      version: 0,
+      firstName: 'Alex',
+      lastName: 'Morgan',
+      ...profile,
+    });
+    window.history.replaceState(null, '', '/profile');
+    await renderApp(auth, {}, api);
+    await screen.findByRole('button', { name: 'Edit Your search' });
+    return api;
+  }
+
+  it('shows the set-up’s answer, and saves Not looking right now with the profile kept', async () => {
+    const api = await onProfile({ searchStatus: 'active', headline: 'Staff engineer' });
+    expect(facts('Your search')).toEqual([`${label}: Actively looking`]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    const field = screen.getByLabelText(label) as HTMLSelectElement;
+    expect(document.activeElement).toBe(field);
+    // The set-up's five answers, and Not looking right now, offered only here.
+    expect(Array.from(field.options).map((option) => option.text)).toEqual([
+      'Not answered',
+      'Actively looking',
+      'Open to offers',
+      'Just exploring',
+      'Student or new grad',
+      'Changing careers',
+      'Not looking right now',
+    ]);
+    fireEvent.change(field, { target: { value: 'not_looking' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Not looking right now`]));
+    expect(await api.request('GET', '/me/profile')).toMatchObject({
+      searchStatus: 'not_looking',
+      headline: 'Staff engineer',
+    });
+  });
+
+  it('says Not answered when the set-up was skipped, and clears an answer', async () => {
+    const api = await onProfile({});
+    expect(facts('Your search')).toEqual([`${label}: Not answered`]);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'exploring' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Just exploring`]));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Your search' }));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(facts('Your search')).toEqual([`${label}: Not answered`]));
+    expect(await api.request('GET', '/me/profile')).not.toHaveProperty('searchStatus');
+  });
+});
+
 describe('the jobs tabs (#52)', () => {
   it('shows each tab at its own address, with Jobs marked in the sidebar on each', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
