@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiResult } from './api.ts';
 import type { SignInOutcome } from './auth/session.ts';
 import { copy, fill } from './copy.ts';
@@ -6,6 +6,7 @@ import { DevTag } from './dev-tag.tsx';
 import { OPTIONAL_SITES, type OptionalSite } from './fill/posting.ts';
 import type { Request, Responses, Status } from './messages.ts';
 import type { Readiness } from './readiness.ts';
+import { ReportView } from './report-view.tsx';
 
 /**
  * #54 (decision 0020): the job sites after Greenhouse, each an optional host the person grants
@@ -56,6 +57,16 @@ export function Popup({
   const [outcome, setOutcome] = useState<
     Exclude<SignInOutcome, 'signed-in'> | 'interrupted' | null
   >(null);
+
+  // #164: Report a problem, in place of the sections below; its requests' IDs once read.
+  const [reporting, setReporting] = useState(false);
+  const [requestIds, setRequestIds] = useState<string[] | null>(null);
+  const [reported, setReported] = useState(false);
+  const report = async () => {
+    setRequestIds(null);
+    setReporting(true);
+    setRequestIds((await ask(send, { type: 'report-trace' })) ?? []);
+  };
 
   const refresh = useCallback(async () => {
     const next = await ask(send, { type: 'status' });
@@ -122,7 +133,23 @@ export function Popup({
         <p className="m-0 text-sm leading-normal text-muted-foreground">{text.line}</p>
       </header>
 
-      {broken && (
+      {reporting && (
+        <ReportView
+          version={version}
+          requestIds={requestIds}
+          primary={primary}
+          quiet={quiet}
+          onSend={async (body) => (await ask(send, { type: 'report', report: body })) ?? 'unsure'}
+          onBack={() => {
+            setReporting(false);
+            setReported(true);
+            // Signed out meanwhile: the popup says so.
+            void refresh();
+          }}
+        />
+      )}
+
+      {broken && !reporting && (
         <p role="alert" className="m-0 text-sm text-destructive">
           {text.broken}
         </p>
@@ -161,16 +188,18 @@ export function Popup({
         </section>
       )}
 
-      {status?.state === 'signed-in' && (
+      {status?.state === 'signed-in' && !reporting && (
         <SignedIn
           email={status.email}
           send={send}
           onSignOut={() => void signOut()}
+          onReport={() => void report()}
+          backFromReport={reported}
           onSignedOut={refresh}
           {...(siteUrl ? { siteUrl } : {})}
         />
       )}
-      {status?.state === 'signed-in' && sites && <JobSites sites={sites} />}
+      {status?.state === 'signed-in' && !reporting && sites && <JobSites sites={sites} />}
 
       <p className="m-0 text-xs text-quiet">{fill(text.version, { version })}</p>
     </main>
@@ -188,16 +217,25 @@ function SignedIn({
   send,
   siteUrl,
   onSignOut,
+  onReport,
+  backFromReport,
   onSignedOut,
 }: {
   email: string | undefined;
   send: Send;
   siteUrl?: string;
   onSignOut: () => void;
+  onReport: () => void;
+  /** Shown again after the report's Back: the focus returns to the button that opened it. */
+  backFromReport: boolean;
   /** Stable (a `useCallback`): reading again depends on it. */
   onSignedOut: () => unknown;
 }) {
   const [readiness, setReadiness] = useState<ApiResult<Readiness> | null>(null);
+  const reportButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (backFromReport) reportButton.current?.focus();
+  }, [backFromReport]);
 
   const read = useCallback(async () => {
     setReadiness(null);
@@ -327,9 +365,14 @@ function SignedIn({
           </ul>
         )}
       </section>
-      <button type="button" className={`${quiet} justify-self-start`} onClick={onSignOut}>
-        {text.signOut}
-      </button>
+      <div className="flex justify-between gap-3">
+        <button type="button" className={quiet} onClick={onSignOut}>
+          {text.signOut}
+        </button>
+        <button ref={reportButton} type="button" className={quiet} onClick={onReport}>
+          {text.report.open}
+        </button>
+      </div>
     </>
   );
 }

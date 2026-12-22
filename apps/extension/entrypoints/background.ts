@@ -27,9 +27,11 @@ import {
 import { createNewAnswers } from '../src/new-answers.ts';
 import { readReadiness } from '../src/readiness.ts';
 import { readApplication, recordApplication } from '../src/record.ts';
+import { sendReport } from '../src/report.ts';
 import { readSettings } from '../src/settings.ts';
 import { siteOrigins } from '../src/site.ts';
 import { chromeRegistry, syncSiteScripts } from '../src/sites/register.ts';
+import { createTrace } from '../src/trace.ts';
 
 /**
  * #54 (decision 0020): the service worker owns sign-in and every token. The popup asks it through
@@ -66,6 +68,12 @@ export default defineBackground(() => {
     browser.permissions.onRemoved.addListener(sync);
   }
   const settings = readSettings(import.meta.env);
+  /** `chrome.storage.session`: in memory, for the extension's own contexts only. */
+  const session = {
+    get: async (key: string) => (await browser.storage.session.get(key))[key],
+    set: (key: string, value: unknown) => browser.storage.session.set({ [key]: value }),
+    remove: (key: string) => browser.storage.session.remove(key),
+  };
   const auth = settings
     ? createAuth({
         settings,
@@ -79,11 +87,7 @@ export default defineBackground(() => {
             // Never held up for long: a sign-in the person starts waits for this one.
             ...(interactive ? {} : { timeoutMsForNonInteractive: SILENT_LIMIT_MS }),
           }),
-        storage: {
-          get: async (key) => (await browser.storage.session.get(key))[key],
-          set: (key, value) => browser.storage.session.set({ [key]: value }),
-          remove: (key) => browser.storage.session.remove(key),
-        },
+        storage: session,
         // One flag that must outlast the browser (#111), never a token.
         marks: {
           get: async (key) => (await browser.storage.local.get(key))[key],
@@ -94,17 +98,22 @@ export default defineBackground(() => {
         now: () => Date.now(),
       })
     : null;
-  const api = settings && auth ? createApi({ settings, auth, fetch: (...a) => fetch(...a) }) : null;
+  // #164: the last calls' requestIds, for a report of a problem.
+  const trace = auth
+    ? createTrace({ storage: session, signedInAt: () => auth.signedInAt() })
+    : null;
+  const api =
+    settings && auth && trace
+      ? createApi({ settings, auth, fetch: (...a) => fetch(...a), trace })
+      : null;
   const files = settings ? createFiles({ settings, fetch: (...a) => fetch(...a) }) : null;
   const newAnswers = api
     ? createNewAnswers({
         api,
         now: () => Date.now(),
         store: {
-          get: async (key) => (await browser.storage.session.get(key))[key],
+          ...session,
           keys: async () => Object.keys(await browser.storage.session.get(null)),
-          set: (key, value) => browser.storage.session.set({ [key]: value }),
-          remove: (key) => browser.storage.session.remove(key),
         },
       })
     : null;
@@ -148,7 +157,8 @@ export default defineBackground(() => {
   const origins = siteOrigins(settings, { store: !DEV_BUILD });
 
   async function answer(request: Request): Promise<Responses[Request['type']]> {
-    if (!auth || !api) return request.type === 'status' ? { state: 'unconfigured' } : null;
+    if (!auth || !api || !trace)
+      return request.type === 'status' ? { state: 'unconfigured' } : null;
     switch (request.type) {
       case 'status':
         return { ...(await currentStatus(auth)), signingIn: auth.signingIn };
@@ -161,6 +171,10 @@ export default defineBackground(() => {
         return null;
       case 'readiness':
         return readReadiness(api);
+      case 'report-trace':
+        return trace.read();
+      case 'report':
+        return sendReport(api, trace, request.report);
     }
   }
 

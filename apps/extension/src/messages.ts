@@ -13,6 +13,7 @@ import type { FillData } from './fill/data.ts';
 import { confirmationOf, type Posting, postingOf } from './fill/posting.ts';
 import { MAX_NEW_ANSWERS, type NewAnswer, type NewDetail } from './greenhouse/new-answers.ts';
 import type { Readiness } from './readiness.ts';
+import type { ReportBody, ReportOutcome } from './report.ts';
 
 /**
  * #54 (decision 0020): what the extension's own pages ask its service worker, which alone holds
@@ -24,7 +25,11 @@ export type Request =
   /** Waits for the sign-in at work (null when none is); never opens a window. */
   | { type: 'sign-in-wait' }
   | { type: 'sign-out' }
-  | { type: 'readiness' };
+  | { type: 'readiness' }
+  /** #164: the last requests' IDs, which a report shows the person and attaches. */
+  | { type: 'report-trace' }
+  /** #164: the person's report of a problem. */
+  | { type: 'report'; report: ReportBody };
 
 /** `unconfigured`: a build without sign-in settings (CI, or a dev build without .env.local). */
 export type Status = (AuthStatus & { signingIn: boolean }) | { state: 'unconfigured' };
@@ -36,6 +41,8 @@ export interface Responses {
   'sign-in-wait': SignInOutcome | null;
   'sign-out': null;
   readiness: ApiResult<Readiness>;
+  'report-trace': string[];
+  report: ReportOutcome;
 }
 
 /**
@@ -57,7 +64,9 @@ export function isRequest(value: unknown): value is Request {
     type === 'sign-in' ||
     type === 'sign-in-wait' ||
     type === 'sign-out' ||
-    type === 'readiness'
+    type === 'readiness' ||
+    type === 'report-trace' ||
+    type === 'report'
   );
 }
 

@@ -194,8 +194,7 @@ export async function route(
         path: input.data.path,
         requestIds: input.data.requestIds,
         errors: input.data.errors,
-        // Which app's token sent it (an extension token has no web scope). Today only the web
-        // app's reach this route (not in EXTENSION_API_ROUTES): the extension's slice adds it.
+        // Which app's token sent it (an extension token has no web scope; #164: its popup sends too).
         client: caller.webScope ? 'web' : 'extension',
         ...(input.data.appVersion ? { appVersion: input.data.appVersion } : {}),
         ...(input.data.userAgent ? { userAgent: input.data.userAgent } : {}),
