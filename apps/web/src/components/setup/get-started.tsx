@@ -344,10 +344,14 @@ export function GetStarted({
   // waits for them all before the app opens.
   const save = useSaveAnswers();
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers } | null>(
-    null,
-  );
-  const failedNow = useRef(false);
+  // Every save that failed and has not succeeded since, one per step (#694: one Continue starts two,
+  // and Try again saves them all). `failures` is the same, read by `finish` without a render.
+  const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers }[]>([]);
+  const failures = useRef(failed);
+  const setFailures = (now: typeof failed) => {
+    failures.current = now;
+    setFailed(now);
+  };
   // #694: the job titles given, until their save has ended well: the roles screen opens with them.
   // Never from the kept answers, which can be older than what is saved.
   const [unsavedRoles, setUnsavedRoles] = useState<GivenRoles | undefined>(undefined);
@@ -355,22 +359,27 @@ export function GetStarted({
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
         () => {
+          // Saved now: an older try of it that failed must not be saved over it.
+          if (failures.current.some((one) => one.step === step)) {
+            setFailures(failures.current.filter((one) => one.step !== step));
+          }
           if (step === 'roles') {
             setUnsavedRoles((now) => (now?.titles === snapshot.roles ? undefined : now));
           }
         },
         () => {
-          failedNow.current = true;
-          setFailed({ step, answers: snapshot });
+          setFailures([
+            ...failures.current.filter((one) => one.step !== step),
+            { step, answers: snapshot },
+          ]);
         },
       ),
     );
   };
   const retry = () => {
-    if (!failed) return;
-    failedNow.current = false;
-    setFailed(null);
-    saveBehind(failed.step, failed.answers);
+    const again = failures.current;
+    setFailures([]);
+    for (const one of again) saveBehind(one.step, one.answers);
   };
   const [saving, setSaving] = useState(false);
   const finish = async (snapshot: GetStartedAnswers) => {
@@ -384,11 +393,11 @@ export function GetStarted({
     saveBehind('terms', snapshot);
     await queue.current;
     setSaving(false);
-    if (failedNow.current) return;
+    if (failures.current.length > 0) return;
     forgetAnswers();
     onDone();
   };
-  const saveFailed = failed !== null;
+  const saveFailed = failed.length > 0;
   const [helping, setHelping] = useState(false);
   useEffect(() => {
     const open = () => setHelping(true);
