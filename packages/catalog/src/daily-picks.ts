@@ -11,6 +11,7 @@ import {
   knownSponsor,
   type LevelFit,
   levelFit,
+  namesARole,
   payMeets,
   statesPay,
 } from './job-filter.js';
@@ -147,7 +148,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * The jobs that fit the person, best first: the role's own priority (as Matches ranks), then the
- * level they asked for, then an employer not picked for them lately (`recent`), then the ones that
+ * titles that name the role (#755), then the level they asked for, then an employer not picked for them lately (`recent`), then the ones that
  * state enough pay, then how sure a sponsor it is, then the newest. The key settles a tie, so the
  * same jobs always give the same order. All but the filter are preferences: none leaves a job out.
  */
@@ -158,12 +159,14 @@ export function rankPool(
 ): PoolJob[] {
   const judge = jobFilter(profile);
   const levelOf = levelFit(profile);
+  const named = namesARole(profile);
   const needs = profile.needsSponsorshipIn ?? [];
   const now = options.now.getTime();
   const oldest = now - DAILY_PICKS_MAX_AGE_DAYS * DAY_MS;
   const ranked: {
     job: PoolJob;
     priority: number;
+    named: number;
     level: number;
     recent: number;
     pay: number;
@@ -182,6 +185,7 @@ export function rankPool(
     ranked.push({
       job,
       priority: verdict.priority,
+      named: named(job.facts, verdict) ? 0 : 1,
       level: LEVEL_RANK[levelOf(job.facts, verdict)],
       recent: options.recent?.has(job.employers) ? 1 : 0,
       pay: pickPay(job.facts, profile) === 'meets' ? 0 : 1,
@@ -194,6 +198,7 @@ export function rankPool(
     .sort(
       (a, b) =>
         b.priority - a.priority ||
+        a.named - b.named ||
         a.level - b.level ||
         a.recent - b.recent ||
         a.pay - b.pay ||
