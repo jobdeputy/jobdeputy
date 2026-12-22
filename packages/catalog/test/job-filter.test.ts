@@ -1046,6 +1046,38 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a level with a plus sign (#792)', () => {
+  const at = (title: string, seniority: FilterRole['seniority'], asked = 'Software Engineer') =>
+    filterJob(job(title), profile({ roles: [role({ title: asked, seniority })] }));
+
+  it.each(['Staff+ Software Engineer, Observability', 'Senior/Staff+ Software Engineer'])(
+    'reads the level in %j',
+    (title) => {
+      expect(at(title, ['junior']).reasons).toEqual(['seniority']);
+      expect(at(title, ['senior']).state).toBe('candidate');
+    },
+  );
+
+  it('reads "or higher": a principal is asked for by "Senior+", a senior by "II+"', () => {
+    expect(at('Senior+ Software Engineer', ['principal']).state).toBe('candidate');
+    expect(at('Senior+ Software Engineer', ['junior']).reasons).toEqual(['seniority']);
+    expect(at('Software Engineer II+', ['senior']).state).toBe('candidate');
+  });
+
+  it('hides it for a person who excludes the word', () => {
+    const p = profile({ roles: [], search: search({ excludeKeywords: ['staff'] }) });
+    expect(filterJob(job('Staff+ Software Engineer'), p).state).toBe('not_relevant');
+  });
+
+  it('finds "Staff" jobs for a role saved with the plus sign', () => {
+    expect(at('Staff Software Engineer', [], 'Staff+ Software Engineer').state).toBe('candidate');
+  });
+
+  it('leaves the plus signs of other words', () => {
+    expect(tokens('C++ and R+ Engineer')).toEqual(['c++', 'and', 'r+', 'engineer']);
+  });
+});
+
 describe('a remote place beside the workplace (#784)', () => {
   const HOME = [{ country: 'US' }];
   it.each([
