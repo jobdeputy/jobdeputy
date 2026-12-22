@@ -12,16 +12,18 @@ Anthropic's own pages (checked 2026-12-18): [Submit a connector](https://claude.
 
 | Requirement | Status |
 |---|---|
-| A remote server over HTTPS, at the address people will use | **Waiting for prod's first release** (#305): the account, DNS and CI are set up (2026-12-05), and releases deploy prod after the soak with no approval (#405). Never list the dev server: it's a test stack whose data is wiped |
+| A remote server over HTTPS, at the address people will use | Done: prod serves `https://api.jobdeputy.com/mcp`, and `https://jobdeputy.com/config.json` gives the same `mcp.url` (checked 2026-12-22). Without a token it answers 401 and names its sign-in metadata, as Claude expects. Never list the dev server: it's a test stack whose data is wiped |
 | OAuth 2.0 sign-in from Claude's callbacks | Done: the Claude client allows `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (`MCP_CALLBACK_URLS` in `packages/shared/src/mcp.ts`), with PKCE |
 | Claude signs in with no client ID (its client document) | Done (#582): the pool admits `https://claude.ai/oauth/mcp-oauth-client-metadata`, the after-deploy check "Client documents" asks managed login for it on dev and prod, and Nightly proves the whole of it on dev |
 | Every tool has a `title`, `readOnlyHint` and `destructiveHint` | Done, and pinned by a unit test in `apps/api/test/mcp.test.ts` |
 | Separate read and write tools, narrow descriptions, no instructions to Claude in descriptions | Done: each tool does one thing. Re-read the descriptions in `apps/api/src/mcp.ts` against the review criteria before submitting |
-| Every tool tested in Claude as a custom connector and in MCP Inspector | To do on prod, just before submitting |
-| A privacy policy page | Done (#304): `/privacy` on the site (`copy.privacyPage`). The maintainer approved its wording on 2026-12-05 (#328). It names the MCP server, auto-apply and what an assistant may see |
-| A public documentation page (setup and usage) | Done (#304): `/help` on the site: connecting from Claude, what each permission does, the extension, contact |
-| An icon | Built (#304): `apps/web/public/icons/jobdeputy-<size>.png`, 16 to 1024 px (served at `/icons/…`; `pnpm --filter @jobdeputy/web icons` redraws them) |
+| Every tool tested in Claude as a custom connector and in MCP Inspector | Started: Claude is connected to prod as a custom connector, and `get_overview` answered there on 2026-12-22. Still to do just before submitting: run every tool once from a test account (the saving tools change that account's data), and connect once with MCP Inspector |
+| A privacy policy page | Done (#304), live on prod (200 on 2026-12-22): `/privacy` on the site (`copy.privacyPage`). The maintainer approved its wording on 2026-12-05 (#328). It names the MCP server, auto-apply and what an assistant may see |
+| A public documentation page (setup and usage) | Done (#304), live on prod (200 on 2026-12-22): `/help` on the site: connecting from Claude, what each permission does, the extension, contact |
+| An icon | Built (#304), live on prod at `https://jobdeputy.com/icons/jobdeputy-512.png`: `apps/web/public/icons/jobdeputy-<size>.png`, 16 to 1024 px (served at `/icons/…`; `pnpm --filter @jobdeputy/web icons` redraws them) |
 | A paid Claude plan account to submit from | Maintainer's: Pro, Max, Ultra, Team or Enterprise (a free account can't submit; on Team and Enterprise an Owner submits) |
+
+**What is left (2026-12-22):** the last tool runs above, then the submission itself, which only the maintainer can make: it needs their paid Claude account and their details in step 5.
 
 ## Portal steps and our answers
 
