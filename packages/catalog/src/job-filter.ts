@@ -12,6 +12,7 @@
  */
 
 import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
+import { LEVEL_OF_THE_ROLE, NOT_PEOPLE_MANAGERS, SENIOR_OF_THE_ROLE } from './classify/clean.js';
 import { readRegion, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
@@ -22,9 +23,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
  * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
  * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
- * words written two ways.
+ * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`).
  */
-export const FILTER_VERSION = 8;
+export const FILTER_VERSION = 9;
 
 export type Seniority =
   | 'intern'
@@ -244,7 +245,10 @@ const LEVEL_OF: Record<string, Seniority[]> = {
   intern: ['intern'],
   junior: ['junior'],
   graduate: ['junior'],
+  grad: ['junior'],
+  grads: ['junior'],
   entry: ['junior'],
+  apprentice: ['intern', 'junior'],
   associate: ['junior', 'mid'],
   senior: ['senior'],
   staff: ['senior', 'lead', 'principal'],
@@ -621,16 +625,79 @@ const GRADE_OF: Record<string, Seniority[]> = {
   '2': ['junior', 'mid'],
 };
 
+/** Jobs whose "Staff" is no level: a "Staff Accountant" is an accountant on the staff. */
+const STAFF_JOBS = new Set(
+  'accountant attorney auditor nurse pharmacist physician registered rn therapist'.split(' '),
+);
+/** Who runs a programme for graduates or early careers is not one of them. */
+const RUNS_PROGRAMS = new Set(
+  'manager coordinator advisor adviser recruiter director officer specialist head'.split(' '),
+);
+/** Beside "Co-op" these are a cooperative, not a student's job. */
+const COOPERATIVE = new Set(
+  'store stores shop grocery food foods bank housing credit market retail'.split(' '),
+);
+/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
+const ENTRY_OF = new Set('data order field re'.split(' '));
+
+/**
+ * #767: what the word at `at` says of the level, read with the words beside it: "Early Career" is
+ * junior, and the "Staff" of "Member of Technical Staff" is no level. Words that belong to the
+ * role ("Senior Living", "Graduate School") are the classifier's.
+ */
+function levelAt(words: string[], at: number): Seniority[] | undefined {
+  const word = words[at] as string;
+  const next = words[at + 1] ?? '';
+  const last = words[at - 1] ?? '';
+  const ofTheRole = LEVEL_OF_THE_ROLE[/^grads?$/.test(word) ? 'graduate' : word];
+  // "Software Engineer, Graduate Program" is a graduate's job; its "Manager" runs it.
+  const program = (after: string) =>
+    /^program(?:me)?s?$/.test(after) && !words.some((w) => RUNS_PROGRAMS.has(w));
+  if (Object.hasOwn(LEVEL_OF, word) && ofTheRole?.has(next) && !program(next)) return undefined;
+  switch (word) {
+    case 'early':
+      if (next !== 'career') return undefined;
+      return /^program/.test(words[at + 2] ?? '') && !program(words[at + 2] ?? '')
+        ? undefined
+        : ['junior'];
+    // `tokens` gives "Co-op" as "coop", "co" and "op".
+    case 'co':
+    case 'coop':
+    case 'coops': {
+      if (word === 'co' && next !== 'op') return undefined;
+      const beside = words.slice(Math.max(0, at - 2), at + 4);
+      return beside.some((w) => COOPERATIVE.has(w)) ? undefined : ['intern'];
+    }
+    case 'staff': {
+      const member = words.slice(Math.max(0, at - 5), at);
+      const named = member.some((w, i) => /^members?$/.test(w) && member[i + 1] === 'of');
+      return named || STAFF_JOBS.has(next) ? undefined : LEVEL_OF.staff;
+    }
+    case 'senior':
+      return SENIOR_OF_THE_ROLE.has(next) ? undefined : LEVEL_OF.senior;
+    case 'entry':
+      return next !== 'level' && ENTRY_OF.has(last) ? undefined : LEVEL_OF.entry;
+    // A bank's "Assistant Vice President" is no executive.
+    case 'president':
+      return words[at - 2] === 'assistant' ? undefined : LEVEL_OF.president;
+    default:
+      return entryOf(LEVEL_OF, word);
+  }
+}
+
 /**
  * What each level word of a title can mean, ignoring words that belong to the role's own title. A
  * level word wins over a grade ("Senior Software Engineer II" is senior).
  */
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
-  for (const word of jobWords) {
-    const levels = roleWords.has(word) ? undefined : entryOf(LEVEL_OF, word);
+  for (const [at, word] of jobWords.entries()) {
+    const levels = roleWords.has(word) ? undefined : levelAt(jobWords, at);
     if (levels) said.push(levels);
   }
+  // "Intern (Grad Year 2027)" is an internship and no junior job, the role's own "Intern" too.
+  const interns = jobWords.some((_, at) => sameLevels(levelAt(jobWords, at) ?? [], ['intern']));
+  if (interns && said.length > 0) return said.filter((levels) => !sameLevels(levels, ['junior']));
   if (said.length > 0) return said;
   for (const [at, word] of jobWords.entries()) {
     if (at === 0 || !roleWords.has(jobWords[at - 1] as string)) continue;
@@ -643,8 +710,24 @@ function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
 }
 
 /** Levels the job title states. */
-const jobLevels = (jobWords: string[], roleWords: Set<string>): Set<Seniority> =>
-  new Set(levelsSaid(jobWords, roleWords).flat());
+function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
+  const levels = new Set(levelsSaid(jobWords, roleWords).flat());
+  if (managerToo([...levels], roleWords, jobWords)) levels.add('manager');
+  return levels;
+}
+/**
+ * #767: a "Senior Engineering Manager" is a manager too, as the role's own word says. Not a
+ * "Senior Product Manager", who manages no people.
+ */
+const MANAGER_GRADES: readonly Seniority[] = ['senior', 'lead', 'principal'];
+const managerToo = (
+  levels: readonly Seniority[],
+  roleWords: Set<string>,
+  jobWords: string[],
+): boolean =>
+  roleWords.has('manager') &&
+  !NOT_PEOPLE_MANAGERS.some((words) => containsPhrase(jobWords, [...words, 'manager'])) &&
+  levels.some((level) => MANAGER_GRADES.includes(level));
 
 // --- Places ---
 
@@ -1135,9 +1218,17 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
       const found = titleFound(c, title);
       if (!found) return [];
       if (c.asked.length === 0) return ['asked'];
-      const said = levelsSaid(found.words, new Set(found.hit));
-      if (said.length === 0) return ['not_said'];
-      return [said.every((levels) => isAsked(levels, c.asked)) ? 'asked' : 'other'];
+      const role = new Set(found.hit);
+      const said = levelsSaid(found.words, role);
+      const other = said.filter((levels) => !isAsked(levels, c.asked));
+      if (said.length > 0 && other.length === 0) return ['asked'];
+      // A senior manager, for a person who asks for manager, as a manager whose title says no more.
+      const manager = isAsked(['manager'], c.asked);
+      return [
+        other.every((levels) => manager && managerToo(levels, role, found.words))
+          ? 'not_said'
+          : 'other',
+      ];
     });
     return LEVEL_FITS.find((fit) => fits.includes(fit)) ?? 'not_said';
   };

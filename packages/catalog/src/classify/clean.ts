@@ -174,7 +174,7 @@ const LEVEL_WORDS: readonly (readonly [JobLevel, Words[]])[] = [
 ];
 const STAFFED = new Set('program programs programme programmes scheme schemes'.split(' '));
 /** Level words that are the role's own before these: "Mid-Market", "Junior High", "Graduate School". */
-const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
+export const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
   mid: new Set(
     'market atlantic west south cap size sized office century range rise city town state coast america valley'.split(
       ' ',
@@ -197,7 +197,7 @@ const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
   ),
 };
 /** After "senior" these are care for older people ("Senior Living Advisor"), not a level. */
-const SENIOR_OF_THE_ROLE = new Set(
+export const SENIOR_OF_THE_ROLE: ReadonlySet<string> = new Set(
   'living care center centre citizen citizens companion'.split(' '),
 );
 /** After "associate" these make another role ("Associate Professor"), not a junior one. */
@@ -213,7 +213,7 @@ const LEAD_OF_THE_ROLE = new Set(
 /** "Principal Investigator" is a role. */
 const PRINCIPAL_OF_THE_ROLE = new Set(['investigator']);
 /** A "manager" of these manages no people: the level comes from the other words. */
-const NOT_PEOPLE_MANAGERS: Words[] = phrases(
+export const NOT_PEOPLE_MANAGERS: readonly Words[] = phrases(
   'product',
   'project',
   'program',
