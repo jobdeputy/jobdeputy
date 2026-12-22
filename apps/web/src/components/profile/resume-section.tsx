@@ -4,6 +4,8 @@ import { Field } from '@/components/auth/fields.tsx';
 import { DocumentIcon } from '@/components/icons.tsx';
 import { BaseResumeEditButton } from '@/components/resumes/base-resume-editor.tsx';
 import { Section } from '@/components/section.tsx';
+import { LoadFailed } from '@/components/setup/parts.tsx';
+import { QueryRegion, type QueryState } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type Document, getStructured, structuredKey, useDocuments } from '@/lib/api/documents.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
@@ -54,24 +56,42 @@ export function ResumeSection({ profile, say }: { profile: Profile; say: (w: str
           {fill(text.readFrom, { name: history.document.title })}
         </p>
       )}
-      <Group
-        id="resume-experience"
-        title={text.experience.title}
-        say={say}
-        editable={false}
-        note={history.jobs.length > 0 && <SourceNote from="resume" />}
-        view={<HistoryList lines={history.jobs} none={history.none ?? text.experience.none} />}
-        editor={() => null}
-      />
-      <Group
-        id="resume-education"
-        title={text.education.title}
-        say={say}
-        editable={false}
-        note={history.schools.length > 0 && <SourceNote from="resume" />}
-        view={<HistoryList lines={history.schools} none={history.none ?? text.education.none} />}
-        editor={() => null}
-      />
+      <QueryRegion
+        query={history.query}
+        skeleton={{ kind: 'block', rows: 3 }}
+        label={text.loading}
+        error={
+          <LoadFailed
+            error={history.error}
+            message={text.loadFailed}
+            retry={text.retry}
+            onRetry={history.retry}
+          />
+        }
+      >
+        {({ jobs, schools, none }) => (
+          <>
+            <Group
+              id="resume-experience"
+              title={text.experience.title}
+              say={say}
+              editable={false}
+              note={jobs.length > 0 && <SourceNote from="resume" />}
+              view={<HistoryList lines={jobs} none={none ?? text.experience.none} />}
+              editor={() => null}
+            />
+            <Group
+              id="resume-education"
+              title={text.education.title}
+              say={say}
+              editable={false}
+              note={schools.length > 0 && <SourceNote from="resume" />}
+              view={<HistoryList lines={schools} none={none ?? text.education.none} />}
+              editor={() => null}
+            />
+          </>
+        )}
+      </QueryRegion>
       <Group
         id="resume-years"
         title={text.years.title}
@@ -93,6 +113,12 @@ export function ResumeSection({ profile, say }: { profile: Profile; say: (w: str
       />
     </Section>
   );
+}
+
+interface History {
+  jobs: HistoryLine[];
+  schools: HistoryLine[];
+  none?: string;
 }
 
 function HistoryList({ lines, none }: { lines: readonly HistoryLine[]; none: string }) {
@@ -118,13 +144,14 @@ function HistoryList({ lines, none }: { lines: readonly HistoryLine[]; none: str
 
 /**
  * The résumé's jobs and schools, newest first as written: from the default résumé's structured
- * copy when it has one, else from what the reading found. `none`: why nothing shows yet.
+ * copy when it has one, else from what the reading found. `none`: why nothing shows yet. The
+ * reads behind it are one `query` to the page: "None found" is said only once they have answered.
  */
 function useResumeHistory(): {
   document: Document | undefined;
-  jobs: HistoryLine[];
-  schools: HistoryLine[];
-  none?: string;
+  query: QueryState<History>;
+  error: unknown;
+  retry: () => void;
 } {
   const api = useApi();
   const documents = useDocuments();
@@ -138,15 +165,36 @@ function useResumeHistory(): {
     retry: false,
   });
   const read = useResumeSuggestions({ enabled: document !== undefined });
-  if (!document) return { document, jobs: [], schools: [], none: text.noResume };
-  if (structured.data) return { document, ...fromSections(structured.data.resume) };
-  const notYet = structured.error instanceof ApiError && structured.error.code === 'not_structured';
-  if ((notYet || structured.error) && read.data?.status === 'ready') {
-    return { document, ...fromReading(read.data) };
-  }
-  if (read.data?.status === 'reading')
-    return { document, jobs: [], schools: [], none: text.reading };
-  return { document, jobs: [], schools: [] };
+  const reads = [documents, structured, read];
+  const history = ((): History | undefined => {
+    if (!documents.data) return undefined;
+    if (!document) return { jobs: [], schools: [], none: text.noResume };
+    if (structured.data) return fromSections(structured.data.resume);
+    if (!structured.error) return undefined;
+    if (read.data?.status === 'ready') return fromReading(read.data);
+    if (read.data?.status === 'reading') return { jobs: [], schools: [], none: text.reading };
+    const notYet =
+      structured.error instanceof ApiError && structured.error.code === 'not_structured';
+    return notYet && read.data ? { jobs: [], schools: [] } : undefined;
+  })();
+  const waiting =
+    history === undefined &&
+    (documents.isPending || structured.isPending || (read.isPending && !read.isError));
+  return {
+    document,
+    query: {
+      data: history,
+      isPending: waiting,
+      isLoading: waiting && !reads.some((each) => each.isPaused),
+      isPaused: waiting && reads.some((each) => each.isPaused),
+      isFetching: waiting,
+      isError: history === undefined && !waiting,
+    } as QueryState<History>,
+    error: documents.error ?? read.error ?? structured.error,
+    retry: () => {
+      for (const each of reads) if (each.isError) void each.refetch();
+    },
+  };
 }
 
 const span = (start: string | undefined, end: string | undefined, current = false) =>

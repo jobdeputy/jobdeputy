@@ -21,7 +21,9 @@ function Page() {
 
 function show(api: ReturnType<typeof createFakeApi>) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })}
+    >
       <ApiContext.Provider value={api}>
         <Page />
       </ApiContext.Provider>
@@ -65,9 +67,15 @@ const READY = {
 };
 
 /** The fake, with one ready résumé: its sections (`structured`) or, before them, its reading. */
-function withResume(api: ReturnType<typeof createFakeApi>, structured: boolean) {
+function withResume(
+  api: ReturnType<typeof createFakeApi>,
+  structured: boolean,
+  /** Runs before each answer: may hold it, or throw. */
+  first: (path: string) => Promise<void> = async () => {},
+) {
   const request = api.request.bind(api);
   vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+    await first(path);
     if (path === '/me/documents' && method === 'GET') return { documents: [READY] } as never;
     if (path === '/me/documents/01RESUME/structured' && method === 'GET') {
       if (!structured) throw new ApiError('conflict', { status: 409, code: 'not_structured' });
@@ -118,6 +126,44 @@ describe('From your résumé (#674)', () => {
     // The skills the reading found are said to come from it.
     const have = screen.getByRole('heading', { level: 3, name: 'Skills you have' }).parentElement;
     expect(within(have as HTMLElement).getByText('Read from your résumé: check it')).toBeTruthy();
+  });
+
+  it('never says "None found" while its reads are on their way (#650)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    let answer: (() => void) | undefined;
+    withResume(api, true, async (path) => {
+      if (!path.endsWith('/structured')) return;
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+    });
+    show(api);
+    await screen.findByRole('heading', { level: 2, name: 'From your résumé' });
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByText('None found.')).toBeNull();
+    expect(screen.queryByText(/^No résumé yet/)).toBeNull();
+    answer?.();
+    expect(await screen.findByText('Lead engineer, Acme')).toBeTruthy();
+  });
+
+  it('says so when they fail, and reads them again on Try again (#650)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    let broken = true;
+    withResume(api, true, async (path) => {
+      if (broken && /\/(structured|suggestions)$/.test(path)) {
+        throw new ApiError('invalid', { status: 400 });
+      }
+    });
+    show(api);
+    expect(
+      await screen.findByText(/What your deputy read in your résumé couldn’t load/),
+    ).toBeTruthy();
+    expect(screen.queryByText('None found.')).toBeNull();
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Lead engineer, Acme')).toBeTruthy();
   });
 
   it('shows what the reading found before the résumé has sections', async () => {

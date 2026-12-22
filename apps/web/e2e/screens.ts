@@ -774,6 +774,17 @@ async function regionsRead(page: Page, screen: Screen) {
     .locator('[data-slot="query-region-content"][aria-busy="true"]')
     .first()
     .waitFor({ state: 'detached' });
+  await readsDone(page);
+  // "Updating…" stays a moment after the read it was for.
+  await page
+    .locator('[data-slot="query-region"][data-state="refreshing"]')
+    .first()
+    .waitFor({ state: 'detached' });
+}
+
+/** No read is on its way (the test build marks the page while one is: src/lib/mark-reads.ts). */
+async function readsDone(page: Page) {
+  await page.locator('html:not([data-reading])').waitFor({ state: 'attached' });
 }
 
 export async function showScreen(page: Page, screen: Screen) {
@@ -872,6 +883,9 @@ async function toHandoff(page: Page) {
 /** #473: the set-up's résumé given, then its second screen, the search status. */
 async function toStatus(page: Page) {
   await passResumeStep(page);
+  // #650: what the résumé says (its level and titles) is read behind this screen. A walk that
+  // reached the roles before it had arrived showed other titles, in another order.
+  await readsDone(page);
 }
 
 /** Skips the set-up screen open now, then waits for the next one, `next`. */
