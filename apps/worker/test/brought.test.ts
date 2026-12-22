@@ -1,3 +1,4 @@
+import { broughtBoards } from '@jobdeputy/catalog';
 import { CATALOG_OFF } from '@jobdeputy/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { broughtReading, LOOKUP_BUDGET_MS } from '../src/jobs/brought.js';
@@ -100,5 +101,70 @@ describe('a brought job’s sponsorship (#399)', () => {
     expect(looked.looked).toBe(true);
     expect(looked.posting.employerSponsorRead).toBe(true);
     expect(looked.posting).not.toHaveProperty('employerSponsor');
+  });
+});
+
+describe('a link on the employer’s own page that names its posting', () => {
+  const link = 'https://acme.example/careers?gh_jid=4001001';
+  const jobId = broughtBoards(link, 'Acme')[0]?.jobId as string;
+  const posting = (over: object = {}) => ({
+    boardKey: 'greenhouse:acme',
+    jobId,
+    title: 'Backend Engineer',
+    jobUrl: link,
+    companyName: 'Acme Job Board',
+    locations: [],
+    ...over,
+  });
+  const read = (
+    held: unknown[],
+    twins: unknown[],
+    { title = 'Backend Engineer', name = 'Acme Job Board' } = {},
+  ) => {
+    const catalog = {
+      switches: vi.fn(async () => ({
+        ...CATALOG_OFF,
+        enabled: true,
+        answers: true,
+        adapters: { greenhouse: { enabled: true } },
+      })),
+      costMode: vi.fn(async () => 'normal' as const),
+      board: vi.fn(async (key: string) =>
+        key === 'greenhouse:acme'
+          ? { boardKey: key, adapter: 'greenhouse', status: 'ok', name }
+          : undefined,
+      ),
+      jobs: vi.fn(async (_key: string, id: string) =>
+        (held as { jobId: string }[]).filter((j) => j.jobId === id),
+      ),
+      matchCandidates: vi.fn(async () => ({ jobs: twins, complete: true })),
+    };
+    return broughtReading(
+      {
+        jobId: 'a'.repeat(32),
+        origin: 'pasted',
+        title,
+        companyName: 'Acme',
+        description: 'Build the robots that sort parcels.',
+        link,
+      },
+      catalog as never,
+    );
+  };
+
+  it('matches that posting, whatever the board is called', async () => {
+    expect(jobId).toMatch(/^[0-9a-f]{32}$/);
+    expect((await read([posting()], [])).match?.jobId).toBe(jobId);
+  });
+
+  it('never takes another job with the same title when that posting is gone', async () => {
+    const twin = posting({ jobId: 'b'.repeat(32), companyName: 'Acme' });
+    const { looked, match } = await read([], [twin], { name: 'Acme' });
+    expect(looked).toBe(true);
+    expect(match).toBeUndefined();
+  });
+
+  it('is no match when neither the title nor the employer is the person’s', async () => {
+    expect((await read([posting()], [], { title: 'Sous Chef' })).match).toBeUndefined();
   });
 });

@@ -91,8 +91,15 @@ async function look(
       if (!row || ['opted_out', 'paused', 'removed', 'new'].includes(row.status)) continue;
       // Nor of a board whose adapter is off.
       if (!adapterOn(row.adapter)) continue;
-      // A board found by a slug alone is the employer's only when its own name says so.
-      if (board.byName && row.name !== undefined && !isEmployersBoard(paste.companyName, row, []))
+      // A board found by a slug alone is the employer's only when its own name says so. One that
+      // holds the very posting the link names is (a platform's IDs are its own, never reused by
+      // another board), whatever it is called ("Acme Job Board").
+      if (
+        board.byName &&
+        board.jobId === undefined &&
+        row.name !== undefined &&
+        !isEmployersBoard(paste.companyName, row, [])
+      )
         continue;
       if (signal.aborted) return { looked: false };
       // The posting a link names is read alone, never the whole board.

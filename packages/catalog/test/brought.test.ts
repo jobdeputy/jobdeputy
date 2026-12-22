@@ -54,6 +54,38 @@ describe('broughtBoards (#385)', () => {
     expect(broughtBoards(undefined, '株式会社 Acme')).toEqual([]);
   });
 
+  it('looks for the posting an employer’s own page names, on that platform alone', () => {
+    const own = broughtBoards('https://acme.example/careers?gh_jid=4001001', 'Acme, Inc.');
+    expect(own.map((b) => b.boardKey)).toEqual([
+      'greenhouse:acmeinc',
+      'greenhouse:acme-inc',
+      'greenhouse:acme',
+    ]);
+    expect(own.every((b) => b.byName)).toBe(true);
+    // The same posting as its link on the platform names.
+    const [hosted] = broughtBoards('https://job-boards.greenhouse.io/acme/jobs/4001001', 'Acme');
+    expect(own[2]?.jobId).toBe(hosted?.jobId);
+
+    const id = '0b7e1f7c-1111-4222-8333-444455556666';
+    const [ashby, ...rest] = broughtBoards(`https://acme.example/jobs?ashby_jid=${id}`, 'Acme');
+    expect(rest).toEqual([]);
+    expect(ashby).toEqual({
+      ...broughtBoards(`https://jobs.ashbyhq.com/acme/${id}`, 'Acme')[0],
+      byName: true,
+    });
+  });
+
+  it('ignores an ID that is not one the platform gives', () => {
+    for (const link of [
+      'https://acme.example/careers?gh_jid=',
+      'https://acme.example/careers?gh_jid=abc',
+      'https://acme.example/careers?ashby_jid=1',
+      'not a link',
+    ]) {
+      expect(broughtBoards(link, 'Acme')).toEqual(broughtBoards(undefined, 'Acme'));
+    }
+  });
+
   it('accepts a board found by name only when its name, or its jobs’ employer, is the employer', () => {
     expect(isEmployersBoard('Acme Robotics', { name: 'ACME robotics' }, [])).toBe(true);
     expect(isEmployersBoard('Acme Robotics', { name: 'Acme Foods' }, [])).toBe(false);
