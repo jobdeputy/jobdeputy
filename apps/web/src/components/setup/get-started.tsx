@@ -7,7 +7,7 @@ import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState }
 import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
-import { plan } from '@/components/profile/roles-form.tsx';
+import { type GivenRoles, plan } from '@/components/profile/roles-form.tsx';
 import {
   HELP_PATH,
   PRIVACY_PATH,
@@ -350,13 +350,13 @@ export function GetStarted({
   const failedNow = useRef(false);
   // #694: the job titles given, until their save has ended well: the roles screen opens with them.
   // Never from the kept answers, which can be older than what is saved.
-  const [unsavedRoles, setUnsavedRoles] = useState<string[] | undefined>(undefined);
+  const [unsavedRoles, setUnsavedRoles] = useState<GivenRoles | undefined>(undefined);
   const saveBehind = (step: AnswerStep, snapshot: GetStartedAnswers) => {
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
         () => {
           if (step === 'roles') {
-            setUnsavedRoles((now) => (now === snapshot.roles ? undefined : now));
+            setUnsavedRoles((now) => (now?.titles === snapshot.roles ? undefined : now));
           }
         },
         () => {
@@ -555,7 +555,7 @@ export function GetStarted({
                     saveBehind('level', { ...answers, levels });
                     next();
                   }}
-                  onChosen={(roles) => {
+                  onChosen={(roles, seen) => {
                     const snapshot = {
                       ...answers,
                       roles,
@@ -564,7 +564,7 @@ export function GetStarted({
                     };
                     settleLevel();
                     setAnswers(snapshot);
-                    setUnsavedRoles(roles);
+                    setUnsavedRoles({ titles: roles, seen });
                     saveBehind('roles', snapshot);
                     saveBehind('level', snapshot);
                     next();
@@ -1749,11 +1749,14 @@ function useSaveAnswers() {
             if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
           }
           current = current.filter((kept) => kept.roleId !== role.roleId);
+          // #694: a read begun mid-save (the roles screen reopened) never lands on top of this.
+          await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);
         }
         for (const title of changes.add) {
           const role = await api.request<Role>('POST', '/me/roles', { title });
           current = [...current, role];
+          await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);
         }
         return;

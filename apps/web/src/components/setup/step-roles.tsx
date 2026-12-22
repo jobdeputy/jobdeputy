@@ -1,5 +1,9 @@
 import { MAX_ROLES } from '@jobdeputy/shared/profile';
-import { RolesForm, type RolesFormPlace } from '@/components/profile/roles-form.tsx';
+import {
+  type GivenRoles,
+  RolesForm,
+  type RolesFormPlace,
+} from '@/components/profile/roles-form.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useRoles } from '@/lib/api/roles.ts';
@@ -34,7 +38,7 @@ export function StepRoles({
 }: {
   onSaved: () => void;
   /** Trial (the set-up): the titles, checked here, handed on to be saved behind. */
-  onChosen?: (titles: string[]) => void;
+  onChosen?: (titles: string[], seen: string[]) => void;
   onBack: () => void;
   /** #408: false where the screen shows its own title (the set-up flow), named `labelledBy`. */
   intro?: boolean;
@@ -42,7 +46,7 @@ export function StepRoles({
   /** #547: the résumé's recent job titles, offered in place of the examples. */
   suggested?: string[];
   /** #694: the titles given on this screen before, which may still be saving. */
-  given?: string[] | undefined;
+  given?: GivenRoles | undefined;
 }) {
   const text = copy.setUp.roles;
   const roles = useRoles();

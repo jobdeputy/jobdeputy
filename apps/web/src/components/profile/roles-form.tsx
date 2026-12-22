@@ -53,15 +53,18 @@ export function RolesForm({
   saved: Role[];
   place: RolesFormPlace;
   onSaved: () => void;
-  /** Trial (the set-up): the titles, checked, handed on to be saved behind instead of here. */
-  onChosen?: (titles: string[]) => void;
+  /**
+   * Trial (the set-up): the titles, checked, handed on to be saved behind instead of here, with the
+   * saved ones the person saw as they chose (`GivenRoles`).
+   */
+  onChosen?: (titles: string[], seen: string[]) => void;
   /** #547: titles from the résumé, offered unchecked in place of the examples. */
   suggested?: readonly string[];
   /**
    * #694 (the set-up): the titles the person gave here before coming Back. They are saved behind, so
    * `saved` may not have them yet: the list opens with these, or its next save would delete them.
    */
-  given?: readonly string[];
+  given?: GivenRoles;
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -75,13 +78,23 @@ export function RolesForm({
   const [chips, setChips] = useState(() =>
     withChips(
       suggested.length > 0 ? suggested : place.flow ? text.picks.slice(0, 3) : text.picks,
-      given ?? before.current,
+      // A saved one the person dropped stays in sight, unchecked.
+      given
+        ? [
+            ...openedWith(given, before.current),
+            ...before.current.filter(
+              (title) => !includes(openedWith(given, before.current), title),
+            ),
+          ]
+        : before.current,
     ),
   );
   // Read after this opened, they go after the chips already there: none moves under a click.
   const late = suggested.filter((title) => !includes(chips, title));
   if (late.length > 0) setChips([...chips, ...late]);
-  const [chosen, setChosen] = useState<string[]>(() => (given ? [...given] : before.current));
+  const [chosen, setChosen] = useState<string[]>(() =>
+    given ? openedWith(given, before.current) : before.current,
+  );
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
   const [draft, setDraft] = useState('');
@@ -327,7 +340,7 @@ export function RolesForm({
       return;
     }
     if (onChosen) {
-      onChosen(titles);
+      onChosen(titles, before.current);
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).
@@ -712,6 +725,17 @@ function titlesOf(roles: readonly Role[]): string[] {
 /** The chips with any of these titles not among them yet put in front. */
 function withChips(chips: readonly string[], titles: readonly string[]): string[] {
   return [...titles.filter((title) => !includes(chips, title)), ...chips];
+}
+
+/** #694: the titles given on the set-up's roles screen, and the saved ones shown there then. */
+export type GivenRoles = { titles: readonly string[]; seen: readonly string[] };
+
+/** The titles checked on coming Back: those given, and any saved elsewhere since (never unseen). */
+export function openedWith({ titles, seen }: GivenRoles, saved: readonly string[]): string[] {
+  return [
+    ...titles,
+    ...saved.filter((title) => !includes(titles, title) && !includes(seen, title)),
+  ];
 }
 
 /**

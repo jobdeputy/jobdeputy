@@ -130,6 +130,55 @@ describe('the signed-in app', () => {
     await waitFor(async () => expect(await titles()).toEqual(['Nurse', 'Teacher', 'Welder']));
   });
 
+  it('a read begun while the job titles save never replaces them when it ends late (#694)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    let saveTeacher: (() => void) | undefined;
+    let endRead: (() => void) | undefined;
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'POST' && (body as { title?: string } | undefined)?.title === 'Teacher') {
+        await new Promise<void>((resolve) => {
+          saveTeacher = resolve;
+        });
+      }
+      const answer = await request(method, path, body);
+      // The first read after Back, begun with only Nurse saved.
+      if (method === 'GET' && path === '/me/roles' && saveTeacher && !endRead) {
+        await new Promise<void>((resolve) => {
+          endRead = resolve;
+        });
+      }
+      return answer as never;
+    });
+    await renderApp(await signedIn(), {}, api);
+    await passResumeScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    for (const title of ['Nurse', 'Teacher']) {
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(saveTeacher).toBeDefined());
+    fireEvent.click(await screen.findByRole('button', { name: /Back/ }));
+    await waitFor(() => expect(endRead).toBeDefined());
+    await act(async () => saveTeacher?.());
+    await waitFor(async () =>
+      expect((await request<{ roles: unknown[] }>('GET', '/me/roles')).roles).toHaveLength(2),
+    );
+    await act(async () => endRead?.());
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('combobox', { name: 'Job title' });
+    const chosen = screen
+      .getAllByRole<HTMLInputElement>('checkbox')
+      .filter((box) => box.name === 'role' && box.checked)
+      .map((box) => box.value);
+    expect(chosen.sort()).toEqual(['Nurse', 'Teacher']);
+  });
+
   describe('the answers kept in the tab (#694)', () => {
     const STORE = 'jobdeputy.getStarted';
     const keptFor = (account: string, roles: string[]) =>
