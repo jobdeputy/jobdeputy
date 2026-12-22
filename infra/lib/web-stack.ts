@@ -37,8 +37,12 @@ import type { CellStack, WebConfig } from './cell-stack.js';
 /** #167: the browser features the web app never asks for, turned off for its pages. */
 export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
 
-/** #604: the robots.txt of a site search engines must not list. */
-export const CLOSED_ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
+/**
+ * #734: what a site search engines must not list (dev) answers with on every page. Its robots.txt
+ * turns no crawler away: one that can't read a page never sees this, and may list its address.
+ */
+export const NOINDEX_HEADER = { header: 'X-Robots-Tag', value: 'noindex' } as const;
+export const UNLISTED_ROBOTS_TXT = 'User-agent: *\nDisallow:\n';
 
 export interface WebStackProps extends StackProps {
   /** The site's address; also the zone's name (the site sits at the zone apex). */
@@ -58,7 +62,8 @@ export interface WebStackProps extends StackProps {
   readonly contentDir?: string;
   /**
    * #604: search engines may list this site, so it keeps the build's robots.txt (prod's). Left
-   * out, CLOSED_ROBOTS_TXT takes that file's place: dev and prod upload the same build.
+   * out, every answer carries NOINDEX_HEADER, and UNLISTED_ROBOTS_TXT takes that file's place (dev
+   * and prod upload the same build).
    */
   readonly searchable?: boolean;
   /**
@@ -250,6 +255,7 @@ export class WebStack extends Stack {
           { header: 'Permissions-Policy', value: PERMISSIONS_POLICY, override: true },
           { header: 'Cross-Origin-Opener-Policy', value: 'same-origin', override: true },
           { header: 'Cross-Origin-Resource-Policy', value: 'same-origin', override: true },
+          ...(props.searchable ? [] : [{ ...NOINDEX_HEADER, override: true }]),
         ],
       },
       // S3's own `Server: AmazonS3` says nothing useful to a visitor.
@@ -309,7 +315,7 @@ export class WebStack extends Stack {
             ? [Source.asset(props.contentDir)]
             : [
                 Source.asset(props.contentDir, { exclude: ['robots.txt'] }),
-                Source.data('robots.txt', CLOSED_ROBOTS_TXT),
+                Source.data('robots.txt', UNLISTED_ROBOTS_TXT),
               ]),
           // Fetched with cache: 'no-store' (src/lib/auth/amplify.ts), so browsers never keep it;
           // each deploy clears CloudFront's copy.
