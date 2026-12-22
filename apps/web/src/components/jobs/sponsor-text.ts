@@ -1,4 +1,4 @@
-import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
+import { type JobSponsorship, sponsorshipFor } from '@jobdeputy/shared/catalog-job';
 import { useMemo } from 'react';
 import { copy, fill } from '@/copy/index.ts';
 import { type SavedAnswers, useApplicant } from '@/lib/api/answers.ts';
@@ -9,9 +9,6 @@ import type { JobSummary } from '@/lib/api/jobs.ts';
  * posting's own word, else its employer's government record (#399). Nothing known shows nothing,
  * never "doesn't sponsor"; a record is the past, never a promise.
  */
-
-/** Where a record is from: the USCIS file for the US, the Home Office register for the UK. */
-const RECORD_COUNTRY = { uscis_h1b: 'US', uk_sponsor_register: 'GB' } as const;
 
 /**
  * The countries the person said they need visa sponsorship in (their application answers'
@@ -42,18 +39,14 @@ export function useSponsorNeeds(): ReadonlySet<string> {
 }
 
 /**
- * The job's sponsorship to show, or undefined: only to a person who needs sponsorship, an
- * employer's record only where they need it in the record's country (the posting's own word, whose
- * country is the job's, to anyone who needs it somewhere).
+ * The job's sponsorship to show, or undefined: only to a person who needs it (`sponsorshipFor`,
+ * the rule Matches is ordered by too).
  */
 export function shownSponsorship(
   job: Pick<JobSummary, 'sponsorship'>,
   needs: ReadonlySet<string>,
 ): JobSponsorship | undefined {
-  const sponsorship = job.sponsorship;
-  if (!sponsorship || needs.size === 0) return undefined;
-  if (sponsorship.from === 'job_text') return sponsorship;
-  return needs.has(RECORD_COUNTRY[sponsorship.from]) ? sponsorship : undefined;
+  return sponsorshipFor(job.sponsorship, needs);
 }
 
 type Words = {

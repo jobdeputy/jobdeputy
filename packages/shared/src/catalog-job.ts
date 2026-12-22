@@ -97,6 +97,27 @@ export function jobSponsorship(
   return { value: 'sponsors', from: source, ...record };
 }
 
+/** Where a record is from: the USCIS file for the US, the Home Office register for the UK. */
+const RECORD_COUNTRY = { uscis_h1b: 'US', uk_sponsor_register: 'GB' } as const satisfies Record<
+  EmployerSponsor['source'],
+  string
+>;
+
+/**
+ * #554: the sponsorship that matters to a person, by the countries they need it in: none without
+ * a need; the posting's own word, whose country is the job's, to anyone who needs it somewhere;
+ * an employer's record only where they need it in the record's country. What Matches shows, and
+ * what it orders by.
+ */
+export function sponsorshipFor(
+  sponsorship: JobSponsorship | undefined,
+  needs: ReadonlySet<string>,
+): JobSponsorship | undefined {
+  if (!sponsorship || needs.size === 0) return undefined;
+  if (sponsorship.from === 'job_text') return sponsorship;
+  return needs.has(RECORD_COUNTRY[sponsorship.from]) ? sponsorship : undefined;
+}
+
 /** #399: the `sponsor` filter's values on a person's jobs; absent hides nothing. */
 export const SPONSOR_FILTERS = ['sponsors', 'not_wont'] as const;
 export type SponsorFilter = (typeof SPONSOR_FILTERS)[number];
