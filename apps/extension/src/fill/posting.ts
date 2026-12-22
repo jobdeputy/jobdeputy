@@ -1,5 +1,4 @@
-import { broughtCompanyKey } from '@jobdeputy/shared/brought-job';
-import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
+import { atsJobKey, broughtCompanyKey, jobIdOf } from '@jobdeputy/shared/job-id';
 
 /**
  * #54 PR C: the Greenhouse posting a page is the application form of, from its address alone, as

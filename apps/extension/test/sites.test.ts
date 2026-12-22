@@ -1,4 +1,4 @@
-import { broughtCompanyKey } from '@jobdeputy/shared/brought-job';
+import { broughtCompanyKey } from '@jobdeputy/shared/job-id';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ashbyPosting,
