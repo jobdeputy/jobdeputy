@@ -153,10 +153,53 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     expect(link.autoApply).not.toHaveBeenCalled();
   });
 
-  it('for a job not on Greenhouse, it is unavailable and says so', async () => {
-    const link = fakeLink(READY);
+  it('hands over a Lever or an Ashby job once its site is turned on in the extension (#54)', async () => {
+    const id = '0b1c2d3e-0000-4000-8000-000000000001';
+    for (const [board, form] of [
+      ['https://jobs.lever.co/Acme', `https://jobs.lever.co/Acme/${id}/apply`],
+      ['https://jobs.ashbyhq.com/acme', `https://jobs.ashbyhq.com/acme/${id}/application`],
+    ] as const) {
+      const link = fakeLink({ ...READY, sites: ['greenhouse', 'lever', 'ashby'] });
+      const { pane } = await renderWith(link, board);
+      await pane.findByText(/fills it in with your saved answers/);
+      fireEvent.click(autoButton(pane));
+      await pane.findByText('Did you apply on the employer site?');
+      expect(link.autoApply.mock.calls[0]?.[1]).toBe(form);
+      cleanup();
+      window.history.replaceState(null, '', '/matches');
+    }
+  });
+
+  it('says to turn the site on in the extension, and hands nothing over until then (#54)', async () => {
+    // One that lists its sites, and one from before it did (Greenhouse alone).
+    for (const state of [{ ...READY, sites: ['greenhouse', 'ashby'] as const }, READY]) {
+      const link = fakeLink({ ...state, sites: state.sites && [...state.sites] } as ExtensionState);
+      const { pane } = await renderWith(link, 'https://jobs.lever.co/acme');
+      const hint = await pane.findByText(/^Turn on Lever in the JobDeputy extension/);
+      expect(hint.classList.contains('sr-only')).toBe(false);
+      fireEvent.click(autoButton(pane));
+      expect(link.autoApply).not.toHaveBeenCalled();
+      cleanup();
+      window.history.replaceState(null, '', '/matches');
+    }
+  });
+
+  it('turned off since the page asked: says to turn it on, not that it could not open', async () => {
+    const link = fakeLink(
+      { ...READY, sites: ['greenhouse', 'lever'] },
+      { ok: false, reason: 'site-off' },
+    );
     const { pane } = await renderWith(link, 'https://jobs.lever.co/acme');
-    await pane.findByText(/Autofill fills Greenhouse applications for now/);
+    await pane.findByText(/fills it in with your saved answers/);
+    fireEvent.click(autoButton(pane));
+    const said = await pane.findByText(/^Turn on Lever in the JobDeputy extension/);
+    expect(said.getAttribute('role')).toBe('alert');
+  });
+
+  it('for a job on a site it can’t open, it is unavailable and says so', async () => {
+    const link = fakeLink(READY);
+    const { pane } = await renderWith(link, 'https://careers.acme.com/acme');
+    await pane.findByText(/Autofill opens Greenhouse, Lever and Ashby applications for now/);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 

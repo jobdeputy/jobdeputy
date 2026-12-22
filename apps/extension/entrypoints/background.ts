@@ -1,3 +1,4 @@
+import { FORM_SITES } from '@jobdeputy/shared/extension';
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { createApi } from '../src/api.ts';
@@ -7,6 +8,7 @@ import { copy } from '../src/copy.ts';
 import { draftStatus, startDrafts } from '../src/drafts.ts';
 import { readFillDataSigningIn } from '../src/fill/data.ts';
 import { createFiles } from '../src/fill/files.ts';
+import type { OptionalSite } from '../src/fill/posting.ts';
 import { AUTO_APPLY_KEY, createHandoff, type Opened } from '../src/handoff.ts';
 import {
   type AutoApplyResponse,
@@ -30,7 +32,8 @@ import { readApplication, recordApplication } from '../src/record.ts';
 import { sendReport } from '../src/report.ts';
 import { readSettings } from '../src/settings.ts';
 import { siteOrigins } from '../src/site.ts';
-import { chromeRegistry, syncSiteScripts } from '../src/sites/register.ts';
+import { siteAt } from '../src/sites/index.ts';
+import { chromeRegistry, sitesOn, syncSiteScripts } from '../src/sites/register.ts';
 import { createTrace } from '../src/trace.ts';
 
 /**
@@ -54,11 +57,13 @@ export default defineBackground(() => {
   // #54 (decision 0020): the job sites the person turned on (Lever, Ashby, SmartRecruiters), each an optional
   // host: their content script is registered for exactly the hosts granted, again on each change.
   // One at a time, so two changes never register it twice.
-  if (browser.scripting) {
-    const registry = chromeRegistry({
-      permissions: browser.permissions,
-      scripting: browser.scripting,
-    });
+  const registry = browser.scripting
+    ? chromeRegistry({ permissions: browser.permissions, scripting: browser.scripting })
+    : null;
+  /** The optional job sites turned on now. */
+  const optionalOn = async (): Promise<OptionalSite[]> =>
+    registry ? sitesOn(registry).catch(() => []) : [];
+  if (registry) {
     let syncing: Promise<unknown> = Promise.resolve();
     const sync = () => {
       syncing = syncing.then(() => syncSiteScripts(registry)).catch(() => undefined);
@@ -147,6 +152,11 @@ export default defineBackground(() => {
           if (status.state === 'signed-in') return true;
           if (status.interrupted || auth.signingIn) return false;
           return (await auth.signInSilently().catch(() => 'none')) === 'signed-in';
+        },
+        // Greenhouse's forms are always on; the others once the person turns them on.
+        siteOn: async (url) => {
+          const site = siteAt(url);
+          return site === null || (await optionalOn()).includes(site.id);
         },
         now: () => Date.now(),
       })
@@ -256,11 +266,13 @@ export default defineBackground(() => {
       // tries a sign-in without a window first.
       // Read without side effects: `status()` uses up the popup's "interrupted" notice.
       const signedIn = auth ? await auth.signedIn() : false;
+      const on: string[] = await optionalOn();
       const signedOutAt = auth ? await auth.signedOutAt() : undefined;
       const signedInAt = signedIn && auth ? await auth.signedInAt() : undefined;
       return {
         version: browser.runtime.getManifest().version,
         signedIn,
+        sites: FORM_SITES.filter((site) => site === 'greenhouse' || on.includes(site)),
         ...(signedOutAt !== undefined ? { signedOutAt } : {}),
         ...(signedInAt !== undefined ? { signedInAt } : {}),
       };

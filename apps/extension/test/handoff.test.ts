@@ -6,7 +6,7 @@ const FORM = 'https://job-boards.greenhouse.io/acme/jobs/4001001';
 const POSTING = { companyKey: 'greenhouse:acme', postingId: '4001001' };
 const OTHER = { companyKey: 'greenhouse:acme', postingId: '4001002' };
 
-async function setup({ signedIn = true, opens = true } = {}) {
+async function setup({ signedIn = true, opens = true, siteOn = true } = {}) {
   let stored: Opened = {};
   let now = 1_000;
   const openTab = vi.fn(async (_url: string) => (opens ? 7 : undefined));
@@ -17,6 +17,7 @@ async function setup({ signedIn = true, opens = true } = {}) {
       stored = structuredClone(opened);
     },
     signedIn: async () => signedIn,
+    siteOn: async () => siteOn,
     now: () => now,
   });
   const jobId = await jobIdOf(atsJobKey('greenhouse:acme', '4001001'));
@@ -66,12 +67,28 @@ describe('Auto apply (#54 PR D, decision 0020)', () => {
       'https://job-boards.greenhouse.io/acme',
       'javascript:alert(1)',
     ]) {
-      expect(await handoff.autoApply(jobId, url)).toEqual({ ok: false, reason: 'not-greenhouse' });
+      expect(await handoff.autoApply(jobId, url)).toEqual({ ok: false, reason: 'no-form' });
     }
     expect(
       await handoff.autoApply(jobId, 'https://job-boards.greenhouse.io/acme/jobs/4001002'),
     ).toEqual({ ok: false, reason: 'wrong-job' });
     expect(openTab).not.toHaveBeenCalled();
+  });
+
+  it("opens Lever's and Ashby's forms too, only once the person turned the site on (#54)", async () => {
+    const id = '0b1c2d3e-0000-4000-8000-000000000002';
+    for (const [companyKey, url] of [
+      ['lever:acme', `https://jobs.lever.co/Acme/${id}/apply`],
+      ['ashby:acme', `https://jobs.ashbyhq.com/acme/${id}/application`],
+    ] as const) {
+      const job = await jobIdOf(atsJobKey(companyKey, id));
+      const on = await setup();
+      expect(await on.handoff.autoApply(job, url)).toEqual({ ok: true });
+      expect(await on.handoff.autoFill(7, { companyKey, postingId: id })).toBe(true);
+      const off = await setup({ siteOn: false });
+      expect(await off.handoff.autoApply(job, url)).toEqual({ ok: false, reason: 'site-off' });
+      expect(off.openTab).not.toHaveBeenCalled();
+    }
   });
 
   it('signed out, opens nothing; a tab that never opened is a failure', async () => {

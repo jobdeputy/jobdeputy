@@ -136,6 +136,10 @@ export default defineContentScript({
             <Panel
               embedded={embedded}
               sendsFile={site.sendsFileAtOnce === true}
+              // Only the tab Auto apply opened for this job, once (the worker says).
+              {...(embedded
+                ? {}
+                : { autoFill: async () => (await ask({ type: 'auto-fill' })) === true })}
               goTo={(id) => goToSlot(form, current(), id)}
               watchProgress={(onChange) => watchSite(form, current, onChange, orange())}
               fillForm={() =>

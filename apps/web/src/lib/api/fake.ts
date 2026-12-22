@@ -2002,9 +2002,13 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
     // A Greenhouse board is named as the crawl names it (#54 PR D: Auto apply needs it).
     // #576: a careers page that leads to an employer's Workday board, whose lists give no name.
     const workday = FAKE_WORKDAY_PAGES[url.hostname];
-    const key =
-      workday ??
-      `${url.hostname.includes('greenhouse') ? 'greenhouse' : 'fake'}:${slug.toLowerCase()}`;
+    // #54: and a Lever or an Ashby board, whose postings' IDs are UUIDs.
+    const ats = ['greenhouse', 'lever', 'ashby'].find((site) => url.hostname.includes(site));
+    const postingId = (i: number) =>
+      ats === 'lever' || ats === 'ashby'
+        ? `0b1c2d3e-0000-4000-8000-${String(i + 1).padStart(12, '0')}`
+        : String(i + 1);
+    const key = workday ?? `${ats ?? 'fake'}:${slug.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const named = workday
@@ -2021,7 +2025,7 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
         ...named,
         locations: [{ text: job.place }],
         ...(job.workplace ? { workplace: job.workplace } : {}),
-        jobUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}`,
+        jobUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${postingId(i)}`,
         // The first job's board has an application page of its own (Manual apply opens it).
         ...(i === 0
           ? { applyUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}/apply` }

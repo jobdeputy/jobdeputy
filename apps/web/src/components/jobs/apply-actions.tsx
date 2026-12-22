@@ -1,4 +1,4 @@
-import { greenhouseFormUrl } from '@jobdeputy/shared/extension';
+import { applicationFormUrl, type FormSite, formSiteOf } from '@jobdeputy/shared/extension';
 import { useEffect, useId, useRef, useState } from 'react';
 import { coolingUntil, momentHere } from '@/components/jobs/cooldown.ts';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
@@ -26,11 +26,11 @@ const text = copy.matchesPage.apply;
  * until the browser extension (#54).
  *
  * #54 PR D (decision 0020): with the extension installed (one this cell trusts, `useExtension`),
- * **Auto apply** hands it the job and its Greenhouse form (built from the board and the posting's
+ * **Auto apply** hands it the job and its application form (built from the board and the posting's
  * ID, never the stored address); the extension opens it in a new tab and fills it in, and the
  * person submits. The same "Did you apply?" question then shows, and Matches is read again when
  * the page has the focus back (`onReturn`): a job the extension recorded leaves it. Auto apply is
- * unavailable, saying why, for a job that isn't on Greenhouse, while cooling down, and without
+ * unavailable, saying why, for a job on no site it can open (or one not turned on in the extension), while cooling down, and without
  * the extension; where the site has no extension yet it says Soon.
  *
  * The question takes the focus when it shows, so it is the first thing met on coming back from
@@ -70,13 +70,13 @@ export function ApplyActions({
   const api = useApi();
   const extension = useExtension();
   const link = useExtensionLink();
-  // The full job (the pane reads it too): the posting's ID, for its Greenhouse form. Only for a
-  // Greenhouse job, where the site has an extension to hand it to.
-  const greenhouse = job.companyKey.startsWith('greenhouse:');
+  // The full job (the pane reads it too): the posting's ID, for its application form. Only for a
+  // job on a site whose forms are known, where the site has an extension to hand it to.
+  const site = formSiteOf(job.companyKey);
   const wantsForm =
-    greenhouse && extension.data !== undefined && extension.data.state !== 'unsupported';
+    site !== null && extension.data !== undefined && extension.data.state !== 'unsupported';
   const full = useJob(wantsForm ? job.jobId : null);
-  const formUrl = greenhouseFormUrl(job.companyKey, full.data?.externalId);
+  const formUrl = applicationFormUrl({ ...job, externalId: full.data?.externalId });
   const [asking, setAsking] = useState(false);
   const [handing, setHanding] = useState(false);
   /** Auto apply opened the form: the page coming back into focus reads Matches again. */
@@ -143,7 +143,9 @@ export function ApplyActions({
           ? text.autoFailed.signedOut
           : answer.reason === 'unreachable'
             ? text.autoFailed.noAnswer
-            : text.autoFailed.cantOpen,
+            : answer.reason === 'site-off' && site
+              ? siteOff(site)
+              : text.autoFailed.cantOpen,
       count: (was?.count ?? 0) + 1,
     }));
   }
@@ -194,8 +196,9 @@ export function ApplyActions({
     extension.data,
     until !== undefined,
     formUrl,
-    // Only a Greenhouse job waits for its posting's ID, or says it couldn't read it.
-    greenhouse ? (full.isError ? 'failed' : full.isPending ? 'loading' : 'read') : 'other',
+    site,
+    // Only a job on a known site waits for its posting's ID, or says it couldn't read it.
+    site ? (full.isError ? 'failed' : full.isPending ? 'loading' : 'read') : 'other',
   );
   function notYet() {
     setAsking(false);
@@ -340,6 +343,8 @@ function coolingLine(job: JobSummary, until: string, cooldown: Cooldown | undefi
     : fill(text.coolingShort, values);
 }
 
+const siteOff = (site: FormSite) => fill(text.autoSiteOff, { site: text.autoSites[site] });
+
 /**
  * Auto apply: available, its words, whether it says Soon (#54 PR D), and whether its words are
  * shown (#121: when they say why it is off, still checking, or to sign in first).
@@ -348,7 +353,8 @@ function autoState(
   extension: ExtensionState | undefined,
   cooling: boolean,
   formUrl: string | null,
-  /** A Greenhouse job's posting: being read, couldn't be, or read; `other`, not Greenhouse. */
+  site: FormSite | null,
+  /** The job's posting: being read, couldn't be, or read; `other`, on no site it can open. */
   jobRead: 'loading' | 'failed' | 'read' | 'other',
 ): { available: boolean; hint: string; soon: boolean; shown: boolean } {
   const off = (hint: string) => ({ available: false, hint, soon: false, shown: true });
@@ -363,10 +369,12 @@ function autoState(
         ? text.autoJobFailed
         : jobRead === 'read'
           ? text.autoNoForm
-          : text.autoNotGreenhouse,
+          : text.autoNoSite,
     );
   }
   if (extension.state === 'missing') return off(text.autoMissing);
+  // An extension that doesn't say fills on Greenhouse alone.
+  if (site && !(extension.sites ?? ['greenhouse']).includes(site)) return off(siteOff(site));
   return {
     available: true,
     hint: extension.signedIn ? text.autoReady : text.autoSignIn,
