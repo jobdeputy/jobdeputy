@@ -1,4 +1,4 @@
-import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
+import { atsJobKey, broughtCompanyKey, jobIdOf } from '@jobdeputy/shared/job-id';
 
 /**
  * #54 PR C: the Greenhouse posting a page is the application form of, from its address alone, as
@@ -20,6 +20,8 @@ const POSTING_ID = /^\d{1,20}$/;
 export interface Posting {
   /** `greenhouse:acme`: the crawl's board key, lowercase. */
   companyKey: string;
+  /** Another key the company's jobs may be kept under, when the address leaves two readings. */
+  orCompanyKey?: string;
   /** The board's own ID for the posting. */
   postingId: string;
 }
@@ -72,10 +74,11 @@ export function greenhouseConfirmation(address: string | undefined): Posting | n
  * person turns it on in the popup. Their content script is registered at runtime for the hosts
  * granted, never listed in the manifest. Lever's US and EU hosts are one site, and Ashby's.
  */
-export type OptionalSite = 'lever' | 'ashby';
+export type OptionalSite = 'lever' | 'ashby' | 'smartrecruiters';
 export const SITE_HOSTS: Record<OptionalSite, readonly string[]> = {
   lever: ['jobs.lever.co', 'jobs.eu.lever.co'],
   ashby: ['jobs.ashbyhq.com'],
+  smartrecruiters: ['jobs.smartrecruiters.com'],
 };
 export const OPTIONAL_SITES = Object.keys(SITE_HOSTS) as OptionalSite[];
 /** A site's match patterns (and so its optional host permissions). */
@@ -135,9 +138,34 @@ export function ashbyPosting(address: string | undefined): Posting | null {
   return { companyKey: `ashby:${board.toLowerCase()}`, postingId };
 }
 
+/**
+ * #553: SmartRecruiters' application form, `/oneclick-ui/company/Acme/publication/<id>` (the
+ * posting itself, `/Acme/<number>-<title>`, is a description). No crawl reads SmartRecruiters, so
+ * its jobs are ones the person brought, kept by the employer's name (`name:western-digital`): the
+ * company in the address, as written ("ServiceNow") or its words apart ("WesternDigital"). The
+ * tailored résumé is found when a name is the same, else the default one is used. A brought job's ID isn't in the
+ * address, so no cover letter is found.
+ */
+export function smartRecruitersPosting(address: string | undefined): Posting | null {
+  const on = partsOn(address, SITE_HOSTS.smartrecruiters);
+  if (!on) return null;
+  const [app, company, name, publication, postingId, ...rest] = on.parts;
+  if (app !== 'oneclick-ui' || company !== 'company' || publication !== 'publication') return null;
+  if (!name || !postingId || rest.length > 0) return null;
+  if (!SLUG.test(name) || !UUID.test(postingId)) return null;
+  const companyKey = broughtCompanyKey(name);
+  const apart = broughtCompanyKey(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return { companyKey, ...(apart === companyKey ? {} : { orCompanyKey: apart }), postingId };
+}
+
 /** The application form an address is on, on any site the filler knows, or null. */
 export function postingOf(address: string | undefined): Posting | null {
-  return greenhousePosting(address) ?? leverPosting(address) ?? ashbyPosting(address);
+  return (
+    greenhousePosting(address) ??
+    leverPosting(address) ??
+    ashbyPosting(address) ??
+    smartRecruitersPosting(address)
+  );
 }
 
 /** The page confirming a submit, on any site that has one, as the posting it confirms. */

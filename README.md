@@ -13,7 +13,7 @@
 
 </div>
 
-Ask your AI assistant to find the jobs that fit you, tailor your résumé and track your applications. JobDeputy does the work, and nothing is sent until you click Submit.
+Ask your AI assistant to find the jobs that fit you, tailor your résumé and track your applications. JobDeputy does the work, and no application is sent until you click Submit.
 
 **Works today with** Claude, Claude Code, OpenAI Codex, VS Code, Cursor and Gemini CLI. **Coming soon:** ChatGPT, Meta AI, Gemini, GitHub Copilot and Perplexity.
 
@@ -51,7 +51,7 @@ Jobs that fit, a résumé tailored to each company, forms filled in, and one tra
 
 - **Jobs that fit.** Give it a careers page or a list of companies. It keeps the 3 best roles for you at each one.
 - **A résumé tailored to each company,** with a match score. Each draft is checked against your own résumé, to catch made-up jobs, numbers and skills.
-- **Forms filled in.** The browser extension fills applications on Greenhouse, Lever and Ashby. You check every field.
+- **Forms filled in.** The browser extension fills applications on Greenhouse, Lever, Ashby and SmartRecruiters. You check every field.
 - **One tracker** for every application, its stage and the résumé you sent.
 
 All of it also works in the web app, without an assistant:

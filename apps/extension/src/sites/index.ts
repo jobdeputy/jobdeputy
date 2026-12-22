@@ -5,10 +5,12 @@ import {
   type OptionalSite,
   type Posting,
   SITE_HOSTS,
+  smartRecruitersPosting,
 } from '../fill/posting.ts';
 import { ASHBY_FORM, ashby } from './ashby.ts';
 import type { SiteForm } from './engine.ts';
 import { LEVER_FORM, lever } from './lever.ts';
+import { SMARTRECRUITERS_FORM, smartrecruiters } from './smartrecruiters.ts';
 
 /**
  * #54 (decision 0020): the job sites after Greenhouse, each with its form, the selector of the
@@ -20,6 +22,8 @@ export interface Site {
   root: string;
   posting: (address: string) => Posting | null;
   confirmation?: (address: string) => Posting | null;
+  /** The form sends the résumé to the site as soon as it is added: the panel says so first. */
+  sendsFileAtOnce?: boolean;
 }
 
 export const SITES: Record<OptionalSite, Site> = {
@@ -31,6 +35,13 @@ export const SITES: Record<OptionalSite, Site> = {
     confirmation: leverConfirmation,
   },
   ashby: { id: 'ashby', form: ashby, root: ASHBY_FORM, posting: ashbyPosting },
+  smartrecruiters: {
+    id: 'smartrecruiters',
+    form: smartrecruiters,
+    root: SMARTRECRUITERS_FORM,
+    posting: smartRecruitersPosting,
+    sendsFileAtOnce: true,
+  },
 };
 
 /** The site an address is on, or null. */

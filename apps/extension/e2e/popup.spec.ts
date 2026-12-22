@@ -87,9 +87,14 @@ test('signed in, it says who and what the deputy can fill in, read from the API'
       /A résumé to attach: Ready/,
       /Application answers: Not ready yet, 0 of 10 saved/,
     ]);
-    // #54 (0020): where it fills in: Greenhouse always; Lever and Ashby once turned on.
+    // #54 (0020): where it fills in: Greenhouse always; the others once turned on.
     const sites = page.getByRole('region', { name: 'Where your deputy fills in' });
-    await expect(sites.getByRole('listitem')).toHaveText([/Greenhouse\s*On/, /Lever/, /Ashby/]);
+    await expect(sites.getByRole('listitem')).toHaveText([
+      /Greenhouse\s*On/,
+      /Lever/,
+      /Ashby/,
+      /SmartRecruiters/,
+    ]);
     await expect(sites.getByRole('button', { name: 'Turn on Lever' })).toBeVisible();
     expect(seen.sort()).toEqual([
       'Bearer e2e-access /me/applicant',

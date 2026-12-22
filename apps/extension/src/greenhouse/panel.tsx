@@ -19,6 +19,7 @@ export function Panel({
   watchProgress,
   autoFill,
   embedded = false,
+  sendsFile = false,
   drafts,
 }: {
   fillForm: () => Promise<Outcome>;
@@ -38,6 +39,8 @@ export function Panel({
   goTo: (id: string) => void;
   /** Inside a company site's frame: shown above the form, not pinned to the corner. */
   embedded?: boolean;
+  /** #553: the form sends the résumé to the site as soon as it is added: said before the fill. */
+  sendsFile?: boolean;
 }) {
   const [shown, setShown] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -120,6 +123,9 @@ export function Panel({
       </div>
 
       {!outcome?.ok && <p className="m-0 text-sm text-muted-foreground">{text.line}</p>}
+      {!outcome?.ok && sendsFile && (
+        <p className="m-0 text-sm text-muted-foreground">{text.sendsFile}</p>
+      )}
       {outcome && !outcome.ok && (
         <p role="alert" className="m-0 text-sm text-destructive">
           {text[outcome.reason === 'signed-out' ? 'signedOut' : outcome.reason]}

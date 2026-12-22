@@ -44,6 +44,7 @@ export const copy = {
       greenhouse: 'Greenhouse',
       lever: 'Lever',
       ashby: 'Ashby',
+      smartrecruiters: 'SmartRecruiters',
       on: 'On',
       turnOn: 'Turn on',
       turnOnLabel: 'Turn on {site}',
@@ -109,6 +110,7 @@ export const copy = {
   panel: {
     title: 'JobDeputy',
     line: 'Fill this application with your saved answers. You review it and click Submit.',
+    sendsFile: 'This site receives your résumé as soon as it’s added, before you submit.',
     fill: 'Fill this application',
     filling: 'Filling…',
     again: 'Fill again',

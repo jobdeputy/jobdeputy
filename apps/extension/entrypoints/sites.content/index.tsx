@@ -13,15 +13,14 @@ import type { NewAnswersState, SaveAnswersResult } from '../../src/new-answers.t
 import type { Application } from '../../src/record.ts';
 import { fillSite, goToSlot, watchSite } from '../../src/sites/engine.ts';
 import { siteAt } from '../../src/sites/index.ts';
+import { waitForForm } from '../../src/sites/wait.ts';
 // Built into the script and set in the shadow root, as on Greenhouse's forms.
 import css from '../greenhouse.content/style.css?inline';
 
-/** How long a form may take to appear after the page loads (Ashby draws it after loading). */
-const FORM_WAIT_MS = 10_000;
 const NAVIGATION_WAIT_MS = 5_000;
 
 /**
- * #54 (decision 0020): the panel on Lever's and Ashby's application forms, as on Greenhouse's.
+ * #54 (decision 0020): the panel on Lever's, Ashby's and SmartRecruiters' application forms, as on Greenhouse's.
  * Registered at runtime, never in the manifest: only on the hosts the person turned on in the
  * popup (each an optional host), so `matches` is empty here and the service worker gives them.
  * The page script never sees a token: it asks the worker for the answers, which takes the job
@@ -51,29 +50,11 @@ export default defineContentScript({
       }
     };
 
-    const waitForRoot = (previous: HTMLElement | null): Promise<HTMLElement | null> => {
-      const find = () => {
+    const waitForRoot = (previous: HTMLElement | null) =>
+      waitForForm(() => {
         const root = findRoot();
         return root && root !== previous && site.form.scan(root).length > 0 ? root : null;
-      };
-      const now = find();
-      if (now) return Promise.resolve(now);
-      return new Promise((resolve) => {
-        const observer = new MutationObserver(() => {
-          const root = find();
-          if (root) {
-            observer.disconnect();
-            clearTimeout(timer);
-            resolve(root);
-          }
-        });
-        const timer = setTimeout(() => {
-          observer.disconnect();
-          resolve(null);
-        }, FORM_WAIT_MS);
-        observer.observe(document.documentElement, { childList: true, subtree: true });
       });
-    };
 
     /** Lever's page after a submit: "Mark as applied?", as on Greenhouse's. */
     async function showConfirmation(at: number) {
@@ -153,6 +134,7 @@ export default defineContentScript({
           panel.render(
             <Panel
               embedded={embedded}
+              sendsFile={site.sendsFileAtOnce === true}
               goTo={(id) => goToSlot(form, current(), id)}
               watchProgress={(onChange) => watchSite(form, current, onChange, orange())}
               fillForm={() =>

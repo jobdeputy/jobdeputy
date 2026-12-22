@@ -421,7 +421,7 @@ export const en = {
           title: 'The form gets filled. You click Submit.',
           line: 'The browser extension fills each application with your details and tailored résumé.',
           chips: [
-            'Greenhouse, Lever and Ashby',
+            'Greenhouse, Lever, Ashby and SmartRecruiters',
             'You review every field',
             'Nothing sent without your click',
           ],
@@ -472,7 +472,7 @@ export const en = {
         {
           question: 'Will it apply to jobs without me knowing?',
           answer:
-            'No. It finds roles and prepares everything, but nothing is sent until you review it and click Submit yourself.',
+            'No. It finds roles and prepares everything, but no application is sent until you review it and click Submit yourself.',
         },
         {
           question: 'Can recruiters tell my résumé was tailored by AI?',
@@ -482,7 +482,7 @@ export const en = {
         {
           question: 'Which job sites and application forms does it work with?',
           answer:
-            'It reads any company careers page you give it. The browser extension fills in applications on Greenhouse, Lever and Ashby, and leaves the final click to you.',
+            'It reads any company careers page you give it. The browser extension fills in applications on Greenhouse, Lever, Ashby and SmartRecruiters, and leaves the final click to you. SmartRecruiters receives your résumé as soon as it’s added to the form.',
         },
         {
           question: 'Do I need to pay for an AI subscription?',
@@ -3341,7 +3341,7 @@ export const en = {
           why: 'To read an application form’s questions and fill them in, and the job posting when you ask for answer drafts.',
         },
         {
-          name: 'Lever and Ashby job pages (optional)',
+          name: 'Lever, Ashby and SmartRecruiters job pages (optional)',
           why: 'Asked for only when you turn on filling for those sites.',
         },
         {
@@ -3847,7 +3847,7 @@ export const en = {
     ],
     summaryTitle: 'In short',
     summary: [
-      'JobDeputy is free. It finds jobs for you and helps you apply, but you decide: nothing is sent to an employer until you click Submit.',
+      'JobDeputy is free. It finds jobs for you and helps you apply, but you decide: no application is sent until you click Submit.',
       'Check everything before you send it. Tailored résumés, cover letters and answers are drafts made with AI, and can be wrong.',
       'Be honest, use JobDeputy only for your own job search, and follow the rules of the sites you apply on.',
       'We can’t promise interviews, offers, or that the Services will always be available.',
