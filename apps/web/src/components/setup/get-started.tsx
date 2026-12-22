@@ -34,6 +34,7 @@ import {
   useResumeSuggestions,
 } from '@/lib/api/resume-suggestions.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { putResumeContact } from '@/lib/resume-contact.ts';
 import { withHistory } from '@/lib/resume-history.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { levelsWith, suggestedLevel, suggestedTitles } from '@/lib/suggested-roles.ts';
@@ -101,6 +102,9 @@ export type GetStartedAnswers = {
   setups: (typeof SETUPS)[number][];
   types: (typeof TYPES)[number][];
   city?: string | undefined;
+  /** #674: the résumé's phone and links, as the review showed them (saved where none is yet). */
+  phone?: string | undefined;
+  links?: { linkedin?: string; github?: string; portfolio?: string } | undefined;
   right?: (typeof RIGHTS)[number] | undefined;
   /** #473: how soon they can start (days). */
   start?: (typeof STARTS)[number] | undefined;
@@ -1185,6 +1189,8 @@ function ProfileStep({
       ...(Number.isFinite(years) ? { yearsExperience: years } : {}),
       ...(skills.length > 0 ? { skills } : {}),
       ...(answers.city === undefined && from.city ? { city: from.city } : {}),
+      ...(from.phone ? { phone: from.phone } : {}),
+      ...(from.links ? { links: from.links } : {}),
       // #479: saved back to the résumé (its structured copy) only when changed here.
       ...(found.documentId && historyChanged
         ? {
@@ -1704,6 +1710,8 @@ function useSaveAnswers() {
           // A new country: the city saved for the old one no longer applies.
           if (place.country !== country) delete place.city;
           body.location = { ...place, country };
+          // #674: the city, phone and links the review showed, so the Profile has them too.
+          putResumeContact(body, answers);
         });
       case 'roles': {
         if (!answers.roles) return;

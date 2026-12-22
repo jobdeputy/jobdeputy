@@ -6,7 +6,7 @@ import { putText } from './fields.ts';
 import { type Done, Facts, Group, GroupForm } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
 
-const text = copy.profilePage.preferences.status;
+const text = copy.profilePage.search.status;
 
 /** Each answer in words: the set-up's, and Not looking right now, chosen only here. */
 export const STATUS_WORDS: Record<SearchStatus, string> = {
@@ -33,7 +33,7 @@ const OPTIONS = [
 ];
 
 /**
- * #549: Job preferences → Your search: the set-up's "How actively are you looking?" answer
+ * #549: Your search → Search status (#674's `SearchSection`): the set-up's "How actively are you looking?" answer
  * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
  * pauses the daily top 3 (docs/flows/daily-picks.md).
  */
@@ -48,7 +48,7 @@ export function SearchStatusGroup({
   const words = typeof saved === 'string' ? STATUS_WORDS[saved as SearchStatus] : undefined;
   return (
     <Group
-      id="preferences-status"
+      id="search-status"
       title={text.title}
       say={say}
       view={<Facts empty={copy.profilePage.answers.notAnswered} facts={[[text.label, words]]} />}

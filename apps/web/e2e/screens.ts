@@ -464,6 +464,30 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileSkills,
   },
+  // #674: From your résumé (its roles, schools and years, said to be read from it), in the window.
+  {
+    name: 'profile-resume',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileResume,
+  },
+  // #674: Your search, its Places and pay form open with a pay floor and a word to leave out typed.
+  {
+    name: 'profile-search',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileSearch,
+  },
+  // #674: what Claude saved (a skill it'll learn, the search settings), marked with the day.
+  {
+    name: 'profile-assistant',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileAssistant,
+  },
   // #535: Delete account's drawer, the words typed (the red button ready).
   {
     name: 'profile-delete-account',
@@ -985,6 +1009,39 @@ async function toProfileSkills(page: Page) {
   await page.getByRole('heading', { level: 2, name: 'Skills' }).scrollIntoViewIfNeeded();
 }
 
+/** #674: the Profile's From your résumé section, its roles shown. */
+async function toProfileResume(page: Page) {
+  await toSignedIn(page);
+  const section = page.locator('section[aria-labelledby="resume-read-title"]');
+  await section.getByText('Read from your résumé: check it').first().waitFor();
+  await section.scrollIntoViewIfNeeded();
+}
+
+/** #674: Your search's Places and pay form, a pay floor and a word to leave out typed. */
+async function toProfileSearch(page: Page) {
+  await toSignedIn(page);
+  await page.getByRole('button', { name: 'Edit Places and pay' }).click();
+  await page.getByLabel('Lowest pay (USD a year)').fill('150000');
+  await page.getByLabel('Leave out jobs that mention').fill('crypto');
+  await page.getByRole('heading', { level: 2, name: 'Your search' }).scrollIntoViewIfNeeded();
+}
+
+/** #674: after Claude drafted for a company (the fake's "drafted" board), what it saved, marked. */
+async function toProfileAssistant(page: Page) {
+  await toAssistantDrafts(page);
+  await page.getByRole('button', { name: /^Close$|Back to Matches/ }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Profile' })
+    .click();
+  await page.getByRole('button', { name: 'Remove Kubernetes' }).waitFor();
+  await page.getByText('Saved by Claude on Dec 20').first().waitFor();
+  await page
+    .getByRole('heading', { level: 3, name: 'Skills you’ll learn' })
+    .scrollIntoViewIfNeeded();
+}
+
 async function toProfileQuestions(page: Page) {
   await toSignedIn(page);
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
@@ -1006,6 +1063,8 @@ async function toProfileQuestions(page: Page) {
 async function toProfileEdit(page: Page) {
   await toSignedIn(page);
   await page.getByRole('button', { name: 'Edit Contact and location' }).click();
+  // #674: the set-up saved the résumé's phone, so the number is cleared to show its error.
+  await page.getByLabel('Phone number').fill('');
   await page.getByLabel('Country code').fill('+44');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText('Enter the number, or clear the country code.').waitFor();

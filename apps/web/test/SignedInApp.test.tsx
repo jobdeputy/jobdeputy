@@ -133,6 +133,25 @@ describe('the signed-in app', () => {
     }
   });
 
+  it('saves the phone, city and links the review showed from the résumé, so the Profile has them (#674)', async () => {
+    // The fake's own reading: +1 206 555 0100, Seattle, a LinkedIn and a GitHub address.
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await toReview(api);
+    expect(screen.getByText('+1 206 555 0100')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and start searching' }));
+    await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/profile')).toMatchObject({
+        phone: { countryCode: '+1', number: '206 555 0100' },
+        location: { country: 'US', city: 'Seattle' },
+        links: {
+          linkedin: 'https://linkedin.com/in/alexmorgan',
+          github: 'https://github.com/alexmorgan',
+        },
+      }),
+    );
+  });
+
   it('opens the next screen while the save is still under way (#408)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await toRoles(api);

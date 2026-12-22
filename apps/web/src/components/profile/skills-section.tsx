@@ -9,24 +9,43 @@ import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import { useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
+import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { answerSkill, SKILL_ANSWERS_KEY, useSkillAnswers } from '@/lib/api/skill-answers.ts';
 import { addSkill } from '@/lib/api/tailorings.ts';
 import { saveBody } from './profile-form.tsx';
+import { SourceNote } from './source-note.tsx';
 
 const text = copy.profilePage.skills;
 
 /**
  * #614: the skills the person has, and their answers to skills jobs asked for that they don't
  * (will learn, not for me), each with a way to undo it. The two answers are never skills they
- * have: only the first list is used in drafts.
+ * have: only the first list is used in drafts. #674: each list says where it came from: the
+ * résumé's reading (skills it found that are still saved), or an assistant that saved it last.
  */
-export function SkillsSection({ profile, say }: { profile: Profile; say: (w: string) => void }) {
+export function SkillsSection({
+  profile,
+  say,
+  marks = {},
+}: {
+  profile: Profile;
+  say: (w: string) => void;
+  marks?: { skills?: AssistantSave | undefined; skillAnswers?: AssistantSave | undefined };
+}) {
   const api = useApi();
   const queries = useQueryClient();
   const answers = useSkillAnswers();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const held = (profile.skills as string[] | undefined) ?? [];
+  const read = useResumeSuggestions();
+  const found = new Set(
+    (read.data?.status === 'ready' ? (read.data.profile?.skills ?? []) : []).map((s) =>
+      s.toLowerCase(),
+    ),
+  );
+  const fromResume = held.some((skill) => found.has(skill.toLowerCase()));
 
   /** One change at a time; `done` is said once saved, and why not is shown. */
   async function change(skill: string, save: () => Promise<void>, done: string) {
@@ -94,6 +113,13 @@ export function SkillsSection({ profile, say }: { profile: Profile; say: (w: str
         skills={held}
         busy={busy}
         onRemove={drop}
+        note={
+          marks.skills ? (
+            <SourceNote assistant={marks.skills} />
+          ) : (
+            fromResume && <SourceNote from="resume" />
+          )
+        }
       />
       <QueryRegion
         query={answers}
@@ -120,6 +146,7 @@ export function SkillsSection({ profile, say }: { profile: Profile; say: (w: str
                 skills={of('learning')}
                 busy={busy}
                 onRemove={undo}
+                note={<SourceNote assistant={marks.skillAnswers} />}
                 more={(skill) => (
                   <Button
                     variant="outline"
@@ -138,6 +165,7 @@ export function SkillsSection({ profile, say }: { profile: Profile; say: (w: str
                 skills={of('not_for_me')}
                 busy={busy}
                 onRemove={undo}
+                note={<SourceNote assistant={marks.skillAnswers} />}
               />
             </>
           );
@@ -160,6 +188,7 @@ function SkillList({
   busy,
   onRemove,
   more,
+  note,
 }: {
   title: string;
   line: string;
@@ -168,6 +197,8 @@ function SkillList({
   busy: string | null;
   onRemove: (skill: string) => Promise<void>;
   more?: (skill: string) => ReactNode;
+  /** #674: where the list came from (the résumé, an assistant). */
+  note?: ReactNode;
 }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -178,6 +209,7 @@ function SkillList({
         {title}
       </h3>
       <p className="m-0 text-sm text-muted-foreground">{line}</p>
+      {skills.length > 0 && note}
       {skills.length === 0 ? (
         <p className="m-0 text-[0.9375rem] text-muted-foreground">{none}</p>
       ) : (
