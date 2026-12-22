@@ -32,6 +32,8 @@ export interface FitInputs {
   relevanceMinScore: number;
   /** #549: how actively the person is looking (the set-up's answer, or the Profile page's). */
   searchStatus?: SearchStatus;
+  /** The country the person lives in (the Profile's), two letters: the daily picks' place when none is saved. */
+  homeCountry?: string;
 }
 
 /** Reads what the filter and the ranking need: active roles, search, profile, limits. */
@@ -67,6 +69,7 @@ export function fitInputsLoader(repos: {
       relevanceMaxJobs: config.relevanceMaxJobs,
       relevanceMinScore: config.relevanceMinScore,
       ...(profile?.searchStatus ? { searchStatus: profile.searchStatus } : {}),
+      ...(profile?.location?.country ? { homeCountry: profile.location.country } : {}),
     };
   };
 }

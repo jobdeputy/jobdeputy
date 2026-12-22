@@ -54,3 +54,13 @@ describe('fitInputsLoader: how actively the person is looking (#549)', () => {
     expect(await loader()('U1')).not.toHaveProperty('searchStatus');
   });
 });
+
+describe('fitInputsLoader: the country the person lives in', () => {
+  it('passes on the Profile’s country, and none without one', async () => {
+    const lives = { version: 1, skills: [], location: { city: 'Leeds', country: 'GB' } };
+    expect((await loader(undefined, lives)('U1')).homeCountry).toBe('GB');
+    expect(await loader(undefined, { version: 1, skills: [] })('U1')).not.toHaveProperty(
+      'homeCountry',
+    );
+  });
+});
