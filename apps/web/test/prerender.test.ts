@@ -126,6 +126,30 @@ describe('the public pages’ own HTML (#603)', () => {
     expect(file('help.html')).not.toContain('ld+json');
   });
 
+  it('carries the Claude guide’s words, its connect steps and its questions (#788)', () => {
+    const html = file('job-search-with-claude.html');
+    expect(html).toContain(`<title>${copy.guides.claude.tabTitle} · JobDeputy</title>`);
+    expect(html).toContain(
+      '<link rel="canonical" href="https://jobdeputy.com/job-search-with-claude"',
+    );
+    const page = parse(html);
+    expect(page.querySelector('h1')?.textContent.trim()).toBe(copy.guides.claude.title);
+    expect([...page.querySelectorAll('h2')].map((one) => one.textContent?.trim())).toEqual(
+      expect.arrayContaining(copy.guides.claude.sections.map((section) => section.title)),
+    );
+    // Prod's own server address, readable without a script.
+    expect(html).toContain('https://api.jobdeputy.com/mcp');
+    const data = JSON.parse(
+      page.querySelector('script[type="application/ld+json"]')?.textContent ?? '',
+    );
+    expect(data['@type']).toBe('FAQPage');
+    expect(data.mainEntity).toHaveLength(copy.guides.claude.sections.length);
+    // Every page's footer links it, so a search engine finds it from any of them.
+    for (const one of pages) {
+      expect(one.body).toContain('href="/job-search-with-claude"');
+    }
+  });
+
   it('keeps apart words that stand on lines of their own', () => {
     for (const page of pages) {
       expect(text(page.body)).toContain('JobDeputy Your job search partner');

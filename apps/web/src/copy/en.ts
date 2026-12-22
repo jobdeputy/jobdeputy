@@ -3336,6 +3336,112 @@ export const en = {
    * #304: the public help page (`/help`), what the store listings link to. Claude's steps and
    * values are the Connect page's (connectPage.claude), so the two never differ.
    */
+  /**
+   * #788: the public guide pages, one for each thing people search for. A guide is a list of
+   * questions, each answered in full (no "Read more"). In an answer, {help} and {privacy} become
+   * links to those pages.
+   */
+  guides: {
+    eyebrow: 'Guide',
+    /** The text of the links {help} and {privacy} become. */
+    helpLink: 'Help',
+    privacyLink: 'privacy policy',
+    /** The footer's column of guides; each link is the guide's `tabTitle`. */
+    footer: { title: 'Guides', label: 'Guides' },
+    /** Each example request, quoted. */
+    quoted: '“{item}”',
+    claude: {
+      /** The page title in the browser tab, and the guide's name in the footer. */
+      tabTitle: 'Job search with Claude',
+      title: 'Run your job search from Claude.',
+      intro:
+        'Connect JobDeputy to Claude, then ask it to find jobs that fit you, tailor your résumé for each one and keep track of your applications. This page shows how to connect, what to ask, and what stays with you.',
+      /** What a search engine shows under the page's title. */
+      metaDescription:
+        'How to use Claude for your job search with JobDeputy: connect it, ask for jobs that fit you, get a résumé tailored to each one, and track your applications.',
+      sectionsLabel: 'Job search with Claude',
+      /** The accessible name of the list of example requests. */
+      examplesLabel: 'Things to ask',
+      /**
+       * Each question: `answer` is its paragraphs, `points` a list under them. The page adds the
+       * connect steps under `connect` and `claude-code`.
+       */
+      sections: [
+        {
+          id: 'what',
+          title: 'What can Claude do for my job search?',
+          answer: [
+            'JobDeputy gives Claude your job search to work with: your profile and résumé, the open jobs JobDeputy holds, your matches and your applications. What Claude does there is saved to your JobDeputy account, so it is still there in your next conversation and on jobdeputy.com.',
+            'With JobDeputy connected, Claude can:',
+          ],
+          points: [
+            'Find open jobs that fit what you are looking for, or read a company’s careers page you give it.',
+            'Score how well each job fits you, so the best ones come first.',
+            'Draft a résumé or a cover letter tailored to one job, for you to review.',
+            'Record the applications you send, and move them on as you hear back.',
+          ],
+        },
+        {
+          id: 'ask',
+          title: 'What should I ask it?',
+          answer: ['Ask in your own words. A few to start with:'],
+          examples: [
+            'Where do I stand with my job search?',
+            'Find me backend engineer jobs in Seattle.',
+            'Find jobs at this careers page: …',
+            'Tailor my résumé for the job at Acme.',
+            'Write a cover letter for it.',
+            'I applied to Acme yesterday.',
+            'I got an interview at Acme.',
+          ],
+        },
+        {
+          id: 'connect',
+          title: 'How do I connect JobDeputy to Claude?',
+          answer: ['Add JobDeputy as a custom connector in Claude. The steps are below.'],
+        },
+        {
+          id: 'claude-code',
+          title: 'Can I use it from Claude Code?',
+          answer: [
+            'Yes. JobDeputy is an MCP server, so Claude Code can use it from your terminal.',
+          ],
+        },
+        {
+          id: 'allow',
+          title: 'What can Claude see and change?',
+          answer: [
+            'Only what you allow. The first time Claude needs something, JobDeputy sends you a link, and you tick what it may do. You can change that, or disconnect Claude, at any time in JobDeputy.',
+            'What each permission lets it do is on the {help} page.',
+          ],
+        },
+        {
+          id: 'apply',
+          title: 'Does Claude apply to jobs for me?',
+          answer: [
+            'Not unless you turn that on. Claude gets an application ready: the job, your tailored résumé and your answers. You review the form and click Submit yourself, and then Claude records it.',
+            'Once Claude has helped you send 10 applications in a row exactly as it prepared them, JobDeputy lets you turn on auto-apply for it. Only you can turn it on, and you can turn it off at any time.',
+          ],
+        },
+        {
+          id: 'account',
+          title: 'Do I need a JobDeputy account?',
+          answer: [
+            'Yes. Claude asks you to sign in to JobDeputy when you connect it.',
+            'JobDeputy is in a private beta, and sign-up is by invitation only for now.',
+          ],
+        },
+        {
+          id: 'data',
+          title: 'What happens to my data?',
+          answer: [
+            'JobDeputy never sells your data, uses it for advertising, or uses it to train AI models. Claude sees only what you allowed.',
+            'The {privacy} has the details.',
+          ],
+        },
+      ],
+    },
+  },
   helpPage: {
     eyebrow: 'Help',
     title: 'Connect your assistant.',

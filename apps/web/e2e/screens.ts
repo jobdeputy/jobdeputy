@@ -68,6 +68,8 @@ export const SCREENS: Screen[] = [
   { name: 'bot', path: '/bot', ready: '#bot-title' },
   // #376: the data credits, linked from the footer.
   { name: 'credits', path: '/credits', ready: '#credits-title' },
+  // #788: the guide to using JobDeputy from Claude, its connect steps shown.
+  { name: 'guide-claude', path: '/job-search-with-claude', ready: '#connect-claude-title' },
   // #561: the free ATS checker, before a file is chosen.
   { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
   // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
