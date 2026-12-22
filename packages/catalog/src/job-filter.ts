@@ -21,9 +21,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * adds only known sponsors (`not_known_sponsor`, `sponsor_in_text`, `sponsor_record`) and
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
  * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
- * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`).
+ * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
+ * words written two ways.
  */
-export const FILTER_VERSION = 7;
+export const FILTER_VERSION = 8;
 
 export type Seniority =
   | 'intern'
@@ -349,15 +350,36 @@ function containsPhrase(words: string[], needle: string[]): boolean {
 /**
  * #436: a title in one spelling: "Sysadmin" and "System Admin" are a "Systems Administrator",
  * "Cybersecurity" is "Cyber Security", "NodeJS" and "Node.js" are "Node", and a "System Engineer"
- * is a "Systems Engineer" (not the "System" of "Engineering Manager, Payment System"). "Admin"
- * alone stays: it is often office work.
+ * is a "Systems Engineer" (not the "System" of "Engineering Manager, Payment System"), as a
+ * "Solution Architect" is a "Solutions Architect" (#764). "Admin" alone stays: it is often office
+ * work. A word added here goes in `RESPELLED_PAIR` (catalog-search.ts) too.
  */
 function respelled(title: string): string {
-  return title
-    .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
-    .replace(/\bcyber-?security\b/gi, 'cyber security')
-    .replace(/\b(node|react|vue|angular)[ .-]?js\b/gi, '$1')
-    .replace(/\bsystem(?=(?:\s+|-)(?:engineer(?:s|ing)?|analysts?|architects?)\b)/gi, 'systems');
+  return (
+    title
+      .replace(/\bsys(?:tems?)?[\s-]?admin(?:s|istrators?)?\b/gi, 'systems administrator')
+      .replace(/\bcyber-?security\b/gi, 'cyber security')
+      .replace(/\b(node|react|vue|angular)[ .-]?js\b/gi, '$1')
+      .replace(/\bsystem(?=(?:\s+|-)(?:engineer(?:s|ing)?|analysts?|architects?)\b)/gi, 'systems')
+      .replace(
+        /\bsolution(?=\s+(?:engineer(?:s|ing)?|architects?|consultants?|analysts?|developers?)\b)/gi,
+        'solutions',
+      )
+      .replace(
+        /\bapplication(?=\s+(?:engineer(?:s|ing)?|developers?|architects?|analysts?|consultants?)\b)/gi,
+        'applications',
+      )
+      .replace(/\brobotic(?=\s+(?:engineer(?:s|ing)?|technicians?)\b)/gi, 'robotics')
+      // "Quality Control Engineer" is another job.
+      .replace(
+        /(?<!\b(?:quality|cost|project|document|production|traffic|access|pest|inventory|stock|material|infection|contamination|corrosion|fire|weight|configuration|version|change|damage)[\s-]|\b(?:quality|assurance|qa)(?:\s(?:&|and)\s|\s?\/\s?))\bcontrol(?=\s+(?:engineer(?:s|ing)?|technicians?)\b)/gi,
+        'controls',
+      )
+      .replace(
+        /\b(communication|partnership)(?=\s+(?:managers?|directors?|leads?|specialists?)\b)/gi,
+        '$1s',
+      )
+  );
 }
 
 /** Someone who builds things: in their title "SDR" is a radio, "TPM" a chip, "RN" React Native. */
@@ -405,6 +427,36 @@ const SHORT_FORMS: readonly ShortForm[] = [
       /(?<!\d\+?[\s-]{0,3}(?:usd)?\s?\/?\s{0,2}|\b(?:per|an?)[\s/]{1,2})\bhr\b|(?<=\d\s(?:-\s)?)hr(?=\s(?:interns?|managers?|assistants?|specialists?|business|generalists?|coordinators?|directors?|partners?|operations|leads?|analysts?|administrators?|representatives?)\b)/gi,
     long: 'human resources',
   },
+  // #764: words written two ways, and more short forms.
+  { short: /\bhomecare\b/gi, long: 'home care' },
+  { short: /\bhelpdesk\b/gi, long: 'help desk' },
+  { short: /\bgo[\s-]to[\s-]market\b/gi, long: 'gtm' },
+  {
+    // The language: "Backend Engineer (Go)", "Go/Java". Not "Grab & Go", "Go-Live" or "on the go".
+    short:
+      /(?<!&\s?|\b(?:[Aa]nd|[Nn]|[Tt]o|[Tt]he|[Oo]n)[\s-])\bGo\b(?![\s-](?:[Tt]o|[Ll]ive|[Gg]etter|[Aa]head)\b)|^\s?go(?=\s(?:engineer|developer|programmer|software|backend)s?\b)/g,
+    long: 'golang',
+  },
+  { short: /\blawyers?\b|\battorneys\b/gi, long: 'attorney' },
+  { short: /\btechnicians\b/gi, long: 'technician' },
+  // "Dev Ops" is DevOps, and "Co-Ops" are students.
+  { short: /(?<!\b(?:dev|co)[\s/-]?)\bops\b/gi, long: 'operations' },
+  // Not "Next-Gen AI".
+  {
+    short: /(?<!\b(?:next|\dnd|\drd|\dth)[\s-])\bgen[\s-]?ai\b/gi,
+    long: 'generative artificial intelligence',
+  },
+  { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
+  { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
+  { short: /\behs\b/gi, long: 'environmental health and safety' },
+  { short: /\benvironment(?=,?\shealth\b)/gi, long: 'environmental' },
+  { short: /\brbts?\b/gi, long: 'registered behavior technician' },
+  { short: /\bbcbas?\b/gi, long: 'board certified behavior analyst' },
+  {
+    short: /\bcnas?\b|\bcertified\snurs(?:e|ing)\s(?:aide|assistant)s?\b/gi,
+    long: 'certified nursing assistant',
+  },
+  { short: /\bslps?\b/gi, long: 'speech language pathologist' },
   // Not the chip, nor a home health visit's "start of care".
   { short: /\bsoc\b/gi, long: 'security operations center', when: /\banalysts?\b/i },
   {
@@ -414,10 +466,29 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'information technology',
   },
 ];
-/** A hyphen beside a written-out form: "BI-Developer" is a "Business intelligence developer". */
+/**
+ * The words `writtenOut` writes next to each other, two by two ("registered nurse"), without
+ * its "and"s: a search keeps them together, as words apart in a title say something else. Not
+ * "deployed engineer": a "Forward Deployed Software Engineer" is one.
+ */
+export const WRITTEN_PAIRS: ReadonlySet<string> = new Set(
+  SHORT_FORMS.flatMap(({ long }) => {
+    const words = long.split(' ').filter((w) => w !== 'and');
+    return words.slice(1).map((w, i) => `${words[i]} ${w}`);
+  }).filter((pair) => pair !== 'deployed engineer'),
+);
+
+/**
+ * A hyphen beside a written-out form or inside one: "BI-Developer" is a "Business intelligence
+ * developer", and "Speech-Language" is "Speech language".
+ */
 const LONG_FORMS = SHORT_FORMS.map(({ long }) => long).join('|');
+const INSIDE = [...WRITTEN_PAIRS]
+  .map((pair) => pair.split(' '))
+  .map(([a, b]) => `(?<=\\b${a})-(?=${b}\\b)`)
+  .join('|');
 const JOINED = new RegExp(
-  `(?<=\\b(?:${LONG_FORMS}))-(?=\\w)|(?<=\\w)-(?=(?:${LONG_FORMS})\\b)`,
+  `(?<=\\b(?:${LONG_FORMS}))-(?=\\w)|(?<=\\w)-(?=(?:${LONG_FORMS})\\b)|${INSIDE}`,
   'gi',
 );
 
@@ -430,44 +501,58 @@ function meansOther(title: string, { short, unless }: ShortForm): boolean {
   const first = title.split(TITLE_PARTS)[0] ?? '';
   return first.search(short) < 0 || unless.test(first);
 }
+/** Any of the short forms: most titles have none, and are read once instead of by each. */
+const ANY_SHORT = new RegExp(SHORT_FORMS.map(({ short }) => short.source).join('|'), 'i');
+
 function writtenOut(title: string): string {
-  return (
-    SHORT_FORMS.reduce(
-      (text, form) =>
-        form.when?.test(title) === false || meansOther(title, form)
-          ? text
-          : text.replace(form.short, form.long),
-      respelled(title),
-    )
-      // As "FP&A" is written out, so an excluded "Planning & Analysis" is the same words.
-      .replace(/\s&\s/g, ' and ')
-      .replace(JOINED, ' ')
-  );
+  const long = ANY_SHORT.test(title)
+    ? SHORT_FORMS.reduce(
+        (text, form) =>
+          form.when?.test(title) === false || meansOther(title, form)
+            ? text
+            : text.replace(form.short, form.long),
+        title,
+      )
+    : title;
+  // As "FP&A" is written out, so an excluded "Planning & Analysis" is the same words.
+  const words = long.includes('&') ? long.replace(/\s&\s/g, ' and ') : long;
+  return words.includes('-') ? words.replace(JOINED, ' ') : words;
 }
 
+/**
+ * #764: two words that are one thing, as one word: "Data Center" is "Datacenter". Not the other way
+ * round: apart, their words say something else ("Data Engineer", "Operations Engineer").
+ */
+function joinedUp(title: string): string {
+  return title
+    .replace(/\bdata[\s-]?centers?\b/gi, 'datacenter')
+    .replace(/\b(?:ml|machine\slearning)[\s-]?(?:ops|operations)\b/gi, 'mlops')
+    .replace(/\bsec(?:urity\s)?[\s-]?(?:ops|operations)\b(?!\scenter)/gi, 'secops');
+}
+
+/** Each step reads what the one before gave. */
+const STEPS = [respelled, writtenOut, joinedUp];
 /**
  * A title's other spellings, each read only where a job and a role don't match in the one before:
  * so each finds more jobs, and none hides one found without it.
  */
-export const SPELLINGS: readonly ((title: string) => string)[] = [respelled, writtenOut];
-
-/**
- * The words the last spelling writes next to each other, two by two ("registered nurse"), without
- * its "and"s: a search keeps them together, as words apart in a title say something else.
- */
-export const WRITTEN_PAIRS: ReadonlySet<string> = new Set(
-  SHORT_FORMS.flatMap(({ long }) => {
-    const words = long.split(' ').filter((w) => w !== 'and');
-    return words.slice(1).map((w, i) => `${words[i]} ${w}`);
-  }),
+export const SPELLINGS: readonly ((title: string) => string)[] = STEPS.map(
+  (_, at) => (title) => STEPS.slice(0, at + 1).reduce((text, step) => step(text), title),
 );
 
-/** Whether the role's `WRITTEN_PAIRS` are together in the job: "R&D" gives no "Business development". */
-function pairsTogether(jobWords: string[], roleWords: string[]): boolean {
-  const words = jobWords.filter((w) => w !== 'and');
-  return roleWords.every((w, i) => {
-    const pair = `${roleWords[i - 1]} ${w}`;
-    return !WRITTEN_PAIRS.has(pair) || words.some((x, k) => `${words[k - 1]} ${x}` === pair);
+/**
+ * Whether the role's `WRITTEN_PAIRS` are together in the job: "R&D" gives no "Business development".
+ * Not asked of words that both wrote out themselves: "Home Health Care" is home care.
+ */
+function pairsTogether(job: JobTitle, at: number, role: string[], roleBefore: string[]): boolean {
+  const words = job.spelled(at).words.filter((w) => w !== 'and');
+  const before = job.spelled(0).set;
+  const own = (w: string) => before.has(w) && roleBefore.includes(w);
+  return role.every((w, i) => {
+    const last = role[i - 1];
+    if (last === undefined || !WRITTEN_PAIRS.has(`${last} ${w}`) || (own(last) && own(w)))
+      return true;
+    return words.some((x, k) => x === w && words[k - 1] === last);
   });
 }
 
@@ -491,11 +576,15 @@ function jobTitle(title: string): JobTitle {
     }
     return found;
   };
-  const spelled: TitleWords[] = [];
+  // Each step once for a job, however many roles ask.
+  const texts = [title];
   return {
     ...read(title),
-    // Once for a job, however many roles ask.
-    spelled: (at) => (spelled[at] ??= read(SPELLINGS[at]?.(title) ?? title)),
+    spelled: (at) => {
+      for (const step of STEPS.slice(texts.length - 1, at + 1))
+        texts.push(step(texts.at(-1) ?? ''));
+      return read(texts[at + 1] ?? title);
+    },
   };
 }
 
@@ -512,7 +601,9 @@ function titleFound(
   for (const [at, titles] of c.spelled.entries()) {
     const { words, set } = job.spelled(at);
     const hit = titles.find(
-      (title) => containsAll(set, title) && (at === 0 || pairsTogether(words, title)),
+      (title, i) =>
+        containsAll(set, title) &&
+        (at === 0 || pairsTogether(job, at, title, c.spelled[0]?.[i] ?? [])),
     );
     if (hit) return { hit, words, at };
   }

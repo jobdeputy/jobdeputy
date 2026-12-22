@@ -200,12 +200,11 @@ const listed = <T extends string>(value: T | readonly T[] | undefined): readonly
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
-  /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security)$/;
+  /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security|(?:solutions|applications|robotics|controls) (?:engineer(?:s|ing)?|architects?|consultants?|analysts?|developers?|technicians?)|(?:communications|partnerships) (?:managers?|directors?|leads?|specialists?))$/;
 
-const TOGETHER: readonly ((pair: string) => boolean)[] = [
-  (pair) => RESPELLED_PAIR.test(pair),
-  (pair) => RESPELLED_PAIR.test(pair) || WRITTEN_PAIRS.has(pair),
-];
+/** Whether a spelling keeps two words together: the first its own pairs, the later ones all. */
+const together = (pair: string, at: number): boolean =>
+  RESPELLED_PAIR.test(pair) || (at > 0 && WRITTEN_PAIRS.has(pair));
 
 /** A title in one of `SPELLINGS`, without its "and"s: "&" is no word here, and is as usual. */
 const spelledWords = (title: string, at: number): string[] =>
@@ -351,7 +350,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       // "Office Administrator" at "Cisco Systems".
       const pairs = asked.flatMap((word, i) => {
         const next = asked[i + 1];
-        return next && TOGETHER[at]?.(`${word} ${next}`) ? [[word, next] as const] : [];
+        if (!next || !together(`${word} ${next}`, at)) return [];
+        // Both written out by the person: a title that has both itself may have them apart.
+        const own = words.includes(word) && words.includes(next);
+        return [{ word, next, own: own && !/^(?:systems|cyber)$/.test(word) }];
       });
       return { asked, pairs };
     });
@@ -366,7 +368,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         return (
           // "and" alone asks for a word this reading leaves out.
           (asked.length > 0 || words.length === 0) &&
-          pairs.every(([a, b]) => other.some((w, i) => w === a && other[i + 1]?.startsWith(b))) &&
+          pairs.every(
+            ({ word, next, own }) =>
+              (own && holds(title, [word, next])) ||
+              other.some((w, i) => w === word && other[i + 1]?.startsWith(next)),
+          ) &&
           holds(company ? [...other, ...text.slice(title.length)] : other, asked) &&
           allowed(at)
         );
