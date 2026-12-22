@@ -13,7 +13,8 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * the person picks the place there. An empty `search`: the address takes nothing, and the person
  * searches there. ADP's `lat` and `lng` are the middle of the United States, as its own search writes it.
  * #558: `abroad.GB` is the employer's UK address, opened in a browser on 2026-12-22 and seen to
- * list UK jobs; its US address stays as it is, for the US only.
+ * list UK jobs; #559: `abroad.IN` its India address, opened the same way that day and seen to list
+ * India's jobs. Its US address stays as it is, for the US only.
  * Only the API imports this file, so the web app's bundle doesn't carry it.
  */
 export const EMPLOYER_SITES: readonly (ListedEmployer &
@@ -29,6 +30,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
           with: { page: '1', size: '10', regular: 'true', walkin: 'true', sort: 'relevance desc' },
         },
       },
+      IN: {
+        url: 'https://ibegin.tcsapps.com/candidate/next/en-IN/jobs/search',
+        search: {
+          with: { page: '1', size: '10', regular: 'true', walkin: 'true', sort: 'relevance desc' },
+        },
+      },
     },
     weight: 3739,
   },
@@ -39,6 +46,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     abroad: {
       GB: {
         url: 'https://apply.deloitte.co.uk/UKCareers/SearchJobs',
+        search: { inPath: '/{words}' },
+      },
+      IN: {
+        url: 'https://usijobs.deloitte.com/en_US/careersUSI/SearchJobs',
         search: { inPath: '/{words}' },
       },
     },
@@ -68,6 +79,13 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
           },
         },
       },
+      IN: {
+        url: 'https://careers.hcltech.com/search/',
+        search: {
+          keywords: 'q',
+          with: { searchResultView: 'LIST', facetFilters: '{"custCountryRegion":["India"]}' },
+        },
+      },
     },
     weight: 1310,
   },
@@ -80,6 +98,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
         url: 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs',
         search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
     },
     weight: 1281,
   },
@@ -91,6 +113,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
       GB: {
         url: 'https://www.ibm.com/careers/search',
         search: { keywords: 'q', with: { 'field_keyword_05[0]': 'United Kingdom' } },
+      },
+      IN: {
+        url: 'https://www.ibm.com/careers/search',
+        search: { keywords: 'q', with: { 'field_keyword_05[0]': 'India' } },
       },
     },
     weight: 1105,
@@ -110,6 +136,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
         url: 'https://careers.oracle.com/en/sites/jobsearch/jobs',
         search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://careers.oracle.com/en/sites/jobsearch/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
     },
     weight: 953,
   },
@@ -121,6 +151,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
       GB: {
         url: 'https://careers.wipro.com/search/',
         search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+      IN: {
+        url: 'https://careers.wipro.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'India' } },
       },
     },
     weight: 834,
@@ -146,6 +180,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
       GB: {
         url: 'https://careers.ey.com/ey/search/',
         search: { keywords: 'q', with: { optionsFacetsDD_country: 'GB' } },
+      },
+      IN: {
+        url: 'https://careers.ey.com/ey/search/',
+        search: { keywords: 'q', with: { optionsFacetsDD_country: 'IN' } },
       },
     },
     weight: 512,
@@ -190,6 +228,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'UnitedHealth Group',
     url: 'https://careers.unitedhealthgroup.com/search-jobs',
     search: { keywords: 'k', with: { l: 'United States', orgIds: '34088' } },
+    abroad: {
+      IN: {
+        url: 'https://careers.unitedhealthgroup.com/search-jobs',
+        search: { inPath: '/{words}/India/34088/1/2/1269750/22/79/50/2' },
+      },
+    },
     weight: 349,
   },
   {
@@ -198,6 +242,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     search: { keywords: 'keywords' },
     abroad: {
       GB: { url: 'https://jobs.pwc.co.uk/uk/en/search-results', search: { keywords: 'keywords' } },
+      IN: {
+        url: 'https://jobs-ta.pwc.com/global/en/ac-india-job-search',
+        search: { keywords: 'keywords' },
+      },
     },
     weight: 330,
   },
@@ -205,18 +253,36 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'NTT DATA',
     url: 'https://careers.nttdata.com/global/en/search-results',
     search: { keywords: 'keywords' },
+    abroad: {
+      IN: {
+        url: 'https://careers-inc.nttdata.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'India' } },
+      },
+    },
     weight: 280,
   },
   {
     company: 'Birlasoft',
     url: 'https://jobs.birlasoft.com/search/',
     search: { keywords: 'q', with: { locationsearch: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://jobs.birlasoft.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'India' } },
+      },
+    },
     weight: 275,
   },
   {
     company: 'Hexaware',
     url: 'https://jobs.hexaware.com/#en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://jobs.hexaware.com/#en/sites/CX_1/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
+    },
     weight: 265,
   },
   { company: 'UST', url: 'https://www.ust.com/en/jobsearch', search: {}, weight: 260 },
@@ -256,6 +322,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
         url: 'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs',
         search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
     },
     weight: 231,
   },
@@ -293,6 +363,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'American Express',
     url: 'https://careers.americanexpress.com/en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://careers.americanexpress.com/en/sites/CX_1/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
+    },
     weight: 176,
   },
   {
@@ -310,6 +386,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
         url: 'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs',
         search: { keywords: 'keyword', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
     },
     weight: 156,
   },
@@ -325,6 +405,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     search: {
       keywords: 'keyword',
       with: { lastSelectedFacet: 'LOCATIONS', selectedLocationsFacet: '300000000435151' },
+    },
+    abroad: {
+      IN: {
+        url: 'https://fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
     },
     weight: 146,
   },
@@ -342,6 +428,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
       GB: {
         url: 'https://careers.servicenow.com/jobs/',
         search: { keywords: 'search', with: { country: 'United Kingdom' } },
+      },
+      IN: {
+        url: 'https://careers.servicenow.com/jobs/',
+        search: { keywords: 'search', with: { country: 'India' } },
       },
     },
     weight: 139,
@@ -377,6 +467,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
         url: 'https://jobs.sap.com/en/jobs/',
         search: { keywords: 'search', with: { country: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://jobs.sap.com/en/jobs/',
+        search: { keywords: 'search', with: { country: 'India' } },
+      },
     },
     weight: 124,
   },
@@ -398,7 +492,10 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
  * #558: large employers linked only for people who search outside the US, with their address for
  * that country. Some are UK employers; Google, Apple, Microsoft, Meta and Cognizant have their US
  * links among the bridge sites (`bridges.ts`), and TikTok is ByteDance's UK name. Opened in a
- * browser like the rest, never by our bot.
+ * browser like the rest, never by our bot. #559: India's too, such as Infosys, Flipkart and Bank of
+ * America (whose Workday site, `lateral-us`, is for the US only: `employersFor` gives its India
+ * address in its place). Bosch's and Bank of America's searches want the keywords amid their query,
+ * so `inPath` holds the query, as those sites write it.
  */
 export const ABROAD_SITES: readonly AbroadEmployer[] = [
   {
@@ -429,6 +526,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
           with: { location: 'United Kingdom', cname: 'United Kingdom', ccode: 'GB' },
         },
       },
+      IN: {
+        url: 'https://careers.cognizant.com/india-en/jobs/',
+        search: { keywords: 'keyword', with: { location: 'India', cname: 'India', ccode: 'IN' } },
+      },
     },
   },
   {
@@ -457,6 +558,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
         url: 'https://www.google.com/about/careers/applications/jobs/results/',
         search: { keywords: 'q', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://www.google.com/about/careers/applications/jobs/results/',
+        search: { keywords: 'q', with: { location: 'India' } },
+      },
     },
   },
   {
@@ -465,6 +570,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://apply.careers.hsbc.com/search/',
         search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+      IN: {
+        url: 'https://apply.careers.hsbc.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'India' } },
       },
     },
   },
@@ -475,6 +584,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
         url: 'https://apply.careers.microsoft.com/careers',
         search: { keywords: 'query', with: { location: 'United Kingdom' } },
       },
+      IN: {
+        url: 'https://apply.careers.microsoft.com/careers',
+        search: { keywords: 'query', with: { location: 'India' } },
+      },
     },
   },
   {
@@ -483,6 +596,10 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://jobs.apple.com/en-gb/search',
         search: { keywords: 'search', with: { location: 'united-kingdom-GBR' } },
+      },
+      IN: {
+        url: 'https://jobs.apple.com/en-in/search',
+        search: { keywords: 'search', with: { location: 'india-INDC' } },
       },
     },
   },
@@ -493,6 +610,18 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
         url: 'https://www.metacareers.com/jobsearch/',
         search: { keywords: 'q', with: { 'offices[0]': 'London, UK' } },
       },
+      IN: {
+        url: 'https://www.metacareers.com/jobsearch/',
+        search: {
+          keywords: 'q',
+          with: {
+            'offices[0]': 'Bangalore, India',
+            'offices[1]': 'Hyderabad, India',
+            'offices[2]': 'Gurgaon, India',
+            'offices[3]': 'Mumbai, India',
+          },
+        },
+      },
     },
   },
   {
@@ -501,6 +630,82 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://lifeattiktok.com/search',
         search: { keywords: 'keyword', with: { location_code_list: 'CT_93' } },
+      },
+    },
+  },
+  {
+    company: 'Infosys',
+    abroad: {
+      IN: {
+        url: 'https://career.infosys.com/jobs',
+        search: { with: { companyhiringtype: 'IL', countrycode: 'IN' } },
+      },
+    },
+  },
+  {
+    company: 'Amazon',
+    abroad: {
+      IN: {
+        url: 'https://www.amazon.jobs/en/search',
+        search: { keywords: 'base_query', with: { country: 'IND' } },
+      },
+    },
+  },
+  {
+    company: 'Bank of America',
+    abroad: {
+      IN: {
+        url: 'https://careers.bankofamerica.com/en-us/job-search',
+        search: {
+          inPath:
+            '?ref=search&start=0&rows=10&search=jobsByLocation&keywords={words}&searchstring=India',
+        },
+      },
+    },
+  },
+  {
+    company: 'Bosch',
+    abroad: {
+      IN: { url: 'https://jobs.bosch.com/en/', search: { inPath: '?country=in&search={words}' } },
+    },
+  },
+  {
+    company: 'Standard Chartered',
+    abroad: {
+      IN: {
+        url: 'https://jobs.standardchartered.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'India' } },
+      },
+    },
+  },
+  {
+    company: 'Publicis Sapient',
+    abroad: {
+      IN: {
+        url: 'https://careers.publicissapient.com/job-search',
+        search: { keywords: 'keyword', with: { country: 'India' } },
+      },
+    },
+  },
+  {
+    company: 'Flipkart',
+    abroad: { IN: { url: 'https://www.flipkartcareers.com/jobslist', search: {} } },
+  },
+  {
+    company: 'BNY',
+    abroad: {
+      IN: {
+        url: 'https://eofe.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/BNY-Careers/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
+    },
+  },
+  {
+    company: 'Ericsson',
+    abroad: {
+      IN: {
+        url: 'https://ericsson.eightfold.ai/careers',
+        search: { keywords: 'query', with: { location: 'India' } },
       },
     },
   },

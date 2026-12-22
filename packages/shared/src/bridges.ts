@@ -310,7 +310,10 @@ export interface SiteSearch {
   with?: Readonly<Record<string, string>> | undefined;
   /** For a site that takes the keywords in its path: what comes before them (`q-`). */
   path?: string | undefined;
-  /** Or, for one that takes them in its path as they are: the path, with `{words}` for them. */
+  /**
+   * Or, for one that takes them in its path as they are: the path, with `{words}` for them; #559:
+   * or the query, for one that wants them amid it (`?country=in&search={words}`). No keywords: none.
+   */
   inPath?: string | undefined;
 }
 

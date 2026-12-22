@@ -64,40 +64,76 @@ export const GB_EMPLOYERS: Readonly<Record<string, number>> = {
 };
 
 /**
- * #559: the large employers also linked for people who search in India, by company, with each
- * one's rank among the 100 largest IT employers in India (1: the largest). As for GB, every one is
- * a Workday career site whose address filters no country, so its keyword search covers India's
- * jobs too; `EMPLOYER_SITES`' links search the United States or are not yet opened for India, so
- * none of them is here. Bank of America is on Workday too, but its site (`lateral-us`) is for the
- * US only: India's jobs are on its own site. LSEG's Workday site is not confirmed.
+ * #559: the large employers linked for people who search in India, by company, with each one's
+ * rank among the 100 largest IT employers in India (1: the largest). Each is either a Workday
+ * career site whose address filters no country, so its keyword search covers India's jobs too, or
+ * a site with an India address of its own (`abroad.IN` in `employer-sites.ts`), opened in a browser
+ * on 2026-12-22 and seen to list India's jobs. A site's US address is never given here. Bank of
+ * America's Workday site (`lateral-us`) is for the US only: it is linked at its own India address.
+ * LSEG's Workday site is not confirmed.
  *
  * The rank is from the India coverage study of 2026-12-21 (#559, `docs/studies/india-coverage.md`):
  * employers ordered by their India headcount from public sources (results, annual reports, company
- * pages, news), a judgment rather than a measurement. Whether Northern Trust's and PayPal's India
- * jobs are on the same Workday site is not confirmed.
+ * pages, news), a judgment rather than a measurement. Apple, Meta and ServiceNow are not in that top
+ * 100 but have an India address that was opened: they come after it (101 to 103), by name. Whether
+ * Northern Trust's and PayPal's India jobs are on the same Workday site is not confirmed.
  */
 export const IN_EMPLOYERS: Readonly<Record<string, number>> = {
+  'Tata Consultancy Services': 1,
   Accenture: 2,
+  Infosys: 3,
+  Cognizant: 4,
+  Wipro: 5,
+  HCLTech: 6,
+  Deloitte: 8,
+  IBM: 9,
   Genpact: 11,
+  Amazon: 12,
+  EY: 14,
+  'JPMorgan Chase': 15,
+  HSBC: 16,
   'DXC Technology': 17,
+  'NTT DATA': 18,
+  'UnitedHealth Group': 19,
   Citi: 20,
+  Oracle: 21,
+  'Bank of America': 25,
+  Bosch: 26,
+  'Standard Chartered': 27,
+  Hexaware: 28,
+  'Publicis Sapient': 32,
+  'Dell Technologies': 34,
   'Deutsche Bank': 35,
   'State Street': 36,
+  Flipkart: 37,
+  BNY: 39,
   Qualcomm: 42,
+  Microsoft: 45,
+  SAP: 46,
+  Ericsson: 50,
   Salesforce: 52,
   Intel: 53,
   Synechron: 61,
   'Morgan Stanley': 65,
   'Wells Fargo': 66,
   Barclays: 67,
+  Google: 68,
+  PwC: 73,
+  Birlasoft: 76,
+  'Goldman Sachs': 79,
+  Zensar: 80,
   Walmart: 82,
   Adobe: 83,
   'Northern Trust': 84,
+  'American Express': 85,
   Broadcom: 87,
   'Fidelity Investments': 93,
   PayPal: 95,
   Mastercard: 96,
   Target: 100,
+  Apple: 101,
+  Meta: 102,
+  ServiceNow: 103,
 };
 
 /** #558: the countries other than the US: each has its own ranked employers. */
@@ -147,10 +183,15 @@ export function employersFor(
 ): LinkedEmployer[] {
   if (country === 'US') return [...employers].sort((a, b) => b.weight - a.weight);
   const ranks = RANKED_EMPLOYERS[country];
-  const linked = [...employers, ...abroadOnly].flatMap((e): LinkedEmployer[] => {
+  const all = [...employers, ...abroadOnly];
+  // #559: an employer with an address of its own for the country is linked there only, never also
+  // at its Workday site (Bank of America's `lateral-us` is for the US only).
+  const ownSite = new Set(all.filter((e) => e.abroad?.[country]).map((e) => e.company));
+  const linked = all.flatMap((e): LinkedEmployer[] => {
     if (!Object.hasOwn(ranks, e.company)) return [];
     const own = e.abroad?.[country];
     if (own) return [{ company: e.company, url: own.url, search: own.search }];
+    if (ownSite.has(e.company)) return [];
     // A site of its own without this country's address: its link searches the United States.
     if (!('url' in e) || e.search) return [];
     return [{ company: e.company, url: e.url }];

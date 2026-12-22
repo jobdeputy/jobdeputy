@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { largeEmployerBridges, workdayBoardOf } from '../src/bridges.js';
+import { type LinkedEmployer, largeEmployerBridges, workdayBoardOf } from '../src/bridges.js';
 import {
   employersFor,
   GB_EMPLOYERS,
@@ -20,9 +20,13 @@ describe('the employers linked per country (#558)', () => {
     ][]) {
       for (const company of Object.keys(ranks)) {
         const found = [...ALL, ...ABROAD_SITES].filter((e) => e.company === company);
+        // #559: one address of its own there at most (Bank of America: its India one, beside its
+        // US-only Workday site).
+        const own = found.filter((e) => e.abroad?.[country]);
+        expect(own.length, company).toBeLessThanOrEqual(1);
+        if (own.length === 1) continue;
         expect(found, company).toHaveLength(1);
         const [employer] = found;
-        if (employer?.abroad?.[country]) continue;
         // A Workday link takes only the keywords; an own site's US link searches the United States.
         expect(employer && 'url' in employer, company).toBe(true);
         const url = employer && 'url' in employer ? employer.url : '';
@@ -50,32 +54,43 @@ describe('the employers linked per country (#558)', () => {
   it('ranks each one once, from 1 to 100', () => {
     for (const ranks of [GB_EMPLOYERS, IN_EMPLOYERS].map((r) => Object.values(r))) {
       expect(new Set(ranks).size).toBe(ranks.length);
-      for (const rank of ranks) expect(rank >= 1 && rank <= 100).toBe(true);
+    }
+    for (const rank of Object.values(GB_EMPLOYERS)) expect(rank >= 1 && rank <= 100).toBe(true);
+    // #559: Apple, Meta and ServiceNow, outside India's top 100, come after it.
+    for (const [company, rank] of Object.entries(IN_EMPLOYERS)) {
+      expect(rank >= 1 && rank <= 100, company).toBe(
+        !['Apple', 'Meta', 'ServiceNow'].includes(company),
+      );
+      expect(rank <= 103, company).toBe(true);
     }
   });
 
-  it('gives IN only its Workday employers whose address filters no country, by rank (#559)', () => {
-    const india = employersFor('IN', ALL);
+  it('gives IN its own employers by rank, the Workday ones at a site that filters no country (#559)', () => {
+    const india = employersFor('IN', ALL, ABROAD_SITES);
     expect(india.map((e) => e.company)).toEqual(
       Object.entries(IN_EMPLOYERS)
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india.slice(0, 3).map((e) => e.company)).toEqual([
+    expect(india).toHaveLength(55);
+    expect(india.slice(0, 4).map((e) => e.company)).toEqual([
+      'Tata Consultancy Services',
       'Accenture',
-      'Genpact',
-      'DXC Technology',
+      'Infosys',
+      'Cognizant',
     ]);
-    for (const { company, url } of india) {
-      expect('search' in (ALL.find((e) => e.url === url) ?? {}), company).toBe(false);
-      // No query (no location filter), and not a site for the US only (`lateral-us`).
+    for (const { company, url, search } of india) {
+      if (search) continue;
+      // A Workday site: no query (no location filter), and not a site for the US only (`lateral-us`).
+      expect(workdayBoardOf(url), company).toBeDefined();
       expect(new URL(url).search, company).toBe('');
       expect(new URL(url).pathname, company).not.toMatch(/-us$/i);
     }
+    expect(india.filter((e) => !e.search)).toHaveLength(21);
   });
 
   it('never gives IN an address that searches the United States (#559)', () => {
-    const india = new Set(employersFor('IN', ALL).map((e) => e.url));
+    const india = new Set(employersFor('IN', ALL, ABROAD_SITES).map((e) => e.url));
     // The US-only Workday site (Bank of America's `lateral-us`) and every own site whose link
     // searches the United States.
     const usOnly = ALL.filter(
@@ -88,7 +103,15 @@ describe('the employers linked per country (#558)', () => {
     expect(usOnly.map((e) => e.company)).toEqual(
       expect.arrayContaining(['Bank of America', 'JPMorgan Chase', 'Oracle', 'Wipro']),
     );
-    for (const { company, url } of usOnly) expect(india.has(url), company).toBe(false);
+    expect(india.has('https://ghr.wd1.myworkdayjobs.com/lateral-us')).toBe(false);
+    const given = new Map(employersFor('IN', ALL, ABROAD_SITES).map((e) => [e.company, e]));
+    for (const e of usOnly) {
+      // The same page may serve India, with India's filter: never with the US one.
+      const linked = given.get(e.company);
+      const same =
+        linked?.url === e.url && JSON.stringify(linked.search) === JSON.stringify(e.search);
+      expect(same, e.company).toBe(false);
+    }
   });
 });
 
@@ -162,8 +185,11 @@ describe('the UK addresses opened in a browser (#558)', () => {
 
   it('leaves the US addresses as they were', () => {
     const us = new Map(employersFor('US', ALL).map((e) => [e.company, e]));
-    // An employer linked only outside the US is not linked in the US.
-    for (const { company } of ABROAD_SITES) expect(us.has(company), company).toBe(false);
+    // An employer linked only outside the US is not linked in the US. #559: Bank of America is
+    // linked in the US at its Workday site, and in India at its own India address.
+    for (const { company } of ABROAD_SITES) {
+      expect(us.has(company), company).toBe(company === 'Bank of America');
+    }
     const usLinks = Object.fromEntries(
       largeEmployerBridges([...us.values()], { keywords: 'software engineer' }).map((link) => [
         link.company,
@@ -188,6 +214,120 @@ describe('the UK addresses opened in a browser (#558)', () => {
     );
     expect(usLinks['Tata Consultancy Services']).toBe(
       'https://ibegin.tcsapps.com/candidate/next/en-US/landing',
+    );
+  });
+});
+
+/**
+ * #559: each India address as it was opened in a browser on 2026-12-22 and seen to list India's
+ * jobs, for "software engineer" (`docs/studies/india-coverage.md`). TCS's, Infosys' and Flipkart's
+ * take no keywords.
+ */
+const CHECKED_IN: Readonly<Record<string, string>> = {
+  Google:
+    'https://www.google.com/about/careers/applications/jobs/results/?q=software%20engineer&location=India',
+  Microsoft: 'https://apply.careers.microsoft.com/careers?query=software%20engineer&location=India',
+  Apple: 'https://jobs.apple.com/en-in/search?search=software%20engineer&location=india-INDC',
+  Meta: 'https://www.metacareers.com/jobsearch/?q=software%20engineer&offices[0]=Bangalore%2C%20India&offices[1]=Hyderabad%2C%20India&offices[2]=Gurgaon%2C%20India&offices[3]=Mumbai%2C%20India',
+  Amazon: 'https://www.amazon.jobs/en/search?base_query=software%20engineer&country=IND',
+  IBM: 'https://www.ibm.com/careers/search?q=software%20engineer&field_keyword_05[0]=India',
+  'JPMorgan Chase':
+    'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?keyword=software%20engineer&location=India',
+  Oracle:
+    'https://careers.oracle.com/en/sites/jobsearch/jobs?keyword=software%20engineer&location=India',
+  'Dell Technologies':
+    'https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs?keyword=software%20engineer&location=India',
+  'Goldman Sachs':
+    'https://hdpc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LateralHiring/jobs?keyword=software%20engineer&location=India',
+  'American Express':
+    'https://careers.americanexpress.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=India',
+  Zensar:
+    'https://fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=India',
+  Hexaware:
+    'https://jobs.hexaware.com/#en/sites/CX_1/jobs?keyword=software%20engineer&location=India',
+  Wipro: 'https://careers.wipro.com/search/?q=software%20engineer&locationsearch=India',
+  HCLTech:
+    'https://careers.hcltech.com/search/?q=software%20engineer&searchResultView=LIST&facetFilters=%7B%22custCountryRegion%22%3A%5B%22India%22%5D%7D',
+  EY: 'https://careers.ey.com/ey/search/?q=software%20engineer&optionsFacetsDD_country=IN',
+  HSBC: 'https://apply.careers.hsbc.com/search/?q=software%20engineer&locationsearch=India',
+  Birlasoft: 'https://jobs.birlasoft.com/search/?q=software%20engineer&locationsearch=India',
+  SAP: 'https://jobs.sap.com/en/jobs/?search=software%20engineer&country=India',
+  ServiceNow: 'https://careers.servicenow.com/jobs/?search=software%20engineer&country=India',
+  Deloitte: 'https://usijobs.deloitte.com/en_US/careersUSI/SearchJobs/software%20engineer',
+  'Tata Consultancy Services':
+    'https://ibegin.tcsapps.com/candidate/next/en-IN/jobs/search?page=1&size=10&regular=true&walkin=true&sort=relevance%20desc',
+  Cognizant:
+    'https://careers.cognizant.com/india-en/jobs/?keyword=software%20engineer&location=India&cname=India&ccode=IN',
+  'NTT DATA': 'https://careers-inc.nttdata.com/search/?q=software%20engineer&locationsearch=India',
+  PwC: 'https://jobs-ta.pwc.com/global/en/ac-india-job-search?keywords=software%20engineer',
+  'UnitedHealth Group':
+    'https://careers.unitedhealthgroup.com/search-jobs/software%20engineer/India/34088/1/2/1269750/22/79/50/2',
+  Infosys: 'https://career.infosys.com/jobs?companyhiringtype=IL&countrycode=IN',
+  Bosch: 'https://jobs.bosch.com/en/?country=in&search=software%20engineer',
+  'Bank of America':
+    'https://careers.bankofamerica.com/en-us/job-search?ref=search&start=0&rows=10&search=jobsByLocation&keywords=software%20engineer&searchstring=India',
+  'Standard Chartered':
+    'https://jobs.standardchartered.com/search/?q=software%20engineer&locationsearch=India',
+  BNY: 'https://eofe.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/BNY-Careers/jobs?keyword=software%20engineer&location=India',
+  Flipkart: 'https://www.flipkartcareers.com/jobslist',
+  Ericsson: 'https://ericsson.eightfold.ai/careers?query=software%20engineer&location=India',
+  'Publicis Sapient':
+    'https://careers.publicissapient.com/job-search?keyword=software%20engineer&country=India',
+};
+
+describe('the India addresses opened in a browser (#559)', () => {
+  const india = employersFor('IN', ALL, ABROAD_SITES);
+  const links = largeEmployerBridges(india, { keywords: 'software engineer' });
+
+  it('gives each one for IN, as it was opened', () => {
+    expect(Object.keys(CHECKED_IN)).toHaveLength(34);
+    const given = Object.fromEntries(links.map((link) => [link.company, link.url]));
+    for (const [company, url] of Object.entries(CHECKED_IN)) {
+      expect(given[company], company).toBe(url);
+    }
+  });
+
+  it('never gives IN an address that searches the United States or a Workday site in place of its own', () => {
+    for (const link of links) expect(link.url, link.company).not.toMatch(/United(%20| )States/);
+    for (const company of Object.keys(CHECKED_IN)) {
+      const url = links.find((link) => link.company === company)?.url ?? '';
+      expect(url, company).not.toMatch(/myworkday/i);
+    }
+    // Bank of America at its India address, not its US-only Workday site.
+    expect(links.filter((link) => link.company === 'Bank of America')).toHaveLength(1);
+  });
+
+  it('leaves the US and UK addresses as they were', () => {
+    // The same lists without any India address: every US and UK link stays the same.
+    const withoutIn = <T extends { abroad?: Record<string, unknown> }>(list: readonly T[]) =>
+      list.map((e) => {
+        if (!e.abroad) return e;
+        const { IN: _india, ...rest } = e.abroad;
+        return { ...e, abroad: rest };
+      });
+    const before = withoutIn(ALL) as readonly ListedEmployer[];
+    const beforeAbroad = withoutIn(ABROAD_SITES) as typeof ABROAD_SITES;
+    const built = (employers: readonly LinkedEmployer[]) =>
+      largeEmployerBridges(employers, { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]);
+    expect(built(employersFor('US', ALL))).toEqual(built(employersFor('US', before)));
+    expect(built(employersFor('GB', ALL, ABROAD_SITES))).toEqual(
+      built(employersFor('GB', before, beforeAbroad)),
+    );
+    const us = Object.fromEntries(built(employersFor('US', ALL)));
+    const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
+    expect(withIn).toHaveLength(19);
+    // An employer linked only outside the US is still not linked in the US.
+    for (const { company } of ABROAD_SITES) {
+      if (company !== 'Bank of America') expect(us[company], company).toBeUndefined();
+    }
+    expect(us.Wipro).toBe(
+      'https://careers.wipro.com/search/?q=software%20engineer&locationsearch=United%20States',
+    );
+    expect(us['Bank of America']).toBe(
+      'https://ghr.wd1.myworkdayjobs.com/lateral-us?q=software%20engineer',
     );
   });
 });
