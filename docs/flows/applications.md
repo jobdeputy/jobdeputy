@@ -136,6 +136,7 @@ A row opens its job over the table (#121), at `/applications/<jobId>`: the same 
 | What | Where |
 |---|---|
 | A change to what it was sent with (#125) | `PUT /me/jobs/{jobId}/sent` (web only): another ready résumé of the company or letter for the job, or none; the job and both versions' marks in one transaction, audited `job.sent_changed` |
+| When to follow up, and the contact (#555) | `PUT /me/jobs/{jobId}/follow-up` (web only): `jobs` `followUp`, replaced whole over the one the person saw (409 `follow-up-changed` otherwise), audited `job.follow_up_changed` without the contact. `followUpDate` (`packages/shared`) gives the day: 7 days after the day they applied, in their time zone, unless the person set another, and none past the `applied` stage |
 | The files it was sent with, downloaded from Applications' Sent with column (#125) | `GET /me/tailorings/{appliedResumeId}`, `GET /me/cover-letters/{appliedCoverLetterId}`: 5-minute S3 links read on the click (404 when no longer kept) |
 | The stage, when applied, the résumé and cover letter used | `jobs` item: `status`, `appliedAt`, `stageAt`, `appliedResumeId`, `appliedCoverLetterId`; the versions' `appliedJobIds` |
 | Applied jobs, newest first | `jobs` GSI `applied` (`userId`, `appliedAt`), keys only |

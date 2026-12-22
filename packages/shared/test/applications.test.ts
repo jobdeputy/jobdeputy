@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cooldownUntil, crawlLimitsConfig, DEFAULT_CRAWL_LIMITS } from '../src/index.js';
+import {
+  cooldownUntil,
+  crawlLimitsConfig,
+  DEFAULT_CRAWL_LIMITS,
+  followUpDate,
+} from '../src/index.js';
 
 const NOW = new Date('2026-10-10T12:00:00.000Z');
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
@@ -41,5 +46,36 @@ describe('the cooldown rule in the admin limits', () => {
     expect(with_({ applyCooldownDays: 0 })).toBe(false);
     expect(with_({ applyCooldownDays: 366 })).toBe(false);
     expect(with_({ applyCompanyLimit: 1, applyCooldownDays: 365 })).toBe(true);
+  });
+});
+
+describe('followUpDate (#555)', () => {
+  const job = { status: 'applied', appliedAt: '2026-10-28T23:30:00.000Z' } as const;
+
+  it('7 days after applying, else the person’s own date, else none when turned off', () => {
+    expect(followUpDate(job, 'UTC')).toBe('2026-11-04');
+    expect(followUpDate({ ...job, followUp: {} }, 'UTC')).toBe('2026-11-04');
+    expect(followUpDate({ ...job, followUp: { on: '2026-12-01' } }, 'UTC')).toBe('2026-12-01');
+    expect(followUpDate({ ...job, followUp: { on: 'none' } }, 'UTC')).toBeUndefined();
+  });
+
+  it('counts from the day the person applied where they are, not the UTC day', () => {
+    const at = (appliedAt: string, zone: string) => followUpDate({ ...job, appliedAt }, zone);
+    // 28 October, 20:00 in California; 29 October, 04:00 in India.
+    expect(at('2026-10-29T03:00:00.000Z', 'America/Los_Angeles')).toBe('2026-11-04');
+    expect(at('2026-10-28T22:30:00.000Z', 'Asia/Kolkata')).toBe('2026-11-05');
+    // Over the clocks going back (1 November), and into another year.
+    expect(at('2026-10-31T06:30:00.000Z', 'America/Los_Angeles')).toBe('2026-11-06');
+    expect(at('2026-12-28T12:00:00.000Z', 'UTC')).toBe('2027-01-04');
+  });
+
+  it('none for a job not waiting for a reply, or with no applied date', () => {
+    for (const status of ['new', 'interviewing', 'offer', 'rejected', 'withdrawn'] as const) {
+      expect(
+        followUpDate({ ...job, status, followUp: { on: '2026-12-01' } }, 'UTC'),
+      ).toBeUndefined();
+    }
+    expect(followUpDate({ status: 'applied' }, 'UTC')).toBeUndefined();
+    expect(followUpDate({ status: 'applied', appliedAt: 'soon' }, 'UTC')).toBeUndefined();
   });
 });

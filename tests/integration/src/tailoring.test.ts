@@ -347,6 +347,14 @@ describe('tailored résumés (deployed)', () => {
     });
     expect(wrong.status).toBe(400);
     expect(wrong.body.code).toBe('invalid-version');
+    // #555: when to follow up, and the contact; a second change over an old one is refused.
+    const followUp = { on: '2030-01-15', contact: { name: 'Sam Example' }, savedAt: null };
+    const reminded = await callApi(api, 'PUT', `me/jobs/${jobId}/follow-up`, token, followUp);
+    ok(reminded, 200);
+    expect(reminded.body.followUp).toMatchObject({ on: followUp.on, contact: followUp.contact });
+    const overwrite = await callApi(api, 'PUT', `me/jobs/${jobId}/follow-up`, token, followUp);
+    expect(overwrite.status).toBe(409);
+    expect(overwrite.body.code).toBe('follow-up-changed');
     const undone = await callApi(api, 'PUT', `me/jobs/${jobId}/stage`, token, {
       stage: 'new',
       from: 'applied',
@@ -354,6 +362,7 @@ describe('tailored résumés (deployed)', () => {
     ok(undone, 200);
     expect(undone.body).not.toHaveProperty('appliedResumeId');
     expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
+    expect(undone.body).not.toHaveProperty('followUp');
 
     // #124: the user's own edit of the ready version: a new version, scored and rendered by the
     // worker with no model call (the AI usage doesn't move), its files from the edited text.

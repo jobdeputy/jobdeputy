@@ -4,6 +4,7 @@ import type {
   CooldownHold,
   CrawlSettings,
   DailyPicks,
+  FollowUpResult,
   Job,
   SentResult,
   StageGuard,
@@ -20,7 +21,7 @@ import {
 } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, type Mock, vi } from 'vitest';
 import {
   COMPANY_PAGE_READS,
   changeStage,
@@ -84,6 +85,13 @@ const job = (over: Partial<Job> = {}): Job => ({
   ...over,
 });
 
+/** #555: a follow-up as kept, its contact another person's details. */
+const FOLLOW_UP = {
+  on: '2026-10-20',
+  contact: { name: 'Robin Recruiter', email: 'robin@example.com' },
+  savedAt: '2026-10-10T12:00:00.000Z',
+};
+
 function deps(
   over: Partial<JobsDeps['repo']> = {},
   shown: CompanyShown[] = [],
@@ -98,6 +106,12 @@ function deps(
       async (): Promise<SentResult> => ({
         kind: 'ok',
         job: job({ status: 'applied', appliedResumeId: 'R1' }),
+      }),
+    ),
+    setFollowUp: vi.fn(
+      async (): Promise<FollowUpResult> => ({
+        kind: 'ok',
+        job: job({ status: 'applied', followUp: FOLLOW_UP }),
       }),
     ),
     listApplied: vi.fn(
@@ -1340,6 +1354,91 @@ describe('GET /me/applications (#52)', () => {
       );
       expect(res.statusCode, JSON.stringify(query)).toBe(400);
     }
+  });
+});
+
+describe('PUT /me/jobs/{jobId}/follow-up (#555)', () => {
+  const body = { on: '2026-10-20', contact: FOLLOW_UP.contact, savedAt: null };
+  const put = (value: unknown, d = deps(), scope = WEB_SCOPE) =>
+    route(
+      event(
+        'PUT /me/jobs/{jobId}/follow-up',
+        { pathParameters: { jobId: J1 }, body: JSON.stringify(value) },
+        'user-a',
+        scope,
+      ),
+      d,
+    );
+
+  it('saves the date and the contact, audited without the contact', async () => {
+    const d = deps();
+    const res = await put(body, d);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body as string)).toMatchObject({ followUp: FOLLOW_UP });
+    expect(d.repo.setFollowUp).toHaveBeenCalledWith('user-a', J1, body, expect.anything());
+    const audit = (d.repo.setFollowUp as Mock).mock.calls[0]?.[3];
+    expect(audit.entry).toMatchObject({
+      name: 'job.follow_up_changed',
+      detail: { on: '2026-10-20' },
+    });
+    expect(JSON.stringify(audit)).not.toMatch(/robin/i);
+    // The date as it was, and no reminder at all.
+    expect((await put({ ...body, on: null, contact: null })).statusCode).toBe(200);
+    expect((await put({ ...body, on: 'none' })).statusCode).toBe(200);
+  });
+
+  it('400 for a date, an address or a link that isn’t one, or anything else', async () => {
+    for (const bad of [
+      {},
+      { ...body, on: '20 October' },
+      { ...body, on: '2026-02-31' },
+      { ...body, contact: { email: 'robin' } },
+      { ...body, contact: { link: 'javascript:alert(1)' } },
+      { ...body, contact: { link: 'http://example.com' } },
+      { ...body, contact: { phone: '1' } },
+      { ...body, savedAt: 'yesterday' },
+    ]) {
+      const d = deps();
+      expect((await put(bad, d)).statusCode, JSON.stringify(bad)).toBe(400);
+      expect(d.repo.setFollowUp).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says why a change is refused, with the job as it is now', async () => {
+    const now = job({ status: 'applied', followUp: FOLLOW_UP });
+    const answers: [FollowUpResult, number, string | undefined][] = [
+      [{ kind: 'not-found' }, 404, undefined],
+      [{ kind: 'not-applied', job: job() }, 409, 'not-applied'],
+      [{ kind: 'conflict', job: now }, 409, 'follow-up-changed'],
+    ];
+    for (const [answer, status, code] of answers) {
+      const res = await put(body, deps({ setFollowUp: vi.fn(async () => answer) }));
+      expect(res.statusCode).toBe(status);
+      if (code) expect(JSON.parse(res.body as string).code).toBe(code);
+    }
+  });
+
+  it('only the web app reads or changes it: never the extension or an assistant', async () => {
+    const kept = job({ status: 'applied', followUp: FOLLOW_UP });
+    const d = deps({
+      get: vi.fn(async () => kept),
+      list: vi.fn(async () => ({ items: [kept] })),
+      listApplied: vi.fn(async () => ({ items: [kept] })),
+    });
+    const read = async (routeKey: string, scope: string) =>
+      (await route(event(routeKey, { pathParameters: { jobId: J1 } }, 'user-a', scope), d))
+        .body as string;
+    for (const routeKey of ['GET /me/applications', 'GET /me/jobs/{jobId}']) {
+      expect(await read(routeKey, WEB_SCOPE), routeKey).toContain('robin@example.com');
+      for (const scope of [EXTENSION_SCOPE, 'openid email']) {
+        expect(await read(routeKey, scope), `${routeKey} ${scope}`).not.toMatch(/robin|followUp/i);
+      }
+    }
+    expect(await read('GET /me/jobs', 'openid email')).not.toMatch(/robin|followUp/i);
+    for (const scope of [EXTENSION_SCOPE, 'openid email']) {
+      expect((await put(body, d, scope)).statusCode).toBe(403);
+    }
+    expect(d.repo.setFollowUp).not.toHaveBeenCalled();
   });
 });
 

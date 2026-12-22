@@ -4,6 +4,8 @@ import {
   APPLIED_INDEX,
   type BroughtOrigin,
   type EmployerSponsor,
+  type FollowUp,
+  type FollowUpBody,
   JOB_SUMMARY_FIELDS,
   type JobStage,
 } from '@jobdeputy/shared';
@@ -248,6 +250,8 @@ export interface Job extends JobPosting {
   appliedResumeId?: string;
   /** #125: the cover letter the job had when the user applied (`materials.coverLetterDocumentId`). */
   appliedCoverLetterId?: string;
+  /** #555: when to follow up and the person's contact there (removed on undo). */
+  followUp?: FollowUp;
   /**
    * #273: the application packet an assistant applied with (record_application), copied from
    * `usage` `PACKET#` when the apply is recorded: the evidence #248's streak compares, kept as
@@ -344,6 +348,13 @@ export interface AppliedCursor {
 
 /** Writes at the same time while saving one crawl's jobs: fast, and gentle on the table. */
 export const SAVE_CONCURRENCY = 10;
+/** #555: what `setFollowUp` did; with the job as it is now. */
+export type FollowUpResult =
+  | { kind: 'ok'; job: Job }
+  | { kind: 'not-found' }
+  | { kind: 'not-applied'; job: Job }
+  | { kind: 'conflict'; job: Job };
+
 /** #49: the fields a list of jobs shows (`JOB_SUMMARY_FIELDS` in packages/shared). */
 export const SUMMARY_FIELDS = JOB_SUMMARY_FIELDS satisfies readonly (keyof Job)[];
 
@@ -1132,6 +1143,13 @@ export class JobRepository {
         values[key] = was;
       }
     }
+    // #555: and its follow-up, so one saved meanwhile is never erased by an undo unseen, nor missing
+    // from the job returned: the change is tried again on the job as it is now.
+    if (job.followUp === undefined) conditions.push('attribute_not_exists(followUp)');
+    else {
+      conditions.push('followUp.savedAt = :wasFollowUp');
+      values[':wasFollowUp'] = job.followUp.savedAt;
+    }
     // #518: a matched brought job's cooldown items include its board's, chosen by its match as
     // read: that match changed meanwhile fails the write, and the change is tried again from a
     // fresh read (each value a scalar, as dropMatchedApply compares them). Without a board item
@@ -1148,11 +1166,18 @@ export class JobRepository {
     // #125: the versions this change records (applying) or lets go (undoing an apply).
     let versions: string[] = [];
     if (change.stage === 'new') {
-      remove.push('appliedAt', 'appliedResumeId', 'appliedCoverLetterId', 'appliedPacket');
+      remove.push(
+        'appliedAt',
+        'appliedResumeId',
+        'appliedCoverLetterId',
+        'appliedPacket',
+        'followUp',
+      );
       delete saved.appliedAt;
       delete saved.appliedResumeId;
       delete saved.appliedCoverLetterId;
       delete saved.appliedPacket;
+      delete saved.followUp;
       versions = [job.appliedResumeId, job.appliedCoverLetterId].filter(
         (id): id is string => id !== undefined,
       );
@@ -1415,6 +1440,57 @@ export class JobRepository {
     // As it is now (its stage may have moved meanwhile).
     const now = await this.getConsistent(userId, jobId);
     return now ? { kind: 'ok', job: now } : { kind: 'not-found' };
+  }
+
+  /**
+   * #555: when to follow up on an applied job and its contact, replaced whole, with the audit entry
+   * in the same transaction. `savedAt` is the one the person saw: another saved meanwhile (or the
+   * apply undone) is refused, never overwritten. A stage moved meanwhile is no conflict.
+   */
+  async setFollowUp(
+    userId: string,
+    jobId: string,
+    { on, contact, savedAt }: FollowUpBody,
+    audit: AuditWrite,
+  ): Promise<FollowUpResult> {
+    const at = this.now();
+    const now = at.toISOString();
+    const followUp: FollowUp = {
+      ...(on !== null ? { on } : {}),
+      ...(contact && Object.keys(contact).length > 0 ? { contact } : {}),
+      savedAt: now,
+    };
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId, jobId },
+              UpdateExpression: 'SET followUp = :followUp, updatedAt = :now',
+              ConditionExpression: `attribute_exists(userId) AND #status <> :new AND ${
+                savedAt === null ? 'attribute_not_exists(followUp)' : 'followUp.savedAt = :savedAt'
+              }`,
+              ExpressionAttributeNames: { '#status': 'status' },
+              ExpressionAttributeValues: {
+                ':new': 'new',
+                ':followUp': followUp,
+                ':now': now,
+                ...(savedAt === null ? {} : { ':savedAt': savedAt }),
+              },
+            },
+          },
+          auditPut(audit, userId, at),
+        ],
+      });
+    } catch (error) {
+      if (cancellationCodes(error)?.[0] !== 'ConditionalCheckFailed') throw error;
+      const job = await this.getConsistent(userId, jobId);
+      if (!job) return { kind: 'not-found' };
+      return { kind: job.status === 'new' ? 'not-applied' : 'conflict', job };
+    }
+    const job = await this.getConsistent(userId, jobId);
+    return job ? { kind: 'ok', job } : { kind: 'not-found' };
   }
 
   /**

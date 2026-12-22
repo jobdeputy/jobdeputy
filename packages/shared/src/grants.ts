@@ -229,6 +229,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'DELETE /me/jobs/{jobId}/catalog-ref': PERSON,
   'PUT /me/jobs/{jobId}/stage': { scope: 'applications:write' },
   'PUT /me/jobs/{jobId}/sent': PERSON,
+  // #555: the person's reminder and their note of another person: never an assistant's.
+  'PUT /me/jobs/{jobId}/follow-up': PERSON,
   'GET /me/applications': read('applications:read'),
   'GET /me/tailorings': read('documents:read'),
   'POST /me/tailorings': PERSON,
