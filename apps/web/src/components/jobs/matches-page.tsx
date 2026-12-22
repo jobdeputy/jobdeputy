@@ -1,3 +1,4 @@
+import { FirstJobs } from '@/components/jobs/first-jobs.tsx';
 import { useListVersion, useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { LookingFor } from '@/components/jobs/looking-for.tsx';
 import { MatchesList } from '@/components/jobs/matches-list.tsx';
@@ -12,7 +13,7 @@ const text = copy.matchesPage;
  * The Matches tab (#52), where the app opens: the jobs not applied to yet (MatchesList), read
  * again whenever a crawl's work ends, and in place as a list run's companies are read, so a link
  * given in Search shows here as it is read. #548: while it has no jobs (as right after the set-up),
- * "Your deputy is looking for" (LookingFor) comes first.
+ * "Your deputy is looking for" (LookingFor) comes first, then a few open jobs that fit (FirstJobs).
  */
 export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
@@ -20,7 +21,8 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
   useRenderAtDeadline(crawl);
   const listVersion = useListVersion(latest);
   // The list's own read (the same query): no second request.
-  const empty = useMatches(listVersion).data?.jobs.length === 0;
+  const matches = useMatches(listVersion);
+  const empty = matches.data?.jobs.length === 0;
   return (
     // Wide enough for the table beside a job's pane; the intro keeps its measure.
     <div className="grid w-full max-w-[1240px] content-start gap-8">
@@ -35,8 +37,9 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
       </div>
       {empty && (
         // The intro's measure: a few facts and tags, not a table.
-        <div className="max-w-[880px]">
+        <div className="grid max-w-[880px] gap-8">
           <LookingFor />
+          <FirstJobs latest={crawl} upToDate={matches.isSuccess && !matches.isFetching} />
         </div>
       )}
       <MatchesList

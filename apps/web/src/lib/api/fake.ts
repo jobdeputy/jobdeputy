@@ -1648,6 +1648,17 @@ export function createFakeApi({
           cooldown: { limit: DEFAULT_APPLY_COMPANY_LIMIT, days: DEFAULT_APPLY_COOLDOWN_DAYS },
         } as T;
       }
+      if (path === '/me/first-jobs' && method === 'GET') {
+        // #548: open jobs for the first job title, as the API (synthetic employers).
+        const { roles: mine } = await this.request<{ roles: { title: string }[] }>(
+          'GET',
+          '/me/roles',
+        );
+        const title = mine[0]?.title;
+        return {
+          jobs: title ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })) : [],
+        } as T;
+      }
       if (path.startsWith('/me/employer-links?') && method === 'GET') {
         // #634: large employers to link to, six at a time, as the API (synthetic ones).
         const offset = Number(new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('offset'));
@@ -2061,6 +2072,35 @@ What we look for
 - 5+ years building backend systems
 - Experience with TypeScript, Node.js and AWS
 - Clear writing, and care for the people who use what you build`;
+
+/** #548: `GET /me/first-jobs`' jobs (synthetic), each titled after the person's first job title. */
+const FIRST_JOBS = [
+  {
+    title: (role: string) => `${role}, Platform`,
+    companyName: 'Fabrikam',
+    jobUrl: 'https://boards.greenhouse.io/fabrikam/jobs/4100001',
+    locations: ['Seattle, WA'],
+    workplace: 'hybrid',
+    postedAt: '2026-12-18T00:00:00.000Z',
+    firstSeenAt: '2026-12-18T00:00:00.000Z',
+  },
+  {
+    title: (role: string) => role,
+    companyName: 'Tailspin Toys',
+    jobUrl: 'https://jobs.lever.co/tailspin/0b1c2d3e-0000-4000-8000-000000000002',
+    locations: ['United States'],
+    workplace: 'remote',
+    postedAt: '2026-12-16T00:00:00.000Z',
+    firstSeenAt: '2026-12-16T00:00:00.000Z',
+  },
+  {
+    title: (role: string) => `${role}, Payments`,
+    companyName: 'Woodgrove Bank',
+    jobUrl: 'https://boards.greenhouse.io/woodgrove/jobs/4100003',
+    locations: ['New York, NY', 'Austin, TX'],
+    firstSeenAt: '2026-12-15T00:00:00.000Z',
+  },
+];
 
 /** #634: `GET /me/employer-links`' employers (synthetic). */
 const LARGE_EMPLOYERS = [

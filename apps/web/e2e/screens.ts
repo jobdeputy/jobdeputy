@@ -138,6 +138,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toLookingForEdit,
   },
+  // #548: right after the set-up: open jobs that fit, each to open or to add.
+  {
+    name: 'matches-first-jobs',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toFirstJobs,
+  },
   { name: 'search', path: '/', open: 'Get started free', still: true, steps: toSearch },
   // #498: Search's Also search here: Amazon's own search with the person's filters, in the
   // window (the block scrolled into view).
@@ -1226,6 +1234,16 @@ async function toLookingForEdit(page: Page) {
   const card = page.getByRole('region', { name: 'Your deputy is looking for' });
   await card.getByRole('button', { name: 'Edit Job titles' }).click();
   await card.getByRole('button', { name: 'Save' }).waitFor();
+}
+
+/** #548: the empty Matches tab, its open jobs listed. */
+async function toFirstJobs(page: Page) {
+  await toJobs(page);
+  const jobs = page.getByRole('region', { name: 'Open jobs that fit' });
+  await jobs
+    .getByRole('button', { name: /^Add to Matches: / })
+    .first()
+    .waitFor();
 }
 
 /** A jobs tab (#52), from the tab row. */

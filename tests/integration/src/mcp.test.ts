@@ -123,6 +123,7 @@ describe('the MCP server (#122, deployed)', () => {
       version: 0,
       firstName: 'Ada',
       lastName: 'Lovelace',
+      location: { country: 'US' },
     });
     expect(mine.status).toBe(200);
     expect(await call('get_profile')).toMatchObject({ version: 1, firstName: 'Ada' });
@@ -173,6 +174,12 @@ describe('the MCP server (#122, deployed)', () => {
       roles: [{ title: 'Software Engineer', altTitles: ['SDE'], seniority: ['senior'] }],
     });
     expect((await callApi(api, 'GET', 'me/roles', bob.accessToken)).body.roles).toEqual([]);
+    // #548: the web app's first jobs, now that she has a role and a country: her saved answers and
+    // the catalog's switches, read with that function's own rights (one missing is a 500). A test
+    // stack's catalog is off, so there are none.
+    const first = await callApi(api, 'GET', 'me/first-jobs', alice.accessToken);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toEqual({ jobs: [] });
     // #619: a search that names only a country uses them, and says so.
     expect(await save('search_jobs', { country: 'ZZ' })).toMatchObject({
       savedFilters: {

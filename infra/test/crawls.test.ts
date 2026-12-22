@@ -249,6 +249,28 @@ describe('crawl pipeline (T06b)', () => {
     ]);
   });
 
+  it('lets the first jobs only read: what the person saved, and the published catalog (#548)', () => {
+    const statements = statementsFor('FirstJobsApi');
+    expect(actionsOn(statements, 'UsersTable')).toEqual(['dynamodb:GetItem']);
+    expect(actionsOn(statements, 'PreferencesTable')).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+    ]);
+    expect([...new Set(statements.flatMap((s) => [s.Action].flat()))].sort()).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      's3:GetObject',
+      's3:ListBucket',
+      'ssm:GetParameter',
+    ]);
+    // Of the bucket, the published files alone: no résumé, no description.
+    const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
+    for (const statement of s3) {
+      expect(JSON.stringify(statement)).toContain('catalog/snapshots/v1/*');
+    }
+    expect(JSON.stringify(s3).match(/catalog\/[a-z]+/g)).toHaveLength(2);
+  });
+
   it('lets the audit API only read the audit table', () => {
     const audit = statementsFor('AuditApiFn');
     expect(

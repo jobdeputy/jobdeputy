@@ -222,6 +222,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/matches': read('jobs:read'),
   // #634: employers' career sites to link to (nothing of the person's).
   'GET /me/employer-links': read('jobs:read'),
+  // #548: the web app's empty Matches tab only (an assistant has search_jobs).
+  'GET /me/first-jobs': PERSON,
   'GET /me/jobs': read('jobs:read'),
   'GET /me/jobs/{jobId}': read('jobs:read'),
   // #385: a brought job is a search of one job (#386's tool hands one over with this scope).

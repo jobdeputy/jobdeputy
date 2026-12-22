@@ -6,6 +6,7 @@ import {
   type SnapshotLine,
   shardKey,
   shardNames,
+  textRefusesSponsorship,
 } from '@jobdeputy/catalog';
 import {
   type FilterJob,
@@ -97,6 +98,10 @@ export interface CatalogSearch {
   wanted?: FilterProfile | undefined;
   remote?: boolean | undefined;
   sponsor?: SponsorFilter | undefined;
+  /** #548: countries where the person needs sponsorship: no job there whose text refuses it. */
+  needsSponsorshipIn?: readonly string[] | undefined;
+  /** #548: only jobs whose link this accepts (one that a search of that link can bring in). */
+  link?: ((jobUrl: string) => boolean) | undefined;
   offset?: number | undefined;
   limit?: number | undefined;
 }
@@ -323,6 +328,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (places.length === 0 ||
         places.some((place) => have.places.some((said) => holds(said, place)))) &&
       holds(have.text, words) &&
+      !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
+      (search.link === undefined || search.link(job.jobUrl)) &&
       // Last: it reads the most of a job.
       (judge === undefined || judge({ ...job, ...facts }).state === 'candidate');
 

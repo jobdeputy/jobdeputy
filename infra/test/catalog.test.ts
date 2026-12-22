@@ -994,6 +994,8 @@ describe('the catalog tables (#369)', () => {
       'CrawlsApiFnServiceRoleDefaultPolicy',
       // #551: the daily picks do nothing while the catalog is off.
       'DailyPicksWorkerFnServiceRoleDefaultPolicy',
+      // #548: the first jobs, none while the catalog is off.
+      'FirstJobsApiFnServiceRoleDefaultPolicy',
       // #385: whether a brought job's match may be shown.
       'JobsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',

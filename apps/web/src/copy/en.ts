@@ -1377,6 +1377,21 @@ export const en = {
       retry: 'Try again',
       loading: 'Loading what your deputy looks for',
     },
+    /** #548: under it, open jobs JobDeputy already holds that fit the job titles. */
+    firstJobs: {
+      title: 'Open jobs that fit',
+      line: 'From employers’ own careers pages. Add the ones you like, and your deputy checks how well they fit.',
+      newTab: '(opens in a new tab)',
+      posted: 'Posted {date}',
+      add: 'Add to Matches',
+      addLabel: 'Add to Matches: {title} at {company}',
+      adding: 'Adding…',
+      reading: 'Your deputy is reading {title}. It lands here in a moment.',
+      /** Its search ended without it: closed meanwhile, or not a fit after all. */
+      notKept:
+        '{title} wasn’t added: it may have closed, or it doesn’t fit your settings. Its posting says more.',
+      failed: '{title} couldn’t be read just now. You can still open its posting.',
+    },
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */
     list: {
       title: 'Your matches',

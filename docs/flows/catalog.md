@@ -362,6 +362,28 @@ The snapshots' first reader is the MCP server's `search_jobs` (`apps/api/src/cat
 - **How it reads the words asked for:** every word must start a word of the title or the company's name. Common short forms are written out on both sides first (`SHORT_FORMS`), so "sr sde" finds "Senior Software Engineer" and "software engineer" finds "SDE II". The relevance filter reads the same short forms in a job title (`CANONICAL` in `job-filter.ts`; a test holds the two together), so a saved role never drops what the words found.
 - **Its rights:** read `catalog/snapshots/v1/*` and list that prefix. No catalog table, no description, no archive.
 
+#### The first jobs (#548)
+
+Right after the set-up a person has no matches. The empty Matches tab then lists up to five open jobs that fit, from the same search:
+
+```mermaid
+sequenceDiagram
+  participant W as Web app (empty Matches)
+  participant F as first-jobs function
+  participant D as DynamoDB (preferences, users)
+  participant S as S3 (published snapshots)
+  W->>F: GET /me/first-jobs
+  F->>D: roles, search settings, profile, right-to-work answers
+  F->>S: the country's manifest and files (kept 5 minutes)
+  F-->>W: up to 5 jobs, a different company each while there is one
+  W->>W: Add to Matches: POST /me/crawls with the job's link
+```
+
+- **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
+- **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
+- **It saves nothing.** Add to Matches starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.
+- **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above and the catalog's switches. No write.
+
 ## Jobs people bring themselves
 
 Our crawler reads only sources that allow it. A person may still bring any job they found anywhere. That job is theirs: it is stored in their own data and never copied into the catalog.

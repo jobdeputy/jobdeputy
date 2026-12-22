@@ -90,6 +90,23 @@ describe('the catalog search (#608)', () => {
     expect([...SEARCH_FAMILIES].sort()).toEqual([...IT_FAMILIES].sort());
   });
 
+  it('leaves out a job whose text refuses sponsorship only in the countries it is needed in (#548)', async () => {
+    const refuses = { facets: { sponsorship: 'not_offered' } };
+    const { search } = searcher(
+      published({ software: [line('1', refuses), line('2', { ...refuses, facets: {} })] }),
+    );
+    expect(ids(await search({ country: 'US' }))).toEqual(['1', '2']);
+    expect(ids(await search({ country: 'US', needsSponsorshipIn: ['GB'] }))).toEqual(['1', '2']);
+    expect(ids(await search({ country: 'US', needsSponsorshipIn: ['GB', 'US'] }))).toEqual(['2']);
+  });
+
+  it('keeps to the links a caller accepts, in its count too (#548)', async () => {
+    const { search } = searcher(published({ software: [line('1'), line('2')] }));
+    const found = await search({ country: 'US', link: (url) => url.endsWith('/2') });
+    expect(ids(found)).toEqual(['2']);
+    expect(found.total).toBe(1);
+  });
+
   it('gives a job’s summary and links, never the catalog’s own fields', async () => {
     const { search } = searcher(
       published({

@@ -1883,6 +1883,45 @@ export class CellStack extends Stack {
       integration: behindApi('AuditIntegration', auditApi.fn),
     });
 
+    // #548: the empty Matches tab's first jobs. A function of its own, which can only read: the
+    // person's roles, settings, profile and right-to-work answers, the catalog's switches and
+    // its published files. Listing that prefix alone tells a file that is not there yet from a
+    // refusal (`CatalogSnapshotStore`).
+    const firstJobsApi = new AppFunction(this, 'FirstJobsApi', {
+      entry: 'apps/api/src/first-jobs.ts',
+      timeout: Duration.seconds(15),
+      // As the MCP server's (#608): a country's published jobs are in memory while filtered.
+      memorySize: 1024,
+      removalPolicy,
+      environment: {
+        USERS_TABLE_NAME: usersTable.tableName,
+        PREFERENCES_TABLE_NAME: preferencesTable.tableName,
+        DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
+        CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
+      },
+    });
+    usersTable.grant(firstJobsApi.fn, 'dynamodb:GetItem');
+    preferencesTable.grant(firstJobsApi.fn, 'dynamodb:GetItem', 'dynamodb:Query');
+    for (const statement of [
+      { actions: ['ssm:GetParameter'], resources: [catalogSwitches.parameterArn] },
+      {
+        actions: ['s3:GetObject'],
+        resources: [documents.bucket.arnForObjects('catalog/snapshots/v1/*')],
+      },
+      {
+        actions: ['s3:ListBucket'],
+        resources: [documents.bucket.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['catalog/snapshots/v1/*'] } },
+      },
+    ]) {
+      firstJobsApi.fn.addToRolePolicy(new PolicyStatement(statement));
+    }
+    httpApi.addRoutes({
+      path: '/me/first-jobs',
+      methods: [HttpMethod.GET],
+      integration: behindApi('FirstJobsIntegration', firstJobsApi.fn),
+    });
+
     const jobsIntegration = behindApi('JobsIntegration', jobsApi.fn);
     httpApi.addRoutes({
       path: '/me/companies',
