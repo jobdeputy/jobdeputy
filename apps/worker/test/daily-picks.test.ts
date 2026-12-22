@@ -15,7 +15,7 @@ import {
 } from '@jobdeputy/shared';
 import { broughtCompanyKey } from '@jobdeputy/shared/brought-job';
 import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { picksTables } from '../../../packages/db/test/picks-tables.js';
 import {
   CHECKED_AT_MOST,
@@ -47,6 +47,11 @@ const H1B = {
 
 /** The catalog's own classifier, made once for the file. */
 const familyOf = roleFamilies();
+// Building it (all the field packs) is a one-time cost of up to seconds on a busy runner: done
+// here, under its own time limit, so it never counts against the first test's 5 s (#705).
+beforeAll(() => {
+  familyOf('Software Engineer');
+}, 60_000);
 
 interface Posting {
   slug: string;
