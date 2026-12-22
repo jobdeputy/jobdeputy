@@ -2975,6 +2975,8 @@ export const en = {
         /** #551: shown to premium accounts only (the daily picks are premium). */
         hint: 'Choose Not looking right now to pause your daily picks. Choose another answer to start them again.',
         notLooking: 'Not looking right now',
+        /** #700: shown to premium accounts only, under the answer. */
+        awayPause: 'Daily picks pause after 30 days away, and start again when you come back.',
         savedMeanwhile: 'Other details were saved meanwhile. Press Save to save this too.',
         changedElsewhere:
           'This answer changed somewhere else. It shows here now: check it, then save.',

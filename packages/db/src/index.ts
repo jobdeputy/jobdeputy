@@ -32,6 +32,7 @@ export * from './daily-picks-switch.js';
 export * from './document-repository.js';
 export * from './grant-repository.js';
 export * from './job-repository.js';
+export * from './last-seen-repository.js';
 export * from './list-run-repository.js';
 export * from './picks-email.js';
 export * from './ping-repository.js';

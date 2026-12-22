@@ -1,6 +1,6 @@
 # Flow: the daily top 3 (#551)
 
-Once a day, each premium account with a saved active role, unless they said they are not looking, gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md), amended 2026-12-22 (#551): premium accounts only. **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
+Once a day, each premium account with a saved active role, unless they said they are not looking or have been away more than 30 days (#700), gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md), amended 2026-12-22 (#551): premium accounts only. **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -13,6 +13,8 @@ flowchart LR
   F[(S3: catalog/snapshots)] -->|#699: the files the roles need,<br/>kept per container| W
   C[(catalog-jobs,<br/>catalog-boards)] -->|each pick read again| W
   W -->|one transaction| U[(usage<br/>PICKS#day, COMPANY#)]
+  V[API: GET /me/profile,<br/>MCP tool calls] -->|#700: at most<br/>once a day| SN[(usage<br/>SEEN)]
+  SN -->|last visit| W
   W --> J[(jobs<br/>pickedOn)]
   W --> A[(audit<br/>picks.saved)]
   W -.->|#546: chose it, picks saved,<br/>email switch on| E[SES as admin@jobdeputy.com]
@@ -25,6 +27,15 @@ flowchart LR
 
 - **Premium accounts** (the Cognito group `premium`): the switch's `audience`, `premium` by default (#551; decision [0035](../decisions/0035-daily-top-3-for-each-person.md#amended-2026-12-22-premium-accounts-only-693)). The worker has no token, so it lists the group (`premiumMembers`, kept 5 minutes). `everyone` is the setting's other choice.
 - **The daily email** goes only with a day's picks, so it is premium too. The Profile page shows Daily email only to the premium tier, read from the person's own token (`useTier`); for display only. The API saves `picksEmail` for anyone: the worker never makes picks, so never sends, for an account the `audience` leaves out, and the API cannot know the `audience` (it is the worker's setting).
+
+## Away for 30 days (#700)
+
+- **A visit** is a signed-in read of the profile (`GET /me/profile`, which the web app makes on every visit) or an MCP tool call the person's grant allows. It is kept as the UTC day in `usage` `SEEN` (`seenOn`, [data-model.md](../data-model.md)).
+- **One write a day at most:** the update's condition refuses a second write the same UTC day, and each API container remembers whom it marked today, so it does not even try again (`seenMarker`). A write that fails is logged as a warning (`Visit not recorded`) and never fails the request; the next visit tries again.
+- **The run** reads `seenOn` once, after eligibility and before anything else of the person: more than 30 days before today (`PICKS_INACTIVE_AFTER_DAYS`) ends it as `inactive`, with nothing saved and no email. Their next visit records today, so the next run (the same day's, if one comes, or the next day's) picks for them again.
+- **No visit recorded** (an account from before #700 that has not visited since) counts as one on 2026-12-22 (`PICKS_SEEN_KEPT_SINCE`): nobody's picks paused the day it shipped, and an account nobody uses pauses 30 days later.
+- **The Profile** tells premium accounts, under Search status: "Daily picks pause after 30 days away, and start again when you come back."
+- **The extension** calls other routes, so using it alone does not count; a person using it also opens the web app to see what it saved.
 
 ## When
 
@@ -63,9 +74,10 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 | What happens | What the run does |
 |---|---|
 | A manifest or a file the person's roles need is damaged, missing or refused; a setting or a table cannot be read | Throws. Nothing is saved; the message is tried again, 3 times in all, then waits in the dead-letter queue |
-| Nothing is published yet for the person's countries, no country saved, no active role, not looking (#549: the profile's `searchStatus` is `not_looking`, chosen on the Profile page), not eligible, switched off | Ends. No day is saved, so a later run that day can still make it |
+| Nothing is published yet for the person's countries, no country saved, no active role, not looking (#549: the profile's `searchStatus` is `not_looking`, chosen on the Profile page), away more than 30 days (#700: `inactive`), not eligible, switched off | Ends. No day is saved, so a later run that day can still make it |
 | Another run saved the day first | Ends: one transaction makes the day, on the condition that there is none |
 | A crawl saved one of the jobs, or changed a company's places, meanwhile | Chooses again from what is there now, 3 times at most |
+| The last visit cannot be read (#700) | Throws, as any table that cannot be read |
 | The account is being deleted | Ends, writing nothing. The picks and their records are in `usage`, `jobs` and `audit`, which deletion erases; its final sweep, 15 minutes later, takes what a run already under way wrote |
 
 ## Where they show
@@ -90,7 +102,7 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 
 ## Cost
 
-For 1,000 people a day (only premium accounts count, #551), an estimate from list prices, not a measurement:
+For 1,000 people a day (only premium accounts who visited in the last 30 days count, #551, #700), an estimate from list prices, not a measurement:
 
 | Part | A person | 1,000 people |
 |---|---|---|
@@ -100,8 +112,10 @@ For 1,000 people a day (only premium accounts count, #551), an estimate from lis
 | SQS, S3 (each container reads a manifest a country and the files of its people's families, #699), the scan of `preferences` | | under $0.002 |
 | **Total** | | **about $0.03 a day, $0.90 a month** |
 | #546's email, to those who chose it: SES at $0.10 per 1,000, one profile read and two SSM reads (cached) | | about $0.10 a day if all 1,000 chose it |
+| #700: a person away 30 days: eligibility, the deletion check and the `SEEN` read (3 read units), no writes | | about $0.0004 a day for 1,000 |
+| #700: the visits: one `SEEN` write a person a day they visit (1 unit), and a refused try for each other API container that sees them that day | | under $0.002 a day for 1,000 visitors |
 
-It grows with the number of people, most of it database writes: about $3 a day, $90 a month, for 100,000. That cost at scale is one reason the picks are for premium accounts only (#551).
+It grows with the number of people who get picks, most of it database writes: about $3 a day, $90 a month, for 100,000. That cost at scale is one reason the picks are for premium accounts only (#551), and why a person away more than 30 days gets none (#700): they cost a few reads, not 22 writes and an email. If half of 100,000 premium accounts were away, about $45 a month, plus about $0.03 a day of visit writes if all 50,000 others came back that day.
 
 Two containers at once take about 3 minutes for 1,000 people.
 
