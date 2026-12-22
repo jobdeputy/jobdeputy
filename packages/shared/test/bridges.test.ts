@@ -772,6 +772,13 @@ describe('large employers’ own searches, not on Workday (#653)', () => {
         'https://fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/jobs?keyword=software%20engineer&location=United%20States',
       Verisk:
         'https://fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+      Staples:
+        'https://fa-exhh-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/StaplesInc/jobs?keyword=software%20engineer&location=United%20States',
+      Nutanix:
+        'https://careers.nutanix.com/en/jobs/?search=software+engineer&country=United+States',
+      NetApp:
+        'https://careers.netapp.com/search-jobs/software%20engineer/United%20States/27600/1/2/6252001/39x76/-98x5/50/2',
+      'Delta Air Lines': 'https://delta.avature.net/en_US/careers/SearchJobs/software%20engineer',
       // These take no search in their address.
       LTIMindtree: 'https://ltm.ripplehire.com/ripplehire/careers',
       LinkedIn: 'https://www.linkedin.com/company/linkedin/jobs/',

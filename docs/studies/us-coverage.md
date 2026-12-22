@@ -20,6 +20,8 @@ Among the 100 largest employers, the share is 36.0% today and 37.0% with what is
 
 **2026-12-22: 20 more links checked in a browser (#557).** Atlassian (103), American Airlines (95), Starbucks (89), EPAM (88), Perficient (87), Citizens (81), John Deere (78), KPMG (77), GlobalLogic (74), Akamai (74), Ericsson (69), Netflix (68), KPIT (64), Nokia (62), Collabera (60), Macy's (59), Visionet (58), Fortinet (57), Photon (55) and Verisk (54) are now linked in the US, at their own job search. Together they add a weight of 1,452 (estimated IT petitions, the number in brackets), about 1.3% of the study's 107,893 petitions. Each address was opened one by one in an ordinary browser, at a person's pace, and seen to list US jobs; no JobDeputy server or worker code calls these sites (a guard test keeps their hosts out of it). Some are weaker than a full search: Atlassian's page seemed to ignore the keywords, KPIT's address searches the word "software", and Visionet's the software category in North America. Like the note above, this is a count by hand; the tables are not measured again.
 
+4 more, checked the same way that day: Staples (53), Nutanix (52), NetApp (51) and Delta Air Lines (48), a weight of 204 (about 0.2% of the petitions).
+
 ## What adds the most
 
 | Action | Employers | Adds | Weighted |
