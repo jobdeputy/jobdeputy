@@ -412,6 +412,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   5: '830ce75115c8c0db',
   // #566: a cloud's solutions architect refuses nearly the same words as software's.
   6: '39b5bf3cd721e1b7',
+  // #379: an architect of a named technology (Salesforce, Java, Workday) is software.
+  7: '7ed63b5f16d50836',
 };
 
 /**

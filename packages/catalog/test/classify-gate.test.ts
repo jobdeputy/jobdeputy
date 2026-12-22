@@ -17,16 +17,15 @@ import { loadLabelledSet, measure, type Scored } from './labelled-set.js';
  * After #515 (rules for IT titles dev's boards left), precision is 99.7% (328/329) and recall
  * 84.5% (328/388); after #379's scope ruling (solutions architects and professional-services
  * engineers are software, and the bare solutions architect r0420 relabelled `it` by it), 99.7%
- * (330/331) and 84.8% (330/389). Recall is still below its target, so it is gated at a floor just under
- * what was measured, to catch a regression; raise it as the pack improves, up to 85%. Never
- * lower a threshold or change a label to make this pass.
+ * (330/331) and 84.8% (330/389); with architects of a named technology (2026-12-22), 99.7%
+ * (332/333) and 85.3% (332/389), so recall meets its target and is gated at it. Never lower a
+ * threshold or change a label to make this pass.
  *
  * Precision depends on how much of the set is IT (28.6% of its rows; a real feed has far less), so
  * the share of non-IT jobs called IT is gated too: 0.11% (1/911) measured, at most 1%.
  */
 const PRECISION_TARGET = 0.95;
 const NOT_CALLED_IT_MAX = 0.01;
-const RECALL_FLOOR = 0.84;
 const RECALL_TARGET = 0.85;
 
 const classify = createClassifier({ packs: FIELD_PACKS, isPlace: isCountryPlace });
@@ -63,8 +62,10 @@ describe('the IT pack on the labelled set (#379)', () => {
     );
   });
 
-  it(`finds the IT jobs: recall at least ${RECALL_FLOOR * 100}% (the target is ${RECALL_TARGET * 100}%)`, () => {
+  it(`finds the IT jobs: recall at least ${RECALL_TARGET * 100}%`, () => {
     const { recall } = measure(rows);
-    expect(recall.value, `recall ${recall.hits}/${recall.of}`).toBeGreaterThanOrEqual(RECALL_FLOOR);
+    expect(recall.value, `recall ${recall.hits}/${recall.of}`).toBeGreaterThanOrEqual(
+      RECALL_TARGET,
+    );
   });
 });
