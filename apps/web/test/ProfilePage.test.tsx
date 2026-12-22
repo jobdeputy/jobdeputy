@@ -638,8 +638,8 @@ describe('Visa sponsorship on the Profile page (#615)', () => {
 
 describe('How actively you’re looking on the Profile page (#549)', () => {
   const label = 'How actively you’re looking';
-  async function onProfile(profile: Record<string, unknown>) {
-    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+  async function onProfile(profile: Record<string, unknown>, premium = false) {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com', premium });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', {
       version: 0,
@@ -681,6 +681,19 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     });
   });
 
+  it('says Not looking right now pauses the daily picks only to premium accounts (#551)', async () => {
+    const hint = /pause your daily picks/;
+    await onProfile({ searchStatus: 'active' }, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
+    expect(await screen.findByText(hint)).toBeTruthy();
+    cleanup();
+
+    await onProfile({ searchStatus: 'active' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Search status' }));
+    await screen.findByLabelText(label);
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
   it('says Not answered when the set-up was skipped, and clears an answer', async () => {
     const api = await onProfile({});
     expect(facts('Search status')).toEqual([`${label}: Not answered`]);
@@ -698,8 +711,21 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
 });
 
 describe('Daily email on the Profile page, in Your search (#546)', () => {
-  it('is off by default, and saves the choice with the rest of the profile kept', async () => {
+  it('shows nothing to a free account: the daily top 3 and its email are premium (#551)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    window.history.replaceState(null, '', '/profile');
+    await renderApp(auth, {}, api);
+    await screen.findByRole('button', { name: 'Edit Search status' });
+    // The tier is read by then (the same fake answers at once); give it a turn to settle.
+    await waitFor(() => expect(auth.tier()).resolves.toBe('free'));
+    expect(screen.queryByRole('heading', { name: 'Daily email' })).toBeNull();
+    expect(screen.queryByText('Email me my daily job picks')).toBeNull();
+  });
+
+  it('is off by default, and saves the choice with the rest of the profile kept', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com', premium: true });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', {
       version: 0,

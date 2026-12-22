@@ -43,8 +43,12 @@ describe('the last 7 picks days (#551)', () => {
 });
 
 describe('the switch (#551)', () => {
-  it('is off, and for everyone once on, unless it says otherwise', () => {
-    expect(dailyPicksSwitch.parse({})).toEqual({ enabled: false, audience: 'everyone' });
+  it('is off, and for premium accounts only once on, unless it says otherwise (#551)', () => {
+    expect(dailyPicksSwitch.parse({})).toEqual({ enabled: false, audience: 'premium' });
+    expect(dailyPicksSwitch.parse({ enabled: true })).toEqual({
+      enabled: true,
+      audience: 'premium',
+    });
     expect(DAILY_PICKS_OFF).toEqual(dailyPicksSwitch.parse({}));
   });
 

@@ -1,6 +1,6 @@
 # Flow: the daily top 3 (#551)
 
-Once a day, each person with a saved active role, unless they said they are not looking, gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md) (proposed). **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
+Once a day, each premium account with a saved active role, unless they said they are not looking, gets up to 3 open jobs from the shared catalog, from 3 different employers, saved to their Matches and marked with the day. No AI is used. Decision: [0035](../decisions/0035-daily-top-3-for-each-person.md), amended 2026-12-22 (#551): premium accounts only. **Built, and off in every environment** ([runbook](../runbooks/daily-picks.md)).
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -20,6 +20,11 @@ flowchart LR
   I -.->|unsubscribe link<br/>signed token| X[API: /email/unsubscribe]
   X --> PR[(users PROFILE<br/>picksEmail: false)]
 ```
+
+## Who
+
+- **Premium accounts** (the Cognito group `premium`): the switch's `audience`, `premium` by default (#551; decision [0035](../decisions/0035-daily-top-3-for-each-person.md#amended-2026-12-22-premium-accounts-only-693)). The worker has no token, so it lists the group (`premiumMembers`, kept 5 minutes). `everyone` is the setting's other choice.
+- **The daily email** goes only with a day's picks, so it is premium too. The Profile page shows Daily email only to the premium tier, read from the person's own token (`useTier`); for display only. The API saves `picksEmail` for anyone: the worker never makes picks, so never sends, for an account the `audience` leaves out, and the API cannot know the `audience` (it is the worker's setting).
 
 ## When
 
@@ -71,7 +76,7 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 
 ## The daily email (#546)
 
-- **Who:** a person whose profile says `picksEmail: true` (Profile → Your search → Daily email, after Search status; off unless chosen). The set-up does not ask.
+- **Who:** a person who gets picks (premium, #551) and whose profile says `picksEmail: true` (Profile → Your search → Daily email, after Search status, shown to premium accounts only; off unless chosen). The set-up does not ask.
 - **When:** right after the run that saves a person's day saves it with at least one pick, in the same worker. Only that run emails, so a person gets at most one email a day, and none on a day with no picks. A run that ends any other way (`day_done`, `off`, `being_deleted`, and so on) sends nothing.
 - **What:** the day's picks, up to 3: each job's title, employer and place, linking to it in Matches (`<site>/matches/<jobId>`), then a link to Matches. Plain text and a minimal HTML twin; no images, no tracking. The words are in `apps/worker/src/daily-picks-email-copy.ts`.
 - **From** `JobDeputy <admin@jobdeputy.com>`, replies to `support@jobdeputy.com`: the invites' sender (#324), through the management account's jobdeputy.com identity, which lets the app accounts send as admin@ alone (`infra/bootstrap/09-invite-sender.sh`). Decision 0031 set up that identity and the support@ inbox.
@@ -85,7 +90,7 @@ Fewer than 3 fit: those are saved, and the day's record says how many. None is m
 
 ## Cost
 
-For 1,000 people a day, an estimate from list prices, not a measurement:
+For 1,000 people a day (only premium accounts count, #551), an estimate from list prices, not a measurement:
 
 | Part | A person | 1,000 people |
 |---|---|---|
@@ -95,5 +100,7 @@ For 1,000 people a day, an estimate from list prices, not a measurement:
 | SQS, S3 (each container reads about 11 files), the scan of `preferences` | | under $0.002 |
 | **Total** | | **about $0.03 a day, $0.90 a month** |
 | #546's email, to those who chose it: SES at $0.10 per 1,000, one profile read and two SSM reads (cached) | | about $0.10 a day if all 1,000 chose it |
+
+It grows with the number of people, most of it database writes: about $3 a day, $90 a month, for 100,000. That cost at scale is one reason the picks are for premium accounts only (#551).
 
 Two containers at once take about 3 minutes for 1,000 people. A container holds 8,662 jobs in about 15 MB, and 100,000 in about 100 MB (measured on a laptop with made-up jobs; ranking them took 31 ms and 265 ms a person). Switched off, the whole of it is one short run a day.
