@@ -829,9 +829,11 @@ describe('GET /me/employer-links (#634)', () => {
 
   it('gives the UK’s employers for country GB, India’s for IN, and refuses a country with none (#558, #559)', async () => {
     const gb = JSON.parse((await ask({ country: 'GB' })).body as string);
+    // The largest there first, at its UK address (#558).
     expect(gb.employers[0]).toEqual({
-      company: 'Barclays',
-      url: 'https://barclays.wd3.myworkdayjobs.com/External_Career_Site_Barclays',
+      company: 'BT',
+      url: 'https://jobs.bt.com/search/',
+      search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
     });
     // #559: India's, the largest there first.
     const india = JSON.parse((await ask({ country: 'IN' })).body as string);

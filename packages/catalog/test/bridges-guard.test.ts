@@ -7,7 +7,7 @@ import {
   WORKDAY_TENANT_HOST,
   workdayBoardOf,
 } from '@jobdeputy/shared/bridges';
-import { EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
+import { ABROAD_SITES, EMPLOYER_SITES } from '@jobdeputy/shared/employer-sites';
 import { describe, expect, it } from 'vitest';
 import { boardFromUrl, WORKDAY_HOST } from '../src/boards.js';
 import { isNeverRead } from '../src/never-read.js';
@@ -155,8 +155,13 @@ describe('link-only bridge hosts are never named in server or worker code (#636)
   });
 });
 
-describe('large employers’ own sites are never named in server or worker code (#653)', () => {
-  const hosts = EMPLOYER_SITES.map((employer) => new URL(employer.url).host);
+describe('large employers’ own sites are never named in server or worker code (#653, #558)', () => {
+  // #558: and their addresses for other countries, such as the UK's.
+  const urls = [...EMPLOYER_SITES, ...ABROAD_SITES].flatMap((employer) => [
+    ...('url' in employer ? [employer.url] : []),
+    ...Object.values(employer.abroad ?? {}).map((site) => site.url),
+  ]);
+  const hosts = [...new Set(urls.map((url) => new URL(url).host))];
 
   it.each(hosts)('%s', (host) => {
     expect(serverSources().filter((path) => read(path).includes(host))).toEqual([]);

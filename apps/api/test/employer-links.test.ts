@@ -114,7 +114,7 @@ describe('large employers to link to (#634)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(given.slice(0, 3)).toEqual(['Barclays', 'Accenture', 'Citi']);
+    expect(given.slice(0, 3)).toEqual(['BT', 'PwC', 'Barclays']);
   });
 
   it('gives a person who searches in IN only India’s employers, by their India rank (#559)', async () => {
