@@ -26,7 +26,7 @@ jobs:
   # #232 (decision 0026, amended 2026-12-10): PR stacks share one test user pool. Each run takes
   # one of INTEGRATION_SLOTS slots (packages/shared/src/auth.ts; #456 reviews the count), and the tests sign
   # in as that slot's own fixed accounts. A slot is a tag only these two jobs may write; the job
-  # that runs the PR's code against AWS stays read-only.
+  # that runs the PR's code against AWS stays read-only, and these two run main's lock script.
   lock:
     name: Integration lock
     # Only runs that may reach AWS: not forks, not Dependabot's own (their tokens can't write the
@@ -41,7 +41,14 @@ jobs:
     outputs:
       slot: ${{ steps.take.outputs.slot }}
     steps:
+      # main's copy of the lock script and of the slot count, never the PR's (#456): this job's
+      # token can write tags. Not the PR's base branch, which in a stack is another PR's. This
+      # file is still the PR's own, so it guards against a change to the script, not against a
+      # PR that also changes this file: only people who can push here open such PRs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Wait for a free PR Integration slot
         id: take
         env:
@@ -49,6 +56,8 @@ jobs:
           REPO: ${{ github.repository }}
           HOLDER: ${{ github.run_id }}
           PR: ${{ github.event.pull_request.number }}
+          # The PR's merge commit: its slot count caps main's (read, never run).
+          PR_REF: ${{ github.sha }}
         run: scripts/integration-lock.sh take
 
   integration:
@@ -313,10 +322,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      # main's lock script, as in the lock job (#456).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Release this run's Integration slot
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HOLDER: ${{ github.run_id }}
+          SLOT: ${{ needs.lock.outputs.slot }}
         run: scripts/integration-lock.sh release

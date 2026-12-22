@@ -173,6 +173,17 @@ describe('the PR stack’s delete (integration.yml)', () => {
     expect(minutes(job('integration')) + minutes(job('delete-stack'))).toBeLessThan(stale);
   });
 
+  it('writes the lock only with main’s copy of the lock script and slot count (#456)', () => {
+    for (const name of ['lock', 'unlock']) {
+      const steps = job(name);
+      expect(steps, name).toContain('contents: write');
+      expect(steps, name).toMatch(
+        /- uses: actions\/checkout@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+ref: main\n\s+persist-credentials: false\n/,
+      );
+      expect(steps.match(/actions\/checkout@/g), name).toHaveLength(1);
+    }
+  });
+
   it('holds the run’s slot until the stack is gone', () => {
     expect(job('unlock')).toContain('needs: [lock, integration, delete-stack]');
     expect(job('unlock')).toContain("if: always() && needs.lock.result != 'skipped'");
