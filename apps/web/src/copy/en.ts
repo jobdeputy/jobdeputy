@@ -1825,6 +1825,56 @@ export const en = {
         /** #125: the résumé and cover letter the job had when applied. */
         sent: 'Sent with',
       },
+      /** #555: in an open application: when to follow up, and whom the person deals with. */
+      followUp: {
+        title: 'Follow-up and contact',
+        /** On the row in the table, once its day has come. */
+        due: 'Follow up',
+        dueLine: 'No reply yet? It’s time to follow up.',
+        planned: 'Reminder on {date}, if there’s no reply.',
+        off: 'No reminder set.',
+        noContact: 'No contact saved.',
+        newTab: '(opens in a new tab)',
+        link: 'Their page',
+        done: 'I followed up',
+        edit: 'Edit',
+        editFor: 'Edit the follow-up and contact for {title} at {company}',
+        remind: 'Remind me if there’s no reply',
+        on: 'Remind me on',
+        name: 'Contact’s name',
+        email: 'Contact’s email',
+        page: 'Contact’s page',
+        pageHint: 'Such as their LinkedIn profile.',
+        private: 'Only you see this. It’s never shared with an AI assistant.',
+        save: 'Save',
+        saving: 'Saving…',
+        cancel: 'Cancel',
+        saved: 'Follow-up and contact saved.',
+        /** Read out after I followed up. */
+        next: 'Next reminder on {date}.',
+        errors: {
+          on: 'Choose a date.',
+          email: 'Enter an email address, such as name@company.com.',
+          link: 'Enter a web address, such as linkedin.com/in/name.',
+        },
+        failed: 'That didn’t save. Try again.',
+        busy: 'That didn’t save: it was busy for a moment. Try again.',
+        /** Changed in another tab meanwhile, or no answer (Applications is read again): in the form. */
+        form: {
+          changed: 'This was changed elsewhere. Press Cancel to see it as it is now.',
+          unsure: 'We couldn’t tell if that saved. Press Cancel to see it as it is now.',
+        },
+        /** The same after I followed up, where it is shown as it is now. */
+        pane: {
+          changed: 'This was changed elsewhere, so your change wasn’t saved. Check it here.',
+          unsure: 'We couldn’t tell if that saved. Check it here.',
+        },
+        /** Said on the page: it was closed before the save failed. */
+        lost: 'The follow-up and contact for {title} at {company} may not have saved. Open it to check.',
+        /** Said on the page: the row, and its pane with it, left Applications. */
+        missing: '{title} at {company} is no longer in your jobs.',
+        undone: '{title} at {company} is no longer marked as applied.',
+      },
       /** #125: each opens that file's PDF (a fresh 5-minute link). */
       sent: {
         resume: 'Résumé',

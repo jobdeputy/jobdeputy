@@ -131,6 +131,8 @@ In Applications a stage moves between `applied`, `interviewing`, `offer`, `rejec
 
 A row opens its job over the table (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied in place of applying. No new request or data: the pane reads what Matches' does.
 
+An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the row says *Follow up* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read: no email or other message is sent.
+
 ## Where the data is
 
 | What | Where |

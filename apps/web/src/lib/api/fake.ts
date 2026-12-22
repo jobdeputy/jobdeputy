@@ -5,6 +5,8 @@ import {
   cooldownUntil,
   DEFAULT_APPLY_COMPANY_LIMIT,
   DEFAULT_APPLY_COOLDOWN_DAYS,
+  type FollowUp,
+  followUpBody,
 } from '@jobdeputy/shared/applications';
 import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import {
@@ -1209,6 +1211,7 @@ export function createFakeApi({
                   ...(moved.appliedCoverLetterId
                     ? { appliedCoverLetterId: moved.appliedCoverLetterId }
                     : {}),
+                  ...(moved.followUp ? { followUp: moved.followUp } : {}),
                 }
               : { ...scored, status: 'new' };
           });
@@ -1743,6 +1746,32 @@ export function createFakeApi({
         myStages.set(sentOf, next);
         return myJobs().find((each) => each.jobId === sentOf) as T;
       }
+      // #555: when to follow up, and the contact, by the API's own rules.
+      const followOf = /^\/me\/jobs\/([0-9a-f]{32})\/follow-up$/.exec(path)?.[1];
+      if (followOf && method === 'PUT') {
+        const was = myStages.get(followOf);
+        if (!myJobs().some((each) => each.jobId === followOf)) {
+          throw new ApiError('not-found', { status: 404 });
+        }
+        if (!was) throw new ApiError('conflict', { status: 409, code: 'not-applied' });
+        const change = followUpBody.safeParse(body);
+        if (!change.success) throw new ApiError('invalid', { status: 400 });
+        const { on, contact, savedAt } = change.data;
+        if (savedAt !== (was.followUp?.savedAt ?? null)) {
+          throw new ApiError('conflict', { status: 409, code: 'follow-up-changed' });
+        }
+        // Each save has a time of its own, as two never share one on the API.
+        const last = was.followUp ? Date.parse(was.followUp.savedAt) : 0;
+        myStages.set(followOf, {
+          ...was,
+          followUp: {
+            ...(on !== null ? { on } : {}),
+            ...(contact && Object.keys(contact).length > 0 ? { contact } : {}),
+            savedAt: new Date(Math.max(now(), last + 1)).toISOString(),
+          },
+        });
+        return myJobs().find((each) => each.jobId === followOf) as T;
+      }
       const stageOf = /^\/me\/jobs\/([0-9a-f]{32})\/stage$/.exec(path)?.[1];
       if (stageOf && method === 'PUT') {
         const job = myJobs().find((each) => each.jobId === stageOf);
@@ -1789,6 +1818,7 @@ export function createFakeApi({
             ...(used.appliedCoverLetterId
               ? { appliedCoverLetterId: used.appliedCoverLetterId }
               : {}),
+            ...(was?.followUp ? { followUp: was.followUp } : {}),
           });
         }
         return myJobs().find((each) => each.jobId === stageOf) as T;
@@ -2242,6 +2272,8 @@ interface FakeStage {
   /** #125: the job's newest résumé and cover letter when applied (as the API records them). */
   appliedResumeId?: string;
   appliedCoverLetterId?: string;
+  /** #555: when to follow up, and the contact. */
+  followUp?: FollowUp;
 }
 
 interface FakeCrawl {

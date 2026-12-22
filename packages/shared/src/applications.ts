@@ -99,13 +99,25 @@ export function followUpDate(
     appliedAt?: string | undefined;
     followUp?: Pick<FollowUp, 'on'> | undefined;
   },
-  timeZone: string,
+  timeZone: string | undefined,
 ): string | undefined {
   if (job.status !== 'applied' || !job.appliedAt) return undefined;
   const on = job.followUp?.on;
   if (on !== undefined) return on === 'none' ? undefined : on;
-  const applied = new Date(job.appliedAt);
-  if (Number.isNaN(applied.getTime())) return undefined;
+  return dayIn(job.appliedAt, timeZone, FOLLOW_UP_DAYS);
+}
+
+/**
+ * #555: the day (yyyy-mm-dd) a moment falls on in `timeZone` (an IANA name; undefined: where this
+ * runs, which works even on a device whose zone has no name), `plus` days later; undefined for no moment. Added on the calendar, so never one off when the clocks change.
+ */
+export function dayIn(
+  moment: string | number,
+  timeZone: string | undefined,
+  plus = 0,
+): string | undefined {
+  const at = new Date(moment);
+  if (Number.isNaN(at.getTime())) return undefined;
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     calendar: 'gregory',
@@ -113,10 +125,9 @@ export function followUpDate(
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
-  }).formatToParts(applied);
+  }).formatToParts(at);
   const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  // Days added on the calendar (UTC has no clock changes), so never one off over a DST change.
-  return new Date(Date.UTC(part('year'), part('month') - 1, part('day') + FOLLOW_UP_DAYS))
+  return new Date(Date.UTC(part('year'), part('month') - 1, part('day') + plus))
     .toISOString()
     .slice(0, 10);
 }

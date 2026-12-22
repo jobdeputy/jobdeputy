@@ -46,6 +46,11 @@ export function dayHere(iso: string | undefined): string | null {
   return Number.isNaN(at) ? null : DAY_HERE.format(at);
 }
 
+/** #555: a calendar day (yyyy-mm-dd) in words ("Nov 3, 2026"): the same day everywhere. */
+export function dayWords(day: string): string {
+  return DAY_UTC.format(Date.parse(`${day}T00:00:00Z`));
+}
+
 /** No year: a pick leaves Matches within 30 days. */
 const PICK_DAY = new Intl.DateTimeFormat(copy.locale, {
   month: 'short',
