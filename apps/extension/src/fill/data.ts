@@ -239,7 +239,17 @@ export async function readFillData(
   }
 
   const jobId = await jobIdFor(posting);
-  const company = encodeURIComponent(posting.companyKey);
+  /** The company's tailored résumés, under either key it may be kept by. */
+  const readTailorings = async (): Promise<Read<z.infer<typeof tailorings>>> => {
+    const keys = [posting.companyKey, ...(posting.orCompanyKey ? [posting.orCompanyKey] : [])];
+    const lists = await Promise.all(
+      keys.map((key) => read(`/me/tailorings?companyKey=${encodeURIComponent(key)}`, tailorings)),
+    );
+    const found = lists.filter((list) => list !== FAILED);
+    // One unread is all unread: the newest could be in it.
+    if (found.length < lists.length) return FAILED;
+    return { tailorings: found.flatMap((list) => list.tailorings) };
+  };
   // The profile's own reason, if it fails: another read being offline says nothing about it.
   let profileFailure = 'failed' as Failure;
   const [profile, answers, selfId, saved119, tailored, letters, docs] = await Promise.all([
@@ -249,7 +259,7 @@ export async function readFillData(
     read('/me/applicant', applicant),
     read('/me/voluntary', voluntary),
     read('/me/questions', yourQuestions),
-    read(`/me/tailorings?companyKey=${company}`, tailorings),
+    readTailorings(),
     read(`/me/cover-letters?jobId=${jobId}`, coverLetters),
     read('/me/documents', documents),
   ]);

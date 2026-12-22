@@ -22,6 +22,8 @@ export interface Site {
   root: string;
   posting: (address: string) => Posting | null;
   confirmation?: (address: string) => Posting | null;
+  /** The form sends the résumé to the site as soon as it is added: the panel says so first. */
+  sendsFileAtOnce?: boolean;
 }
 
 export const SITES: Record<OptionalSite, Site> = {
@@ -38,6 +40,7 @@ export const SITES: Record<OptionalSite, Site> = {
     form: smartrecruiters,
     root: SMARTRECRUITERS_FORM,
     posting: smartRecruitersPosting,
+    sendsFileAtOnce: true,
   },
 };
 

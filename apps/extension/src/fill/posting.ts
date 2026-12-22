@@ -21,6 +21,8 @@ const POSTING_ID = /^\d{1,20}$/;
 export interface Posting {
   /** `greenhouse:acme`: the crawl's board key, lowercase. */
   companyKey: string;
+  /** Another key the company's jobs may be kept under, when the address leaves two readings. */
+  orCompanyKey?: string;
   /** The board's own ID for the posting. */
   postingId: string;
 }
@@ -141,8 +143,8 @@ export function ashbyPosting(address: string | undefined): Posting | null {
  * #553: SmartRecruiters' application form, `/oneclick-ui/company/Acme/publication/<id>` (the
  * posting itself, `/Acme/<number>-<title>`, is a description). No crawl reads SmartRecruiters, so
  * its jobs are ones the person brought, kept by the employer's name (`name:western-digital`): the
- * company in the address, its words apart ("WesternDigital"). The tailored résumé is found when
- * the two names are the same, else the default one is used. A brought job's ID isn't in the
+ * company in the address, as written ("ServiceNow") or its words apart ("WesternDigital"). The
+ * tailored résumé is found when a name is the same, else the default one is used. A brought job's ID isn't in the
  * address, so no cover letter is found.
  */
 export function smartRecruitersPosting(address: string | undefined): Posting | null {
@@ -152,8 +154,9 @@ export function smartRecruitersPosting(address: string | undefined): Posting | n
   if (app !== 'oneclick-ui' || company !== 'company' || publication !== 'publication') return null;
   if (!name || !postingId || rest.length > 0) return null;
   if (!SLUG.test(name) || !UUID.test(postingId)) return null;
-  const words = name.replace(/([a-z])([A-Z])/g, '$1 $2');
-  return { companyKey: broughtCompanyKey(words), postingId };
+  const companyKey = broughtCompanyKey(name);
+  const apart = broughtCompanyKey(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return { companyKey, ...(apart === companyKey ? {} : { orCompanyKey: apart }), postingId };
 }
 
 /** The application form an address is on, on any site the filler knows, or null. */

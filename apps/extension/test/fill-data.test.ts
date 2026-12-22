@@ -148,6 +148,23 @@ describe('readFillData (#54 PR C)', () => {
     });
   });
 
+  it('looks for the tailored résumé under both readings of the company name (#553)', async () => {
+    const both = { companyKey: 'name:servicenow', orCompanyKey: 'name:service-now' };
+    const tailored = ok({ tailorings: [version('t-new', '2026-11-20T00:00:00Z')] });
+    const none = ok({ tailorings: [] });
+    for (const [asWritten, apart] of [
+      [tailored, none],
+      [none, tailored],
+    ]) {
+      const { api } = routes({
+        '/me/tailorings?companyKey=name%3Aservicenow': asWritten as ApiResult<unknown>,
+        '/me/tailorings?companyKey=name%3Aservice-now': apart as ApiResult<unknown>,
+      });
+      const result = await readFillData(api, fakeFiles().files, { ...posting, ...both });
+      expect(result.ok && result.body.resume?.from).toBe('tailored');
+    }
+  });
+
   it('attaches the default résumé when the company has no ready tailored one', async () => {
     const { api } = routes({
       '/me/tailorings?companyKey=greenhouse%3Aacme': ok({

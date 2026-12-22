@@ -49,9 +49,12 @@ describe('Lever and Ashby postings, as the crawl names them (#54, decision 0020)
       companyKey: broughtCompanyKey('Visa'),
       postingId: ID,
     });
-    expect(postingOf(`${form}/WesternDigital/publication/${ID}`)?.companyKey).toBe(
-      broughtCompanyKey('Western Digital'),
-    );
+    // Two readings of one name: "ServiceNow", or "Western Digital".
+    expect(postingOf(`${form}/WesternDigital/publication/${ID}`)).toEqual({
+      companyKey: 'name:westerndigital',
+      orCompanyKey: broughtCompanyKey('Western Digital'),
+      postingId: ID,
+    });
   });
 
   it('is null anywhere else', () => {

@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEFT_MARK } from '../src/greenhouse/fill.ts';
 import { ASHBY_FORM, ashby, ashbyForm } from '../src/sites/ashby.ts';
-import { fillSite, siteProgress } from '../src/sites/engine.ts';
+import { fillSite, siteProgress, watchSite } from '../src/sites/engine.ts';
 import { LEVER_FORM, lever } from '../src/sites/lever.ts';
 import { SMARTRECRUITERS_FORM, smartrecruiters } from '../src/sites/smartrecruiters.ts';
+import { waitForForm } from '../src/sites/wait.ts';
 import { fillData } from './greenhouse-data.ts';
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = '';
 });
 
@@ -310,13 +312,18 @@ describe("SmartRecruiters' form, as drawn (#553, decision 0020)", () => {
       'id:twitter-input text',
       'id:website-input text',
       'resume file required',
-      'id:hiring-manager-message-input text',
+      // Written to one employer: the person's.
+      'id:hiring-manager-message-input other',
     ]);
   });
 
   it('fills them, the email twice and the résumé where the form keeps it', async () => {
     const page = form();
-    const report = await fillSite(smartrecruiters, page.root, data);
+    const message = 'Let the company know about your interest working there';
+    const report = await fillSite(smartrecruiters, page.root, {
+      ...data,
+      questions: [{ question: message, answer: 'Written to another employer.' }],
+    });
     expect(page.box('first-name-input').value).toBe('Sam');
     expect(page.box('last-name-input').value).toBe('Example');
     expect(page.box('email-input').value).toBe('sam@example.com');
@@ -354,6 +361,59 @@ describe("SmartRecruiters' form, as drawn (#553, decision 0020)", () => {
     expect(page.root.querySelector('spl-autocomplete')?.hasAttribute(LEFT_MARK)).toBe(true);
   });
 
+  it('never puts the country in the city box when the search lists nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 200 });
+    const page = form({ places: [] });
+    const typed: string[] = [];
+    page.city.addEventListener('input', () => typed.push(page.city.value));
+    await fillSite(smartrecruiters, page.root, data);
+    vi.useRealTimers();
+    expect(typed).toEqual(['San Francisco', '']);
+  });
+
+  it('finds a form whose fields are drawn inside their components later', async () => {
+    const page = form();
+    const first = page.root.querySelector('#first-name-input') as HTMLElement;
+    page.root.replaceChildren(first);
+    const shadow = first.shadowRoot as ShadowRoot;
+    const drawn = [...shadow.childNodes];
+    shadow.replaceChildren();
+    const found = waitForForm(() =>
+      smartrecruiters.scan(page.root).length > 0 ? page.root : null,
+    );
+    // Nothing on the page itself changes from here on.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    shadow.replaceChildren(...drawn);
+    expect(await found).toBe(page.root);
+  });
+
+  it('counts a box it cannot fill as left for the person', () => {
+    const page = form();
+    page.box('website-input').type = 'number';
+    page.root.querySelector('#website-input')?.setAttribute('required', '');
+    const left = siteProgress(smartrecruiters, page.root).left;
+    expect(left).toContainEqual({ id: 'id:website-input', label: 'Website', required: true });
+  });
+
+  it('sees a résumé the person attaches, listed inside its box', async () => {
+    const page = form();
+    let left: string[] = [];
+    const stop = watchSite(
+      smartrecruiters,
+      () => page.root,
+      (now) => {
+        left = now.left.map((one) => one.id);
+      },
+      '',
+    );
+    await vi.waitFor(() => expect(left).toContain('resume'));
+    const item = document.createElement('div');
+    item.className = 'c-spl-file-list-item';
+    page.root.querySelector('[data-test="resume-upload"]')?.shadowRoot?.append(item);
+    await vi.waitFor(() => expect(left).not.toContain('resume'));
+    stop();
+  });
+
   it("says so when the form doesn't take the résumé", async () => {
     const page = form();
     const zone = page.root.querySelector('[data-test="resume-upload"]');
@@ -366,7 +426,9 @@ describe("SmartRecruiters' form, as drawn (#553, decision 0020)", () => {
       },
       { capture: true },
     );
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 200 });
     const report = await fillSite(smartrecruiters, page.root, data);
+    vi.useRealTimers();
     expect(report.files).toEqual({ resume: 'failed' });
   });
 });

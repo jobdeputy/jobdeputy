@@ -1,5 +1,5 @@
 import { setText } from '../greenhouse/dom.ts';
-import { clean, fileSlot, shown, textSlot, typeInto, until } from './controls.ts';
+import { clean, fileSlot, otherSlot, shown, textSlot, typeInto, until } from './controls.ts';
 import type { SiteForm, Slot } from './engine.ts';
 
 /**
@@ -20,10 +20,12 @@ const OWN: Record<string, string> = {
   'email-input': 'email',
 };
 const CONFIRM_EMAIL = 'confirm-email-input';
+/** Written to one employer: never one written to another, so only the person's. */
+const MESSAGE = 'hiring-manager-message-input';
 
 /** How long the city search and the list of files may take. */
 const SEARCH_MS = 5000;
-const FILE_MS = 1000;
+const FILE_MS = 5000;
 
 type Box = HTMLInputElement | HTMLTextAreaElement;
 
@@ -101,7 +103,8 @@ function citySlot(host: HTMLElement, box: HTMLInputElement): Slot {
         // Nothing that is the person's place: the box is emptied, never left half answered.
         typeInto(box, '');
         box.blur();
-        return found ? false : 'none';
+        // Never 'none' (then the country is searched): a slow search isn't one of countries only.
+        return false;
       }
       const text = clean(option.textContent);
       option.click();
@@ -131,6 +134,7 @@ function resumeSlot(host: HTMLElement, input: HTMLInputElement): Slot {
   };
 }
 
+const CITY = 'spl-autocomplete[data-test="location-autocomplete"]';
 const TEXT_TYPES = ['text', 'email', 'tel', 'url', ''];
 
 function slotOf(host: HTMLElement, root: ParentNode): Slot | null {
@@ -149,8 +153,15 @@ function slotOf(host: HTMLElement, root: ParentNode): Slot | null {
   );
   if (!box || box.disabled || !shown(box)) return null;
   if (host.matches('spl-phone-field')) return phoneSlot(host, box as HTMLInputElement);
-  if (host.matches('spl-autocomplete')) return citySlot(host, box as HTMLInputElement);
-  if (host.matches('spl-input') && !TEXT_TYPES.includes(box.type)) return null;
+  if (host.matches(CITY)) return citySlot(host, box as HTMLInputElement);
+  // A number, a date, another list searched by typing: counted, and left for the person.
+  if (
+    host.id === MESSAGE ||
+    host.matches('spl-autocomplete') ||
+    (host.matches('spl-input') && !TEXT_TYPES.includes(box.type))
+  ) {
+    return otherSlot(baseOf(host, `id:${host.id}`), () => box.value.trim() === '');
+  }
   if (host.id === CONFIRM_EMAIL) {
     return confirmSlot(host, box as HTMLInputElement, () => {
       const email = root.querySelector('spl-input#email-input');
@@ -160,13 +171,10 @@ function slotOf(host: HTMLElement, root: ParentNode): Slot | null {
   return host.id ? textSlot(baseOf(host, OWN[host.id] ?? `id:${host.id}`), box) : null;
 }
 
-const FIELDS = [
-  'spl-input',
-  'spl-textarea',
-  'spl-phone-field',
-  'spl-autocomplete[data-test="location-autocomplete"]',
-  'spl-dropzone[data-test="resume-upload"]',
-].join(', ');
+const RESUME = 'spl-dropzone[data-test="resume-upload"]';
+const FIELDS = ['spl-input', 'spl-textarea', 'spl-phone-field', 'spl-autocomplete', RESUME].join(
+  ', ',
+);
 
 export const smartrecruiters: SiteForm = {
   scan(root) {
@@ -180,4 +188,6 @@ export const smartrecruiters: SiteForm = {
     }
     return slots;
   },
+  // The résumé the person attaches is listed inside its box.
+  hidden: (root) => [...root.querySelectorAll(RESUME)].flatMap((host) => host.shadowRoot ?? []),
 };

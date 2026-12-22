@@ -47,6 +47,8 @@ export interface Slot {
 /** A job site's form: its slots, in page order. */
 export interface SiteForm {
   scan(root: ParentNode): Slot[];
+  /** Parts drawn out of the page's own sight (open shadow roots) whose changes count too. */
+  hidden?(root: ParentNode): Node[];
 }
 
 const asQuestion = (slot: Slot): Question | null =>
@@ -168,12 +170,18 @@ export function watchSite(
   }
   let frame: number | null = null;
   let stopped = false;
+  const watched = new WeakSet<Node>();
   const update = () => {
     if (frame !== null || stopped) return;
     frame = requestAnimationFrame(() => {
       frame = null;
       const root = currentRoot();
       if (stopped || !root) return;
+      for (const part of site.hidden?.(root) ?? []) {
+        if (watched.has(part)) continue;
+        watched.add(part);
+        observer.observe(part, { childList: true, subtree: true });
+      }
       if (filledRoots.has(root)) syncOutlines(site, root);
       onChange(siteProgress(site, root));
     });

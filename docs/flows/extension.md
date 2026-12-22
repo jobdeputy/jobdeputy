@@ -138,9 +138,9 @@ sequenceDiagram
 
 The same flow on `jobs.smartrecruiters.com/oneclick-ui/company/<company>/publication/<id>`, an optional host of its own (`src/sites/smartrecruiters.ts`).
 
-- **Which résumé:** no crawl reads SmartRecruiters (#508), so its jobs are ones the person brought, kept under the employer's name. The posting's `companyKey` is that key for the company in the address (`WesternDigital` gives `name:western-digital`). When the names differ, the default résumé is attached; the panel says which one was. The address doesn't carry the brought job's ID, so no cover letter is found and nothing is marked as applied.
+- **Which résumé:** no crawl reads SmartRecruiters (#508), so its jobs are ones the person brought, kept under the employer's name. The posting's `companyKey` is that key for the company in the address as written or its words apart (`WesternDigital` gives `name:westerndigital` and `name:western-digital`; both are asked for). When the names differ, the default résumé is attached; the panel says which one was. The address doesn't carry the brought job's ID, so no cover letter is found and nothing is marked as applied.
 - **The form:** web components, each with its box in its own open shadow root, known by `id`, `data-test` and `label`. Filled: names, email (and the same email again), city, phone, links, résumé, and other text boxes by their label. "Easy Apply" (fill from a file), Experience, Education and the message to the hiring team are left for the person.
-- **The file:** the form empties its input and lists the file below, so the list is what says it was taken. **It uploads the file to SmartRecruiters as soon as it is added**, before the person submits.
+- **The file:** the form empties its input and lists the file below, so the list is what says it was taken. **It uploads the file to SmartRecruiters as soon as it is added**, before the person submits; the panel says so before the fill.
 - **Later steps** weren't seen (they open only after sending the first). Text boxes there are read the same way; lists and choices aren't read, so the panel doesn't count them.
 - SmartRecruiters may show a CAPTCHA to browsers it takes for bots. The filler does nothing about one: it's the person's.
 

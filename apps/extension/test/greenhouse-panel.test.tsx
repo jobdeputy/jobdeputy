@@ -51,6 +51,14 @@ describe('the panel on a Greenhouse form (#54 PR C)', () => {
     await waitFor(() => expect(fillForm).toHaveBeenCalledTimes(2));
   });
 
+  it('says before the fill that a site receives the résumé at once, only where it does', () => {
+    const note = 'This site receives your résumé as soon as it’s added, before you submit.';
+    const { rerender } = render(<Panel fillForm={async () => filled} goTo={() => {}} />);
+    expect(screen.queryByText(note)).toBeNull();
+    rerender(<Panel fillForm={async () => filled} goTo={() => {}} sendsFile />);
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
   it('keeps the count and what is left true as the person answers after the fill', async () => {
     let push: ((now: Progress) => void) | undefined;
     const stop = vi.fn();

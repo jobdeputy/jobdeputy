@@ -13,7 +13,7 @@
 
 </div>
 
-Ask your AI assistant to find the jobs that fit you, tailor your résumé and track your applications. JobDeputy does the work, and nothing is sent until you click Submit.
+Ask your AI assistant to find the jobs that fit you, tailor your résumé and track your applications. JobDeputy does the work, and no application is sent until you click Submit.
 
 **Works today with** Claude, Claude Code, OpenAI Codex, VS Code, Cursor and Gemini CLI. **Coming soon:** ChatGPT, Meta AI, Gemini, GitHub Copilot and Perplexity.
 
