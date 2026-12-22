@@ -3,7 +3,9 @@ import { copy } from '../src/copy/index.ts';
 import { titlesFor } from '../src/lib/title-suggestions.ts';
 
 const { suggestions: titles, shortForms } = copy.setUp.roles;
-const offered = (typed: string) => titlesFor(typed, { titles, shortForms });
+const offer = (typed: string, chosen: string[] = []) =>
+  titlesFor(typed, { titles, shortForms, chosen });
+const offered = (typed: string) => offer(typed).titles;
 
 describe('job titles offered as one is typed (#436)', () => {
   it.each([
@@ -21,7 +23,7 @@ describe('job titles offered as one is typed (#436)', () => {
   });
 
   it('knows the titles that were missing, and the UK’s word', () => {
-    expect(offered('ai')).toEqual(['AI engineer', 'Applied AI engineer', 'AI product manager']);
+    expect(offered('ai')).toEqual(['AI engineer', 'AI product manager', 'Applied AI engineer']);
     expect(offered('developer')).toEqual(['Software developer']);
     expect(offered('devops')).toEqual(['DevOps engineer']);
     expect(offered('forward')).toEqual(['Forward deployed engineer']);
@@ -48,6 +50,25 @@ describe('job titles offered as one is typed (#436)', () => {
   it('offers nothing over a title typed in full: Enter would pick it instead', () => {
     for (const title of titles) expect(offered(title)).toEqual([]);
     expect(offered('Program manager')).toEqual([]);
+  });
+
+  it('is sure only of a title that starts as typed, or a whole short form', () => {
+    for (const typed of ['soft', 'SWE', 'machine le', 'front end'])
+      expect(offer(typed).sure).toBe(true);
+    // Titles of their own: Enter must add them as typed.
+    for (const typed of ['Analyst', 'Designer', 'Developer', 'Scientist', 'sd']) {
+      expect(offered(typed)).not.toEqual([]);
+      expect(offer(typed).sure).toBe(false);
+    }
+  });
+
+  it('never offers one already chosen, nor spends a place on it', () => {
+    expect(offer('SWE', ['Software engineer'])).toEqual({ titles: [], sure: false });
+    expect(offer('software', ['software engineer']).titles).toEqual([
+      'Software developer',
+      'Software engineer in test',
+      'Senior software engineer',
+    ]);
   });
 
   it('holds each title once, and every short form names one of them, written as it is compared', () => {

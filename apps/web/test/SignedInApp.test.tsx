@@ -123,6 +123,16 @@ describe('the signed-in app', () => {
     expect(first?.getAttribute('aria-selected')).toBe('true');
     fireEvent.mouseMove(second as HTMLElement);
     expect(second?.getAttribute('aria-selected')).toBe('true');
+    // A title of its own is added as typed, though "Data analyst" is offered; an arrow picks that.
+    fireEvent.change(field, { target: { value: 'Analyst' } });
+    expect(offered().map((option) => option.getAttribute('aria-selected'))).toEqual(['false']);
+    expect(field.getAttribute('aria-activedescendant')).toBeNull();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(chosen()).toContain('Analyst');
+    fireEvent.change(field, { target: { value: 'analyst' } });
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(chosen()).toContain('Data analyst');
   });
 
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {

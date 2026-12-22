@@ -82,8 +82,15 @@ export function RolesForm({
   const [draft, setDraft] = useState('');
   // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
   const [suggesting, setSuggesting] = useState(false);
-  const [active, setActive] = useState(0);
-  const matches = titlesFor(draft, { titles: text.suggestions, shortForms: text.shortForms });
+  // The option the arrows or the mouse are on; null until they are used on what is typed now.
+  const [moved, setMoved] = useState<number | null>(null);
+  const { titles: matches, sure } = titlesFor(draft, {
+    titles: text.suggestions,
+    shortForms: text.shortForms,
+    chosen,
+  });
+  // -1: none, so Enter adds what was typed.
+  const active = moved ?? (sure ? 0 : -1);
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
     setSuggesting(false);
@@ -205,12 +212,12 @@ export function RolesForm({
     if (listShown) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setActive((n) => Math.min(n + 1, matches.length - 1));
+        setMoved(Math.min(active + 1, matches.length - 1));
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setActive((n) => Math.max(n - 1, 0));
+        setMoved(Math.max(active - 1, 0));
         return;
       }
       if (event.key === 'Escape') {
@@ -452,7 +459,8 @@ export function RolesForm({
                 'aria-autocomplete': 'list' as const,
                 'aria-expanded': listShown,
                 'aria-controls': `${listId}-list`,
-                'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
+                'aria-activedescendant':
+                  listShown && active >= 0 ? `${listId}-${active}` : undefined,
               }
             : { list: listId })}
           placeholder={place.flow ? typed : text.placeholder}
@@ -472,7 +480,7 @@ export function RolesForm({
           className={pending ? '[&_input]:opacity-60' : undefined}
           onChange={(event) => {
             setDraft(event.target.value);
-            setActive(0);
+            setMoved(null);
             setSuggesting(true);
             // A reason shown, about to be said or just said, no longer applies.
             if (error) hush();
@@ -518,7 +526,7 @@ export function RolesForm({
                   if (!pending) pickSuggestion(title);
                 }}
                 // Moved, not entered: a list opening under a still mouse must not change what Enter picks.
-                onMouseMove={() => setActive(index)}
+                onMouseMove={() => setMoved(index)}
                 className={cn(
                   'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
                   index === active && 'bg-green-soft',
