@@ -178,6 +178,17 @@ test('a walk’s scroll ends at the same place wherever it starts (#650)', async
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - 1660)).toBeLessThanOrEqual(1);
 });
 
+test('a walk’s scroll to something in a dialog leaves the page behind it (#711)', async ({
+  page,
+}) => {
+  await page.setContent(
+    '<meta name="viewport" content="width=device-width"><div style="height: 4000px"></div><div role="dialog" style="position: fixed; top: 0"><h2>Here</h2></div>',
+  );
+  await page.evaluate(() => window.scrollTo(0, 1000));
+  await scrolledTo(page.getByRole('heading', { name: 'Here' }));
+  expect(await page.evaluate(() => window.scrollY)).toBe(1000);
+});
+
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {
   const handoff = SCREENS.find((screen) => screen.name === 'sign-in-handoff');
   if (!handoff?.steps) throw new Error('No sign-in-handoff screen');
