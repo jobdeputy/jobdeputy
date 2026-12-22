@@ -236,10 +236,6 @@ const SENT_TO = [
 /** "Your application will be reviewed by Birgit Lindqvist." */
 const READ_BY =
   /(?<![\p{L}\p{N}])(?:applications?|cvs?|r[eé]sum[eé]s?)(?: \p{Ll}+){0,3} (?:reviewed|screened|assessed|handled|read) by(?= )/giu;
-/** "You would join Emeka Obi's team": whom one would work for. */
-const JOINS = /(?<![\p{L}\p{N}])join(?:ing)?(?= )/giu;
-/** The name is read with its "’s" (`WORD`). */
-const OWN_TEAM = /^['’]?s (?:\p{Ll}+ ){0,2}team(?!\p{L})/u;
 /** Whom the role reports to, a title before the name ("Reports to: CTO (Jane Doe)"). */
 const REPORTS_TO = /(?<![\p{L}\p{N}])report(?:s|ing)?(?: directly)? (?:in)?to\b[^.!?\n]{0,80}/giu;
 
@@ -349,12 +345,6 @@ export function* roleSpans(line: string): Generator<[number, number]> {
   for (const found of line.matchAll(READ_BY)) {
     const people = peopleAt(line, from(found));
     if (people?.known) yield [found.index, people.end];
-  }
-  for (const found of line.matchAll(JOINS)) {
-    const people = peopleAt(line, from(found));
-    if (people?.known && OWN_TEAM.test(line.slice(people.end - 2, people.end + 40))) {
-      yield [found.index, people.end];
-    }
   }
   for (const found of line.matchAll(INTRODUCES)) {
     const people = peopleAt(line, from(found));

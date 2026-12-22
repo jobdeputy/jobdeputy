@@ -65,17 +65,27 @@ export const ASKED_AT_EMAIL = new RegExp(
   `(?<=\\b(?:write to|e-?mail(?: to)?|mail(?: to)?|courriel|contact|reach(?: out to)?|message|applications?|(?:cv|resume|résumé|application)s? to)[:\\s]{1,3})(?!(?:us|me|our|the|them|him|her|you|team|hr|jobs|careers)\\b)[\\p{L}\\p{N}._%+-]{1,64} (?:at|[[({<] ?(?:at|ät|@|arobase) ?[\\])}>]) [\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){0,3}\\.${TLDS}(?![\\p{L}\\p{N}-])`,
   'giu',
 );
-/** "Email her at jane.doe (example.com)": the domain in brackets, after a word asking to write. */
+/**
+ * "Email her at jane.doe (example.com)": the domain in brackets, right after a request to write.
+ * A first part that is an address of its own ("jobs.example.com (example.com)") stays.
+ */
 export const BRACKETED_DOMAIN_EMAIL = new RegExp(
-  `(?<=\\b(?:[Ee]-?mail|[Mm]ail|[Ww]rite)\\b[^\\n]{0,30} (?:at|to) )(?=[\\p{L}\\d-]{0,40}[._\\d])[\\p{Ll}\\d._-]{3,64} ?\\(@?[\\p{Ll}\\d-]{1,63}(?:\\.[\\p{Ll}\\d-]{1,63}){0,3}\\.${TLDS}\\)`,
+  `(?<=\\b(?:[Ee]-?mail|[Mm]ail|[Ww]rite)(?: (?:me|her|him|them|us))? (?:at|to) )(?=[\\p{L}\\d-]{1,40}[._])(?![\\p{Ll}\\d.-]{1,64}\\.${TLDS} ?\\()[\\p{Ll}\\d._-]{3,64} ?\\(@?[\\p{Ll}\\d-]{1,63}(?:\\.[\\p{Ll}\\d-]{1,63}){0,3}\\.${TLDS}\\)`,
   'gu',
 );
 /** A page said to be a recruiter's or a hiring manager's ("github.com/janedoe (our hiring manager)"). */
 export const RECRUITERS_PAGE =
   /(?<![\p{L}\p{N}./-])(?:https?:\/\/)?[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,3}\/[^\s()]{1,100} ?\((?:(?:our|the|your) )?(?:hiring manager|recruiter)\)/giu;
-/** A phone number in words ("four one five, five five five, …"): seven digits or more. */
-export const PHONE_IN_WORDS =
-  /(?<![\p{L}\p{N}])(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple)(?:[ ,.–-]{1,3}|(?![\p{L}\p{N}]))){7,15}(?![\p{L}\p{N}])/giu;
+const DIGIT_WORD = '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)';
+/**
+ * A phone number in words: grouped as one ("four one five, five five five, zero one zero zero"),
+ * or of seven words or more right after a phone's label or "call". Counting ("grades one, two,
+ * three, four, five, six, seven") is neither.
+ */
+const PHONE_IN_WORDS = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${DIGIT_WORD}(?: ${DIGIT_WORD}){2}[,.–-]{0,2} ${DIGIT_WORD}(?: ${DIGIT_WORD}){2}[,.–-]{0,2} ${DIGIT_WORD}(?: ${DIGIT_WORD}){3}|(?<=(?:[Pp]hone|[Tt]el|[Mm]obile|[Cc]ell|[Cc]all|[Tt]ext)(?: (?:me|us))?(?: (?:at|on))?:? )(?:(?:double |triple )?${DIGIT_WORD}[ ,.–-]{1,3}){6,14}(?:double |triple )?${DIGIT_WORD})(?![\\p{L}\\p{N}])`,
+  'giu',
+);
 export const PROFILE =
   /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?(?:linkedin\.com\/(?:in|pub|recruiter)\/|lnkd\.in\/|calendly\.com\/|cal\.com\/|zcal\.co\/|savvycal\.com\/|meetings\.hubspot\.com\/|t\.me\/|wa\.me\/|(?:api\.|web\.)?whatsapp\.com\/send|whatsapp:\/\/send)[^\s)\]]{0,200}/giu;
 /**
@@ -244,6 +254,10 @@ function phonesIn(line: string, mark: string): { text: string; found: boolean } 
   });
   text = text.replace(VANITY_PHONE, (match: string, offset: number, whole: string) => {
     if (!PHONE_LABEL_BEFORE.test(whole.slice(Math.max(0, offset - 24), offset))) return match;
+    found = true;
+    return mark;
+  });
+  text = text.replace(PHONE_IN_WORDS, () => {
     found = true;
     return mark;
   });

@@ -584,6 +584,8 @@ const HOLDOUT: Cases = [
 const KNOWN_GAPS: Cases = [
   ['moc.elpmaxe@enaj', /enaj/],
   ['xoxo Rosa', /Rosa/],
+  // An employer named like a person is "joined" as often ("Join Jimmy John’s team").
+  ['You would join Emeka Obi’s team and report directly to them.', /Emeka/],
 ];
 
 /** Teams, titles, places, companies, products, headings and figures: left exactly as they are. */
@@ -908,7 +910,6 @@ describe('scrubPersonalData, the third review of #517', () => {
     ['Role owner: Sarah Lee', /Sarah/],
     ['Reach me: Ondřej Dvořák, ondrej(zavinac)example.cz', /Ondřej|ondrej/],
     ['Line management by Sipho Nkosi', /Sipho/],
-    ['You would join Emeka Obi’s team and report directly to them.', /Emeka/],
     ['Referred by Rosa Alvarez? Tell us.', /Rosa/],
     ['We look forward to your application! Rosa & Emeka', /Rosa|Emeka/],
     ['Your application will be reviewed by Birgit Lindqvist.', /Birgit/],
@@ -918,7 +919,6 @@ describe('scrubPersonalData, the third review of #517', () => {
     ['Call five five five, zero one zero, double nine', /five five/],
     ['Tel: (415)\n555-0100', /555/],
     ['Applications are screened by Heike Braun.', /Heike|Braun/],
-    ['You will be joining Thabo Nkosi’s platform team.', /Thabo|Nkosi/],
   ])('no longer misses: %j', (input, data) => {
     expect(scrubPersonalData(input)).not.toMatch(data);
   });
@@ -942,8 +942,25 @@ describe('scrubPersonalData, the third review of #517', () => {
     'Email the team at Example (example.com)',
     'github.com/example/robots (our open source work)',
     'See example.com/jobs (the recruiter portal)',
+    'Teach grades one, two, three, four, five, six, seven and eight.',
+    'Levels one two three four five six seven eight nine.',
+    'We look forward to your application!\n\nCompensation\n$100k to $120k',
+    'We look forward to your application!\nBlue Harbor',
+    'Join Jimmy John’s team today!',
+    'You will join Sarah Lee’s team and build payment services with Go.',
+    'Email or visit us at jobs.example.com (example.com)',
+    'Email us at jobs.example.com (example.com)',
+    'Write plugins similar to next.js (nextjs.org)',
   ])('leaves %j as it is', (text) => {
     expect(scrubPersonalData(text)).toBe(text);
+  });
+
+  it.each([
+    'Blue Harbor\nfour one five, five five five, zero one zero zero',
+    'Blue Harbor\nWe look forward to your application!\n415-555-0100',
+  ])('keeps the company named above a bare phone: %j', (text) => {
+    expect(scrubPersonalData(text)).toContain('Blue Harbor');
+    expect(scrubPersonalData(text)).not.toMatch(/five|555/);
   });
 
   it('pins the known gaps, so closing one is seen', () => {

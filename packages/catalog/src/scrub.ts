@@ -79,7 +79,6 @@ import {
   HANDLE,
   LETTERS_EMAIL,
   MAIL_OR_TEL,
-  PHONE_IN_WORDS,
   PROFILE,
   RECRUITERS_PAGE,
   removePhones,
@@ -214,7 +213,11 @@ function namedAcrossLines(lines: readonly string[]): Set<number> {
 /** "Kind regards, Jane Doe": a sign-off and its writer on one line. */
 function signedInLine(line: string): boolean {
   const comma = /^([^,!.]{3,40})[,!.]\s*(?=\p{Lu})/u.exec(line);
-  if (comma === null || !SIGN_OFF.test(comma[1] ?? '')) return false;
+  // "We look forward to your application! Rosa": here only, where a first name must follow. On a
+  // line of its own it stands over headings and the company's name.
+  const signs = (words: string) =>
+    SIGN_OFF.test(words) || /^(?:we |i )?look forward to your application$/iu.test(words);
+  if (comma === null || !signs(comma[1] ?? '')) return false;
   // "Best, Brightest": only a sign-off that is nothing else takes any name of two words.
   const surely = /regards|sincerely|yours|grüß|saludo|cordial|saluti/iu.test(comma[1] ?? '');
   const rest = line.slice(comma[0].length);
@@ -368,7 +371,6 @@ export function scrubPersonalData(text: string): string {
     strip(SOCIAL_PROFILE);
     strip(RECRUITERS_PAGE);
     strip(BRACKETED_DOMAIN_EMAIL);
-    strip(PHONE_IN_WORDS);
     if (MAY_HOLD_AN_EMAIL.test(line)) {
       strip(EMAIL);
       strip(SPELLED_EMAIL);
