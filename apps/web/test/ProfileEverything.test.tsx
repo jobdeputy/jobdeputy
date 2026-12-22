@@ -166,6 +166,22 @@ describe('From your résumé (#674)', () => {
     expect(await screen.findByText('Lead engineer, Acme')).toBeTruthy();
   });
 
+  it('says so when the list of résumés fails, and reads it again on Try again (#650)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    let broken = true;
+    withResume(api, true, async (path) => {
+      if (broken && path === '/me/documents') throw new ApiError('invalid', { status: 400 });
+    });
+    show(api);
+    expect(
+      await screen.findByText(/What your deputy read in your résumé couldn’t load/),
+    ).toBeTruthy();
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Lead engineer, Acme')).toBeTruthy();
+  });
+
   it('shows what the reading found before the résumé has sections', async () => {
     const api = createFakeApi({ delay: 0 });
     await withProfile(api);

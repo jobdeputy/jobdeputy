@@ -179,7 +179,8 @@ function useResumeHistory(): {
   })();
   const waiting =
     history === undefined &&
-    (documents.isPending || structured.isPending || (read.isPending && !read.isError));
+    // The other two wait for a résumé: with none known they are off, which also counts as pending.
+    (documents.isPending || (document !== undefined && (structured.isPending || read.isPending)));
   return {
     document,
     query: {
