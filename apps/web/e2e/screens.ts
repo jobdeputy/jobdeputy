@@ -9,6 +9,7 @@ import {
   serverWork,
   skipToReview,
 } from './checks.ts';
+import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
 
 /**
@@ -839,6 +840,7 @@ async function readsDone(page: Page) {
 export async function showScreen(page: Page, screen: Screen) {
   // Before the page's clock is replaced: the presses keep the browser's own time.
   await recordPresses(page);
+  await recordRefusals(page);
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
   }
@@ -855,6 +857,7 @@ export async function showScreen(page: Page, screen: Screen) {
   }
   await page.goto(screen.path);
   await withPresses(page, () => walk(page, screen));
+  expectNothingRefused(page);
 }
 
 /** From the page just opened to the screen, ready to be shot. */

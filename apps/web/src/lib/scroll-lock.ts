@@ -12,7 +12,7 @@ export function keepScrollLock(body: HTMLElement = document.body): () => void {
   const sync = () => {
     const locked = body.hasAttribute('data-scroll-locked');
     if (locked && !body.hasAttribute('data-scroll-gap')) {
-      // Where Radix's <style> was allowed (no CSP: local dev, the test build), it has locked
+      // Where Radix's <style> was allowed (no CSP: local dev), it has locked
       // already, with the right gap (its own variable is set): nothing to add.
       if (getComputedStyle(body).getPropertyValue('--removed-body-scroll-bar-size') !== '') return;
       // Measured before the lock applies (base.css waits for data-scroll-gap).

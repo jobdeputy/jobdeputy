@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  doubleText,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   hasOwnClock,
@@ -21,7 +22,7 @@ test('a first load that runs long says it is still working', async ({ page }) =>
   await expectNoAccessibilityViolations(page);
   // The chip fits, also with text at 200% (WCAG 1.4.10).
   await expectNoHorizontalScroll(page);
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await doubleText(page);
   await expectNoHorizontalScroll(page);
 });
 

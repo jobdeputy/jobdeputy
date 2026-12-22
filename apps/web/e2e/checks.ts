@@ -1,6 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/**
+ * Text at 200%: the root's own font size, set from script. The site's policy, which the test build
+ * is served under, refuses a <style> the test would add.
+ */
+export async function doubleText(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+}
+
 /** The page must fit the screen width: nothing may push it into a sideways scroll. */
 export async function expectNoHorizontalScroll(page: Page) {
   const overflow = await page.evaluate(
