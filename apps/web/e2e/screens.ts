@@ -142,6 +142,15 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toEmployerBridges,
   },
+  // #580: the companies a GitHub list run skipped, on Workday until #503, to search there.
+  {
+    name: 'search-list-employers',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toListEmployers,
+  },
   // #634: large US employers' own career sites, a few at a time.
   {
     name: 'search-large-employers',
@@ -1101,6 +1110,15 @@ async function toEmployerBridges(page: Page) {
   const group = page.getByRole('region', { name: 'Employers you’ve saved or applied to' });
   await group.getByRole('link', { name: 'Search jobs at Contoso Health' }).waitFor();
   await group.getByRole('link', { name: 'Search jobs at Northwind Traders' }).waitFor();
+  await group.scrollIntoViewIfNeeded();
+}
+
+/** #580: Also search here with a list run's skipped Workday companies. */
+async function toListEmployers(page: Page) {
+  await findJobs(page, 'https://github.com/example/held-companies');
+  const group = page.getByRole('region', { name: 'Employers on your GitHub list' });
+  await serverWork(page, group.getByRole('link', { name: 'Search jobs at Tailspin Toys' }));
+  await group.getByRole('link', { name: 'Search jobs at Wingtip Health' }).waitFor();
   await group.scrollIntoViewIfNeeded();
 }
 

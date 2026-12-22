@@ -283,6 +283,8 @@ export async function runList(
       companiesMatched: picked.companiesMatched,
       companies: picked.companies.map(({ name, url, matches }) => ({ name, url, matches })),
       skipped: picked.skipped,
+      // #580: for links the person opens; nothing here requests them.
+      ...(picked.held.length > 0 ? { held: picked.held } : {}),
     };
     await deps.lists.choose(userId, crawlId, list, {
       finalUrl: reading.page.url,

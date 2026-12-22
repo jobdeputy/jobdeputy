@@ -150,6 +150,11 @@ export interface CrawlList {
   companies: ListCompany[];
   /** Companies ranked above the cut whose site we cannot read yet (#64). */
   skipped: number;
+  /**
+   * #580: of the skipped, the first few whose board is on a platform held until its adapter is on
+   * (Workday's, until #503): the board's own link, for a search the person opens. Absent: none.
+   */
+  held?: { name: string; url: string }[];
   /** Chosen companies not crawled because their board already had a crawl in progress. */
   busy?: number;
 }

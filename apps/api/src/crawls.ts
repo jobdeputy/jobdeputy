@@ -245,6 +245,8 @@ function listView(c: Crawl) {
       companiesMatched: c.list.companiesMatched,
       companies: c.list.companies.map(({ name, url }) => ({ name, url })),
       skipped: c.list.skipped,
+      // #580: skipped companies the person can search themselves.
+      ...(c.list.held ? { held: c.list.held.map(({ name, url }) => ({ name, url })) } : {}),
       busy: c.list.busy ?? 0,
       waiting: Math.max(0, companies - queued),
       running: c.runningIds?.size ?? 0,

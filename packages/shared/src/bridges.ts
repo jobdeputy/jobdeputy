@@ -395,6 +395,8 @@ export interface BridgeLink {
   site: string;
   /** An employer's own career site (a Workday one): the employer, as the link names it. */
   company?: string;
+  /** #580: from the person's GitHub list, not from their own jobs. */
+  fromList?: true;
   host: string;
   url: string;
 }
@@ -543,11 +545,31 @@ export function workdayBoardsFrom(jobs: readonly BridgeJob[]): WorkdayEmployer[]
   return out;
 }
 
+/** #580: a company a list run skipped, as `GET /me/crawls` gives it (`list.held`). */
+export interface HeldEmployer {
+  name: string;
+  url: string;
+}
+
+/** #580: how many of the person's newest runs are looked at for their latest list. */
+export const LIST_RUNS_READ = 10;
+
+/**
+ * #580: the companies the person's latest list run skipped because their board is held: the newest
+ * of `crawls` (newest first) that read its list. A newer list replaces an older one's, even with none.
+ */
+export function heldEmployersOf(
+  crawls: readonly { list?: { held?: readonly HeldEmployer[] } | undefined }[],
+): readonly HeldEmployer[] {
+  return crawls.find((crawl) => crawl.list)?.list?.held ?? [];
+}
+
 /**
  * The person's employer links: one per Workday career site in their own jobs, searched for their
  * keywords, while the Workday adapter is off in the stage (`adaptersOn`). `first`: a link the
  * person gave that JobDeputy didn't read (held until #503): its site comes first, named as their
- * own job there names it, else by its tenant.
+ * own job there names it, else by its tenant. `listed` (#580): the companies their latest list run
+ * skipped, after their own jobs' employers and within the same limit, marked `fromList`.
  */
 export function employerBridgesFor(
   jobs: readonly BridgeJob[],
@@ -557,15 +579,17 @@ export function employerBridgesFor(
     sourcesOn = BRIDGE_SOURCES_ON,
     site = WORKDAY_BRIDGE,
     first,
+    listed = [],
   }: {
     adaptersOn?: readonly string[];
     sourcesOn?: readonly string[];
     site?: EmployerBridgeSite;
     first?: string | undefined;
+    listed?: readonly HeldEmployer[];
   } = {},
 ): BridgeLink[] {
   if (sourcesOn.includes(site.id) || !gateOpen(site.gate, adaptersOn)) return [];
-  let boards = workdayBoardsFrom(jobs);
+  let boards: (WorkdayEmployer & { fromList?: true })[] = workdayBoardsFrom(jobs);
   const given = workdayBoardOf(first);
   if (given) {
     const key = workdayKey(given);
@@ -575,9 +599,17 @@ export function employerBridgesFor(
       ...boards.filter((board) => board !== known),
     ].slice(0, EMPLOYER_BRIDGES_MAX);
   }
+  const linked = new Set(boards.map(workdayKey));
+  for (const { company, ...board } of workdayBoardsFrom(
+    listed.map(({ name, url }) => ({ companyName: name, jobUrl: url })),
+  )) {
+    if (boards.length >= EMPLOYER_BRIDGES_MAX) break;
+    if (!linked.has(workdayKey(board))) boards.push({ ...board, company, fromList: true });
+  }
   return boards.map((board) => ({
     site: site.name,
     company: board.company,
+    ...(board.fromList ? { fromList: true as const } : {}),
     host: board.host,
     url: workdaySearchUrl(board, filters.keywords),
   }));

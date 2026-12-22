@@ -317,7 +317,8 @@ export function createFakeApi({
    * list has 5 companies (the last one's read fails) and 3 skipped. In the link: "not-a-list"
    * fails; "nothing-fits" chooses none; "unreadable" chooses none, all skipped; "all-busy" finds
    * both its companies already being read; "jobs-fit-none" reads them, and none fit;
-   * "still-crawling" holds once its first company is read (3 at work).
+   * "still-crawling" holds once its first company is read (3 at work); "held-companies" skips two
+   * on Workday (#580).
    */
   function listView({ view, startedAt }: FakeCrawl): Record<string, unknown> {
     const url = String(view.url);
@@ -364,6 +365,7 @@ export function createFakeApi({
     const list = {
       companies: chosen,
       skipped: /unreadable/i.test(url) ? 4 : /nothing-fits/i.test(url) ? 0 : 3,
+      ...(/held-companies/i.test(url) ? { held: FAKE_HELD_COMPANIES } : {}),
       busy: 0,
       waiting: total - ended - running,
       running,
@@ -2016,6 +2018,15 @@ const FAKE_LIST_COMPANIES = [
   { name: 'Initech', url: 'https://jobs.ashbyhq.com/initech' },
   { name: 'Umbrella', url: 'https://job-boards.greenhouse.io/umbrella' },
   { name: 'Hooli', url: 'https://jobs.ashbyhq.com/hooli' },
+];
+
+/** #580: a list's companies on Workday, held until #503 (synthetic). */
+const FAKE_HELD_COMPANIES = [
+  { name: 'Tailspin Toys', url: 'https://tailspin.wd5.myworkdayjobs.com/TailspinCareers' },
+  {
+    name: 'Wingtip Health',
+    url: 'https://wd3.myworkdaysite.com/recruiting/wingtip/WingtipJobs',
+  },
 ];
 
 /** #51 PR C: the fake's free tailorings a month, as the API's default. */

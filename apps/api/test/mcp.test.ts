@@ -3364,6 +3364,65 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
       ]);
     });
 
+    describe('the companies the latest list run skipped as held (#580)', () => {
+      const TAILSPIN = {
+        site: 'Workday',
+        company: 'Tailspin',
+        url: 'https://tailspin.wd5.myworkdayjobs.com/Jobs?q=software%20engineer',
+      };
+      const crawlsRoute = () =>
+        vi.fn(async () =>
+          ok({
+            crawls: [
+              { crawlId: 'C2' },
+              {
+                crawlId: 'C1',
+                list: {
+                  held: [
+                    {
+                      name: 'Northwind',
+                      url: 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers',
+                    },
+                    { name: 'Tailspin', url: 'https://tailspin.wd5.myworkdayjobs.com/Jobs' },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+      const matches = async (d: McpDeps) => {
+        const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+        return JSON.parse(body.result.content[0].text);
+      };
+
+      it('come after the person’s own, never twice', async () => {
+        const crawls = crawlsRoute();
+        const { d } = grantWith(ALL, { crawls: crawls as unknown as McpDeps['crawls'] }, '-listed');
+        expect((await matches(d)).bridges).toEqual([...SITES, CONTOSO, NORTHWIND, TAILSPIN]);
+        expect(crawls).toHaveBeenCalledTimes(1);
+      });
+
+      it('are not read without jobs:read, and a failed read leaves only them out', async () => {
+        const crawls = crawlsRoute();
+        const { d } = grantWith(
+          ['profile:read', 'search:run'],
+          { crawls: crawls as unknown as McpDeps['crawls'] },
+          '-listed',
+        );
+        await rpc(d, 'tools/call', {
+          name: 'find_jobs',
+          arguments: { url: 'https://boards.greenhouse.io/acme' },
+        });
+        expect(crawls).not.toHaveBeenCalled();
+        const failing = grantWith(
+          ALL,
+          { crawls: vi.fn(async () => Promise.reject(new Error('down'))) },
+          '-listed-down',
+        );
+        expect((await matches(failing.d)).bridges).toEqual([...SITES, CONTOSO, NORTHWIND]);
+      });
+    });
+
     it('reads only the jobs the grant may read', async () => {
       const noApplications = grantWith(['profile:read', 'jobs:read']);
       const a = await rpc(noApplications.d, 'tools/call', { name: 'list_matches', arguments: {} });
@@ -3475,6 +3534,17 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
         jobs: (async () => ok({ jobs: own })) as unknown as McpDeps['jobs'],
       });
       expect(JSON.parse(result.content[0].text).links).toEqual([FABRIKAM]);
+    });
+
+    it('leaves out an employer linked from the person’s latest list (#580)', async () => {
+      const held = [{ name: 'Fabrikam', url: 'https://fabrikam.wd5.myworkdayjobs.com/Jobs' }];
+      const result = await ask({
+        employerLinks: async () => PAGE,
+        crawls: (async () => ok({ crawls: [{ list: { held } }] })) as unknown as McpDeps['crawls'],
+      });
+      expect(
+        JSON.parse(result.content[0].text).links.map((l: { company: string }) => l.company),
+      ).toEqual(['Northwind']);
     });
 
     it('asks for the UK’s employers for a person who searches only in the UK (#558)', async () => {
