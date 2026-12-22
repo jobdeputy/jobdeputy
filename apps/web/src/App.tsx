@@ -264,8 +264,10 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // The app's pages, once the profile and their code are read and the set-up is done.
   const pages = !settingUp && profile.data !== undefined && code.data !== undefined;
   // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
-  // quiet header and no footer, so the app's full footer never flashes before the set-up.
-  const opening = !consent && !settingUp && profile.data === undefined;
+  // quiet header and no footer, so the app's full footer never flashes before the set-up. Nor the
+  // set-up's own footer before its code: its Help opens there.
+  const opening =
+    !consent && (profile.data === undefined || (settingUp && code.data === undefined));
   // The boot loader ends once the page is known (the profile read) and its code is here, or once
   // either one's error shows.
   useFinishBoot(profile.isError || code.isError || (!opening && code.data !== undefined));
@@ -300,7 +302,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
           while offline. The region holds the page's width and gutters. */}
       <QueryRegion
-        query={code.data === undefined ? code : profile}
+        query={code.data === undefined && !(profile.isError && !profile.data) ? code : profile}
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
         error={<ProfileFailed onRetry={retry} />}

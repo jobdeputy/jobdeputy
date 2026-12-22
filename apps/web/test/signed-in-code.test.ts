@@ -4,6 +4,7 @@ import {
   allowReload,
   CODE_LIMIT_MS,
   likelySignedIn,
+  RELOAD_LIMIT_MS,
   readSignedInCode,
 } from '../src/lib/signed-in-code.ts';
 
@@ -51,21 +52,21 @@ describe('the signed-in pages’ code', () => {
   it('loads the page again when its file is gone, once', async () => {
     answers(true);
     const reload = vi.fn();
-    void readSignedInCode(waiting, gone, reload);
+    readSignedInCode(waiting, gone, reload).catch(() => {});
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     // The page it loaded fails too: said, not loaded again.
     await expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('Importing');
     expect(reload).toHaveBeenCalledTimes(1);
     // Unless the person asks to try again: the new release may be out by now.
     allowReload();
-    void readSignedInCode(waiting, gone, reload);
+    readSignedInCode(waiting, gone, reload).catch(() => {});
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
   });
 
   it('does not load it again however long the next failure takes, until the code has loaded', async () => {
     answers(true);
     const reload = vi.fn();
-    void readSignedInCode(waiting, gone, reload);
+    readSignedInCode(waiting, gone, reload).catch(() => {});
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     const later = Date.now() + 60 * 60_000;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
@@ -74,7 +75,7 @@ describe('the signed-in pages’ code', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     // Loaded since: the next release may need it again.
     await readSignedInCode(waiting, () => import('../src/components/signed-in-pages.tsx'), reload);
-    void readSignedInCode(waiting, gone, reload);
+    readSignedInCode(waiting, gone, reload).catch(() => {});
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
   });
 
@@ -107,35 +108,47 @@ describe('the signed-in pages’ code', () => {
     end();
     await out;
     // It failed, say: still signed in, the page may load again.
-    void readSignedInCode(waiting, gone, reload);
+    readSignedInCode(waiting, gone, reload).catch(() => {});
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
-  it('says a stalled download failed, and loads the page again only on the next try', async () => {
+  it('says a slow download failed, and waits for the same one on the next try', async () => {
     answers(true);
     const reload = vi.fn();
-    let fail = (_: Error) => {};
-    const stalls = () =>
-      new Promise<never>((_, reject) => {
-        fail = reject;
-      });
+    const pages = await import('../src/components/signed-in-pages.tsx');
+    let arrive = () => {};
+    const download = new Promise<typeof pages>((done) => {
+      arrive = () => done(pages);
+    });
     vi.useFakeTimers();
     try {
-      const first = expect(readSignedInCode(waiting, stalls, reload)).rejects.toThrow('too long');
+      const first = expect(readSignedInCode(waiting, () => download, reload)).rejects.toThrow(
+        'too long',
+      );
       await vi.advanceTimersByTimeAsync(CODE_LIMIT_MS);
       await first;
+      const again = readSignedInCode(waiting, () => download, reload);
+      await vi.advanceTimersByTimeAsync(CODE_LIMIT_MS / 2);
+      arrive();
+      expect(await again).toBe(pages);
     } finally {
       vi.useRealTimers();
     }
     expect(reload).not.toHaveBeenCalled();
-    void readSignedInCode(waiting, stalls, reload);
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    // Ended meanwhile: the next try reads it anew.
-    fail(new TypeError('cut off'));
-    const code = await vi.waitFor(() =>
-      readSignedInCode(waiting, () => import('../src/components/signed-in-pages.tsx'), reload),
-    );
-    expect(code.SignedInPage).toBeTruthy();
+  });
+
+  it('says it failed when the page is still here after loading it again', async () => {
+    answers(true);
+    vi.useFakeTimers();
+    try {
+      const reload = vi.fn();
+      const read = expect(readSignedInCode(waiting, gone, reload)).rejects.toThrow('too long');
+      await vi.advanceTimersByTimeAsync(RELOAD_LIMIT_MS);
+      await read;
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the page when the site doesn’t answer', async () => {

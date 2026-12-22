@@ -60,34 +60,17 @@ async function siteAnswers(): Promise<boolean> {
 
 /** How long the code may take before its wait is said to have failed. */
 export const CODE_LIMIT_MS = 30_000;
+/** How long after asking for the page again this one, if still here, says the code failed. */
+export const RELOAD_LIMIT_MS = 10_000;
 
-/**
- * A download that ran out of time and still hasn't ended. The browser hands the same one to every
- * later import, so only loading the page again starts a new one.
- */
-let stalled: Promise<unknown> | undefined;
-
-/** The code within `CODE_LIMIT_MS`; at once when a download already ran out of time. */
-async function inTime(read: typeof load): ReturnType<typeof load> {
-  if (stalled) throw new Error('The signed-in pages are still stalled.');
-  const reading = read();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      stalled = reading;
-      // Ended after all: the next try has it, or asks for it anew.
-      const ended = () => {
-        stalled = undefined;
-      };
-      reading.then(ended, ended);
-      reject(new Error('The signed-in pages took too long.'));
-    }, CODE_LIMIT_MS);
+/** Fails after `ms`; `stop` ends its timer. */
+function limit(ms: number) {
+  let stop = () => {};
+  const over = new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => reject(new Error('The signed-in pages took too long.')), ms);
+    stop = () => clearTimeout(timer);
   });
-  try {
-    return await Promise.race([reading, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return { over, stop };
 }
 
 /**
@@ -95,24 +78,33 @@ async function inTime(read: typeof load): ReturnType<typeof load> {
  * page may be older than it (a tab left open, or a page the browser kept). While the site answers,
  * the page loads again, once, for the new release's; anything else is a failed load. Never once
  * `signal` says nobody waits for it any more (signed out, or back on a public page), nor during a
- * sign-out. A slow download is said to have failed first: the page loads again on Try again.
+ * sign-out, nor for a slow download: that goes on, and Try again waits for the same one.
  */
 export async function readSignedInCode(
   signal: AbortSignal,
   read: typeof load = load,
   reload = () => window.location.reload(),
 ): ReturnType<typeof load> {
-  const wasStalled = stalled !== undefined;
+  const reading = read();
+  const { over, stop } = limit(CODE_LIMIT_MS);
+  // Whether the download itself failed, rather than ran out of time.
+  let failed = false;
+  reading.catch(() => {
+    failed = true;
+  });
   try {
-    const code = await inTime(read);
+    const code = await Promise.race([reading, over]);
     allowReload();
     return code;
   } catch (error) {
-    if (stalled && !wasStalled) throw error;
-    if (!(await siteAnswers()) || signal.aborted || isSigningOut() || !mayReload()) throw error;
+    if (!failed || !(await siteAnswers()) || signal.aborted || isSigningOut() || !mayReload()) {
+      throw error;
+    }
     reload();
-    // Still loading, until the page goes.
-    return new Promise<never>(() => {});
+    // Still loading, until the page goes (the person may stop that).
+    return await limit(RELOAD_LIMIT_MS).over;
+  } finally {
+    stop();
   }
 }
 
