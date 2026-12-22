@@ -1,9 +1,9 @@
-import { greenhousePosting, jobIdFor, type Posting } from './fill/posting.ts';
+import { jobIdFor, type Posting, postingOf } from './fill/posting.ts';
 import type { AutoApplyResponse } from './messages.ts';
 
 /**
- * #54 PR D (decision 0020): Auto apply. The web app hands the extension a job and its Greenhouse
- * form (`auto-apply`); the worker checks the form is that job's, opens it in a new tab itself,
+ * #54 PR D (decision 0020): Auto apply. The web app hands the extension a job and its
+ * application form (`auto-apply`; Greenhouse's, or Lever's or Ashby's once turned on); the worker checks the form is that job's, opens it in a new tab itself,
  * and remembers the tab (in `storage.session`, which pages and content scripts can't read). The
  * form's content script then asks once whether its tab was opened so; only then does it fill on
  * its own. It never submits.
@@ -22,6 +22,8 @@ export interface HandoffDeps {
   read: () => Promise<Opened>;
   write: (opened: Opened) => Promise<void>;
   signedIn: () => Promise<boolean>;
+  /** Whether the extension fills on the address's job site now (the person turned it on). */
+  siteOn: (url: string) => Promise<boolean>;
   now: () => number;
 }
 
@@ -44,10 +46,11 @@ export function createHandoff(deps: HandoffDeps) {
     );
 
   async function open(jobId: string, url: string): Promise<AutoApplyResponse> {
-    const posting = greenhousePosting(url);
-    if (!posting) return { ok: false, reason: 'not-greenhouse' };
+    const posting = postingOf(url);
+    if (!posting) return { ok: false, reason: 'no-form' };
     // The address must be this job's own form: a page can't send the person to another one.
     if ((await jobIdFor(posting)) !== jobId) return { ok: false, reason: 'wrong-job' };
+    if (!(await deps.siteOn(url))) return { ok: false, reason: 'site-off' };
     // Outside the queue: a sign-in may take seconds, and other tabs' steps needn't wait for it.
     if (!(await deps.signedIn())) return { ok: false, reason: 'signed-out' };
     return serial(async () => {

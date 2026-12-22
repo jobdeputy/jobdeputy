@@ -1805,11 +1805,17 @@ export const en = {
       autoSignIn:
         'Opens the application and fills it in. Sign in to the JobDeputy extension from your browser’s toolbar first.',
       autoMissing:
-        'Add the JobDeputy browser extension, and your deputy fills in Greenhouse applications for you.',
-      autoNotGreenhouse: 'Autofill fills Greenhouse applications for now. Use Manual apply here.',
+        'Add the JobDeputy browser extension, and your deputy fills in this application for you.',
+      /** Not a job site whose form the site can open. */
+      autoNoSite:
+        'Autofill opens Greenhouse, Lever and Ashby applications for now. Use Manual apply here.',
+      /** The extension fills on this job site only once turned on in it. */
+      autoSiteOff:
+        'Turn on {site} in the JobDeputy extension, from your browser’s toolbar, to use Autofill here.',
+      autoSites: { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby' },
       /** The job's posting couldn't be read, so its form isn't known. */
       autoJobFailed: 'Couldn’t check this job for Autofill. Close it and open it again.',
-      /** A Greenhouse job without the posting's ID: its form isn't known. */
+      /** A job without the posting's ID: its form isn't known. */
       autoNoForm: 'Couldn’t find this job’s application form. Use Manual apply here.',
       autoCooling: 'Off while you can’t apply to this company.',
       autoFailed: {

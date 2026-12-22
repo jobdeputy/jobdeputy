@@ -351,7 +351,20 @@ test('Auto apply: the web app hands over a job; its form opens in a new tab and 
           ).chrome.runtime.sendMessage(extension as string, body),
         [id, message] as const,
       );
-    expect(await send({ type: 'hello' })).toEqual({ version: expect.any(String), signedIn: true });
+    // #54: Lever and Ashby are off until the person turns them on, so only Greenhouse is listed.
+    expect(await send({ type: 'hello' })).toEqual({
+      version: expect.any(String),
+      signedIn: true,
+      sites: ['greenhouse'],
+    });
+    const leverId = '0b1c2d3e-0000-4000-8000-000000000002';
+    expect(
+      await send({
+        type: 'auto-apply',
+        jobId: await jobIdOf(atsJobKey('lever:acme', leverId)),
+        url: `https://jobs.lever.co/acme/${leverId}/apply`,
+      }),
+    ).toEqual({ ok: false, reason: 'site-off' });
     const jobId = await jobIdOf(atsJobKey('greenhouse:acme', '4001001'));
     // Another job's form, or not a Greenhouse form: refused, and no tab opens.
     expect(
@@ -363,7 +376,7 @@ test('Auto apply: the web app hands over a job; its form opens in a new tab and 
     ).toEqual({ ok: false, reason: 'wrong-job' });
     expect(await send({ type: 'auto-apply', jobId, url: 'https://evil.example/' })).toEqual({
       ok: false,
-      reason: 'not-greenhouse',
+      reason: 'no-form',
     });
     const opened = context.waitForEvent('page');
     expect(await send({ type: 'auto-apply', jobId, url: POSTING })).toEqual({ ok: true });

@@ -1,4 +1,4 @@
-import type { AutoApplyAnswer, ExtensionHello } from '@jobdeputy/shared/extension';
+import { type AutoApplyAnswer, type ExtensionHello, FORM_SITES } from '@jobdeputy/shared/extension';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 import { readConfig } from './config.ts';
@@ -104,7 +104,7 @@ function isHello(value: unknown): value is ExtensionHello {
   return typeof hello?.version === 'string' && typeof hello.signedIn === 'boolean';
 }
 
-const REASONS = new Set(['signed-out', 'not-greenhouse', 'wrong-job', 'failed']);
+const REASONS = new Set(['signed-out', 'no-form', 'site-off', 'wrong-job', 'failed']);
 function isAnswer(value: unknown): value is AutoApplyAnswer {
   const answer = value as { ok?: unknown; reason?: unknown } | null;
   return answer?.ok === true || (answer?.ok === false && REASONS.has(answer.reason as string));
@@ -132,10 +132,14 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
       ? found.hello.signedOutAt
       : undefined;
     const signedInAt = Number.isFinite(found.hello.signedInAt) ? found.hello.signedInAt : undefined;
+    // Only sites this page knows; one that doesn't say fills on Greenhouse alone.
+    const said: unknown = found.hello.sites;
+    const sites = Array.isArray(said) ? FORM_SITES.filter((site) => said.includes(site)) : null;
     return {
       state: 'ready',
       version,
       signedIn,
+      ...(sites ? { sites } : {}),
       ...(signedOutAt !== undefined ? { signedOutAt } : {}),
       ...(signedInAt !== undefined ? { signedInAt } : {}),
     };
@@ -198,7 +202,7 @@ const deployed = createExtensionLink(readTrustedIds);
  * nothing; the unit tests', unless a test provides its own, has none to hand jobs to.
  */
 const testBuild: ExtensionLink = {
-  check: async () => ({ state: 'ready', version: '0.1.0', signedIn: true }),
+  check: async () => ({ state: 'ready', version: '0.1.0', signedIn: true, sites: [...FORM_SITES] }),
   autoApply: async () => ({ ok: true }),
   tell: async () => undefined,
 };

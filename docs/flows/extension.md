@@ -132,7 +132,7 @@ sequenceDiagram
 - Lever's form is plain HTML: each `.application-question` is a slot (text, native list, radio buttons, checkboxes, the résumé, the place search: typed, then the one listed place that is the person's city, pressed). Ashby's is React: each `[data-field-path]` entry (the form and, beside it, the self-ID survey) is a slot (text, Yes and No buttons, radio groups, checkbox groups, the place search, a date). Lever's and Ashby's own fields are known by name or path (`full_name`: the first and last names; `race_survey`: a race list naming Hispanic or Latino with each race; the US self-ID questions); every other question by its label, as on Greenhouse.
 - An Ashby place search that lists only countries (a company may ask for one) lists nothing for a city: then the person's country is searched, and chosen only when it's listed as it is.
 - The same rules as Greenhouse's filler: never submits, never changes what the person answered, never guesses (one matching option or none), several answers and consents left for the person.
-- Lever's page after a submit (`/<company>/<id>/thanks`) offers "Mark as applied?" and "Save N new answers" as Greenhouse's does. The answers are read as the person clicks Lever's Submit (`src/sites/new-answers.ts`): the button only starts a CAPTCHA, whose script sends the form later. Ashby has no page of its own after a submit, so neither is offered there. Not yet: Auto apply for Lever and Ashby jobs, and AI drafts on their forms.
+- Lever's page after a submit (`/<company>/<id>/thanks`) offers "Mark as applied?" and "Save N new answers" as Greenhouse's does. The answers are read as the person clicks Lever's Submit (`src/sites/new-answers.ts`): the button only starts a CAPTCHA, whose script sends the form later. Ashby has no page of its own after a submit, so neither is offered there. Auto apply opens both sites' forms once the person has turned the site on ([below](#auto-apply-and-recording-the-application-54-pr-d)). Not yet: AI drafts on their forms.
 
 ### SmartRecruiters (#553)
 
@@ -180,12 +180,12 @@ sequenceDiagram
 sequenceDiagram
   participant S as Web app (its origin only)
   participant W as Service worker
-  participant T as New tab: the Greenhouse form
+  participant T as New tab: the application form
   participant A as API
   S->>W: hello (runtime.sendMessage; externally_connectable)
-  W-->>S: version, signed in? (a silent sign-in tried first)
+  W-->>S: version, signed in?, the job sites it fills on
   S->>W: auto-apply {jobId, url}
-  Note over W: sender's origin is the site's, top frame of a tab;<br/>url is a job-boards.greenhouse.io form whose job ID is jobId;<br/>signed in. Else not-greenhouse / wrong-job / signed-out, no tab
+  Note over W: sender's origin is the site's, top frame of a tab;<br/>url is a Greenhouse, Lever or Ashby form whose job ID is jobId;<br/>its site turned on; signed in. Else no-form / wrong-job / site-off / signed-out, no tab
   W->>T: tabs.create(url) (no tabs permission needed)
   W->>W: storage.session autoApply[tabId] = {jobId, at}
   W-->>S: ok
@@ -203,6 +203,7 @@ sequenceDiagram
   W-->>T: saved / cooling-down / moved-on / not-listed
 ```
 
+- **Which jobs (#54):** the web app builds the form's address from the job's board and posting ID (`applicationFormUrl`; for Lever and Ashby, the stored address gives only the company's spelling). `hello` lists the sites turned on (`sites`): a job on one that isn't says to turn it on in the extension. An extension that sends no `sites` fills on Greenhouse alone. Lever's page after the submit asks "Mark as applied?"; Ashby has none, so there the web app's own question records it.
 - The web app reaches the extension only from the origins in `externally_connectable` (`src/site.ts`: the build's site, and Vite's dev server in a dev build), and the worker checks the sender's origin again. It sends a job and an address; the worker trusts neither: the address must be that job's own Greenhouse form, and the worker opens the tab itself.
 - Any form, opened by Auto apply or not, can be filled with the button; only the tab Auto apply opened fills on its own, once, the first time its form shows. A board that sends `job-boards.greenhouse.io` links to the company's own site (the form embedded in a frame there) opens, but its form is filled with the button: Auto apply fills only the board's own page.
 - The confirmation page asks only in the board's own tab (not a company site's embed), for a job in the person's list at stage New. The person may hide it (Not now, ×).

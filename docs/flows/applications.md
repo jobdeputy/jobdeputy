@@ -37,7 +37,7 @@ sequenceDiagram
   Web->>API: GET /me/jobs/{jobId} (a Greenhouse job: its externalId)
   User->>Web: Autofill
   Web->>X: auto-apply {jobId, url: job-boards.greenhouse.io/<board>/jobs/<externalId>}
-  X-->>Web: ok (it opened and fills the form) / signed-out / not-greenhouse / wrong-job / failed
+  X-->>Web: ok (it opened and fills the form) / signed-out / no-form / site-off / wrong-job / failed
   Web->>User: ok: "Did you apply on the employer site?" (as Manual apply); else why, said below
   Note over Web: back on the page (focus): GET /me/matches again;<br/>a job the extension recorded has left it, and the pane closes, saying so
 ```

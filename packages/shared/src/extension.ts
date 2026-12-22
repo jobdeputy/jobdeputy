@@ -103,11 +103,17 @@ export interface ExtensionHello {
    * signs in too (without a page) when that is newer than its own last sign-out.
    */
   signedInAt?: number;
+  /** #54: the job sites it fills on now: Greenhouse always, the others once turned on in it. */
+  sites?: FormSite[];
 }
+
+/** The job sites whose forms Auto apply can open, by the start of a job's `companyKey`. */
+export const FORM_SITES = ['greenhouse', 'lever', 'ashby'] as const;
+export type FormSite = (typeof FORM_SITES)[number];
 
 export type AutoApplyAnswer =
   | { ok: true }
-  | { ok: false; reason: 'signed-out' | 'not-greenhouse' | 'wrong-job' | 'failed' };
+  | { ok: false; reason: 'signed-out' | 'no-form' | 'site-off' | 'wrong-job' | 'failed' };
 
 const GREENHOUSE_BOARD = /^greenhouse:([a-z0-9][a-z0-9._-]{0,99})$/;
 const GREENHOUSE_POSTING = /^\d{1,20}$/;
@@ -124,4 +130,48 @@ export function greenhouseFormUrl(
   const board = GREENHOUSE_BOARD.exec(companyKey)?.[1];
   if (!board || externalId === undefined || !GREENHOUSE_POSTING.test(externalId)) return null;
   return `https://job-boards.greenhouse.io/${board}/jobs/${externalId}`;
+}
+
+/** The job site a job is on, when Auto apply knows its forms. */
+export function formSiteOf(companyKey: string): FormSite | null {
+  return FORM_SITES.find((site) => companyKey.startsWith(`${site}:`)) ?? null;
+}
+
+const LEVER_BOARD = /^lever:(eu:)?([a-z0-9][a-z0-9._-]{0,99})$/;
+const ASHBY_BOARD = /^ashby:([a-z0-9][a-z0-9._-]{0,99})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The company as its job site writes it: a board's key is lowercase, and the site may tell
+ * "Acme" from "acme". Taken from the job's stored address when that is this board's, else the key.
+ */
+function asWritten(board: string, host: string, address: string | undefined): string {
+  if (address === undefined || !URL.canParse(address)) return board;
+  const url = new URL(address);
+  const first = url.pathname.split('/')[1] ?? '';
+  return url.hostname === host && first.toLowerCase() === board ? first : board;
+}
+
+/**
+ * #54: a job's own application form on its job site, which Auto apply opens, or null when it has
+ * none we know. Built from its board and posting ID, as for Greenhouse; the stored address gives
+ * only the company's spelling. The extension checks the form is the job's again.
+ */
+export function applicationFormUrl(job: {
+  companyKey: string;
+  externalId?: string | undefined;
+  jobUrl?: string | undefined;
+}): string | null {
+  const { companyKey, externalId, jobUrl } = job;
+  if (formSiteOf(companyKey) === 'greenhouse') return greenhouseFormUrl(companyKey, externalId);
+  if (externalId === undefined || !UUID.test(externalId)) return null;
+  const lever = LEVER_BOARD.exec(companyKey);
+  if (lever?.[2]) {
+    const host = lever[1] ? 'jobs.eu.lever.co' : 'jobs.lever.co';
+    return `https://${host}/${asWritten(lever[2], host, jobUrl)}/${externalId}/apply`;
+  }
+  const ashby = ASHBY_BOARD.exec(companyKey)?.[1];
+  if (!ashby) return null;
+  const host = 'jobs.ashbyhq.com';
+  return `https://${host}/${asWritten(ashby, host, jobUrl)}/${externalId}/application`;
 }
