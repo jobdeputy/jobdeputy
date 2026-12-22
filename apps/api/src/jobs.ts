@@ -1,5 +1,6 @@
 import {
   AccountRepository,
+  ApplicantRepository,
   type AppliedCursor,
   type AppliedPacket,
   AutoApplyRepository,
@@ -59,6 +60,7 @@ import {
   type SponsorFilter,
   sentWithBody,
   setRequestKeys,
+  sponsorshipFor,
   toRankedJob,
   validationProblem,
 } from '@jobdeputy/shared';
@@ -102,6 +104,8 @@ export interface JobsDeps {
   catalogSwitches?: () => Promise<CatalogSwitches>;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
+  /** #554: where the person needs visa sponsorship (Matches puts known sponsors first there). */
+  applicants: Pick<ApplicantRepository, 'get'>;
   /** #551: the person's daily top 3 (`usage` `PICKS#`), read-only. */
   dailyPicks: Pick<DailyPicksRepository, 'latest'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -165,6 +169,7 @@ export function defaultDeps(): JobsDeps {
       documentsTable: DOCUMENTS_TABLE_NAME,
     }),
     companies: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
+    applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
     dailyPicks: new DailyPicksRepository(client, {
       usage: USAGE_TABLE_NAME,
       jobs: JOBS_TABLE_NAME,
@@ -543,7 +548,8 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
 /**
  * #52: Matches, every job not applied to yet that is shown now and was seen in the last
  * `MATCHES_WINDOW_DAYS` days, best first (the crawl's rank: score, then role priority, then
- * newest), at most `MATCHES_MAX`. All rows come at once, so the browser can sort any column
+ * newest; #554: before newest, a known visa sponsor, for a person who needs one: the sponsorship
+ * the page shows them, read now, so a changed answer or record counts at once), at most `MATCHES_MAX`. All rows come at once, so the browser can sort any column
  * over all of them. Each company's places are counted as `GET /me/companies` counts them
  * (open, shown jobs, at most the user's jobs per company), and a job applied to keeps its
  * place while its posting is open: it leaves a gap rather than letting the next job in. `truncated` says
@@ -554,14 +560,18 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
  * limit, `held` when only the other jobs' running holds bring them to it.
  */
 async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
-  const [shown, perCompany, applied, limits, on] = await Promise.all([
+  const [shown, perCompany, applied, limits, on, applicant] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
     deps.applications.list(userId),
     deps.limits(),
     stageAdaptersOn(deps),
+    deps.applicants.get(userId),
   ]);
   const now = deps.now();
+  const needs = new Set(
+    (applicant?.workAuthorization ?? []).flatMap((w) => (w.needsSponsorship ? [w.country] : [])),
+  );
   // A job's own entry (undone after a later stage) never counts against applying to it again,
   // as in the stage change. Unlike it, the other jobs' holds count here: auto-apply and Matches
   // count holds; the stage change counts applications only.
@@ -592,7 +602,7 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
   const since = now.getTime() - MATCHES_WINDOW_DAYS * 86_400_000;
   const broughtSince = now.getTime() - BROUGHT_WINDOW_DAYS * 86_400_000;
   const rows: {
-    rank: RankedJob;
+    rank: RankedJob & { sponsor: boolean };
     view: ReturnType<typeof jobSummary> & {
       coolingDownUntil?: string;
       coolingDownReason?: CoolingDownReason;
@@ -609,7 +619,13 @@ async function matches(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) 
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)),
       )
-      .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
+      .map(({ rank, job }) => ({
+        rank: {
+          ...shownRank(rank, job),
+          sponsor: sponsorshipFor(sponsorshipOf(job).sponsorship, needs)?.value === 'sponsors',
+        },
+        job,
+      }))
       .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, cap);
     for (const { rank, job } of places) {

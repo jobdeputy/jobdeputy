@@ -1,4 +1,5 @@
 import type {
+  Applicant,
   AppliedCursor,
   CompanyShown,
   CooldownHold,
@@ -130,6 +131,7 @@ function deps(
   };
   const companies = { listShown: vi.fn(async () => shown) };
   const dailyPicks = { latest: vi.fn(async (): Promise<DailyPicks | undefined> => undefined) };
+  const applicants = { get: vi.fn(async (): Promise<Applicant | undefined> => undefined) };
   const applications = {
     list: vi.fn(
       async () =>
@@ -152,6 +154,7 @@ function deps(
   return {
     repo,
     companies,
+    applicants,
     dailyPicks,
     applications,
     limits,
@@ -873,6 +876,78 @@ describe('GET /me/matches (#52)', () => {
       getSummaries,
     };
   };
+
+  describe('a known visa sponsor (#554)', () => {
+    const record = (source: 'uscis_h1b' | 'uk_sponsor_register') => ({
+      employerSponsor: { source, matchedName: 'ACME INC', asOf: '2026-12-01' },
+    });
+    // Three employers' jobs of one priority, newest first: a, b, c.
+    const three = (score?: Record<string, number>): CompanyShown[] =>
+      ['a', 'b', 'c'].map((c, i) => ({
+        companyKey: `greenhouse:${c}`,
+        shown: {
+          [id(c)]: {
+            p: 50,
+            t: `2026-10-0${3 - i}`,
+            ...(score?.[c] !== undefined ? { s: score[c] } : {}),
+          },
+        },
+      }));
+    const titles = async (
+      needs: string[],
+      over: Record<string, Partial<Job>>,
+      companies = three(),
+    ) => {
+      const jobs = stored(over);
+      const d = deps(
+        { getSummaries: vi.fn(async (_u, ids) => jobs.filter((j) => ids.includes(j.jobId))) },
+        companies,
+      );
+      d.applicants.get.mockResolvedValue({
+        workAuthorization: [
+          ...needs.map((country) => ({ country, authorized: false, needsSponsorship: true })),
+          { country: 'CA', authorized: true, needsSponsorship: false },
+        ],
+      } as unknown as Applicant);
+      const res = await route(event('GET /me/matches'), d);
+      expect(d.applicants.get).toHaveBeenCalledWith('user-a');
+      return JSON.parse(res.body as string).jobs.map((j: { title: string }) => j.title);
+    };
+
+    it('comes before newer jobs that say nothing, for a person who needs one', async () => {
+      expect(await titles(['US'], { c: record('uscis_h1b') })).toEqual(['C', 'A', 'B']);
+      expect(await titles(['US'], { c: { sponsorshipText: 'offered' } })).toEqual(['C', 'A', 'B']);
+      expect(await titles(['GB'], { b: record('uk_sponsor_register') })).toEqual(['B', 'A', 'C']);
+    });
+
+    it('needs no country on the job: many feeds give only a place’s words', async () => {
+      const place = { locations: [{ text: 'Austin, TX' }] };
+      expect(await titles(['US'], { c: { ...record('uscis_h1b'), ...place } })).toEqual([
+        'C',
+        'A',
+        'B',
+      ]);
+    });
+
+    it('changes nothing without that need, nor for another country’s record or a refusal', async () => {
+      const newest = ['A', 'B', 'C'];
+      expect(await titles([], { c: record('uscis_h1b') })).toEqual(newest);
+      expect(await titles(['CA'], { c: record('uscis_h1b') })).toEqual(newest);
+      expect(await titles(['GB'], { c: record('uscis_h1b') })).toEqual(newest);
+      expect(
+        await titles(['US'], { c: { ...record('uscis_h1b'), sponsorshipText: 'not_offered' } }),
+      ).toEqual(newest);
+    });
+
+    it('never passes a better score', async () => {
+      const sponsor = { c: record('uscis_h1b') };
+      expect(await titles(['US'], sponsor, three({ a: 81, b: 80, c: 80 }))).toEqual([
+        'A',
+        'C',
+        'B',
+      ]);
+    });
+  });
 
   it('#498 part 2: says which catalog adapters are on (unreadable switches: none)', async () => {
     const getSummaries = vi.fn(async () => stored());
