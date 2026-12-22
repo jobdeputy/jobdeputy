@@ -11,8 +11,10 @@ import {
 import {
   type FilterJob,
   type FilterProfile,
+  type FilterSearch,
   jobFilter,
   payMeets,
+  respelled,
   statesPay,
 } from '@jobdeputy/catalog/filter';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
@@ -142,6 +144,8 @@ interface Kept {
   adapter: string;
   title: string[];
   text: string[];
+  /** Its title's words in one spelling (`respelled`), where that is another. */
+  other?: string[];
   /** The words of each place, apart: one place must hold all the words asked for. */
   places: string[][];
   /** #619: what the relevance filter reads that the answer's job lacks. */
@@ -193,6 +197,19 @@ const holds = (text: readonly string[], asked: readonly string[]) =>
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
+/** The two words `respelled` writes together. */
+const RESPELLED_PAIR =
+  /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security)$/;
+
+/** Settings that narrow nothing. */
+const NO_SETTINGS: FilterSearch = {
+  locations: [],
+  workplace: [],
+  employmentTypes: [],
+  seniority: [],
+  excludeKeywords: [],
+};
+
 const LINK = /^https?:\/\//i;
 
 function kept(line: SnapshotLine): Kept | undefined {
@@ -204,6 +221,7 @@ function kept(line: SnapshotLine): Kept | undefined {
   const posted = Date.parse(line.postedAt ?? '');
   const seen = Date.parse(line.firstSeenAt);
   const title = titleWords(line.title);
+  const other = respelled(line.title);
   return {
     job: {
       title: line.title,
@@ -224,6 +242,7 @@ function kept(line: SnapshotLine): Kept | undefined {
     adapter: line.source.adapter,
     title,
     text: [...title, ...titleWords(companyName)],
+    ...(other === line.title ? {} : { other: titleWords(other) }),
     places: line.locations.map((p) =>
       searchWords([p.text, p.city ?? '', p.region ?? ''].join(' ')),
     ),
@@ -313,25 +332,55 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
     const words = titleWords(search.query ?? '');
+    const otherWords = titleWords(respelled(search.query ?? ''));
+    // What `respelled` writes as two words stays together in the title: "sysadmin" is no
+    // "Office Administrator" at "Cisco Systems".
+    const pairs = otherWords.flatMap((word, i) => {
+      const next = otherWords[i + 1];
+      return next && RESPELLED_PAIR.test(`${word} ${next}`) ? [[word, next] as const] : [];
+    });
+    const inOther = ({ title, other = title, text }: Kept, company: boolean) =>
+      pairs.every(([a, b]) => other.some((w, i) => w === a && other[i + 1]?.startsWith(b))) &&
+      holds(company ? [...other, ...text.slice(title.length)] : other, otherWords);
+    // As written first: the other spelling only adds jobs.
+    const inTitle = (have: Kept) => holds(have.title, words) || inOther(have, false);
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
     const levels = listed(search.level);
     const { wanted, levelIfKnown = [] } = search;
     const judge = wanted ? jobFilter(wanted) : undefined;
-    const matches = ({ job, facts, ...have }: Kept) =>
-      on.has(have.adapter) &&
-      (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
-      (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
-      (search.remote !== true || job.workplace === 'remote') &&
-      passesSponsorFilter(job.sponsorship, search.sponsor) &&
-      (places.length === 0 ||
-        places.some((place) => have.places.some((said) => holds(said, place)))) &&
-      holds(have.text, words) &&
-      !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
-      (search.link === undefined || search.link(job.jobUrl)) &&
-      // Last: it reads the most of a job.
-      (judge === undefined || judge({ ...job, ...facts }).state === 'candidate');
+    // A job found by its other spelling: the excluded words are read in it too.
+    const excluded = wanted?.search?.excludeKeywords ?? [];
+    const judgeOther =
+      excluded.length > 0
+        ? jobFilter({
+            roles: [],
+            skills: [],
+            search: { ...NO_SETTINGS, excludeKeywords: excluded.map(respelled) },
+          })
+        : undefined;
+    const hasWords = (have: Kept) =>
+      holds(have.text, words) ||
+      (inOther(have, true) &&
+        judgeOther?.({ title: respelled(have.job.title), locations: [] }).state !== 'not_relevant');
+    const matches = (have: Kept) => {
+      const { job, facts } = have;
+      return (
+        on.has(have.adapter) &&
+        (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
+        (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
+        (search.remote !== true || job.workplace === 'remote') &&
+        passesSponsorFilter(job.sponsorship, search.sponsor) &&
+        (places.length === 0 ||
+          places.some((place) => have.places.some((said) => holds(said, place)))) &&
+        hasWords(have) &&
+        !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
+        (search.link === undefined || search.link(job.jobUrl)) &&
+        // Last: it reads the most of a job.
+        (judge === undefined || judge({ ...job, ...facts }).state === 'candidate')
+      );
+    };
 
     const found: Kept[] = [];
     let partial = false;
@@ -372,7 +421,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const pay = ({ job }: Kept) => (minPay && !payMeets(job, minPay) ? 1 : 0);
     // Every word in the title first, then the newest; the link settles a tie, so pages hold still.
     const ranked = found
-      .map((entry) => ({ entry, pay: pay(entry), inTitle: holds(entry.title, words) ? 0 : 1 }))
+      .map((entry) => ({ entry, pay: pay(entry), inTitle: inTitle(entry) ? 0 : 1 }))
       .sort(
         (a, b) =>
           a.pay - b.pay ||
