@@ -451,6 +451,70 @@ describe('code filter: level', () => {
     expect(verdict(job(title), p([...levels]))).toBe(expected);
   });
 
+  it.each([
+    ['Backend engineer', 'Member of Technical Staff (Backend Engineer, Applied AI)', ['mid'], true],
+    ['Backend engineer', 'Senior Member of Technical Staff, Backend Engineer', ['mid'], false],
+    ['Backend engineer', 'Staff Backend Engineer', ['mid'], false],
+    ['Backend engineer', 'Backend Engineer, New Grad (Dec 2026)', ['senior'], false],
+    ['Backend engineer', 'Backend Engineer, New Grad (Dec 2026)', ['junior'], true],
+    ['Backend engineer', '2027 Early Career Backend Engineer', ['senior'], false],
+    ['Backend engineer', 'Backend Engineer, Growth (Early Career)', ['junior'], true],
+    ['Backend engineer', 'Winter 2027 Backend Engineer Co-op', ['junior'], false],
+    ['Backend engineer', 'Backend Engineer Co-op', ['intern'], true],
+    ['Backend engineer', 'Backend Engineering Intern (Grad Year: 2027)', ['junior'], false],
+    ['Backend engineer', 'Entry-Level Backend Engineer', ['junior'], true],
+    ['Backend engineer', 'Backend Engineer, Re-Entry Vehicles', ['senior'], true],
+    ['Engineering manager', 'Senior Engineering Manager', ['manager'], true],
+    ['Engineering manager', 'Sr. Manager, IT Systems Engineering', ['manager'], true],
+    ['Engineering manager', 'Senior Engineering Manager', ['junior'], false],
+    ['Product manager', 'Senior Product Manager', ['manager'], false],
+    ['Engineering manager', 'Senior Program Manager, Engineering', ['manager'], false],
+    ['Backend engineer', 'Senior Backend Engineer', ['manager'], false],
+    ['Accountant', 'Staff Accountant - Cash', ['mid'], true],
+    ['Accountant', 'Senior Services Revenue Accountant', ['mid'], false],
+    ['Registered nurse', 'Registered Nurse, Senior Living Visits', ['mid'], true],
+    ['Project manager', 'Project Manager - Assistant Vice President', ['mid'], true],
+    ['Backend engineer', 'Senior Backend Engineer, Intern Programs', ['senior'], true],
+    [
+      'Backend engineering intern',
+      'Backend Engineering Intern (Grad Year: 2027)',
+      ['intern'],
+      true,
+    ],
+    ['Backend engineer', 'Backend Engineer (Entry/Mid Level)', ['junior'], true],
+    ['Backend engineer', 'Backend Engineer - Entry', ['senior'], false],
+    ['Clerk', 'Data Entry Clerk', ['mid'], true],
+    ['Community manager', 'Senior Community Manager', ['junior'], false],
+    ['Backend engineer', 'Backend Engineer, Member Growth (Staff)', ['mid'], false],
+    ['Backend engineer', 'Members of Technical Staff - Backend Engineer', ['mid'], true],
+    ['Backend engineer', 'Senior Backend Engineer, Co-op Bank', ['senior'], true],
+    ['Backend engineer', 'Senior Backend Engineer - Denver, CO (Ops)', ['senior'], true],
+    ['Academic advisor', 'Academic Advisor, Grad Programs', ['mid'], true],
+    ['Program manager', 'Program Manager, Apprentice Programs', ['senior'], true],
+    ['Backend engineer', 'Backend Engineer, Graduate Program', ['senior'], false],
+    ['Backend engineer', 'New Grad Program: Backend Engineer', ['senior'], false],
+    ['Backend engineer', 'Backend Engineer, Early Career Program', ['senior'], false],
+    ['Program manager', 'Program Manager, Graduate Programs', ['senior'], true],
+    ['Engineering manager', 'Engineering Manager, Early Career Programs', ['manager'], true],
+    ['Store manager', 'Co-op Store Manager', ['senior'], true],
+    ['Store manager', 'Store Manager, Grocery Co-op', ['senior'], true],
+    ['Project manager', 'Construction Project Manager Co-Op (2027)', ['senior'], false],
+  ] as const)('#767: for a %s, reads the level of %s for %j', (title, found, levels, kept) => {
+    expect(verdict(job(found), p([...levels], title))).toBe(
+      kept ? 'candidate title_match' : 'not_relevant seniority',
+    );
+  });
+
+  it('ranks a senior manager for a person who asks for senior as asked, as before (#767)', () => {
+    const asks = p(['senior'], 'Product Manager');
+    const found = job('Senior Product Manager');
+    expect(levelFit(asks)(found, filterJob(found, asks))).toBe('asked');
+    // For one who asks for manager, a senior one ranks as a manager's title that says no more.
+    const manager = p(['manager'], 'Engineering Manager');
+    for (const title of ['Senior Engineering Manager', 'Engineering Manager'])
+      expect(levelFit(manager)(job(title), filterJob(job(title), manager))).toBe('not_said');
+  });
+
   it("uses the search settings' levels when the role has none", () => {
     const withSearch = profile({ search: search({ seniority: ['junior'] }) });
     expect(verdict(job('Senior Backend Engineer'), withSearch)).toBe('not_relevant seniority');
