@@ -21,10 +21,7 @@ export const MAX_NEW_ANSWERS = 50;
  * confirmation page, against what is saved by then.
  */
 export function collectNewAnswers(form: ParentNode): NewAnswer[] {
-  // #160: an AI draft the person never changed isn't theirs to save.
-  return newAnswersOf(
-    givenOn(form).filter((one) => one.kind !== 'text' || !isUnchangedDraft(one.id, one.answer)),
-  );
+  return newAnswersOf(givenOn(form));
 }
 
 /** A question on a form and what it holds as the form is submitted, on any job site. */
@@ -49,6 +46,8 @@ export function newAnswersOf(given: Given[]): NewAnswer[] {
   const found: NewAnswer[] = [];
   const seen = new Set<string>();
   for (const one of given) {
+    // #160: an AI draft the person never changed isn't theirs to save.
+    if (one.kind === 'text' && isUnchangedDraft(one.id, one.answer)) continue;
     // As the API keeps it: without a form's marks ("*", "(optional)"), measured so.
     const question = cleanQuestion(one.label);
     if (!question || question.length > QUESTION_MAX) continue;

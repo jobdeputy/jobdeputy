@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { draftable } from '../src/greenhouse/answers.ts';
 import { forgetDrafts } from '../src/greenhouse/drafted.ts';
-import { DRAFT_MARK, draftQuestions, runDrafts } from '../src/greenhouse/drafts.ts';
+import { DRAFT_MARK, draftQuestions, placeDrafts, runDrafts } from '../src/greenhouse/drafts.ts';
 import { ASHBY_FORM, ashby } from '../src/sites/ashby.ts';
 import { htmlText, longAnswers, postingJob, sitePage } from '../src/sites/drafts.ts';
 import { SITES } from '../src/sites/index.ts';
@@ -48,11 +48,22 @@ const page = (html: string, status = 200) =>
 describe('AI drafts on Lever’s and Ashby’s forms (#54, #160)', () => {
   it('asks only for the company’s own long questions, never Lever’s note to the employer', () => {
     const form = leverForm();
+    // The saved form has no note to the employer: one added.
+    form.insertAdjacentHTML(
+      'beforeend',
+      '<ul><li class="application-question"><div class="application-label">Additional information</div><textarea name="comments"></textarea></li></ul>',
+    );
     const keys = longAnswers(lever, form).map((field) => field.key);
     expect(keys).toContain(CARD);
+    // Lever's own box is there, and left out.
+    const own = lever.scan(form).filter((slot) => slot.long && slot.own);
+    expect(own.length).toBeGreaterThan(0);
+    expect(keys).not.toContain(own[0]?.key);
     const asked = draftQuestions(form, new Set(), (root) => longAnswers(lever, root));
     expect(asked).toEqual([{ id: CARD, question: 'Why do you want to work here?' }]);
-    expect(draftable({ id: 'name:comments', label: 'Why Acme?', kind: 'text' })).toBe(false);
+    // Greenhouse's fields without an ID have such a key too: still drafted there.
+    const id = 'name:job_application[answers][0][text]';
+    expect(draftable({ id, label: 'Why us?', kind: 'text' })).toBe(true);
   });
 
   it('reads the job from the posting’s own page, and puts the draft in its field', async () => {
@@ -98,6 +109,20 @@ describe('AI drafts on Lever’s and Ashby’s forms (#54, #160)', () => {
     expect(answersGiven(lever, form).answers).toEqual([]);
   });
 
+  it('never offers an unchanged draft to save, and offers it once the person edits it', () => {
+    const form = leverForm();
+    const box = form.querySelector(`[name="${CARD.slice(5)}"]`) as HTMLTextAreaElement;
+    const text = box.closest('.application-question')?.querySelector('.text') as HTMLElement;
+    text.textContent = 'Describe a project you are proud of';
+    placeDrafts(form, { [CARD]: 'I built a queue.' }, '', (root) => longAnswers(lever, root));
+    expect(box.value).toBe('I built a queue.');
+    expect(answersGiven(lever, form).answers).toEqual([]);
+    box.value = 'I built a queue, by hand.';
+    expect(answersGiven(lever, form).answers).toEqual([
+      { question: 'Describe a project you are proud of', answer: 'I built a queue, by hand.' },
+    ]);
+  });
+
   it('spends no run when the posting’s page can’t be read', async () => {
     const form = leverForm();
     const send = vi.fn(async () => null);
@@ -140,6 +165,11 @@ describe('AI drafts on Lever’s and Ashby’s forms (#54, #160)', () => {
     expect(htmlText('<div>One <b>two</b></div><script>three()</script><p>four</p>')).toBe(
       'One two\nfour',
     );
+    // Text before a nested block, and a table's cells, never run together.
+    expect(htmlText('<div>Requirements<ul><li>TypeScript</li></ul></div>')).toBe(
+      'Requirements\nTypeScript',
+    );
+    expect(htmlText('<table><tr><td>Pay</td><td>Fair</td></tr></table>')).toBe('Pay\nFair');
   });
 
   it('finds Ashby’s long answers, and is on for both sites and not SmartRecruiters', () => {

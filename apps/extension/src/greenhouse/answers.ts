@@ -999,8 +999,6 @@ export function draftable(question: Question): boolean {
   if (/^(resume|cover_letter)[_-]text$/.test(question.id) || GREENHOUSE_OWN.test(question.id)) {
     return false;
   }
-  // Lever's own note to the employer: not a question.
-  if (LEVER_OWN.test(question.id)) return false;
   if (byId(question, NOTHING) !== undefined) return false;
   const label = norm(question.label);
   if (!label || ruleFor(label)) return false;

@@ -13,14 +13,18 @@ import type { SiteForm } from './engine.ts';
 /** How long the posting's page may take. */
 const PAGE_MS = 10_000;
 
-/** The parts that end a line, so words of two list items never run together. */
-const LINES = 'p, div, li, br, h1, h2, h3, h4, h5, h6, tr';
+/** The parts on lines of their own, so words on either side never run together. */
+const LINES =
+  'p, div, section, article, ul, ol, li, dl, dt, dd, br, hr, h1, h2, h3, h4, h5, h6, table, tr, td, th, blockquote, pre';
 
 /** A description's HTML as text. The parsed page is inert: no script runs, nothing loads. */
 export function htmlText(html: string): string {
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   for (const hidden of body.querySelectorAll('script, style')) hidden.remove();
-  for (const line of body.querySelectorAll(LINES)) line.after('\n');
+  for (const line of body.querySelectorAll(LINES)) {
+    line.before('\n');
+    line.after('\n');
+  }
   return (body.textContent ?? '')
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n[ \n]*/g, '\n')
@@ -53,10 +57,10 @@ export function postingJob(html: string, company: string): DraftJob | null {
   return null;
 }
 
-/** The form's long answers, as the drafts read and fill them. */
+/** The form's long answers but the site's own (Lever's note to the employer is no question). */
 export function longAnswers(site: SiteForm, root: ParentNode): DraftField[] {
   return site.scan(root).flatMap((slot): DraftField[] =>
-    slot.long
+    slot.long && !slot.own
       ? [
           {
             key: slot.key,
