@@ -26,6 +26,7 @@ test('a screen that fails says what its last presses landed on (#597)', async ({
     (failure: Error) => failure,
   );
   const times = [...failed.message.matchAll(/(\d+) ms /g)].map(([, ms]) => Number(ms));
+  expect(times.length).toBeGreaterThan(5);
   expect(Math.min(...times)).toBeGreaterThan(0);
   expect(Math.max(...times)).toBeLessThan(3_600_000);
   for (const said of [failed.message, failed.stack ?? '']) {

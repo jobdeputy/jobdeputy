@@ -40,7 +40,9 @@ export async function recordPresses(page: Page) {
   // The context's: its scripts, the clock's among them, run before the page's own.
   await page.context().addInitScript((heard) => {
     const time = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')?.get;
-    const say = (window as unknown as { __pressed: (said: string) => Promise<void> }).__pressed;
+    // Looked up when it is called: Firefox adds the binding after this script has run.
+    const say = (said: string) =>
+      (window as unknown as { __pressed?: (said: string) => Promise<void> }).__pressed?.(said);
     const named = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return 'the page';
       const tag = target.tagName.toLowerCase();
