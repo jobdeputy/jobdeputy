@@ -83,8 +83,8 @@ export async function readMcpConnect(): Promise<McpConnect | null> {
 const CONFIG_URL = '/config.json';
 
 /**
- * The deployed app's config, or null where there is none: a 404, or the app's own page, which the
- * site sends for any unknown path (CloudFront, Vite). Anything else that is not the config is a
+ * The deployed app's config, or null where there is none: a 404 (CloudFront), or the app's own
+ * page, which Vite sends for any unknown path. Anything else that is not the config is a
  * connection problem (`offline`): a server or rate-limit error, or a page from wifi that asks you
  * to sign in to it first.
  */

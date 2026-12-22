@@ -2,11 +2,11 @@
 // The build renders these pages in Node: with no window here, a page that needs one fails the test.
 import { readFileSync } from 'node:fs';
 import { PROD_MCP_URL } from '@jobdeputy/shared/mcp';
+import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import { Window } from 'happy-dom';
 import { describe, expect, it } from 'vitest';
 import { fillHtmlCopy } from '../html-copy.ts';
 import { pageHtml } from '../prerender.ts';
-import { APP_ONLY_PATHS } from '../search-files.ts';
 import { PUBLIC_PATHS } from '../src/components/public/public-paths.ts';
 import { copy } from '../src/copy/index.ts';
 import { plainMarkup, prerenderedPages } from '../src/prerender.tsx';

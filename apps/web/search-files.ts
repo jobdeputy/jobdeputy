@@ -1,22 +1,6 @@
+import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import type { Plugin } from 'vite';
 import { PUBLIC_PATHS, SITE_ORIGIN } from './src/components/public/public-paths.ts';
-
-/**
- * The signed-in app's addresses, which hold nothing for a search engine. Each covers what lies
- * under it (`/matches/<jobId>`). A test checks this list against the app's own pages, which are
- * React code the Vite config can't import.
- */
-export const APP_ONLY_PATHS = [
-  '/search',
-  '/matches',
-  '/applications',
-  '/resumes',
-  '/profile',
-  '/settings/',
-  '/admin',
-  '/connect',
-  '/auth/',
-] as const;
 
 /** Prod's robots.txt. Any other site's is replaced at deploy (infra/lib/web-stack.ts). */
 export function robotsTxt(): string {

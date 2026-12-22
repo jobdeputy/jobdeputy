@@ -2,8 +2,8 @@ import { type MouseEvent, useEffect, useState } from 'react';
 
 /**
  * The signed-in app's pages by path (#33): real URLs, through the History API (the site serves
- * the app for any path, see infra/lib/web-stack.ts). Two pages don't need a router library; this
- * grows with them.
+ * the app at each of them, `APP_ONLY_PATHS`, see infra/lib/web-stack.ts). Two pages don't need a
+ * router library; this grows with them.
  */
 const CHANGE = 'jobdeputy:navigate';
 

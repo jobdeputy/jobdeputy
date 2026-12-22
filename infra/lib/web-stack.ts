@@ -1,3 +1,4 @@
+import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import {
   Annotations,
   CfnOutput,
@@ -82,16 +83,25 @@ export interface WebRedirectTarget {
  * Decision 0032: it sends any other host to `domain` with a 301, keeping the path and query.
  *
  * #603: on the site's own host, a path without an extension asks S3 for the page the build
- * rendered for it (`/help` for `/help.html`, `/` for `/home.html`). A path with no such file still
- * gets index.html, the app (`errorResponses`), so this needs no list of pages, and works with a
- * build that has none.
+ * rendered for it (`/help` for `/help.html`, `/` for `/home.html`), so this needs no list of those.
+ *
+ * The signed-in app's own addresses (`APP_ONLY_PATHS`) have no file: they ask for index.html, the
+ * app, and get a 200. Any other path with no file (an old site's page, a mistyped address) gets the
+ * same app with a 404 (`errorResponses`), so search engines drop it and a person still has a page.
  */
 export function viewerRequestCode(domain: string): string {
-  return `function handler(event) {
+  return `var APP_PATHS = ${JSON.stringify(APP_ONLY_PATHS.map((path) => path.replace(/\/$/, '')))};
+function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value : '';
   if (host === ${JSON.stringify(domain)}) {
     var path = request.uri.replace(/\\/+$/, '');
+    for (var p = 0; p < APP_PATHS.length; p++) {
+      if (path === APP_PATHS[p] || path.indexOf(APP_PATHS[p] + '/') === 0) {
+        request.uri = '/index.html';
+        return request;
+      }
+    }
     if (path === '') request.uri = '/home.html';
     else if (path.slice(path.lastIndexOf('/')).indexOf('.') === -1) request.uri = path + '.html';
     return request;
@@ -261,11 +271,11 @@ export class WebStack extends Stack {
           { function: viewerRequest, eventType: FunctionEventType.VIEWER_REQUEST },
         ],
       },
-      // A single-page app: an unknown path is a client-side route, so serve index.html.
-      // The bucket is private, so a missing object answers 403, not 404.
+      // No file at this path and not one of the app's addresses (viewerRequestCode): a real 404,
+      // with the app as its page. The bucket is private, so a missing object answers 403, not 404.
       errorResponses: [403, 404].map((httpStatus) => ({
         httpStatus,
-        responseHttpStatus: 200,
+        responseHttpStatus: 404,
         responsePagePath: '/index.html',
         ttl: Duration.seconds(0),
       })),
