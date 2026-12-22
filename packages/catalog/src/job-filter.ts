@@ -23,9 +23,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * `pay_not_stated`. #619: 4 compares a saved place's region. #693: 5 reads "Software development
  * engineer", "SDE-2" and "Dev Ops" as their other spellings. #436: 6 finds a role's title in a job's
  * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
- * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`).
+ * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
+ * 10 compares a saved city by its names and its state (`cityMatch`).
  */
-export const FILTER_VERSION = 9;
+export const FILTER_VERSION = 10;
 
 export type Seniority =
   | 'intern'
@@ -850,6 +851,89 @@ function regionMatch(
   return sure ? 'no' : 'unknown';
 }
 
+/** #770: the other names of one city, as `placeKey` writes them. */
+const CITY_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:new york city|nyc)\b/g, 'new york'],
+  [/\bwashington d ?c\b/g, 'washington'],
+];
+/**
+ * A borough, or a well-known part of one, is New York for a job, as a whole name: not "Manhattan
+ * Beach" or "Brooklyn Park".
+ */
+const NAMES_BOROUGH =
+  /manhattan|brooklyn|queens|bronx|staten|long island|harlem|flushing|astoria|tribeca/;
+const BOROUGH =
+  /^(?:(?:(?:downtown|midtown|lower|upper) )?(?:manhattan|brooklyn)|brooklyn heights|queens(?: village)?|(?:the )?bronx|staten island|long island city|(?:east )?harlem|flushing|astoria|tribeca)(?: ny| new york)?(?: \d{5})?$/;
+/** Cities with a state's name: after another city it is the state ("Albany, New York"). */
+const NAMED_AS_STATE = new Set(['new york', 'washington']);
+/** Between the places of one text, and between a place and its state. */
+const PLACE_BREAK = /[,;|/()&+–—]|- | (?:and|or) /i;
+/** Between two places only: a comma may stand before a state. One space at most: `oneSpaced`. */
+const TWO_PLACES = /[;|/&+]| (?:and|or) /i;
+const oneSpaced = (text: string): string => text.split(/\s/).filter(Boolean).join(' ');
+/** `text` with each city under one name. `boroughs`: nothing says it is outside New York. */
+function cityKey(text: string, boroughs: boolean): string {
+  const key = CITY_NAMES.reduce((all, [names, city]) => all.replace(names, city), placeKey(text));
+  if (!boroughs || !NAMES_BOROUGH.test(key)) return key;
+  return oneSpaced(text)
+    .split(PLACE_BREAK)
+    .map((part) => (BOROUGH.test(placeKey(part)) ? 'new york' : cityKey(part, false)))
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
+/** One city in two states: the saved state says nothing against the other's jobs. */
+const IN_TWO_STATES = new Set(['kansas city', 'chandigarh']);
+
+/** Whether a job's place is in the city: its words name it, and nothing says another place. */
+function cityMatch(
+  location: FilterJob['locations'][number],
+  place: FilterPlace & { city: string },
+  country: string | undefined,
+): Tri {
+  const elsewhere: Tri = country === place.country ? 'no' : 'unknown';
+  const { country: _, city: __, region: ___, ...words } = location;
+  const city = cityKey(
+    place.city,
+    place.country === 'US' &&
+      (place.region === undefined || readRegion('US', place.region) === readRegion('US', 'NY')),
+  );
+  // As saved too: "US-NY-Brooklyn" for a saved Brooklyn.
+  const saved = placeKey(place.city);
+  const names = (text: string) =>
+    ` ${text} `.includes(` ${city} `) || ` ${text} `.includes(` ${saved} `);
+  // "Washington, D.C." says its region itself.
+  const region = place.region ?? (/^washington d ?c$/.test(saved) ? 'DC' : undefined);
+  const boroughs =
+    city === 'new york' &&
+    NAMES_BOROUGH.test(placeKey(`${location.city ?? ''} ${location.text}`)) &&
+    regionMatch(location, 'US', 'NY') !== 'no';
+  const text = cityKey(location.text, boroughs);
+  const own = cityKey(location.city ?? '', boroughs);
+  if (city === '' || !(names(own) || names(text))) return elsewhere;
+  // "Albany, New York" names the state, not the city.
+  const state = place.country === 'US' && NAMED_AS_STATE.has(city);
+  if (state && own !== '' && !names(own) && !names(text.replace(`${own} ${city}`, own)))
+    return elsewhere;
+  // "Portland, ME" for Portland, OR, and "Seattle, Washington" for Washington, DC.
+  if (region === undefined || IN_TWO_STATES.has(city)) return 'yes';
+  if (regionMatch(location, place.country, region) !== 'no') return 'yes';
+  // The job's words over the feed's fields: "Washington, D.C." filed under Arlington, Virginia, and
+  // "Seattle and San Francisco" filed under California, whose state is the other city's.
+  const others = own !== '' && !names(own);
+  const said = oneSpaced(words.text)
+    .split(TWO_PLACES)
+    .some((part) => {
+      if (!names(cityKey(part, boroughs))) return false;
+      const match = regionMatch({ ...words, text: part }, place.country, region);
+      return match === 'yes' || (others && match === 'unknown');
+    });
+  if (said) return 'yes';
+  // "Washington, United States": the state or the city.
+  const first = cityKey(location.text.split(',')[0] ?? '', boroughs);
+  return first === city && location.region === undefined ? 'unknown' : elsewhere;
+}
+
 function placeMatch(
   location: FilterJob['locations'][number],
   place: FilterPlace,
@@ -863,10 +947,7 @@ function placeMatch(
     if (country === undefined) return 'unknown';
     return place.region === undefined ? 'yes' : regionMatch(location, country, place.region);
   }
-  const city = tokens(place.city).join(' ');
-  const where = tokens([location.city, location.text].filter(Boolean).join(' ')).join(' ');
-  if (` ${where} `.includes(` ${city} `)) return 'yes';
-  return country === place.country ? 'no' : 'unknown';
+  return cityMatch(location, { ...place, city: place.city }, country);
 }
 
 /** `no` only when every place the job names is known to be outside every place the user wants. */
