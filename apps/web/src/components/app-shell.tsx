@@ -116,8 +116,9 @@ export function AppNav({ path, admin = false }: { path: string; admin?: boolean 
                 onClick={(event) => followLink(event, page.path)}
                 className={cn(
                   'flex min-h-12 items-center gap-2 rounded-[11px] border border-transparent px-[11px] text-sm/tight font-[650] whitespace-nowrap md:gap-[13px] md:px-[13px] text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
+                  // The green edge again on hover, or the row's own hover border paints over it.
                   isCurrent &&
-                    'border-line border-s-[3px] border-s-green bg-surface ps-[9px] font-[700] text-ink md:ps-[11px]',
+                    'border-line border-s-[3px] border-s-green hover:border-s-green bg-surface ps-[9px] font-[700] text-ink md:ps-[11px]',
                 )}
               >
                 {page.icon}
