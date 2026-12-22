@@ -1,5 +1,5 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   confirmProfile,
   FIRST_STEP,
@@ -614,7 +614,7 @@ export const SCREENS: Screen[] = [
       const rules = page
         .getByRole('article', { name: 'Claude' })
         .getByRole('form', { name: 'What it may apply to' });
-      await rules.scrollIntoViewIfNeeded();
+      await scrolledTo(rules);
       await rules.getByRole('button', { name: 'Save rules' }).waitFor();
     },
   },
@@ -903,6 +903,19 @@ async function walk(page: Page, screen: Screen) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/**
+ * #650: the page still, then `target` in the middle of the window, always. Playwright's own
+ * `scrollIntoViewIfNeeded` leaves a target already in view where it is, and whether it was in
+ * view hung on how much of the page above it had been read: the side menu, which keeps its
+ * place in the window, was then shot at another height.
+ */
+export async function scrolledTo(target: Locator) {
+  await settled(target.page());
+  await target.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  );
+}
+
 /** The boot loader's reveal has run to its end (its other, later animations aside). */
 async function revealed(page: Page) {
   await page
@@ -1092,8 +1105,10 @@ async function toResumes(page: Page) {
 async function toProfileRoles(page: Page) {
   await toSignedIn(page);
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
-  await page.getByRole('combobox', { name: 'Job title' }).fill('Data engineer');
+  const title = page.getByRole('combobox', { name: 'Job title' });
+  await title.fill('Data engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await scrolledTo(title);
 }
 
 async function toProfileAnswers(page: Page) {
@@ -1121,7 +1136,7 @@ async function toProfileSkills(page: Page) {
     .getByRole('link', { name: 'Profile' })
     .click();
   await page.getByRole('button', { name: 'Remove Kafka' }).waitFor();
-  await page.getByRole('heading', { level: 2, name: 'Skills' }).scrollIntoViewIfNeeded();
+  await scrolledTo(page.getByRole('heading', { level: 2, name: 'Skills' }));
 }
 
 /** #692: the Profile's section links, Your search's followed (its section at the window's top). */
@@ -1140,7 +1155,7 @@ async function toProfileResume(page: Page) {
   await toSignedIn(page);
   const section = page.locator('section[aria-labelledby="resume-read-title"]');
   await section.getByText('Read from your résumé: check it').first().waitFor();
-  await section.scrollIntoViewIfNeeded();
+  await scrolledTo(section);
 }
 
 /** #674: Your search's Places and pay form, a pay floor and a word to leave out typed. */
@@ -1149,7 +1164,7 @@ async function toProfileSearch(page: Page) {
   await page.getByRole('button', { name: 'Edit Places and pay' }).click();
   await page.getByLabel('Lowest pay (USD a year)').fill('150000');
   await page.getByLabel('Leave out jobs that mention').fill('crypto');
-  await page.getByRole('heading', { level: 2, name: 'Your search' }).scrollIntoViewIfNeeded();
+  await scrolledTo(page.getByRole('heading', { level: 2, name: 'Your search' }));
 }
 
 /** #674: after Claude drafted for a company (the fake's "drafted" board), what it saved, marked. */
@@ -1163,9 +1178,7 @@ async function toProfileAssistant(page: Page) {
     .click();
   await page.getByRole('button', { name: 'Remove Kubernetes' }).waitFor();
   await page.getByText('Saved by Claude on Dec 20').first().waitFor();
-  await page
-    .getByRole('heading', { level: 3, name: 'Skills you’ll learn' })
-    .scrollIntoViewIfNeeded();
+  await scrolledTo(page.getByRole('heading', { level: 3, name: 'Skills you’ll learn' }));
 }
 
 async function toProfileQuestions(page: Page) {
@@ -1250,7 +1263,7 @@ async function toSearchBridges(page: Page) {
   await toSearch(page);
   const block = page.locator('section[aria-labelledby="bridges-title"]');
   await block.getByRole('link', { name: 'Search on Amazon' }).waitFor();
-  await block.scrollIntoViewIfNeeded();
+  await scrolledTo(block);
 }
 
 /** #498 part 2: a job brought from an employer's Workday site (synthetic employers only). */
@@ -1287,7 +1300,7 @@ async function toEmployerBridges(page: Page) {
   const group = page.getByRole('region', { name: 'Employers you’ve saved or applied to' });
   await group.getByRole('link', { name: 'Search jobs at Contoso Health' }).waitFor();
   await group.getByRole('link', { name: 'Search jobs at Northwind Traders' }).waitFor();
-  await group.scrollIntoViewIfNeeded();
+  await scrolledTo(group);
 }
 
 /** #580: Also search here with a list run's skipped Workday companies. */
@@ -1296,7 +1309,7 @@ async function toListEmployers(page: Page) {
   const group = page.getByRole('region', { name: 'Employers on your GitHub list' });
   await serverWork(page, group.getByRole('link', { name: 'Search jobs at Tailspin Toys' }));
   await group.getByRole('link', { name: 'Search jobs at Wingtip Health' }).waitFor();
-  await group.scrollIntoViewIfNeeded();
+  await scrolledTo(group);
 }
 
 /** #634: Search's large US employers: the first few, and More employers. */
@@ -1304,15 +1317,17 @@ async function toLargeEmployers(page: Page) {
   await toSearch(page);
   const group = page.getByRole('region', { name: 'Large US employers' });
   await group.getByRole('link', { name: 'Search jobs at Fabrikam' }).waitFor();
-  await group.getByRole('button', { name: 'More employers' }).scrollIntoViewIfNeeded();
+  await scrolledTo(group.getByRole('button', { name: 'More employers' }));
 }
 
 /** #498 part 2: a Workday link in Find jobs: refused before any read, its search instead. */
 async function toWorkdayHeld(page: Page) {
   await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
   await page.getByRole('link', { name: 'Search jobs at Northwind' }).waitFor();
-  // #650: the field takes the focus back, and its long link shows from its start or its end.
-  await page.getByLabel('Careers page link').evaluate((field) => {
+  // #650: the field takes the focus back, and its long link shows from its start or its end. The
+  // typing cursor goes to the start too: Safari scrolls a field in focus back to its cursor.
+  await page.getByLabel('Careers page link').evaluate((field: HTMLInputElement) => {
+    field.setSelectionRange(0, 0);
     field.scrollLeft = 0;
   });
 }
@@ -1391,7 +1406,7 @@ async function toMatchesSponsor(page: Page) {
   await openTab(page, 'Matches');
   await page.getByText('H-1B: 24 approvals, FY2025').filter({ visible: true }).first().waitFor();
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
-  await page.getByRole('region', { name: 'Visa sponsorship' }).scrollIntoViewIfNeeded();
+  await scrolledTo(page.getByRole('region', { name: 'Visa sponsorship' }));
 }
 
 /** #121: Search visited again after a run: the compact header, the run in the history. */

@@ -1,5 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openProfile, SCREENS, type Screen, searchShown, showScreen, toJobs } from './screens.ts';
+import {
+  openProfile,
+  SCREENS,
+  type Screen,
+  scrolledTo,
+  searchShown,
+  showScreen,
+  toJobs,
+} from './screens.ts';
 
 /**
  * #650: a screen is shot only once everything on it has been read. The test build's reads take
@@ -143,6 +151,22 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     });
     await expect(page.locator('html')).toHaveAttribute('data-pressed', 'once read');
   });
+});
+
+test('a walk’s scroll ends at the same place wherever it starts (#650)', async ({ page }) => {
+  await page.setContent(
+    '<div style="height: 2000px"></div><h2 style="margin: 0">Here</h2><div style="height: 2000px"></div>',
+  );
+  const target = page.getByRole('heading', { name: 'Here' });
+  const ends: number[] = [];
+  // Out of view; then in view near the window's top, and near its bottom.
+  for (const start of ['0', '1950', '2050 - window.innerHeight']) {
+    await page.evaluate(`window.scrollTo(0, ${start})`);
+    await scrolledTo(target);
+    ends.push(await page.evaluate(() => Math.round(window.scrollY)));
+  }
+  expect(new Set(ends).size, ends.join(', ')).toBe(1);
+  expect(ends[0]).toBeGreaterThan(0);
 });
 
 test('the sign-in screen’s logo stays still under reduced motion (#650)', async ({ page }) => {
