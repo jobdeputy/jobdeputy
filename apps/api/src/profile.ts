@@ -4,12 +4,14 @@ import {
   ApplicantRepository,
   AutoApplyRepository,
   addAgentAnswers,
+  cachedSigningKey,
   documentClient,
   PreferencesRepository,
   ProfileRepository,
   QuestionsRepository,
   RoleLimitError,
   SkillAnswersRepository,
+  ssmValue,
   VersionConflictError,
   VoluntaryRepository,
 } from '@jobdeputy/db';
@@ -26,6 +28,7 @@ import {
   MAX_ROLES,
   MAX_SKILLS,
   newAnswersInput,
+  PICKS_EMAIL_UNSUBSCRIBE_PATH,
   parseJsonBody,
   problem,
   profileInput,
@@ -50,6 +53,7 @@ import type { AgentWrite } from './authorize.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { fillIn } from './fill-ins.js';
+import { unsubscribe } from './picks-email-unsubscribe.js';
 import { addAnswers, type QuestionsDeps, readQuestions, saveQuestions } from './questions.js';
 import { readSkillAnswers, saveSkillAnswers } from './skill-answers.js';
 import { kmsVoluntaryStore, type VoluntaryStore } from './voluntary.js';
@@ -80,6 +84,11 @@ export interface ProfileDeps {
   audit: UserAudit;
   /** #248 (0028): the person's edit of their answers resets every assistant's auto-apply streak. */
   autoApply?: Pick<AutoApplyRepository, 'markPersonEdit'>;
+  /**
+   * #546: the daily picks email's unsubscribe links' key (undefined while not set up). Absent:
+   * the unsubscribe routes are not served here.
+   */
+  picksEmailKey?: () => Promise<string | undefined>;
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
@@ -97,6 +106,7 @@ export function defaultDeps(): ProfileDeps {
     USER_POOL_ID,
     CELL,
     VOLUNTARY_KMS_KEY_ARN,
+    PICKS_EMAIL_KEY_PARAMETER,
   } = process.env;
   if (
     !USERS_TABLE_NAME ||
@@ -153,6 +163,11 @@ export function defaultDeps(): ProfileDeps {
     ),
     emailOf: cognitoEmailLookup(USER_POOL_ID),
     audit: userAudit(AUDIT_TABLE_NAME, ulid),
+    ...(PICKS_EMAIL_KEY_PARAMETER
+      ? {
+          picksEmailKey: cachedSigningKey(ssmValue(PICKS_EMAIL_KEY_PARAMETER, { decrypt: true })),
+        }
+      : {}),
   };
 }
 
@@ -173,6 +188,24 @@ type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
  */
 export async function route(event: Event, deps: ProfileDeps): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
+  // #546: open at API Gateway, without a token: the link's own signed token is the proof.
+  if (
+    event.routeKey === `GET ${PICKS_EMAIL_UNSUBSCRIBE_PATH}` ||
+    event.routeKey === `POST ${PICKS_EMAIL_UNSUBSCRIBE_PATH}`
+  ) {
+    if (!deps.picksEmailKey) return problem(404, 'Not found', { requestId });
+    return unsubscribe(
+      event.routeKey.startsWith('GET') ? 'GET' : 'POST',
+      event.queryStringParameters?.token,
+      {
+        signingKey: deps.picksEmailKey,
+        profiles: deps.profiles,
+        isBeingDeleted: deps.isBeingDeleted,
+        audit: deps.audit,
+        now: deps.now,
+      },
+    );
+  }
   const caller = callerFromEvent(event);
   if (!caller) return problem(401, 'Unauthorized', { requestId });
   const { userId } = caller;

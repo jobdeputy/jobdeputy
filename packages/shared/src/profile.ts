@@ -121,6 +121,11 @@ export const profileInput = z.strictObject({
   /** #408: job-search tips and JobDeputy news by email (optional; off unless chosen). */
   marketingEmails: z.boolean().optional(),
   /**
+   * #546: the day's picks (#551) by email, once a day (off unless chosen; Profile → Job
+   * preferences). The email's unsubscribe link sets it false without signing in.
+   */
+  picksEmail: z.boolean().optional(),
+  /**
    * #408: the terms of service agreed to, as their effective date (yyyy-mm-dd). The server stamps
    * when (`termsAcceptedAt`) the first time each version is given.
    */

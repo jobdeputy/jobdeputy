@@ -36,12 +36,51 @@ aws ssm put-parameter --overwrite --name /jobdeputy/jobdeputy-dev-iad/daily-pick
 
 The next daily message (08:35 UTC) picks for everyone who may get them; a person who saves a new role gets theirs 10 minutes later. Off again: the same with `"enabled":false`. Picks already saved stay.
 
+## The daily email (#546)
+
+What it does: [flows/daily-picks.md](../flows/daily-picks.md#the-daily-email-546). It ships switched off everywhere, with its own setting, apart from the picks':
+
+```json
+{ "enabled": false }
+```
+
+at `/jobdeputy/<stack>/daily-picks-email`, changed without a deploy, taking effect within 5 minutes, and failing closed as the picks' does (`Invalid picks email switch; off`, `The picks email switch is missing or not JSON; off`). A deploy leaves its value alone (an infra test pins the resource).
+
+### Before switching it on
+
+1. The maintainer has said to switch it on in this stage. The daily picks are on there too (an email only follows saved picks).
+2. **SES may email anyone from this account.** A new account's SES is in the sandbox: it sends only to addresses verified in that account. Prod's (and dev's, to email real people) must have production access first: SES console in the app account → Account dashboard → Request production access (as for the invites, [09-invite-sender.sh](../../infra/bootstrap/09-invite-sender.sh)). Check: `aws sesv2 get-account --query ProductionAccessEnabled --profile <stage profile>`.
+3. **The sending identity is shared with the account**: `/jobdeputy/mail/invite-sender-identity-arn` exists in it (`infra/bootstrap/09-invite-sender.sh`, management account). The identity's policy already allows admin@ alone, which is what the email uses.
+4. **The links' signing key is there:** `scripts/picks-email-key.sh <stack> --profile <profile>` (once per stack; `--rotate` makes every link already sent stop working). Without it no email goes out and no link is honoured.
+5. The stack has a site (`SITE_URL`) and an API address: shared stacks do; personal and PR stacks never email.
+6. Optionally, before everyone: the maintainer chooses the email on their own Profile page, switches it on, and checks the next morning's email, its links, and that one-click unsubscribe (Gmail's Unsubscribe) turns the choice off.
+
+### Switch it on or off
+
+```sh
+aws ssm put-parameter --overwrite --name /jobdeputy/jobdeputy-dev-iad/daily-picks-email \
+  --value '{"enabled":true}' --profile jobdeputy-dev-iad
+```
+
+Off again: the same with `"enabled":false`; picks go on being made. Turning the daily picks off stops the email too.
+
+### Checking it
+
+The `Daily picks run` line carries `email` on a saved day: `sent`, `off`, `not_chosen`, `no_address`, `not_set_up` (no key or no sending identity) or `failed` (with a `Daily picks email not sent` warning naming the error, for example `MessageRejected` in the sandbox). Never the address or the jobs.
+
+```text
+filter message = "Daily picks run" and outcome = "saved"
+| stats count() as people by day, email
+```
+
+Unsubscribes: the profile function's `Unsubscribed from the daily picks email` and `Unsubscribe link refused` lines, and the person's audit (`profile.picksEmailStopped`).
+
 ## Checking a run
 
 The worker (`DailyPicksWorker`) logs one line a message, with no personal data:
 
 - `Daily picks planned`: `withRole`, `queued`.
-- `Daily picks run`: `outcome` (`saved`, `day_done`, `off`, `not_eligible`, `being_deleted`, `no_role`, `not_looking` (#549), `no_country`, `not_published`), `day`, `picked` (0 to 3), `fitting` (jobs that passed the person's filter), `stoppedEarly`, `ms`.
+- `Daily picks run`: `outcome` (`saved`, `day_done`, `off`, `not_eligible`, `being_deleted`, `no_role`, `not_looking` (#549), `no_country`, `not_published`), `day`, `picked` (0 to 3), `fitting` (jobs that passed the person's filter), `stoppedEarly`, `email` (#546, above), `ms`.
 - `Daily picks run failed`: with the error; the message is tried again.
 
 In CloudWatch Logs Insights, a day's outcomes:
