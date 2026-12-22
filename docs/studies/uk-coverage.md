@@ -83,3 +83,17 @@ Not linked:
 - **Blocked** (a bot check, 403 or a page that never loads): Capgemini UK, Capita, Santander UK, Aviva.
 - **No search address found**: Legal & General, Computacenter, bet365, Kraken Technologies.
 - **Workday, not opened**: The Access Group, Leidos UK.
+
+## 2026-12-22, batch 4
+
+Five of batch 3's "weak" employers were opened again the same way. The US links take an employer's list of US jobs alone, with no keywords (Mastech Digital, HTC Global Services, Apexon), and these are linked on the same terms, so GB has 55 links:
+
+| UK rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 9 | Tesco | 14 for "software engineer United Kingdom", all but one in London | its search with "United Kingdom" after the keywords (it has no country filter); with no keywords, its whole list |
+| 32 | Nationwide Building Society | 120 jobs, UK only | its jobs list; it drops keywords. Not the US Nationwide, an insurer on Workday |
+| 37 | GCHQ | its vacancies, in Cheltenham, London and Manchester | its vacancy board; no keywords |
+| 64 | CACI UK | jobs in London | its job board; no keywords |
+| 78 | Electronic Arts | 7 for "software engineer United Kingdom", all in the UK | as Tesco's |
+
+Softcat was left out: its technical careers page has no list, only a link to search.

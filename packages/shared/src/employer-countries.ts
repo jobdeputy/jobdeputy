@@ -22,12 +22,14 @@ export type LinkCountry = (typeof LINK_COUNTRIES)[number];
  * and 2025 (UK government, Open Government Licence v3.0), IT and telecom employers first within a
  * band. Inside a band it is not a size order. Lloyds, John Lewis, AVEVA, LSEG and Leidos UK are on
  * Workday too, but their sites are not confirmed: each is added once a person has opened it.
+ * Batch 4 (2026-12-22): Tesco, Nationwide Building Society, GCHQ, CACI UK and Electronic Arts.
  */
 export const GB_EMPLOYERS: Readonly<Record<string, number>> = {
   BT: 3,
   PwC: 5,
   Barclays: 6,
   'NatWest Group': 8,
+  Tesco: 9,
   'Marks & Spencer': 11,
   Cognizant: 15,
   Fujitsu: 16,
@@ -42,8 +44,10 @@ export const GB_EMPLOYERS: Readonly<Record<string, number>> = {
   IBM: 28,
   'JPMorgan Chase': 29,
   HSBC: 30,
+  'Nationwide Building Society': 32,
   Citi: 33,
   Bloomberg: 34,
+  GCHQ: 37,
   'BAE Systems': 38,
   'Rolls-Royce': 39,
   'Leonardo UK': 41,
@@ -61,10 +65,12 @@ export const GB_EMPLOYERS: Readonly<Record<string, number>> = {
   'Sopra Steria UK': 58,
   Wipro: 61,
   HCLTech: 62,
+  'CACI UK': 64,
   Kainos: 65,
   FIS: 74,
   ServiceNow: 75,
   TikTok: 76,
+  'Electronic Arts': 78,
   Arm: 86,
   'Just Eat Takeaway': 88,
   'Publicis Sapient': 89,

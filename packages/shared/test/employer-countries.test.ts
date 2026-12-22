@@ -51,7 +51,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(50);
+    expect(gb).toHaveLength(55);
     expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
@@ -290,7 +290,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       expect(given[company], company).toBe(url);
       expect(GB_EMPLOYERS[company], company).toBe(rank);
     }
-    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(50);
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(55);
   });
 
   it('puts them among the UK list by rank', () => {
@@ -300,7 +300,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       'PwC',
       'Barclays',
       'NatWest Group',
-      'Marks & Spencer',
+      'Tesco',
     ]);
     // Sky (19), Vodafone (21), TCS (22); Bloomberg (34), BAE Systems (38) ... QinetiQ (42),
     // Microsoft (45); Eviden (56), Avanade (57), Sopra Steria UK (58), Wipro (61); HCLTech (62),
@@ -796,5 +796,54 @@ describe('6 more US addresses opened in a browser (#557)', () => {
     expect(page('Synopsys')).toBe(
       'https://synopsys.avature.net/careers/SearchJobs?2001=21399&listFilterMode=1',
     );
+  });
+});
+
+/** #558, batch 4: opened in a browser on 2026-12-22, each as written here, at its UK rank. */
+const CHECKED_GB_FOUR: Readonly<Record<string, readonly [number, string]>> = {
+  Tesco: [
+    9,
+    'https://careers.tesco.com/en_GB/careers/SearchJobs/software%20engineer%20United%20Kingdom',
+  ],
+  'Nationwide Building Society': [32, 'https://nationwide-jobs.co.uk/jobs'],
+  GCHQ: [
+    37,
+    'https://recruitmentservices.applicationtrack.com/vx/lang-en-GB/mobile-0/appcentre-a36/brand-7/candidate/jobboard/vacancy/3',
+  ],
+  'CACI UK': [64, 'https://jobs.dayforcehcm.com/en-GB/caciltd/CANDIDATEPORTAL'],
+  'Electronic Arts': [
+    78,
+    'https://jobs.ea.com/en_US/careers/SearchJobs/software%20engineer%20United%20Kingdom',
+  ],
+};
+
+describe('5 more UK addresses opened in a browser (#558, batch 4)', () => {
+  const gb = employersFor('GB', ALL, ABROAD_SITES);
+
+  it('gives each one for GB, as it was opened, at its UK rank, and never for the US', () => {
+    const given = Object.fromEntries(
+      largeEmployerBridges(gb, { keywords: 'software engineer' }).map((l) => [l.company, l.url]),
+    );
+    const us = employersFor('US', ALL).map((e) => e.company);
+    for (const [company, [rank, url]] of Object.entries(CHECKED_GB_FOUR)) {
+      expect(given[company], company).toBe(url);
+      expect(GB_EMPLOYERS[company], company).toBe(rank);
+      expect(us, company).not.toContain(company);
+    }
+  });
+
+  it('keeps the US Nationwide (insurance, on Workday) apart from the UK building society', () => {
+    expect(employersFor('US', ALL).map((e) => e.company)).toContain('Nationwide');
+    expect(gb.map((e) => e.company)).not.toContain('Nationwide');
+  });
+
+  it('opens Tesco’s and EA’s whole list with no keywords', () => {
+    const page = (company: string) =>
+      largeEmployerBridges(
+        gb.filter((e) => e.company === company),
+        {},
+      )[0]?.url;
+    expect(page('Tesco')).toBe('https://careers.tesco.com/en_GB/careers/SearchJobs');
+    expect(page('Electronic Arts')).toBe('https://jobs.ea.com/en_US/careers/SearchJobs');
   });
 });
