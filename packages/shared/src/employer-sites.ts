@@ -643,15 +643,6 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
     },
   },
   {
-    company: 'Amazon',
-    abroad: {
-      IN: {
-        url: 'https://www.amazon.jobs/en/search',
-        search: { keywords: 'base_query', with: { country: 'IND' } },
-      },
-    },
-  },
-  {
     company: 'Bank of America',
     abroad: {
       IN: {

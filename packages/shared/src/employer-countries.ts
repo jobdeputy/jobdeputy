@@ -88,7 +88,6 @@ export const IN_EMPLOYERS: Readonly<Record<string, number>> = {
   Deloitte: 8,
   IBM: 9,
   Genpact: 11,
-  Amazon: 12,
   EY: 14,
   'JPMorgan Chase': 15,
   HSBC: 16,

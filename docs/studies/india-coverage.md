@@ -2,7 +2,7 @@
 
 Measured 2026-12-21 for #559. **Before this study JobDeputy reached none of the 100 for someone searching in India**: India is not a launched country in the catalog, and employer links were given only in the US and GB.
 
-**Step 1 is done:** the Workday links already built for the US are shown to people who search in India, under "Large employers in India" (`IN_EMPLOYERS` in `packages/shared/src/employer-countries.ts`; see [catalog.md](../flows/catalog.md#bridge-links-498)). That is 21 of the 100. **Step 2 is done:** 34 India addresses opened in a browser on 2026-12-22 are linked too ([below](#the-links-checked-in-a-browser-on-2026-12-22)), 31 of them among the 100, so 52 of the 100 now have a link.
+**Step 1 is done:** the Workday links already built for the US are shown to people who search in India, under "Large employers in India" (`IN_EMPLOYERS` in `packages/shared/src/employer-countries.ts`; see [catalog.md](../flows/catalog.md#bridge-links-498)). That is 21 of the 100. **Step 2 is done:** 33 India addresses opened in a browser on 2026-12-22 are linked too ([below](#the-links-checked-in-a-browser-on-2026-12-22)), 30 of them among the 100, so 51 of the 100, plus Amazon through its own search link (the Amazon bridge, which already serves IN) now have a link.
 
 ## The measure, and its limits
 
@@ -44,7 +44,7 @@ Uncertain: for Northern Trust and PayPal, that India's jobs are on the same Work
 
 Before this, India had 21 links, all Workday sites whose address filters no country. On 2026-12-22, 51 India addresses were opened one by one in an ordinary browser at a person's pace, each with the keywords "software engineer"; no JobDeputy server or worker code calls these sites, and a guard test keeps their hosts out of it. The 7 Workday employers among the 100 were not opened (no Workday host is opened). Each address was built from the US or UK link's parameters, or found on the employer's own careers page; where a site rewrote the address it was given (Bank of America's `country=India`), the address it wrote is the one linked.
 
-An address counts as **works** when, reopened directly, it listed jobs in India for the keywords (or, for TCS, Infosys and Flipkart, whose addresses take no keywords, India's jobs). 34 work and are now linked for IN, at the address as it was opened (`abroad.IN` in `packages/shared/src/employer-sites.ts`, or `ABROAD_SITES` for those with no US entry), with the person's own keywords in place of "software engineer"; the US and UK addresses are unchanged. Apple, Meta and ServiceNow are not among the 100 and come after them in `IN_EMPLOYERS` (101 to 103). Bank of America is linked at its own India site, never its US-only Workday site.
+An address counts as **works** when, reopened directly, it listed jobs in India for the keywords (or, for TCS, Infosys and Flipkart, whose addresses take no keywords, India's jobs). 34 work; 33 are now linked for IN (Amazon is left to the Amazon bridge, which already serves India, so it is not shown twice), at the address as it was opened (`abroad.IN` in `packages/shared/src/employer-sites.ts`, or `ABROAD_SITES` for those with no US entry), with the person's own keywords in place of "software engineer"; the US and UK addresses are unchanged. Apple, Meta and ServiceNow are not among the 100 and come after them in `IN_EMPLOYERS` (101 to 103). Bank of America is linked at its own India site, never its US-only Workday site.
 
 | India rank | Employer | Results | Where the address came from |
 |---|---|---|---|
@@ -55,7 +55,6 @@ An address counts as **works** when, reopened directly, it listed jobs in India 
 | 6 | HCLTech | 5333 | the country facet set to India |
 | 8 | Deloitte (USI) | 135 | its USI site, India only; keywords in the path |
 | 9 | IBM | 1829 | the US link with India |
-| 12 | Amazon | 268 | amazon.jobs with `country=IND` (it redirects to atoz.amazon and keeps the filter) |
 | 14 | EY GDS | 1532 | the country facet set to IN |
 | 15 | JPMorgan Chase | 96 | the US link with India |
 | 16 | HSBC | 31 | `locationsearch=India` |

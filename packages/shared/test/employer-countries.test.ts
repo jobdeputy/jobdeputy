@@ -72,7 +72,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(55);
+    expect(india).toHaveLength(54);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -229,7 +229,6 @@ const CHECKED_IN: Readonly<Record<string, string>> = {
   Microsoft: 'https://apply.careers.microsoft.com/careers?query=software%20engineer&location=India',
   Apple: 'https://jobs.apple.com/en-in/search?search=software%20engineer&location=india-INDC',
   Meta: 'https://www.metacareers.com/jobsearch/?q=software%20engineer&offices[0]=Bangalore%2C%20India&offices[1]=Hyderabad%2C%20India&offices[2]=Gurgaon%2C%20India&offices[3]=Mumbai%2C%20India',
-  Amazon: 'https://www.amazon.jobs/en/search?base_query=software%20engineer&country=IND',
   IBM: 'https://www.ibm.com/careers/search?q=software%20engineer&field_keyword_05[0]=India',
   'JPMorgan Chase':
     'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?keyword=software%20engineer&location=India',
@@ -280,7 +279,7 @@ describe('the India addresses opened in a browser (#559)', () => {
   const links = largeEmployerBridges(india, { keywords: 'software engineer' });
 
   it('gives each one for IN, as it was opened', () => {
-    expect(Object.keys(CHECKED_IN)).toHaveLength(34);
+    expect(Object.keys(CHECKED_IN)).toHaveLength(33);
     const given = Object.fromEntries(links.map((link) => [link.company, link.url]));
     for (const [company, url] of Object.entries(CHECKED_IN)) {
       expect(given[company], company).toBe(url);
