@@ -798,17 +798,30 @@ async function regionsRead(page: Page, screen: Screen) {
  * release gets no click (`Find jobs`, then nothing).
  */
 async function settled(page: Page) {
-  await page
-    .locator('[data-slot="query-region-content"][aria-busy="true"]')
-    .first()
-    .waitFor({ state: 'detached' });
-  await readsDone(page);
-  // "Updating…" stays a moment after the read it was for.
-  await page
-    .locator('[data-slot="query-region"][data-state="refreshing"]')
-    .first()
-    .waitFor({ state: 'detached' });
+  await page.evaluate(() => Object.assign(window, { __still: undefined }));
+  await page.waitForFunction(
+    ({ moving, frames }) => {
+      const root = document.documentElement;
+      const page = window as unknown as { __still?: { tall: number; for: number } };
+      const quiet = !root.hasAttribute('data-reading') && !document.querySelector(moving);
+      const before = page.__still;
+      const tall = root.scrollHeight;
+      page.__still = { tall, for: quiet && before?.tall === tall ? before.for + 1 : 0 };
+      return page.__still.for >= frames;
+    },
+    { moving: MOVING, frames: STILL_FRAMES },
+    { polling: 'raf' },
+  );
 }
+
+/** A section still on its first read, or one saying "Updating…" (a moment longer than its read). */
+const MOVING =
+  '[data-slot="query-region-content"][aria-busy="true"], [data-slot="query-region"][data-state="refreshing"]';
+/**
+ * All of it at once, and for this many frames in a row: one read can start where another ends, and
+ * a read's mark goes before its answer is drawn.
+ */
+const STILL_FRAMES = 5;
 
 /** No read is on its way (the test build marks the page while one is: src/lib/mark-reads.ts). */
 async function readsDone(page: Page) {
@@ -816,6 +829,8 @@ async function readsDone(page: Page) {
 }
 
 export async function showScreen(page: Page, screen: Screen) {
+  // Before the page's clock is replaced: the presses keep the browser's own time.
+  await recordPresses(page);
   if (screen.still) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
   }
@@ -830,7 +845,6 @@ export async function showScreen(page: Page, screen: Screen) {
     // #622: the test build's server work passes on this clock, not the wall's (serverWork).
     hasOwnClock(page);
   }
-  await recordPresses(page);
   await page.goto(screen.path);
   await withPresses(page, () => walk(page, screen));
 }

@@ -24,7 +24,8 @@ const heardOn = new WeakMap<Page, string[]>();
 /**
  * #597: a click now and then does nothing (no `submit`, or a press that lands beside its button),
  * too rarely to catch by hand. Every page of a screen says its presses, and what each one landed
- * on, for the failure to list (`withPresses`). Call it before the page loads.
+ * on, for the failure to list (`withPresses`). Call it before the page loads, and before its clock
+ * is replaced (`page.clock`), which would give the events its own time.
  */
 export async function recordPresses(page: Page) {
   const list: string[] = [];
@@ -36,7 +37,9 @@ export async function recordPresses(page: Page) {
     list.push(said);
     if (list.length > KEPT) list.shift();
   });
-  await page.addInitScript((heard) => {
+  // The context's: its scripts, the clock's among them, run before the page's own.
+  await page.context().addInitScript((heard) => {
+    const time = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')?.get;
     const say = (window as unknown as { __pressed: (said: string) => Promise<void> }).__pressed;
     const named = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return 'the page';
@@ -49,8 +52,9 @@ export async function recordPresses(page: Page) {
         type,
         (event) => {
           const at = event instanceof MouseEvent ? ` at ${event.clientX},${event.clientY}` : '';
-          // The browser's own time: a screen's clock may be stopped.
-          void say(`${Math.round(event.timeStamp)} ms ${type} on ${named(event.target)}${at}`);
+          void say(
+            `${Math.round(time?.call(event) ?? 0)} ms ${type} on ${named(event.target)}${at}`,
+          );
         },
         { capture: true, passive: true },
       );

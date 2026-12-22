@@ -13,22 +13,21 @@ test('a screen that fails says what its last presses landed on (#597)', async ({
       await steps(walked);
       // Read and sent once more, then a wait for what never comes.
       await walked.getByLabel('Careers page link').fill('boards.greenhouse.io/globex');
+      // An hour on the page's own clock: the presses keep the browser's time.
+      await walked.clock.fastForward('01:00:00');
       await walked.getByRole('button', { name: 'Find jobs' }).click();
+      // The link was sent (its field is empty again).
+      await expect(walked.getByLabel('Careers page link')).toHaveValue('');
       // The page gone, as when the test's own time is up: the presses are still known.
-      const never = walked.getByText('Never said').waitFor();
-      await Promise.all([
-        never,
-        walked
-          .getByRole('cell')
-          .first()
-          .waitFor()
-          .then(() => walked.close()),
-      ]);
+      await Promise.all([walked.getByText('Never said').waitFor(), walked.close()]);
     },
   }).then(
     () => new Error('It did not fail'),
     (failure: Error) => failure,
   );
+  const times = [...failed.message.matchAll(/(\d+) ms /g)].map(([, ms]) => Number(ms));
+  expect(Math.min(...times)).toBeGreaterThan(0);
+  expect(Math.max(...times)).toBeLessThan(3_600_000);
   for (const said of [failed.message, failed.stack ?? '']) {
     expect(said).toContain('has been closed');
     expect(said).toMatch(
