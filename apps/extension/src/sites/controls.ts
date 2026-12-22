@@ -39,6 +39,7 @@ export function textSlot(base: Base, field: HTMLInputElement | HTMLTextAreaEleme
     ...base,
     kind: 'text',
     empty: () => field.value.trim() === '',
+    answer: () => field.value,
     setText: (value) => setText(field, value),
     focus: () => field.focus({ preventScroll: true }),
   };
@@ -63,6 +64,7 @@ export function selectSlot(base: Base, select: HTMLSelectElement): Slot {
     kind: 'choice',
     multi: select.multiple,
     empty: () => select.value === '',
+    answer: () => (select.value === '' ? '' : clean(select.selectedOptions[0]?.textContent)),
     options: () => real().map((option) => clean(option.textContent)),
     async choose(index) {
       const option = real()[index];
@@ -97,6 +99,10 @@ export function radioSlot(base: Base, radios: HTMLInputElement[]): Slot {
     ...base,
     kind: 'choice',
     empty: () => !radios.some((radio) => radio.checked),
+    answer: () => {
+      const picked = radios.find((radio) => radio.checked);
+      return picked ? radioText(picked) : '';
+    },
     options: () => radios.map(radioText),
     async choose(index) {
       const radio = radios[index];

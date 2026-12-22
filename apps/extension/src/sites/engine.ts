@@ -28,6 +28,8 @@ export interface Slot {
   /** Several answers ("select all that apply"): never filled. */
   multi?: boolean;
   empty(): boolean;
+  /** What it holds now, as the person reads it ("" for nothing); none where it's never saved. */
+  answer?(): string;
   /** Text: put the value in. Whether it took. */
   setText?(value: string): boolean;
   /** A file: attach it. Whether it took. */
