@@ -25,9 +25,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * other spelling. #762: 7 reads short forms written out too (`SPELLINGS`). #764: 8 adds
  * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
  * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
- * too low to be a year's (`LEAST_A_YEAR`).
+ * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  */
-export const FILTER_VERSION = 11;
+export const FILTER_VERSION = 12;
 
 export type Seniority =
   | 'intern'
@@ -1064,6 +1064,38 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
+// --- Job type ---
+
+const PART_TIME = /\bpart[- ]?time\b/i;
+/** Shifts as needed: no full-time job, and as well part time as temporary or contract work. */
+const AS_NEEDED = /\b(?:per[- ]diem|prn)\b/i;
+const TEMPORARY = /\b(?:temporary|temp|seasonal)\b/i;
+const CONTRACT = /\b(?:contract|contractor|fixed[- ]term)\b/i;
+const FULL_TIME = /\bfull[- ]?time\b/i;
+/** Not who runs the interns: "Intern Program Manager", "Internship Coordinator". */
+const INTERN =
+  /\bintern(?:ship)?s?\b(?! (?:program|coordinator|manager|director|recruiter|supervisor|advisor))/i;
+
+/**
+ * #780: the types a job is known to be: its field's, and those its title says beside it. An
+ * internship is often typed full time, and a nurse's "PRN" (shifts as needed) not at all. Empty:
+ * nothing says.
+ */
+function jobTypes({ title, employmentType }: FilterJob): string[] {
+  const types = employmentType ? [employmentType] : [];
+  if (PART_TIME.test(title)) types.push('part_time');
+  if (AS_NEEDED.test(title)) types.push('part_time', 'temporary', 'contract');
+  if (FULL_TIME.test(title)) types.push('full_time');
+  // Beside another type only, so they never hide a job: alone, a "Contract Specialist" or an
+  // "Intern Recruiter" is about them.
+  if (types.length > 0) {
+    if (INTERN.test(title)) types.push('internship');
+    if (TEMPORARY.test(title)) types.push('temporary');
+    if (CONTRACT.test(title)) types.push('contract');
+  }
+  return types;
+}
+
 // --- The filter ---
 
 /** Words to look for, read once for all the jobs a filter is asked about. */
@@ -1241,13 +1273,10 @@ function judge(
   ) {
     global.push('workplace');
   }
-  if (
-    search &&
-    search.employmentTypes.length > 0 &&
-    job.employmentType &&
-    !search.employmentTypes.includes(job.employmentType)
-  ) {
-    global.push('employment_type');
+  if (search && search.employmentTypes.length > 0) {
+    const types = jobTypes(job);
+    if (types.length > 0 && !types.some((type) => search.employmentTypes.includes(type)))
+      global.push('employment_type');
   }
   if (search?.minSalary && payMeets(job, search.minSalary) === false) global.push('salary_below');
   if (refusesSponsorship(job, profile.needsSponsorshipIn)) global.push('no_sponsorship');
