@@ -93,6 +93,70 @@ describe('code filter: titles', () => {
     expect(verdict(job(title), profile())).toBe(expected);
   });
 
+  // #693: one job, written several ways.
+  it.each([
+    ['Software development engineer', 'SDE II'],
+    ['Software development engineer', 'Software Engineer'],
+    ['Software development engineer', 'Software Developer'],
+    ['Software development engineer', 'Software Development Engineer II'],
+    ['Software development engineer in test', 'SDET'],
+    ['Software engineer', 'SDE-2, Payments'],
+    ['Software engineer', 'SDE2'],
+    ['Software engineer', 'SWE-III'],
+    ['SDE-2', 'Software Engineer 2'],
+    ['DevOps engineer', 'Dev Ops Engineer'],
+    ['DevOps engineer', 'Dev-Ops Engineer'],
+    ['Dev-Ops engineer', 'DevOps Engineer'],
+    ['Business development manager', 'Business Development Manager'],
+    ['Software engineer', 'Software Dev, Ops Tools'],
+    ['Software engineer', 'Senior Software Dev - Ops Platform'],
+    ['Software development', 'Software Development Engineer'],
+    ['Software development manager', 'Software Development Manager'],
+  ])('the role %s finds %s', (title, found) => {
+    expect(verdict(job(found), profile({ roles: [role({ title })] }))).toBe(
+      'candidate title_match',
+    );
+  });
+
+  it.each([
+    ['Business development manager', 'Business Manager'],
+    ['Software development manager', 'Software Manager'],
+    ['Software development engineer', 'Business Development Engineer'],
+    ['DevOps engineer', 'Software Developer'],
+  ])('the role %s does not find %s', (title, other) => {
+    expect(verdict(job(other), profile({ roles: [role({ title })] }))).toBe(
+      'not_relevant title_no_match',
+    );
+  });
+
+  it('reads the level of a grade joined to a short form, as when it is apart', () => {
+    const p = (seniority: FilterRole['seniority']) =>
+      profile({ roles: [role({ title: 'Software engineer', seniority })] });
+    for (const title of ['SDE 2', 'SDE-2', 'SDE2', 'SDE-II']) {
+      expect(verdict(job(title), p(['mid']))).toMatch(/^candidate/);
+      expect(verdict(job(title), p(['director']))).toMatch(/^not_relevant/);
+    }
+  });
+
+  it('hides an SDE of a grade by the excluded words "software engineer II"', () => {
+    const p = profile({
+      roles: [role({ title: 'Software engineer' })],
+      search: search({ excludeKeywords: ['software engineer II'] }),
+    });
+    for (const title of ['Software Engineer II', 'SDE II', 'SDE-II']) {
+      expect(verdict(job(title), p)).toMatch(/^not_relevant excluded_word/);
+    }
+    expect(verdict(job('SDE-III'), p)).toBe('candidate title_match');
+  });
+
+  it('still hides a job by the excluded words "software development"', () => {
+    const p = profile({
+      roles: [role({ title: 'Software engineer' })],
+      search: search({ excludeKeywords: ['software development'] }),
+    });
+    expect(verdict(job('Software Development Engineer'), p)).toMatch(/^not_relevant excluded_word/);
+  });
+
   it('matches any of the role titles, and names every matching role', () => {
     const p = profile({
       roles: [
