@@ -82,15 +82,15 @@ export function RolesForm({
   const [draft, setDraft] = useState('');
   // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
   const [suggesting, setSuggesting] = useState(false);
-  // The option the arrows or the mouse are on; null until they are used on what is typed now.
-  const [moved, setMoved] = useState<number | null>(null);
-  const { titles: matches, sure } = titlesFor(draft, {
+  // The title the arrows are on; null until they are used on what is typed now.
+  const [moved, setMoved] = useState<string | null>(null);
+  const { titles: matches, named } = titlesFor(draft, {
     titles: text.suggestions,
     shortForms: text.shortForms,
     chosen,
   });
-  // -1: none, so Enter adds what was typed.
-  const active = moved ?? (sure ? 0 : -1);
+  // Where Enter is: the arrows' title, else the one a short form names; -1: on what was typed.
+  const active = matches.indexOf((moved !== null && matches.includes(moved) ? moved : named) ?? '');
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
     setSuggesting(false);
@@ -212,12 +212,12 @@ export function RolesForm({
     if (listShown) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setMoved(Math.min(active + 1, matches.length - 1));
+        setMoved(matches[Math.min(active + 1, matches.length - 1)] ?? null);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setMoved(Math.max(active - 1, 0));
+        setMoved(matches[Math.max(active - 1, 0)] ?? null);
         return;
       }
       if (event.key === 'Escape') {
@@ -236,7 +236,8 @@ export function RolesForm({
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!clean(draft)) return;
     event.preventDefault();
-    if (!pending) addDraft(false);
+    // A short form for a title chosen already (so not offered) is that title, not a role of its own.
+    if (!pending) addDraft(false, place.flow ? named : undefined);
   }
 
   function toggle(title: string, checked: boolean) {
@@ -471,6 +472,7 @@ export function RolesForm({
           onBlur={() => {
             setTyping(true);
             setSuggesting(false);
+            setMoved(null);
           }}
           autoComplete="off"
           autoCapitalize="sentences"
@@ -525,11 +527,10 @@ export function RolesForm({
                 onClick={() => {
                   if (!pending) pickSuggestion(title);
                 }}
-                // Moved, not entered: a list opening under a still mouse must not change what Enter picks.
-                onMouseMove={() => setMoved(index)}
                 className={cn(
                   'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
-                  index === active && 'bg-green-soft',
+                  // The mouse only shows where a click would land: it never changes what Enter adds.
+                  index === active ? 'bg-green-soft' : 'hover:bg-paper-deep',
                 )}
               >
                 {title}

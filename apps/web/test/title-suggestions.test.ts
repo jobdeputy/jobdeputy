@@ -47,23 +47,22 @@ describe('job titles offered as one is typed (#436)', () => {
     expect(offered('  ')).toEqual([]);
   });
 
-  it('offers nothing over a title typed in full: Enter would pick it instead', () => {
+  it('offers nothing for a title typed in full', () => {
     for (const title of titles) expect(offered(title)).toEqual([]);
     expect(offered('Program manager')).toEqual([]);
   });
 
-  it('is sure only of a title that starts as typed, or a whole short form', () => {
-    for (const typed of ['soft', 'SWE', 'machine le', 'front end'])
-      expect(offer(typed).sure).toBe(true);
-    // Titles of their own: Enter must add them as typed.
-    for (const typed of ['Analyst', 'Designer', 'Developer', 'Scientist', 'sd']) {
+  it('names a title only for a whole short form: Enter adds anything else as typed', () => {
+    expect(offer('SWE').named).toBe('Software engineer');
+    const own = ['soft', 'Engineer', 'Software engineer I', 'Analyst', 'Designer', 'sd'];
+    for (const typed of own) {
       expect(offered(typed)).not.toEqual([]);
-      expect(offer(typed).sure).toBe(false);
+      expect(offer(typed).named).toBeUndefined();
     }
   });
 
-  it('never offers one already chosen, nor spends a place on it', () => {
-    expect(offer('SWE', ['Software engineer'])).toEqual({ titles: [], sure: false });
+  it('never offers one already chosen, but still names it for its short form', () => {
+    expect(offer('SWE', ['Software engineer'])).toEqual({ titles: [], named: 'Software engineer' });
     expect(offer('software', ['software engineer']).titles).toEqual([
       'Software developer',
       'Software engineer in test',

@@ -116,23 +116,29 @@ describe('the signed-in app', () => {
     expect(screen.queryByRole('listbox', { name: 'Suggested job titles' })).toBeNull();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(chosen().sort()).toEqual(['Product manager', 'Software engineer']);
-    // The list opening under a still mouse changes nothing; the mouse moving over a title does.
-    fireEvent.change(field, { target: { value: 'data' } });
-    const [first, second] = offered();
-    fireEvent.mouseEnter(second as HTMLElement);
-    expect(first?.getAttribute('aria-selected')).toBe('true');
-    fireEvent.mouseMove(second as HTMLElement);
-    expect(second?.getAttribute('aria-selected')).toBe('true');
-    // A title of its own is added as typed, though "Data analyst" is offered; an arrow picks that.
-    fireEvent.change(field, { target: { value: 'Analyst' } });
-    expect(offered().map((option) => option.getAttribute('aria-selected'))).toEqual(['false']);
+    // The mouse over a title changes nothing: Enter adds what was typed, whatever is offered.
+    const type = (value: string) => fireEvent.change(field, { target: { value } });
+    const enter = () => fireEvent.keyDown(field, { key: 'Enter' });
+    type('Analyst');
+    const [option] = offered();
+    fireEvent.mouseEnter(option as HTMLElement);
+    fireEvent.mouseMove(option as HTMLElement);
+    expect(option?.getAttribute('aria-selected')).toBe('false');
     expect(field.getAttribute('aria-activedescendant')).toBeNull();
-    fireEvent.keyDown(field, { key: 'Enter' });
+    enter();
     expect(chosen()).toContain('Analyst');
-    fireEvent.change(field, { target: { value: 'analyst' } });
+    // An arrow goes to a title, and Enter adds it.
+    type('data');
     fireEvent.keyDown(field, { key: 'ArrowDown' });
-    fireEvent.keyDown(field, { key: 'Enter' });
-    expect(chosen()).toContain('Data analyst');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(offered()[1]?.getAttribute('aria-selected')).toBe('true');
+    enter();
+    expect(chosen()).toContain('Data scientist');
+    // A short form of a title chosen already is no role of its own.
+    type('SWE');
+    enter();
+    expect(screen.getByText('Software engineer is already on your list.')).toBeTruthy();
+    expect(chosen()).not.toContain('SWE');
   });
 
   it('saves edited experience to the résumé’s structured copy, and nothing when unchanged (#479)', async () => {
