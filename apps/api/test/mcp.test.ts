@@ -3400,6 +3400,9 @@ describe('bridge links in find_jobs and list_matches (#498)', () => {
         const { d } = grantWith(ALL, { crawls: crawls as unknown as McpDeps['crawls'] }, '-listed');
         expect((await matches(d)).bridges).toEqual([...SITES, CONTOSO, NORTHWIND, TAILSPIN]);
         expect(crawls).toHaveBeenCalledTimes(1);
+        expect(crawls).toHaveBeenCalledWith(
+          expect.objectContaining({ queryStringParameters: { limit: '10', held: 'true' } }),
+        );
       });
 
       it('are not read without jobs:read, and a failed read leaves only them out', async () => {

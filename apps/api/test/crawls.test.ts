@@ -1123,8 +1123,10 @@ describe('list runs (#50)', () => {
       return name ? { status: status[name] } : undefined;
     });
     const answer = async () =>
-      JSON.parse((await route(event('GET /me/crawls'), d)).body).crawls.map(
-        (c: { list?: { held?: { name: string }[] } }) => c.list?.held?.map((h) => h.name),
+      JSON.parse(
+        (await route(event('GET /me/crawls', { queryStringParameters: { held: 'true' } }), d)).body,
+      ).crawls.map((c: { list?: { held?: { name: string }[] } }) =>
+        c.list?.held?.map((h) => h.name),
       );
     expect(await answer()).toEqual([
       undefined,
@@ -1133,6 +1135,11 @@ describe('list runs (#50)', () => {
     ]);
     d.catalog = { board } as unknown as NonNullable<CrawlsDeps['catalog']>;
     expect(await answer()).toEqual([undefined, ['open', 'new'], undefined]);
+    // A progress poll doesn't ask for them, and checks no board.
+    board.mockClear();
+    const { body } = await route(event('GET /me/crawls'), d);
+    expect(body).not.toContain('held');
+    expect(board).not.toHaveBeenCalled();
   });
 });
 

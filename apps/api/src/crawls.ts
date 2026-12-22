@@ -30,6 +30,7 @@ import {
   callerFromEvent,
   crawlId as crawlIdSchema,
   crawlsCompanies,
+  crawlsPageQuery,
   createCrawlInput,
   createLogger,
   dailyLimitMessage,
@@ -43,7 +44,6 @@ import {
   listUrl,
   nextPlatformRunAt,
   nextUtcMidnight,
-  pageQuery,
   parseCrawlUrl,
   parseJsonBody,
   problem,
@@ -231,11 +231,11 @@ async function settingsView(userId: string, deps: CrawlsDeps) {
 }
 
 /**
- * #580: the runs, newest first, as the API shows them; the newest list run's also with the
+ * #580 (`held=true`): the runs, newest first, as the API shows them; the newest list run's also with the
  * companies it skipped as held (`list.held`), for the person to search themselves. One whose board
  * is opted out or paused in the catalog now is left out, whenever that came.
  */
-async function crawlsView(items: Crawl[], deps: CrawlsDeps) {
+async function withHeld(items: Crawl[], deps: CrawlsDeps) {
   const at = items.findIndex((c) => c.list);
   const held = items[at]?.list?.held ?? [];
   const keep = await Promise.all(
@@ -715,11 +715,11 @@ export async function route(event: Event, base: CrawlsDeps): Promise<HttpRespons
       return bringJob(caller, input.data, 'web', deps, requestId, 'pasted');
     }
     case 'GET /me/crawls': {
-      const query = pageQuery.safeParse(event.queryStringParameters ?? {});
+      const query = crawlsPageQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const page = await deps.repo.listCrawls(userId, query.data.limit, query.data.cursor);
       return json(200, {
-        crawls: await crawlsView(page.items, deps),
+        crawls: query.data.held ? await withHeld(page.items, deps) : page.items.map(crawlView),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
     }

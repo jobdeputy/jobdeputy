@@ -1101,7 +1101,10 @@ function toolsFor(
     if (granted && !granted.has('jobs:read')) return [];
     try {
       const res = await deps.crawls(
-        apiEvent('GET /me/crawls', asMcp, requestId, { limit: String(LIST_RUNS_READ) }),
+        apiEvent('GET /me/crawls', asMcp, requestId, {
+          limit: String(LIST_RUNS_READ),
+          held: 'true',
+        }),
       );
       if (res.statusCode !== 200) return [];
       const { crawls } = JSON.parse(res.body) as { crawls?: Parameters<typeof heldEmployersOf>[0] };

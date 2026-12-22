@@ -172,7 +172,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     ...ALL,
     '/me/matches': MATCHES,
     '/me/applications?limit=50': APPLIED,
-    '/me/crawls?limit=10': { crawls: [] },
+    '/me/crawls?limit=10&held=true': { crawls: [] },
     '/me/employer-links?offset=0': { employers: [] },
   };
   const GROUP = 'Employers you’ve saved or applied to';
@@ -286,7 +286,7 @@ describe('Also search here: employers (#498 part 2)', () => {
       },
     });
     const withRuns = (...crawls: object[]) =>
-      stubApi({ ...JOBS, '/me/crawls?limit=10': { crawls } });
+      stubApi({ ...JOBS, '/me/crawls?limit=10&held=true': { crawls } });
     const names = (group: HTMLElement) =>
       [...group.querySelectorAll('a')].map((a) => a.textContent);
 
@@ -310,7 +310,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     });
 
     it('shows a newer list’s companies though its run fails (the version stays)', async () => {
-      const answers = { ...JOBS, '/me/crawls?limit=10': { crawls: [run('Oldco')] } };
+      const answers = { ...JOBS, '/me/crawls?limit=10&held=true': { crawls: [run('Oldco')] } };
       const api = stubApi(answers);
       const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       const page = (listRun?: string) => (
@@ -322,7 +322,7 @@ describe('Also search here: employers (#498 part 2)', () => {
       );
       const { rerender } = render(page());
       await screen.findByRole('link', { name: 'Search jobs at Oldco' });
-      answers['/me/crawls?limit=10'] = { crawls: [run('Newco'), run('Oldco')] };
+      answers['/me/crawls?limit=10&held=true'] = { crawls: [run('Newco'), run('Oldco')] };
       rerender(page('Newco'));
       await screen.findByRole('link', { name: 'Search jobs at Newco' });
       expect(screen.queryByRole('link', { name: 'Search jobs at Oldco' })).toBeNull();
@@ -330,7 +330,10 @@ describe('Also search here: employers (#498 part 2)', () => {
 
     it('still links the person’s own when the runs can’t be read', async () => {
       renderWith(
-        stubApi({ ...JOBS, '/me/crawls?limit=10': new ApiError('server', { status: 500 }) }),
+        stubApi({
+          ...JOBS,
+          '/me/crawls?limit=10&held=true': new ApiError('server', { status: 500 }),
+        }),
       );
       await screen.findByRole('region', { name: GROUP });
       expect(screen.queryByRole('region', { name: LISTED })).toBeNull();

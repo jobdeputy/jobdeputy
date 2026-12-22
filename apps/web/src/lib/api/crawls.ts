@@ -191,8 +191,12 @@ export function useHeldEmployers(version: string | undefined, listRun: string | 
     queryKey: ['crawls', 'held', version ?? '', listRun ?? ''],
     queryFn: async () =>
       heldEmployersOf(
-        (await api.request<{ crawls: Crawl[] }>('GET', `/me/crawls?limit=${LIST_RUNS_READ}`))
-          .crawls,
+        (
+          await api.request<{ crawls: Crawl[] }>(
+            'GET',
+            `/me/crawls?limit=${LIST_RUNS_READ}&held=true`,
+          )
+        ).crawls,
       ),
     enabled: version !== undefined,
     placeholderData: keepPreviousData,
