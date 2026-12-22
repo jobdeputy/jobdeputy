@@ -255,6 +255,14 @@ const LEVEL_OF: Record<string, Seniority[]> = {
 };
 
 /**
+ * A word's own entry in one of the tables above. Read with `table[word]`, the word "constructor"
+ * finds what every object inherits, and a "Puzzle Constructor" job stopped the whole filter.
+ */
+function entryOf<T>(table: Record<string, T>, word: string): T | undefined {
+  return Object.hasOwn(table, word) ? table[word] : undefined;
+}
+
+/**
  * A word without the dots and dashes around it. Read from each end, not with a pattern: a title is
  * written by strangers, and `[.-]+$` tries a long run of dashes again from every one of them.
  */
@@ -288,7 +296,7 @@ export function tokens(text: string): string[] {
     });
   const out: string[] = [];
   for (const word of words) {
-    const canonical = CANONICAL[word];
+    const canonical = entryOf(CANONICAL, word);
     if (canonical !== undefined) {
       out.push(...canonical.split(' '));
       continue;
@@ -300,7 +308,7 @@ export function tokens(text: string): string[] {
     }
     out.push(word);
   }
-  return out.map((w) => EQUIVALENT[w] ?? w);
+  return out.map((w) => entryOf(EQUIVALENT, w) ?? w);
 }
 
 /**
@@ -350,7 +358,7 @@ const GRADE_OF: Record<string, Seniority[]> = {
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
   for (const word of jobWords) {
-    const levels = roleWords.has(word) ? undefined : LEVEL_OF[word];
+    const levels = roleWords.has(word) ? undefined : entryOf(LEVEL_OF, word);
     if (levels) said.push(levels);
   }
   if (said.length > 0) return said;
@@ -358,7 +366,7 @@ function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
     if (at === 0 || !roleWords.has(jobWords[at - 1] as string)) continue;
     // A digit counts only at the title's end: "Engineer, 2 positions" is no grade.
     if (/^\d$/.test(word) && at !== jobWords.length - 1) continue;
-    const levels = GRADE_OF[word];
+    const levels = entryOf(GRADE_OF, word);
     if (levels) said.push(levels);
   }
   return said;
