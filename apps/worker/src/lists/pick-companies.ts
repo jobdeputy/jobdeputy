@@ -73,7 +73,9 @@ function heldSiteOf(row: ListRow, adaptersOn: readonly string[]): Site | undefin
     const checked = parseCrawlUrl(link);
     if (!checked.ok || !hostHeld(checked.url.hostname, adaptersOn)) continue;
     const site = boardSite(checked.url);
-    if (site) return site;
+    // By its link: `boardKey` names no tenant on Workday's shared host, where two employers' sites
+    // can have one name.
+    if (site) return { key: site.url.toLowerCase(), url: site.url };
   }
   return undefined;
 }

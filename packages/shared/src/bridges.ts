@@ -599,12 +599,16 @@ export function employerBridgesFor(
       ...boards.filter((board) => board !== known),
     ].slice(0, EMPLOYER_BRIDGES_MAX);
   }
-  const linked = new Set(boards.map(workdayKey));
+  // By tenant: an employer is never linked twice, whichever of its sites the list names.
+  const linked = new Set(boards.map((board) => board.tenant.toLowerCase()));
   for (const { company, ...board } of workdayBoardsFrom(
     listed.map(({ name, url }) => ({ companyName: name, jobUrl: url })),
   )) {
     if (boards.length >= EMPLOYER_BRIDGES_MAX) break;
-    if (!linked.has(workdayKey(board))) boards.push({ ...board, company, fromList: true });
+    const tenant = board.tenant.toLowerCase();
+    if (linked.has(tenant)) continue;
+    linked.add(tenant);
+    boards.push({ ...board, company, fromList: true });
   }
   return boards.map((board) => ({
     site: site.name,

@@ -1086,7 +1086,6 @@ describe('list runs (#50)', () => {
           { name: 'Gamma', url: 'https://jobs.ashbyhq.com/gamma' },
         ],
         skipped: 4,
-        held: [{ name: 'Delta', url: 'https://delta.wd5.myworkdayjobs.com/Jobs' }],
         busy: 0,
         waiting: 1,
         running: 1,
@@ -1099,6 +1098,41 @@ describe('list runs (#50)', () => {
     expect(view.updatedAt).toBe(new Date(NOW).toISOString());
     expect(crawlView(crawl({ parentCrawlId: 'L1' }))).toMatchObject({ parentCrawlId: 'L1' });
     expect(crawlView(crawl())).not.toHaveProperty('list');
+  });
+
+  it('gives the newest list run’s held companies, never one opted out or paused since (#580)', async () => {
+    const at = (name: string) => ({ name, url: `https://${name}.wd5.myworkdayjobs.com/Jobs` });
+    const list = (...names: string[]) => ({
+      rows: 9,
+      matched: 9,
+      companiesMatched: 9,
+      companies: [],
+      skipped: names.length,
+      held: names.map(at),
+    });
+    const items = [
+      crawl({ crawlId: 'page' }),
+      crawl({ kind: 'list', list: list('open', 'gone', 'paused', 'unread', 'new') }),
+      crawl({ kind: 'list', list: list('older') }),
+    ];
+    const { d } = deps({ listCrawls: vi.fn(async () => ({ items })) });
+    const status: Record<string, string> = { open: 'active', gone: 'opted_out', paused: 'paused' };
+    const board = vi.fn(async (key: string) => {
+      if (key.includes('unread')) throw new Error('down');
+      const name = Object.keys(status).find((each) => key.includes(each));
+      return name ? { status: status[name] } : undefined;
+    });
+    const answer = async () =>
+      JSON.parse((await route(event('GET /me/crawls'), d)).body).crawls.map(
+        (c: { list?: { held?: { name: string }[] } }) => c.list?.held?.map((h) => h.name),
+      );
+    expect(await answer()).toEqual([
+      undefined,
+      ['open', 'gone', 'paused', 'unread', 'new'],
+      undefined,
+    ]);
+    d.catalog = { board } as unknown as NonNullable<CrawlsDeps['catalog']>;
+    expect(await answer()).toEqual([undefined, ['open', 'new'], undefined]);
   });
 });
 

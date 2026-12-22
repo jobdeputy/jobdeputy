@@ -99,7 +99,7 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
         </div>
       </Section>
       {/* #498: sites the deputy may not read, searched on the site itself. */}
-      <BridgeLinks listVersion={listVersion} />
+      <BridgeLinks listVersion={listVersion} listRun={crawl?.list ? crawl.crawlId : undefined} />
       <RunHistory latest={latest.data} />
     </div>
   );

@@ -230,6 +230,18 @@ describe('pickCompanies: Workday held until its adapter is on (#498, #503)', () 
     expect(picked.held.map((c) => c.name)).toEqual(['Co0', 'Co1', 'Co2', 'Co3', 'Co4']);
   });
 
+  it('keeps two employers whose sites on the shared host have one name (#580)', () => {
+    const picked = pickCompanies(
+      [row('Globex', WD_SITE), row('Initech', WD_SITE.replace('globex', 'initech'))],
+      PROFILE,
+      20,
+    );
+    expect(picked.held.map((c) => c.url)).toEqual([
+      'https://wd3.myworkdaysite.com/recruiting/globex/Careers',
+      'https://wd3.myworkdaysite.com/recruiting/initech/Careers',
+    ]);
+  });
+
   it('picks them again once the Workday adapter is on', () => {
     const picked = pickCompanies(rows, PROFILE, 20, { adaptersOn: ['workday'] });
     expect(picked.companies.map((c) => c.boardKey)).toEqual([

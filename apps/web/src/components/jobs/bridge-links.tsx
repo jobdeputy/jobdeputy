@@ -49,7 +49,10 @@ export function useBridgeFilters():
  * Matches tab reads it, so the two share it); none given, no employers. `linkCountry` (#634,
  * #558): set once `employers` is settled, so a large employer is never shown and then taken back.
  */
-export function useBridges(listVersion?: string): {
+export function useBridges(
+  listVersion?: string,
+  listRun?: string,
+): {
   sites: BridgeLink[];
   employers: BridgeLink[];
   keywords?: string | undefined;
@@ -58,7 +61,7 @@ export function useBridges(listVersion?: string): {
   const filters = useBridgeFilters();
   const matches = useMatches(listVersion);
   const applications = useApplications(undefined, listVersion !== undefined);
-  const listed = useHeldEmployers(listVersion);
+  const listed = useHeldEmployers(listVersion, listRun);
   if (!filters) return { sites: [], employers: [], linkCountry: undefined };
   const adaptersOn = matches.data?.adaptersOn ?? [];
   return {
@@ -91,8 +94,15 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
  * employers' own, a few at a time, for a person who searches in the US or (#558) the UK. Nothing shows when there
  * is none; an empty group is left out.
  */
-export function BridgeLinks({ listVersion }: { listVersion?: string | undefined } = {}) {
-  const { sites, employers, keywords, linkCountry } = useBridges(listVersion);
+export function BridgeLinks({
+  listVersion,
+  listRun,
+}: {
+  listVersion?: string | undefined;
+  /** #580: the newest run's ID, when it is a list run that has read its list. */
+  listRun?: string | undefined;
+} = {}) {
+  const { sites, employers, keywords, linkCountry } = useBridges(listVersion, listRun);
   const large = useEmployerLinks(linkCountry);
   const listed = linkCountry ? (large.data?.pages.flatMap((page) => page.employers) ?? []) : [];
   const largeLinks = largeEmployerBridges(listed, keywords ? { keywords } : {}, employers);

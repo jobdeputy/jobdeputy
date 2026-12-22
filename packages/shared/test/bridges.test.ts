@@ -580,6 +580,15 @@ describe('Workday employer links (#498 part 2)', () => {
     expect(employerBridgesFor(jobs, {}, { listed, adaptersOn: ['workday'] })).toEqual([]);
   });
 
+  it('never links a listed employer twice, whichever of its sites the list names (#580)', () => {
+    const acme = (site: string) => `https://acme.wd5.myworkdayjobs.com/${site}`;
+    const listed = [{ name: 'Acme', url: acme('University') }];
+    const jobs = [job({ jobUrl: acme('External'), companyName: 'Acme' })];
+    expect(employerBridgesFor(jobs, {}, { listed }).map((l) => l.url)).toEqual([acme('External')]);
+    const two = [...listed, { name: 'Acme Labs', url: acme('Labs') }];
+    expect(employerBridgesFor([], {}, { listed: two })).toHaveLength(1);
+  });
+
   it('takes only the newest run that read its list (#580)', () => {
     const held = [{ name: 'Acme', url: 'https://acme.wd5.myworkdayjobs.com/Jobs' }];
     expect(heldEmployersOf([{}, { list: { held } }])).toEqual(held);

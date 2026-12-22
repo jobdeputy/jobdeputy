@@ -181,12 +181,14 @@ export function useLatestCrawl(checkEvery = CRAWL_CHECK_EVERY_MS) {
 
 /**
  * #580: the companies the person's latest list run skipped because their site can't be read yet, to
- * search there themselves. Read for the list's `version`, as Matches is (`useMatches`).
+ * search there themselves. Read for the list's `version`, as Matches is (`useMatches`), and again
+ * once a newer list is read (`listRun`, its run's ID): that run may still fail, which changes no
+ * version, and its companies count all the same.
  */
-export function useHeldEmployers(version: string | undefined) {
+export function useHeldEmployers(version: string | undefined, listRun: string | undefined) {
   const api = useApi();
   return useQuery({
-    queryKey: ['crawls', 'held', version ?? ''],
+    queryKey: ['crawls', 'held', version ?? '', listRun ?? ''],
     queryFn: async () =>
       heldEmployersOf(
         (await api.request<{ crawls: Crawl[] }>('GET', `/me/crawls?limit=${LIST_RUNS_READ}`))
