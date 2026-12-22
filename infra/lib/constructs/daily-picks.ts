@@ -87,7 +87,7 @@ export class DailyPicks extends Construct {
     const worker = new AppFunction(this, 'Worker', {
       entry: 'apps/worker/src/daily-picks-worker.ts',
       timeout: WORKER_TIMEOUT,
-      // It holds every open job of the countries it was asked for, as the MCP server's search.
+      // It holds the snapshot files its people's roles need (#699), and the catalog's classifier.
       memorySize: 1024,
       removalPolicy: props.removalPolicy,
       environment: {
