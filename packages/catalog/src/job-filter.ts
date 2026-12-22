@@ -13,7 +13,7 @@
 
 import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
 import { LEVEL_OF_THE_ROLE, NOT_PEOPLE_MANAGERS, SENIOR_OF_THE_ROLE } from './classify/clean.js';
-import { readRegion, regionsOfPlace } from './classify/packs/countries.js';
+import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
 
@@ -826,6 +826,12 @@ export function countryInText(text: string): string | undefined {
   return undefined;
 }
 
+/** A country by its whole name or code, and nothing else: "USA", "U.S.", "United Kingdom". */
+const countryNamed = (text: string): string | undefined => {
+  const name = text.toLowerCase().replace(/\./g, '').trim();
+  return name === 'us' || name === 'usa' ? 'US' : COUNTRY_NAMES.get(name);
+};
+
 type Tri = 'yes' | 'no' | 'unknown';
 
 function isRemote(job: FilterJob): boolean {
@@ -885,6 +891,24 @@ function cityKey(text: string, boroughs: boolean): string {
 /** One city in two states: the saved state says nothing against the other's jobs. */
 const IN_TWO_STATES = new Set(['kansas city', 'chandigarh']);
 
+/** Whether a text names a city that shares its state's name as the city: first, or before a state. */
+function namesBeforeState(text: string, city: string, boroughs: boolean): boolean {
+  return oneSpaced(text)
+    .split(TWO_PLACES)
+    .some((one) => {
+      const parts = one.split(',');
+      return parts.some((part, at) => {
+        if (!` ${cityKey(part, boroughs)} `.includes(` ${city} `)) return false;
+        const next = parts[at + 1];
+        // "New York City" and "Washington, DC" say it themselves; "New York 14850" does not.
+        const said = placeKey(part).replace(/ (?:state|\d{5}|\d{5} \d{4})$/, '');
+        return (
+          at === 0 || said !== city || (next !== undefined && regionNamed('US', next) !== undefined)
+        );
+      });
+    });
+}
+
 /** Whether a job's place is in the city: its words name it, and nothing says another place. */
 function cityMatch(
   location: FilterJob['locations'][number],
@@ -916,8 +940,11 @@ function cityMatch(
   if (state && own !== '' && !names(own) && !names(text.replace(`${own} ${city}`, own)))
     return elsewhere;
   // "Portland, ME" for Portland, OR, and "Seattle, Washington" for Washington, DC.
-  if (region === undefined || IN_TWO_STATES.has(city)) return 'yes';
-  if (regionMatch(location, place.country, region) !== 'no') return 'yes';
+  // "Ithaca, New York" with no city field: the state, or a part of the city we don't know.
+  const surely = !state || own !== '' || namesBeforeState(location.text, city, boroughs);
+  const named: Tri = surely ? 'yes' : 'unknown';
+  if (region === undefined || IN_TWO_STATES.has(city)) return named;
+  if (regionMatch(location, place.country, region) !== 'no') return named;
   // The job's words over the feed's fields: "Washington, D.C." filed under Arlington, Virginia, and
   // "Seattle and San Francisco" filed under California, whose state is the other city's.
   const others = own !== '' && !names(own);
@@ -948,6 +975,47 @@ function placeMatch(
     return place.region === undefined ? 'yes' : regionMatch(location, country, place.region);
   }
   return cityMatch(location, { ...place, city: place.city }, country);
+}
+
+/**
+ * #772: a place as a person or an assistant types it, in `country`: "Seattle, WA, USA", "Austin TX",
+ * "Texas", "NYC". "New York" and "Washington" alone are the cities.
+ */
+export function askedPlace(text: string, country: string): FilterPlace {
+  // "Austin (TX)", "Austin - TX" and "Seattle / WA" too.
+  const parts = oneSpaced(text)
+    .split(/[,;|/()–—]|- | -/)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  // Only a whole part that is the country's own name or code: "IN" for the US is Indiana.
+  const last = parts.at(-1) ?? '';
+  const isCountry = countryNamed(last) === country || last.toUpperCase() === country;
+  if (regionNamed(country, last) === undefined && isCountry) parts.pop();
+  if (parts.length === 0) return last === '' ? { country, city: text } : { country };
+  if (parts.length === 1) {
+    const only = parts[0] as string;
+    const region = regionNamed(country, only);
+    if (region !== undefined && !NAMED_AS_STATE.has(placeKey(only))) return { country, region };
+    const words = only.split(' ');
+    const code = words.at(-1) as string;
+    const state = words.length > 1 && code.length === 2 ? regionNamed(country, code) : undefined;
+    return state === undefined
+      ? { country, city: only }
+      : { country, region: state, city: words.slice(0, -1).join(' ') };
+  }
+  const region = regionNamed(country, parts.at(-1) as string);
+  return region === undefined
+    ? { country, city: parts.join(' ') }
+    : { country, region, city: parts.slice(0, -1).join(' ') };
+}
+
+/** #772: whether a job's place is surely in the place asked for; unclear is no, unlike a setting. */
+export function isInPlace(location: FilterJob['locations'][number], place: FilterPlace): boolean {
+  if (placeMatch(location, place, false) !== 'yes') return false;
+  if (place.city === undefined || place.region === undefined) return true;
+  const region = regionMatch(location, place.country, place.region);
+  // One city in two states: the state asked for is the one meant.
+  return IN_TWO_STATES.has(placeKey(place.city)) ? region === 'yes' : region !== 'unknown';
 }
 
 /** `no` only when every place the job names is known to be outside every place the user wants. */

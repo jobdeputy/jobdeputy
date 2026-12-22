@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  askedPlace,
   countryInText,
   type FilterJob,
   type FilterProfile,
@@ -915,6 +916,43 @@ describe('code filter: a saved city (#770)', () => {
         'candidate title_match',
       );
     }
+  });
+});
+
+describe('askedPlace (#772)', () => {
+  it.each([
+    ['Seattle, WA, USA', { city: 'Seattle', region: 'WA' }],
+    ['Austin TX', { city: 'Austin', region: 'TX' }],
+    ['Indianapolis, IN', { city: 'Indianapolis', region: 'IN' }],
+    ['Texas', { region: 'TX' }],
+    ['Washington state', { region: 'WA' }],
+    ['Washington', { city: 'Washington' }],
+    ['New York, United States', { city: 'New York' }],
+    ['Bay Area', { city: 'Bay Area' }],
+    ['USA', {}],
+    ['U.S.', {}],
+    ['Austin (TX)', { city: 'Austin', region: 'TX' }],
+    ['Austin - TX', { city: 'Austin', region: 'TX' }],
+    ['Seattle / WA', { city: 'Seattle', region: 'WA' }],
+    ['Winston-Salem, NC', { city: 'Winston-Salem', region: 'NC' }],
+    ['Remote TX', { city: 'Remote', region: 'TX' }],
+    ['Remote US', { city: 'Remote US' }],
+    ['Remote (US)', { city: 'Remote' }],
+    ['( )', { city: '( )' }],
+  ])('reads "%s"', (text, place) => {
+    expect(askedPlace(text, 'US')).toEqual({ country: 'US', ...place });
+  });
+
+  it('reads other countries, and leaves an unknown one as words', () => {
+    expect(askedPlace('Pune, Maharashtra, India', 'IN')).toEqual({
+      country: 'IN',
+      region: 'Maharashtra',
+      city: 'Pune',
+    });
+    for (const london of ['London, UK', 'London, GB'])
+      expect(askedPlace(london, 'GB')).toEqual({ country: 'GB', city: 'London' });
+    expect(askedPlace('Pune, IN', 'IN')).toEqual({ country: 'IN', city: 'Pune' });
+    expect(askedPlace('Berlin, Germany', 'US')).toEqual({ country: 'US', city: 'Berlin Germany' });
   });
 });
 

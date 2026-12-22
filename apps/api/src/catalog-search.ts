@@ -9,9 +9,11 @@ import {
   textRefusesSponsorship,
 } from '@jobdeputy/catalog';
 import {
+  askedPlace,
   type FilterJob,
   type FilterProfile,
   type FilterSearch,
+  isInPlace,
   jobFilter,
   payMeets,
   SPELLINGS,
@@ -382,6 +384,17 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
+    // #772: "Texas" is "TX" too. It only adds jobs to the ones whose place has the words.
+    const readPlaces =
+      places.length === 0
+        ? []
+        : listed(search.place).flatMap((place) =>
+            wantedCountries.map((country) => askedPlace(place, country)),
+          );
+    const inPlace = (have: Kept) =>
+      places.length === 0 ||
+      places.some((place) => have.places.some((said) => holds(said, place))) ||
+      readPlaces.some((place) => have.facts.locations.some((at) => isInPlace(at, place)));
     const levels = listed(search.level);
     const { wanted, levelIfKnown = [] } = search;
     const judge = wanted ? jobFilter(wanted) : undefined;
@@ -410,9 +423,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
         (search.remote !== true || job.workplace === 'remote') &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
-        (places.length === 0 ||
-          places.some((place) => have.places.some((said) => holds(said, place)))) &&
         hasWords(have) &&
+        inPlace(have) &&
         !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
         (search.link === undefined || search.link(job.jobUrl)) &&
         // Last: it reads the most of a job.

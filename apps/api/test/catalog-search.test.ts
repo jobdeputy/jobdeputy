@@ -543,6 +543,47 @@ describe('the catalog search (#608)', () => {
     skills: [],
   });
 
+  it('finds a place however it is written (#772)', async () => {
+    const at = (id: string, text: string, over: object = {}) =>
+      line(id, { locations: [{ text, country: 'US', ...over }] });
+    const { search } = searcher(
+      published({
+        software: [
+          at('1', 'Austin, TX', { city: 'Austin', region: 'TX' }),
+          at('2', 'Houston, Texas, United States', { city: 'Houston', region: 'Texas' }),
+          at('3', 'New York, NY', { city: 'New York', region: 'NY' }),
+          at('4', 'Seattle', { city: 'Seattle', region: 'WA' }),
+          at('5', 'Washington, DC', { city: 'Washington', region: 'DC' }),
+          at('6', 'Portland, ME', { city: 'Portland', region: 'ME' }),
+          at('7', 'Springfield'),
+          at('8', 'Ithaca, New York'),
+          at('9', 'Ithaca, New York 14850'),
+          at('10', 'Kansas City, MO', { city: 'Kansas City', region: 'MO' }),
+          at('11', 'Kansas City, KS', { city: 'Kansas City', region: 'KS' }),
+        ],
+      }),
+    );
+    const found = async (place: string | string[]) =>
+      ids(await search({ country: 'US', place })).sort();
+    for (const texas of ['TX', 'Texas', 'texas', 'Texas, USA'])
+      expect(await found(texas)).toEqual(['1', '2']);
+    for (const city of ['New York City', 'NYC', 'New York City, NY', 'Brooklyn'])
+      expect(await found(city)).toEqual(['3']);
+    for (const seattle of ['Seattle, WA, USA', 'Seattle, Washington', 'Seattle WA'])
+      expect(await found(seattle)).toEqual(['4']);
+    expect(await found('Washington state')).toEqual(['4']);
+    expect(await found('Washington, D.C.')).toEqual(['5']);
+    expect(await found('Portland, OR')).toEqual([]);
+    // Which Springfield is not said: a place asked for by name needs to be sure.
+    expect(await found('Springfield, IL')).toEqual([]);
+    expect(await found(['Houston, TX', 'Seattle, WA'])).toEqual(['2', '4']);
+    expect(await found('United States')).toHaveLength(11);
+    expect(await found('Kansas City, KS')).toEqual(['11']);
+    expect(await found('Kansas City')).toEqual(['10', '11']);
+    expect(await found('Austin (TX)')).toEqual(['1']);
+    expect(await found('Remote US')).toEqual([]);
+  });
+
   it('takes several places and levels, any of which may match (#619)', async () => {
     const { search } = searcher(
       published({
