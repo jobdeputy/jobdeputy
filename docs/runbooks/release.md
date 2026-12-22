@@ -57,6 +57,22 @@ It refuses a run that holds no good build of this repository. Then it deploys th
 
 **Only safe across backward-compatible releases:** if the newer release stopped writing an attribute the older code still reads, rolling back breaks it. Check `docs/data-model.md`'s change log between the two builds first. A rollback past #392 or #451 can also switch the shared catalog off: see [catalog.md, After a rollback](catalog.md#after-a-rollback-392).
 
+## Withdrawing a published script
+
+A release keeps the earlier releases' files under the site's `assets/`, for the tabs still open on them. When one must no longer be public (a value built in by mistake, say), releasing the fix isn't enough: the old file still answers. **Change (rotate) anything secret first:** it has been public, and browsers may keep their copy for a year.
+
+1. Release the fix, and check the live page no longer asks for the old file.
+2. Delete that one file from the site's bucket (the `Site` bucket of the `jobdeputy-<stage>-web` stack), then clear CloudFront's copy (`DistributionId` is in the stack's outputs):
+
+   ```sh
+   aws s3 rm "s3://<site bucket>/assets/<file>" --profile <profile>
+   aws cloudfront create-invalidation --distribution-id <DistributionId> --paths "/assets/<file>" --profile <profile>
+   ```
+
+3. `curl -sI https://<site>/assets/<file>` now answers 404.
+
+Rolling back to a build that has the file publishes it again.
+
 ## Maintainer steps (once)
 
 1. **Dev's alarm and monitor reads:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on the account's alarms, read only; #305: `ssm:GetParameter` on its monitor's password). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.
