@@ -101,7 +101,8 @@ describe('Bring a job (#385)', () => {
     fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT });
     add();
     expect(await screen.findByText(text.failed)).toBeTruthy();
-    expect(box(text.titleLabel)).toHaveProperty('value', 'Backend Engineer');
+    // Put back just after the message shows.
+    await waitFor(() => expect(box(text.titleLabel)).toHaveProperty('value', 'Backend Engineer'));
     expect(screen.getByRole('button', { name: text.submit })).toBeTruthy();
   });
 

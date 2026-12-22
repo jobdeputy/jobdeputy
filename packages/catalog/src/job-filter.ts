@@ -33,8 +33,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
+ * #792: 14 reads "Staff+" as staff.
  */
-export const FILTER_VERSION = 13;
+export const FILTER_VERSION = 14;
 
 export type Seniority =
   | 'intern'
@@ -202,6 +203,9 @@ const STOP_WORDS = new Set([
 
 /** One spelling per word, so "Sr. Software Dev" matches "Senior Software Developer". */
 const CANONICAL: Record<string, string> = {
+  // #792: staff already reads as every level above senior. "Senior+" and "II+" mean more than their
+  // word, so they say no level.
+  'staff+': 'staff',
   sr: 'senior',
   snr: 'senior',
   jr: 'junior',
