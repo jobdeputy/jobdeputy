@@ -248,6 +248,88 @@ describe('the signed-in app', () => {
     expect(chosen.sort()).toEqual(['Nurse', 'Teacher']);
   });
 
+  describe('job titles changed while an earlier save is under way (#694)', () => {
+    const box = (title: string) =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .find((one) => one.name === 'role' && one.value === title);
+    const add = async (title: string) => {
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Job title' }), {
+        target: { value: title },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    };
+    const onward = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('heading', { level: 1, name: /Can you work/ });
+    };
+    const goBack = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      await screen.findByRole('combobox', { name: 'Job title' });
+    };
+    /** The roles screen, where each new title's save waits for `answer`. */
+    async function held() {
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
+      const request = api.request.bind(api);
+      const answers: ((ok: boolean) => void)[] = [];
+      vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+        if (method === 'POST' && path === '/me/roles') {
+          const ok = await new Promise<boolean>((resolve) => {
+            answers.push(resolve);
+          });
+          if (!ok) throw new ApiError('offline');
+        }
+        return (await request(method, path, body)) as never;
+      });
+      await renderApp(await signedIn(), {}, api);
+      await passResumeScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+      const answer = async (at: number, ok: boolean) => {
+        await waitFor(() => expect(answers.length).toBeGreaterThan(at));
+        await act(async () => answers[at]?.(ok));
+      };
+      const saved = async () =>
+        (await request<{ roles: { title: string }[] }>('GET', '/me/roles')).roles.map(
+          (role) => role.title,
+        );
+      return { answer, answers, saved };
+    }
+
+    it('a title removed before it was saved stays removed on coming Back again', async () => {
+      const { answer, answers, saved } = await held();
+      await add('Nurse');
+      await add('Teacher');
+      await onward();
+      await goBack();
+      fireEvent.click(box('Nurse') as HTMLElement);
+      await onward();
+      // The first save lands, with the title since removed; the second has not run.
+      await answer(0, true);
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await goBack();
+      expect(box('Nurse')?.checked ?? false).toBe(false);
+      expect(box('Teacher')?.checked).toBe(true);
+      await onward();
+      await answer(1, true);
+      await waitFor(async () => expect(await saved()).toEqual(['Teacher']));
+    });
+
+    it('an older list that failed is not offered to try again once a newer one is on its way', async () => {
+      const { answer, saved } = await held();
+      await add('Nurse');
+      await onward();
+      await goBack();
+      fireEvent.click(box('Nurse') as HTMLElement);
+      await add('Teacher');
+      await onward();
+      await answer(0, false);
+      // The newer list's save has begun.
+      await answer(1, true);
+      expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull();
+      await waitFor(async () => expect(await saved()).toEqual(['Teacher']));
+    });
+  });
+
   describe('the answers kept in the tab (#694)', () => {
     const STORE = 'jobdeputy.getStarted';
     const keptFor = (account: string, roles: string[]) =>

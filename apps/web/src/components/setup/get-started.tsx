@@ -344,7 +344,7 @@ export function GetStarted({
   // waits for them all before the app opens.
   const save = useSaveAnswers();
   const queue = useRef<Promise<void>>(Promise.resolve());
-  // Every save that failed and has not succeeded since, one per step (#694: one Continue starts two,
+  // Every step whose newest save failed (#694: one Continue starts two,
   // and Try again saves them all). `failures` is the same, read by `finish` without a render.
   const [failed, setFailed] = useState<{ step: AnswerStep; answers: GetStartedAnswers }[]>([]);
   const failures = useRef(failed);
@@ -355,23 +355,25 @@ export function GetStarted({
   // #694: the job titles given, until their save has ended well: the roles screen opens with them.
   // Never from the kept answers, which can be older than what is saved.
   const [unsavedRoles, setUnsavedRoles] = useState<GivenRoles | undefined>(undefined);
+  // Each step's newest save. An older one that fails is not tried again: it would be saved over it.
+  const newest = useRef<Partial<Record<AnswerStep, number>>>({});
   const saveBehind = (step: AnswerStep, snapshot: GetStartedAnswers) => {
+    const turn = (newest.current[step] ?? 0) + 1;
+    newest.current[step] = turn;
+    if (failures.current.some((one) => one.step === step)) {
+      setFailures(failures.current.filter((one) => one.step !== step));
+    }
     queue.current = queue.current.then(() =>
       save(step, snapshot, country).then(
         () => {
-          // Saved now: an older try of it that failed must not be saved over it.
-          if (failures.current.some((one) => one.step === step)) {
-            setFailures(failures.current.filter((one) => one.step !== step));
-          }
           if (step === 'roles') {
             setUnsavedRoles((now) => (now?.titles === snapshot.roles ? undefined : now));
           }
         },
         () => {
-          setFailures([
-            ...failures.current.filter((one) => one.step !== step),
-            { step, answers: snapshot },
-          ]);
+          if (newest.current[step] === turn) {
+            setFailures([...failures.current, { step, answers: snapshot }]);
+          }
         },
       ),
     );

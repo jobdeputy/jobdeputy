@@ -343,7 +343,8 @@ export function RolesForm({
       return;
     }
     if (onChosen) {
-      onChosen(titles, before.current);
+      // Those given before were shown too, saved by now or not.
+      onChosen(titles, [...before.current, ...(given ? [...given.titles, ...given.seen] : [])]);
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).
