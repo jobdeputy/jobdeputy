@@ -9,7 +9,8 @@
     "seed:catalog": "tsx scripts/catalog-seed.ts",
     "catalog-import": "tsx src/catalog-import-run.ts",
     "catalog-reclassify": "tsx src/catalog-reclassify-run.ts",
-    "catalog-sponsors": "tsx scripts/catalog-sponsors.ts"
+    "catalog-sponsors": "tsx scripts/catalog-sponsors.ts",
+    "measure:picks": "node --expose-gc --import tsx scripts/measure-picks-pool.ts"
   },
   "dependencies": {
     "@aws-lambda-powertools/batch": "2.35.0",

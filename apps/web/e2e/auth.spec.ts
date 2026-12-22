@@ -72,6 +72,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
     timeout: 15_000,
   });
   await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  // At its end, where the Continue bar covers nothing: on a short phone it lies over the terms'
+  // links until the page is scrolled, and axe measures only the part of a link that shows.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   // The résumé: a wrong file is refused before anything is sent; a PDF goes up, is checked, and
