@@ -32,8 +32,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
  * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
+ * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  */
-export const FILTER_VERSION = 12;
+export const FILTER_VERSION = 13;
 
 export type Seniority =
   | 'intern'
@@ -1029,7 +1030,9 @@ export function isInPlace(location: FilterJob['locations'][number], place: Filte
 function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
   if (places.length === 0 || job.locations.length === 0) return 'unknown';
   const remote = isRemote(job);
-  if (remote && places.some((place) => job.remoteCountries?.includes(place.country))) return 'yes';
+  // One place of the text may be the remote one: "Remote (US); Toronto, Canada".
+  const { workplace: _, ...where } = job;
+  if (remote && places.some((place) => isOpenRemotely(where, [place.country]))) return 'yes';
   let unknown = false;
   for (const location of job.locations) {
     for (const place of places) {
@@ -1068,6 +1071,36 @@ export function payMeets(
 /** #615: no pay at all, or none that says an amount. */
 export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
+}
+
+// --- Workplace ---
+
+/** A place that is home. Not "Anywhere, USA": real jobs that say it are a driver's or a mechanic's. */
+const AT_HOME = /\b(?:remote|work from home|wfh|home[- ]based)\b/i;
+/** "Hybrid Remote, Austin" and "Non-remote" are no remote place. */
+const NOT_AT_HOME = /\b(?:hybrid|non|no|not)\b/i;
+
+/**
+ * #784: whether a job can be done remotely in one of `countries` (none: anywhere), whatever its one
+ * workplace field says: "San Francisco; Remote (US)" is often typed hybrid. `remoteCountries` says
+ * it; a job read without them says it in its places.
+ */
+export function isOpenRemotely(
+  job: Pick<FilterJob, 'workplace' | 'locations' | 'remoteCountries'>,
+  countries: readonly string[],
+): boolean {
+  if (job.workplace === 'remote') return true;
+  const asked = (country: string) => countries.length === 0 || countries.includes(country);
+  if (job.remoteCountries?.length) return job.remoteCountries.some(asked);
+  // "San Francisco (Hybrid); Remote (US)": each place says it for itself.
+  return job.locations.some(({ text, country: own }) => {
+    const places = text.split(/[;|]/);
+    return places.some((place) => {
+      if (!AT_HOME.test(place) || NOT_AT_HOME.test(place)) return false;
+      const country = countryInText(place) ?? own;
+      return country === undefined || asked(country);
+    });
+  });
 }
 
 // --- Job type ---
@@ -1296,14 +1329,20 @@ function judge(
   const global: FilterReason[] = [];
   const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
   if (unwanted !== undefined) global.push(excludedWord(unwanted));
-  if (
-    search &&
+  // #784: a job typed hybrid may be remote too, in the countries of the role it matches.
+  const typedOff =
+    search !== undefined &&
     search.workplace.length > 0 &&
-    job.workplace &&
-    !search.workplace.includes(job.workplace)
-  ) {
-    global.push('workplace');
-  }
+    job.workplace !== undefined &&
+    !search.workplace.includes(job.workplace);
+  const remoteToo = typedOff && search.workplace.includes('remote') && isOpenRemotely(job, []);
+  if (typedOff && !remoteToo) global.push('workplace');
+  const wrongWorkplace = (places: FilterPlace[]) =>
+    remoteToo &&
+    !isOpenRemotely(
+      job,
+      places.map((place) => place.country),
+    );
   if (search && search.employmentTypes.length > 0) {
     const types = jobTypes(job);
     if (types.length > 0 && !types.some((type) => search.employmentTypes.includes(type)))
@@ -1323,7 +1362,9 @@ function judge(
   if (candidates.length === 0) {
     // No roles and no headline: skills in the title add a reason; nothing is dropped for
     // lacking one (titles rarely name skills). The search settings still apply.
-    if (placesMatch(job, search?.locations ?? []) === 'no') global.push('place');
+    const places = search?.locations ?? [];
+    if (wrongWorkplace(places)) global.push('workplace');
+    if (placesMatch(job, places) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
     const skill = skills.some((s) => containsPhrase(jobWords, s.words));
     return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
@@ -1352,6 +1393,7 @@ function judge(
         reasons.push('seniority');
       }
     }
+    if (wrongWorkplace(c.places)) reasons.push('workplace');
     if (placesMatch(job, c.places) === 'no') reasons.push('place');
     if (reasons.length === 0) matched.push(c);
     else closest ??= reasons;
@@ -1361,7 +1403,7 @@ function judge(
   if (matched.length === 0 && profile.roles.length === 0) {
     const places = search?.locations ?? [];
     const skill = skills.some((s) => containsPhrase(jobWords, s.words));
-    if (skill && placesMatch(job, places) !== 'no') {
+    if (skill && !wrongWorkplace(places) && placesMatch(job, places) !== 'no') {
       matched.push({
         ...candidates[0],
         priority: DEFAULT_PRIORITY,

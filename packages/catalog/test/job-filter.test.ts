@@ -1046,6 +1046,69 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a remote place beside the workplace (#784)', () => {
+  const HOME = [{ country: 'US' }];
+  it.each([
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['remote'], true],
+    ['onsite', ['New York, NY', 'U.S. Remote'], ['remote'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote'], ['remote'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['hybrid'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['onsite'], false],
+    ['hybrid', ['San Francisco, CA', 'Remote (Canada)'], ['remote'], false],
+    ['hybrid', ['San Francisco, CA'], ['remote'], false],
+    ['hybrid', ['Austin, TX', 'Work from home (US)'], ['remote'], true],
+    ['hybrid', ['Hybrid Remote, Austin, TX'], ['remote'], false],
+    ['onsite', ['Austin, TX (Non-remote)'], ['remote'], false],
+    ['onsite', ['Anywhere, USA'], ['remote'], false],
+    ['hybrid', ['Remote (US); Toronto, Canada'], ['remote'], true],
+    ['hybrid', ['Remote (Canada); Austin, TX'], ['remote'], false],
+    ['hybrid', ['San Francisco (Hybrid); Remote (US)'], ['remote'], true],
+  ] as const)('typed %s at %j, for %j: kept %s', (workplace, places, wanted, kept) => {
+    const found = job('Engineer', { workplace, locations: places.map((text) => ({ text })) });
+    const p = profile({ roles: [], search: search({ workplace: [...wanted], locations: HOME }) });
+    expect(filterJob(found, p).state).toBe(kept ? 'candidate' : 'not_relevant');
+  });
+});
+
+describe('the countries a job is open to remotely (#784)', () => {
+  const at = (remoteCountries: string[]) =>
+    job('Backend Engineer', {
+      workplace: 'hybrid',
+      locations: [{ text: 'San Francisco', country: 'US' }],
+      remoteCountries,
+    });
+  const wants = (own: string | undefined, shared: string | undefined) =>
+    profile({
+      roles: [
+        role({ title: 'Backend Engineer', ...(own ? { locations: [{ country: own }] } : {}) }),
+      ],
+      search: search({ workplace: ['remote'], locations: shared ? [{ country: shared }] : [] }),
+    });
+
+  it('counts them, though no place says remote', () => {
+    expect(verdict(at(['US']), wants(undefined, 'US'))).toBe('candidate title_match');
+    expect(verdict(at(['CA']), wants(undefined, 'US'))).toBe('not_relevant workplace');
+  });
+
+  it('asks it of the role the job matches, not of another role', () => {
+    const p = profile({
+      roles: [
+        role({ title: 'Backend Engineer', locations: [{ country: 'US' }] }),
+        role({ roleId: 'r2', title: 'Data Analyst', locations: [{ country: 'CA' }] }),
+      ],
+      search: search({ workplace: ['remote'] }),
+    });
+    expect(verdict(at(['CA']), p)).toBe('not_relevant workplace');
+    expect(verdict(at(['US']), p)).toBe('candidate title_match');
+  });
+
+  it('reads a role’s own places before the settings’', () => {
+    expect(verdict(at(['CA', 'US']), wants('CA', 'US'))).not.toContain('workplace');
+    expect(verdict(at(['CA']), wants('US', undefined))).toBe('not_relevant workplace');
+    expect(verdict(at(['CA']), wants(undefined, undefined))).toBe('candidate title_match');
+  });
+});
+
 describe('the job type a title says (#780)', () => {
   it.each([
     ['Engineer, PRN', undefined, 'full_time', false],

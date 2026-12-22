@@ -584,6 +584,22 @@ describe('the catalog search (#608)', () => {
     expect(await found('Remote US')).toEqual([]);
   });
 
+  it('finds a job with a remote place among its places (#784)', async () => {
+    const at = (id: string, workplace: 'remote' | 'hybrid' | 'onsite', ...places: string[]) =>
+      line(id, { workplace, locations: places.map((text) => ({ text })) });
+    const { search } = searcher(
+      published({
+        software: [
+          at('1', 'remote', 'United States'),
+          at('2', 'hybrid', 'San Francisco, CA', 'Remote (US)'),
+          at('3', 'hybrid', 'San Francisco, CA', 'Remote (Canada)'),
+          at('4', 'onsite', 'San Francisco, CA'),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', remote: true })).sort()).toEqual(['1', '2']);
+  });
+
   it('takes several places and levels, any of which may match (#619)', async () => {
     const { search } = searcher(
       published({
