@@ -14,6 +14,7 @@ import {
   type FilterProfile,
   type FilterSearch,
   isInPlace,
+  isOpenRemotely,
   jobFilter,
   payMeets,
   SPELLINGS,
@@ -421,7 +422,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         on.has(have.adapter) &&
         (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
-        (search.remote !== true || job.workplace === 'remote') &&
+        (search.remote !== true || isOpenRemotely({ ...job, ...facts }, wantedCountries)) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
         hasWords(have) &&
         inPlace(have) &&

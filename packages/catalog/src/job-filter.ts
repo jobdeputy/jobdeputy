@@ -32,8 +32,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * words written two ways. #767: 9 reads a level word with the words beside it (`levelAt`). #770:
  * 10 compares a saved city by its names and its state (`cityMatch`). #777: 11 does not compare a pay
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
+ * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  */
-export const FILTER_VERSION = 12;
+export const FILTER_VERSION = 13;
 
 export type Seniority =
   | 'intern'
@@ -1070,6 +1071,40 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
+// --- Workplace ---
+
+/** A place that is home. Not "Anywhere, USA": real jobs that say it are a driver's or a mechanic's. */
+const AT_HOME = /\b(?:remote|work from home|wfh|home[- ]based)\b/i;
+/** "Hybrid Remote, Austin" and "Non-remote" are no remote place. */
+const NOT_AT_HOME = /\b(?:hybrid|non|no|not)\b/i;
+
+/**
+ * #784: whether a job can be done remotely in one of `countries` (none: anywhere), whatever its one
+ * workplace field says: "San Francisco; Remote (US)" is often typed hybrid. `remoteCountries` says
+ * it; a job read without them says it in its places.
+ */
+export function isOpenRemotely(
+  job: Pick<FilterJob, 'workplace' | 'locations' | 'remoteCountries'>,
+  countries: readonly string[],
+): boolean {
+  if (job.workplace === 'remote') return true;
+  const asked = (country: string) => countries.length === 0 || countries.includes(country);
+  if (job.remoteCountries?.length) return job.remoteCountries.some(asked);
+  return job.locations.some(({ text, country = countryInText(text) }) => {
+    if (!AT_HOME.test(text) || NOT_AT_HOME.test(text)) return false;
+    return country === undefined || asked(country);
+  });
+}
+
+/** The countries a person looks in: each role's own places, else the settings'. Empty: any. */
+function countriesWanted({ roles, search }: FilterProfile): string[] {
+  const shared = search?.locations ?? [];
+  const each = roles.length > 0 ? roles.map((role) => role.locations ?? shared) : [shared];
+  return each.some((places) => places.length === 0)
+    ? []
+    : [...new Set(each.flat().map((place) => place.country))];
+}
+
 // --- Job type ---
 
 /** After "part-time" or "full-time" these are what is taught or run, not the job's hours. */
@@ -1300,7 +1335,8 @@ function judge(
     search &&
     search.workplace.length > 0 &&
     job.workplace &&
-    !search.workplace.includes(job.workplace)
+    !search.workplace.includes(job.workplace) &&
+    !(search.workplace.includes('remote') && isOpenRemotely(job, countriesWanted(profile)))
   ) {
     global.push('workplace');
   }

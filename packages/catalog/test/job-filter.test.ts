@@ -1046,6 +1046,54 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a remote place beside the workplace (#784)', () => {
+  const HOME = [{ country: 'US' }];
+  it.each([
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['remote'], true],
+    ['onsite', ['New York, NY', 'U.S. Remote'], ['remote'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote'], ['remote'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['hybrid'], true],
+    ['hybrid', ['San Francisco, CA', 'Remote (US)'], ['onsite'], false],
+    ['hybrid', ['San Francisco, CA', 'Remote (Canada)'], ['remote'], false],
+    ['hybrid', ['San Francisco, CA'], ['remote'], false],
+    ['hybrid', ['Austin, TX', 'Work from home (US)'], ['remote'], true],
+    ['hybrid', ['Hybrid Remote, Austin, TX'], ['remote'], false],
+    ['onsite', ['Austin, TX (Non-remote)'], ['remote'], false],
+    ['onsite', ['Anywhere, USA'], ['remote'], false],
+  ] as const)('typed %s at %j, for %j: kept %s', (workplace, places, wanted, kept) => {
+    const found = job('Engineer', { workplace, locations: places.map((text) => ({ text })) });
+    const p = profile({ roles: [], search: search({ workplace: [...wanted], locations: HOME }) });
+    expect(filterJob(found, p).state).toBe(kept ? 'candidate' : 'not_relevant');
+  });
+});
+
+describe('the countries a job is open to remotely (#784)', () => {
+  const at = (remoteCountries: string[]) =>
+    job('Backend Engineer', {
+      workplace: 'hybrid',
+      locations: [{ text: 'San Francisco', country: 'US' }],
+      remoteCountries,
+    });
+  const wants = (own: string | undefined, shared: string | undefined) =>
+    profile({
+      roles: [
+        role({ title: 'Backend Engineer', ...(own ? { locations: [{ country: own }] } : {}) }),
+      ],
+      search: search({ workplace: ['remote'], locations: shared ? [{ country: shared }] : [] }),
+    });
+
+  it('counts them, though no place says remote', () => {
+    expect(verdict(at(['US']), wants(undefined, 'US'))).toBe('candidate title_match');
+    expect(verdict(at(['CA']), wants(undefined, 'US'))).toBe('not_relevant workplace');
+  });
+
+  it('reads a role’s own places before the settings’', () => {
+    expect(verdict(at(['CA', 'US']), wants('CA', 'US'))).not.toContain('workplace');
+    expect(verdict(at(['CA']), wants('US', undefined))).toBe('not_relevant workplace');
+    expect(verdict(at(['CA']), wants(undefined, undefined))).toBe('candidate title_match');
+  });
+});
+
 describe('the job type a title says (#780)', () => {
   it.each([
     ['Engineer, PRN', undefined, 'full_time', false],
