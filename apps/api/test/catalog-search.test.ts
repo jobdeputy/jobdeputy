@@ -885,9 +885,11 @@ describe('the catalog search (#608)', () => {
     expect(await found('product managers')).toEqual(['8']);
     for (const query of ['dev ops', 'dev-ops', 'devops jobs'])
       expect(await found(query), query).toEqual(['11']);
-    // One word stays what it says, and a plural finds no longer word.
-    for (const query of ['developer', 'developers'])
-      expect((await found(query)).sort(), query).toEqual(['2', '4', '9']);
+    // A plural finds no longer word, and a developer with no field named is a software one (#969).
+    for (const query of ['developer', 'developers', 'programmer'])
+      expect((await found(query)).sort(), query).toEqual(
+        query === 'programmer' ? ['1', '2', '6'] : ['1', '2', '4', '9'],
+      );
     expect((await found('engineer')).sort()).toEqual(['1', '3', '5']);
     expect(await found('systems analyst')).toEqual([]);
     expect(await found('jobs')).toEqual([]);
@@ -1187,6 +1189,38 @@ describe('the catalog search (#608)', () => {
     expect(await found('full stack developer')).toEqual(['12']);
     expect(await found('job developer')).toEqual(['7']);
     expect(await found('job coach')).toEqual([]);
+  });
+
+  it('reads a developer with no field named as a software developer too (#969)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Junior Software Engineer', postedAt: '2026-12-05' }),
+          line('2', { title: 'Junior Developer, Tools', postedAt: '2026-12-01' }),
+          line('3', { title: 'Junior Data Engineer' }),
+          line('4', { title: 'Junior Network Engineer' }),
+          line('5', { title: 'Software Engineer' }),
+          line('6', { title: 'Developer Advocate' }),
+          line('7', { title: 'Junior Software Engineer, Search', companyName: 'Databricks' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // The title with the word itself first.
+    for (const query of [
+      'junior developer',
+      'junior dev',
+      'junior developers',
+      'jr developer jobs',
+    ])
+      expect([(await found(query))[0], (await found(query)).sort()], query).toEqual([
+        '2',
+        ['1', '2', '7'],
+      ]);
+    expect(await found('junior developer at Databricks')).toEqual(['7']);
+    // A field named, or other work: as before.
+    expect(await found('junior java developer')).toEqual([]);
+    expect(await found('developer advocate')).toEqual(['6']);
   });
 
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {

@@ -416,6 +416,14 @@ function whoDoes(query: string): string | undefined {
     .toLowerCase()
     .split(/[\s-]+/);
   const last = words.findLastIndex((word) => !isNoField(word));
+  // #969: a "junior developer", with no field named, is a software developer's level.
+  if (
+    /^(?:developer|programmer)s?$/.test(words[last] ?? '') &&
+    words.slice(0, last).every(isNoField)
+  ) {
+    const asked = [...words.slice(0, last), 'software developer', ...words.slice(last + 1)];
+    return [asked.join(' '), ...employer].join(' at ');
+  }
   // "Full" is no field in "full time", and is one in "full stack".
   for (let from = 0; from < last; from += 1) {
     const work = words.slice(from, last + 1).join(' ');
