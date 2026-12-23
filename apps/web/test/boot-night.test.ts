@@ -10,30 +10,26 @@ const script = readFileSync('public/boot-mode.js', 'utf8');
 const html = readFileSync('index.html', 'utf8');
 const svg = readFileSync('public/jobdeputy-animated.svg', 'utf8');
 
-function bootMode(kept: string | null, dark: boolean, storageThrows = false) {
+function bootMode(kept: string | null, dark: boolean, noMatchMedia = false) {
   const dataset: Record<string, string> = {};
   runInNewContext(script, {
-    localStorage: {
-      getItem: () => {
-        if (storageThrows) throw new Error('blocked');
-        return kept;
-      },
-    },
-    matchMedia: () => ({ matches: dark }),
+    // #922: the old toggle's choice is never read.
+    localStorage: { getItem: () => kept },
+    ...(noMatchMedia ? {} : { matchMedia: () => ({ matches: dark }) }),
     document: { documentElement: { dataset } },
   });
   return dataset.bootMode ?? 'day';
 }
 
 describe('the boot loader at night', () => {
-  it('goes night for a dark browser with no choice kept, and for night chosen', () => {
+  it('goes night for a dark browser, whatever an old toggle choice says (#922)', () => {
     expect(bootMode(null, true)).toBe('night');
-    expect(bootMode('night', false)).toBe('night');
+    expect(bootMode('day', true)).toBe('night');
   });
 
-  it('stays day for a light browser, for day chosen even in a dark browser, and if storage is blocked', () => {
+  it('stays day for a light browser, whatever an old toggle choice says, and with no matchMedia', () => {
     expect(bootMode(null, false)).toBe('day');
-    expect(bootMode('day', true)).toBe('day');
+    expect(bootMode('night', false)).toBe('day');
     expect(bootMode(null, true, true)).toBe('day');
   });
 

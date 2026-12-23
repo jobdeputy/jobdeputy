@@ -47,9 +47,9 @@ export interface Screen {
   clockUpTo?: number;
 }
 
-/** #910: night chosen with the header's toggle, as a person would (kept in the browser). */
+/** #910, #922: a browser set to dark, as a person's would be: the site follows it. */
 async function chooseNight(page: Page) {
-  await page.evaluate(() => localStorage.setItem('jd-landing-mode', 'night'));
+  await page.emulateMedia({ colorScheme: 'dark' });
 }
 
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
