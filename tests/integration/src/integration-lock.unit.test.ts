@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -32,6 +32,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const SCRIPT = new URL('../../../scripts/integration-lock.sh', import.meta.url).pathname;
 const FAKE_GH = `#!/usr/bin/env bash
 # gh api [-X DELETE] <path> [-f k=v ...] [--jq ...]
+# A \`block\` file holds the call until it is gone (a run that outlives its test).
+if [ -e "$FAKE_DIR/block" ]; then
+  : > "$FAKE_DIR/blocked"
+  while [ -e "$FAKE_DIR/block" ]; do /bin/sleep 0.05; done
+fi
 shift
 method=GET
 if [ "$1" = -X ]; then method=$2; shift 2; fi
@@ -127,7 +132,29 @@ beforeEach(() => {
   writeFileSync(join(dir, 'log'), '');
   writeFileSync(join(dir, 'output'), '');
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+/** The script's runs still going: a test that timed out leaves its run behind. */
+const running = new Set<ChildProcess>();
+/**
+ * Stops them. Before the stand-ins go: a run that outlived its test would find the real `gh`
+ * next on PATH and call GitHub with the fake token, writing its state where it ran.
+ */
+async function stopRuns() {
+  await Promise.all(
+    [...running].map(
+      (child) =>
+        new Promise<void>((done) => {
+          child.once('close', () => done());
+          // The whole group: the script and the stand-in it is in (\`detached\` made it one).
+          if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+        }),
+    ),
+  );
+  running.clear();
+}
+afterEach(async () => {
+  await stopRuns();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const tagOf = (slot: number) => (slot === 1 ? 'integration-lock' : `integration-lock-${slot}`);
 
@@ -171,8 +198,12 @@ interface Run {
 function run(command: string, env: Record<string, string> = {}): Promise<Run> {
   return new Promise((resolve) => {
     const child = spawn('bash', [SCRIPT, command], {
+      // Its own process group, so stopRuns ends the script and whatever it started.
+      detached: true,
       env: {
         PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        // Anything that writes to the home folder writes into the test's own folder.
+        HOME: dir,
         GH_TOKEN: 't',
         REPO: 'o/r',
         HOLDER: 'run-a',
@@ -185,6 +216,7 @@ function run(command: string, env: Record<string, string> = {}): Promise<Run> {
         ...env,
       },
     });
+    running.add(child);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => {
@@ -193,7 +225,10 @@ function run(command: string, env: Record<string, string> = {}): Promise<Run> {
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
-    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.on('close', (status) => {
+      running.delete(child);
+      resolve({ status, stdout, stderr });
+    });
   });
 }
 
@@ -205,6 +240,21 @@ const sleeps = () => {
 const output = () => readFileSync(join(dir, 'output'), 'utf8');
 
 describe('the Integration lock (decision 0026, #456)', { timeout: LIMIT }, () => {
+  it('stops a run its test left going before the stand-ins go, so the real gh never runs', async () => {
+    writeFileSync(join(dir, 'block'), '');
+    const left = run('take');
+    while (!existsSync(join(dir, 'blocked'))) await new Promise((r) => setTimeout(r, 20));
+    await stopRuns();
+    expect((await left).status).toBeNull();
+    // What the test's end then does: the stand-ins go, and the held call would go on.
+    rmSync(join(dir, 'bin'), { recursive: true });
+    rmSync(join(dir, 'block'));
+    await new Promise((r) => setTimeout(r, 300));
+    // The real gh writes its state under the home folder: the run's is the test's folder.
+    expect(existsSync(join(dir, '.local')), 'the real gh ran').toBe(false);
+    expect(existsSync(join(dir, '.config')), 'the real gh ran').toBe(false);
+  });
+
   describe('take', () => {
     it("takes slot 1 when all are free (today's tag name, so older runs still see it)", async () => {
       const result = await run('take');
