@@ -385,29 +385,35 @@ function endingPlaces(
 ): { rest: string; place: NamedAs } | undefined {
   const one = endingPlace(text, home);
   if (one || most < 2) return one;
-  const joined =
-    /^(.+?\S)(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i.exec(text) ??
-    // "Boston, New York or Seattle": a comma alone joins only before the last.
-    (most < MOST_PLACES ? /^(.+\S), ([^,]+)$/.exec(text) : null);
-  if (!joined?.[1] || !joined[2]) return undefined;
-  const first = endingPlaces(joined[1], home, most - 1);
-  if (first?.place.region === undefined) return undefined;
-  // "In NY or NJ", "near Boston or Seattle": what is said of the first is said of both.
-  const lead = joined[1].split(' ').findLast((word) => IN.test(word));
-  const said = joined[2].replace(/^(?:in|near|around) (?:the )?/i, '');
-  const last = endingPlace(['x', lead, said].filter(Boolean).join(' '), home);
-  if (last?.rest !== 'x' || last.place.region === undefined) return undefined;
-  if (last.place.country !== first.place.country) return undefined;
-  return {
-    rest: first.rest,
-    place: {
-      country: first.place.country,
-      sure: true,
-      name: `${first.place.name} or ${last.place.name}`,
-      region: '',
-      asked: [...new Set([...first.place.asked, ...last.place.asked])],
-    },
-  };
+  // At the last joining word: the "OR" of "Portland, OR or Seattle" is Oregon.
+  const splits = [/^(.*[^\s,])(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i];
+  // "Boston, Denver, CO or Seattle": a comma alone joins only before the last. A state stays
+  // with its city.
+  if (most < MOST_PLACES) splits.push(/^(.*[^\s,]), ([^,]+, [^,]+)$/, /^(.*[^\s,]), ([^,]+)$/);
+  for (const split of splits) {
+    const [, left, right] = split.exec(text) ?? [];
+    if (!left || !right) continue;
+    const first = endingPlaces(left, home, most - 1);
+    if (first?.place.region === undefined) continue;
+    // "In NY or NJ", "near Boston or Seattle": said of the first, it is said of both.
+    const lead = IN.test(right.split(' ')[0] ?? '')
+      ? undefined
+      : left.split(' ').findLast((word) => IN.test(word));
+    const last = endingPlace(['x', lead, right].filter(Boolean).join(' '), home);
+    if (last?.rest !== 'x' || last.place.region === undefined) continue;
+    if (last.place.country !== first.place.country) continue;
+    return {
+      rest: first.rest,
+      place: {
+        country: first.place.country,
+        sure: true,
+        name: `${first.place.name} or ${last.place.name}`,
+        region: '',
+        asked: [...new Set([...first.place.asked, ...last.place.asked])],
+      },
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -455,7 +461,7 @@ export function readWish(
     const after = rest.slice(found.index + found[0].length).trim();
     // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
     // But "Portland, OR" is a place.
-    const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
+    const isOregon = / OR$/.test(before) && endingPlaces(before, home) !== undefined;
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
       /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||

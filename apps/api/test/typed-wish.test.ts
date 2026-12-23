@@ -633,12 +633,37 @@ describe('two places (#940)', () => {
       'Boston or Seattle',
       ['near Boston', 'near Seattle'],
     ],
+    [
+      'software engineer in Boston, Denver, CO or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver, CO', 'Seattle'],
+    ],
+    [
+      'software engineer in Boston, Denver, CO, or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver, CO', 'Seattle'],
+    ],
+    [
+      'software engineer in Portland, OR or Seattle, WA',
+      'Portland or Seattle',
+      ['Portland, OR', 'Seattle, WA'],
+    ],
     ['software engineer Dallas/Austin', 'Dallas or Austin', ['Dallas', 'Austin']],
   ])('reads both in "%s"', (typed, name, places) => {
     const { call, understood } = readWish(typed, ['US']);
     expect(call).toMatchObject({ query: 'software engineer', country: 'US' });
     expect(understood).toEqual({ place: name });
     for (const place of places) expect(call.place).toContain(place);
+  });
+
+  it('keeps what is said of each place, and Oregon beside other filters', () => {
+    const near = readWish('software engineer in Boston or near Seattle', ['US']).call.place;
+    expect(near).toEqual(['Boston', 'Seattle', 'near Seattle']);
+    const boston = readWish('software engineer near Boston or in Seattle', ['US']).call.place;
+    expect(boston).toEqual(['Boston', 'near Boston', 'Seattle']);
+    expect(
+      readWish('software engineer in Seattle or Portland, OR remote', ['US']).understood,
+    ).toEqual({ remote: true, place: 'Seattle or Portland' });
   });
 
   it.each([
