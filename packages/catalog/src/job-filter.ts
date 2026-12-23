@@ -489,7 +489,8 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'generative artificial intelligence',
   },
   { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
-  { short: /\bmts\b/gi, long: 'member of technical staff' },
+  // The whole phrase as one word: "member" and "technical" apart are other jobs.
+  { short: /\bmembers? of (?:the )?technical staff\b/gi, long: 'mts' },
   { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
   { short: /\behs\b/gi, long: 'environmental health and safety' },
   { short: /\benvironment(?=,?\shealth\b)/gi, long: 'environmental' },
@@ -1577,7 +1578,7 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   // #872
   ['Embedded Software Engineer', ['Firmware Engineer']],
   ['Embedded Engineer', ['Firmware Engineer']],
-  ['Firmware Engineer', ['Embedded Software Engineer']],
+  ['Firmware Engineer', ['Embedded Engineer']],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
