@@ -160,6 +160,50 @@ describe('readWish (#890)', () => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query } });
   });
 
+  it.each([
+    ['software engineer or data engineer', ['software engineer', 'data engineer']],
+    ['data analyst / business analyst jobs', ['data analyst', 'business analyst']],
+    ['frontend or backend engineer', ['frontend engineer', 'backend engineer']],
+    ['software engineers or SREs', ['software engineer', 'SRE']],
+    ['backend or SRE', ['backend engineer', 'SRE']],
+    [
+      'data platform or site reliability engineer',
+      ['data platform engineer', 'site reliability engineer'],
+    ],
+    ['web, ios or android developer', ['web developer', 'ios developer', 'android developer']],
+  ])('reads "%s" as jobs, any of which may match (#907)', (typed, titles) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { titles } });
+  });
+
+  it.each([
+    'senior frontend or backend engineer',
+    'senior frontend engineer or Sr. backend engineer',
+  ])('reads "senior" in "%s" as the level of each (#907)', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({
+      call: { titles: ['frontend engineer', 'backend engineer'], level: 'senior' },
+      understood: { level: 'senior' },
+    });
+  });
+
+  it('reads the filters of two jobs in one line too (#907)', () => {
+    const { call, understood } = readWish('remote data analyst or data scientist in Seattle', [
+      'US',
+    ]);
+    expect(call).toMatchObject({ titles: ['data analyst', 'data scientist'], remote: true });
+    expect(call).not.toHaveProperty('query');
+    expect(understood).toEqual({ remote: true, place: 'Seattle' });
+  });
+
+  it('reads a senior product manager as senior, and leaves a manager of people as typed', () => {
+    expect(readWish('senior product or project manager', ['US']).call).toEqual({
+      titles: ['product manager', 'project manager'],
+      level: 'senior',
+    });
+    expect(readWish('security or network manager', ['US']).call).toEqual({
+      titles: ['security manager', 'network manager'],
+    });
+  });
+
   it('uses what is typed in place of the saved setting of its kind', () => {
     expect(readWish('hybrid contract data analyst in Seattle', ['US']).call.ignoreSaved).toEqual([
       'places',
@@ -202,6 +246,16 @@ describe('readWish (#890)', () => {
     'contract coordinator',
     'contract paralegal',
     'contract pricing analyst',
+    'junior or senior data analyst',
+    'google or data analyst',
+    'software engineer, data engineer',
+    'software engineer and data engineer',
+    'data analyst or',
+    'data analyst or engineer',
+    'senior security or network manager',
+    'google software engineer or data engineer',
+    'staff software engineer or data engineer',
+    'data analyst or senior data engineer',
     'recent graduate data analyst',
     'urgent care data analyst',
     'jobs at USA Today',
