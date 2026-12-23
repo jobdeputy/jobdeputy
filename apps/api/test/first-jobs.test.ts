@@ -251,6 +251,44 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US', query: 'data engineer' });
   });
 
+  it('reads a whole wish typed in one line, in place of what was saved (#890)', async () => {
+    const settings = {
+      locations: [{ city: 'Austin', region: 'TX', country: 'US' }],
+      workplace: ['onsite'],
+    };
+    const { deps, search } = person({ settings });
+    const res = await route(typed({ query: 'remote data engineer in Seattle' }), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({
+      query: 'data engineer',
+      country: 'US',
+      remote: true,
+      // As a saved place, not `place`: a job open to the whole country fits too.
+      wanted: { search: { locations: [{ city: 'Seattle', country: 'US' }], workplace: [] } },
+    });
+    expect(search.mock.calls[0]?.[0].place).toBeUndefined();
+    expect(body(res).understood).toEqual({ remote: true, place: 'Seattle' });
+    expect(body(res).savedFilters).toBeUndefined();
+
+    // The whole country, not the saved city in it.
+    await route(typed({ query: 'data engineer in the US' }), deps);
+    expect(search.mock.calls[1]?.[0]).toMatchObject({ query: 'data engineer', country: 'US' });
+    expect(search.mock.calls[1]?.[0].place).toBeUndefined();
+    expect(search.mock.calls[1]?.[0].wanted?.search?.locations).toEqual([]);
+
+    // Nothing to read: the saved places, and nothing said.
+    const plain = await route(typed({ query: 'data engineer' }), deps);
+    expect(search.mock.calls[2]?.[0].wanted?.search?.locations).toEqual(settings.locations);
+    expect(body(plain)).not.toHaveProperty('understood');
+  });
+
+  it('reads a typed place as one where the person looks: the saved roles’ country', async () => {
+    const { deps, search } = person({
+      roles: [{ ...ROLE, locations: [{ city: 'London', country: 'GB' }] }],
+    });
+    await route(typed({ query: 'data engineer in Cambridge' }), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'GB', place: ['Cambridge'] });
+  });
+
   it('searches the places of the saved roles when the settings have none', async () => {
     const london = { city: 'London', country: 'GB' };
     const { deps, search } = person({

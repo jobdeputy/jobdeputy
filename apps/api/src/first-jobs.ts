@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { isCatalogOnly, linkTarget, pasteHeld } from '@jobdeputy/catalog';
-import type { FilterPlace } from '@jobdeputy/catalog/filter';
+import { askedPlaces, type FilterPlace } from '@jobdeputy/catalog/filter';
 import {
   ApplicantRepository,
   type CallCount,
@@ -37,6 +37,7 @@ import {
   searchWords,
 } from './catalog-search.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
+import { readWish } from './typed-wish.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -139,12 +140,54 @@ export function firstSearch(
   return savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn).search;
 }
 
+/**
+ * "Remote … in Seattle": the place says where the person is, so a remote job open to the whole
+ * country fits too, as it does for a saved place.
+ */
+function openFrom({ place, ...search }: CatalogSearch): CatalogSearch {
+  const country = [search.country].flat()[0] ?? '';
+  const locations = [place ?? []].flat().flatMap((one) => askedPlaces(one, country));
+  const { roles = [], skills = [], search: settings } = search.wanted ?? {};
+  return {
+    ...search,
+    wanted: {
+      roles,
+      skills,
+      search: {
+        workplace: [],
+        employmentTypes: [],
+        seniority: [],
+        excludeKeywords: [],
+        ...settings,
+        locations,
+      },
+    },
+  };
+}
+
 /** The places, each once: two roles often have the same. */
 const distinct = (places: FilterPlace[]): FilterPlace[] => [
   ...new Map(
     places.map((p) => [JSON.stringify([p.city, p.region, p.country]).toLowerCase(), p]),
   ).values(),
 ];
+
+/** Where a search looks when no place is typed. `typed`: words are, in place of the saved roles. */
+function savedPlaces(
+  { search, roles }: SavedWants,
+  country: string | undefined,
+  typed: boolean,
+): FilterPlace[] {
+  // The set-up asks for a country, not for places: with none saved, the whole country.
+  const home: FilterPlace[] = country ? [{ country: countryOf(country) }] : [];
+  // #875: typed words take the saved roles' place, but not their places: where the settings have
+  // none, those say where the person looks, and a role without any is looked for in the country.
+  const ofRoles = typed
+    ? roles.flatMap((role) => (role.locations?.length ? role.locations : home))
+    : [];
+  if (search.locations.length > 0) return search.locations;
+  return ofRoles.length > 0 ? distinct(ofRoles) : home;
+}
 
 /** A search with what the person saved, and the saved filters in it; none without a country. */
 function savedSearch(
@@ -153,19 +196,7 @@ function savedSearch(
   country: string | undefined,
   needsSponsorshipIn: readonly string[],
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
-  // The set-up asks for a country, not for places: with none saved, the whole country.
-  const home: FilterPlace[] = country ? [{ country: countryOf(country) }] : [];
-  // #875: typed words take the saved roles' place, but not their places: where the settings have
-  // none, those say where the person looks, and a role without any is looked for in the country.
-  const ofRoles = call.query
-    ? saved.roles.flatMap((role) => (role.locations?.length ? role.locations : home))
-    : [];
-  const locations =
-    saved.search.locations.length > 0
-      ? saved.search.locations
-      : ofRoles.length > 0
-        ? distinct(ofRoles)
-        : home;
+  const locations = savedPlaces(saved, country, Boolean(call.query));
   const { search, savedFilters } = searchWith(call, {
     // A role with an empty list of places is open to any, as Matches reads it: the person's own.
     roles: saved.roles.map((role) =>
@@ -221,15 +252,21 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const count = await deps.countSearch(userId, tier);
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
+        const home = savedPlaces(saved, country, true).map((place) => place.country);
+        const { call, understood } = readWish(asked.data.query, home);
         const { search, savedFilters } = savedSearch(
-          { ...asked.data, limit: SEARCH_PAGE },
+          { ...asked.data, ...call, limit: SEARCH_PAGE },
           saved,
           country,
           needsSponsorshipIn,
         );
         if (!search) return json(200, NO_JOBS);
-        const found = await deps.search(search);
-        return json(200, savedFilters ? { savedFilters, ...found } : found);
+        const found = await deps.search(call.remote && call.place ? openFrom(search) : search);
+        return json(200, {
+          ...(understood ? { understood } : {}),
+          ...(savedFilters ? { savedFilters } : {}),
+          ...found,
+        });
       }
       default:
         return problem(404, 'Not found', { requestId });
