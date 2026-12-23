@@ -23,10 +23,10 @@ export interface Understood {
 
 /** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
 const REMOTE =
-  /(?<!\b(?:at|not|no|non)[ -](?:fully )?)\b(?:(?:fully )?remote(?: only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|support|pilots?|operat\w+|hands|control\w*|sites?|infrastructure|patient|proctor\w*)\b)/i;
+  /(?<!\b(?:at|not|no|non)[ -](?:fully[ -])?)\b(?:(?:fully[ -])?remote(?:[ -]only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|pilots?|operators?|hands|control\w*|sites?(?! reliability)|patient|proctor\w*)\b)/i;
 /** Not a school or a name: "Junior High Teacher", "Junior Achievement". */
 const JUNIOR =
-  /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
+  /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?:[ -]level\b)?(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
   /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
@@ -236,7 +236,12 @@ export function readWish(
     const before = rest.slice(0, found.index).trim();
     const after = rest.slice(found.index + found[0].length).trim();
     // One of two: "in Seattle or remote", "junior/mid". Half of it is not to be searched.
-    if (/(?:\b(?:or|and)|[&/])$/i.test(before) || /^(?:(?:or|and)\b|[&/])/i.test(after))
+    // But "Portland, OR" is a place.
+    const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
+    if (
+      (!isOregon && /(?:\b(?:or|and)|[&/])$/i.test(before)) ||
+      /^(?:(?:or|and)\b|[&/])/i.test(after)
+    )
       return false;
     rest = spaced(`${before} ${after}`);
     return true;

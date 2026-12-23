@@ -15,6 +15,13 @@ describe('readWish (#890)', () => {
       'Software Engineer',
       { remote: true, place: 'United Kingdom' },
     ],
+    ['junior level data analyst', 'data analyst', { level: 'junior' }],
+    ['fully-remote data analyst', 'data analyst', { remote: true }],
+    ['data analyst, remote-only', 'data analyst', { remote: true }],
+    ['remote site reliability engineer', 'site reliability engineer', { remote: true }],
+    ['remote support engineer', 'support engineer', { remote: true }],
+    ['remote infrastructure engineer', 'infrastructure engineer', { remote: true }],
+    ['data analyst in Portland, OR (remote)', 'data analyst', { remote: true, place: 'Portland' }],
     ['work from home data analyst', 'data analyst', { remote: true }],
     ['entry level software engineer', 'software engineer', { level: 'junior' }],
     ['Jr. developer', 'developer', { level: 'junior' }],
@@ -83,6 +90,28 @@ describe('readWish (#890)', () => {
     expect(understood).toEqual({ place: name });
   });
 
+  it('reads one wish the same, however it is written', () => {
+    const works = [
+      'remote W',
+      'W remote',
+      'W (remote)',
+      'W - remote',
+      'fully remote W',
+      'W work from home',
+    ];
+    const places = ['in Portland, OR', 'Portland OR', '(Portland, OR)', 'in Portland, Oregon, USA'];
+    for (const level of ['junior ', 'entry-level ', 'jr. ']) {
+      for (const work of works) {
+        for (const place of places) {
+          const typed = `${level}${work.replace('W', 'site reliability engineer')} ${place}`;
+          const { call, understood } = readWish(typed, ['US']);
+          expect(call.query, typed).toBe('site reliability engineer');
+          expect(understood, typed).toEqual({ remote: true, level: 'junior', place: 'Portland' });
+        }
+      }
+    }
+  });
+
   it('takes a name two countries have as the person’s own, and guesses none', () => {
     expect(readWish('nurse in Cambridge', ['GB']).call.country).toBe('GB');
     expect(readWish('nurse in Cambridge', ['US']).call.country).toBe('US');
@@ -109,6 +138,8 @@ describe('readWish (#890)', () => {
     'data engineer',
     'remote sensing engineer',
     'engineer at Remote',
+    'remote site manager',
+    'remote desktop engineer',
     'visa sponsorship manager',
     'software engineer no visa sponsorship',
     'software engineer no H1B visa sponsorship',
