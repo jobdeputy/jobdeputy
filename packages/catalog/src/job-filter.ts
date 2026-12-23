@@ -44,8 +44,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #831: 23 reads more saved areas as their cities or states.
  * #833: 24 reads a saved part of a city ("Central London") as the city.
  * #843: 25 reads more kinds of work as who does them ("Software Development").
+ * #860: 26 reads more roles by their other names ("Help Desk Technician").
  */
-export const FILTER_VERSION = 25;
+export const FILTER_VERSION = 26;
 
 export type Seniority =
   | 'intern'
@@ -1497,6 +1498,23 @@ const levelsAsked = (seniority: Seniority[], title: string): Seniority[][] =>
     ? seniority.map((level) => [level])
     : levelsSaid(tokens(title), new Set(titleWords(title)));
 
+/** #860: one job under many names, each of them the others' too. */
+const IT_SUPPORT = [
+  'IT Support Specialist',
+  'IT Support Technician',
+  'IT Support Engineer',
+  'IT Support Analyst',
+  'Help Desk Technician',
+  'Help Desk Analyst',
+  'Help Desk Specialist',
+  'Service Desk Analyst',
+  'Service Desk Technician',
+  'Desktop Support',
+  'Desktop Support Technician',
+  'Desktop Support Specialist',
+  'Desktop Support Engineer',
+];
+
 /**
  * #794: what else employers call the same job. Only names of one family of the catalog, so the daily
  * picks read the files they are in (`poolParts`), and only for a role that is this title: "Platform
@@ -1534,6 +1552,19 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['Systems Administration', ['System Administrator']],
   ['Database Administration', ['Database Administrator']],
   ['Network Administration', ['Network Administrator']],
+  // #860: IT support, testing and security work goes by many names.
+  ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
+  ['QA Tester', ['QA Engineer']],
+  ['QA Analyst', ['QA Engineer']],
+  ['Software Tester', ['QA Engineer']],
+  ['Manual Tester', ['QA Tester', 'QA Analyst']],
+  ['Automation Tester', ['Test Automation Engineer', 'QA Automation Engineer']],
+  ['QA Automation Engineer', ['Test Automation Engineer']],
+  ['Information Security Analyst', ['Security Analyst']],
+  ['Penetration Tester', ['Offensive Security Engineer']],
+  ['Front End Web Developer', ['Frontend Developer']],
+  ['BI Developer', ['BI Engineer', 'BI Analyst']],
+  ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
 const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
