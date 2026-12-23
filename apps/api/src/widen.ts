@@ -9,6 +9,8 @@ const UNLISTED = [
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  // #945: what a person is, not the job.
+  /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
   // Not "at Worldwide Express", an employer.
@@ -126,7 +128,7 @@ const PERMANENT = new RegExp(
     `(?: (?:jobs?|roles?|positions?|basis|(?:employ(?:ees?|ment)|staff)(?=$|,| (?:in|at|near|only|jobs?|roles?|positions?)\\b)|contract(?! ${CONTRACT_WORK}))\\b)?`,
     `(?:,? (?:not?|non)[ -](?:contract(?:s|ors?|ing)?|temp(?:orary)?)\\b(?! ${CONTRACT_WORK}))?(?: only\\b)?`,
     '(?:(?: ?/ ?| or )(?=full[- ]time))?',
-    '(?! ?/| or\\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\\w*)\\b)',
+    '(?! ?/| or\\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\\w*|residen\\w*)\\b)',
   ].join(''),
   'gi',
 );

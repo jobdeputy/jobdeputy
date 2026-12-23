@@ -273,6 +273,8 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer permanent only', 'software engineer'],
     ['software engineer permanent, no contract', 'software engineer'],
     ['software engineer must be permanent', 'software engineer'],
+    ['software engineer permanent resident', 'software engineer'],
+    ['software engineer for green card holders', 'software engineer'],
     ['full time permanent jobs in London', 'full time jobs in London'],
     ['remote permanent jobs in London', 'remote jobs in London'],
     ['permanent jobs London', 'jobs London'],
