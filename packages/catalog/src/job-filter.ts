@@ -331,6 +331,8 @@ export function tokens(text: string): string[] {
     .toLowerCase()
     // #693: "Dev Ops" is DevOps; in "Software Dev, Ops Tools" the two stay apart.
     .replace(/\bdev\s+ops\b/g, 'devops')
+    // #881: the phrase is a word too: apart, "Employee Relations, Engineering" has both its words.
+    .replace(/\b(?:developer[\s-]relations|devrel)\b/g, 'devrel developer relations')
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
@@ -743,18 +745,21 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
   }
 }
 
+/** Whether a word is the role's own. #881: beside its "Data Entry", an "Entry Level" is a level. */
+const isOfRole = (jobWords: string[], at: number, roleWords: Set<string>): boolean => {
+  const word = jobWords[at] as string;
+  if (!roleWords.has(word)) return false;
+  return word !== 'entry' || !isEntryLevel(jobWords[at - 1], jobWords[at + 1]);
+};
+
 /**
  * What each level word of a title can mean, ignoring words that belong to the role's own title. A
  * level word wins over a grade ("Senior Software Engineer II" is senior).
  */
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
-  for (const [at, word] of jobWords.entries()) {
-    // #881: beside a role's own "Data Entry", an "Entry Level" is still a level.
-    const own =
-      roleWords.has(word) &&
-      (word !== 'entry' || !isEntryLevel(jobWords[at - 1], jobWords[at + 1]));
-    const levels = own ? undefined : levelAt(jobWords, at);
+  for (const at of jobWords.keys()) {
+    const levels = isOfRole(jobWords, at, roleWords) ? undefined : levelAt(jobWords, at);
     if (levels) said.push(levels);
   }
   // "Intern (Grad Year 2027)" is an internship and no junior job, the role's own "Intern" too.
@@ -796,7 +801,9 @@ function ownLevels(
 ): Seniority[] {
   if (levels.length === 0) return [];
   // A level word, not only a grade ("II").
-  const worded = jobWords.some((word, at) => !roleWords.has(word) && levelAt(jobWords, at));
+  const worded = jobWords.some(
+    (_, at) => !isOfRole(jobWords, at, roleWords) && levelAt(jobWords, at),
+  );
   // A "Chief of Staff Intern" is no executive, nor a "Technical Lead, New Grad" a lead.
   if (levels.includes('intern') || (worded && levels.every((level) => level === 'junior')))
     return [];

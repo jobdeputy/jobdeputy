@@ -1410,6 +1410,11 @@ describe('a role’s other names (#794)', () => {
     ['Developer Advocate', 'Head of Developer Relations', true],
     ['Developer Relations', 'Senior Developer Advocate', true],
     ['Developer Advocate', 'Software Developer', false],
+    ['Developer Advocate', 'Employee Relations Partner, Engineering', false],
+    ['Developer Relations', 'Employee Relations Partner, Engineering', false],
+    ['Developer Relations Engineer', 'Investor Relations Engineer', false],
+    ['Developer Advocate', 'DevRel Engineer', true],
+    ['DevRel', 'Head of Developer Relations', true],
     ['MLOps Engineer', 'Senior Machine Learning Platform Engineer', true],
     ['MLOps Engineer', 'Machine Learning Engineer', false],
     ['ML Ops Engineer', 'Machine Learning Infrastructure Engineer', true],
@@ -1570,14 +1575,17 @@ describe('a role’s other names (#794)', () => {
 });
 
 describe('an entry level beside data entry (#881)', () => {
-  const at = (title: string, seniority: FilterRole['seniority']) =>
-    filterJob(job(title), profile({ roles: [role({ title: 'Data Entry Clerk', seniority })] }));
+  const at = (title: string, seniority: FilterRole['seniority'], asked = 'Data Entry Clerk') =>
+    filterJob(job(title), profile({ roles: [role({ title: asked, seniority })] }));
 
   it('reads the level, and none in the work’s own name', () => {
     expect(at('Entry Level Data Entry Clerk', ['senior']).reasons).toEqual(['seniority']);
     expect(at('Data Entry Clerk (Entry-Level)', ['senior']).reasons).toEqual(['seniority']);
     expect(at('Entry Level Data Entry Clerk', ['junior']).state).toBe('candidate');
     expect(at('Data Entry Clerk', ['senior']).state).toBe('candidate');
+    const manager = 'Entry Level Data Entry Manager';
+    expect(at(manager, ['manager'], 'Data Entry Manager').reasons).toEqual(['seniority']);
+    expect(at('Data Entry Manager', ['manager'], 'Data Entry Manager').state).toBe('candidate');
   });
 });
 
