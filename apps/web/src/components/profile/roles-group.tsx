@@ -10,7 +10,7 @@ import { RolesForm } from './roles-form.tsx';
 /**
  * The target roles as a group (#33): the saved titles as tags, and Edit, which opens the set-up's
  * roles editor in place (`RolesForm`). On the Profile page's Job preferences, and (#548) on the
- * empty Matches tab's "Your deputy is looking for" card. `id` names the group (`${id}-title`).
+ * empty Matches tab's "What you are looking for" card. `id` names the group (`${id}-title`).
  */
 export function RolesGroup({
   id,

@@ -36,7 +36,7 @@ function renderWith(api: FakeApi, children: React.ReactNode) {
   );
 }
 
-const card = () => within(screen.getByRole('region', { name: 'Your deputy is looking for' }));
+const card = () => within(screen.getByRole('region', { name: 'What you are looking for' }));
 
 describe('the level and country (#548)', () => {
   it('names the set-up’s level and the profile’s country', () => {
@@ -68,7 +68,7 @@ describe('the level and country (#548)', () => {
   });
 });
 
-describe('Your deputy is looking for (#548)', () => {
+describe('What you are looking for (#548)', () => {
   it('shows the chosen job titles, level and country', async () => {
     const api = apiIn('US');
     await api.request('POST', '/me/roles', { title: 'Backend engineer' });
@@ -121,15 +121,15 @@ describe('Matches with and without jobs (#548)', () => {
   it('opens on the card while there are no matches, and drops it once there are', async () => {
     const api = apiIn('US');
     renderWith(api, <MatchesPage checkEvery={20} />);
-    expect(await screen.findByRole('region', { name: 'Your deputy is looking for' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'What you are looking for' })).toBeTruthy();
     // The way matches come in today stays under it.
-    expect(screen.getByText('No matches yet')).toBeTruthy();
+    expect(screen.getByText('No jobs yet')).toBeTruthy();
     cleanup();
 
     const found = apiIn('US');
     await found.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
     renderWith(found, <MatchesPage checkEvery={20} />);
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
-    expect(screen.queryByRole('region', { name: 'Your deputy is looking for' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What you are looking for' })).toBeNull();
   });
 });

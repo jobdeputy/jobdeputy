@@ -149,20 +149,23 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
     page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
   ).toBeFocused();
   await expect(page).toHaveURL(/\/matches$/);
-  await expect(page).toHaveTitle('Matches · JobDeputy');
+  await expect(page).toHaveTitle('Jobs for you · JobDeputy');
   const tabs = page.getByRole('navigation', { name: 'Jobs' });
-  await expect(tabs.getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: 'Jobs for you' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   // #548: not an empty screen: what the deputy looks for comes first, its job titles editable.
-  const lookingFor = page.getByRole('region', { name: 'Your deputy is looking for' });
+  const lookingFor = page.getByRole('region', { name: 'What you are looking for' });
   await expect(lookingFor.getByRole('button', { name: 'Edit Job titles' })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('link', { name: 'Go to Search' }).click();
+  await page.getByRole('link', { name: 'Go to Find jobs' }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Point your deputy at a company.' }),
+    page.getByRole('heading', { level: 1, name: 'Find jobs at a company.' }),
   ).toBeFocused();
   await expect(page).toHaveURL(/\/search$/);
-  await expect(page).toHaveTitle('Search · JobDeputy');
+  await expect(page).toHaveTitle('Find jobs · JobDeputy');
   await expect(page.getByText('No searches yet')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   // A link in: the deputy at work (axe while it works), then how it went, and its run.
@@ -179,10 +182,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   // Its jobs are in Matches.
-  await tabs.getByRole('link', { name: 'Matches' }).click();
+  await tabs.getByRole('link', { name: 'Jobs for you' }).click();
   await expect(page).toHaveURL(/\/matches$/);
   // Its jobs in the table, best fit first, each with its fit (#52 PR C).
-  const table = page.getByRole('table', { name: 'Your matches' });
+  const table = page.getByRole('table', { name: 'Jobs for you' });
   await expect(table.getByRole('row')).toHaveCount(4);
   // #121: the fit shows once, in its column or (narrow) in the row's compact line.
   await expect(table.getByText('Strong fit').filter({ visible: true })).toBeVisible();
@@ -198,9 +201,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(job.getByText(/Design and run TypeScript services on AWS/)).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  // Manual apply opens the employer's page in a new tab, and asks; I applied moves it out.
+  // Apply on the employer’s site opens the employer's page in a new tab, and asks; I applied moves it out.
   const employer = page.waitForEvent('popup');
-  await job.getByRole('link', { name: /^Manual apply/ }).click();
+  await job.getByRole('link', { name: /^Apply on the employer’s site/ }).click();
   await (await employer).close();
   await expect(
     job.getByRole('group', { name: 'Did you apply on the employer site?' }),
@@ -215,9 +218,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoHorizontalScroll(page);
   // Undo brings it back; then open it again and close: the focus goes back to its row.
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText(/is back in Matches\.$/)).toBeFocused();
+  await expect(page.getByText(/is back in Jobs for you\.$/)).toBeFocused();
   await row.click();
-  await job.getByRole('button', { name: /Close|Back to Matches/ }).click();
+  await job.getByRole('button', { name: /Close|Back to Jobs for you/ }).click();
   await expect(row).toBeFocused();
   await expect(page).toHaveURL(/\/matches$/);
   // The browser's Back closes it too, and Forward opens it again (#121).

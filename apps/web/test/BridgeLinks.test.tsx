@@ -49,7 +49,7 @@ const LARGE = ['Google', 'Apple', 'Microsoft', 'Meta', 'Tesla', 'Cognizant', 'In
   (name) => `Search on ${name}`,
 );
 
-describe('Also search here (#498)', () => {
+describe('More places to look (#498)', () => {
   it('links to Amazon’s own search with the person’s filters, in a new tab', async () => {
     renderLinks(stubApi(ALL));
     const link = await screen.findByRole('link', { name: 'Search on Amazon' });
@@ -69,10 +69,10 @@ describe('Also search here (#498)', () => {
     expect(link.getAttribute('aria-describedby')).toBeTruthy();
     const hint = document.getElementById(link.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe('Opens atoz.amazon in a new tab');
-    expect(screen.getByRole('heading', { level: 2, name: 'Also search here' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'More places to look' })).toBeTruthy();
     expect(screen.getByText(copy.searchPage.bridges.line)).toBeTruthy();
     // #636: then the large employers' own searches, in one list.
-    const block = screen.getByRole('region', { name: 'Also search here' });
+    const block = screen.getByRole('region', { name: 'More places to look' });
     expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Search on Amazon',
       ...LARGE,
@@ -94,7 +94,7 @@ describe('Also search here (#498)', () => {
     renderLinks(api);
     await waitFor(() => expect(api.request).toHaveBeenCalledTimes(3));
     await new Promise((done) => setTimeout(done, 20));
-    expect(screen.queryByRole('heading', { name: 'Also search here' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'More places to look' })).toBeNull();
   });
 
   it('shows nothing when a read fails (the block is extra, never an error)', async () => {
@@ -107,7 +107,7 @@ describe('Also search here (#498)', () => {
 
   it('keeps the maintainer’s words', () => {
     expect(copy.searchPage.bridges).toEqual({
-      title: 'Also search here',
+      title: 'More places to look',
       line: 'JobDeputy doesn’t read these sites. Each opens its own job search, with your filters where the site takes them. JobDeputy doesn’t see what you find there.',
       link: 'Search on {site}',
       hint: 'Opens {host} in a new tab',
@@ -130,7 +130,7 @@ describe('Also search here (#498)', () => {
   });
 });
 
-describe('Also search here: employers (#498 part 2)', () => {
+describe('More places to look: employers (#498 part 2)', () => {
   /** Synthetic employers only. */
   const MATCHES = {
     jobs: [
@@ -212,7 +212,7 @@ describe('Also search here: employers (#498 part 2)', () => {
     const hint = document.getElementById(links[1]?.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe('Opens northwind.wd5.myworkdayjobs.com in a new tab');
     // Amazon's link stays first, in its own list; one block for both.
-    const block = screen.getByRole('region', { name: 'Also search here' });
+    const block = screen.getByRole('region', { name: 'More places to look' });
     expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Search on Amazon',
       ...LARGE,
@@ -253,7 +253,7 @@ describe('Also search here: employers (#498 part 2)', () => {
       }),
     );
     await screen.findByRole('link', { name: 'Search jobs at Contoso Health' });
-    const block = screen.getByRole('region', { name: 'Also search here' });
+    const block = screen.getByRole('region', { name: 'More places to look' });
     expect(screen.queryByRole('link', { name: 'Search on Amazon' })).toBeNull();
     expect(block.querySelectorAll('a')).toHaveLength(2);
   });

@@ -24,6 +24,23 @@ describe('copy', () => {
     }
   });
 
+  // #847: one plain name for each thing. The words the app gave up never come back on screen.
+  it.each([
+    'Manual apply',
+    'Autofill',
+    'Bring a job',
+    'Add to Matches',
+    'Also search here',
+    'Keyword filtering',
+    'Point your deputy at a company',
+    'free runs left',
+  ])('never says the retired label “%s” (#847)', (retired) => {
+    const back = leaves(copy).filter((leaf) =>
+      leaf.slice(leaf.indexOf(': ')).toLowerCase().includes(retired.toLowerCase()),
+    );
+    expect(back).toEqual([]);
+  });
+
   it('accepts another language with the same keys and different words', () => {
     // Compile-time checks: typecheck fails if Copy pins any English text, anywhere in the tree.
     const noPinnedText: [PinnedText<Copy>] extends [never] ? true : false = true;

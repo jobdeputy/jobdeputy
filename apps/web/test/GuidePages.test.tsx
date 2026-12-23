@@ -207,7 +207,9 @@ describe('the Cursor, VS Code and Codex guide (#788)', () => {
     expect(await connect.findByText(VALUES.url)).toBeTruthy();
     expect(connect.getByRole('button', { name: /Copy/ })).toBeTruthy();
     expect(document.body.textContent).not.toContain('generic-789');
-    expect(connect.getByText(/Sign in to JobDeputy and open Assistants to copy it/)).toBeTruthy();
+    expect(
+      connect.getByText(/Sign in to JobDeputy and open AI assistants to copy it/),
+    ).toBeTruthy();
   });
 
   it('says where to find the address where the site has none', async () => {

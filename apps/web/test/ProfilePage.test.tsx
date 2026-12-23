@@ -229,7 +229,7 @@ describe('the signed-in app’s pages', () => {
       await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
     ).toBeTruthy();
     expect(window.location.pathname).toBe('/matches');
-    expect(document.title).toBe('Matches · JobDeputy');
+    expect(document.title).toBe('Jobs for you · JobDeputy');
     // The page list is a landmark of its own, beside the page's main content, not inside it.
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(screen.getByRole('main').contains(nav)).toBe(false);
@@ -813,21 +813,25 @@ describe('the jobs tabs (#52)', () => {
     expect(window.location.pathname).toBe('/matches');
     const tabs = within(screen.getByRole('navigation', { name: 'Jobs' }));
     expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Search',
-      'Matches',
+      'Find jobs',
+      'Jobs for you',
       'Applications',
     ]);
-    expect(tabs.getByRole('link', { name: 'Matches' }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(tabs.getByRole('link', { name: 'Search' }));
+    expect(tabs.getByRole('link', { name: 'Jobs for you' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    fireEvent.click(tabs.getByRole('link', { name: 'Find jobs' }));
     const title = await screen.findByRole('heading', {
       level: 1,
-      name: 'Point your deputy at a company.',
+      name: 'Find jobs at a company.',
     });
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/search');
-    expect(document.title).toBe('Search · JobDeputy');
-    expect(tabs.getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
-    expect(tabs.getByRole('link', { name: 'Matches' }).getAttribute('aria-current')).toBeNull();
+    expect(document.title).toBe('Find jobs · JobDeputy');
+    expect(tabs.getByRole('link', { name: 'Find jobs' }).getAttribute('aria-current')).toBe('page');
+    expect(
+      tabs.getByRole('link', { name: 'Jobs for you' }).getAttribute('aria-current'),
+    ).toBeNull();
     // The sidebar marks Jobs on every tab; its link goes to Matches.
     const jobs = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
       name: 'Jobs',
@@ -850,7 +854,7 @@ describe('the jobs tabs (#52)', () => {
     // Back returns to Search, then Matches.
     act(() => window.history.back());
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' }),
+      await screen.findByRole('heading', { level: 1, name: 'Find jobs at a company.' }),
     ).toBeTruthy();
     act(() => window.history.back());
     expect(

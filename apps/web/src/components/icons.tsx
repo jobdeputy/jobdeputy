@@ -112,7 +112,7 @@ export function LinkIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** #498: a magnifier: Search's Also search here (other sites' own search). */
+/** #498: a magnifier: Search's More places to look (other sites' own search). */
 export function SearchIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>

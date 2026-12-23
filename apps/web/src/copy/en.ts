@@ -126,7 +126,7 @@ export const en = {
           {
             ask: 'Which of my saved jobs fit me best this week?',
             steps: ['Read your 24 saved jobs', 'Scored each one', 'Pinned the top 3'],
-            reply: 'Your top 3 are pinned in Matches.',
+            reply: 'Your top 3 are pinned in Jobs for you.',
             result: {
               title: 'Fit this week',
               rows: [
@@ -191,13 +191,13 @@ export const en = {
           {
             ask: 'jobdeputy crawl https://careers.example.com',
             steps: ['Crawl queued · job 7f3a', 'Read 48 jobs, 5 fit', 'Saved 5 roles'],
-            reply: '✓ Done in 41s. 5 roles saved to Matches.',
+            reply: '✓ Done in 41s. 5 roles saved to Jobs for you.',
             result: {
               title: 'crawl careers.example.com',
               rows: [
                 ['pages', '48/48'],
                 ['fit', '5 of 48'],
-                ['saved', '5 → Matches'],
+                ['saved', '5 → Jobs for you'],
               ],
             },
           },
@@ -261,13 +261,13 @@ export const en = {
       ],
       ready: 'You’re ready for the interview.',
     },
-    /** A still picture of the Matches page (product-sections.tsx); the jobs are made up. */
+    /** A still picture of the Jobs for you page (product-sections.tsx); the jobs are made up. */
     matches: {
       title: 'Applied today. Shortlisted tomorrow.',
       line: 'Your deputy applies, tracks every reply, and lines up the companies that want you.',
       summary:
         'The app in turn: your applications, how well each job fits you, the replies in your Gmail, then the top companies that shortlisted you.',
-      tabs: ['Applications', 'Job fit', 'Email', 'Shortlisted'],
+      tabs: ['Applications', 'Jobs for you', 'Email', 'Shortlisted'],
       applications: {
         title: 'Applications',
         line: 'Every role your deputy applied to, with your OK.',
@@ -293,7 +293,7 @@ export const en = {
         ],
       },
       fit: {
-        title: 'Job fit',
+        title: 'Jobs for you',
         line: 'The 3 roles that fit you best at each company.',
         rows: [
           {
@@ -417,7 +417,7 @@ export const en = {
         },
         {
           name: 'Fills in applications',
-          label: 'Autofill',
+          label: 'Forms',
           title: 'The form gets filled. You click Submit.',
           line: 'The browser extension fills each application with your details and tailored résumé.',
           chips: [
@@ -1257,7 +1257,7 @@ export const en = {
     /** #197: Settings → AI model. */
     ai: 'AI model',
     /** #122: Settings → Connect an assistant. */
-    connect: 'Assistants',
+    connect: 'AI assistants',
     /** #324: admins only. */
     admin: 'Admin',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
@@ -1266,8 +1266,8 @@ export const en = {
   /** The Jobs page's tabs (#52): each is a page of its own. */
   jobsTabs: {
     label: 'Jobs',
-    search: 'Search',
-    matches: 'Matches',
+    search: 'Find jobs',
+    matches: 'Jobs for you',
     applications: 'Applications',
   },
   /** The jobs area's one table (#52), on every tab. */
@@ -1282,14 +1282,14 @@ export const en = {
     /** #121: between the parts of a phone row's line (not read out). */
     separator: '·',
   },
-  /** The Search tab (#52): Find jobs, and the runs so far. */
+  /** The Find jobs tab (#52, at /search): a link in, and the runs so far. */
   searchPage: {
     /**
-     * #385: bring a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
+     * #385: add a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
      * It counts as one of the day's searches.
      */
     bring: {
-      title: 'Bring a job',
+      title: 'Add a job you found',
       intro:
         'Found a job your deputy can’t read, on LinkedIn or in an email? Paste it here. It counts as one of today’s searches.',
       titleLabel: 'Job title',
@@ -1302,7 +1302,7 @@ export const en = {
       submit: 'Add the job',
       sending: 'Adding the job…',
       saving: 'Your deputy is saving the job…',
-      saved: 'Saved “{title}”. It’s in Matches.',
+      saved: 'Saved “{title}”. It’s in Jobs for you.',
       open: 'Open the job',
       failed: 'The job wasn’t saved. Try again.',
       errors: {
@@ -1321,7 +1321,7 @@ export const en = {
      * filters (the maintainer's words, 2026-12-12).
      */
     bridges: {
-      title: 'Also search here',
+      title: 'More places to look',
       line: 'JobDeputy doesn’t read these sites. Each opens its own job search, with your filters where the site takes them. JobDeputy doesn’t see what you find there.',
       /** A site's link: "Search on Amazon". */
       link: 'Search on {site}',
@@ -1352,10 +1352,10 @@ export const en = {
         moreFailed: 'More employers didn’t load. Press More employers to try again.',
       },
     },
-    eyebrow: 'Search',
-    title: 'Point your deputy at a company.',
+    eyebrow: 'Find jobs',
+    title: 'Find jobs at a company.',
     intro:
-      'Paste a careers page or a GitHub list. Your deputy reads it and keeps the 3 roles that fit you best at each company, in Matches.',
+      'Paste a careers page or a GitHub list. Your deputy reads it and keeps the 3 roles that fit you best at each company, in Jobs for you.',
     runs: {
       title: 'Your searches',
       loading: 'Loading your searches',
@@ -1374,9 +1374,9 @@ export const en = {
         jobs: 'Jobs found',
       },
       /** Under a run's name: what was given. */
-      kind: { page: 'Careers page', list: 'GitHub list', brought: 'Brought job' },
+      kind: { page: 'Careers page', list: 'GitHub list', brought: 'Job you added' },
       /** #385: a job the person brought (its title stays in the job, not the run). */
-      broughtName: 'A job you brought',
+      broughtName: 'A job you added',
       states: {
         waiting: 'Waiting',
         reading: 'Reading',
@@ -1389,70 +1389,70 @@ export const en = {
       none: 'Not known',
     },
   },
-  /** The Matches tab (#52), where the app opens: the best jobs at each company. */
+  /** The Jobs for you tab (#52, at /matches), where the app opens: the best jobs at each company. */
   matchesPage: {
     title: 'The best jobs at each company.',
     intro: 'The 3 roles that fit you best at each company your deputy has read.',
     /**
-     * #548: on an empty Matches (right after the set-up): what the deputy looks for, from the
+     * #548: on an empty Jobs for you (right after the set-up): what the deputy looks for, from the
      * set-up's answers. The job titles are edited here; the level and country on the set-up's
      * screens and in Profile.
      */
     lookingFor: {
-      title: 'Your deputy is looking for',
-      line: 'Matches land here as soon as your deputy finds jobs like these.',
+      title: 'What you are looking for',
+      line: 'Jobs land here as soon as your deputy finds ones like these.',
       level: 'Level',
       anyLevel: 'Any level',
       country: 'Country',
       roles: 'Job titles',
-      loadFailed: 'What your deputy looks for didn’t load.',
+      loadFailed: 'What you are looking for didn’t load.',
       retry: 'Try again',
-      loading: 'Loading what your deputy looks for',
+      loading: 'Loading what you are looking for',
     },
     /** #548: under it, open jobs JobDeputy already holds that fit the job titles. */
     firstJobs: {
       title: 'Open jobs that fit',
-      line: 'From employers’ own careers pages. Add the ones you like, and your deputy checks how well they fit.',
+      line: 'From employers’ own careers pages. Keep the ones you like, and your deputy checks how well they fit.',
       newTab: '(opens in a new tab)',
       posted: 'Posted {date}',
-      add: 'Add to Matches',
-      addLabel: 'Add to Matches: {title} at {company}',
-      adding: 'Adding…',
+      add: 'Keep this job',
+      addLabel: 'Keep this job: {title} at {company}',
+      adding: 'Keeping…',
       reading: 'Your deputy is reading {title}. It lands here in a moment.',
       /** Its search ended without it: closed meanwhile, or not a fit after all. */
       notKept:
-        '{title} wasn’t added: it may have closed, or it doesn’t fit your settings. Its posting says more.',
+        '{title} wasn’t kept: it may have closed, or it doesn’t fit your settings. Its posting says more.',
       failed: '{title} couldn’t be read just now. You can still open its posting.',
     },
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */
     list: {
-      title: 'Your matches',
-      loading: 'Loading your matches',
-      loadFailed: 'Your matches didn’t load.',
+      title: 'Jobs for you',
+      loading: 'Loading your jobs',
+      loadFailed: 'Your jobs didn’t load.',
       retry: 'Try again',
-      emptyTitle: 'No matches yet',
+      emptyTitle: 'No jobs yet',
       emptyLine:
-        'Give your deputy a careers page in Search. The best roles at each company land here.',
-      /** The empty Matches tab points to Search. */
-      toSearch: 'Go to Search',
+        'Give your deputy a careers page in Find jobs. The best roles at each company land here.',
+      /** The empty Jobs for you tab points to Find jobs. */
+      toSearch: 'Go to Find jobs',
       /** Past the API's most (500): the rest are not shown. */
-      truncated: 'Showing your best {count} matches.',
+      truncated: 'Showing your best {count} jobs.',
       columns: {
         job: 'Job',
         company: 'Company',
         where: 'Where',
-        fit: 'Job fit',
-        score: 'Résumé match',
+        fit: 'Fit',
+        score: 'Résumé covers',
         posted: 'Posted',
       },
       /** #51 PR C: no tailored résumé has scored the job yet. */
-      scoreNone: 'Not tailored',
+      scoreNone: 'Résumé not tailored yet',
       /** #121: the column's mark for no résumé yet (read out as scoreNone). */
       scoreDash: '—',
-      /** #121: a phone's row line: the résumé match. */
-      compactScore: '{score}% résumé match',
+      /** #121: a phone's row line: how much of the job the tailored résumé covers. */
+      compactScore: 'Résumé covers {score}%',
       /** #165: a version with no match for the job (the phone line; the column says scoreNone). */
-      compactNotScored: 'Résumé match not scored',
+      compactNotScored: 'Résumé not scored',
       /** #188: the job's cover letter is ready (under the résumé match, and on the phone line). */
       letterReady: 'Cover letter ready',
       /** #121: a phone's row line: when posted. */
@@ -1479,8 +1479,8 @@ export const en = {
         offered: 'Posting offers sponsorship',
         not_offered: 'Posting says no sponsorship',
       },
-      /** A job opened here left Matches without this page's doing (another tab, or a crawl). */
-      left: '{title} at {company} is no longer in Matches: it was marked as applied elsewhere, or its posting closed.',
+      /** A job opened here left Jobs for you without this page's doing (another tab, or a crawl). */
+      left: '{title} at {company} is no longer in Jobs for you: it was marked as applied elsewhere, or its posting closed.',
     },
     /**
      * #51 PR C (decision 0015): in the job pane, the company's tailored résumé: one for its top
@@ -1498,11 +1498,13 @@ export const en = {
         'You’ve made this month’s {max} résumés and cover letters with your own AI key. Make more from {date}.',
       ownKeyLimitNoDate:
         'You’ve made this month’s {max} résumés and cover letters with your own AI key. Make more next month.',
-      /** The free model's runs (own-key runs are not counted here). */
+      /** The free model's runs (own-key runs are not counted here). #847: never "runs" on screen. */
       allowance:
-        '{left} of {perMonth} free runs left this month, for résumés and cover letters. Runs with your own AI key don’t count.',
+        '{left} free tailored résumés and letters left this month. Ones made with your own AI key don’t count.',
+      allowanceOne:
+        '1 free tailored résumé or letter left this month. Ones made with your own AI key don’t count.',
       allowanceNone:
-        'You’ve used this month’s {perMonth} free runs for résumés and cover letters. More from {date}, or use your own AI key.',
+        'You’ve used this month’s {perMonth} free tailored résumés and letters. More from {date}, or use your own AI key.',
       working: 'Tailoring your résumé for {company}…',
       workingLine: 'This takes a minute or two. You can keep browsing.',
       /** #124: an edit at work (no AI: only its files are made). */
@@ -1510,17 +1512,21 @@ export const en = {
       editingLine: 'This takes a few seconds.',
       /** Read out (not shown) when a run followed in the pane ends ready. */
       readyNow: 'Your résumé for {company} is ready.',
-      readyNowScore: 'Your résumé for {company} is ready: {score}% match for this job.',
+      readyNowScore:
+        'Your résumé for {company} is ready: it covers {score}% of what this job asks for.',
       /** A version's file name when it has none (never expected). */
       fileNameFallback: 'Résumé.pdf',
       /**
-       * The score: the base résumé's, then the tailored one's (0015: shown side by side). #121:
-       * one name everywhere, Résumé match (the ATS match of the résumé for this job).
+       * The ATS match of the tailored résumé for this job (0015), then the base résumé's under
+       * it. #847: said as one sentence, under the job's fit.
        */
-      scoreLabel: 'Résumé match',
-      score: '{score}%',
-      /** #121: the match box beside Job fit, before there is a number. */
-      scoreDash: '—',
+      score: 'Your résumé covers {score}% of what this job asks for',
+      /** Before there is a number: the box's name while it is read, or when it didn't load. */
+      scoreUnread: 'Your résumé',
+      /** No ready tailored résumé yet; the line under it says how to get one. */
+      scoreNotTailored: 'Résumé not tailored yet',
+      /** A tailored résumé with no number for this job, in the pane. */
+      scoreUnscored: 'Résumé not scored for this job',
       /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
       scoreNone: 'Not scored',
       /**
@@ -1528,13 +1534,15 @@ export const en = {
        * made after they changed, or none that count), which the score doesn't record (#165).
        */
       scoreNoKeywords: 'This version has no match score for this job.',
-      /** With scoreNoKeywords, when the job has a Job fit. */
-      scoreFitStill: 'Its Job fit still shows how well it suits you.',
-      scoreNotYet: 'Tailor your résumé below to see it.',
+      /** With scoreNoKeywords, when the job has a fit. */
+      scoreFitStill: 'Its fit still shows how well it suits you.',
+      scoreNotYet: 'Tailor it below to see how much of this job it covers.',
       scoreWorking: 'Tailoring…',
-      scoreNoRuns: 'No free runs left this month, unless you use your own AI key.',
+      scoreNoRuns:
+        'No free tailored résumés and letters left this month, unless you use your own AI key.',
       /** #287: an assistant's usable draft is offered below (free runs left or not). */
-      scoreDraft: 'Use the draft below, or tailor your résumé, to see it.',
+      scoreDraft:
+        'Use the draft below, or tailor your résumé, to see how much of this job it covers.',
       scoreRunFailed: 'The last run didn’t finish. Try again below.',
       scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
@@ -1543,9 +1551,9 @@ export const en = {
       below: 'Below 80%. You can still apply.',
       /**
        * #611: an assistant's draft scored against the skills JobDeputy found in code (no AI has
-       * read the job): a skills match, never called the Résumé match or held to its 80%.
+       * read the job): a skills match, never said as what the résumé covers, or held to its 80%.
        */
-      scoreSkillsLabel: 'Skills match',
+      scoreSkills: 'Skills match: {score}%',
       scoreSkillsOnly:
         'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
@@ -1623,7 +1631,7 @@ export const en = {
       edit: {
         open: 'Edit',
         title: 'Edit your résumé for {company}',
-        line: 'Your words, saved as a new version: it is scored again and its PDF and DOCX are made from it. No AI is used, and it doesn’t count toward your free runs.',
+        line: 'Your words, saved as a new version: it is scored again and its PDF and DOCX are made from it. No AI is used, and it doesn’t count toward your free tailored résumés and letters.',
         loading: 'Loading your résumé',
         loadFailed: 'Your résumé didn’t load.',
         summary: 'Summary',
@@ -1708,15 +1716,17 @@ export const en = {
       /** #121: one line until a letter is written (optional; the free runs are said once, at the foot). */
       none: 'Optional. Not written yet.',
       /** In its place when the month's free runs are used. */
-      noRuns: 'Optional. No free runs left this month, unless you use your own AI key.',
+      noRuns:
+        'Optional. No free tailored résumés and letters left this month, unless you use your own AI key.',
       /** Under a written letter's Rewrite, when the month's free runs are used. */
-      noRunsAgain: 'No free runs left this month for a rewrite, unless you use your own AI key.',
+      noRunsAgain:
+        'No free tailored résumés and letters left this month for a rewrite, unless you use your own AI key.',
       start: 'Write cover letter',
       again: 'Rewrite',
       starting: 'Starting…',
       /** A refused Write (429): said in full, as the résumé section's line. */
       allowanceRefused:
-        'You’ve used this month’s {perMonth} free runs for résumés and cover letters. More from {date}, or use your own AI key.',
+        'You’ve used this month’s {perMonth} free tailored résumés and letters. More from {date}, or use your own AI key.',
       working: 'Writing your cover letter…',
       workingLine: 'This takes about a minute. You can keep browsing.',
       /** Read out (not shown) when a run followed in the pane ends ready. */
@@ -1779,9 +1789,10 @@ export const en = {
       /** Under the title: when, and that the person's reading is the check. */
       line: 'Drafted {date}. JobDeputy checked it, but only you know it’s all true: read it before you use it.',
       /** A résumé draft's own match for this job (its scores, made with no AI). */
-      score: 'Résumé match for this job: {score}%.',
+      score: 'It covers {score}% of what this job asks for.',
       /** #611: scored against the skills JobDeputy found in code: skills only. */
-      scoreSkills: 'Skills match for this job: {score}%. Skills only, not the full résumé match.',
+      scoreSkills:
+        'Skills match for this job: {score}%. Skills only, not everything the job asks for.',
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       previewName: 'Preview {name}’s draft résumé',
       previewLetterName: 'Preview {name}’s draft cover letter',
@@ -1819,13 +1830,13 @@ export const en = {
     },
     /** In the job pane: applying (#52 PR C; the prototype's "Did you apply?" check). */
     apply: {
-      manual: 'Manual apply',
-      manualHint: 'Opens the employer’s application in a new tab. You apply there yourself.',
-      /** #248 (decision 0028): "Autofill", not "Auto apply": it fills the form; you submit. */
-      auto: 'Autofill',
+      manual: 'Apply on the employer’s site',
+      manualHint: 'Opens the application in a new tab. You fill it in there yourself.',
+      /** #248 (decision 0028): never "Auto apply": it fills the form; you submit. */
+      auto: 'Fill the form for me',
       soon: 'Soon',
       autoHint: 'Soon your deputy fills in applications for you, through its browser extension.',
-      /** #54 PR D: Autofill, through the browser extension. */
+      /** #54 PR D: Fill the form for me, through the browser extension. */
       autoOpening: 'Opening…',
       autoChecking: 'Checking for the JobDeputy extension…',
       autoReady:
@@ -1835,28 +1846,32 @@ export const en = {
       autoMissing:
         'Add the JobDeputy browser extension, and your deputy fills in this application for you.',
       /** #55: a browser the extension isn't made for, or a phone. */
-      autoOtherBrowser: 'Autofill works in Chrome or Edge on a computer. Use Manual apply here.',
+      autoOtherBrowser:
+        'Your deputy fills in forms in Chrome or Edge on a computer. Here, apply on the employer’s site.',
       /** Not a job site whose form the site can open. */
       autoNoSite:
-        'Autofill opens Greenhouse, Lever and Ashby applications for now. Use Manual apply here.',
+        'Your deputy fills in Greenhouse, Lever and Ashby applications for now. Apply on the employer’s site for this one.',
       /** The extension fills on this job site only once turned on in it. */
       autoSiteOff:
-        'Turn on {site} in the JobDeputy extension, from your browser’s toolbar, to use Autofill here.',
+        'Turn on {site} in the JobDeputy extension, from your browser’s toolbar, and your deputy can fill in this form.',
       autoSites: { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby' },
       /** The job's posting couldn't be read, so its form isn't known. */
-      autoJobFailed: 'Couldn’t check this job for Autofill. Close it and open it again.',
+      autoJobFailed:
+        'Couldn’t check whether your deputy can fill in this form. Close the job and open it again.',
       /** A job without the posting's ID: its form isn't known. */
-      autoNoForm: 'Couldn’t find this job’s application form. Use Manual apply here.',
+      autoNoForm:
+        'Couldn’t find this job’s application form. Apply on the employer’s site instead.',
       autoCooling: 'Off while you can’t apply to this company.',
       autoFailed: {
         signedOut:
-          'Sign in to the JobDeputy extension from your browser’s toolbar, then try Autofill again.',
-        cantOpen: 'The extension couldn’t open this application. Use Manual apply.',
-        noAnswer: 'The extension didn’t answer. Try again, or use Manual apply.',
+          'Sign in to the JobDeputy extension from your browser’s toolbar, then try again.',
+        cantOpen:
+          'The extension couldn’t open this application. Apply on the employer’s site instead.',
+        noAnswer: 'The extension didn’t answer. Try again, or apply on the employer’s site.',
         /** Reached, but no answer in time: the form may have opened anyway. */
         late: 'The extension took too long to answer. If it opened the application, finish it there.',
       },
-      /** Asked once Manual apply has opened the employer's page. */
+      /** Asked once Apply on the employer's site has opened the employer's page. */
       ask: 'Did you apply on the employer site?',
       askLine: 'Confirm only if you sent the application yourself.',
       yes: 'I applied',
@@ -1864,16 +1879,16 @@ export const en = {
       saving: 'Saving…',
       failed: 'That didn’t save. Try again.',
       offline: 'You’re offline, so that didn’t save. Try again once you’re back online.',
-      /** Said once it is saved: the job leaves Matches. */
-      applied: 'Marked as applied: {title} at {company}. It left Matches.',
+      /** Said once it is saved: the job leaves Jobs for you. */
+      applied: 'Marked as applied: {title} at {company}. It’s in Applications now.',
       undo: 'Undo',
       undoing: 'Undoing…',
-      undone: '{title} at {company} is back in Matches.',
+      undone: '{title} at {company} is back in Jobs for you.',
       undoFailed: 'Couldn’t undo that. Try again.',
       /** The job moved on elsewhere (another tab): Undo goes. */
       undoChanged: 'Couldn’t undo: this job was changed elsewhere.',
       /**
-       * #52 PR E (0013): the company had the most applications for now, so Manual apply is off.
+       * #52 PR E (0013): the company had the most applications for now, so applying is off.
        * `{applications}` and `{days}` are `applications` and `days` below.
        */
       cooling:
@@ -1882,7 +1897,7 @@ export const en = {
       coolingShort:
         'You reached the limit of applications to {company} for now. You can apply here again from {date}.',
       /**
-       * #539: Manual apply is off because another of the company's jobs has an automatic packet
+       * #539: applying is off because another of the company's jobs has an automatic packet
        * still out (#531), not because the limit was reached. Approved wording (2026-12-12).
        */
       coolingHeld:
@@ -1908,9 +1923,9 @@ export const en = {
       loadFailed: 'Your applications didn’t load.',
       retry: 'Try again',
       emptyTitle: 'No applications yet',
-      emptyLine: 'When you mark a job as applied in Matches, it moves here.',
-      /** The empty Applications tab points to Matches. */
-      toMatches: 'Go to Matches',
+      emptyLine: 'When you mark a job as applied in Jobs for you, it moves here.',
+      /** The empty Applications tab points to Jobs for you. */
+      toMatches: 'Go to Jobs for you',
       more: 'More applications',
       loadingMore: 'Loading more…',
       moreFailed: 'More applications didn’t load. Press More applications to try again.',
@@ -1920,7 +1935,7 @@ export const en = {
         applied: 'Applied',
         stage: 'Stage',
         /** #125: the résumé and cover letter the job had when applied. */
-        sent: 'Sent with',
+        sent: 'Résumé sent',
       },
       /** #555: in an open application: when to follow up, and whom the person deals with. */
       followUp: {
@@ -1983,7 +1998,7 @@ export const en = {
         /** Read out on the button while its file is read. */
         downloadingFor: 'Downloading the {file} sent to {company} for {title}',
         /** Applied with no ready tailored résumé or cover letter for the job then. */
-        none: 'Not recorded',
+        none: 'Not saved',
         failed: 'The {file} for {title} at {company} didn’t download. Try again.',
         /** Read out once the file is saved. */
         downloaded: 'The {file} for {title} at {company} downloaded.',
@@ -1995,7 +2010,7 @@ export const en = {
         changeFor: 'Change what you sent to {company} for {title}',
         /** The sheet (#125): what was recorded on applying, changed by the user. */
         sheet: {
-          eyebrow: 'Sent with',
+          eyebrow: 'Résumé sent',
           title: 'What did you send?',
           line: 'For {title} at {company}. We recorded the newest of each when you applied: choose another if you sent a different one.',
           resume: 'Résumé',
@@ -2025,8 +2040,8 @@ export const en = {
           unsure: 'We couldn’t tell whether that saved. Close this to see it as it is now.',
           /** 404: the job is no longer here (Applications is read again). */
           missing: 'The application for {title} at {company} is no longer here.',
-          /** 409 not-applied: moved back to Matches elsewhere. */
-          undone: '{title} at {company} was moved back to Matches elsewhere.',
+          /** 409 not-applied: moved back to Jobs for you elsewhere. */
+          undone: '{title} at {company} was moved back to Jobs for you elsewhere.',
         },
       },
     },
@@ -2054,7 +2069,7 @@ export const en = {
   /** Find jobs, its progress and outcome, and the companies (#49), shared by the jobs tabs. */
   jobsPage: {
     find: {
-      title: 'Find jobs',
+      title: 'From a company’s careers page',
       label: 'Careers page link',
       placeholder: 'boards.greenhouse.io/acme',
       hint: 'Public pages only, not LinkedIn. From a list, your deputy reads the 20 companies that fit you best.',
@@ -2155,17 +2170,23 @@ export const en = {
     },
     /** The job open beside the list (#49 PR D): what it is, why it fits, the posting. */
     preview: {
-      back: 'Back to Matches',
+      back: 'Back to Jobs for you',
       /** #121: the same, for a job opened from Applications. */
       backApplications: 'Back to Applications',
-      /** #121: one name everywhere, Job fit (the job against your target roles). */
-      fitTitle: 'Job fit',
-      /** #121: the Job fit box before the job is scored. */
-      fitDash: '—',
+      /** #847: the pane's one headline, how well the job fits: "Fit: strong". */
+      fitTitle: 'Fit: {fit}',
+      /** Each fit as the headline says it (the lists say "Strong fit", `job.fit`). */
+      fitWords: {
+        strong: 'strong',
+        good: 'good',
+        stretch: 'stretch',
+        unscored: 'not scored yet',
+      },
       close: 'Close',
       posted: 'Posted {date}',
-      /** Under the score's number (#121): what it is out of, and against what. */
-      score: 'Out of 100, against your roles.',
+      /** The number behind the headline, as a detail, then what it means. */
+      fitNumber: '{score} of 100',
+      score: 'How well this job fits what you are looking for.',
       /** #170: the ATS match lowered the AI's score. */
       capped:
         'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',
@@ -2225,7 +2246,7 @@ export const en = {
       /** Read after Open the posting: it opens on the company's site. */
       newTab: '(opens in a new tab)',
       /** #385: a job the person brought, with no link of their own: nothing to open. */
-      broughtNoLink: 'You brought this job without a link.',
+      broughtNoLink: 'You added this job without a link.',
       /**
        * #385: a brought job the deputy matched to a posting it reads: which one, so a wrong
        * match can be told and removed (without its employer when the board names none).
@@ -2242,8 +2263,8 @@ export const en = {
     },
     /** How the last link went. */
     result: {
-      /** #52: after a run that found jobs, to the Matches tab. */
-      toMatches: 'See your matches',
+      /** #52: after a run that found jobs, to the Jobs for you tab. */
+      toMatches: 'See your jobs',
       /** `{count}` is how many jobs the page listed. */
       done: {
         one: 'Done with {host}: {count} job read.',
@@ -2569,7 +2590,7 @@ export const en = {
    * link comes from JobDeputy (in the assistant's refusal), never from the assistant itself.
    */
   consentPage: {
-    eyebrow: 'Assistants',
+    eyebrow: 'AI assistants',
     /** "Allow Claude to use JobDeputy for you?" */
     title: 'Allow {name} to use JobDeputy for you?',
     /** "Signed in as ada@example.com" */
@@ -2609,7 +2630,7 @@ export const en = {
   /** #238: the words for each thing an assistant may do (one per scope in @jobdeputy/shared/grants). */
   agentScopes: {
     'profile:read': 'See your profile and search settings',
-    'jobs:read': 'See your matches and searches',
+    'jobs:read': 'See your jobs and searches',
     'search:run': 'Run new job searches',
     'ratings:write': 'Rate jobs for you',
     'documents:read': 'See your résumés and tailored versions',
@@ -2639,9 +2660,9 @@ export const en = {
       openai: 'Your OpenAI key',
       anthropic: 'Your Anthropic key',
       platform: 'JobDeputy’s free model',
-      platformNote: 'Free, within your plan’s free runs',
-      none: 'Keyword filtering',
-      noneNote: 'No AI: searches keep jobs by keywords; tailoring needs a model',
+      platformNote: 'Free, within your plan’s monthly limits',
+      none: 'Without AI',
+      noneNote: 'Searches keep jobs by keywords; tailoring needs a model',
       /** A key option's state. */
       ready: 'Ready',
       checking: 'Being checked',
@@ -2658,7 +2679,7 @@ export const en = {
         openai: 'your OpenAI key',
         anthropic: 'your Anthropic key',
         platform: 'JobDeputy’s free model',
-        none: 'keyword filtering, with no AI',
+        none: 'keywords, without AI',
       },
       changed: 'This was changed elsewhere. It shows what is saved now: choose again.',
       notUsable: 'That key doesn’t work. Check it or replace it first.',
@@ -3040,7 +3061,7 @@ export const en = {
       dailyEmail: {
         title: 'Daily email',
         label: 'Email me my daily job picks',
-        hint: 'Once a day, when new picks are saved to your Matches, we email you up to 3 of them. Each email has a link to stop them.',
+        hint: 'Once a day, when new picks are saved to Jobs for you, we email you up to 3 of them. Each email has a link to stop them.',
         yes: 'Yes',
         no: 'No',
       },
@@ -3377,7 +3398,7 @@ export const en = {
           id: 'what',
           title: 'What can Claude do for my job search?',
           answer: [
-            'JobDeputy gives Claude your job search to work with: your profile and résumé, the open jobs JobDeputy holds, your matches and your applications. What Claude does there is saved to your JobDeputy account, so it is still there in your next conversation and on jobdeputy.com.',
+            'JobDeputy gives Claude your job search to work with: your profile and résumé, the open jobs JobDeputy holds, the jobs it keeps for you, and your applications. What Claude does there is saved to your JobDeputy account, so it is still there in your next conversation and on jobdeputy.com.',
             'With JobDeputy connected, Claude can:',
           ],
           points: [
@@ -3464,7 +3485,7 @@ export const en = {
           id: 'what',
           title: 'What can a coding assistant do for my job search?',
           answer: [
-            'JobDeputy gives your assistant your job search to work with: your profile and résumé, the open jobs JobDeputy holds, your matches and your applications. What it does there is saved to your JobDeputy account, so it is still there in your next session and on jobdeputy.com.',
+            'JobDeputy gives your assistant your job search to work with: your profile and résumé, the open jobs JobDeputy holds, the jobs it keeps for you, and your applications. What it does there is saved to your JobDeputy account, so it is still there in your next session and on jobdeputy.com.',
             'With JobDeputy connected, your assistant can:',
           ],
           points: [
@@ -3492,7 +3513,7 @@ export const en = {
           answer: [
             'JobDeputy is a remote MCP server with sign-in. In your app, add a remote (HTTP) MCP server with the address below, then sign in to JobDeputy when the app opens your browser.',
             'VS Code and OpenAI Codex need only the address. Give Codex the address exactly as it is shown here.',
-            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open Assistants to copy it.',
+            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open AI assistants to copy it.',
           ],
         },
         {
@@ -3604,7 +3625,7 @@ export const en = {
           id: 'how',
           title: 'How do I tailor mine?',
           answer: [
-            'In JobDeputy, open a job in Matches and choose Tailor résumé. You get a version to preview and to download as a PDF or a Word file.',
+            'In JobDeputy, open a job in Jobs for you and choose Tailor résumé. You get a version to preview and to download as a PDF or a Word file.',
             'Or ask your AI assistant. Its draft goes through the same checks, and is used only once you choose it. To connect one, see {claudeGuide}.',
           ],
           examples: ['Tailor my résumé for the job at Acme.', 'Write a cover letter for it.'],
@@ -3651,7 +3672,7 @@ export const en = {
         'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps are below.',
       /** Where the site has no assistant server (or it didn't load): where the values are. */
       signInForValues:
-        'Sign in to JobDeputy and open Assistants: it shows how to add JobDeputy to Claude.',
+        'Sign in to JobDeputy and open AI assistants: it shows how to add JobDeputy to Claude.',
     },
     chatgpt: {
       title: 'Can I use it from ChatGPT?',
@@ -3715,7 +3736,7 @@ export const en = {
       always: [
         'An assistant never sees your AI keys or AI settings, your activity history, or your voluntary self-identification answers, and it can’t change its own permissions or delete your account.',
         'It never applies for you on its own unless you turn on auto-apply for it, which you can only do in JobDeputy after it has helped you send 10 applications in a row exactly as prepared.',
-        'Change what it may do, or disconnect it, at any time in JobDeputy, under Assistants. An assistant unused for 90 days is disconnected.',
+        'Change what it may do, or disconnect it, at any time in JobDeputy, under AI assistants. An assistant unused for 90 days is disconnected.',
       ],
     },
     contact: {
@@ -4434,7 +4455,7 @@ export const en = {
           'What you allow is chosen when you connect it, and listed in Help. What the assistant reads goes to its provider, under the provider’s terms and privacy policy.',
           'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only the requests it sends to JobDeputy, which may include text from your conversation that the assistant chose to send.',
           'If you turn on auto-apply for one assistant, it may submit applications for you without asking each time, within the limits you set in the app. JobDeputy itself never submits: it records what the assistant reports it sent. Auto-apply pauses if anything looks wrong, and you can turn it off at any time.',
-          'You can change what an assistant may do, or disconnect it, at any time under Assistants. One unused for 90 days is disconnected.',
+          'You can change what an assistant may do, or disconnect it, at any time under AI assistants. One unused for 90 days is disconnected.',
         ],
       },
       {

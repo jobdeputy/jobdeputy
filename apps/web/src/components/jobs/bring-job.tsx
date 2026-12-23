@@ -26,7 +26,7 @@ const EMPTY: Record<FieldName, string> = {
 };
 
 /**
- * #385: Bring a job: a job the deputy can't read (LinkedIn, a recruiter's email), its text pasted.
+ * #385: Add a job you found: a job the deputy can't read (LinkedIn, a recruiter's email), its text pasted.
  * Checked here as the API checks it (`bringJobInput`), then sent; the deputy saves it in the
  * background (a crawl of kind `paste`, one of the day's searches), followed here until it is
  * saved, with a link to it in Matches.
