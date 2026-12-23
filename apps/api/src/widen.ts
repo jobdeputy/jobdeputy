@@ -97,7 +97,7 @@ export function widened(query: string): string | undefined {
       words,
       (said: string, before = '', after = '', at: number, whole: string) => {
         // "Portland OR c2c" is in Oregon.
-        const isOregon = before.trim() === 'OR' && /[a-z]/.test(whole);
+        const isOregon = /^,? ?OR $/.test(before) && /[a-z]/.test(whole);
         const joined = isOregon ? '' : before;
         const isKnown =
           (!joined || SIDE_BEFORE.test(whole.slice(0, at))) &&

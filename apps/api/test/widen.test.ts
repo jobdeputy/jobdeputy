@@ -64,6 +64,7 @@ describe('widened (#925)', () => {
     ['java developer no contract or C2C', 'java developer'],
     ['java developer no junior or freshers', 'java developer'],
     ['java developer remote/freelance', 'java developer remote'],
+    ['java developer Portland, OR C2C', 'java developer Portland, OR contract'],
     ['java developer Portland OR c2c', 'java developer Portland OR contract'],
     ['looking for fresher java developer jobs', 'looking for java developer jobs entry level'],
     ['java developer on c2c', 'java developer contract'],

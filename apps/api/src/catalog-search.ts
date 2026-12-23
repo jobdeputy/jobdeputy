@@ -151,8 +151,9 @@ export const CONTRACT = new RegExp(
   'i',
 );
 
-/** What the work is about, not how long it lasts: "Temporary Works Engineer". */
-const TEMPORARY_WORKS = /\btemp(?:orary)? (?:works?|structures?|power|housing|staffing)\b/i;
+/** First, or last after a mark: not "Temporary Works Engineer", nor "High Temp Materials". */
+const TEMPORARY =
+  /^temp(?:orary)? (?!(?:works?|structures?|power|housing|staffing)\b)|[(,–-] ?temp(?:orary)?\)?$/i;
 
 /** As its field or its title says. */
 function isOfType(
@@ -165,11 +166,7 @@ function isOfType(
   const said = typesInTitle(title);
   // Temporary work is on a contract too (#929).
   if (asked === 'contract') {
-    return (
-      isContract ||
-      employmentType === 'temporary' ||
-      (said.includes('temporary') && !TEMPORARY_WORKS.test(title))
-    );
+    return isContract || employmentType === 'temporary' || TEMPORARY.test(title);
   }
   if (asked === 'part_time') return employmentType === asked || said.includes(asked);
   if (isContract) return false;
