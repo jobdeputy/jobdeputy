@@ -40,6 +40,8 @@ describe('widened (#925)', () => {
     ['computer programmer', 'software developer'],
     ['java programmers', 'java developers'],
     ['programmer analyst', 'software developer'],
+    ['part time programmer', 'part time software developer'],
+    ['mid-level coder', 'mid-level software developer'],
     ['fresher programmer', 'software developer entry level'],
     ['java developer c2c or 1099', 'java developer contract'],
     ['java developer c2c or w2', 'java developer contract'],

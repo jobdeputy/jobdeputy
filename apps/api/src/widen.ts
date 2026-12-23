@@ -52,7 +52,7 @@ const SIDE_AFTER = new RegExp(`^ ?${OTHER_SIDE}\\b`, 'i');
 const ONLY = /\b(contract|(?:part|full)[- ]time|remote|junior|entry[- ]level) only\b/gi;
 /** Words before "programmer" that name no field: "senior programmer" is a software developer. */
 const NO_FIELD =
-  /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
+  /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|on[- ]?site|(?:part|full)[- ]?time|mid(?:dle)?[- ]?level|intern(?:ship)?|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
   /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
