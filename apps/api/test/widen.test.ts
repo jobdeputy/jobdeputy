@@ -190,6 +190,7 @@ describe('a field of study, and what a job is not (#942)', () => {
     ['jobs for cs grads', 'software developer entry level'],
     ['software engineer walk in interview today', 'software engineer'],
     ['software engineer not remote', 'software engineer onsite'],
+    ['non-remote jobs in Seattle', 'onsite jobs in Seattle'],
     ['software engineer visa transfer', 'software engineer visa sponsorship'],
     ['software engineer h1b transfer', 'software engineer visa sponsorship'],
     ['software engineer green card sponsorship', 'software engineer visa sponsorship'],

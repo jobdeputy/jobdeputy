@@ -97,7 +97,7 @@ const PLACEMENT =
 const CODING_JOBS =
   /(?<!\b(?:no|not|non|without)[ -])\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|(graduates?|grads?))|computer science|coding|programming))\b/gi;
 /** Never just left out: the jobs found would be the ones not wanted. */
-const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b(?: (?:jobs?|work)\b)?/gi;
+const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b/gi;
 /** A visa another employer takes over, and the step after it. */
 const VISA_TRANSFER =
   /\b(?:(?:h-?1b|visa)(?: visa)? transfers?|green ?card sponsor(?:ship|s|ed)?)\b/gi;
