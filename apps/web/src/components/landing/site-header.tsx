@@ -21,10 +21,7 @@ export function SiteHeader({
   auth,
   away = false,
   actions = true,
-  toggle,
 }: {
-  /** The landing's day and night switch, before the buttons. */
-  toggle?: React.ReactNode;
   /** Sign in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
   auth?: AuthControl;
   /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
@@ -98,7 +95,6 @@ export function SiteHeader({
         </>
       )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
-        {toggle}
         {!actions ? null : auth ? (
           <>
             <AuthButton
