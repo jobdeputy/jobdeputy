@@ -161,7 +161,7 @@ const PERMANENT_OR = new RegExp(
 );
 /** #956: a distance. A job gives its city, so it is the cities around. */
 const WITHIN =
-  /\b(?:(?:with)?in(?: an?)? )?(?:\d{1,3}[ -]?(?:miles?|mi|kms?|kilomet(?:er|re)s?)(?: radius)?|(?:commut(?:e|ing)|driving) distance|(?:\d{1,3} minutes?|an hour)(?: drive)?) (?:of|from|to|around)\b/gi;
+  /\b(?:(?:with)?in(?: an?)? )?(?:\d{1,3}[ -]?(?:miles?|mi|kms?|kilomet(?:er|re)s?)(?: radius)?|(?:commut(?:e|ing)|driving) distance|(?:(?<=\b(?:with)?in )(?:\d{1,3} minutes?|an hour)|(?:\d{1,3} minutes?|an hour)(?= drive\b))(?: drive)?) (?:of|from|to|around)\b/gi;
 /** #956: a search said as a sentence, by the words of asking alone. */
 const ASKING: readonly (readonly [RegExp, string])[] = [
   [
@@ -232,7 +232,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
   };
   // Before "that are open" goes: "jobs that are open to international students".
   line = line.replace(HIRES_ABROAD, (said, at: number, whole: string) =>
-    /\b(?:not?|never|cannot|without|(?:do|does|wo|ca|is|are)n['’]?t)\b/i.test(whole.slice(0, at))
+    /\b(?:not|no longer|never|cannot|(?:do|does|wo|ca|is|are)n['’]?t)\b/i.test(whole.slice(0, at))
       ? said
       : 'visa sponsorship',
   );

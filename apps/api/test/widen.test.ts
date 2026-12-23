@@ -390,6 +390,9 @@ describe('a search said as a sentence (#956)', () => {
   it.each([
     ['software engineer within 10 miles of seattle', 'software engineer near seattle'],
     ['within 25 miles of seattle', 'near seattle'],
+    ['java developer within an hour of boston', 'java developer near boston'],
+    ['java developer 30 minutes drive from boston', 'java developer near boston'],
+    ['no experience jobs for international students', 'jobs visa sponsorship entry level'],
     ['data analyst within commuting distance of Austin', 'data analyst near Austin'],
     ['what jobs are available in seattle', 'jobs in seattle'],
     ['are there any data analyst jobs in boston', 'data analyst jobs in boston'],
@@ -409,6 +412,8 @@ describe('a search said as a sentence (#956)', () => {
 
   it.each([
     'list manager',
+    'nurse $40 an hour to $50 an hour',
+    '$60 an hour around Seattle',
     'show producer',
     'international student advisor',
     'advisor for international students',
