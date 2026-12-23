@@ -424,6 +424,46 @@ function endingPlaces(
   return undefined;
 }
 
+/** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
+const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** Places that are a field of work too: "mobile developer" is not in Alabama. */
+const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
+/** What may follow a place at the start: "staff software engineer intern", "tech jobs". */
+const JOBS = '(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies)|careers?)';
+const LEVEL = '(?:senior|sr\\.?|staff|principal|lead|junior|jr\\.?)';
+const JUST_JOBS = new RegExp(
+  `^(?:(?:tech|technology|engineering|developer|${FIELD}) )*(?:${JOBS}|internships?)$`,
+  'i',
+);
+const AROUND_JOB = new RegExp(
+  `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|[1-5]|i{1,3}|iv|v))?(?: ${JOBS})?$`,
+  'gi',
+);
+/**
+ * #950: the place a line starts with, or the places: "Seattle software engineer", "NYC jobs". What
+ * follows is a job we know, or no more than "jobs": "Boston Scientific software engineer" names an
+ * employer.
+ */
+function leadingPlace(
+  text: string,
+  home: readonly string[],
+): { rest: string; place: NamedAs } | undefined {
+  const levels = new RegExp(`^(?:${LEVEL} )+`, 'i').exec(text)?.[0] ?? '';
+  const words = text.slice(levels.length).replace(/^in /i, '').split(' ');
+  // The longest first: "New York City" before "New York".
+  for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
+    const typed = spaced(words.slice(0, n).join(' '));
+    const said = LEAD_CODE.test(typed) ? typed.toUpperCase() : typed;
+    const rest = `${levels}${words.slice(n).join(' ')}`;
+    const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
+    if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
+    if (IS_FIELD.test(said)) continue;
+    const place = endingPlaces(LEAD_CODE.test(said) ? `x in ${said}` : `x ${said}`, home);
+    if (place?.rest === 'x') return { rest, place: place.place };
+  }
+  return undefined;
+}
+
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -506,7 +546,7 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  const at = endingPlaces(rest, home);
+  const at = endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;

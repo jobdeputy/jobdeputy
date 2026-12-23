@@ -534,7 +534,7 @@ describe('readWish (#890)', () => {
     'urgent care data analyst',
     'jobs at USA Today',
     'hiring manager',
-    'new york data analyst',
+    'new york times data analyst',
     'onsite, hybrid or remote data analyst',
     'full time, part time or contract data analyst',
     'data analyst, remote, hybrid, or onsite',
@@ -695,4 +695,41 @@ it('reads an H-1B transfer as sponsorship (#942)', () => {
     call: { query: 'software engineer', sponsor: 'sponsors' },
   });
   expect(readWish('software engineer no h1b transfer', ['US']).understood).toBeUndefined();
+});
+
+describe('a place first (#950)', () => {
+  it.each([
+    ['seattle software engineer', 'software engineer', 'Seattle'],
+    ['new york data analyst', 'data analyst', 'New York'],
+    ['Austin, TX data analyst jobs', 'data analyst jobs', 'Austin'],
+    ['ny software engineer', 'software engineer', 'NY'],
+    ['bay area senior software engineer', 'senior software engineer', 'Bay Area'],
+    ['staff seattle software engineer', 'staff software engineer', 'Seattle'],
+    ['seattle tech jobs', 'tech jobs', 'Seattle'],
+    ['boston or seattle software engineer', 'software engineer', 'Boston or Seattle'],
+  ])('reads "%s"', (typed, query, place) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call).toMatchObject({ query, country: 'US' });
+    expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads "seattle jobs" as any job there, with the other filters', () => {
+    const { call, understood } = readWish('remote seattle jobs', ['US']);
+    expect(call.query).toBeUndefined();
+    expect(understood).toEqual({ remote: true, place: 'Seattle' });
+    expect(readWish('london software engineer', ['GB']).call).toMatchObject({ country: 'GB' });
+  });
+
+  it.each([
+    'new york times software engineer',
+    'boston scientific software engineer',
+    'texas instruments software engineer',
+    'washington post data engineer',
+    'phoenix developer',
+    'mobile developer',
+    'it jobs',
+    'qa engineer',
+  ])('reads no place in "%s"', (typed) => {
+    expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
 });

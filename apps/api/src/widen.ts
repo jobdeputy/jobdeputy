@@ -124,7 +124,7 @@ const SCHEME_JOINED = new RegExp(
   `(?:,? (?:or|and|&) | ?/ ?|, ?| )?${SCHEME}(?:(?:,? (?:or|and|&) | ?/ ?)(?! ))?`,
   'gi',
 );
-/** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
+/** After "contract", these say it is the work itself: "contract manager". */
 const CONTRACT_WORK =
   '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
 /** A contract, then: "not permanent", "non-permanent". */
@@ -132,6 +132,7 @@ const NOT_PERMANENT = new RegExp(
   `,? ?\\b(?:not|no|non)[ -](?:an? )?(?:permanent|perm)\\b(?: (?:jobs?|roles?|positions?|contracts?(?! ${CONTRACT_WORK}))\\b)?(?! residen)`,
   'gi',
 );
+/** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const PERMANENT = new RegExp(
   [
     '(?:,? ?\\b(?:(?:looking|searching) for|must be|on|as|for|in)(?: an?)? | ?/ ?|,? (?:or|and|-|–) |,? ?)\\b(?:permanent|perm)\\b',
