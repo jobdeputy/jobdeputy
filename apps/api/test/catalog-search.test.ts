@@ -456,6 +456,7 @@ describe('the catalog search (#608)', () => {
           line('3', { title: 'Dev Manager', facets: { skills: ['Python'] } }),
           line('5', { title: 'Business Development Intern', facets: { skills: ['Python'] } }),
           line('6', { title: 'DevRel Manager', facets: { skills: ['Python'] } }),
+          line('7', { title: 'Software Development Intern', facets: { skills: ['Go'] } }),
           line('4', { title: 'Backend Dev', facets: { skills: ['Java'] } }),
         ],
       }),
@@ -466,6 +467,13 @@ describe('the catalog search (#608)', () => {
           .map((job) => job.jobUrl.split('/').pop())
           .sort(),
       ).toEqual(['1', '2']);
+    // As typed, "dev" starts "development".
+    const { jobs } = await search({
+      country: 'US',
+      query: 'golang software dev intern',
+      skillsInText: true,
+    });
+    expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['7']);
   });
 
   it('reads short forms as the words they stand for, asked for or written in a title', async () => {

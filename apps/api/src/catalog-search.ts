@@ -790,6 +790,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
     const beside = bySkill?.rest ?? '';
+    const besideAsTyped = bySkill && short ? askedSkills(said)?.rest : undefined;
     const asksDoer = /\b(?:developer|engineer)\b/i.test(beside);
     // Read in every way a search is. Beside a skill, a developer is any engineer.
     const besideSkill = [
@@ -797,6 +798,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
         : [beside]),
       whoDoes(beside) ?? [],
+      // As typed too, but a "dev" alone: that starts "development".
+      besideAsTyped?.includes(' ') ? besideAsTyped : [],
     ]
       .flat()
       .map(reader);
