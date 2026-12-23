@@ -5,6 +5,16 @@ describe('readWish (#890)', () => {
   it.each([
     ['remote software engineer', 'software engineer', { remote: true }],
     ['Software Engineer (Remote)', 'Software Engineer', { remote: true }],
+    [
+      'Software Engineer (Remote, US)',
+      'Software Engineer',
+      { remote: true, place: 'United States' },
+    ],
+    [
+      'Software Engineer [Remote - UK]',
+      'Software Engineer',
+      { remote: true, place: 'United Kingdom' },
+    ],
     ['work from home data analyst', 'data analyst', { remote: true }],
     ['entry level software engineer', 'software engineer', { level: 'junior' }],
     ['Jr. developer', 'developer', { level: 'junior' }],
@@ -111,6 +121,8 @@ describe('readWish (#890)', () => {
     'data analyst in HR',
     'nurse in OR',
     'engineer in ML',
+    'Junior Achievement',
+    'Junior High teacher',
     'developer in TS',
     'engineer in KA',
     "software engineer don't need visa sponsorship",

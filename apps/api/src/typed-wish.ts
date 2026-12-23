@@ -24,7 +24,9 @@ export interface Understood {
 /** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
 const REMOTE =
   /(?<!\b(?:at|not|no|non)[ -](?:fully )?)\b(?:(?:fully )?remote(?: only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|support|pilots?|operat\w+|hands|control\w*|sites?|infrastructure|patient|proctor\w*)\b)/i;
-const JUNIOR = /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|junior|jr)\b\.?/i;
+/** Not a school or a name: "Junior High Teacher", "Junior Achievement". */
+const JUNIOR =
+  /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
   /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
@@ -40,10 +42,12 @@ const IN = /^(?:in|near|around)$/i;
 
 const SIGNS = new Set(' ,;|–-');
 
-/** One space between words, no empty brackets, and no sign left at either end. */
+/** One space between words, and no sign left at either end. */
 function spaced(text: string): string {
-  const words = text.split(/\s/).filter((word) => word !== '' && word !== '()');
-  const line = words.join(' ').replace('( )', '');
+  const line = text
+    .split(/\s/)
+    .filter((word) => word !== '')
+    .join(' ');
   let from = 0;
   let to = line.length;
   while (from < to && SIGNS.has(line[from] as string)) from++;
@@ -224,7 +228,8 @@ export function readWish(
   understood?: Understood;
 } {
   const understood: Understood = {};
-  let rest = spaced(typed);
+  // "Software Engineer (Remote, US)": the search reads no brackets either.
+  let rest = spaced(typed.replace(/[()[\]]/g, ' '));
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);
     if (!found) return false;
