@@ -10,6 +10,7 @@ import {
   ROBOTS_TTL_SECONDS,
   SWITCHES_READ_TIMEOUT_MS,
   SWITCHES_RETRY_MS,
+  SWITCHES_SECOND_READ_MS,
   strictCostMode,
   throwWhileUnreadable,
 } from '../src/index.js';
@@ -138,6 +139,71 @@ describe('cachedCatalogSwitches (#370)', () => {
       const result = switches();
       await vi.advanceTimersByTimeAsync(SWITCHES_READ_TIMEOUT_MS);
       await expect(result).resolves.toEqual(CATALOG_OFF);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a second time beside a stuck read, and takes the answer (#947)', async () => {
+    vi.useFakeTimers();
+    try {
+      const failed = vi.fn();
+      const read = vi
+        .fn<() => Promise<string | undefined>>()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValueOnce(ON);
+      const result = cachedCatalogSwitches(read, () => 0, failed)();
+      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS - 1);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await result).enabled).toBe(true);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(failed).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still takes a slow first read when the second fails, and is off when both do', async () => {
+    vi.useFakeTimers();
+    try {
+      const throttled = async () => {
+        throw new Error('throttled');
+      };
+      let answer: (raw: string) => void = () => {};
+      const slow = vi
+        .fn<() => Promise<string | undefined>>(throttled)
+        .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const result = cachedCatalogSwitches(slow, () => 0)();
+      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS);
+      answer(ON);
+      expect((await result).enabled).toBe(true);
+
+      let fail: (error: Error) => void = () => {};
+      const both = vi
+        .fn<() => Promise<string | undefined>>(throttled)
+        .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+      const off = cachedCatalogSwitches(both, () => 0)();
+      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS);
+      fail(new Error('reset'));
+      await expect(off).resolves.toEqual(CATALOG_OFF);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts no second read once the first has answered or failed', async () => {
+    vi.useFakeTimers();
+    try {
+      const good = vi.fn(async () => ON);
+      await cachedCatalogSwitches(good, () => 0)();
+      const bad = vi.fn(async () => {
+        throw new Error('throttled');
+      });
+      await cachedCatalogSwitches(bad, () => 0)();
+      await vi.advanceTimersByTimeAsync(SWITCHES_READ_TIMEOUT_MS);
+      expect([good, bad].map((read) => read.mock.calls.length)).toEqual([1, 1]);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }

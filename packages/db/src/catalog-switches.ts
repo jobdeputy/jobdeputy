@@ -13,13 +13,35 @@ const logger = createLogger('catalog-switches');
 export const SWITCHES_RETRY_MS = 30 * 1000;
 /** A read that takes longer has failed: no caller waits on a stuck one. */
 export const SWITCHES_READ_TIMEOUT_MS = 3000;
+/** #947: a read this slow is most likely stuck: a second one starts beside it. */
+export const SWITCHES_SECOND_READ_MS = 1000;
+
+/** The first of up to two reads to answer. A read that fails before the second starts has failed. */
+function firstAnswer(read: () => Promise<string | undefined>): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    let open = 1;
+    const settle = (reading: Promise<string | undefined>) =>
+      reading
+        .then(resolve, (error) => {
+          open -= 1;
+          if (open === 0) reject(error);
+        })
+        .finally(() => clearTimeout(second));
+    const second = setTimeout(() => {
+      open += 1;
+      settle(read());
+    }, SWITCHES_SECOND_READ_MS);
+    settle(read());
+  });
+}
 
 /**
  * #370: the catalog's switches from SSM, cached like the crawl limits (a change takes effect
  * within 5 minutes). Fails closed: a missing, non-JSON or invalid setting reads as all off and is
  * logged as an error. A failed read keeps the last setting read for at most twice the cache time
  * (all off before the first read and after that), so switching the catalog off holds even while
- * SSM cannot be read; the next read waits 30 seconds, and calls at the same moment share one.
+ * SSM cannot be read; the next read waits 30 seconds, and calls at the same moment share one. A
+ * read with no answer after a second gets another beside it (#947).
  */
 export function cachedCatalogSwitches(
   read: () => Promise<string | undefined>,
@@ -39,7 +61,7 @@ export function cachedCatalogSwitches(
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       raw = await Promise.race([
-        read(),
+        firstAnswer(read),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Timed out reading the catalog switches')),
