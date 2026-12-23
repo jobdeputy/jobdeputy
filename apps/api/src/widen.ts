@@ -347,9 +347,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
   );
 }
 
-/** Skills and trades the catalog does not list. */
+/** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
 const MORE_SKILLS =
-  /\b(?:spark|cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
+  /(?<!\b(?:at|for) )\b(?:spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
 /**
  * #958: the last try: a job without the skills typed beside it, where no open job names them all:
  * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
@@ -357,7 +357,13 @@ const MORE_SKILLS =
  */
 export function withoutSkills(line: string, home: readonly string[] = []): string | undefined {
   const without = (words: string) => {
-    const left = words.replace(MORE_SKILLS, ' ').split(/\s+/).join(' ').trim();
+    // "Data engineer with Spark", "data engineer, Spark": with the word that joins them.
+    const left = words
+      .replace(MORE_SKILLS, ' ')
+      .split(/\s+/)
+      .join(' ')
+      .replace(/(?:(?:,| (?:with|and|in|using))\s*){1,3}$/i, '')
+      .trim();
     const asked = askedSkills(left);
     // A clearance is asked of the person: a job without it is another job.
     if (asked?.skills.some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES))
@@ -366,5 +372,7 @@ export function withoutSkills(line: string, home: readonly string[] = []): strin
   };
   const work = readWish(line, home).call.query;
   const job = work && without(work);
-  return job && isFullJob(job) ? without(line) : undefined;
+  if (!job || !isFullJob(job)) return undefined;
+  // Of the work alone: a place may have its own "or", "New York or New Jersey".
+  return line.includes(work) ? line.replace(work, () => job) : without(line);
 }

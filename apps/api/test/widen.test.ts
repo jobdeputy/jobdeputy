@@ -432,7 +432,12 @@ describe('a search said as a sentence (#956)', () => {
 describe('a job without its skills, the last try (#958)', () => {
   it.each([
     ['aws data engineer', 'data engineer'],
-    ['data engineer aws in Austin, TX', 'data engineer in Austin TX'],
+    ['data engineer aws in Austin, TX', 'data engineer in Austin, TX'],
+    ['aws data engineer in New York or New Jersey', 'data engineer in New York or New Jersey'],
+    ['data engineer with spark', 'data engineer'],
+    ['data engineer, spark', 'data engineer'],
+    ['data engineer with spark and aws in Seattle', 'data engineer in Seattle'],
+    ['aws remote data engineer', 'remote data engineer'],
     ['front end developer react', 'front end developer'],
     ['network engineer cisco', 'network engineer'],
     ['remote senior data engineer spark', 'remote senior data engineer'],
@@ -442,6 +447,8 @@ describe('a job without its skills, the last try (#958)', () => {
 
   it.each([
     'python developer',
+    'cisco software engineer',
+    'network engineer at cisco',
     'data engineer',
     'ts/sci data engineer',
     'java aws',
