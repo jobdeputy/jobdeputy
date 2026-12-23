@@ -369,13 +369,13 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
     .join(' ')
     .trim();
   const without = (words: string) => {
-    // "Data engineer with Spark", "data engineer, Spark": with the word that joins them.
+    // "Data engineer with Spark experience", "Spark and NLP engineer": the words that join them go too.
     const left = words
       .replace(MORE_SKILLS, ' ')
       .split(/\s+/)
       .join(' ')
-      .replace(/(?:(?:,| (?:with|and|in|using))\s*){1,3}$/i, '')
-      .replace(/^[ ,]+/, '')
+      .replace(/(?:[ ,]|\b(?:with|and|in|using|experience|skills|knowledge|of)\b){1,10}$/i, '')
+      .replace(/^(?:[ ,]|\b(?:with|and|in|using|experience)\b){1,8}/i, '')
       .trim();
     const asked = askedSkills(left);
     // A clearance is asked of the person: a job without it is another job.
