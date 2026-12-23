@@ -381,6 +381,9 @@ describe('the catalog search (#608)', () => {
     for (const query of ['system administrator', 'sysadmin', 'sys admin'])
       expect(await ids(query)).toEqual(expect.arrayContaining(['1', '2', '3', '4']));
     expect(await ids('sysadmin')).toEqual(['1', '2', '3', '4']);
+    // "jobs" at the end asks for nothing more, in this spelling too (#809).
+    for (const query of ['sysadmin jobs', 'sysadmin job openings', 'Sysadmin roles '])
+      expect(await ids(query), query).toEqual(['1', '2', '3', '4']);
     expect(await ids('cybersecurity')).toEqual(['12', '5', '6']);
     expect(await ids('cisco systems cybersecurity')).toEqual(['12']);
     for (const query of ['cybersecurity engineer', 'cyber security engineer'])
@@ -467,16 +470,34 @@ describe('the catalog search (#608)', () => {
           line('6', { title: 'Finance Intern' }),
           line('7', { title: 'Job Developer' }),
           line('8', { title: 'Agile Coach' }),
+          line('9', { title: 'Mechanical Engineer II' }),
+          line('10', { title: 'Associate Mechanical Engineer, New Grad' }),
+          line('11', { title: 'Civil Engineer (Remote)' }),
+          line('12', { title: 'Fullstack Engineer' }),
         ],
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
-    for (const query of ['senior developer', 'senior developers', 'senior developer jobs'])
+    for (const query of [
+      'senior developer',
+      'senior developers',
+      'snr developer',
+      'sr developer jobs',
+    ])
       expect(await found(query), query).toEqual(['2']);
     for (const query of ['systems engineer', 'systems engineers'])
       expect(await found(query), query).toEqual(['4']);
     expect(await found('finance internship')).toEqual(['6']);
     expect(await found('finance internships')).toEqual(['6']);
+    expect(await found('internship')).toEqual(['6']);
+    for (const query of [
+      'developer ii',
+      'associate developer',
+      'remote developer',
+      'new grad developer',
+    ])
+      expect(await found(query), query).toEqual([]);
+    expect(await found('full stack developer')).toEqual(['12']);
     expect(await found('job developer')).toEqual(['7']);
     expect(await found('job coach')).toEqual([]);
   });

@@ -224,9 +224,20 @@ function withoutFillers(words: readonly string[]): string[] {
   const end = words.findLastIndex((word) => !FILLERS.has(word));
   return words.slice(0, end + 1);
 }
-/** Beside "developer" these say no field: a "senior developer" is not every senior engineer. */
-const LEVELS_ASKED = new Set(
-  'senior sr junior jr lead staff principal mid entry level intern internship graduate'.split(' '),
+/** The search as typed, without those words at its end; as it is when nothing else is asked for. */
+const queryWithoutFillers = (query: string): string => {
+  const typed = query.split(/\s+/).filter((word) => word !== '');
+  const { length } = withoutFillers(typed.map((word) => word.toLowerCase()));
+  return length === 0 ? query : typed.slice(0, length).join(' ');
+};
+/** Beside "developer" these name no field: a "senior developer" is not every senior engineer. */
+const NO_FIELD = new Set(
+  [
+    'senior junior lead staff principal mid middle entry level experienced associate head chief',
+    'intern interns internship internships trainee apprentice graduate grad new early career',
+    'i ii iii iv v 1 2 3 4 5',
+    'remote hybrid onsite contract contractor freelance temporary permanent part full time',
+  ].flatMap((words) => words.split(' ')),
 );
 /**
  * A plural's singular: of the last word, or of who does a job ("engineers"). Not of "systems" in
@@ -246,13 +257,14 @@ interface PlainAsked {
 }
 /** #809: the words asked for in that second reading; none when it would ask for nothing. */
 function plainAsked(query: string): PlainAsked {
-  const typed = withoutFillers(searchWords(query));
-  const field = typed.filter((word) => !LEVELS_ASKED.has(word));
-  const alone = field.every((word) =>
-    ['engineers', 'developers'].some((role) => role.startsWith(word)),
-  );
+  // Its short forms written out: "snr" is a level too.
+  const typed = withoutFillers(titleWords(query));
+  const field = typed.filter((word) => !NO_FIELD.has(word));
+  const alone =
+    field.length > 0 &&
+    field.every((word) => ['engineers', 'developers'].some((role) => role.startsWith(word)));
   return {
-    words: alone ? withoutFillers(titleWords(query)) : withoutFillers(plainWords(query)),
+    words: alone ? typed : withoutFillers(plainWords(query)),
     alone,
   };
 }
@@ -422,8 +434,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
     const words = titleWords(search.query ?? '');
+    const query = queryWithoutFillers(search.query ?? '');
     const spelledQueries = SPELLINGS.map((_, at) => {
-      const asked = spelledWords(search.query ?? '', at);
+      const asked = spelledWords(query, at);
       // What a spelling writes as two words stays together in the title: "sysadmin" is no
       // "Office Administrator" at "Cisco Systems".
       const pairs = asked.flatMap((word, i) => {
