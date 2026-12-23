@@ -1321,9 +1321,26 @@ describe('the catalog search (#608)', () => {
     expect(await found('software engineer intern autumn 2027')).toEqual(['6', '4']);
     expect((await found('2027 internship')).at(-1)).toBe('4');
     expect(await found('2027 internship')).toHaveLength(3);
+    // Either season will do, and punctuation hides nothing.
+    expect((await found('summer fall 2027 internship')).sort()).toEqual(['4', '5', '6']);
+    expect((await found('summer fall 2027 internship')).at(-1)).toBe('4');
+    expect(await found('summer 2027, software engineer intern')).toEqual(['5', '4']);
+    expect(await found('new grad (2027)')).toEqual(['2', '1']);
     // No year, or no student's search: as before.
     expect((await found('new grad')).sort()).toEqual(['1', '2', '3']);
     expect(await found('software engineer 2027')).not.toContain('8');
+  });
+
+  it('takes a season in a title that states no year for no start date (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Spring Boot Intern' }),
+          line('2', { title: 'Java Intern, Spring 2027' }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual(['1']);
   });
 
   it('reads a field typed alone as the jobs in it too (#972)', async () => {

@@ -470,21 +470,28 @@ function undated(query: string):
     }
   | undefined {
   if (!FOR_STUDENTS.test(query)) return undefined;
-  const words = query.replace(/\bclass of (?=20\d\d\b)/i, '').split(/\s+/);
-  const isWhen = (word: string) => YEAR.test(word) || SEASONS.includes(word.toLowerCase());
-  const when = words.filter(isWhen).map((word) => word.toLowerCase().replace('autumn', 'fall'));
+  const words = query.replace(/\bclass of (?=20\d\d\b)/i, '').split(/[\s,;:()/]+/);
+  const plain = (word: string) => word.toLowerCase().replace('autumn', 'fall');
+  const isSeason = (word: string) => SEASONS.includes(word);
+  const when = words.map(plain).filter((word) => YEAR.test(word) || isSeason(word));
   if (!when.some((word) => YEAR.test(word))) return undefined;
-  const season = when.find((word) => !YEAR.test(word));
-  const plain = (title: readonly string[]) => title.map((word) => word.replace('autumn', 'fall'));
+  /** What the title states of these, if anything: one of those typed, or only others. */
+  const states = (title: readonly string[], is: (word: string) => boolean) => {
+    const said = title.map(plain).filter(is);
+    if (said.length === 0) return undefined;
+    return said.some((word) => when.includes(word));
+  };
+  const isYear = (word: string) => YEAR.test(word);
+  const hasSeason = when.some(isSeason);
   return {
-    text: words.filter((word) => !isWhen(word)).join(' '),
-    isOpen: (title) =>
-      plain(title).every((word) =>
-        YEAR.test(word)
-          ? when.includes(word)
-          : season === undefined || !SEASONS.includes(word) || word === season,
-      ),
-    states: (title) => when.every((word) => plain(title).includes(word)),
+    text: words.filter((word) => !when.includes(plain(word))).join(' '),
+    isOpen: (title) => {
+      const year = states(title, isYear);
+      // Without a year beside it, "Spring" may be the framework and "Fall" fall protection.
+      return year === undefined || (year && !(hasSeason && states(title, isSeason) === false));
+    },
+    states: (title) =>
+      states(title, isYear) === true && (!hasSeason || states(title, isSeason) === true),
   };
 }
 /** The other searches read beside this one: who does the work, and the jobs of a field alone. */
