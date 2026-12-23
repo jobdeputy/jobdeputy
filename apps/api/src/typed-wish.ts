@@ -57,7 +57,7 @@ const PART_TIME = hours('part');
 const LISTED =
   /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
 /** #902: these name no work. Where to look is saved, so "near me" says nothing new. */
-const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
+const NEAR_ME = /,? ?\b(?:near|around|close to) (?:me|us)\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
@@ -461,13 +461,20 @@ function placePair(
 
 /** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
 const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** More of them at the end of a line, after a job; and those that need an "in": a TN is a visa too. */
+const LAST_CODE = /^(?:md|pa|mn|ut|ct|wi|mo|sc|ky|nv|nm|nh|ri|ks|ia|vt|wv|wy)$/i;
+const CODE_IN = /^(?:co|tn|al|ak|mt|ne|nd|sd)$/i;
 /** Such codes as they are written: "ny or nj" as "NY or NJ"; undefined for a text with none. */
-function inCodes(text: string, home: readonly string[]): string | undefined {
+function inCodes(
+  text: string,
+  home: readonly string[],
+  isCode = (one: string) => LEAD_CODE.test(one),
+): string | undefined {
   // Elsewhere they are other words: "CA jobs" in India are an accountant's.
   if (!home.includes('US')) return undefined;
-  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/);
-  if (!parts.some((one) => LEAD_CODE.test(one))) return undefined;
-  return parts.map((one) => (LEAD_CODE.test(one) ? one.toUpperCase() : one)).join('');
+  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/i);
+  if (!parts.some(isCode)) return undefined;
+  return parts.map((one) => (isCode(one) ? one.toUpperCase() : one)).join('');
 }
 /** Universities, which hire too: "Georgia Tech jobs". */
 const IS_SCHOOL =
@@ -564,6 +571,38 @@ function placeAlone(
   return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
 }
 
+const ENDS_IN_CODES =
+  /^(.*?) (?:(in|near|around) )?((?:[a-z]{2}|nyc)(?:(?: or | and | ?\/ ?|, )(?:[a-z]{2}|nyc)){0,3})$/i;
+/**
+ * #959: a line that ends in states' codes, as they are written: "in ny", and after a job we know
+ * "software engineer ny or nj" too. Not "join us", which is no country.
+ */
+function codesLast(line: string, home: readonly string[]): string {
+  const [, before = '', near, typed = ''] = ENDS_IN_CODES.exec(line) ?? [];
+  // "SF, CA" and "NYC, US" are one place, not two to choose from.
+  const last = typed
+    .replace(/, us$/i, '')
+    .replace(/\b(nyc), ny\b/gi, '$1')
+    .replace(/\b(sf|la), ca\b/gi, '$1');
+  // The country is read for a person anywhere; the states' codes are other words elsewhere.
+  const parts = last.split(/ or | and | ?\/ ?|, /i);
+  const isClear = (one: string) =>
+    (LEAD_CODE.test(one) && (parts.length === 1 || !/^us$/i.test(one))) ||
+    LAST_CODE.test(one) ||
+    /^nyc$/i.test(one);
+  // "GA or TN": beside a clear one each is a state. "CA or QA" is not two of them.
+  const isAny = near !== undefined || parts.some(isClear);
+  const isCode = (one: string) => isClear(one) || (isAny && CODE_IN.test(one));
+  if (!parts.every(isCode)) return line;
+  const codes = /^us$/i.test(last) ? 'US' : inCodes(last, home, isCode);
+  if (!codes) return line;
+  const isJob =
+    ONE_JOB.test(before.replace(AROUND_JOB, '')) ||
+    before.split(' ').every((word) => WORK_WORD.test(word));
+  // "In NY, NJ": either.
+  return near || isJob ? `${before} ${near ?? 'in'} ${codes.replaceAll(', ', ' or ')}` : line;
+}
+
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -595,7 +634,7 @@ export function readWish(
     .replace(SAID, '')
     .replace(NEAR_ME, (said, _at, line: string) =>
       // "Near ME" is Maine, unless the whole line is in capitals.
-      said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+      /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(line) ? said : '',
     )
     // #953: all of it. Said first too: "pan India software engineer".
     .replace(/^(.*?),? ?\b(?:(?:in|from|at|for) )?(?:pan|across)[- ]india\b(.*)$/i, '$1$2 in India')
@@ -615,7 +654,8 @@ export function readWish(
     const after = rest.slice(found.index + found[0].length).trim();
     // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
     // But "Portland, OR" is a place.
-    const isOregon = / OR$/.test(before) && endingPlaces(before, home) !== undefined;
+    const isOregon =
+      / OR$/.test(before) && (endingPlaces(before, home) ?? placeAlone(before, home)) !== undefined;
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
       /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
@@ -647,14 +687,14 @@ export function readWish(
   // "Engineer remote sponsorship": beside the job once the others are out.
   if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
-  const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
+  const placed = / sponsorship$/i.test(rest)
+    ? codesLast(rest.slice(0, -' sponsorship'.length), home)
+    : '';
   if (maySponsor && placed && endingPlaces(placed, home)) {
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  // #954: "software engineer us", but not "join us".
-  if (/ us$/.test(rest) && ONE_JOB.test(rest.slice(0, -3).replace(AROUND_JOB, '')))
-    rest = `${rest.slice(0, -3)} US`;
+  rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;

@@ -842,3 +842,70 @@ describe('"us" and "only" (#954)', () => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });
 });
+
+describe("a state's code in small letters, last (#959)", () => {
+  it.each([
+    ['software engineer in ny', 'software engineer', 'NY'],
+    ['software engineer ny', 'software engineer', 'NY'],
+    ['software engineer NY', 'software engineer', 'NY'],
+    ['data analyst jobs tx', 'data analyst jobs', 'TX'],
+    ['engineering manager ca', 'engineering manager', 'CA'],
+    ['software engineer near dc', 'software engineer', 'DC'],
+    ['software engineer in pa', 'software engineer', 'PA'],
+    ['software engineer md', 'software engineer', 'MD'],
+    ['software engineer in co', 'software engineer', 'CO'],
+    ['data analyst in tn or ky', 'data analyst', 'TN or KY'],
+    ['software engineer ga or tn', 'software engineer', 'GA or TN'],
+    ['software engineer nyc or nj', 'software engineer', 'New York or NJ'],
+    ['software engineer in ny, nj', 'software engineer', 'NY or NJ'],
+    ['software engineer in sf, ca', 'software engineer', 'San Francisco'],
+    ['software engineer la, ca', 'software engineer', 'Los Angeles'],
+    ['software engineer in nyc, ny', 'software engineer', 'New York'],
+    ['software engineer in nyc, us', 'software engineer', 'New York'],
+    ['software engineer in ny, us', 'software engineer', 'NY'],
+    ['software engineer in sf, ca or ny', 'software engineer', 'San Francisco or NY'],
+    ['software engineer in ny OR nj', 'software engineer', 'NY or NJ'],
+    ['software engineer around US', 'software engineer', 'United States'],
+    ['software engineer in ny or nj', 'software engineer', 'NY or NJ'],
+  ])('reads "%s"', (typed, query, place) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call).toMatchObject({ query, country: 'US' });
+    expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads it before "sponsorship"', () => {
+    expect(readWish('software engineer in ny sponsorship', ['US']).understood).toEqual({
+      sponsor: 'sponsors',
+      place: 'NY',
+    });
+  });
+
+  it('reads "Portland, OR remote" as remote in Oregon', () => {
+    expect(readWish('Portland, OR remote', ['US']).understood).toEqual({
+      remote: true,
+      place: 'Portland',
+    });
+  });
+
+  it.each([
+    'join us',
+    'work in it',
+    'nurse in or',
+    'software engineer co',
+    'software engineer tn',
+    'physician assistant pa',
+    'manager in hr',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+
+  it('reads no country in "near us", and no state in "ca or qa"', () => {
+    for (const typed of ['software engineer jobs near us', 'software engineer ca or qa'])
+      expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
+
+  it('leaves them to other words for a person elsewhere', () => {
+    expect(readWish('jobs in ca', ['IN']).understood).toBeUndefined();
+    expect(readWish('auditor ca', ['IN']).understood).toBeUndefined();
+  });
+});
