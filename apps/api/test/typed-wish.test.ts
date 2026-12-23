@@ -648,6 +648,16 @@ describe('two places (#940)', () => {
       'Portland or Seattle',
       ['Portland, OR', 'Seattle, WA'],
     ],
+    [
+      'software engineer in New York, New Jersey or Connecticut',
+      'New York or New Jersey or Connecticut',
+      ['New York', 'New Jersey', 'Connecticut'],
+    ],
+    [
+      'software engineer in Virginia, Maryland, Washington or Boston',
+      'Virginia or Maryland or Washington or Boston',
+      ['Virginia', 'Maryland', 'Washington', 'Boston'],
+    ],
     ['software engineer in NY, NJ or CT', 'NY or NJ or CT', ['NY', 'NJ', 'CT']],
     ['software engineer Dallas/Austin', 'Dallas or Austin', ['Dallas', 'Austin']],
   ])('reads both in "%s"', (typed, name, places) => {

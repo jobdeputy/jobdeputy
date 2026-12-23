@@ -215,6 +215,10 @@ function ofOneCountry(places: Named[], home: readonly string[]): Named[] {
   return kept.every(({ country }) => country === kept[0]?.country) ? kept : [];
 }
 
+/** A whole state, or a city of the same name as one: "New York". */
+const isStateName = ({ name, whole }: Named): boolean =>
+  whole === true || (PLACES.get(placeKey(name)) ?? []).some((place) => place.whole);
+
 /** The place some words name, with its state or country after it or not. */
 function placeNamed(said: string, home: readonly string[]): NamedAs | undefined {
   const words = said.split(' ');
@@ -232,7 +236,7 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   if (first) {
     // "Bangalore" is "Bengaluru" in some jobs: either will do. But "Washington" is a state besides
     // "Washington DC", which the search reads as the city.
-    const isAlsoState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
+    const isAlsoState = isStateName(first);
     const asked = first.whole || isAlsoState ? [said] : [...new Set([said, first.name])];
     return { ...first, sure: false, asked };
   }
@@ -404,7 +408,7 @@ function endingPlaces(
     if (last.place.country !== first.place.country) continue;
     // "Charleston, WV": a state after a comma is its city's, though we don't know the city there.
     const isComma = split !== splits[0];
-    if (isComma && last.place.whole && !first.place.whole) return undefined;
+    if (isComma && last.place.whole && !isStateName(first.place)) return undefined;
     return {
       rest: first.rest,
       place: {
@@ -412,7 +416,7 @@ function endingPlaces(
         sure: true,
         name: `${first.place.name} or ${last.place.name}`,
         region: '',
-        ...(first.place.whole && last.place.whole ? { whole: true as const } : {}),
+        ...(isStateName(first.place) && isStateName(last.place) ? { whole: true as const } : {}),
         asked: [...new Set([...first.place.asked, ...last.place.asked])],
       },
     };
