@@ -372,6 +372,44 @@ function endingPlace(
   return undefined;
 }
 
+/** The most places of one line: "in Boston, New York or Seattle". */
+const MOST_PLACES = 4;
+/**
+ * #940: the place a line ends in, or the places: "New York or New Jersey". Each is one we know, all
+ * of one country; a whole country is no part of a list.
+ */
+function endingPlaces(
+  text: string,
+  home: readonly string[],
+  most = MOST_PLACES,
+): { rest: string; place: NamedAs } | undefined {
+  const one = endingPlace(text, home);
+  if (one || most < 2) return one;
+  const joined =
+    /^(.+?\S)(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i.exec(text) ??
+    // "Boston, New York or Seattle": a comma alone joins only before the last.
+    (most < MOST_PLACES ? /^(.+\S), ([^,]+)$/.exec(text) : null);
+  if (!joined?.[1] || !joined[2]) return undefined;
+  const first = endingPlaces(joined[1], home, most - 1);
+  if (first?.place.region === undefined) return undefined;
+  // "In NY or NJ", "near Boston or Seattle": what is said of the first is said of both.
+  const lead = joined[1].split(' ').findLast((word) => IN.test(word));
+  const said = joined[2].replace(/^(?:in|near|around) (?:the )?/i, '');
+  const last = endingPlace(['x', lead, said].filter(Boolean).join(' '), home);
+  if (last?.rest !== 'x' || last.place.region === undefined) return undefined;
+  if (last.place.country !== first.place.country) return undefined;
+  return {
+    rest: first.rest,
+    place: {
+      country: first.place.country,
+      sure: true,
+      name: `${first.place.name} or ${last.place.name}`,
+      region: '',
+      asked: [...new Set([...first.place.asked, ...last.place.asked])],
+    },
+  };
+}
+
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -450,11 +488,11 @@ export function readWish(
   if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
   const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
-  if (maySponsor && placed && endingPlace(placed, home)) {
+  if (maySponsor && placed && endingPlaces(placed, home)) {
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  const at = endingPlace(rest, home);
+  const at = endingPlaces(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;

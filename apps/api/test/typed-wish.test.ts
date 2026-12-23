@@ -590,8 +590,6 @@ describe('readWish (#890)', () => {
     'junior or senior software engineer',
     'junior/mid software engineer',
     // Two places, or one we don't know.
-    'software engineer in Seattle or Austin',
-    'software engineer Seattle and Austin',
     'software engineer in London, Ontario',
     'software engineer in Paris, Texas',
     'software engineer in test',
@@ -611,5 +609,45 @@ describe('readWish (#890)', () => {
     'work',
   ])('leaves "%s" as typed', (typed) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});
+
+describe('two places (#940)', () => {
+  it.each([
+    [
+      'software engineer New York or New Jersey',
+      'New York or New Jersey',
+      ['New York', 'New Jersey'],
+    ],
+    ['software engineer in NY or NJ', 'NY or NJ', ['NY', 'NJ']],
+    ['software engineer in Boston or Seattle', 'Boston or Seattle', ['Boston', 'Seattle']],
+    ['software engineer in Seattle or Austin', 'Seattle or Austin', ['Seattle', 'Austin']],
+    ['software engineer Seattle and Austin', 'Seattle or Austin', ['Seattle', 'Austin']],
+    [
+      'software engineer in Boston, Denver or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver', 'Seattle'],
+    ],
+    [
+      'software engineer near Boston or Seattle',
+      'Boston or Seattle',
+      ['near Boston', 'near Seattle'],
+    ],
+    ['software engineer Dallas/Austin', 'Dallas or Austin', ['Dallas', 'Austin']],
+  ])('reads both in "%s"', (typed, name, places) => {
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', country: 'US' });
+    expect(understood).toEqual({ place: name });
+    for (const place of places) expect(call.place).toContain(place);
+  });
+
+  it.each([
+    'software engineer London or New York',
+    'software engineer remote or Boston',
+    'java or Boston',
+    'software engineer US or Canada',
+    'Bank of Boston or Seattle',
+  ])('reads no two places in "%s"', (typed) => {
+    expect(readWish(typed, ['US']).understood?.place ?? '').not.toMatch(/ or /);
   });
 });
