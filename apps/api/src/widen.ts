@@ -66,9 +66,10 @@ const OTHER_TRADE =
 /** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
 const UK_VISA =
   /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
+const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VISA.source}`, 'gi');
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
-  /(?<!\b(?:ads?|product|job|student|recruitment|media|private) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?)\b)/gi;
+  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|graduate|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -132,7 +133,10 @@ export function widened(query: string): string | undefined {
         `${NO_FIELD.test(whole.slice(0, at)) ? 'software ' : ''}developer${many}`,
     );
   }
-  line = line.replace(UK_VISA, 'visa sponsorship').replace(PLACEMENT, 'internship');
+  line = line
+    .replace(SPONSORS_UK, '$1 visas')
+    .replace(UK_VISA, 'visa sponsorship')
+    .replace(PLACEMENT, 'internship');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
