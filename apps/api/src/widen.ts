@@ -1,5 +1,5 @@
 import { TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END } from './typed-wish.js';
+import { HURRY_END, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
@@ -100,7 +100,7 @@ const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b(?: (?:jobs?|work)\b)?/gi;
 const VISA_TRANSFER =
   /\b(?:(?:h-?1b|visa)(?: visa)? transfers?|green ?card sponsor(?:ship|s|ed)?)\b/gi;
 const SIX_FIGURES =
-  /\b(?:(?:with|paying|making) )?(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
+  /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -155,8 +155,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   line = line.replace(NOT_REMOTE, 'onsite').replace(VISA_TRANSFER, 'visa sponsorship');
-  // A bare amount says no pay in India: thousands or lakhs.
-  const isSixFigures = take(SIX_FIGURES) && home[0] !== 'IN';
+  const isSixFigures = take(SIX_FIGURES);
   // Before "grads" goes, which is the level: "jobs for CS grads".
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(CODING_JOBS, (_, grads?: string) =>
@@ -204,13 +203,15 @@ export function widened(query: string, home: readonly string[] = []): string | u
   if (line === '' && (isNew || isContract)) line = 'jobs';
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
+  // A bare amount says no pay in India: thousands or lakhs.
+  const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
   // At the end: "looking for a …" is read only at the start.
   return (
     [
       line,
       isNew && !INTERNSHIP.test(line) && 'entry level',
       isContract && 'contract',
-      isSixFigures && 'over 100k',
+      isPaid && 'over 100k',
     ]
       .filter(Boolean)
       .join(' ')

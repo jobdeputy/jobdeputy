@@ -204,9 +204,19 @@ describe('a field of study, and what a job is not (#942)', () => {
   it('asks for six figures, except in India', () => {
     expect(widened('software engineer six figures', ['US'])).toBe('software engineer over 100k');
     expect(widened('software engineer six figures', ['IN'])).toBe('software engineer');
-    const over = widened('software engineer over six figures', ['US']) ?? '';
-    expect(readWish(over, ['US']).call).toMatchObject({
+    expect(widened('software engineer six figures in Bangalore', ['US'])).toBe(
+      'software engineer in Bangalore',
+    );
+    expect(widened('software engineer six figures in Austin TX', ['IN'])).toBe(
+      'software engineer in Austin TX over 100k',
+    );
+  });
+
+  it.each(['over', 'at least', 'paying over', 'with'])('reads "%s six figures"', (said) => {
+    const line = widened(`software engineer ${said} six figures in Seattle`, ['US']) ?? '';
+    expect(readWish(line, ['US']).call).toMatchObject({
       query: 'software engineer',
+      place: ['Seattle'],
       minPay: { amount: 100_000 },
     });
   });
