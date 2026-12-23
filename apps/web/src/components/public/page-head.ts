@@ -2,6 +2,7 @@ import { GUIDES, isGuide } from '@/components/public/guides.ts';
 import {
   ATS_PATH,
   BOT_PATH,
+  COVER_LETTER_PATH,
   CREDITS_PATH,
   PRIVACY_PATH,
   type PublicPath,
@@ -46,11 +47,13 @@ export function pageHead(path: '/' | PublicPath): PageHead {
           ? [copy.botPage.tabTitle, copy.botPage.intro]
           : path === ATS_PATH
             ? [copy.atsPage.tabTitle, copy.atsPage.metaDescription]
-            : path === CREDITS_PATH
-              ? [copy.creditsPage.tabTitle, copy.creditsPage.intro]
-              : isGuide(path)
-                ? [GUIDES[path].tabTitle, GUIDES[path].metaDescription]
-                : [copy.helpPage.tabTitle, copy.helpPage.intro];
+            : path === COVER_LETTER_PATH
+              ? [copy.coverLetterPage.tabTitle, copy.coverLetterPage.metaDescription]
+              : path === CREDITS_PATH
+                ? [copy.creditsPage.tabTitle, copy.creditsPage.intro]
+                : isGuide(path)
+                  ? [GUIDES[path].tabTitle, GUIDES[path].metaDescription]
+                  : [copy.helpPage.tabTitle, copy.helpPage.intro];
   return {
     title: fill(copy.nav.pageTitle, { page: title }),
     description,

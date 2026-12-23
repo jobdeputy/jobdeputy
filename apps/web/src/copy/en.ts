@@ -111,14 +111,14 @@ export const en = {
       },
       coverLetter: {
         name: 'Cover letter',
-        line: 'A first draft from your résumé and the job post, in your voice.',
+        line: 'A first draft from your résumé and the job post: your own lines, nothing made up.',
         steps: [
           'Reading the job post',
-          'Picking 3 wins from your résumé',
-          'Writing it in your voice',
-          'Draft ready for you to edit',
+          'Finding the skills they ask for on your résumé',
+          'Writing it in the tone you choose',
+          'Draft ready for you to finish',
         ],
-        soon: 'Coming soon',
+        cta: 'Write a cover letter',
       },
       templates: {
         name: 'Résumé templates',
@@ -3947,7 +3947,7 @@ export const en = {
     /** The landing's Free tools column: the ATS checker (a link), then the tools on the way. */
     tools: { title: 'Free tools', label: 'Free tools' },
     soon: {
-      items: ['Cover letter', 'Résumé templates'],
+      items: ['Résumé templates'],
       tag: 'Soon',
     },
     help: 'Help',
@@ -3957,6 +3957,8 @@ export const en = {
     credits: 'Credits',
     /** #561: the free ATS checker, first in the Free tools column. */
     atsChecker: 'ATS checker',
+    /** #773: the free cover letter, second in the Free tools column. */
+    coverLetter: 'Cover letter',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /**
@@ -4742,6 +4744,115 @@ export const en = {
         'Yes: 3 checks without an account, and unlimited checks with a free account.',
       ],
     ],
+  },
+  /**
+   * #773: the free cover letter page (`/cover-letter`): no AI, made on the device from the résumé
+   * and the job post (lib/cover-letter-draft.ts). Each tone's sentences have `{slots}`; a sentence
+   * whose fact the résumé or post lacks is left out, and what only the person knows is a `[gap]`.
+   */
+  coverLetterPage: {
+    /** The tab's title (App adds " · JobDeputy"). */
+    tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',
+    metaDescription:
+      'Free cover letter maker. Your résumé and the job post become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
+    eyebrow: 'Free cover letter',
+    titleLines: ['A cover letter in a minute.', 'True to your résumé.'],
+    subline:
+      'Your deputy writes it from your résumé and the job post: the role, the skills they ask for, the lines that prove them. You finish it.',
+    trust: ['Free', 'No AI, nothing made up', 'Stays on your device'],
+    deputy: {
+      idle: ['Hand me your résumé and the job.', 'Ready'],
+      reading: ['Reading the file…', 'Reading'],
+      ready: ['Got it. Now the job post.', 'Résumé in'],
+      done: ['Here’s your draft. Fill the gaps.', 'Draft ready'],
+      limit: ['Sign up free and I’ll keep writing.', 'Free letters used'],
+      problem: ['I couldn’t read that one.', 'Stuck'],
+    },
+    stepResume: 'Your résumé',
+    stepJob: 'The job post',
+    jobLabel: 'Paste the job post',
+    jobPlaceholder: 'Paste the whole post: the title, the company and what they ask for.',
+    jobNeeded: 'Paste the job post, so the letter can name the role and its skills.',
+    make: 'Write my letter',
+    left: { one: '1 free letter left', other: '{count} free letters left' },
+    /** Fixes for what was read, kept when the tone changes. */
+    companyLabel: 'Company',
+    roleLabel: 'Role',
+    toneLabel: 'Tone',
+    tones: {
+      formal: {
+        name: 'Formal',
+        line: 'Classic and measured.',
+        opening:
+          'I am writing to apply for the {role} position at {company}. My experience matches what the role asks for, and I would welcome the chance to contribute.',
+        current: 'In my current role as {title}, I work on much of what this position involves.',
+        skill: 'For {skill}, my résumé shows that I {evidence}.',
+        skillsListed: 'I also bring experience with {skills}.',
+        gap: '{skill}',
+        closing:
+          'Thank you for considering my application. I would welcome the opportunity to discuss how I could contribute to {company}.',
+      },
+      warm: {
+        name: 'Warm',
+        line: 'Friendly, still professional.',
+        opening:
+          'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
+        current:
+          'Right now I work as {title}, and I enjoy exactly the kind of work this role describes.',
+        skill: 'You’re looking for {skill}: I {evidence}.',
+        skillsListed: 'I’m also at home with {skills}.',
+        gap: '{skill}',
+        closing:
+          'Thank you for reading. I’d be glad to talk about what I could bring to {company}.',
+      },
+      short: {
+        name: 'Short',
+        line: 'Three short paragraphs, for tight forms.',
+        opening: 'I’m applying for the {role} role at {company}.',
+        current: 'I currently work as {title}.',
+        skill: 'For {skill}, I {evidence}.',
+        skillsListed: 'I also work with {skills}.',
+        gap: '{skill}',
+        closing: 'Thank you for your time. I’d welcome a conversation.',
+      },
+    },
+    /** What's shown where only the person can write it. */
+    gaps: {
+      company: '[the company]',
+      role: '[the role]',
+      skill: '[How you’ve used {skill}, or how you’re learning it]',
+      name: '[Your name]',
+    },
+    designLabel: 'Design',
+    /** #773, #602: the shared designs (packages/shared document-designs.ts). */
+    designs: {
+      classic: { name: 'Classic', line: 'Arial, quiet and plain.' },
+      modern: { name: 'Modern', line: 'Calibri, a green rule under your name.' },
+      compact: { name: 'Compact', line: 'Georgia, tighter spacing, name in capitals.' },
+    },
+    previewLabel: 'Your letter',
+    editLabel: 'Paragraph {n}',
+    gapsLeft: {
+      one: '1 gap to fill in before you send it',
+      other: '{count} gaps to fill in before you send it',
+    },
+    gapsNone: 'No gaps left. Read it once more, then send it.',
+    honesty:
+      'Your deputy only writes about skills your résumé shows, using your own lines. Everything else is yours to fill in.',
+    copyText: 'Copy text',
+    copied: 'Copied',
+    print: 'Download PDF',
+    printHint: 'Opens your browser’s print window: choose “Save as PDF”.',
+    startAgain: 'Write another letter',
+    limitTitle: 'You’ve used your 3 free letters.',
+    limitLine:
+      'Sign up free to keep writing letters, and to let your deputy tailor your résumé and letter for each job.',
+    getStarted: 'Get started free',
+    haveAccount: 'Already have an account?',
+    signIn: 'Sign in',
+    signupSmall: 'Free to start · No card needed',
+    /** From the ATS checker's report (#773: the same résumé and post carried across). */
+    fromAts: 'Write a cover letter for this job',
   },
   /**
    * #376: the credits page (`/credits`), linked from the footer: the credits the job-title lists

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
-import { ATS_PATH } from '@/components/public/public-paths.ts';
+import { ATS_PATH, COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -94,9 +94,13 @@ export function FreeTools() {
             shown={shown}
             done={done}
           >
-            <span className="justify-self-start rounded-full border border-line px-3 py-1.5 text-sm font-semibold text-ink-soft">
-              {text.coverLetter.soon}
-            </span>
+            <a
+              href={COVER_LETTER_PATH}
+              onClick={(event) => followLink(event, COVER_LETTER_PATH)}
+              className={cn(buttonVariants(), 'justify-self-start')}
+            >
+              {text.coverLetter.cta}
+            </a>
           </ToolCard>
           <ToolCard
             dot="bg-blue"

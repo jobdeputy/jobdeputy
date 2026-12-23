@@ -21,6 +21,8 @@ export const BOT_PATH = CRAWLER_PAGE_PATH;
 export const CREDITS_PATH = '/credits';
 /** #561: the free ATS checker. */
 export const ATS_PATH = '/ats-checker';
+/** #773: the free cover letter maker. */
+export const COVER_LETTER_PATH = '/cover-letter';
 /** #788: the guide to using JobDeputy from Claude. */
 export const GUIDE_CLAUDE_PATH = '/job-search-with-claude';
 /** #788: the guide to using JobDeputy from Cursor, VS Code, Codex and other MCP apps. */
@@ -58,6 +60,7 @@ export const PUBLIC_PATHS = [
   BOT_PATH,
   CREDITS_PATH,
   ATS_PATH,
+  COVER_LETTER_PATH,
   ...GUIDE_PATHS,
 ] as const;
 export type PublicPath = (typeof PUBLIC_PATHS)[number];

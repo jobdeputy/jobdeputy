@@ -18,6 +18,7 @@ import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.t
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
+import { CoverLetterPage } from '@/components/public/cover-letter-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
 import {
   ClaudeGuidePage,
@@ -31,6 +32,7 @@ import { PublicLayout } from '@/components/public/public-layout.tsx';
 import {
   ATS_PATH,
   BOT_PATH,
+  COVER_LETTER_PATH,
   CREDITS_PATH,
   GUIDE_CLAUDE_PATH,
   GUIDE_CODING_APPS_PATH,
@@ -184,7 +186,11 @@ export function App() {
       // signed in, it lands on the page asked for while signed out, if any (else Matches).
       if (returning) {
         // The ATS checker counts too: its free limit sends a check through the sign-up, to run there.
-        const back = email ? takeReturnTo((path) => isAppPage(path) || path === ATS_PATH) : null;
+        const back = email
+          ? takeReturnTo(
+              (path) => isAppPage(path) || path === ATS_PATH || path === COVER_LETTER_PATH,
+            )
+          : null;
         navigate(back ?? '/', { replace: true });
       }
       // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
@@ -532,6 +538,12 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
         signedIn={who === 'in'}
         {...(who === 'out' ? { control: auth } : {})}
       />
+    ) : page === COVER_LETTER_PATH ? (
+      <CoverLetterPage
+        key="cover-letter"
+        signedIn={who === 'in'}
+        {...(who === 'out' ? { control: auth } : {})}
+      />
     ) : page === CREDITS_PATH ? (
       <CreditsPage key="credits" />
     ) : page === GUIDE_CLAUDE_PATH ? (
@@ -548,8 +560,8 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <PublicLayout
         head={head}
         header={header}
-        colourFields={page === ATS_PATH}
-        wide={page === ATS_PATH}
+        colourFields={page === ATS_PATH || page === COVER_LETTER_PATH}
+        wide={page === ATS_PATH || page === COVER_LETTER_PATH}
       >
         {body}
       </PublicLayout>

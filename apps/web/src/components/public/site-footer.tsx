@@ -5,6 +5,7 @@ import { backToTop } from '@/components/landing/site-header.tsx';
 import { GUIDES } from '@/components/public/guides.ts';
 import {
   ATS_PATH,
+  COVER_LETTER_PATH,
   CREDITS_PATH,
   GUIDE_PATHS,
   HELP_PATH,
@@ -95,6 +96,9 @@ export function SiteFooter({
             <FooterColumn title={text.tools.title} label={text.tools.label}>
               <FooterLink href={ATS_PATH} compact>
                 {text.atsChecker}
+              </FooterLink>
+              <FooterLink href={COVER_LETTER_PATH} compact>
+                {text.coverLetter}
               </FooterLink>
               <ul className="grid">
                 {text.soon.items.map((name) => (
