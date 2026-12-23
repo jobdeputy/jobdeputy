@@ -167,6 +167,16 @@ describe('the catalog search (#608)', () => {
         software: [
           line('1', { workplace: 'hybrid', employmentType: 'full_time' }),
           line('2', { workplace: 'onsite', employmentType: 'contract' }),
+          // Temporary work is on a contract (#929).
+          line('21', { employmentType: 'temporary' }),
+          line('27', { title: 'Freelance Backend Engineer' }),
+          line('28', { title: 'Backend Engineer (Temporary, Remote)' }),
+          line('29', { title: 'Temporary/Seasonal Backend Engineer' }),
+          line('24', { title: 'High Temp Backend Engineer', employmentType: 'full_time' }),
+          line('25', { title: 'Backend Engineer PRN', employmentType: 'internship' }),
+          line('26', { title: 'Backend Engineer (Temp)', employmentType: 'full_time' }),
+          line('23', { title: 'Temporary Works Backend Engineer', employmentType: 'full_time' }),
+          line('22', { title: 'Full-Time Backend Engineer', employmentType: 'temporary' }),
           line('3', { title: 'Backend Engineer (Contract)' }),
           line('4', { title: 'Part-Time Backend Engineer' }),
           line('5'),
@@ -198,20 +208,35 @@ describe('the catalog search (#608)', () => {
       ids(await search({ country: 'US', query: 'backend engineer', ...asked })).sort();
     expect(await found({ workplace: 'hybrid' })).toEqual(['1']);
     expect(await found({ workplace: 'onsite' })).toEqual(['2']);
-    expect(await found({ employmentType: 'contract' })).toEqual(['13', '14', '2', '3', '8']);
-    expect(await found({ employmentType: 'part_time' })).toEqual(['10', '15', '4', '9']);
+    expect(await found({ employmentType: 'contract' })).toEqual([
+      '13',
+      '14',
+      '17',
+      '2',
+      '21',
+      '22',
+      '26',
+      '27',
+      '28',
+      '29',
+      '3',
+      '8',
+    ]);
+    expect(await found({ employmentType: 'part_time' })).toEqual(['10', '15', '25', '4', '9']);
     // Most jobs don't say: full time leaves out only those that say something else.
     expect(await found({ employmentType: 'full_time' })).toEqual([
       '1',
       '12',
       '15',
       '16',
+      '22',
+      '27',
       '5',
       '6',
       '7',
       '9',
     ]);
-    expect(await found({})).toHaveLength(17);
+    expect(await found({ limit: 50 })).toHaveLength(26);
   });
 
   it('finds a skill the job’s text asks for, after the titles, only when asked to (#909)', async () => {

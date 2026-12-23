@@ -39,3 +39,46 @@ describe('a letter from the job post alone (#602)', () => {
     },
   );
 });
+
+describe('the opening claims a fit only when the résumé shows one (#911)', () => {
+  const post =
+    'Acme is hiring a Backend Engineer. Requirements: TypeScript, PostgreSQL and Kubernetes.';
+  const fits =
+    'Alex Sample\nalex@example.com\nEXPERIENCE\nBackend Engineer, Globex\n' +
+    '• Built REST APIs in TypeScript.\n• Tuned PostgreSQL queries for reports.\n' +
+    '• Ran services on Kubernetes.';
+  const little =
+    'Sam Sample\nsam@example.com\nEXPERIENCE\nShop assistant, Mart\n• Served customers.';
+  // #911 review: the current-job sentence makes the same claim.
+  const claim = /experience matches|much of what this position|kind of work this role/i;
+
+  test('says the experience matches when every required skill is on the résumé', () => {
+    const text = draftLetter(fits, post, 'formal', t.tones.formal, t.gaps).paragraphs.join('\n');
+    expect(text).toMatch(claim);
+  });
+
+  test.each(['formal', 'warm', 'short'] as const)(
+    '%s: says no such thing on a résumé that shows little of the post',
+    (tone) => {
+      const draft = draftLetter(little, post, tone, t.tones[tone], t.gaps);
+      expect(draft.paragraphs[0]).toContain('Backend Engineer');
+      expect(draft.paragraphs.join('\n')).not.toMatch(claim);
+    },
+  );
+
+  test('says no such thing while a required skill is missing, even with most of the rest', () => {
+    const most = fits.replace('\n• Ran services on Kubernetes.', '');
+    const draft = draftLetter(most, post, 'formal', t.tones.formal, t.gaps);
+    expect(draft.facts.missing).toBe('Kubernetes');
+    expect(draft.paragraphs.join('\n')).not.toMatch(claim);
+  });
+});
+
+describe('the page says the résumé is optional (#911)', () => {
+  test('its line under the title, the tab title and the description', () => {
+    for (const text of [t.subline, t.tabTitle, t.metaDescription])
+      expect(text).not.toMatch(/from your résumé and the job post|letter from your résumé/);
+    expect(t.subline).toMatch(/job post/);
+    expect(t.subline).toMatch(/Add your résumé/);
+  });
+});

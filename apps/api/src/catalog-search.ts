@@ -151,6 +151,17 @@ export const CONTRACT = new RegExp(
   'i',
 );
 
+/** What is temporary there is the work: "Temporary Works Engineer". */
+export const TEMPORARY_WORK = '(?:works?|structures?|power|housing|staffing)\\b';
+/**
+ * #929: temporary or freelance, said first or beside a mark: "Temporary Accountant",
+ * "Accountant (Temp, Remote)"; not "High Temp Materials".
+ */
+const TEMPORARY = new RegExp(
+  `^(?:temp(?:orary)?|freelancer?)\\b(?! ${TEMPORARY_WORK})|[[(,/–-] ?(?:temp(?:orary)?|freelancer?|c2c|1099)(?: ?[\\])/,–-]|$)`,
+  'i',
+);
+
 /** As its field or its title says. */
 function isOfType(
   { title, employmentType }: FoundJob,
@@ -159,8 +170,11 @@ function isOfType(
   if (asked === undefined) return true;
   // The field often gives only the hours: "Data Engineer (Contract)" is typed full time.
   const isContract = employmentType === 'contract' || CONTRACT.test(title);
-  if (asked === 'contract') return isContract;
   const said = typesInTitle(title);
+  // Temporary work is on a contract too (#929).
+  if (asked === 'contract') {
+    return isContract || employmentType === 'temporary' || TEMPORARY.test(title);
+  }
   if (asked === 'part_time') return employmentType === asked || said.includes(asked);
   if (isContract) return false;
   if (said.includes(asked)) return true;

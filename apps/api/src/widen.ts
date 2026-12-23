@@ -1,12 +1,93 @@
+import { TEMPORARY_WORK } from './catalog-search.js';
+import { HURRY_END } from './typed-wish.js';
+
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
+  // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
+  /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
+  /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
+  /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
+  /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
 ];
+/** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
+const POSTED =
+  // "Posted today", "in the last 24 hours"; not "USA Today".
+  /,? ?\b(?:(?:posted|added|listed) )?(?:(?<!\busa )today|yesterday|(?:in |within )?(?:the )?(?:this|last|past) (?:\d{1,3} |few )?(?:hours?|days?|weeks?|months?))\b/gi;
+/**
+ * #937: a student visa's right to work. CPT alone is a list of medical codes: "CPT auditor".
+ */
+const STUDENT_VISA =
+  /,? ?\b(?:(?:(?:for|on|with) )?(?:f-?1 )?(?:stem )?opt\b(?: ?(?:\/|or|and) ?cpt\b)?|(?:(?:for|on) (?:f-?1 )?|f-?1 )cpt\b(?: ?(?:\/|or|and) ?(?:stem )?opt\b)?|cpt ?(?:\/|or|and) ?(?:stem )?opt\b|cpt(?= (?:students?|visas?)\b))(?: (?:students?|visas?|candidates?|friendly|holders?)\b)?(?![ -](?:cod\w*|out)\b)(?!-in\b| in$)/gi;
 const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
+/** #929: other names for a job's level, its kind of contract and the work. */
+const STARTERS =
+  '(?:(?:new|recent|fresh|college|university|boot ?camp) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
+const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
+/**
+ * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
+ * thing asked for: "part time or freelance".
+ */
+const all = (words: string) =>
+  new RegExp(
+    `(,? ?\\b(?:or|and) |,? ?/ ?)?,? ?\\b(?:(?<!\\b(?:looking|searching|hunting) )(?:for|on|as)(?: an?)? )?${words}(?: only\\b)?(?: ?(?:or |/|, ?|and )?${words}(?: only\\b)?){0,3}( ?/ ?| (?:or|and)\\b)?`,
+    'gi',
+  );
+const OR = '(?: ?/ ?|, ?| (?:or|and) )';
+/** The filters' own word beside a new one says it twice: "freelance or contract". */
+const once = (known: string, words: string): [RegExp, string][] => [
+  [new RegExp(`\\b(?:${known})${OR}(?=${words})`, 'gi'), ''],
+  [new RegExp(`\\b(${words})${OR}(?:${known})\\b(?![- ]to\\b)`, 'gi'), '$1'],
+];
+const SAID_TWICE = [
+  ...once(
+    'junior|jr\\.?|entry[- ]level|(?:no|without|zero)(?: (?:prior|previous|work))? experience',
+    STARTERS,
+  ),
+  ...once('contract(?:or|ing)?', CONTRACTS),
+];
+const STARTER = all(STARTERS);
+const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
+/** "W2" says nothing of the job itself. */
+const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b)`);
+const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
+/** "No C2C or 1099", "no freshers": left out, and not asked for. */
+const REFUSED = `(?:${CONTRACTS}|w-?2\\b|${STARTERS})`;
+const RULED_OUT = new RegExp(
+  `,? ?\\b(?:no|not|non|without)[ -](?:(?:on|for|as) )?(?:an? )?(?:(?:contract(?:or|ing)?|junior|jr|entry[- ]level)(?: ?/ ?| or ))?${REFUSED}(?:(?: ?/ ?| or |,? and |, ?)(?:no )?${REFUSED}(?! only\\b)|(?: ?/ ?| or )(?:contract(?:or|ing)?|junior|entry[- ]level)\\b(?! only\\b)){0,3}`,
+  'gi',
+);
+/** What may stand on the other side of "or": "part time or freelance". */
+const OTHER_SIDE = '(?:(?:part|full)[- ]time|remote|hybrid|on-?site|senior|mid[- ]level)';
+/** Either will do, and no filter asks for the other: "freelance or permanent". */
+const EITHER = new RegExp(
+  `,? ?\\b(?:(?:permanent|experienced)(?: ?/ ?| or )${REFUSED}|${REFUSED}(?: ?/ ?| or )(?:permanent|experienced)\\b)`,
+  'gi',
+);
+const SIDE_BEFORE = new RegExp(`\\b${OTHER_SIDE}$`, 'i');
+const SIDE_AFTER = new RegExp(`^ ?${OTHER_SIDE}\\b`, 'i');
+const ONLY = /\b(contract|(?:part|full)[- ]time|remote|junior|entry[- ]level) only\b/gi;
+/** Words before "programmer" that name no field: "senior programmer" is a software developer. */
+const NO_FIELD =
+  /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|on[- ]?site|(?:part|full)[- ]?time|mid(?:dle)?[- ]?level|intern(?:ship)?|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
+/** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
+const OTHER_TRADE =
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
+/** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
+const UK_VISA =
+  /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
+/** The job itself, not the work of an "internship program manager". */
+const INTERNSHIP =
+  /\binternships?\b(?! (?:(?:program(?:me)?s?|and|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/i;
+const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VISA.source}`, 'gi');
+/** #936: a student's year in work, not a "placement officer" or an "ad placement". */
+const PLACEMENT =
+  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -20,9 +101,62 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  * or nothing else.
  */
 export function widened(query: string): string | undefined {
-  let line = query;
-  const isNew = NO_EXPERIENCE.test(line);
-  if (isNew) line = line.replace(NO_EXPERIENCE, ' ');
+  // The search reads no brackets either: "engineer (no C2C)".
+  const typed = query
+    .replace(/[()[\]]/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  let line = typed;
+  /** Takes the words out, and says whether there were any. */
+  const take = (words: RegExp): boolean => {
+    const left = line.replace(words, ' ');
+    const isThere = left !== line;
+    line = left;
+    return isThere;
+  };
+  /** The same, and whether they are asked for: "part time or freelance" leaves the choice open. */
+  const takeAsked = (words: RegExp, asked: RegExp): boolean => {
+    let isAsked = false;
+    line = line.replace(
+      words,
+      (said: string, before = '', after = '', at: number, whole: string) => {
+        // "Portland OR c2c" is in Oregon.
+        const isOregon = /^,? ?OR $/.test(before) && /[a-z]/.test(whole);
+        const joined = isOregon ? '' : before;
+        const isKnown =
+          (!joined || SIDE_BEFORE.test(whole.slice(0, at))) &&
+          (!after || SIDE_AFTER.test(whole.slice(at + said.length)));
+        // "Data analyst or graduate engineer" is two jobs: as typed.
+        if (!isKnown) return said;
+        if (asked.test(said) && !/or|\//i.test(joined + after)) isAsked = true;
+        if (isOregon) return before;
+        return joined && after ? after : ' ';
+      },
+    );
+    return isAsked;
+  };
+  take(POSTED);
+  take(STUDENT_VISA);
+  line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
+  // Read at the end of the line alone, where the level goes below.
+  take(HURRY_END);
+  // Before "temporary" goes: a "temporary placement" is no internship.
+  line = line.replace(PLACEMENT, 'internship');
+  take(RULED_OUT);
+  take(EITHER);
+  for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
+  line = line.replace(ONLY, '$1');
+  const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
+  const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
+  if (!OTHER_TRADE.test(line)) {
+    line = line.replace(
+      PROGRAMMER,
+      (_, many: string, at: number, whole: string) =>
+        `${NO_FIELD.test(whole.slice(0, at)) ? 'software ' : ''}developer${many}`,
+    );
+  }
+  line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
@@ -44,9 +178,16 @@ export function widened(query: string): string | undefined {
   line = jobs
     .filter((job, at) => jobs.findIndex((one) => one.toLowerCase() === job.toLowerCase()) === at)
     .join(' or ');
-  // "Startups in Seattle" names a place and no work.
+  // "Fresher" alone, and "startups in Seattle", name no work.
+  if (line === '' && (isNew || isContract)) line = 'jobs';
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
-  if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
+  if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
-  return isNew ? `${line} entry level` : line;
+  return (
+    [line, isNew && !INTERNSHIP.test(line) && 'entry level', isContract && 'contract']
+      .filter(Boolean)
+      .join(' ')
+      // "Data contract" is a thing, and no kind of job.
+      .replace(/\b(data|government|general|smart) contract$/i, '$1, contract')
+  );
 }
