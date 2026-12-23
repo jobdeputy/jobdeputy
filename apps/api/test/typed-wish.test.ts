@@ -909,3 +909,13 @@ describe("a state's code in small letters, last (#959)", () => {
     expect(readWish('auditor ca', ['IN']).understood).toBeUndefined();
   });
 });
+
+it.each([
+  ['seattle java dev', 'java dev', 'Seattle'],
+  ['software dev ny', 'software dev', 'NY'],
+  ['seattle sde2', 'sde2', 'Seattle'],
+])('reads the place beside a short word: "%s" (#961)', (typed, query, place) => {
+  const wish = readWish(typed, ['US']);
+  expect(wish.call.query).toBe(query);
+  expect(wish.understood).toEqual({ place });
+});

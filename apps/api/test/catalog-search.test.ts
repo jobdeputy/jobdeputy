@@ -468,6 +468,37 @@ describe('the catalog search (#608)', () => {
     expect(await ids('sr')).toEqual(['1', '2', '4']);
   });
 
+  it('finds by "dev", "SDE2" and "AIML" what their full words find (#961)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Developer' }),
+          line('2', { title: 'Senior Java Engineer' }),
+          line('3', { title: 'Java Dev' }),
+          line('4', { title: 'SDE II' }),
+          line('5', { title: 'Software Engineer 2' }),
+          line('6', { title: 'AI/ML Engineer' }),
+          line('7', { title: 'DevOps Engineer' }),
+          line('8', { title: 'Business Development Manager' }),
+          line('9', { title: 'Developer Tools Manager' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('java dev')).toEqual(['1', '2', '3']);
+    expect(await ids('java devs')).toEqual(['1', '2', '3']);
+    expect(await ids('java developer')).toEqual(['1', '2', '3']);
+    expect(await ids('sde2')).toEqual(['4', '5']);
+    expect(await ids('aiml engineer')).toEqual(['6']);
+    // Other work, and other words.
+    expect(await ids('dev ops')).toEqual(['7']);
+    expect(await ids('business dev')).toEqual(['8']);
+    expect(await ids('dev tools')).toEqual(['9']);
+  });
+
   it('puts titles that name the saved role before newer ones that only have its words', async () => {
     const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
     const { search } = searcher(

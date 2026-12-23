@@ -265,9 +265,18 @@ const ONE_WAY: ReadonlyMap<string, string> = new Map([
   ['2', 'ii'],
   ['3', 'iii'],
 ]);
+/** "Java Dev" is a developer. Not "Business Dev", "Dev Ops" or a "Dev Manager". */
+const DEV =
+  /(?<=[\p{L}\p{N}+#)][ /-])(?<!\b(?:biz|business|corp|corporate|sales|product|people|r&d|research)[ -]?)\bdev(s?)\b(?![ -]?(?:ops|sec|rel|lead|manager|director|center|centre|tools?|kit|test|qa|environment|experience|infrastructure|platform|productivity)\b)/giu;
+/** #961: short words whose search finds few jobs, as most titles write them: "SDE2", "AIML". */
+const spelledOut = (text: string): string =>
+  text
+    .replace(DEV, 'developer$1')
+    .replace(/\b(swe|sde|sdet|sre|mle)([1-3])\b/gi, '$1 $2')
+    .replace(/\baiml\b/gi, 'ai ml');
 const plainWords = (text: string): string[] =>
   titleWords(
-    text
+    spelledOut(text)
       .replace(/\b(front|back)[ -]end\b/gi, '$1end')
       .replace(/\bdev[ -]ops\b/gi, 'devops')
       .replace(/\bquality assurance\b/gi, 'qa')
@@ -760,7 +769,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
       return { hasWords, rank };
     };
-    const typed = (search.query ?? '').replace(SEVERAL, '$1');
+    const typed = spelledOut(search.query ?? '').replace(SEVERAL, '$1');
     const asTyped = reader(typed);
     // #840: "data science" is a data scientist's too: that search is read as well.
     const doer = whoDoes(typed);
