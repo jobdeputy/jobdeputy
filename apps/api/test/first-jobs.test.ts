@@ -306,6 +306,12 @@ describe('GET /me/open-jobs (#875)', () => {
       'software engineer',
     ]);
 
+    // An employer's name read as a misspelling: as typed at last.
+    search.mockClear();
+    for (let i = 0; i < 3; i++) search.mockResolvedValueOnce(answer([]));
+    await route(typed({ query: 'Exxon Mobil software engineer no degree' }), deps);
+    expect(search.mock.calls.at(-1)?.[0].query).toBe('Exxon Mobil software engineer');
+
     // Jobs found: every word stays.
     search.mockClear();
     await route(typed({ query: 'django developer' }), deps);

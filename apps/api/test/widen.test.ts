@@ -6,6 +6,8 @@ describe('widened (#925)', () => {
     ['software engineer 5 years experience', 'software engineer'],
     ['software engineer with 5+ years of experience', 'software engineer'],
     ['software engineer, 3 yoe', 'software engineer'],
+    ["software engineer 5 years' experience", 'software engineer'],
+    ['software engineer 5 years’ experience', 'software engineer'],
     ['data analyst 0-2 years', 'data analyst'],
     ['5 years experience data analyst in Seattle', 'data analyst in Seattle'],
     ['software engineer no degree', 'software engineer'],

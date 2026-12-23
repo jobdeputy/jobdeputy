@@ -280,8 +280,9 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         // #902: only a search that finds nothing is read as misspelled; then (#925) without the
         // words no job lists.
         const right = respelled(asked.data.query);
-        const wide = widened(right ?? asked.data.query);
-        for (const line of [right, wide]) {
+        // The words as typed too: "Exxon Mobil" is no misspelling.
+        const lines = [right, right && widened(right), widened(asked.data.query)];
+        for (const line of new Set(lines)) {
           if (line === undefined) continue;
           const again = await answer(line);
           if (again.total === 0) continue;
