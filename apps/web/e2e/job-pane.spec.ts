@@ -129,8 +129,8 @@ test('a job added in Find jobs opens at its first step, and Back returns to Find
 test('a job kept from Find jobs’ open jobs is at its first step in Jobs for you', async ({
   page,
 }) => {
-  await open(page, 'search-role');
-  const jobs = page.getByRole('region', { name: 'Open jobs that fit' });
+  await open(page, 'search-role-jobs');
+  const jobs = page.getByRole('region', { name: /^23 open jobs for/ });
   await jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }).click();
   await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
   await openTab(page, 'Jobs for you');

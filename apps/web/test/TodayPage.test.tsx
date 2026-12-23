@@ -342,6 +342,42 @@ describe('Today', () => {
     expect(posts).toEqual(['/me/crawls']);
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
+
+  it.each([
+    [
+      'turned away',
+      () => {
+        throw new ApiError('too-many', { status: 429, code: 'daily-limit-reached' });
+      },
+      'You’ve used today’s links. More from midnight UTC.',
+    ],
+    [
+      'not brought by its search',
+      () => ({
+        crawlId: 'c1',
+        url: 'https://boards.greenhouse.io/fabrikam/jobs/4100001',
+        status: 'succeeded',
+        aiSource: 'none',
+        createdAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+        stats: { jobsFound: 1, jobsRelevant: 0 },
+      }),
+      /^Backend engineer, Platform wasn’t kept: /,
+    ],
+  ])('an open job %s: said in its own row (#875)', async (_, answer, words) => {
+    const { api } = await account();
+    await open(api);
+    const keep = await screen.findByRole('button', { name: /^Keep this job: .+ at Fabrikam$/ });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
+      method === 'POST' && path === '/me/crawls'
+        ? (answer() as never)
+        : request(method, path, body),
+    );
+    fireEvent.click(keep);
+    const said = await within(keep.closest('li') as HTMLElement).findByText(words);
+    expect(said.getAttribute('role')).toBe('alert');
+  });
 });
 
 async function jobsOf(api: FakeApi) {

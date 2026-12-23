@@ -75,6 +75,7 @@ import {
   waitingTailoringsQuery,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
+import type { Understood } from './open-jobs.ts';
 import type { AuditEntry } from './saved-by.ts';
 
 /** #674: when the fake's Claude saved for the person: a fixed day, so screenshots hold. */
@@ -1720,6 +1721,56 @@ export function createFakeApi({
               : [],
         } as T;
       }
+      if (path.startsWith('/me/open-jobs?') && method === 'GET') {
+        // #875: open jobs by the words typed, 20 at a time, as the API (synthetic employers).
+        const asked = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        const words = asked.get('query')?.trim() ?? '';
+        const offset = Number(asked.get('offset') ?? 0);
+        if (words === '' || words.length > 200 || !Number.isInteger(offset) || offset < 0) {
+          throw new ApiError('invalid', { status: 400 });
+        }
+        // Words that show each answer: too many a minute, the day's limit, the jobs unavailable.
+        if (/minute limit/i.test(words)) {
+          throw new ApiError('too-many', {
+            status: 429,
+            code: 'too-many-searches',
+            retryAfterSeconds: 40,
+          });
+        }
+        if (/daily limit/i.test(words)) {
+          throw new ApiError('too-many', {
+            status: 429,
+            code: 'daily-search-limit-reached',
+            retryAfterSeconds: 36_000,
+          });
+        }
+        if (/unavailable/i.test(words)) {
+          throw new ApiError('server', { status: 503, code: 'catalog-unavailable' });
+        }
+        const { rest, understood } = readWish(words);
+        const all = /nurse/i.test(words) ? [] : openJobsFor(rest);
+        const next = offset + OPEN_JOBS_PAGE;
+        const [settings, { roles: mine }, profile] = await Promise.all([
+          this.request<Record<string, unknown>>('GET', '/me/preferences/search'),
+          this.request<{ roles: { locations?: FakePlace[] }[] }>('GET', '/me/roles'),
+          this.request<{ location?: FakePlace }>('GET', '/me/profile').catch(() => undefined),
+        ]);
+        return {
+          jobs: all.slice(offset, next),
+          total: all.length,
+          countries: ['US'],
+          ...(next < all.length ? { nextOffset: next } : {}),
+          ...(understood ? { understood } : {}),
+          ...openJobsFilters(
+            settings,
+            [
+              ...mine.flatMap((role) => role.locations ?? []),
+              ...(profile?.location ? [{ country: profile.location.country }] : []),
+            ],
+            understood,
+          ),
+        } as T;
+      }
       if (path.startsWith('/me/employer-links?') && method === 'GET') {
         // #634: large employers to link to, six at a time, as the API (synthetic ones).
         const offset = Number(new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('offset'));
@@ -2208,6 +2259,91 @@ const FIRST_JOBS = [
     firstSeenAt: '2026-12-15T00:00:00.000Z',
   },
 ];
+
+type FakePlace = { city?: string; region?: string; country: string };
+
+/** #875: how many jobs a page of `GET /me/open-jobs` has, as the API's `SEARCH_PAGE`. */
+const OPEN_JOBS_PAGE = 20;
+
+/** #875: `GET /me/open-jobs`' jobs (synthetic), titled after the words typed: a page and 3 more. */
+function openJobsFor(words: string) {
+  const title = words.charAt(0).toUpperCase() + words.slice(1);
+  const teams = ['Data', 'Growth', 'Search', 'Mobile'];
+  const companies = ['Litware', 'Proseware', 'Contoso', 'Northwind', 'Fourth Coffee'];
+  return [
+    ...FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })),
+    ...teams.flatMap((team, t) =>
+      companies.map((companyName, c) => ({
+        title: `${title}, ${team}`,
+        companyName,
+        jobUrl: `https://boards.greenhouse.io/${companyName.toLowerCase().replace(/[^a-z]/g, '')}/jobs/42000${t}${c}`,
+        locations: [c % 2 === 0 ? 'Chicago, IL' : 'United States'],
+        workplace: c % 2 === 0 ? 'onsite' : 'remote',
+        postedAt: `2026-12-${String(14 - t).padStart(2, '0')}T00:00:00.000Z`,
+        firstSeenAt: '2026-12-14T00:00:00.000Z',
+      })),
+    ),
+  ];
+}
+
+/**
+ * #890: what is read out of the words typed, and the rest of them: a few of the API's rules
+ * (`apps/api/src/typed-wish.ts`), any words after "in" being the place.
+ */
+function readWish(words: string): { rest: string; understood?: Understood } {
+  const understood: Understood = {};
+  let rest = words;
+  const take = (pattern: RegExp) => {
+    const found = pattern.exec(rest);
+    if (found) rest = rest.replace(found[0], ' ').replace(/\s+/g, ' ').trim();
+    return found;
+  };
+  if (take(/\b(?:with )?(?:visa sponsorship|h-?1b)\b/i)) understood.sponsor = 'sponsors';
+  if (take(/\bhybrid\b/i)) understood.workplace = 'hybrid';
+  else if (take(/\bon-?site\b/i)) understood.workplace = 'onsite';
+  else if (take(/\bremote\b/i)) understood.remote = true;
+  if (take(/\b(?:entry level|junior)\b/i)) understood.level = 'junior';
+  else if (take(/\bmid[ -]?level\b/i)) understood.level = 'mid';
+  if (take(/\bcontract\b/i)) understood.employmentType = 'contract';
+  else if (take(/\bpart[ -]time\b/i)) understood.employmentType = 'part_time';
+  else if (take(/\bfull[ -]time\b/i)) understood.employmentType = 'full_time';
+  const place = take(/ in ([\p{L} ,]+)$/iu)?.[1];
+  if (place) understood.place = place.split(',', 1)[0] ?? place;
+  // Nothing but such words: searched as typed.
+  if (Object.keys(understood).length === 0 || /^(?:jobs?|roles?)?$/i.test(rest)) {
+    return { rest: words };
+  }
+  return { rest, understood };
+}
+
+/**
+ * #875: the saved filters used, as the API names them (`apps/api/src/saved-search.ts`): not those
+ * whose kind was typed.
+ */
+function openJobsFilters(
+  saved: Record<string, unknown>,
+  home: FakePlace[],
+  typed: Understood = {},
+) {
+  const own = (saved.locations ?? []) as FakePlace[];
+  const locations = typed.place ? [] : own.length > 0 ? own : home;
+  const all = {
+    countries: [...new Set(locations.map((place) => place.country))],
+    places: [
+      ...new Set(locations.map((p) => [p.city, p.region, p.country].filter(Boolean).join(', '))),
+    ],
+    workplace: typed.remote || typed.workplace ? undefined : saved.workplace,
+    employmentTypes: typed.employmentType ? undefined : saved.employmentTypes,
+    minPay: saved.minSalary,
+    levels: typed.level ? undefined : saved.seniority,
+    excludeWords: saved.excludeKeywords,
+    sponsorsOnly: (!typed.sponsor && saved.sponsorsOnly) || undefined,
+  };
+  const used = Object.entries(all).filter(
+    ([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0),
+  );
+  return used.length > 0 ? { savedFilters: Object.fromEntries(used) } : {};
+}
 
 /** #634: `GET /me/employer-links`' employers (synthetic). */
 const LARGE_EMPLOYERS = [

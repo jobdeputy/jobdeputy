@@ -25,6 +25,8 @@ export interface TodayItemProps {
   blocked?: boolean;
   /** The button opens a job's pane (else it acts here). */
   opens?: boolean;
+  /** What came of its button, where that is done here. */
+  note?: ReactNode;
   onAct: () => void;
 }
 
@@ -41,6 +43,7 @@ export function TodayItem({
   pendingLabel,
   blocked = false,
   opens = true,
+  note,
   onAct,
 }: TodayItemProps) {
   return (
@@ -82,6 +85,7 @@ export function TodayItem({
       >
         {action}
       </Button>
+      {note}
     </li>
   );
 }

@@ -1270,7 +1270,7 @@ export const en = {
         /** A LinkedIn link. */
         unreadable:
           'Your deputy can’t read this link: it reads public pages only, not LinkedIn. Paste the job’s text below, and it keeps the job with your link. It counts as one of today’s searches.',
-        role: 'Looks like a role: your deputy will show open jobs that fit what you are looking for.',
+        role: 'Looks like a role: your deputy will search the open jobs it already holds.',
       },
       /** It can't tell: the person says which, or gives less. */
       unclear: {
@@ -1287,15 +1287,43 @@ export const en = {
       },
       errors: { empty: 'Paste a link or a job’s text, or type a role.' },
     },
-    /** #851: a role typed in the box: where roles are set, then the open jobs that fit them. */
+    /** #875: a role typed in the box: the open jobs JobDeputy holds, searched by those words. */
     role: {
       submit: 'Show open jobs',
-      line: 'To search by role, set {link}.',
-      link: 'what you are looking for',
-      jobsLine:
-        'For the job titles you saved, not the words you typed. Keep the ones you like, and your deputy checks how well they fit.',
+      searching: 'Searching the open jobs…',
+      count: {
+        one: '{count} open job for “{words}”',
+        other: '{count} open jobs for “{words}”',
+      },
+      none: 'No open jobs for “{words}” right now. Try other words, or paste a company’s careers page.',
+      /** Some of the jobs held couldn't be read. */
+      partial: 'Some jobs couldn’t be read just now, so there may be more.',
+      /** #890: what was read out of the words typed; {list}: "Remote · Junior · Seattle". */
+      understood: 'Read as: {list}',
+      /** Jobs whose text or employer's record says so, by the API's name for the filter. */
+      sponsorNames: { sponsors: 'Sponsors visas' } as Record<string, string>,
+      /** What the person saved that the search used; {list}: "Remote, United States, senior". */
+      filters: {
+        line: 'Using your saved filters: {list}.',
+        change: 'Change them',
+        pay: 'pay from {amount} {currency} a {period}',
+        without: 'without “{word}”',
+        morePlaces: { one: '{count} more place', other: '{count} more places' },
+        moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
+      },
+      more: 'More',
+      moreLabel: 'More open jobs',
+      loadingMore: 'Loading more…',
+      moreFailed: 'More jobs didn’t load. Press More to try again.',
+      shown: '{count} of {total} shown',
       reading: 'Your deputy is reading {title}. It lands in Jobs for you in a moment.',
-      none: 'No other open jobs fit the job titles you saved right now.',
+      errors: {
+        /** Searches by words are limited a minute and a day (429). */
+        tooMany: 'Too many searches for now. Try again in {wait}.',
+        daily: 'You’ve reached today’s limit for searching by role. It resets tomorrow.',
+        words:
+          'Those words can’t be searched. Type a role in a few words, such as “data engineer”.',
+      },
     },
     /**
      * #385: add a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
@@ -1506,9 +1534,9 @@ export const en = {
       posted: 'Posted {date}',
       add: 'Keep this job',
       addLabel: 'Keep this job: {title} at {company}',
-      /** #851: kept, on Find jobs (Jobs for you has it now). */
-      kept: 'Kept',
-      keptLabel: 'Kept: {title} at {company}',
+      /** On Find jobs: the person has it already, in Jobs for you or in Applications. */
+      have: { kept: 'Kept', applied: 'Applied' },
+      haveLabels: { kept: 'Kept: {title} at {company}', applied: 'Applied: {title} at {company}' },
       adding: 'Keeping…',
       reading: 'Your deputy is reading {title}. It lands here in a moment.',
       /** Its search ended without it: closed meanwhile, or not a fit after all. */

@@ -144,6 +144,16 @@ describe('what is in the box, told apart by plain rules (#851)', () => {
     ['a tool that looks like a site', 'Node.js', role],
     ['such a tool in a role', 'ASP.NET/C# developer', role],
     ['another alphabet', 'データエンジニア', role],
+    // #890: a whole wish in one line.
+    ['a level in it', 'entry level data analyst', role],
+    ['how and where', 'remote software engineer in Seattle', role],
+    ['a place with its state', 'data engineer in Austin, TX', role],
+    ['sponsorship', 'software engineer that sponsors visas', role],
+    [
+      'all of them',
+      'remote entry level software engineer in San Francisco with visa sponsorship',
+      role,
+    ],
     // Not clear.
     ['two links', 'acme.com/jobs https://globex.example.com', links],
     ['two links on two lines', 'https://a.example.com\nhttps://b.example.com', links],

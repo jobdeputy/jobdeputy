@@ -1,0 +1,96 @@
+import { copy, fill, plural } from '@/copy/index.ts';
+import type { SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
+
+const { filters: text, sponsorNames } = copy.searchPage.role;
+const names = copy.profilePage.search;
+
+/** How many places, or words left out, are named before the rest are only counted. */
+const NAMED = 3;
+
+const lower = (word: string) => word.toLocaleLowerCase(copy.locale);
+
+/** A country's name in the page's language; its code when that is no country's. */
+function countryName(code: string): string {
+  try {
+    return new Intl.DisplayNames(copy.locale, { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The first few, then "2 more places". */
+function few(items: string[], more: { one: string; other: string }): string[] {
+  const rest = items.length - NAMED;
+  return rest > 0 ? [...items.slice(0, NAMED), plural(more, rest)] : items;
+}
+
+/**
+ * The places as the API writes them ("Austin, TX, US", "US"), in words: "Austin (TX)", "United
+ * States". A country is named only where the whole of it was searched: a place saved as just the
+ * country, or a country searched with no place in it.
+ */
+function placeNames(places: readonly string[], countries: readonly string[]): string[] {
+  const parts = places.map((place) => place.split(', '));
+  const narrowed = new Set(parts.flatMap((part) => (part.length > 1 ? [part.at(-1)] : [])));
+  const whole = [
+    ...parts.flatMap((part) => (part.length === 1 ? part : [])),
+    ...countries.filter((country) => !narrowed.has(country)),
+  ];
+  return [
+    ...new Set([
+      ...parts.flatMap((part) => {
+        const [first, ...rest] = part.slice(0, -1);
+        if (first === undefined) return [];
+        return [rest.length > 0 ? `${first} (${rest.join(', ')})` : first];
+      }),
+      ...whole.map(countryName),
+    ]),
+  ];
+}
+
+/**
+ * #875: the saved filters a search by typed words used, in one line's words ("Remote, United
+ * States, senior"); undefined when it used none.
+ */
+export function savedFiltersText(saved: SavedFilters | undefined): string | undefined {
+  if (!saved) return undefined;
+  const { minPay } = saved;
+  const parts = [
+    ...(saved.workplace ?? []).map((each) => names.workplaceNames[each] ?? each),
+    ...few(placeNames(saved.places ?? [], saved.countries ?? []), text.morePlaces),
+    ...(saved.employmentTypes ?? []).map((each) => lower(names.typeNames[each] ?? each)),
+    ...(saved.levels ?? []).map((each) => lower(names.levelNames[each] ?? each)),
+    ...(minPay
+      ? [
+          fill(text.pay, {
+            amount: new Intl.NumberFormat(copy.locale).format(minPay.amount),
+            currency: minPay.currency,
+            period: names.periods[minPay.period] ?? minPay.period,
+          }),
+        ]
+      : []),
+    ...(saved.sponsorsOnly ? [lower(sponsorNames.sponsors ?? '')] : []),
+    ...few(
+      (saved.excludeWords ?? []).map((word) => fill(text.without, { word })),
+      text.moreWords,
+    ),
+  ];
+  return parts.length > 0 ? parts.join(', ') : undefined;
+}
+
+/**
+ * #890: what was read out of the words typed ("Hybrid · Mid-level · Contract · Seattle"), in the
+ * same words as the saved filters; undefined when nothing was. What this page has no words for is
+ * not named, rather than shown as a code.
+ */
+export function understoodText(read: Understood | undefined): string | undefined {
+  const workplace = read?.remote ? 'remote' : read?.workplace;
+  const parts = [
+    workplace && names.workplaceNames[workplace],
+    read?.level && names.levelNames[read.level],
+    read?.employmentType && names.typeNames[read.employmentType],
+    read?.place,
+    read?.sponsor && sponsorNames[read.sponsor],
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
