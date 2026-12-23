@@ -111,7 +111,7 @@ export const en = {
       },
       coverLetter: {
         name: 'Cover letter',
-        line: 'A first draft from your résumé and the job post: your own lines, nothing made up.',
+        line: 'A first draft from the job post, and your résumé if you add it: your own lines, nothing made up.',
         steps: [
           'Reading the job post',
           'Finding the skills they ask for on your résumé',
@@ -5366,13 +5366,13 @@ export const en = {
   },
   coverLetterPage: {
     /** The tab's title (App adds " · JobDeputy"). */
-    tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',
+    tabTitle: 'Free cover letter maker: a letter from the job post, no AI',
     metaDescription:
-      'Free cover letter maker. Your résumé and the job post become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
+      'Free cover letter maker. The job post, and your résumé if you add it, become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
     eyebrow: 'Free cover letter',
     titleLines: ['A cover letter in a minute.', 'True to your résumé.'],
     subline:
-      'Your deputy writes it from your résumé and the job post: the role, the skills they ask for, the lines that prove them. You finish it.',
+      'Your deputy writes it from the job post: the role and the skills they ask for. Add your résumé and it quotes your own lines that prove them. You finish it.',
     trust: ['Free', 'Stays on your device'],
     deputy: {
       idle: ['Hand me your résumé and the job.', 'Ready'],

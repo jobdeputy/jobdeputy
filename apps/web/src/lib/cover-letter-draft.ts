@@ -43,9 +43,12 @@ export function countCoverLetter(
 
 /** One tone's sentences. `{slot}`s are filled; a sentence whose fact is missing is not used. */
 export interface ToneCopy {
-  /** Names the role and the company. Slots: {role}, {company}. */
+  /**
+   * Names the role and the company, and may say the experience fits: #911, only when the résumé
+   * shows most of what the post asks for and no required skill is missing. Slots: {role}, {company}.
+   */
   opening: string;
-  /** The same with no résumé: no claim about experience it hasn't seen. Slots: {role}, {company}. */
+  /** The same with no claim about experience: no résumé, or one that shows little of the post. */
   openingPost: string;
   /** The person now, from the résumé's latest title. Slot: {title}. */
   current: string;
@@ -293,8 +296,10 @@ export function draftLetter(
     return { facts: { ...facts, missing: null }, paragraphs, gaps: gapsIn(paragraphs) };
   }
 
+  // #911: the opening says the experience fits only when the résumé shows it.
+  const fits = ordered.length > 0 && matched.length * 2 >= ordered.length && missing === null;
   const sentences: Record<Part, string[]> = {
-    opening: [fillSlots(tone.opening, slot)],
+    opening: [fillSlots(fits ? tone.opening : tone.openingPost, slot)],
     current: person.title ? [fillSlots(tone.current, { title: person.title })] : [],
     skills: quoted,
     gap: missing ? [fillSlots(tone.gap, { skill: fillSlots(gaps.skill, { skill: missing }) })] : [],
