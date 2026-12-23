@@ -199,6 +199,20 @@ describe('readWish (#890)', () => {
     ['software engineer $60/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
     ['software engineer 45 per hour', 'US', { amount: 45, currency: 'USD', period: 'hour' }],
     ['software engineer £60k', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer $12k/month', 'US', { amount: 12_000, currency: 'USD', period: 'month' }],
+    [
+      'software engineer ₹50,000 per month',
+      'IN',
+      { amount: 50_000, currency: 'INR', period: 'month' },
+    ],
+    ['software engineer between $100k and $150k', 'US', yearly(100_000)],
+    ['software engineer between 100 and 150k', 'US', yearly(100_000)],
+    ['software engineer and $150k', 'US', yearly(150_000)],
+    ['software engineer starting at $150k', 'US', yearly(150_000)],
+    ['software engineer around $150k', 'US', yearly(150_000)],
+    ['software engineer $150k USD', 'US', yearly(150_000)],
+    ['software engineer 100k USD', 'GB', yearly(100_000)],
+    ['software engineer USD 150,000 per year', 'GB', yearly(150_000)],
     ['software engineer 60k', 'GB', yearly(60_000, 'GBP')],
     ['software engineer 20 lpa', 'IN', yearly(2_000_000, 'INR')],
   ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
@@ -206,6 +220,11 @@ describe('readWish (#890)', () => {
       call: { query: 'software engineer', minPay },
       understood: { minPay },
     });
+  });
+
+  it('reads pay after another number (#921)', () => {
+    const { call } = readWish('python and 5 years experience $150k', ['US']);
+    expect(call).toEqual({ query: 'python and 5 years experience', minPay: yearly(150_000) });
   });
 
   it('reads pay beside the other filters, in the currency of the place typed (#921)', () => {
@@ -225,6 +244,8 @@ describe('readWish (#890)', () => {
     ['software engineer under 100k', 'US'],
     ['software engineer up to $150k', 'US'],
     ['401k analyst', 'US'],
+    ['software engineer $800 a day', 'US'],
+    ['software engineer $3k per week', 'US'],
     ['4k video engineer', 'US'],
     ['software engineer $60', 'US'],
     ['software engineer 2', 'US'],
