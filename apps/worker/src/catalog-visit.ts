@@ -30,9 +30,9 @@ import {
   hostChecked,
   hostTimedOut,
   isLaunched,
-  launchKey,
   type JobWrite,
   launchedTexts,
+  launchKey,
   linkReposts,
   NeverReadError,
   newestPosting,
@@ -597,6 +597,12 @@ export async function runVisit(
   let launchLeft = false;
   /** #974: the launch all of the board's stored jobs are now marked for. */
   let launchDone: string | undefined;
+  /**
+   * #974: the board's jobs were marked for another launch than the switches describe. This visit
+   * may store jobs that want no text now, so the mark goes: the same launch, set again later, marks
+   * them.
+   */
+  let launchStale = false;
 
   /** The place this run has got to, for the visit's next run or (#444) the next visit. */
   const placeNow = (): VisitPlace => ({
@@ -661,6 +667,7 @@ export async function runVisit(
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
+      ...(launchStale ? { launchedFor: null } : {}),
       ...textsEnd(
         options.more === true && queuable(result.status ?? board.status),
         queuable(result.status ?? board.status),
@@ -814,6 +821,7 @@ export async function runVisit(
     return skip('settings_unreadable');
   }
   const [switches, costMode, tripped] = settings;
+  launchStale = board.launchedFor !== undefined && board.launchedFor !== launchKey(switches);
   const block = testBoard
     ? costMode === 'paused'
       ? ('cost_paused' as const)

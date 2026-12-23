@@ -1572,6 +1572,23 @@ describe('descriptions (#381)', () => {
     expect(w.calls.ended[0]).toMatchObject({ launchedFor: 'it:GB', detailsWanted: 0 });
   });
 
+  it('a list visit removes the mark of a launch that is over, and keeps one that is not (#974)', async () => {
+    const ended = async (switches: CatalogSwitches, launchedFor?: string) => {
+      const w = world({
+        switches,
+        board: launchedFor === undefined ? {} : { launchedFor },
+        answers: { [LIST]: page(['1']) },
+      });
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+      return w.calls.ended[0];
+    };
+    // Jobs stored while nothing is launched want no text: the same launch later marks them.
+    expect(await ended(ON, 'it:GB')).toMatchObject({ launchedFor: null });
+    expect(await ended(IT_ON, 'it:GB,US')).toMatchObject({ launchedFor: null });
+    expect(await ended(IT_ON, 'it:GB')).not.toHaveProperty('launchedFor');
+    expect(await ended(ON)).not.toHaveProperty('launchedFor');
+  });
+
   it('queues a details visit for a list-carried request its time did not reach', async () => {
     const w = world({
       board: { detailsRequested: ['job-1', 'job-2'] },

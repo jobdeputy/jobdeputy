@@ -281,6 +281,9 @@ describe('ending a visit (#372)', () => {
     const other = client();
     await other.store.endVisit(BOARD, OWN, { open: 2 });
     expect(update(other.input())).not.toContain('launchedFor');
+    const over = client();
+    await over.store.endVisit(BOARD, OWN, { launchedFor: null });
+    expect(update(over.input())).toMatch(/REMOVE .*launchedFor/);
   });
 
   it('queues a details visit at once for descriptions a run had no time for (#381)', async () => {
