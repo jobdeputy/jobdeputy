@@ -21,7 +21,10 @@ export function LogoMark({
       className={cn('size-6 shrink-0', className)}
     >
       <path
-        fill={onDark && nearBlack(logo.color) ? 'var(--color-paper)' : logo.color}
+        // A near-black brand takes the text colour: black by day, light at night (#602).
+        fill={
+          nearBlack(logo.color) ? (onDark ? 'var(--color-paper)' : 'var(--color-ink)') : logo.color
+        }
         d={logo.path}
       />
     </svg>

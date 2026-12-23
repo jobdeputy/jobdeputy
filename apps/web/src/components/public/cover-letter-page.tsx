@@ -141,8 +141,9 @@ function logOf(draft: Draft, toneName: string): string[] {
 function WrittenScene() {
   return (
     <div className="grid w-full gap-1.5 rounded-lg bg-white p-2.5 shadow-sm">
-      <span className="flex items-center justify-between gap-2 text-[0.6875rem] font-semibold text-ink">
-        {text.moreScenes.letter}
+      {/* Wraps the tag under the greeting in a narrow card, never the greeting itself. */}
+      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[0.6875rem] font-semibold text-ink">
+        <span className="whitespace-nowrap">{text.moreScenes.letter}</span>
         <span className="rounded-full bg-green-wash px-1.5 whitespace-nowrap text-green-ink">
           {text.moreScenes.written}
         </span>

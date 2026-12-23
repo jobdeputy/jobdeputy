@@ -524,8 +524,15 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
   // #408: the landing's header, its section links opening the home page there; signed out, Log
   // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
   const { auth, bar } = useSignInButtons();
+  // Every public page has the landing's day and night (kept between visits), with its toggle.
+  const [mode, toggleMode] = useDayNight();
   const header = (
-    <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
+    <SiteHeader
+      away
+      {...(who === 'out' ? { auth } : {})}
+      actions={who !== 'unknown'}
+      toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />}
+    />
   );
   const head = useMemo(() => pageHead(page), [page]);
   const body =
@@ -569,6 +576,7 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <PublicLayout
         head={head}
         header={header}
+        mode={mode}
         colourFields={TOOL_PAGES.has(page)}
         wide={TOOL_PAGES.has(page)}
         closing={TOOL_PAGES.has(page) && who === 'out' ? <ClosingCta auth={auth} /> : undefined}

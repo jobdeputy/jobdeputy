@@ -3,11 +3,7 @@ import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { AI_PROVIDER_LOGOS } from './brand-logos.ts';
 import { LogoMark } from './logo-marquee.tsx';
-import { TourScreen, type TourScreenName } from './matches-demo.tsx';
 import { SectionHeading } from './section-heading.tsx';
-
-/** The brand tints the steps' labels take in turn. */
-const TINTS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
 
 /**
  * The numbered dots, solid in turn. Their numbers are large text (19px bold), so 3:1 is enough:
@@ -97,32 +93,33 @@ export function Journey() {
                 on ? 'translate-y-0' : 'translate-y-6',
               )}
             >
-              <Scene index={index} on={on} still={still} className="rounded-none" />
+              <Scene
+                index={index}
+                on={on}
+                still={still}
+                soon={'soon' in step ? step.soon : undefined}
+                className="rounded-none"
+              />
               <div className="flex flex-1 flex-col gap-2.5 p-5 sm:p-6">
-                <p className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                {/* Every step's header the same: its number and what it does, on one line. */}
+                <p className="flex items-center gap-2.5 text-sm font-bold text-green-ink">
                   <span
                     aria-hidden="true"
                     className={cn(
-                      'grid size-7 place-items-center rounded-full text-[1.1875rem] leading-none font-bold',
+                      'grid size-7 shrink-0 place-items-center rounded-full text-[1.1875rem] leading-none font-bold',
                       DOTS[index % 3],
                     )}
                   >
                     {index + 1}
                   </span>
-                  <span className={cn('rounded-full px-2.5 py-1 text-ink', TINTS[index % 3])}>
-                    {step.label}
-                  </span>
-                  <span className="text-sm text-green-ink">{step.name}</span>
-                  {'soon' in step && (
-                    <span className="rounded-full bg-orange-soft px-2.5 py-1 text-ink">
-                      {step.soon}
-                    </span>
-                  )}
+                  <span className="truncate">{step.name}</span>
                 </p>
-                <h3 className="font-display text-[1.375rem] leading-tight tracking-[-0.02em] text-ink">
+                <h3 className="font-display text-[1.375rem] leading-tight tracking-[-0.02em] text-balance text-ink lg:min-h-[2lh]">
                   {step.title}
                 </h3>
-                <p className="text-[0.9375rem] leading-normal text-ink/70">{step.line}</p>
+                <p className="text-[0.9375rem] leading-normal text-ink/70 lg:min-h-[3lh]">
+                  {step.line}
+                </p>
                 <ul className="mt-auto flex flex-wrap gap-1.5 pt-1">
                   {step.chips.map((chip) => (
                     <li
@@ -165,17 +162,18 @@ function Scene({
   index,
   on,
   still,
+  soon,
   className,
 }: {
   index: number;
   on: boolean;
   still: boolean;
+  /** "Coming soon", on the picture's corner, so every step's header stays one line. */
+  soon?: string | undefined;
   className: string;
 }) {
   const scenes = [FindScene, ResumeScene, LetterScene, FillScene, InboxScene, TrackScene];
   const Body = scenes[index] ?? FindScene;
-  // #778: steps 1, 4, 5 and 6 show the app's own screens (the tour's), the rest their drawings.
-  const screen = TOUR[index];
   return (
     <div
       aria-hidden="true"
@@ -186,19 +184,15 @@ function Scene({
         className,
       )}
     >
-      {screen ? <TourScreen name={screen} play={on || still} /> : <Body />}
+      <Body />
+      {soon && (
+        <span className="absolute top-3 right-3 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-ink shadow-sm">
+          {soon}
+        </span>
+      )}
     </div>
   );
 }
-
-const TOUR: readonly (TourScreenName | undefined)[] = [
-  'fit',
-  undefined,
-  undefined,
-  'applications',
-  'email',
-  'shortlisted',
-];
 
 function Card({
   className,

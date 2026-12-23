@@ -11,6 +11,7 @@ import {
 import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthMode } from '@/components/landing/auth-button.tsx';
+import { SectionHeading } from '@/components/landing/section-heading.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { clearHandOvers } from '@/lib/tool-hand-over.ts';
@@ -729,15 +730,7 @@ function SectionHead({
   title: string;
   line: string;
 }) {
-  return (
-    <div className="grid justify-items-center gap-3 text-center">
-      <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-ink uppercase">{eyebrow}</p>
-      <h2 id={id} className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
-        {title}
-      </h2>
-      <p className="m-0 max-w-[60ch] text-lg text-ink/70">{line}</p>
-    </div>
-  );
+  return <SectionHeading id={id} eyebrow={eyebrow} title={title} body={line} />;
 }
 
 /** Each card's tint and glyph, in order (the ATS checker's five checks set the pattern). */
@@ -824,15 +817,7 @@ export function HowSteps({
       aria-labelledby={id}
       className="scroll-mt-28 grid gap-10 rounded-[36px] bg-paper-deep px-5 py-12 sm:px-10"
     >
-      <div className="grid justify-items-center gap-3 text-center">
-        <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-ink uppercase">
-          {text.howEyebrow}
-        </p>
-        <h2 id={id} className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
-          {text.howTitle}
-        </h2>
-        <p className="m-0 text-lg text-ink/70">{text.howLine}</p>
-      </div>
+      <SectionHeading id={id} eyebrow={text.howEyebrow} title={text.howTitle} body={text.howLine} />
       <ol className="m-0 grid list-none gap-6 p-0 md:grid-cols-3">
         {text.how3.map((step, index) => {
           const Scene = scenes[index];
@@ -986,6 +971,8 @@ export function DeputyMore({
   return (
     <section
       aria-labelledby={id}
+      // Dark by night too: the band keeps its day colours, so its light words stay readable.
+      data-keep-day=""
       className="relative isolate grid gap-8 overflow-hidden rounded-[36px] bg-ink px-6 py-10 text-paper sm:px-10 sm:py-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:items-center"
     >
       <div
@@ -997,13 +984,17 @@ export function DeputyMore({
         className="absolute -bottom-28 -left-20 -z-10 size-72 rounded-full bg-blue/25 blur-3xl"
       />
       <div className="grid content-start gap-4">
-        <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-soft uppercase">
+        {/* The landing's heading sizes, left-aligned on the dark band. */}
+        <p className="m-0 text-xs font-bold tracking-[0.08em] text-orange uppercase sm:text-[0.8125rem]">
           {text.moreEyebrow}
         </p>
-        <h2 id={id} className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
+        <h2
+          id={id}
+          className="m-0 font-display text-[clamp(1.875rem,5vw,2.5rem)] leading-[1.1] font-normal tracking-[-0.03em] text-balance"
+        >
           {text.moreTitle}
         </h2>
-        <p className="m-0 text-paper/75">{text.moreLine}</p>
+        <p className="m-0 text-base leading-normal text-on-ink-muted sm:text-lg">{text.moreLine}</p>
         <div aria-hidden="true" className="w-[150px] motion-safe:animate-ats-bob">
           <Panda className="w-full" pose="magic" alive />
         </div>
@@ -1086,9 +1077,7 @@ export function ToolFaq({
       aria-labelledby={id}
       className="scroll-mt-28 mx-auto grid w-full max-w-[860px] gap-3"
     >
-      <h2 id={id} className="m-0 mb-3 text-center font-display text-4xl font-normal">
-        {title}
-      </h2>
+      <SectionHeading id={id} title={title} className="mb-3" />
       {faq.map(([question, answer]) => (
         <details
           key={question}

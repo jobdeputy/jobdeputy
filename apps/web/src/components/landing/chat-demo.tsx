@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { ASSISTANT_THEMES } from './brand-logos.ts';
+import { useNightMode } from './day-night.tsx';
 import { LogoMark } from './logo-marquee.tsx';
 
 /** The conversation's beats, in milliseconds from the start of a screen. */
@@ -153,6 +154,7 @@ function ChatScreen({
   t: number;
   motion?: string | undefined;
 }) {
+  const night = useNightMode();
   const { demo } = copy.landing.integrations;
   const theme = ASSISTANT_THEMES[index];
   const chat = demo.chats[index];
@@ -212,7 +214,13 @@ function ChatScreen({
               style={{ backgroundColor: theme.reply, color: theme.replyText }}
             >
               <span className="grid size-[18px] place-items-center rounded-full bg-paper">
-                <img src="/jobdeputy-mark.svg" alt="" width="14" height="10" className="w-[14px]" />
+                <img
+                  src={night ? '/jobdeputy-mark-light.svg' : '/jobdeputy-mark.svg'}
+                  alt=""
+                  width="14"
+                  height="10"
+                  className="w-[14px]"
+                />
               </span>
               {demo.tool}
             </span>

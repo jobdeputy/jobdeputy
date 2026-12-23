@@ -43,7 +43,11 @@ export function SiteFooter({
   const text = copy.footer;
   const here = usePath().replace(/\/+$/, '');
   return (
-    <footer className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted">
+    // Dark by night too: inside a night page it keeps its day colours (tokens.css data-keep-day).
+    <footer
+      data-keep-day=""
+      className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted"
+    >
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-10 px-[17px] sm:px-[clamp(21px,4vw,55px)] md:flex-row md:justify-between md:gap-12">
         <div className="grid max-w-[320px] gap-3">
           {/* The brand straight on the ink: the light mark (a paper JD, the same panda) and light words.

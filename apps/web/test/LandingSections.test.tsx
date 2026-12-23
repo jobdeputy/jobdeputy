@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chipColours, edgeColour } from '../src/components/landing/strips.tsx';
+import { copy } from '../src/copy/index.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(cleanup);
@@ -78,6 +79,21 @@ describe('App (landing sections)', () => {
     expect(flow.querySelectorAll(':scope > div svg')).toHaveLength(0);
   });
 
+  it('answers storage in the FAQ as safe in the cloud, never naming a country or Region', () => {
+    const { items } = copy.landing.faq;
+    const storage = items.find((item) => item.question.startsWith('Who can see'));
+    expect(storage?.answer).toContain('stored safely in the cloud');
+    for (const item of items) expect(item.answer).not.toMatch(/United States|us-east|Region|AWS/);
+    for (const question of [
+      'How long does it take to set up?',
+      'Does it work for my field, not just tech?',
+      'What if I don’t like a tailored résumé?',
+      'Will my current employer find out I’m looking?',
+      'Can I use it outside the US?',
+    ])
+      expect(items.map((item) => item.question)).toContain(question);
+  });
+
   it('draws no black bar in the AI strip: a black brand’s edge is a soft grey', () => {
     expect(edgeColour('#0D0D0D')).toBe('var(--color-line-strong)');
     expect(edgeColour('#1B1A18')).toBe('var(--color-line-strong)');
@@ -113,7 +129,7 @@ describe('App (landing sections)', () => {
   it('tints a chip faintly in its app’s colour, with a softer border of it', () => {
     expect(chipColours('#4285F4')).toEqual({
       borderColor: 'color-mix(in srgb, #4285F4 80%, transparent)',
-      backgroundColor: 'color-mix(in srgb, #4285F4 10%, white)',
+      backgroundColor: 'color-mix(in srgb, #4285F4 10%, var(--color-white))',
     });
     expect(chipColours(undefined)).toBeUndefined();
   });

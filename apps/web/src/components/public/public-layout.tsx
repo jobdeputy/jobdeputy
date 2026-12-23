@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils.ts';
 export function PublicLayout({
   head,
   header,
+  mode = 'day',
   colourFields = false,
   wide = false,
   closing,
@@ -20,6 +21,8 @@ export function PublicLayout({
   head: PageHead;
   /** #408: the landing's header (`SiteHeader away`). */
   header: ReactNode;
+  /** Day or night (the header's toggle, day-night.tsx): the landing's night tokens apply inside. */
+  mode?: 'day' | 'night';
   /** The landing hero's soft colour fields behind the top of the page (the ATS checker). */
   colourFields?: boolean;
   /** The landing's width (max-w-6xl) instead of a text page's: the ATS checker's tool. */
@@ -41,8 +44,9 @@ export function PublicLayout({
   }, [head]);
   return (
     <div
+      data-mode={mode}
       className={cn(
-        'relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-background',
+        'relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-paper text-ink',
         // The tools follow the landing's colour flow (#602, #773): its cream shading down the page,
         // the same drifting washes behind every section, and its closing section.
         colourFields && FLOW_SHADE,

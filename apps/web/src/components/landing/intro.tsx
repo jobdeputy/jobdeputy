@@ -2,6 +2,8 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
+import { useNightMode } from './day-night.tsx';
+import { SectionHeading } from './section-heading.tsx';
 
 /**
  * "47 tabs open" (#778, remade in #602): the deputy's spell. The job hunt's mess piles up around
@@ -65,6 +67,7 @@ function spot(index: number): CSSProperties {
 }
 
 export function Intro() {
+  const night = useNightMode();
   const { intro } = copy.landing;
   const stage = useRef<HTMLDivElement>(null);
   const [started, setStarted] = useState(false);
@@ -176,22 +179,19 @@ export function Intro() {
 
   return (
     <section aria-labelledby="intro-title" className="bg-paper px-[21px] py-6 sm:px-6 sm:py-8">
-      <h2
+      <SectionHeading
         id="intro-title"
-        className="mx-auto max-w-[900px] text-center font-display text-[clamp(1.875rem,5vw,2.5rem)] leading-[1.1] tracking-[-0.03em] text-balance"
-      >
-        {intro.title}
-      </h2>
-      <p className="mx-auto mt-3.5 max-w-[680px] text-center text-base leading-normal text-pretty text-ink/65 sm:text-lg">
-        {intro.line}
-      </p>
+        eyebrow={intro.eyebrow}
+        title={intro.title}
+        body={intro.line}
+      />
       <p className="sr-only">{intro.summary}</p>
 
       <div
         ref={stage}
         data-phase={phase}
         data-testid="intro-stage"
-        className="intro-stage relative mx-auto mt-6 h-[760px] max-w-[1000px] sm:mt-8 lg:h-[540px]"
+        className="intro-stage relative mx-auto mt-6 h-[880px] max-w-[1060px] sm:mt-8 sm:h-[780px] lg:h-[450px]"
       >
         {/* The mess: each thing floats and jitters where it landed, then spins into the wand. */}
         {/* Gone once the spell has taken it: it shows only while it piles up and spins in. */}
@@ -229,13 +229,17 @@ export function Intro() {
           <div
             aria-hidden="true"
             className={cn(
-              'absolute inset-x-0 top-0 grid gap-2.5 rounded-2xl border border-line-soft bg-white p-4 shadow-[0_24px_60px_rgba(55,48,36,0.14)] sm:p-5 lg:top-[3%] lg:right-auto lg:left-[4%] lg:w-[58%]',
+              'absolute inset-x-0 top-0 grid gap-2 rounded-2xl border border-line-soft bg-white p-4 shadow-[0_24px_60px_rgba(55,48,36,0.14)] lg:top-[2%] lg:right-auto lg:left-0 lg:w-[66%]',
               !still && 'intro-spring',
             )}
           >
             <p className="m-0 flex items-center justify-between gap-2 text-sm font-semibold text-ink">
               <span className="flex items-center gap-2">
-                <img src="/jobdeputy-mark.svg" alt="" className="w-5" />
+                <img
+                  src={night ? '/jobdeputy-mark-light.svg' : '/jobdeputy-mark.svg'}
+                  alt=""
+                  className="w-5"
+                />
                 {intro.agentTitle}
               </span>
               <span
@@ -278,7 +282,7 @@ export function Intro() {
                 <div
                   key={row.role}
                   className={cn(
-                    'relative isolate flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2 text-sm',
+                    'relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-xl border border-line-soft bg-white px-3 py-1.5 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
                     !still && 'intro-pop',
                   )}
                 >
@@ -288,17 +292,22 @@ export function Intro() {
                     <span className="block truncate text-xs text-ink-soft">
                       {row.company} · {row.fit}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1 truncate text-[0.6875rem] text-ink-soft">
-                      <span className="grid h-3.5 w-2.5 shrink-0 place-items-center rounded-[2px] bg-danger-ink/80 text-[0.375rem] font-bold text-white">
-                        PDF
+                  </span>
+                  {/* In the middle: the résumé tailored for this role, and when it went. */}
+                  <span className="col-span-2 row-start-2 flex min-w-0 items-center gap-1.5 justify-self-start rounded-lg border border-line-soft bg-paper px-2 py-1 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-center">
+                    <span className="grid h-5 w-4 shrink-0 place-items-center rounded-[3px] bg-danger-ink/80 text-[0.4375rem] font-bold text-white">
+                      PDF
+                    </span>
+                    <span className="grid min-w-0 leading-tight">
+                      <span className="truncate text-[0.6875rem] font-semibold text-ink">
+                        {row.resume}
                       </span>
-                      <span className="truncate font-semibold text-ink">{row.resume}</span>·{' '}
-                      {row.sent}
+                      <span className="text-[0.625rem] text-ink-soft">{row.sent}</span>
                     </span>
                   </span>
                   <span
                     className={cn(
-                      'shrink-0 rounded-full px-2.5 py-1 text-xs font-bold',
+                      'col-start-2 row-start-1 shrink-0 justify-self-end rounded-full px-2.5 py-1 text-xs font-bold sm:col-start-3',
                       index === total - 1 ? 'bg-green-ink text-white' : 'bg-green-soft text-ink',
                     )}
                   >
@@ -306,7 +315,7 @@ export function Intro() {
                   </span>
                 </div>
               ) : (
-                <div key={row.role} className="h-[66px]" />
+                <div key={row.role} className="h-[86px] sm:h-[52px]" />
               ),
             )}
             <div
@@ -329,7 +338,7 @@ export function Intro() {
         )}
 
         {/* The deputy, wand towards the mess, his thought above him. */}
-        <div className="absolute right-[4%] bottom-0 grid w-[190px] justify-items-center gap-1 lg:top-[12%] lg:right-[4%] lg:bottom-auto lg:w-[270px]">
+        <div className="absolute right-[4%] bottom-0 grid w-[190px] justify-items-center gap-1 lg:top-[6%] lg:right-0 lg:bottom-auto lg:w-[270px]">
           <p
             key={thought}
             aria-hidden="true"
@@ -380,7 +389,7 @@ function MessItem({
     const { site, meta, flag } = item.tab;
     // A real browser tab with the page open under it: the site's icon, the job, its details.
     return (
-      <span className="intro-tilt block w-[150px] overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)] sm:w-[196px]">
+      <span className="intro-tilt block w-[140px] overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)] sm:w-[172px]">
         <span className="flex items-center gap-1.5 bg-paper-deep px-2 py-1 text-[0.5625rem] font-semibold text-ink-soft sm:text-[0.625rem]">
           {flag === 'loading' ? (
             <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-blue" />
@@ -411,7 +420,9 @@ function MessItem({
                     ? 'bg-orange-soft text-danger-ink'
                     : flag === 'Easy Apply'
                       ? 'bg-blue/15 text-ink'
-                      : 'bg-danger-ink text-white',
+                      : flag === 'Saved'
+                        ? 'bg-paper-deep text-ink'
+                        : 'bg-danger-ink text-white',
                 )}
               >
                 {flag}

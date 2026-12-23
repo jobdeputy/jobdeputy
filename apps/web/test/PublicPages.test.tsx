@@ -142,6 +142,34 @@ describe('the public pages (#304)', () => {
     }
   });
 
+  it('gives every public page the landing’s night, with its toggle, keeping the footer and dark band dark', async () => {
+    for (const path of ['/cover-letter', '/privacy']) {
+      localStorage.setItem('jd-landing-mode', 'night');
+      window.history.replaceState(null, '', path);
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelector('[data-mode="night"]'), path).not.toBeNull();
+      // The header's toggle turns it back to day, and the page follows.
+      const toggle = screen.getByRole('button', { pressed: true });
+      fireEvent.click(toggle);
+      expect(document.querySelector('[data-mode="night"]'), path).toBeNull();
+      expect(document.querySelector('[data-mode="day"]'), path).not.toBeNull();
+      // The footer keeps its day colours inside a night page, so it never turns light.
+      expect(document.querySelector('footer')?.hasAttribute('data-keep-day'), path).toBe(true);
+      unmount();
+      localStorage.removeItem('jd-landing-mode');
+    }
+    // The tool pages' dark band stays dark at night too.
+    localStorage.setItem('jd-landing-mode', 'night');
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const band = (
+      await screen.findByRole('heading', { name: copy.coverLetterPage.moreTitle })
+    ).closest('section');
+    expect(band?.hasAttribute('data-keep-day')).toBe(true);
+    localStorage.removeItem('jd-landing-mode');
+  });
+
   it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
     window.history.replaceState(null, '', '/cover-letter');

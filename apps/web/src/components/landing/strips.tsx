@@ -8,7 +8,8 @@ export function chipColours(colour: string | undefined) {
   if (!colour) return undefined;
   return {
     borderColor: `color-mix(in srgb, ${colour} 80%, transparent)`,
-    backgroundColor: `color-mix(in srgb, ${colour} 10%, white)`,
+    // The card colour, not white: it turns dark at night, so the chip's light words stay readable.
+    backgroundColor: `color-mix(in srgb, ${colour} 10%, var(--color-white))`,
   };
 }
 
@@ -43,6 +44,7 @@ export function IntegrationsStrip() {
     >
       <SectionHeading
         id="integrations-title"
+        eyebrow={integrations.eyebrow}
         title={integrations.title}
         accent
         body={integrations.body}

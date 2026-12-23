@@ -134,6 +134,7 @@ export const en = {
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
+      eyebrow: 'Works with your AI',
       title: 'Applying to 100 jobs manually?\nThose days are over.',
       body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
@@ -272,6 +273,7 @@ export const en = {
     },
     /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
     intro: {
+      eyebrow: 'Before your deputy',
       title: '47 tabs open. 5 résumé versions. Which one did you send?',
       line: 'JobDeputy handles all of it, so you don’t have to.',
       summary:
@@ -311,7 +313,7 @@ export const en = {
           site: 'Glassdoor',
           title: 'Acme reviews · Interviews',
           meta: '3.9 ★ · 412 reviews',
-          flag: '',
+          flag: 'Saved',
         },
         {
           site: 'Wellfound',
@@ -329,7 +331,7 @@ export const en = {
           site: 'Google',
           title: 'ai engineer jobs near me',
           meta: 'About 2,140,000 results',
-          flag: '',
+          flag: '9 tabs',
         },
       ],
       tabCalm: 'Applications · JobDeputy',
@@ -683,7 +685,32 @@ export const en = {
         {
           question: 'Who can see my résumé and personal details?',
           answer:
-            'Only you. Your data is kept in the United States and encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
+            'Only you. Your data is stored safely in the cloud, encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
+        },
+        {
+          question: 'How long does it take to set up?',
+          answer:
+            'A few minutes. Add the roles you want, upload your résumé and set your rules; your deputy starts finding roles straight away.',
+        },
+        {
+          question: 'Does it work for my field, not just tech?',
+          answer:
+            'Yes. It reads any company’s careers page and tailors from your own résumé, so it works for any role a company posts: engineering, sales, finance, healthcare and more.',
+        },
+        {
+          question: 'What if I don’t like a tailored résumé?',
+          answer:
+            'Edit any line, undo a change or keep your original. Nothing is used until you approve it.',
+        },
+        {
+          question: 'Will my current employer find out I’m looking?',
+          answer:
+            'No. Your deputy only reads public careers pages and never posts or shares your profile. An application goes out only when you click Submit.',
+        },
+        {
+          question: 'Can I use it outside the US?',
+          answer:
+            'Yes. It works in the US, the UK and India today, finding roles in your own country.',
         },
       ],
     },
