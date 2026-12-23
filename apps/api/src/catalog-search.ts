@@ -416,6 +416,14 @@ function whoDoes(query: string): string | undefined {
     .toLowerCase()
     .split(/[\s-]+/);
   const last = words.findLastIndex((word) => !isNoField(word));
+  // #969: a "junior developer", with no field named, is a software developer's level.
+  if (
+    /^(?:developer|programmer)s?$/.test(words[last] ?? '') &&
+    words.slice(0, last).every(isNoField)
+  ) {
+    const asked = [...words.slice(0, last), 'software developer', ...words.slice(last + 1)];
+    return [asked.join(' '), ...employer].join(' at ');
+  }
   // "Full" is no field in "full time", and is one in "full stack".
   for (let from = 0; from < last; from += 1) {
     const work = words.slice(from, last + 1).join(' ');
@@ -484,9 +492,81 @@ function besideName(asked: readonly string[], company: readonly string[]): strin
 
 /** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
 const holds = (text: readonly string[], asked: readonly string[]) =>
-  asked.every((word) =>
-    text.some((have) => (word.length <= 2 ? have === word : have.startsWith(word))),
-  );
+  asked.every((word) => text.some((have) => startsAs(have, word)));
+
+/** #966: words that only start like the one asked for: a "sales engineer" is no Salesforce engineer. */
+const ONLY_STARTS_LIKE: ReadonlyMap<string, RegExp> = new Map([
+  ['sales', /^salesforce/],
+  ['product', /^producti/],
+  ['java', /^javascript/],
+  ['react', /^reactor/],
+  ['intern', /^interna/],
+]);
+/** Whether a word is the one asked for, or starts with it; one of two letters is only itself. */
+const startsAs = (have: string, word: string): boolean =>
+  word.length <= 2
+    ? have === word
+    : have.startsWith(word) && ONLY_STARTS_LIKE.get(word)?.test(have) !== true;
+
+/**
+ * #967: one title an employer posts in several cities, a page apart, so it does not fill the first
+ * one. Each place in the order takes the first job whose title was not in the page before it, only
+ * among jobs that match equally well; with none left, the repeats in turns. Each stays a result.
+ */
+export function spread<T>(
+  ranked: readonly T[],
+  equal: (a: T, b: T) => boolean,
+  keyOf: (one: T) => string | undefined,
+): readonly T[] {
+  const out: T[] = [];
+  const keys: (string | undefined)[] = [];
+  const shownAt = new Map<string, number>();
+  const show = (one: T, key: string | undefined) => {
+    if (key) shownAt.set(key, out.length);
+    out.push(one);
+    keys.push(key);
+  };
+  /** Repeats waiting for their place, in order, by title: looked up, as there may be thousands. */
+  const held = new Map<string, { jobs: T[]; next: number }>();
+  const showHeld = (key: string): boolean => {
+    const waiting = held.get(key);
+    const one = waiting?.jobs[waiting.next];
+    if (waiting === undefined || one === undefined) return false;
+    waiting.next += 1;
+    if (waiting.next === waiting.jobs.length) held.delete(key);
+    show(one, key);
+    return true;
+  };
+  /** Only the title shown a page ago, and not since, can have its place again. */
+  const showFreed = () => {
+    for (;;) {
+      const at = out.length - SEARCH_PAGE;
+      const key = keys[at];
+      if (!key || shownAt.get(key) !== at || !showHeld(key)) return;
+    }
+  };
+  /** With nothing else left: in turns, the title shown longest ago first. */
+  const showRest = () => {
+    let turns = [...held.keys()].sort((a, b) => (shownAt.get(a) ?? 0) - (shownAt.get(b) ?? 0));
+    while (turns.length > 0) turns = turns.filter(showHeld);
+  };
+  let before: T | undefined;
+  for (const one of ranked) {
+    if (before !== undefined && !equal(before, one)) showRest();
+    before = one;
+    showFreed();
+    const key = keyOf(one);
+    const at = key ? shownAt.get(key) : undefined;
+    if (!key || at === undefined || out.length - at >= SEARCH_PAGE) show(one, key);
+    else {
+      const waiting = held.get(key);
+      if (waiting) waiting.jobs.push(one);
+      else held.set(key, { jobs: [one], next: 0 });
+    }
+  }
+  showRest();
+  return out;
+}
 
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
@@ -937,10 +1017,24 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
             2 * asTyped.rank(have),
             doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
           );
-    const ranked = found
+    // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
+    const [, employer = ''] = /^.* at (.+)$/i.exec(search.query ?? '') ?? [];
+    const nameWords = (name: string): string[] => {
+      const words = searchWords(name);
+      return words[0] === 'the' ? words.slice(1) : words;
+    };
+    // Joined, as "Core Weave" is CoreWeave; up to the end of a word of the name.
+    const atName = withoutFillers(nameWords(employer)).join('');
+    const elsewhere = ({ job }: Kept): number => {
+      if (atName === '') return 0;
+      const name = nameWords(job.companyName);
+      return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
+    };
+    const inOrder = found
       .map((entry) => ({
         entry,
         pay: pay(entry),
+        elsewhere: elsewhere(entry),
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
@@ -949,11 +1043,22 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .sort(
         (a, b) =>
           a.pay - b.pay ||
+          a.elsewhere - b.elsewhere ||
           a.inTitle - b.inTitle ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
       );
+    const ranked = spread(
+      inOrder,
+      (a, b) =>
+        a.pay === b.pay &&
+        a.elsewhere === b.elsewhere &&
+        a.inTitle === b.inTitle &&
+        a.named === b.named,
+      ({ entry: { job } }) =>
+        job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
+    );
     const offset = search.offset ?? 0;
     const end = offset + Math.min(search.limit ?? SEARCH_PAGE, SEARCH_PAGE_MAX);
     return {

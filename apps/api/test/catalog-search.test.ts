@@ -10,6 +10,7 @@ import {
   SEARCH_FAMILIES,
   SHORT_FORMS,
   searchWords,
+  spread,
   titleWords,
 } from '../src/catalog-search.js';
 
@@ -479,6 +480,144 @@ describe('the catalog search (#608)', () => {
     expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['7']);
   });
 
+  it('puts one title of an employer in several cities a page apart (#967)', async () => {
+    const two = (n: number) => String(n).padStart(2, '0');
+    const { search } = searcher(
+      published({
+        software: [
+          ...[1, 2, 3].map((n) =>
+            line(`0${n}`, { title: 'Support Engineer', companyName: 'Many Cities' }),
+          ),
+          ...Array.from({ length: 45 }, (_, i) =>
+            line(two(i + 4), { title: 'Support Engineer', companyName: `Employer ${i}` }),
+          ),
+          // A weaker match: never before a repeat that matches better.
+          line('90', { title: 'Engineer, Customer Support', companyName: 'Many Cities' }),
+        ],
+      }),
+    );
+    const found: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const page = await search({ country: 'US', query: 'support engineer', offset });
+      expect(page.total).toBe(49);
+      found.push(...page.jobs.map((job) => job.jobUrl.split('/').pop() ?? ''));
+      offset = page.nextOffset;
+    }
+    // Each is found once, and the weaker match is last.
+    expect(new Set(found).size).toBe(49);
+    expect(found).toHaveLength(49);
+    expect(found.at(-1)).toBe('90');
+    const [first = -1, second = -1, third = -1] = ['01', '02', '03'].map((id) => found.indexOf(id));
+    expect(first).toBe(0);
+    expect(second).toBeGreaterThanOrEqual(18);
+    expect(third - second).toBeGreaterThanOrEqual(18);
+  });
+
+  it('fills the places of the repeats it moves, one group of equal matches at a time (#967)', () => {
+    type One = { key: string | undefined; group: number; id: number };
+    const inOrder = (ones: readonly One[]) =>
+      spread(
+        ones,
+        (a, b) => a.group === b.group,
+        (one) => one.key,
+      );
+    let id = 0;
+    const many = (count: number, group: number, key?: string): One[] =>
+      Array.from({ length: count }, () => {
+        id += 1;
+        return { key: key ?? `other ${id}`, group, id };
+      });
+    // Three employers' batches first: each page has one of each.
+    const batches = [
+      ...many(20, 0, 'a'),
+      ...many(20, 0, 'b'),
+      ...many(20, 0, 'c'),
+      ...many(400, 0),
+    ];
+    const shown = inOrder(batches);
+    expect(shown).toHaveLength(batches.length);
+    expect(new Set(shown).size).toBe(batches.length);
+    for (let at = 0; at < 400; at += 20)
+      expect(new Set(shown.slice(at, at + 20).map((one) => one.key)).size).toBe(20);
+    expect(shown.slice(0, 3).map((one) => one.key)).toEqual(['a', 'b', 'c']);
+
+    // Ten of one title in the better group: in the next, only the last shown counts.
+    const groups = inOrder([...many(10, 0, 'a'), ...many(1, 1, 'a'), ...many(60, 1)]);
+    expect(groups.slice(0, 10).every((one) => one.group === 0)).toBe(true);
+    expect(groups.findLastIndex((one) => one.key === 'a')).toBe(29);
+
+    // Nothing else left: in turns.
+    expect(inOrder([...many(3, 0, 'a'), ...many(3, 0, 'b')]).map((one) => one.key)).toEqual([
+      'a',
+      'b',
+      'a',
+      'b',
+      'a',
+      'b',
+    ]);
+
+    // Nothing else to show, or no employer's name: the order as it was.
+    const alone = many(30, 0, 'a');
+    expect(inOrder(alone)).toEqual(alone);
+    const nameless = many(30, 0).map((one) => ({ ...one, key: undefined }));
+    expect(inOrder(nameless)).toEqual(nameless);
+  });
+
+  it('puts 50,000 jobs a page apart without comparing each with every repeat (#967)', () => {
+    let reads = 0;
+    const jobs = Array.from({ length: 50_000 }, (_, at) => ({
+      at,
+      key: at < 10_000 ? 'one title' : `title ${at % 10 === 0 ? at % 700 : at}`,
+    }));
+    const shown = spread(
+      jobs,
+      () => true,
+      (job) => {
+        reads += 1;
+        return job.key;
+      },
+    );
+    expect(new Set(shown).size).toBe(jobs.length);
+    expect(reads).toBe(jobs.length);
+  });
+
+  it('leaves out words that only start like the one asked for (#966)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Sales Engineer' }),
+          line('2', { title: 'Salesforce Engineer' }),
+          line('3', { title: 'Product Engineer' }),
+          line('4', { title: 'Production Engineer' }),
+          line('5', { title: 'Software Engineer, Developer Productivity' }),
+          line('6', { title: 'Java Engineer' }),
+          line('7', { title: 'JavaScript Engineer' }),
+          line('8', { title: 'Accountant', companyName: 'Salesforce' }),
+          line('9', { title: 'Software Engineer, Products' }),
+          line('10', { title: 'Reactor Operator' }),
+          line('11', { title: 'Accountant, Internal Audit' }),
+          line('12', { title: 'Accounting Internship' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sales engineer')).toEqual(['1']);
+    expect(await ids('product engineer')).toEqual(['3', '9']);
+    expect(await ids('java engineer')).toEqual(['6']);
+    expect(await ids('react')).toEqual([]);
+    expect(await ids('intern')).toEqual(['12']);
+    // Asked for themselves, or begun: each is found.
+    expect(await ids('salesforce')).toEqual(['2', '8']);
+    expect(await ids('salesf')).toEqual(['2', '8']);
+    expect(await ids('production engineer')).toEqual(['4']);
+    expect(await ids('javascript')).toEqual(['7']);
+    expect(await ids('eng')).toEqual(['1', '2', '3', '4', '5', '6', '7', '9']);
+  });
+
   it('reads short forms as the words they stand for, asked for or written in a title', async () => {
     const { search } = searcher(
       published({
@@ -774,9 +913,11 @@ describe('the catalog search (#608)', () => {
     expect(await found('product managers')).toEqual(['8']);
     for (const query of ['dev ops', 'dev-ops', 'devops jobs'])
       expect(await found(query), query).toEqual(['11']);
-    // One word stays what it says, and a plural finds no longer word.
-    for (const query of ['developer', 'developers'])
-      expect((await found(query)).sort(), query).toEqual(['2', '4', '9']);
+    // A plural finds no longer word, and a developer with no field named is a software one (#969).
+    for (const query of ['developer', 'developers', 'programmer'])
+      expect((await found(query)).sort(), query).toEqual(
+        query === 'programmer' ? ['1', '2', '6'] : ['1', '2', '4', '9'],
+      );
     expect((await found('engineer')).sort()).toEqual(['1', '3', '5']);
     expect(await found('systems analyst')).toEqual([]);
     expect(await found('jobs')).toEqual([]);
@@ -1076,6 +1217,86 @@ describe('the catalog search (#608)', () => {
     expect(await found('full stack developer')).toEqual(['12']);
     expect(await found('job developer')).toEqual(['7']);
     expect(await found('job coach')).toEqual([]);
+  });
+
+  it('reads a developer with no field named as a software developer too (#969)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Junior Software Engineer', postedAt: '2026-12-05' }),
+          line('2', { title: 'Junior Developer, Tools', postedAt: '2026-12-01' }),
+          line('3', { title: 'Junior Data Engineer' }),
+          line('4', { title: 'Junior Network Engineer' }),
+          line('5', { title: 'Software Engineer' }),
+          line('6', { title: 'Developer Advocate' }),
+          line('7', { title: 'Junior Software Engineer, Search', companyName: 'Databricks' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // The title with the word itself first.
+    for (const query of [
+      'junior developer',
+      'junior dev',
+      'junior developers',
+      'jr developer jobs',
+    ])
+      expect([(await found(query))[0], (await found(query)).sort()], query).toEqual([
+        '2',
+        ['1', '2', '7'],
+      ]);
+    expect(await found('junior developer at Databricks')).toEqual(['7']);
+    // A field named, or other work: as before.
+    expect(await found('junior java developer')).toEqual([]);
+    expect(await found('developer advocate')).toEqual(['6']);
+  });
+
+  it('shows the employer named after "at" first (#970)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Databricks Engineer', companyName: 'Credence' }),
+          line('2', { title: 'Software Engineer', companyName: 'Databricks' }),
+          line('3', { title: 'Product Manager', companyName: 'Databricks' }),
+          line('4', { title: 'Engineer, Databricks', companyName: 'Other' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of [
+      'jobs at Databricks',
+      'openings at databricks',
+      'jobs at Databricks Inc',
+    ]) {
+      const all = await found(query);
+      expect(all.slice(0, 2).sort(), query).toEqual(['2', '3']);
+      expect(all, query).toHaveLength(4);
+    }
+    expect((await found('engineer at Databricks'))[0]).toBe('2');
+    // However the name is written.
+    const names = searcher(
+      published({
+        software: [
+          line('1', { title: 'CoreWeave Engineer', companyName: 'Other' }),
+          line('2', { title: 'Engineer', companyName: 'CoreWeave' }),
+          line('3', { title: 'Engineer, Home Depot', companyName: 'Other' }),
+          line('4', { title: 'Engineer', companyName: 'The Home Depot' }),
+          line('5', { title: 'Engineer, Insight Architects', companyName: 'Other' }),
+          line('6', { title: 'Engineer', companyName: 'Insight Architects' }),
+        ],
+      }),
+    );
+    for (const [query, first] of [
+      ['engineer at Core Weave', '2'],
+      ['engineer at coreweave', '2'],
+      ['engineer at CoreWeave, Inc.', '2'],
+      ['engineer at Home Depot', '4'],
+      ['engineer at the Home Depot', '4'],
+      ['engineer at Insight Architects', '6'],
+    ] as const)
+      expect(ids(await names.search({ country: 'US', query }))[0], query).toBe(first);
+    // Without "at" it may be the skill: the titles that say it first, as before.
+    expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
   });
 
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {
