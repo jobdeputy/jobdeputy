@@ -76,7 +76,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(65);
+    expect(india).toHaveLength(67);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -879,6 +879,8 @@ const INDIA_559 = new Set([
   'Amdocs',
   'Thales UK',
   'BBC',
+  'Tata Elxsi',
+  'Sopra Steria',
 ]);
 
 describe('5 India addresses opened in a browser (#559)', () => {
@@ -1021,5 +1023,22 @@ describe('Thales UK and BBC in the UK', () => {
       ]),
     );
     expect([us['Thales UK'], us.BBC]).toEqual([undefined, undefined]);
+  });
+});
+
+/** #559: Tata Elxsi's and Sopra Steria's lists of India's jobs, opened on 2026-12-22. */
+describe('Tata Elxsi and Sopra Steria in India: lists that take no keywords', () => {
+  it('opens each list as it was opened, with or without keywords, at its India rank', () => {
+    for (const keywords of ['software engineer', undefined]) {
+      const india = Object.fromEntries(
+        largeEmployerBridges(
+          employersFor('IN', ALL, ABROAD_SITES),
+          keywords ? { keywords } : {},
+        ).map((l) => [l.company, l.url]),
+      );
+      expect(india['Tata Elxsi']).toBe('https://www.tataelxsi.com/careers/job-openings');
+      expect(india['Sopra Steria']).toBe('https://careers.soprasteria.in/jobs');
+    }
+    expect([IN_EMPLOYERS['Tata Elxsi'], IN_EMPLOYERS['Sopra Steria']]).toEqual([63, 97]);
   });
 });
