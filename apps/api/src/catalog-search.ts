@@ -207,6 +207,10 @@ const ONE_WAY: ReadonlyMap<string, string> = new Map([
   ['dotnet', '.net'],
   ['internship', 'intern'],
   ['internships', 'intern'],
+  // #827: a grade: "Data Scientist 2" is a "Data Scientist II".
+  ['1', 'i'],
+  ['2', 'ii'],
+  ['3', 'iii'],
 ]);
 const plainWords = (text: string): string[] =>
   titleWords(
@@ -218,7 +222,11 @@ const plainWords = (text: string): string[] =>
       .replace(/\bux\b/gi, 'user experience')
       .replace(/\binfosec\b/gi, 'information security')
       .replace(/\bappsec\b/gi, 'application security')
-      .replace(/\bvp\b/gi, 'vice president'),
+      .replace(/\bvp\b/gi, 'vice president')
+      .replace(/\bdot[ -]?net\b/gi, '.net')
+      .replace(/\b(node|react|vue)[ .]?js\b/gi, '$1')
+      .replace(/\bpen(?:etration)?[ -]?test(er|ing)?\b/gi, 'penetration test$1')
+      .replace(/\bdevrel\b/gi, 'developer relations'),
   ).map((word) => ONE_WAY.get(word) ?? word);
 
 /**
@@ -494,8 +502,18 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const typed = (search.query ?? '').replace(SEVERAL, '$1');
     const words = titleWords(typed);
     const query = queryWithoutFillers(typed);
-    const spelledQueries = SPELLINGS.map((_, at) => {
-      const asked = spelledWords(query, at);
+    const plain = plainAsked(typed);
+    // #827: a developer is an engineer in the spellings too: "golang developer" finds "Engineer (Go)".
+    const swapped = plain.alone
+      ? query
+      : query.replace(/\b(?:developer|engineer)\b/gi, (word) =>
+          word.toLowerCase() === 'developer' ? 'engineer' : 'developer',
+        );
+    const readings = [query, ...(swapped === query ? [] : [swapped])].flatMap((text) =>
+      SPELLINGS.map((_, at) => ({ text, at })),
+    );
+    const spelledQueries = readings.map(({ text, at }) => {
+      const asked = spelledWords(text, at);
       // What a spelling writes as two words stays together in the title: "sysadmin" is no
       // "Office Administrator" at "Cisco Systems".
       const pairs = asked.flatMap((word, i) => {
@@ -505,15 +523,16 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         const own = words.includes(word) && words.includes(next);
         return [{ word, next, own: own && !/^(?:systems|cyber)$/.test(word) }];
       });
-      return { asked, pairs };
+      return { asked, pairs, at, asTyped: text === query };
     });
     /** Whether the title has the words in a spelling that `allowed` lets it be read in. */
     const inOther = (
       { title, spelled, text }: Kept,
       company: boolean,
-      allowed: (at: number) => boolean = () => true,
+      allowed: (reading: (typeof spelledQueries)[number]) => boolean = () => true,
     ) =>
-      spelledQueries.some(({ asked, pairs }, at) => {
+      spelledQueries.some((reading) => {
+        const { asked, pairs, at } = reading;
         const other = spelled[at] ?? title;
         return (
           // "and" alone asks for a word this reading leaves out.
@@ -524,13 +543,13 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
               other.some((w, i) => w === word && other[i + 1]?.startsWith(next)),
           ) &&
           holds(company ? [...other, ...text.slice(title.length)] : other, asked) &&
-          allowed(at)
+          allowed(reading)
         );
       });
     // As written first: the other spellings only add jobs.
-    const inTitle = (have: Kept) => holds(have.title, words) || inOther(have, false);
+    const inTitle = (have: Kept) =>
+      holds(have.title, words) || inOther(have, false, ({ asTyped }) => asTyped);
     // #809: last, the same words written another way.
-    const plain = plainAsked(typed);
     const isPlain = (have: Kept, where: 'title' | 'text') =>
       plain.words.length > 0 &&
       (holdsPlain(have[where], plain.words) ||
@@ -542,9 +561,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       inARow(unlinked(have.title), plain.words) ||
       (!plain.alone && inARow(unlinked(have.plain?.title ?? []), plain.words)) ||
       // "Hospice RN" for "registered nurse".
-      inOther(have, false, (at) =>
-        inARow(have.spelled[at] ?? have.title, spelledQueries[at]?.asked ?? []),
-      );
+      inOther(have, false, ({ at, asked }) => inARow(have.spelled[at] ?? have.title, asked));
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
@@ -585,11 +602,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     );
     const hasWords = (have: Kept) =>
       holds(have.text, words) ||
-      inOther(have, true, (at) => {
+      isPlain(have, 'text') ||
+      inOther(have, true, ({ at }) => {
         const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
         return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
-      }) ||
-      isPlain(have, 'text');
+      });
     const matches = (have: Kept) => {
       const { job, facts } = have;
       return (
