@@ -1,46 +1,50 @@
 import { test } from '@playwright/test';
 
-// TEMPORARY (#778): measures frames per second on CI's Linux WebKit with each suspect turned off,
-// to find what starves the iPhone's rendering. Always passes; removed once read.
+// TEMPORARY (#778): frames per second on CI's Linux WebKit iPhone with each landing part hidden,
+// each in a fresh browser context so one stall can't carry into the next. Always passes; removed
+// once read.
+const HIDE = (selector: string) => `${selector}{display:none!important}`;
 const VARIANTS: [string, string][] = [
   ['baseline', ''],
-  ['no-animations', '*,*::before,*::after{animation:none!important;transition:none!important}'],
-  ['no-filter', '*,*::before,*::after{filter:none!important}'],
+  ['no-hero-film', HIDE('.hero-film')],
   [
-    'no-backdrop',
-    '*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
+    'no-hero',
+    HIDE('#hero-title') + HIDE('main > section:first-child, main > div > section:first-child'),
   ],
-  [
-    'no-film',
-    '[aria-label="How your deputy works"],section:first-of-type svg{display:none!important}',
-  ],
-  ['no-washes', '[style*="wash-drift"]{display:none!important}'],
-  ['no-gradients', '*,*::before,*::after{background-image:none!important}'],
-  ['no-shadows', '*,*::before,*::after{box-shadow:none!important}'],
-  [
-    'everything-off',
-    '*,*::before,*::after{animation:none!important;transition:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:none!important;box-shadow:none!important}',
-  ],
+  ['no-integrations', HIDE('#integrations')],
+  ['no-intro', HIDE('section:has(#intro-title)')],
+  ['no-journey', HIDE('#features, #how-it-works')],
+  ['no-tools', HIDE('#tools')],
+  ['no-companies', HIDE('section:has(#companies-title)')],
+  ['no-faq-closing', HIDE('#faq') + HIDE('section:has(#closing-title)')],
+  ['no-washes', HIDE('[style*="wash-drift"]')],
+  ['no-svg-filters', '[filter]{filter:none!important} svg filter{display:none!important}'],
+  ['only-header', HIDE('main') + HIDE('footer')],
 ];
-const PAGES = ['/privacy', '/help'];
 
-test.use({ bypassCSP: true });
-
-test('frame probe', async ({ page }, info) => {
+test('frame probe', async ({ browser }, info) => {
   test.skip(
     info.project.name !== 'iphone' || process.platform !== 'linux' || !process.env.JD_FRAME_PROBE,
     'CI iPhone only',
   );
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const lines: string[] = [];
-  const runs: [string, string, string][] = [
-    ...VARIANTS.map(([n, c]) => ['/', n, c] as [string, string, string]),
-    ...PAGES.map((p) => [p, 'baseline', ''] as [string, string, string]),
-  ];
-  for (const [path, name, css] of runs) {
-    await page.goto(path);
-    if (css) await page.addStyleTag({ content: css });
-    await page.waitForTimeout(800);
+  for (const [name, css] of VARIANTS) {
+    const context = await browser.newContext({ ...info.project.use, bypassCSP: true });
+    const page = await context.newPage();
+    if (css) {
+      await page.addInitScript((rule) => {
+        const add = () => {
+          const style = document.createElement('style');
+          style.textContent = rule;
+          document.head.append(style);
+        };
+        if (document.head) add();
+        else document.addEventListener('DOMContentLoaded', add);
+      }, css);
+    }
+    await page.goto('/');
+    await page.waitForTimeout(1500);
     const fps = await page.evaluate(
       () =>
         new Promise<string>((resolve) => {
@@ -55,7 +59,8 @@ test('frame probe', async ({ page }, info) => {
           setTimeout(() => resolve(`${n} frames (stalled) in 4000ms`), 4000);
         }),
     );
-    lines.push(`FRAMEPROBE ${path} ${name}: ${fps}`);
+    lines.push(`FRAMEPROBE ${name}: ${fps}`);
+    await context.close();
   }
   console.log(lines.join('\n'));
 });
