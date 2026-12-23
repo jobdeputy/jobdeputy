@@ -283,6 +283,11 @@ export function widened(query: string, home: readonly string[] = []): string | u
     .join(' or ');
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
+  // A place that alone is read as something else: "permanent DMV".
+  if (line !== typed && readWish(line, home).call.query) {
+    const { country, query } = readWish(`jobs ${line}`, home).call;
+    if (country && !query) line = `jobs ${line}`;
+  }
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // A bare amount says no pay in India: thousands or lakhs.
   const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
