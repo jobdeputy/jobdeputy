@@ -211,9 +211,18 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
  * every other line.
  */
 export function aloneWords(typed: string): string | undefined {
+  const line = typed
+    .trim()
+    .split(/\s+/)
+    .join(' ')
+    // "Near US" is the country, unless the whole line is in capitals.
+    .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
+      /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
+    );
+  if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
-      typed.trim().split(/\s+/).join(' '),
+      line,
     ) ?? [];
   for (const [said, asked] of ALONE) {
     const found = said.exec(words);

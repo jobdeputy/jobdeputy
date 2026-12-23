@@ -502,6 +502,11 @@ describe('words that name no work, alone (#963)', () => {
     ['the best new jobs', ''],
     ['top jobs in Austin', 'jobs in Austin'],
     ['W2 only', ''],
+    ['jobs', ''],
+    ['jobs near me', ''],
+    ['JOBS NEAR ME', ''],
+    ['latest jobs near me', ''],
+    ['opt jobs near me', 'visa sponsorship jobs'],
   ])('reads "%s" as "%s"', (typed, read) => {
     expect(aloneWords(typed)).toBe(read);
   });
@@ -509,7 +514,9 @@ describe('words that name no work, alone (#963)', () => {
   it.each([
     'new',
     'top',
-    'jobs',
+    'jobs in Seattle',
+    'jobs near US',
+    'nurse jobs near me',
     'optical engineer',
     'CPT auditor',
     'medical coder jobs',
