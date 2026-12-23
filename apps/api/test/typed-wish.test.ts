@@ -856,11 +856,22 @@ describe("a state's code in small letters, last (#959)", () => {
     ['software engineer in co', 'software engineer', 'CO'],
     ['data analyst in tn or ky', 'data analyst', 'TN or KY'],
     ['software engineer ga or tn', 'software engineer', 'GA or TN'],
+    ['software engineer nyc or nj', 'software engineer', 'New York or NJ'],
+    ['software engineer in ny, nj', 'software engineer', 'NY or NJ'],
+    ['software engineer in ny OR nj', 'software engineer', 'NY or NJ'],
+    ['software engineer around US', 'software engineer', 'United States'],
     ['software engineer in ny or nj', 'software engineer', 'NY or NJ'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);
     expect(wish.call).toMatchObject({ query, country: 'US' });
     expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads it before "sponsorship"', () => {
+    expect(readWish('software engineer in ny sponsorship', ['US']).understood).toEqual({
+      sponsor: 'sponsors',
+      place: 'NY',
+    });
   });
 
   it('reads "Portland, OR remote" as remote in Oregon', () => {

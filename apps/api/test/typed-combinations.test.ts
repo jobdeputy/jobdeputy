@@ -68,6 +68,29 @@ describe('ways to type a search, combined', () => {
     expect(misread(lines())).toEqual([]);
   });
 
+  it("reads states' codes at the end, one or two, in small letters or capitals", () => {
+    const codes = ['ny', 'nj', 'ca', 'tx', 'wa', 'dc', 'pa', 'md', 'ga'];
+    function* lines() {
+      for (const job of ['software engineer', 'data analyst jobs', 'engineering manager'])
+        for (const near of ['in ', 'near ', ''])
+          for (const written of [codes, codes.map((code) => code.toUpperCase())])
+            for (const one of written) {
+              const isRead =
+                (...places: string[]) =>
+                ({ call, understood }: Read) =>
+                  call.query === job &&
+                  understood?.place ===
+                    places.join(' or ').toUpperCase().replaceAll(' OR ', ' or ');
+              yield [`${job} ${near}${one}`, isRead(one)] as const;
+              for (const other of written)
+                if (other !== one)
+                  for (const joined of [' or ', '/', ', '])
+                    yield [`${job} ${near}${one}${joined}${other}`, isRead(one, other)] as const;
+            }
+    }
+    expect(misread(lines())).toEqual([]);
+  });
+
   it('reads the places of India for a person there', () => {
     function* lines() {
       for (const [typed, place] of [

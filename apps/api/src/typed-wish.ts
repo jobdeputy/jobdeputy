@@ -472,7 +472,7 @@ function inCodes(
 ): string | undefined {
   // Elsewhere they are other words: "CA jobs" in India are an accountant's.
   if (!home.includes('US')) return undefined;
-  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/);
+  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/i);
   if (!parts.some(isCode)) return undefined;
   return parts.map((one) => (isCode(one) ? one.toUpperCase() : one)).join('');
 }
@@ -581,7 +581,7 @@ function codesLast(line: string, home: readonly string[]): string {
   const [, before = '', near, last = ''] = ENDS_IN_CODES.exec(line) ?? [];
   // The country is read for a person anywhere; the states' codes are other words elsewhere.
   const parts = last.split(/ or | and | ?\/ ?|, /i);
-  const isClear = (one: string) => LEAD_CODE.test(one) || LAST_CODE.test(one);
+  const isClear = (one: string) => LEAD_CODE.test(one) || LAST_CODE.test(one) || /^nyc$/i.test(one);
   // "GA or TN": beside a clear one each is a state. "CA or QA" is not two of them.
   const isAny = near !== undefined || parts.some(isClear);
   const isCode = (one: string) => isClear(one) || (isAny && CODE_IN.test(one));
@@ -591,7 +591,8 @@ function codesLast(line: string, home: readonly string[]): string {
   const isJob =
     ONE_JOB.test(before.replace(AROUND_JOB, '')) ||
     before.split(' ').every((word) => WORK_WORD.test(word));
-  return near || isJob ? `${before} ${near ?? 'in'} ${codes}` : line;
+  // "In NY, NJ": either.
+  return near || isJob ? `${before} ${near ?? 'in'} ${codes.replaceAll(', ', ' or ')}` : line;
 }
 
 /**
@@ -625,7 +626,7 @@ export function readWish(
     .replace(SAID, '')
     .replace(NEAR_ME, (said, _at, line: string) =>
       // "Near ME" is Maine, unless the whole line is in capitals.
-      said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+      /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(line) ? said : '',
     )
     // #953: all of it. Said first too: "pan India software engineer".
     .replace(/^(.*?),? ?\b(?:(?:in|from|at|for) )?(?:pan|across)[- ]india\b(.*)$/i, '$1$2 in India')
@@ -678,7 +679,9 @@ export function readWish(
   // "Engineer remote sponsorship": beside the job once the others are out.
   if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
-  const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
+  const placed = / sponsorship$/i.test(rest)
+    ? codesLast(rest.slice(0, -' sponsorship'.length), home)
+    : '';
   if (maySponsor && placed && endingPlaces(placed, home)) {
     rest = placed;
     understood.sponsor = 'sponsors';
