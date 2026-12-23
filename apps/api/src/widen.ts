@@ -10,7 +10,9 @@ const UNLISTED = [
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   // #942: "High paying" names no amount.
-  /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid)|world-?wide)\b/gi,
+  /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
+  // Not "at Worldwide Express", an employer.
+  /,? ?\b(?:(?<=\b[Rr]emote,? )[Ww]orld-?wide\b(?! \p{Lu})|(?<!\b(?:at|for|with|by) )[Ww]orld-?wide(?= [Rr]emote\b|\s*$))/gu,
   /,? ?\b(?:with )?walk[- ]?ins?(?: (?:interviews?|drives?))?\s*$/gi,
   /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,

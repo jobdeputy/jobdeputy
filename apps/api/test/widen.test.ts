@@ -196,6 +196,8 @@ describe('a field of study, and what a job is not (#942)', () => {
     ['high paying software engineer', 'software engineer'],
     ['six figure tech jobs', 'tech jobs over 100k'],
     ['remote software engineer worldwide', 'remote software engineer'],
+    ['worldwide remote software engineer', 'remote software engineer'],
+    ['remote worldwide software engineer', 'remote software engineer'],
     ['software engineer walk in interview', 'software engineer'],
   ])('reads "%s" as "%s"', (typed, line) => {
     expect(widened(typed)).toBe(line);
@@ -232,6 +234,9 @@ describe('a field of study, and what a job is not (#942)', () => {
   it.each([
     'medical coding jobs',
     'non-coding jobs',
+    'software engineer at Worldwide Express',
+    'software engineer Worldwide Express',
+    'software engineer at Worldwide',
     'tech jobs no coding jobs',
     'computer science teacher',
     'software engineer night shift',
