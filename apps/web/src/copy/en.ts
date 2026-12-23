@@ -111,7 +111,7 @@ export const en = {
       },
       coverLetter: {
         name: 'Cover letter',
-        line: 'A first draft from your résumé and the job post: your own lines, nothing made up.',
+        line: 'A first draft from the job post, and your résumé if you add it: your own lines, nothing made up.',
         steps: [
           'Reading the job post',
           'Finding the skills they ask for on your résumé',
@@ -5374,13 +5374,13 @@ export const en = {
   },
   coverLetterPage: {
     /** The tab's title (App adds " · JobDeputy"). */
-    tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',
+    tabTitle: 'Free cover letter maker: a letter from the job post, no AI',
     metaDescription:
-      'Free cover letter maker. Your résumé and the job post become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
+      'Free cover letter maker. The job post, and your résumé if you add it, become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
     eyebrow: 'Free cover letter',
     titleLines: ['A cover letter in a minute.', 'True to your résumé.'],
     subline:
-      'Your deputy writes it from your résumé and the job post: the role, the skills they ask for, the lines that prove them. You finish it.',
+      'Your deputy writes it from the job post: the role and the skills they ask for. Add your résumé and it quotes your own lines that prove them. You finish it.',
     trust: ['Free', 'Stays on your device'],
     deputy: {
       idle: ['Hand me your résumé and the job.', 'Ready'],
@@ -5422,6 +5422,7 @@ export const en = {
         openingPost:
           'I am writing to apply for the {role} position at {company}, and I would welcome the chance to contribute.',
         current: 'In my current role as {title}, I work on much of what this position involves.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, my résumé shows that I {evidence}.',
         skillsListed: 'I also bring experience with {skills}.',
         gap: '{skill}',
@@ -5437,6 +5438,7 @@ export const en = {
           'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
         current:
           'Right now I work as {title}, and I enjoy exactly the kind of work this role describes.',
+        currentPlain: 'Right now I work as {title}.',
         skill: 'You’re looking for {skill}: I {evidence}.',
         skillsListed: 'I’m also at home with {skills}.',
         gap: '{skill}',
@@ -5449,6 +5451,7 @@ export const en = {
         opening: 'I’m applying for the {role} role at {company}.',
         openingPost: 'I’m applying for the {role} role at {company}.',
         current: 'I currently work as {title}.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, I {evidence}.',
         skillsListed: 'I also work with {skills}.',
         gap: '{skill}',
