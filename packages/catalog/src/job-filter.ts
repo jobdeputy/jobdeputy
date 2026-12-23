@@ -47,8 +47,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #860: 26 reads more roles by their other names ("Help Desk Technician").
  * #867: 27 reads British spellings as American ones ("Programme Manager").
  * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
+ * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
  */
-export const FILTER_VERSION = 28;
+export const FILTER_VERSION = 29;
 
 export type Seniority =
   | 'intern'
@@ -177,6 +178,11 @@ export interface JobFilter {
 }
 
 const DEFAULT_PRIORITY = 50;
+
+/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
+const ENTRY_OF = new Set('data order field re'.split(' '));
+const isEntryLevel = (before: string | undefined, after: string | undefined): boolean =>
+  after === 'level' || !ENTRY_OF.has(before ?? '');
 
 /** Level words ignored when matching a title ("Senior Backend Engineer" is a "Backend Engineer"). */
 const LEVEL_WORDS = new Set([
@@ -363,7 +369,10 @@ function titleWords(title: string): string[] {
         w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
     )
     .filter((w) => !STOP_WORDS.has(w));
-  const core = all.filter((w) => !LEVEL_WORDS.has(w));
+  // #881: "Data Entry" asks for both its words: alone, "data" is every data job.
+  const core = all.filter(
+    (w, i) => !LEVEL_WORDS.has(w) || (w === 'entry' && !isEntryLevel(all[i - 1], all[i + 1])),
+  );
   return core.length > 0 ? core : all;
 }
 
@@ -680,9 +689,6 @@ const COOPERATIVE = new Set(
   'store stores shop grocery food foods bank housing credit market retail'.split(' '),
 );
 const PROGRAM = /^program(?:me)?s?$/;
-/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
-const ENTRY_OF = new Set('data order field re'.split(' '));
-
 /**
  * #767: what the word at `at` says of the level, read with the words beside it: "Early Career" is
  * junior, and the "Staff" of "Member of Technical Staff" is no level. Words that belong to the
@@ -728,7 +734,7 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
     case 'senior':
       return SENIOR_OF_THE_ROLE.has(next) ? undefined : LEVEL_OF.senior;
     case 'entry':
-      return next !== 'level' && ENTRY_OF.has(last) ? undefined : LEVEL_OF.entry;
+      return isEntryLevel(last, next) ? LEVEL_OF.entry : undefined;
     // A bank's "Assistant Vice President" is no executive.
     case 'president':
       return words[at - 2] === 'assistant' ? undefined : LEVEL_OF.president;
@@ -1579,6 +1585,19 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['Embedded Software Engineer', ['Firmware Engineer']],
   ['Embedded Engineer', ['Firmware Engineer']],
   ['Firmware Engineer', ['Embedded Engineer']],
+  // #881
+  [
+    'Incident Responder',
+    ['Incident Response Engineer', 'Incident Response Analyst', 'Incident Response Specialist'],
+  ],
+  // "Developer Relations" last: a grade is read after the words of the first name that fits.
+  ['Developer Advocate', ['Developer Relations Engineer', 'Developer Relations']],
+  ['Developer Relations', ['Developer Advocate']],
+  ['Developer Relations Engineer', ['Developer Advocate']],
+  [
+    'MLOps Engineer',
+    ['Machine Learning Infrastructure Engineer', 'Machine Learning Platform Engineer'],
+  ],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
