@@ -52,11 +52,12 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   let rest = work
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
-    .replace(/\b(node|react|vue|next|angular) js\b/gi, '$1js');
+    .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js');
   for (const { name, pattern } of WAYS) {
     if (!pattern.test(rest)) continue;
     skills.add(name);
-    rest = rest.replace(pattern, ' ');
+    // Each time it is said: "Python developer with Python experience".
+    rest = rest.split(pattern).join(' ');
   }
   if (skills.size === 0) return undefined;
   // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.

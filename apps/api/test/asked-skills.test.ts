@@ -19,6 +19,8 @@ describe('askedSkills (#909)', () => {
     ['jobs with python and sql', ['Python', 'SQL'], ''],
     ['developer with python experience', ['Python'], 'developer'],
     ['react js developer', ['React'], 'developer'],
+    ['angular.js developer', ['Angular'], 'developer'],
+    ['python developer with python experience', ['Python'], 'developer'],
     ['developer with experience in python', ['Python'], 'developer'],
     ['python skills and experience', ['Python'], ''],
     ['experience with python', ['Python'], ''],
