@@ -223,7 +223,7 @@ describe('code filter: titles', () => {
     ['Software development manager', 'Software Manager'],
     ['Software development engineer', 'Business Development Engineer'],
     ['DevOps engineer', 'Software Developer'],
-    ['Cybersecurity engineer', 'Security Engineer'],
+    ['Cybersecurity architect', 'Security Architect'],
     ['Systems administrator', 'Office Admin'],
     ['Systems engineer', 'Engineering Manager, Payment System'],
     ['Systems engineer', 'Product Manager, Billing System - Engineering'],
@@ -1247,10 +1247,75 @@ describe('a role’s other names (#794)', () => {
     ['QA Engineer', 'SDET', true],
     ['UX Designer', 'Senior Product Designer', true],
     ['Data Analyst', 'BI Analyst', true],
+    ['UX/UI Designer', 'Product Designer', true],
+    ['Cyber Security Engineer', 'Application Security Engineer', true],
+    ['Security Engineer', 'Cybersecurity Engineer', true],
+    ['Cybersecurity Analyst', 'Security Analyst', true],
+    ['SOC Analyst', 'Security Analyst', true],
+    ['AI/ML Engineer', 'Senior Machine Learning Engineer', true],
+    ['ML/AI Engineer', 'AI Engineer', true],
+    ['Machine Learning Engineer', 'AI Engineer', false],
+    ['Data Science', 'Data Scientist', true],
+    ['Data Science Manager', 'Data Scientist', false],
+    ['Product Management', 'Product Manager', true],
+    ['Program Management', 'Technical Program Manager', true],
+    ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
   ])('%j finds %j: %s', (title, posted, found) => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
+  });
+
+  it('reads "jobs" or "roles" at the end of a saved role as no part of it (#821)', () => {
+    for (const title of [
+      'Data Engineer jobs',
+      'Data Engineer Roles',
+      'data engineer job openings',
+    ]) {
+      const found = filterJob(job('Data Engineer'), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    expect(filterJob(job('Agile Coach'), asked('Job Coach')).state).toBe('not_relevant');
+    expect(filterJob(job('Job Coach'), asked('Job Coach')).state).toBe('candidate');
+    // No job is named: not every job at that level, or of that kind.
+    for (const words of [
+      'Senior',
+      'Entry-level',
+      'Mid level',
+      'Lead',
+      'Graduate',
+      'Intern',
+      'Director',
+      'VP',
+      'Early career',
+      'Co-op',
+      'Remote',
+      'Work from home',
+      'Part-time',
+      'Full time',
+      'Remote contract',
+      'New grad',
+      'Summer',
+    ])
+      expect(filterJob(job(`Accountant, ${words}`), asked(`${words} jobs`)).state, words).toBe(
+        'not_relevant',
+      );
+    expect(filterJob(job('Hospice Nurse'), asked('Nurse jobs')).state).toBe('candidate');
+    expect(filterJob(job('Product Manager'), asked('Product Manager roles')).state).toBe(
+      'candidate',
+    );
+    expect(filterJob(job('Data Engineer'), asked('Remote data engineer jobs')).state).toBe(
+      filterJob(job('Data Engineer'), asked('Remote data engineer')).state,
+    );
+    // The level at its end is still read.
+    const fit = (title: string, posted: string) =>
+      levelFit(asked(title))(job(posted), filterJob(job(posted), asked(title)));
+    for (const posted of ['Software Engineer II', 'Senior Software Engineer'])
+      expect(fit('Software Engineer 2 jobs', posted), posted).toBe(
+        fit('Software Engineer 2', posted),
+      );
+    expect(fit('Software Engineer 2 jobs', 'Senior Software Engineer')).not.toBe('asked');
   });
 
   it('puts a job with the role’s own name first', () => {

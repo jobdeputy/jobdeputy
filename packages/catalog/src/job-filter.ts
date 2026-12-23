@@ -36,9 +36,11 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #792: 14 reads "Staff+" as staff.
  * #794: 15 finds a role by its other names (`OTHER_NAMES`).
  * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
- * #807: 17 finds a phrase however its hyphens are written.
+ * #807: 17 finds a phrase however its hyphens are written. #813: 18 reads "infosec", "appsec" and
+ * "MLOps" written out. #819: 19 reads a saved area as its cities (`withAreas`).
+ * #821: 20 finds more roles by their other names, and reads "Data Engineer jobs" as the role.
  */
-export const FILTER_VERSION = 19;
+export const FILTER_VERSION = 20;
 
 export type Seniority =
   | 'intern'
@@ -1405,6 +1407,14 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['QA Engineer', ['Software Test Engineer']],
   ['UX Designer', ['Product Designer', 'UI Designer']],
   ['Data Analyst', ['BI Analyst']],
+  ['UI/UX Designer', ['UX Designer', 'UI Designer', 'Product Designer']],
+  ['Cybersecurity Engineer', ['Security Engineer']],
+  ['Cybersecurity Analyst', ['Security Analyst']],
+  ['SOC Analyst', ['Security Analyst']],
+  ['AI/ML Engineer', ['Machine Learning Engineer', 'AI Engineer']],
+  ['Data Science', ['Data Scientist']],
+  ['Product Management', ['Product Manager']],
+  ['Program Management', ['Program Manager']],
 ];
 const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
@@ -1412,21 +1422,34 @@ const alsoCalled = (titles: string[]): string[] => [
   ...new Set([...titles, ...titles.flatMap((title) => NAMED_TOO.get(titleOf(title)) ?? [])]),
 ];
 
+/** "Data Engineer jobs", as people type it, is the role "Data Engineer". Only at the end. */
+const NO_ROLE = new Set('job jobs role roles position positions opening openings'.split(' '));
+/** Only after a word that names a job, and its grade: "Senior roles" and "Remote jobs" stay as they are typed. */
+const NAMES_JOB =
+  /(?:^|\s)(?:engineer|developer|programmer|analyst|scientist|researcher|designer|architect|administrator|admin|technician|specialist|consultant|tester|recruiter|accountant|nurse|(?:product|program|project|account) manager)s?(?: (?:[1-5]|i{1,3}|iv|v))?$/i;
+function roleTitle(title: string): string {
+  const words = title.split(/\s+/).filter(Boolean);
+  const end = words.findLastIndex((word) => !NO_ROLE.has(word.toLowerCase()));
+  const role = words.slice(0, end + 1).join(' ');
+  return NAMES_JOB.test(role) ? role : title;
+}
+
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
   const search = profile.search;
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => {
       const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
-      const titles = alsoCalled([r.title, ...r.altTitles]);
+      const own = [r.title, ...r.altTitles].map(roleTitle);
+      const titles = alsoCalled(own);
       return {
         roleId: r.roleId,
         titles: titles.map(titleWords),
         // Not the other names: a job that has the role's own comes first.
-        names: [r.title, ...r.altTitles].flatMap(roleNames),
+        names: own.flatMap(roleNames),
         spelled: spelledWords(titles),
         seniority,
-        asked: levelsAsked(seniority, r.title),
+        asked: levelsAsked(seniority, roleTitle(r.title)),
         places: r.locations ?? search?.locations ?? [],
         exclude: phrases(r.exclude),
         priority: r.priority,
