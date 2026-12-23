@@ -138,6 +138,8 @@ function shortPlace(said: string, home: readonly string[]): NamedAs | undefined 
   const city = Object.hasOwn(SHORT, said.toLowerCase()) ? SHORT[said.toLowerCase()] : undefined;
   if (city) return { country: 'US', sure: true, name: city, region: 'CA', asked: [city] };
   if (!/^[A-Z]{2}$/.test(said) || WORK_CODES.has(said)) return undefined;
+  // "In IN" is India to a person there.
+  if (home.includes(said)) return undefined;
   const states = COUNTRY_PACKS.flatMap(({ country }): Named[] => {
     const region = regionNamed(country, said);
     return region === undefined ? [] : [{ country, name: said, region, whole: true }];
@@ -146,8 +148,22 @@ function shortPlace(said: string, home: readonly string[]): NamedAs | undefined 
   return state && { ...state, sure: true, asked: [said] };
 }
 
+/**
+ * Whether the words before a place name another one, or one we don't know: "Seattle or Austin",
+ * "in London, Ontario", "in Paris, Texas". Half of what was asked for is not to be searched.
+ */
+function isUnread(rest: string, isIn: boolean, home: readonly string[]): boolean {
+  const words = rest.split(' ');
+  if (/^(?:or|and|&|\/)$/i.test(words.at(-1) ?? '')) return true;
+  if (!isIn && words.some((word) => IN.test(word))) return true;
+  return endingPlace(rest, home) !== undefined;
+}
+
 /** The place the words end in, and the words before it. */
-function endingPlace(text: string, home: readonly string[]) {
+function endingPlace(
+  text: string,
+  home: readonly string[],
+): { rest: string; place: NamedAs } | undefined {
   const words = text.split(' ');
   // The longest first: "New York" before "York". A word at least stays.
   for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
@@ -172,7 +188,7 @@ function endingPlace(text: string, home: readonly string[]) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
     const rest = spaced(before.join(' '));
-    if (rest === '') return undefined;
+    if (rest === '' || isUnread(rest, isIn, home)) return undefined;
     if (!around) return { rest, place };
     const near = place.asked.map((one) => `near ${one}`);
     // "Near DC" is the cities around it, which the code alone would not be.

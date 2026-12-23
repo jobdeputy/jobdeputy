@@ -73,6 +73,11 @@ describe('readWish (#890)', () => {
     expect(readWish('engineer in TN', ['IN']).call).toMatchObject({ country: 'IN', place: ['TN'] });
     expect(readWish('engineer in TN', ['US']).call).toMatchObject({ country: 'US', place: ['TN'] });
     expect(readWish('engineer in TN', ['GB']).understood).toBeUndefined();
+    expect(readWish('engineer in IN', ['IN']).call).toEqual({
+      query: 'engineer',
+      country: 'IN',
+      ignoreSaved: ['places'],
+    });
     // Only the US has it.
     expect(readWish('engineer in WA', ['IN']).call).toMatchObject({ country: 'US', place: ['WA'] });
     expect(readWish('nurse in Cambridge', ['IN'])).toEqual({
@@ -102,6 +107,11 @@ describe('readWish (#890)', () => {
     'software engineer not fully remote',
     'software engineer not entry level',
     'software engineer not in Seattle',
+    // Two places, or one we don't know.
+    'software engineer in Seattle or Austin',
+    'software engineer Seattle and Austin',
+    'software engineer in London, Ontario',
+    'software engineer in Paris, Texas',
     'software engineer in test',
     'manager in training',
     'Bank of America',

@@ -147,6 +147,23 @@ const distinct = (places: FilterPlace[]): FilterPlace[] => [
   ).values(),
 ];
 
+/** Where a search looks when no place is typed. `typed`: words are, in place of the saved roles. */
+function savedPlaces(
+  { search, roles }: SavedWants,
+  country: string | undefined,
+  typed: boolean,
+): FilterPlace[] {
+  // The set-up asks for a country, not for places: with none saved, the whole country.
+  const home: FilterPlace[] = country ? [{ country: countryOf(country) }] : [];
+  // #875: typed words take the saved roles' place, but not their places: where the settings have
+  // none, those say where the person looks, and a role without any is looked for in the country.
+  const ofRoles = typed
+    ? roles.flatMap((role) => (role.locations?.length ? role.locations : home))
+    : [];
+  if (search.locations.length > 0) return search.locations;
+  return ofRoles.length > 0 ? distinct(ofRoles) : home;
+}
+
 /** A search with what the person saved, and the saved filters in it; none without a country. */
 function savedSearch(
   call: SearchCall,
@@ -154,19 +171,7 @@ function savedSearch(
   country: string | undefined,
   needsSponsorshipIn: readonly string[],
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
-  // The set-up asks for a country, not for places: with none saved, the whole country.
-  const home: FilterPlace[] = country ? [{ country: countryOf(country) }] : [];
-  // #875: typed words take the saved roles' place, but not their places: where the settings have
-  // none, those say where the person looks, and a role without any is looked for in the country.
-  const ofRoles = call.query
-    ? saved.roles.flatMap((role) => (role.locations?.length ? role.locations : home))
-    : [];
-  const locations =
-    saved.search.locations.length > 0
-      ? saved.search.locations
-      : ofRoles.length > 0
-        ? distinct(ofRoles)
-        : home;
+  const locations = savedPlaces(saved, country, Boolean(call.query));
   const { search, savedFilters } = searchWith(call, {
     // A role with an empty list of places is open to any, as Matches reads it: the person's own.
     roles: saved.roles.map((role) =>
@@ -222,10 +227,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const count = await deps.countSearch(userId, tier);
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
-        const home = [
-          ...saved.search.locations.map((place) => place.country),
-          ...(country ? [countryOf(country)] : []),
-        ];
+        const home = savedPlaces(saved, country, true).map((place) => place.country);
         const { call, understood } = readWish(asked.data.query, home);
         const { search, savedFilters } = savedSearch(
           { ...asked.data, ...call, limit: SEARCH_PAGE },

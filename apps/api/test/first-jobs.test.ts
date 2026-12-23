@@ -280,6 +280,14 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(body(plain)).not.toHaveProperty('understood');
   });
 
+  it('reads a typed place as one where the person looks: the saved roles’ country', async () => {
+    const { deps, search } = person({
+      roles: [{ ...ROLE, locations: [{ city: 'London', country: 'GB' }] }],
+    });
+    await route(typed({ query: 'data engineer in Cambridge' }), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'GB', place: ['Cambridge'] });
+  });
+
   it('searches the places of the saved roles when the settings have none', async () => {
     const london = { city: 'London', country: 'GB' };
     const { deps, search } = person({
