@@ -214,6 +214,32 @@ describe('the catalog search (#608)', () => {
     expect(await found({})).toHaveLength(17);
   });
 
+  it('finds a skill the job’s text asks for, after the titles, only when asked to (#909)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', {
+            facets: { skills: ['Python', 'AWS'] },
+            firstSeenAt: '2026-12-05T00:00:00.000Z',
+          }),
+          line('2', { title: 'Python Developer' }),
+          line('3', { facets: { skills: ['Java'] } }),
+          line('4', { title: 'Product Manager', facets: { skills: ['Python'] } }),
+          line('5', { facets: { skills: 'Python' } }),
+        ],
+      }),
+    );
+    const found = async (query: string, skillsInText?: boolean) =>
+      ids(await search({ country: 'US', query, skillsInText }));
+    expect(await found('python developer')).toEqual(['2']);
+    expect(await found('python developer', true)).toEqual(['2', '1']);
+    expect(await found('python and aws developer', true)).toEqual(['1']);
+    expect((await found('python', true)).sort()).toEqual(['1', '2', '4']);
+    // The answer never lists them.
+    const { jobs } = await search({ country: 'US', query: 'python', skillsInText: true });
+    expect(JSON.stringify(jobs)).not.toContain('AWS');
+  });
+
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {
     const { search } = searcher(
       published({

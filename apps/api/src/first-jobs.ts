@@ -261,7 +261,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         > => {
           const { call, understood } = readWish(typed, home);
           const { search, savedFilters } = savedSearch(
-            { offset: asked.data.offset, ...call, limit: SEARCH_PAGE },
+            { offset: asked.data.offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
             saved,
             country,
             needsSponsorshipIn,

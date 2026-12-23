@@ -207,6 +207,13 @@ describe('GET /me/open-jobs (#875)', () => {
   };
   const body = (res: { body?: string | undefined }) => JSON.parse(res.body ?? '{}');
 
+  it('looks for skills in what the jobs ask for too; the first jobs do not (#909)', async () => {
+    const { deps, search } = person();
+    await route(typed({ query: 'python developer' }), deps);
+    await route(event(), deps);
+    expect(search.mock.calls.map(([asked]) => asked.skillsInText)).toEqual([true, undefined]);
+  });
+
   it('looks for either of two jobs, in place of the saved roles (#907)', async () => {
     const { deps, search } = person();
     await route(typed({ query: 'data analyst or data engineer', offset: '20' }), deps);
