@@ -263,18 +263,18 @@ export function readWish(
   // "Software Engineer (Remote, US)": the search reads no brackets either.
   let rest = spaced(typed.replace(/[()[\]]/g, ' '))
     .replace(SAID, '')
-    .replace(/\b(senior|staff|principal|lead)[ -]level\b/i, '$1');
+    .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);
     if (!found) return false;
     const before = rest.slice(0, found.index).trim();
     const after = rest.slice(found.index + found[0].length).trim();
-    // One of two: "in Seattle or remote", "junior/mid". Half of it is not to be searched.
+    // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
     // But "Portland, OR" is a place.
     const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
     if (
-      (!isOregon && /(?:\b(?:or|and)|[&/])$/i.test(before)) ||
-      /^(?:(?:or|and)\b|[&/])/i.test(after)
+      (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
+      /^(?:(?:or|and|to)\b|[&/])/i.test(after)
     )
       return false;
     rest = spaced(`${before} ${after}`);
