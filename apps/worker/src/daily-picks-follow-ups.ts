@@ -10,8 +10,8 @@ const PAGES = 4;
 
 /**
  * #555: the person's applications whose follow-up day is `day` (yyyy-mm-dd), so each is in one
- * day's email at most. The days are UTC's: no time zone is saved, and the email goes out at 08:35
- * UTC, when it is that day from California to India.
+ * day's email at most. `day` is the picks' own (`picksDay`). An
+ * application's days are counted in UTC, as no time zone is saved.
  */
 export async function followUpsOn(
   jobs: Pick<JobRepository, 'listApplied'>,

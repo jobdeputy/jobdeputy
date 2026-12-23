@@ -69,6 +69,8 @@ const ADDRESS = /^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/;
 export async function emailPicks(
   userId: string,
   picks: readonly PickToSave[],
+  /** The picks' own day (yyyy-mm-dd, `picksDay`): each is emailed once, and so its follow-ups. */
+  day: string,
   deps: PicksEmailDeps,
 ): Promise<PicksEmailOutcome> {
   if (picks.length === 0) return 'not_chosen';
@@ -85,7 +87,7 @@ export async function emailPicks(
       to: person.email,
       name: person.preferredName ?? person.firstName,
       picks,
-      followUps: await followUpsToday(userId, deps),
+      followUps: await followUpsToday(userId, day, deps),
       siteUrl: deps.siteUrl,
       unsubscribeUrl,
     });
@@ -100,9 +102,13 @@ export async function emailPicks(
 }
 
 /** The picks go out all the same when the applications cannot be read. */
-async function followUpsToday(userId: string, deps: PicksEmailDeps): Promise<FollowUpToday[]> {
+async function followUpsToday(
+  userId: string,
+  day: string,
+  deps: PicksEmailDeps,
+): Promise<FollowUpToday[]> {
   try {
-    return (await deps.followUps?.(userId, deps.now().toISOString().slice(0, 10))) ?? [];
+    return (await deps.followUps?.(userId, day)) ?? [];
   } catch (error) {
     logger.warn('Follow-ups left out of the daily picks email', {
       error: (error as { name?: string }).name ?? 'unknown',

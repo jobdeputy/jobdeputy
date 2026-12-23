@@ -255,6 +255,16 @@ describe('the daily top 3 (#551)', () => {
     expect(email).toHaveBeenCalledTimes(1);
   });
 
+  it('#555: emails with the day that was saved, which is not UTC’s before 08:00', async () => {
+    const email = vi.fn(async () => 'sent' as const);
+    const w = await world([{ slug: 'a' }], {
+      email,
+      now: () => new Date('2026-12-20T02:00:00.000Z'),
+    });
+    expect(await w.run()).toMatchObject({ outcome: 'saved', day: '2026-12-19' });
+    expect(email).toHaveBeenCalledWith(USER, expect.anything(), '2026-12-19');
+  });
+
   it('#546: no new picks, no email; picks switched off, no email', async () => {
     const email = vi.fn(async () => 'sent' as const);
     const none = await world([{ slug: 'a', over: { title: 'Account Executive' } }], { email });

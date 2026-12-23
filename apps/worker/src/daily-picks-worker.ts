@@ -142,7 +142,7 @@ function defaultDeps(): PicksWorkerDeps {
       if (res.Failed?.length) throw new Error(`${res.Failed.length} people were not queued`);
     },
     now: () => new Date(),
-    email: (userId, picks) => emailPicks(userId, picks, emailDeps(users, jobs)),
+    email: (userId, picks, day) => emailPicks(userId, picks, day, emailDeps(users, jobs)),
   };
 }
 
