@@ -41,7 +41,7 @@ const AMOUNT = new RegExp(
     // The high end of a range: the low one is the least wanted. "And 5 years" is none.
     String.raw`(?:(?: ?(?<codeLow>${CODE})\b)?(?<perLow>${PER})?`,
     String.raw`(?: ?(?:-|–|to) ?| and (?=[$£€₹]|\d{1,3}(?:${UNIT}|,\d{3})|\d{5,7}\b))`,
-    String.raw`(?:${CODE} ?)?[$£€₹]?\d[\d,.]{0,9}(?<highUnit>${UNIT})?)?`,
+    String.raw`(?:${CODE} ?)?[$£€₹]?(?<high>\d[\d,.]{0,9})(?<highUnit>${UNIT})?)?`,
     OR_MORE,
     String.raw`(?: ?(?<code>${CODE})\b)?`,
     `(?<per>${PER})?`,
@@ -92,7 +92,7 @@ export function askedPay(
     // Where this is no pay, the next number may be: "software engineer 2 - $150k".
     amounts.lastIndex =
       found.index + found[0].indexOf(found.groups?.num ?? '') + (found.groups?.num?.length ?? 1);
-    const { sign, num = '', unit, highUnit, tail, ...codes } = found.groups ?? {};
+    const { sign, num = '', unit, high = '', highUnit, tail, ...codes } = found.groups ?? {};
     const per = codes.per ?? codes.perLow ?? '';
     const typedCode = (
       codes.code ??
@@ -108,6 +108,9 @@ export function askedPay(
     const before = line.slice(0, found.index);
     const after = line.slice(found.index + found[0].length);
     const lead = LEAD.exec(`${before.trimEnd()} `)?.[0] ?? '';
+    // "SDE 2 - 20 lpa" is a level and a pay; "2 - 4 lpa" is a range.
+    if (!unit && highUnit && Number(num) <= 3 && Number.parseFloat(high) >= 5 * Number(num))
+      continue;
     const said = (unit ?? (Number(num) < 1000 ? highUnit : undefined) ?? '').trim().toLowerCase();
     const isLakhs = said.startsWith('l');
     const amount = Number(num.replaceAll(',', '')) * (isLakhs ? LAKH : said === 'k' ? 1000 : 1);

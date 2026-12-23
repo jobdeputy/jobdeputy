@@ -234,6 +234,8 @@ describe('readWish (#890)', () => {
     ['software engineer $150,000.00', 'US', yearly(150_000)],
     ['software engineer $100,000 - $150k', 'US', yearly(100_000)],
     ['software engineer ₹1500000 - 20 lakhs', 'IN', yearly(1_500_000, 'INR')],
+    ['software engineer 2 - 4 lpa', 'IN', yearly(200_000, 'INR')],
+    ['software engineer 10-50 lpa', 'IN', yearly(1_000_000, 'INR')],
     ['software engineer - $150k', 'US', yearly(150_000)],
     ['$150k | software engineer', 'US', yearly(150_000)],
     ['software engineer salary 25,00,000', 'IN', yearly(2_500_000, 'INR')],
@@ -284,6 +286,10 @@ describe('readWish (#890)', () => {
 
   it('reads pay after another number (#921)', () => {
     expect(readWish('software engineer 2 - $150k', ['US']).call.minPay).toEqual(yearly(150_000));
+    expect(readWish('SDE 2 - 20 lpa', ['IN']).call).toEqual({
+      query: 'SDE 2',
+      minPay: yearly(2_000_000, 'INR'),
+    });
     const { call } = readWish('python and 5 years experience $150k', ['US']);
     expect(call).toEqual({ query: 'python and 5 years experience', minPay: yearly(150_000) });
   });
