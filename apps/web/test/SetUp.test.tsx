@@ -5,6 +5,7 @@ import type { StartedUpload } from '../src/lib/api/documents.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { SET_UP_ANSWERS_KEY } from '../src/lib/set-up-answers.ts';
+import { fakeColourScheme } from './dark-browser.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 import {
   ASK,
@@ -165,31 +166,30 @@ function withReadResume(api: ReturnType<typeof createFakeApi>) {
 }
 
 describe('the set-up: from the résumé to the jobs in two screens (#852)', () => {
-  it('follows day and night, with the toggle, and the app after it stays day (#910)', async () => {
-    localStorage.setItem('jd-landing-mode', 'night');
+  it('follows the browser’s day or night, and the app after it stays day (#910, #922)', async () => {
+    const scheme = fakeColourScheme(true);
     try {
       const api = fakeApi();
       await open(api);
       await setUpScreen(FIRST);
       const frame = () => document.querySelector('[data-mode]');
       expect(frame()?.getAttribute('data-mode')).toBe('night');
-      // The cream mark on the dark header.
+      // The cream mark on the dark header, and no toggle of our own.
       expect(document.querySelector('header img')?.getAttribute('src')).toBe(
         '/jobdeputy-mark-light.svg',
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to day mode' }));
+      expect(screen.queryByRole('button', { name: /Switch to (day|night) mode/ })).toBeNull();
+      scheme.set(false);
       expect(frame()?.getAttribute('data-mode')).toBe('day');
-      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to night mode' }));
-      // Past the set-up, the app's pages have no night look yet: no mode, no toggle.
+      scheme.set(true);
+      // Past the set-up, the app's pages have no night look yet: no mode.
       await passResumeScreen();
       await setUpScreen(READ);
       await showJobs();
       await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
       expect(frame()).toBeNull();
-      expect(screen.queryByRole('button', { name: /Switch to (day|night) mode/ })).toBeNull();
     } finally {
-      localStorage.removeItem('jd-landing-mode');
+      scheme.restore();
     }
   });
 

@@ -21,6 +21,7 @@ import { copy } from '../src/copy/index.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
+import { fakeColourScheme } from './dark-browser.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -162,61 +163,52 @@ describe('the public pages (#304)', () => {
     }
   });
 
-  it('opens at night in a dark browser, remembering the mode only once it is flipped (#602)', async () => {
-    localStorage.removeItem('jd-landing-mode');
-    const before = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: query === '(prefers-color-scheme: dark)',
-      media: query,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      onchange: null,
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
+  it('follows the browser’s light or dark setting, live, with no toggle and nothing kept (#922)', async () => {
+    localStorage.setItem('jd-landing-mode', 'day'); // the old toggle's choice: no longer read
+    const scheme = fakeColourScheme(true);
     try {
       window.history.replaceState(null, '', '/privacy');
       const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
       await screen.findByRole('heading', { level: 1 });
       expect(document.querySelector('[data-mode="night"]')).not.toBeNull();
-      // Nothing kept yet: the browser keeps deciding on later visits.
+      expect(screen.queryByRole('button', { name: /Switch to (day|night) mode/ })).toBeNull();
       expect(localStorage.getItem('jd-landing-mode')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { pressed: true }));
-      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
+      // The browser turns light while the page is open: the page follows.
+      scheme.set(false);
+      expect(document.querySelector('[data-mode="day"]')).not.toBeNull();
+      scheme.set(true);
+      expect(document.querySelector('[data-mode="night"]')).not.toBeNull();
       unmount();
     } finally {
-      window.matchMedia = before;
+      scheme.restore();
       localStorage.removeItem('jd-landing-mode');
     }
   });
 
-  it('gives every public page the landing’s night, with its toggle, keeping the footer and dark band dark', async () => {
-    for (const path of ['/cover-letter', '/privacy']) {
-      localStorage.setItem('jd-landing-mode', 'night');
-      window.history.replaceState(null, '', path);
-      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
-      await screen.findByRole('heading', { level: 1 });
-      expect(document.querySelector('[data-mode="night"]'), path).not.toBeNull();
-      // The header's toggle turns it back to day, and the page follows.
-      const toggle = screen.getByRole('button', { pressed: true });
-      fireEvent.click(toggle);
-      expect(document.querySelector('[data-mode="night"]'), path).toBeNull();
-      expect(document.querySelector('[data-mode="day"]'), path).not.toBeNull();
-      // The footer keeps its day colours inside a night page, so it never turns light.
-      expect(document.querySelector('footer')?.hasAttribute('data-keep-day'), path).toBe(true);
-      unmount();
-      localStorage.removeItem('jd-landing-mode');
+  it('gives every public page the landing’s night, keeping the footer and dark band dark', async () => {
+    const scheme = fakeColourScheme(true);
+    try {
+      for (const path of ['/', '/cover-letter', '/privacy']) {
+        window.history.replaceState(null, '', path);
+        const { unmount } = await renderApp(createFakeAuth(), {}, undefined, {
+          waitForPage: false,
+        });
+        await screen.findByRole('heading', { level: 1 });
+        expect(document.querySelector('[data-mode="night"]'), path).not.toBeNull();
+        // The footer keeps its day colours inside a night page, so it never turns light.
+        expect(document.querySelector('footer')?.hasAttribute('data-keep-day'), path).toBe(true);
+        unmount();
+      }
+      // The tool pages' dark band stays dark at night too.
+      window.history.replaceState(null, '', '/cover-letter');
+      await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      const band = (
+        await screen.findByRole('heading', { name: copy.coverLetterPage.moreTitle })
+      ).closest('section');
+      expect(band?.hasAttribute('data-keep-day')).toBe(true);
+    } finally {
+      scheme.restore();
     }
-    // The tool pages' dark band stays dark at night too.
-    localStorage.setItem('jd-landing-mode', 'night');
-    window.history.replaceState(null, '', '/cover-letter');
-    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
-    const band = (
-      await screen.findByRole('heading', { name: copy.coverLetterPage.moreTitle })
-    ).closest('section');
-    expect(band?.hasAttribute('data-keep-day')).toBe(true);
-    localStorage.removeItem('jd-landing-mode');
   });
 
   it('writes a cover letter from the job post alone, then points to the other tools (#602)', async () => {
