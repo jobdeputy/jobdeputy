@@ -34,32 +34,32 @@ const MAX_TABS = 47;
  * phones squeeze the same spots into the top of the stage.
  */
 const SPOTS: readonly (readonly [number, number, number])[] = [
-  [0, 2, -6],
-  [24, 17, 5],
-  [22, 0, 4],
-  [45, 4, -3],
-  [2, 30, -4],
-  [8, 42, 5],
-  [44, 25, -3],
-  [27, 31, -7],
-  [47, 52, 4],
-  [44, 63, 3],
-  [0, 63, -5],
-  [19, 71, -3],
-  [26, 91, 3],
-  [0, 84, 6],
+  [0, 0, -5],
+  [10, 19, 4],
+  [36, 2, 4],
+  [72, 0, -3],
+  [56, 20, -4],
+  [2, 31, 5],
+  [40, 31, -3],
+  [72, 29, -6],
+  [26, 47, 4],
+  [52, 51, 3],
+  [0, 59, -5],
+  [10, 71, -3],
+  [44, 76, 3],
+  [70, 71, 6],
   /* The tab count lands last, in the middle of it all. */
-  [24, 47, -2],
+  [36, 43, -2],
 ];
 
 /** A spot's place as CSS variables, for laptops (--x, --y) and phones (--mx, --my). */
 function spot(index: number): CSSProperties {
   const [x, y, tilt] = SPOTS[index % SPOTS.length] ?? [0, 0, 0];
   return {
-    '--x': `${x + 3}%`,
+    '--x': `${x}%`,
     '--y': `${y}%`,
-    '--mx': `${Math.min(x * 1.2, 62)}%`,
-    '--my': `${y * 0.64}%`,
+    '--mx': `${x * 0.78}%`,
+    '--my': `${y}%`,
     '--tilt': `${tilt}deg`,
     '--d': `${index * 45}ms`,
     '--float': `${(index % 5) * -0.7}s`,
@@ -196,7 +196,11 @@ export function Intro() {
         {/* The mess: each thing floats and jitters where it landed, then spins into the wand. */}
         {/* Gone once the spell has taken it: it shows only while it piles up and spins in. */}
         {!still && (phase === 'mess' || phase === 'cast') && (
-          <div aria-hidden="true" className="absolute inset-0">
+          // The clutter stays inside the card's own footprint: the card then takes its place.
+          <div
+            aria-hidden="true"
+            className="intro-mess absolute top-0 left-0 h-[560px] w-full sm:h-[400px] lg:w-[66%]"
+          >
             {mess.map((item, index) =>
               index < shown ? (
                 <span

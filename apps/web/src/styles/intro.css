@@ -268,9 +268,26 @@
 }
 
 /* The spell: everything spins into the wand's tip and is gone. */
+/* The wand's tip as seen from the clutter's own box (the card's footprint), so it flies there. */
+.intro-mess {
+  --to-x: 72%;
+  --to-y: 135%;
+}
+@media (min-width: 40rem) {
+  .intro-mess {
+    --to-x: 72%;
+    --to-y: 165%;
+  }
+}
+@media (min-width: 64rem) {
+  .intro-mess {
+    --to-x: 112%;
+    --to-y: 56%;
+  }
+}
 .intro-stage[data-phase="cast"] .intro-item {
-  left: var(--wand-x);
-  top: var(--wand-y);
+  left: var(--to-x);
+  top: var(--to-y);
   scale: 0.1;
   rotate: 540deg;
   opacity: 0;
