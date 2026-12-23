@@ -5,9 +5,9 @@ import {
   FIRST_STEP,
   moveToStep,
   openHome,
-  TODAY_TITLE,
   READ_STEP,
   setTitle,
+  TODAY_TITLE,
   tickTerms,
 } from './checks.ts';
 import { findBox, openPlace, openProfileSection, openSettings } from './screens.ts';

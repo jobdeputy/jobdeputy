@@ -572,11 +572,12 @@ export function createFakeApi({
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
-        // As the API (documents.ts): nothing without a usable résumé, and `reading` until its check
+        // As the API (documents.ts): nothing from an unusable résumé, and `reading` until its check
         // is over. #852: "still-reading" in the name holds there; "photo" has no text to read.
         const read = (documents.get(me) ?? [])[0];
-        const status = read && documentView(read).status;
-        if (!read || status === 'rejected' || status === 'failed') return { status: 'none' } as T;
+        if (!read) return { status: 'reading' } as T;
+        const { status } = documentView(read);
+        if (status === 'rejected' || status === 'failed') return { status: 'none' } as T;
         if (status !== 'ready' || /still-reading/i.test(read.view.fileName)) {
           return { status: 'reading' } as T;
         }

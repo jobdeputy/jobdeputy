@@ -52,8 +52,8 @@ export interface ResumeWork {
 }
 
 /**
- * #852: the same for the headline, the years of experience and the skills, which the set-up no
- * longer shows before it saves them: only where the profile has none, and only what the API takes.
+ * #852: the same for the headline, the years of experience and the skills:
+ * only where the profile has none, and only what the API takes.
  * One bad value must not fail a save the person can't see the reason for. They are under You.
  */
 export function putResumeWork(body: Record<string, unknown>, from: ResumeWork): void {

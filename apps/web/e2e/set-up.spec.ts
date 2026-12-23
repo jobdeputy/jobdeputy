@@ -6,10 +6,8 @@ import {
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   FIRST_STEP,
-  moveToStep,
   passResumeStep,
   setTitle,
-  tickTerms,
 } from './checks.ts';
 
 /**
@@ -63,13 +61,12 @@ test.describe('set-up @set-up', () => {
     await expect(page.getByText('Step 2 of 2')).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'Staff software engineer' })).toBeChecked();
     await confirmProfile(page);
-    await expect(page.getByRole('region', { name: 'Open jobs that fit' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'New jobs that fit' })).toBeVisible();
   });
 
-  test('with the résumé left for later it asks, then shows jobs (#852)', async ({ page }) => {
+  test('with a résumé it can’t read it asks, then shows jobs (#852)', async ({ page }) => {
     await openSetUp(page);
-    await tickTerms(page);
-    await moveToStep(page, 'Add it later', ASK_STEP);
+    await passResumeStep(page, { file: 'photo.pdf', next: ASK_STEP });
     await setTitle(page, 'Software engineer', true);
     await page.getByLabel('First name').fill('Alex');
     await page.getByLabel('Last name').fill('Morgan');
@@ -96,7 +93,9 @@ test.describe('set-up @set-up', () => {
     await passResumeStep(page);
     await page.getByRole('button', { name: 'Lead. Change level' }).click();
     await page.getByRole('button', { name: 'United States. Change country' }).click();
-    await page.getByRole('button', { name: 'Show me jobs' }).waitFor();
+    await page.getByText('Everything else I read', { exact: true }).click();
+    await expect(page.getByText('https://linkedin.com/in/alexmorgan')).toBeVisible();
+    await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
     // 200%: every size in the app follows the page's own.
     await doubleText(page);

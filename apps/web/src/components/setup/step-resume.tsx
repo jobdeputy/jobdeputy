@@ -28,15 +28,7 @@ import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { useLongWait } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 import { Heading } from './flow-fields.tsx';
-import {
-  FLOW_FOOTER,
-  FLOW_NEXT,
-  FLOW_SKIP,
-  LoadFailed,
-  refusalText,
-  StepIntro,
-  useSaying,
-} from './parts.tsx';
+import { FLOW_FOOTER, FLOW_NEXT, LoadFailed, refusalText, StepIntro, useSaying } from './parts.tsx';
 
 /** What the deputy beside the step shows: at rest, at work on the file, or pleased with it. */
 export type ResumeMood = 'idle' | 'working' | 'ready';
@@ -61,9 +53,9 @@ export function StepResume({
   beforeFooter?: ReactNode;
   /**
    * #408, #852: in the set-up: its own title, and Continue, which asks for a résumé until one is
-   * in, with Add it later beside it (`onLater`) until then.
+   * in (#473: the résumé is required there).
    */
-  flow?: { titleRef: Ref<HTMLHeadingElement>; onLater: () => void };
+  flow?: { titleRef: Ref<HTMLHeadingElement> };
   onDone: () => void;
   onBack: () => void;
   onMood: (mood: ResumeMood) => void;
@@ -135,7 +127,7 @@ export function StepResume({
           </Button>
         </div>
       ) : (
-        // #408, #852: the set-up's footer: one button, and Add it later until a résumé is in.
+        // #408, #852: the set-up's footer: one button.
         <>
           {/* #473: the terms, right under the upload. */}
           {beforeFooter}
@@ -144,16 +136,6 @@ export function StepResume({
               <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
                 {text.required}
               </p>
-            )}
-            {!canContinue && (
-              <button
-                type="button"
-                className={FLOW_SKIP}
-                onClick={flow.onLater}
-                disabled={form?.busy}
-              >
-                {copy.getStarted.resume.later}
-              </button>
             )}
             <Button
               className={FLOW_NEXT}

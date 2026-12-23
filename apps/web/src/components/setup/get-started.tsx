@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { copy, fill } from '@/copy/index.ts';
 import { isUnusable, startingDocument, useDocuments } from '@/lib/api/documents.ts';
 import type { Profile } from '@/lib/api/profile.ts';
-import { type ResumeSuggestions, useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
+import { useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
 import type { Country } from '@/lib/home-country.ts';
 import { forgetAnswers } from '@/lib/set-up-answers.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
@@ -25,7 +25,7 @@ type Step = (typeof STEPS)[number];
 
 /**
  * A new account's set-up (#408, #852), right after creating it on managed login: two screens in
- * one card beside the deputy. The résumé (`StepResume`; it can be added later) with the terms;
+ * one card beside the deputy. The résumé (`StepResume`) with the terms;
  * then the job titles, the level and the country read in it, to confirm or change (`StepRead`).
  * Show me jobs saves everything (`useSaveSetUp`) and `onDone` opens the app.
  *
@@ -112,7 +112,8 @@ export function GetStarted({
   const read = useResumeSuggestions({ enabled: step === 'read' && hasResume });
   const [started, setStarted] = useState<Started | undefined>(undefined);
   if (step === 'read' && !started) {
-    if (!hasResume) setStarted({ kind: 'skipped' });
+    // Removed meanwhile (another tab): the résumé is asked for again.
+    if (!hasResume) setOpened('resume');
     else if (read.data?.status === 'ready') setStarted({ kind: 'read', found: read.data });
     else if (read.data?.status === 'none' || read.isError) setStarted({ kind: 'unread' });
   }
@@ -132,7 +133,7 @@ export function GetStarted({
   const queries = useQueryClient();
   const resumeGiven = useRef<string | undefined>(undefined);
   const next = () => {
-    // The terms are agreed on the first screen, with a résumé or without.
+    // The terms are agreed on the first screen, with the résumé.
     if (answers.agreedAt === undefined) {
       setTermsMissing(true);
       document.getElementById('get-started-terms')?.focus();
@@ -156,8 +157,8 @@ export function GetStarted({
     setFailed(false);
     setSaving(true);
     try {
-      // What is read by now, also when they didn't wait for it.
-      await save(all, queries.getQueryData<ResumeSuggestions>(['resume-suggestions']));
+      // What the screen shows was read, by now (#473: nothing is saved that wasn't shown).
+      await save(all, read.data);
     } catch {
       setSaving(false);
       setFailed(true);
@@ -255,7 +256,7 @@ export function GetStarted({
         >
           {screen === 'resume' && (
             <StepResume
-              flow={{ titleRef: title, onLater: next }}
+              flow={{ titleRef: title }}
               onDone={next}
               beforeFooter={
                 <TermsTick
@@ -280,6 +281,7 @@ export function GetStarted({
               profile={profile}
               answers={answers}
               started={started}
+              read={read.data}
               given={given}
               saving={saving}
               failed={failed}

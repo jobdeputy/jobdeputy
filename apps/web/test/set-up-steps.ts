@@ -26,6 +26,13 @@ export async function passResumeScreen(next: string = READ) {
 
 /** A PDF picked and ready on the set-up's first screen, the terms agreed already; then Continue. */
 export async function giveResume(next: string = READ) {
+  await uploadFile();
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await setUpScreen(next);
+}
+
+/** A PDF picked on the set-up's first screen, and ready. */
+export async function uploadFile() {
   await screen.findByRole('button', { name: 'Choose a file' });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
   if (!input) throw new Error('No file picker on screen');
@@ -33,8 +40,6 @@ export async function giveResume(next: string = READ) {
   fireEvent.change(input);
   const list = await screen.findByRole('list', { name: 'Your résumé' });
   await within(list).findByText('Ready', {}, { timeout: 10_000 });
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  await setUpScreen(next);
 }
 
 /** The résumé's reading answers this (the fake reads an upload at once). */

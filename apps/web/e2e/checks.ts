@@ -179,7 +179,7 @@ export async function skipToReview(page: Page) {
 /** #855: Today's title, the greeting for the page's time of day: the screen the app opens on. */
 export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
 
-/** #852: Show me jobs, on the set-up's second screen: all is saved, and the app opens on Today (#855). */
+/** #852: Show me jobs, on the set-up's second screen: all is saved; the app opens on Today (#855). */
 export async function confirmProfile(page: Page) {
   await page.getByRole('button', { name: 'Show me jobs' }).click();
   await serverWork(page, page.getByRole('heading', { level: 1, name: TODAY_TITLE }));
@@ -187,7 +187,8 @@ export async function confirmProfile(page: Page) {
 
 /**
  * Clicks `button` until the set-up step titled `next` has the focus. A click can land while the
- * step's card redraws as its data arrives and be lost (#429: the iPad's résumé step), so it clicks again, never past the next step.
+ * step's card redraws as its data arrives and be lost (#429: the iPad's résumé step), so it clicks
+ * again, never past the next step.
  */
 export async function moveToStep(page: Page, button: string, next: string | RegExp) {
   const heading = page.getByRole('heading', { level: 1, name: next });

@@ -737,7 +737,7 @@ export const en = {
         read: [
           {
             q: 'Where did these come from?',
-            a: 'From the résumé you uploaded. Change anything that isn’t right. Without a résumé, you fill them in yourself.',
+            a: 'From the résumé you uploaded. Change anything that isn’t right. If we couldn’t read it, you fill them in yourself.',
           },
           {
             q: 'Which job titles should I keep?',
@@ -772,8 +772,6 @@ export const en = {
     resume: {
       title: 'Let’s begin with your résumé',
       line: 'Share your latest one. I’ll tailor it for every role.',
-      /** #852: goes on without a résumé. */
-      later: 'Add it later',
     },
     /** #852: the second screen: what the résumé said, to confirm; or asked, with nothing read. */
     read: {
@@ -783,9 +781,8 @@ export const en = {
       title: 'Here is what I read',
       line: 'Change anything that isn’t right.',
       askTitle: 'What kind of job are you looking for?',
-      /** Why it is asked: no résumé, one that couldn't be read, or one not read yet. */
+      /** Why it is asked: a résumé that couldn't be read, or one not read yet. */
       askLine: {
-        skipped: 'Tell me here. You can add your résumé any time under You.',
         unread: 'I couldn’t read your résumé, so tell me here. You can add another one under You.',
         waiting: 'I’m still reading your résumé. You don’t have to wait: tell me here.',
       },
@@ -798,6 +795,21 @@ export const en = {
       changeShort: 'Change',
       change: '{value}. Change {label}',
       callYou: 'What should I call you?',
+      /** #473, #852: what Show me jobs saves from the résumé besides the chips, to see before it does. */
+      rest: {
+        title: 'Everything else I read',
+        fix: 'Something wrong? Fix it under You after this step.',
+        name: 'Name',
+        headline: 'Headline',
+        years: 'Years of experience',
+        phone: 'Phone',
+        city: 'City',
+        links: 'Links',
+        skills: 'Skills ({count})',
+        history: 'Work and education',
+        jobs: { one: '1 job', other: '{count} jobs' },
+        schools: { one: '1 school', other: '{count} schools' },
+      },
       underYou: 'You can check everything your deputy read under You.',
       underYouAsked: 'You can change your job titles and level later under You.',
       submit: 'Show me jobs',

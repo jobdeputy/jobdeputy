@@ -11,7 +11,6 @@ import {
   setTitle,
   skipToReview,
   TODAY_TITLE,
-  tickTerms,
 } from './checks.ts';
 import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
@@ -118,6 +117,13 @@ export const SCREENS: Screen[] = [
     steps: toStatus,
   },
   {
+    name: 'set-up-read-rest',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toReadRest,
+  },
+  {
     name: 'set-up-roles',
     path: '/',
     open: 'Get started free',
@@ -132,15 +138,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toSuggestedRoles,
   },
-  // #852: with nothing read it asks: the résumé left for later, one that couldn't be read, one not
-  // waited for; and what is missing, said beside it.
-  {
-    name: 'set-up-skipped',
-    path: '/',
-    open: 'Get started free',
-    still: true,
-    steps: toSkipped,
-  },
+  // #852: with nothing read it asks: a résumé that couldn't be read, one not waited for; and what is missing, said beside it.
   {
     name: 'set-up-unread',
     path: '/',
@@ -1220,11 +1218,10 @@ async function toStepRoles(page: Page) {
   await page.getByRole('button', { name: 'Green card holder' }).click();
 }
 
-/** #852: the résumé left for later. */
-async function toSkipped(page: Page) {
-  await tickTerms(page);
-  await moveToStep(page, 'Add it later', ASK_STEP);
-  await readsDone(page);
+/** #852: what else was read, opened: what Show me jobs saves with the chips. */
+async function toReadRest(page: Page) {
+  await toStatus(page);
+  await page.getByText('Everything else I read', { exact: true }).click();
 }
 
 async function toUnread(page: Page) {
@@ -1239,7 +1236,7 @@ async function toNotWaited(page: Page) {
 
 /** #852: a title chosen, but no name: said beside the first field, which takes the focus. */
 async function toMissing(page: Page) {
-  await toSkipped(page);
+  await toUnread(page);
   await setTitle(page, 'Software engineer', true);
   await page.getByRole('button', { name: 'Show me jobs' }).click();
   await page.getByText('Enter your first name.').waitFor();

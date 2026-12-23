@@ -8,13 +8,11 @@ import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { ResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
-import { type Country, phoneCountry } from '@/lib/home-country.ts';
-import { putResumeContact, putResumeWork } from '@/lib/resume-contact.ts';
 import { withHistory } from '@/lib/resume-history.ts';
-import { RIGHT_AUTHORIZATION, type SetUpAnswers } from './answers.ts';
+import { RIGHT_AUTHORIZATION } from './answers.ts';
+import { type Given, putDetails } from './read-details.ts';
 
 type Saved = Record<string, unknown> & { version: number };
-type Given = SetUpAnswers & { country: Country };
 
 const PROFILE_KEYS = profileInput.keyof().options;
 const SEARCH_KEYS = searchInput.keyof().options;
@@ -118,6 +116,7 @@ export function useSaveSetUp() {
     }
   }
 
+  // `found`: what the second screen showed was read, never anything that came in since.
   return async (given: Given, found: ResumeSuggestions | undefined) => {
     const parts = await Promise.allSettled([
       saveRoles(given.roles ?? []),
@@ -129,23 +128,8 @@ export function useSaveSetUp() {
     ]);
     const stopped = parts.find((part) => part.status === 'rejected');
     if (stopped) throw stopped.reason;
-    const read = found?.status === 'ready' ? (found.profile ?? {}) : {};
     await put('/me/profile', ['profile'], PROFILE_KEYS, (body) => {
-      body.firstName = given.firstName;
-      body.lastName = given.lastName;
-      const place = { ...((body.location ?? {}) as Record<string, unknown>) };
-      // A new country: the city saved for the old one no longer applies.
-      if (place.country !== given.country) delete place.city;
-      body.location = { ...place, country: given.country };
-      // What the person typed before (the old set-up's review) goes ahead of what the résumé says.
-      putResumeContact(body, given);
-      putResumeWork(body, given);
-      // The résumé's city only for the country it is in: never "Seattle, United Kingdom".
-      const { city, ...contact } = read;
-      const at = read.country ?? phoneCountry(read.phone);
-      const there = at === undefined || at === given.country;
-      putResumeContact(body, { ...contact, ...(there ? { city } : {}) });
-      putResumeWork(body, read);
+      putDetails(body, given, found);
       if (given.status) body.searchStatus = given.status;
       body.termsVersion = TERMS_VERSION;
       body.marketingEmails = given.marketing === true;

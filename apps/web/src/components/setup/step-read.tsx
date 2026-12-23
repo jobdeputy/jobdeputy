@@ -14,18 +14,17 @@ import { useLongWait } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 import { LEVELS, type Level, RIGHTS, type SetUpAnswers } from './answers.ts';
 import { ChoiceChips, Heading, Tick, ToggleChips } from './flow-fields.tsx';
+import type { Given } from './read-details.ts';
+import { ReadRest } from './read-rest.tsx';
 import { StepRoles } from './step-roles.tsx';
 
 const text = copy.getStarted.read;
 
 /**
  * What the second screen starts from (#852), decided once so it never changes under the person:
- * the résumé as read; or nothing, because it was left for later (`skipped`), couldn't be read
- * (`unread`), or the person didn't wait for it (`waiting`).
+ * the résumé as read; or nothing, because it couldn't be read (`unread`), or the person didn't wait for it (`waiting`).
  */
-export type Started =
-  | { kind: 'read'; found: ResumeSuggestions }
-  | { kind: 'skipped' | 'unread' | 'waiting' };
+export type Started = { kind: 'read'; found: ResumeSuggestions } | { kind: 'unread' | 'waiting' };
 
 /** #852: the résumé is being read: a wait of seconds, or a minute or two, that nobody has to sit out. */
 export function StepReading({
@@ -61,13 +60,15 @@ const nameValid = (key: 'firstName' | 'lastName', value: unknown): boolean =>
  * can't be left for later: whether they can work there (a search without it shows jobs that say
  * they won't sponsor a visa as if they fit, and the Profile asks it for the US only), the name
  * when the résumé didn't give one (a profile can't be saved without it), and the news email
- * (asked nowhere else). Everything else the résumé gave is saved with it, and is under You.
+ * (asked nowhere else). Everything else the résumé gave is listed, closed (`ReadRest`), and saved
+ * with it.
  */
 export function StepRead({
   titleRef,
   profile,
   answers,
   started,
+  read,
   given,
   saving,
   failed,
@@ -80,6 +81,8 @@ export function StepRead({
   profile: Profile;
   answers: SetUpAnswers;
   started: Started;
+  /** What is read by now: with `waiting`, it can come in while they type. */
+  read: ResumeSuggestions | undefined;
   /** The titles changed here before going Back (never those kept in the tab, #694). */
   given: GivenRoles | undefined;
   saving: boolean;
@@ -87,7 +90,7 @@ export function StepRead({
   failed: boolean;
   onAnswer: (change: Partial<SetUpAnswers>) => void;
   onTitles: (titles: string[], seen: string[]) => void;
-  onDone: (answers: SetUpAnswers & { country: Country }) => void;
+  onDone: (answers: Given) => void;
   onBack: () => void;
 }) {
   const errors = copy.setUp.errors;
@@ -120,6 +123,14 @@ export function StepRead({
     return missing ? errors.lastNameMissing : errors.lastNameInvalid;
   };
 
+  // What is saved, but for the titles and the level.
+  const giving: Given = {
+    ...answers,
+    country,
+    firstName: nameOf('firstName').trim(),
+    lastName: nameOf('lastName').trim(),
+  };
+
   function done(roles: string[]) {
     const wrong = { firstName: problemOf('firstName'), lastName: problemOf('lastName') };
     setProblems(wrong);
@@ -132,12 +143,9 @@ export function StepRead({
       return;
     }
     onDone({
-      ...answers,
+      ...giving,
       roles,
       levels: guess ? levelsWith(guess, roles) : own ? answers.levels : [],
-      country,
-      firstName: nameOf('firstName').trim(),
-      lastName: nameOf('lastName').trim(),
     });
   }
 
@@ -146,7 +154,7 @@ export function StepRead({
       <Heading
         titleRef={titleRef}
         title={found ? text.title : text.askTitle}
-        line={found ? text.line : text.askLine[started.kind === 'read' ? 'skipped' : started.kind]}
+        line={found ? text.line : text.askLine[started.kind === 'waiting' ? 'waiting' : 'unread']}
       />
       <StepRoles
         flow={{
@@ -243,6 +251,9 @@ export function StepRead({
         >
           {copy.getStarted.account.news}
         </Tick>
+        {read?.status === 'ready' && (
+          <ReadRest profile={profile} given={giving} found={read} nameRead={!names.asked} />
+        )}
         <p className="m-0 text-sm text-pretty text-muted-foreground">
           {found ? text.underYou : text.underYouAsked}
         </p>

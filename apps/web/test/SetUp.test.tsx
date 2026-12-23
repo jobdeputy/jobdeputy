@@ -5,7 +5,7 @@ import type { StartedUpload } from '../src/lib/api/documents.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { SET_UP_ANSWERS_KEY } from '../src/lib/set-up-answers.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 import {
   ASK,
   FIRST,
@@ -15,13 +15,13 @@ import {
   readingSays,
   resumePdf,
   setUpScreen,
+  uploadFile,
 } from './set-up-steps.ts';
 
-/** #852: the set-up in two screens: the résumé with the terms, then what was read, then the jobs. */
+/** #852: the set-up in two screens: the résumé with the terms, then what was read, then Today with its jobs. */
 
 type FakeApi = ReturnType<typeof createFakeApi>;
 const ME = 'new@example.com';
-const JOBS = 'The best jobs at each company.';
 
 afterEach(() => {
   cleanup();
@@ -41,14 +41,26 @@ async function toRead(api: FakeApi = fakeApi()) {
   await screen.findByRole('combobox', { name: 'Add a job title' });
 }
 
-/** To the second screen, the résumé left for later. */
-async function skipResume() {
-  await setUpScreen(FIRST);
-  fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Add it later' }));
-  await setUpScreen(ASK);
+/** To the second screen, with nothing read in the résumé. */
+async function toAsk(api: FakeApi) {
+  readingSays(api, () => ({ status: 'none' }));
+  await open(api);
+  await passResumeScreen(ASK);
   await screen.findByRole('combobox', { name: 'Job title' });
 }
+
+/** "Everything else I read", as the person reads it: each label with what is beside it. */
+const rest = () => {
+  const summary = screen.queryByText('Everything else I read');
+  const box = summary?.closest('details');
+  if (!box) return null;
+  return Object.fromEntries(
+    [...box.querySelectorAll('dt')].map((label) => [
+      label.textContent,
+      label.nextElementSibling?.textContent,
+    ]),
+  );
+};
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
@@ -71,7 +83,7 @@ function nameThem(first: string, last: string) {
 
 async function showJobs() {
   press('Show me jobs');
-  await screen.findByRole('heading', { level: 1, name: JOBS }, { timeout: 5_000 });
+  await screen.findByRole('heading', { level: 1, name: TODAY_TITLE }, { timeout: 5_000 });
 }
 
 const titlesOf = async (api: FakeApi) =>
@@ -152,7 +164,7 @@ function withReadResume(api: ReturnType<typeof createFakeApi>) {
 }
 
 describe('the set-up: from the résumé to the jobs in two screens (#852)', () => {
-  it('confirms what it read, saves it all, and opens on the jobs that fit', async () => {
+  it('confirms what it read, saves it all, and opens on Today, with jobs that fit', async () => {
     const api = fakeApi();
     await open(api);
     const first = await setUpScreen(FIRST);
@@ -180,7 +192,7 @@ describe('the set-up: from the résumé to the jobs in two screens (#852)', () =
     press('Green card holder');
     fireEvent.click(screen.getByRole('checkbox', { name: /job-search tips/ }));
     await showJobs();
-    expect(await screen.findByRole('region', { name: 'Open jobs that fit' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'New jobs that fit' })).toBeTruthy();
     expect(await titlesOf(api)).toEqual([
       'Staff software engineer',
       'Senior software engineer',
@@ -274,13 +286,16 @@ describe('the set-up: from the résumé to the jobs in two screens (#852)', () =
     expect(applicant.workAuthorization ?? []).toEqual([]);
   });
 
-  it('needs the terms, and a résumé or Add it later, to go on', async () => {
+  it('needs the terms and a résumé to go on, with no way to skip it (#473)', async () => {
     await open();
     await setUpScreen(FIRST);
     await screen.findByRole('button', { name: 'Choose a file' });
     press('Continue');
     expect(await screen.findByText('Add your résumé to continue.')).toBeTruthy();
-    press('Add it later');
+    expect(screen.queryByRole('button', { name: /later|skip/i })).toBeNull();
+    // With the résumé in, the terms are still to agree.
+    await uploadFile();
+    press('Continue');
     expect(
       await screen.findByText('Tick the box to agree to the terms before you continue.'),
     ).toBeTruthy();
@@ -289,11 +304,10 @@ describe('the set-up: from the résumé to the jobs in two screens (#852)', () =
 });
 
 describe('the second screen with nothing read (#852)', () => {
-  it('asks plainly when the résumé is left for later, then shows jobs', async () => {
+  it('asks plainly, needs a title and a name, then shows jobs', async () => {
     const api = fakeApi();
-    await open(api);
-    await skipResume();
-    expect(screen.getByText(/You can add your résumé any time under You/)).toBeTruthy();
+    await toAsk(api);
+    expect(rest()).toBeNull();
     // Only what the You page really changes: the country is locked there.
     expect(
       screen.getByText('You can change your job titles and level later under You.'),
@@ -307,6 +321,7 @@ describe('the second screen with nothing read (#852)', () => {
     fireEvent.click(titleBox('Engineering manager'));
     pick('Manager');
     const save = vi.spyOn(api, 'request');
+    save.mockClear();
     nameThem('', 'x'.repeat(101));
     press('Show me jobs');
     expect(await screen.findByText('Enter your first name.')).toBeTruthy();
@@ -375,6 +390,9 @@ describe('the second screen with nothing read (#852)', () => {
     await act(() => queries.refetchQueries({ queryKey: ['resume-suggestions'] }));
     expect(screen.getByRole('heading', { level: 1, name: ASK })).toBeTruthy();
     expect(chosenTitles()).toEqual(['Product engineer']);
+    // It came in meanwhile: listed before it is saved.
+    await waitFor(() => expect(rest()).toMatchObject({ Headline: 'Staff software engineer' }));
+    expect(rest()).not.toHaveProperty('Name');
     await showJobs();
     expect(await api.request('GET', '/me/profile')).toMatchObject({
       firstName: 'Sam',
@@ -384,8 +402,7 @@ describe('the second screen with nothing read (#852)', () => {
 
   it('offers titles for a short form, and Enter adds the first; a full title is added as typed (#436)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
-    await open(api);
-    await skipResume();
+    await toAsk(api);
     const field = await screen.findByRole('combobox', { name: 'Job title' });
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: 'SWE' } });
@@ -491,6 +508,60 @@ describe('going Back in the set-up', () => {
     expect(await screen.findByRole('checkbox', { name: 'Product engineer' })).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Staff software engineer' })).toBeNull();
     expect(picked('Level')).toBe('');
+  });
+});
+
+describe('Everything else I read (#473, #852)', () => {
+  it('lists, closed, exactly what Show me jobs then saves', async () => {
+    const api = fakeApi();
+    await toRead(api);
+    const box = screen.getByText('Everything else I read').closest('details');
+    expect(box?.open).toBe(false);
+    // Only to be read.
+    expect(box?.querySelector('input, button, a, select, textarea')).toBeNull();
+    const shown = rest();
+    const sent = vi.spyOn(api, 'request');
+    await showJobs();
+    const body = sent.mock.calls.find(
+      ([method, path]) => method === 'PUT' && path === '/me/profile',
+    )?.[2] as Record<string, never>;
+    // Every field of the save, but what the chips, the tick and the terms say: listed, or here.
+    const {
+      firstName,
+      lastName,
+      headline,
+      yearsExperience,
+      phone,
+      location,
+      links,
+      skills,
+      marketingEmails,
+      termsVersion,
+      version,
+      ...others
+    } = body as Record<string, any>;
+    expect(others).toEqual({ languages: [] });
+    const { city, country, ...elsewhere } = location;
+    expect([country, elsewhere, marketingEmails]).toEqual(['US', {}, false]);
+    expect([termsVersion, version]).toEqual(['2026-12-07', 0]);
+    expect(shown).toEqual({
+      Name: `${firstName} ${lastName}`,
+      Headline: headline,
+      'Years of experience': String(yearsExperience),
+      Phone: `${phone.countryCode} ${phone.number}`,
+      City: city,
+      Links: [links.linkedin, links.github, links.portfolio, ...links.other].join(''),
+      [`Skills (${skills.length})`]: skills.join(', '),
+      'Work and education': expect.stringMatching(/^\d+ jobs?, \d+ schools?$/),
+    });
+  });
+
+  it('follows the country: a city the save leaves out is not listed', async () => {
+    await toRead();
+    expect(rest()).toHaveProperty('City', 'Seattle');
+    press('United States. Change country');
+    pick('United Kingdom');
+    expect(rest()).not.toHaveProperty('City');
   });
 });
 
@@ -699,6 +770,6 @@ describe('someone partway through the old, six-screen set-up (#852)', () => {
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     keep(AGREED);
     await open(api);
-    await screen.findByRole('heading', { level: 1, name: JOBS });
+    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
   });
 });
