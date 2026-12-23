@@ -1327,6 +1327,7 @@ describe('the catalog search (#608)', () => {
     expect(await found('summer 2027, software engineer intern')).toEqual(['5', '4']);
     expect(await found('new grad (2027)')).toEqual(['2', '1']);
     expect(await found('new grad 2027-2028')).toEqual(['2', '1']);
+    expect(await found('class of 2027 new grad')).toEqual(['2', '1']);
     expect(await found('summer-2027 internship')).toEqual(['5', '4']);
     // No year, or no student's search: as before.
     expect((await found('new grad')).sort()).toEqual(['1', '2', '3']);
@@ -1339,10 +1340,22 @@ describe('the catalog search (#608)', () => {
         software: [
           line('1', { title: 'Java Spring Boot Intern' }),
           line('2', { title: 'Java Intern, Spring 2027' }),
+          line('3', { title: 'Java Intern' }),
+          line('4', { title: 'Data Intern', companyName: 'Spring Health' }),
         ],
       }),
     );
-    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual(['1']);
+    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual([
+      '3',
+      '1',
+    ]);
+    // Nor in the search: here it is the framework, and both state it.
+    for (const query of ['java spring intern 2027', 'java spring boot intern 2027'])
+      expect(ids(await search({ country: 'US', query })), query).toContain('1');
+    // First in the line it is the season: the job that states it, then those that state no year.
+    const spring = ids(await search({ country: 'US', query: 'spring intern 2027' }));
+    expect(spring[0]).toBe('2');
+    expect(spring).toHaveLength(4);
   });
 
   it('reads a search with a year as the one without it: its order and its skills (#976)', async () => {

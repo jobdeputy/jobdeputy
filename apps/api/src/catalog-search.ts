@@ -462,20 +462,28 @@ const FOR_STUDENTS =
  * may answer that: one that states no other year or season. Most state none. Undefined when the
  * search is no student's or states no year.
  */
-function undated(query: string):
+function undated(asked: string):
   | {
       text: string;
       isOpen: (title: readonly string[]) => boolean;
       states: (title: readonly string[]) => boolean;
     }
   | undefined {
-  if (!FOR_STUDENTS.test(query)) return undefined;
+  if (!FOR_STUDENTS.test(asked)) return undefined;
+  const query = asked.replace(/\bclass of (?=20\d\d\b)/i, '');
   const plain = (word: string) => word.toLowerCase().replace('autumn', 'fall');
   const isYear = (word: string) => YEAR.test(word);
   const isSeason = (word: string) => SEASONS.includes(word);
-  const when = searchWords(query)
-    .map(plain)
-    .filter((word) => isYear(word) || isSeason(word));
+  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map(plain);
+  const isWhen = (word = '') => isYear(word) || isSeason(word);
+  // "Java Spring intern 2027" and "intern at Spring Health 2027" name no season: it stands beside
+  // the year or another season, or before the student's word ("summer internship 2027").
+  const counts = words.map((word, at) => {
+    if (!isSeason(word)) return isYear(word);
+    if (isWhen(words[at - 1]) || isWhen(words[at + 1])) return true;
+    return (word !== 'spring' || at === 0) && FOR_STUDENTS.test(words[at + 1] ?? '');
+  });
+  const when = words.filter((_, at) => counts[at]);
   if (!when.some(isYear)) return undefined;
   /** Whether the title states one of those typed; undefined when it states none at all. */
   const states = (title: readonly string[], is: (word: string) => boolean) => {
@@ -483,10 +491,10 @@ function undated(query: string):
     return stated.length === 0 ? undefined : stated.some((word) => when.includes(word));
   };
   const hasSeason = when.some(isSeason);
+  let at = 0;
   return {
     text: query
-      .replace(/\bclass of (?=20\d\d\b)/i, '')
-      .replace(/[\p{L}\p{N}]+/gu, (word) => (isYear(word) || isSeason(plain(word)) ? ' ' : word))
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (counts[at++] ? ' ' : word))
       .split(/\s+/)
       // What stood between them: "2026-2027", "(2027)".
       .filter((word) => /[\p{L}\p{N}]/u.test(word))
