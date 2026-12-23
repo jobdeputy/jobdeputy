@@ -760,6 +760,7 @@ describe('a place alone (#952)', () => {
     ['new york', 'US', 'US', 'New York'],
     ['bangalore', 'IN', 'IN', 'Bengaluru'],
     ['ny', 'US', 'US', 'NY'],
+    ['ny or nj', 'US', 'US', 'NY or NJ'],
     ['Austin TX', 'US', 'US', 'Austin'],
     ['boston or seattle', 'US', 'US', 'Boston or Seattle'],
     ['India', 'IN', 'IN', 'India'],
@@ -818,5 +819,26 @@ describe("India's words (#953)", () => {
   it('leaves the short ones as typed elsewhere: NCR is an employer', () => {
     for (const typed of ['NCR', 'software engineer ncr', 'blr', 'hyd'])
       expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});
+
+describe('"us" and "only" (#954)', () => {
+  it.each([
+    ['software engineer us', 'software engineer', { place: 'United States' }],
+    ['software engineer us only', 'software engineer', { place: 'United States' }],
+    [
+      'software engineer remote us only',
+      'software engineer',
+      { remote: true, place: 'United States' },
+    ],
+    ['US only', undefined, { place: 'United States' }],
+  ])('reads "%s"', (typed, query, understood) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call.query).toBe(query);
+    expect(wish.understood).toEqual(understood);
+  });
+
+  it.each(['join us', 'work with us', 'about us'])('leaves "%s" as typed', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });
 });

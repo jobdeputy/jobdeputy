@@ -456,6 +456,14 @@ function placePair(
 
 /** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
 const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** Such codes as they are written: "ny or nj" as "NY or NJ"; undefined for a text with none. */
+function inCodes(text: string, home: readonly string[]): string | undefined {
+  // Elsewhere they are other words: "CA jobs" in India are an accountant's.
+  if (!home.includes('US')) return undefined;
+  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/);
+  if (!parts.some((one) => LEAD_CODE.test(one))) return undefined;
+  return parts.map((one) => (LEAD_CODE.test(one) ? one.toUpperCase() : one)).join('');
+}
 /** Universities, which hire too: "Georgia Tech jobs". */
 const IS_SCHOOL =
   /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
@@ -487,23 +495,51 @@ function leadingPlace(
   // The longest first: "New York City" before "New York".
   for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
     const typed = spaced(words.slice(0, n).join(' '));
-    // Each of "ny or nj", as a code is written.
-    let isCode = false;
-    const said = typed
-      .split(/( (?:or|and|&) | ?\/ ?|, )/)
-      .map((one) => {
-        // Elsewhere they are other words: "CA jobs" in India are an accountant's.
-        if (!home.includes('US') || !LEAD_CODE.test(one)) return one;
-        isCode = true;
-        return one.toUpperCase();
-      })
-      .join('');
+    const codes = inCodes(typed, home);
     const rest = `${levels}${words.slice(n).join(' ')}`;
     const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
-    if (IS_FIELD.test(said)) continue;
-    const place = endingPlaces(isCode ? `x in ${said}` : `x ${said}`, home);
+    if (IS_FIELD.test(typed)) continue;
+    const place = endingPlaces(codes ? `x in ${codes}` : `x ${typed}`, home);
     if (place?.rest === 'x') return { rest, place: place.place };
+  }
+  return undefined;
+}
+
+/** Words of the work beside `FIELD` and `WHO`, one by one. */
+const WORK_WORD = new RegExp(
+  `^(?:${LEVEL}|${JOBS}|${FIELD}|(?:${WHO}|intern|lead|owner|master|writer|hacker|recruiter|accountant|operator|coach|dba|sre|swe|sde)s?|front|back|full|end|stack|help|desk|machine|learning|cyber|site|reliability|engineering|development|science|design|testing|administration|management|intelligence|artificial|generative|gen|llm|nlp|mlops|devsecops|finops|scrum|agile|big|bi|power|etl|sql|sap|erp|crm|node|vue|angular|typescript|kubernetes|terraform|linux|windows|desktop|computer|vision|deep|robotics|blockchain|penetration|information|assurance|quality|integration|principal|associate|of|and|&)$`,
+  'i',
+);
+const WHO_OR_JOBS = new RegExp(`^(?:${JOBS}|(?:${WHO}|intern)s?|${LEVEL})$`, 'i');
+/** Those that alone may be an employer's: "Georgia Power". One of the others has to be there. */
+const VAGUE_WORD =
+  /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
+/**
+ * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
+ * work after the place, not only a job we know. "Boston Scientific" stays an employer.
+ */
+export function placeLast(line: string, home: readonly string[]): string | undefined {
+  if (IS_SCHOOL.test(line)) return undefined;
+  // "Remote Seattle data science": what is said before the place stays before the work.
+  const [first] =
+    /^(?:(?:remote|hybrid|on-?site|contract|entry[- ]level|(?:full|part)[- ]time|junior|jr\.?|mid[- ]level|senior|sr\.?) ){0,3}/i.exec(
+      line,
+    ) ?? [''];
+  const [, near = 'in', placed = ''] =
+    /^(?:(in|near|around) )?(.*)$/i.exec(line.slice(first.length)) ?? [];
+  const words = placed.split(' ');
+  for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
+    const said = spaced(words.slice(0, n).join(' '));
+    // The filters are read after the work as well: "Seattle data science remote".
+    const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
+    if (work.length === 0 || IS_FIELD.test(said)) continue;
+    if (!work.every((word) => WORK_WORD.test(word))) continue;
+    // Two such words are the work again: "machine learning", "help desk". Not "Power jobs".
+    const named = work.filter((word) => !WHO_OR_JOBS.test(word));
+    if (named.length === 1 && VAGUE_WORD.test(named[0] ?? '')) continue;
+    if (placeAlone(said, home))
+      return `${first}${words.slice(n).join(' ')} ${near} ${inCodes(said, home) ?? said}`;
   }
   return undefined;
 }
@@ -518,10 +554,9 @@ function placeAlone(
 ): { rest: string; place: NamedAs } | undefined {
   // The VA and the DMV are employers as well.
   if (IS_FIELD.test(text) || /^(?:va|dmv)$/i.test(text)) return undefined;
-  const isCode = home.includes('US') && LEAD_CODE.test(text);
   const isCountry = text.length > 3 && countryCalled(text) !== undefined;
-  const said = isCode ? text.toUpperCase() : text;
-  const at = endingPlaces(isCode || isCountry ? `x in ${said}` : `x ${said}`, home);
+  const codes = inCodes(text, home);
+  const at = endingPlaces(codes || isCountry ? `x in ${codes ?? text}` : `x ${text}`, home);
   return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
 }
 
@@ -563,6 +598,7 @@ export function readWish(
     .replace(/\b(?:blr|hyd)\b/gi, (said) =>
       home.includes('IN') ? (/^blr$/i.test(said) ? 'Bangalore' : 'Hyderabad') : said,
     )
+    .replace(/\b(?:usa?|united states)[- ]only\b/i, 'USA')
     .replace(HURRY_END, '')
     .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
@@ -612,6 +648,9 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
+  // #954: "software engineer us", but not "join us".
+  if (/ us$/.test(rest) && ONE_JOB.test(rest.slice(0, -3).replace(AROUND_JOB, '')))
+    rest = `${rest.slice(0, -3)} US`;
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;

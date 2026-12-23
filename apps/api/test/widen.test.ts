@@ -254,6 +254,12 @@ describe('a field of study, and what a job is not (#942)', () => {
     'software engineer no travel',
     'walk-in clinic nurse',
     'green card paralegal',
+    'boston scientific engineer',
+    'georgia power',
+    'texas quality',
+    'new york times engineer',
+    'georgia tech engineering',
+    'mobile testing',
   ])('leaves "%s" as typed', (typed) => {
     expect(widened(typed)).toBeUndefined();
   });
@@ -283,6 +289,16 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['London graduate scheme', 'London entry level'],
     ['permanent London', 'London'],
     ['permanent DMV', 'jobs DMV'],
+    // #954
+    ['seattle data science', 'data science in seattle'],
+    ['in seattle data science', 'data science in seattle'],
+    ['near seattle data science', 'data science near seattle'],
+    ['seattle quality assurance engineer', 'quality assurance engineer in seattle'],
+    ['read only memory startup', 'read only memory'],
+    ['Austin, TX engineering manager', 'engineering manager in Austin, TX'],
+    ['remote seattle data science', 'remote data science in seattle'],
+    ['seattle data science remote', 'data science remote in seattle'],
+    ['software engineer seattle only', 'software engineer seattle'],
     ['java developer c2h', 'java developer contract'],
     ['freelance DMV', 'jobs DMV contract'],
     ['freelance London', 'London contract'],
@@ -350,5 +366,65 @@ describe('graduate schemes and kinds of contract (#945)', () => {
   it('keeps "permanent or contract" and "contract to perm" as they were', () => {
     expect(widened('software engineer temp to perm', ['GB'])).toBe('software engineer contract');
     expect(widened('software engineer permanent or freelance', ['GB'])).toBe('software engineer');
+  });
+});
+
+it("writes a state's code so that it is read again (#954)", () => {
+  expect(widened('ny data science', ['US'])).toBe('data science in NY');
+  expect(widened('ny data science', ['IN'])).toBeUndefined();
+});
+
+it("leaves an employer's name, with the person's country known (#954)", () => {
+  for (const typed of [
+    'georgia power',
+    'georgia power jobs',
+    'georgia power engineer',
+    'boston scientific',
+    'new york power',
+    'virginia tech',
+  ])
+    expect(widened(typed, ['US'])).toBeUndefined();
+});
+
+describe('a search said as a sentence (#956)', () => {
+  it.each([
+    ['software engineer within 10 miles of seattle', 'software engineer near seattle'],
+    ['within 25 miles of seattle', 'near seattle'],
+    ['java developer within an hour of boston', 'java developer near boston'],
+    ['java developer 30 minutes drive from boston', 'java developer near boston'],
+    ['no experience jobs for international students', 'jobs visa sponsorship entry level'],
+    ['data analyst within commuting distance of Austin', 'data analyst near Austin'],
+    ['what jobs are available in seattle', 'jobs in seattle'],
+    ['are there any data analyst jobs in boston', 'data analyst jobs in boston'],
+    ['help me find a job as a data analyst', 'data analyst'],
+    ['can you show me data engineer jobs in texas', 'data engineer jobs in texas'],
+    ['data analyst roles that are remote', 'data analyst roles remote'],
+    ['jobs that hire international students', 'jobs visa sponsorship'],
+    ['software jobs that are open to international students', 'software jobs visa sponsorship'],
+    ['jobs for international students', 'jobs visa sponsorship'],
+    [
+      'software engineer jobs for international students',
+      'software engineer jobs visa sponsorship',
+    ],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(widened(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'list manager',
+    'nurse $40 an hour to $50 an hour',
+    '$60 an hour around Seattle',
+    'show producer',
+    'international student advisor',
+    'advisor for international students',
+    'companies not hiring international students',
+    'companies not actively hiring foreign workers',
+    "companies that won't hire international students",
+    'software jobs Israel',
+    'jobs Islington',
+    'what',
+    'find',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed, ['US'])).toBeUndefined();
   });
 });
