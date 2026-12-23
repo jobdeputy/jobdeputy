@@ -162,7 +162,7 @@ function isOfType(
   if (isContract) return false;
   if (said.includes(asked)) return true;
   // An internship is often typed full time too.
-  const isOther = said.some((type) => type === 'part_time' || type === 'internship');
+  const isOther = said.some((type) => type !== 'contract' && type !== asked);
   return (employmentType ?? asked) === asked && !isOther;
 }
 

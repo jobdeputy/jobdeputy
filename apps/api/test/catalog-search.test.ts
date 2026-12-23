@@ -170,6 +170,7 @@ describe('the catalog search (#608)', () => {
           line('3', { title: 'Backend Engineer (Contract)' }),
           line('4', { title: 'Part-Time Backend Engineer' }),
           line('5'),
+          line('17', { title: 'Temporary Backend Engineer' }),
           line('16', { title: 'Backend Engineer, Contract Pricing', employmentType: 'full_time' }),
           line('15', {
             title: 'Backend Engineer (Full or Part Time)',
@@ -210,7 +211,7 @@ describe('the catalog search (#608)', () => {
       '7',
       '9',
     ]);
-    expect(await found({})).toHaveLength(16);
+    expect(await found({})).toHaveLength(17);
   });
 
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {

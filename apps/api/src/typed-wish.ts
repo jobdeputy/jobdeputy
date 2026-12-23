@@ -35,11 +35,11 @@ const JUNIOR =
 const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
 /** Not the work itself: "Hybrid Cloud", "Onsite Support", "jobs in office administration". */
 const HYBRID = new RegExp(
-  `(?<!\\b(?:not|no|non)[ -])\\bhybrid\\b(?![ -](?:mobile|apps?|applications?|it|infrastructure|identity|systems?|${[...HYBRID_OF_THE_ROLE].join('|')})\\b)`,
+  `(?<!\\b(?:not|no|non)[ -](?:fully[ -])?)\\b(?:fully[ -])?hybrid\\b(?![ -](?:mobile|apps?|applications?|it|infrastructure|identity|systems?|${[...HYBRID_OF_THE_ROLE].join('|')})\\b)`,
   'i',
 );
 const ONSITE =
-  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in-(?:office|person)|(?<=^|% )in (?:office|person)|in (?:office|person)(?=$|,| [-–|]| (?:in|near) ))\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
+  /(?<!\b(?:not|no|non)[ -](?:fully[ -])?)\b(?:fully[ -]|100% )?(?:on[ -]?site|in-(?:office|person)|(?<=^|% |\bfully )in (?:office|person)|in (?:office|person)(?=$|,| [-–|]| (?:in|near) ))\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
 /** Not "Part-Time MBA Program Manager". */
 const hours = (part: 'full' | 'part') =>
   new RegExp(
@@ -48,6 +48,9 @@ const hours = (part: 'full' | 'part') =>
   );
 const FULL_TIME = hours('full');
 const PART_TIME = hours('part');
+/** The rest of a list of choices: "onsite, hybrid or remote". */
+const LISTED =
+  /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -274,7 +277,8 @@ export function readWish(
     const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
-      /^(?:(?:or|and|to)\b|[&/])/i.test(after)
+      /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
+      LISTED.test(after)
     )
       return false;
     rest = spaced(`${before} ${after}`);
