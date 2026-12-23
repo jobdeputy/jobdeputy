@@ -13,7 +13,7 @@ const KINDS_OF_JOB = new Set([
   'SAP',
   'ServiceNow',
 ]);
-const KNOWING = new Set(['experience', 'skills', 'knowledge', 'required', 'needed']);
+const KNOWING = new Set(['experience', 'skills', 'knowledge']);
 const JOINING = new Set(['and', 'with', 'in', 'using']);
 const JOBS = new Set(
   'job jobs role roles position positions opening openings vacancy vacancies career careers work'.split(
@@ -47,7 +47,7 @@ const WAYS = Object.entries<readonly SkillWord[]>({
 export const ANY_CLEARANCE = 'Any clearance';
 /** Not "customs clearance specialist". */
 const SOME_CLEARANCE =
-  /\bsecurity clearances?\b|\bclearance (?=jobs?\b|required\b|needed\b)|(?<=\bwith (?:a |an )?)clearances?$|^cleared\b/i;
+  /\bsecurity clearances?\b|(?<!\bcustoms )\bclearance (?=jobs?\b|required\b|needed\b)|(?<=\bwith (?:a |an )?)clearances?$|^cleared\b/i;
 const NODE = /\bnode\b(?![ .]?js)/i;
 
 /**
@@ -58,7 +58,8 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   // One of two is not both: "PHP or Python developer".
   if (/\bor\b/i.test(query)) return undefined;
   // Most jobs that need no clearance don't say so.
-  if (/\b(?:no|not|non|without)\b.*\bclearance/i.test(query)) return undefined;
+  const [beforeClearance = '', ...named] = query.split(/\bclearance/i);
+  if (named.length > 0 && /\b(?:no|not|non|without)\b/i.test(beforeClearance)) return undefined;
   // After "at" comes an employer, whatever else its name is: "engineer at Databricks".
   const [work = '', ...employer] = query.split(/ at /i);
   const skills = new Set<string>();
@@ -67,7 +68,9 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
     .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js')
-    .replace(/\b(?:active|current) (?=(?:ts|top secret|secret|security)\b)/i, '');
+    .replace(/\b(?:active|current) (?=(?:dod|ts|top secret|secret|security)\b)/i, '')
+    // "DoD secret" alone is one; before "secret clearance" it adds nothing.
+    .replace(/\bdod (?=(?:ts|top secret|security)\b|secret (?:security )?clear)/i, '');
   // #918: "react and node developer"; a node alone may be a network's.
   if (
     /\bnode (?:developer|engineer|programmer)s?\b/i.test(rest) ||
@@ -89,7 +92,7 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   }
   if (skills.size === 0) return undefined;
   // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.
-  const words = rest.split(/[\s,/&+]+/).filter((word) => word !== '');
+  const words = rest.split(/[\s,/&+]+/).filter((word) => !/^(?:required|needed)?$/i.test(word));
   const isOneOf = (set: ReadonlySet<string>, word = '') => set.has(word.toLowerCase());
   while (isOneOf(JOINING, words.at(-1)) || isOneOf(KNOWING, words.at(-1))) words.pop();
   // "Experience with Python", but an "experience designer" is one.
