@@ -38,12 +38,36 @@ sequenceDiagram
   User->>Web: Fill the form for me
   Web->>X: auto-apply {jobId, url: job-boards.greenhouse.io/<board>/jobs/<externalId>}
   X-->>Web: ok (it opened and fills the form) / signed-out / no-form / site-off / wrong-job / failed
-  Web->>User: ok: "Did you apply on the employer site?" (as Apply on the employer’s site); else why, said below
+  Web->>User: ok: "Did you apply?" (as Apply on the employer’s site); else why, said below
   Note over Web: back on the page (focus): GET /me/matches again;<br/>a job the extension recorded has left it, and the pane closes, saying so
 ```
 
 - Fill the form for me is unavailable, saying why, for a job not on Greenhouse, while its company cools down, and without the extension (then it says to add it). Signed out of the extension, it can still be pressed: the extension tries a sign-in without a window first.
 - The form's address is built from the job's board and posting ID (`greenhouseFormUrl`), never `jobUrl`, which is often the company's careers page.
+
+## Where a job stands, and its one next step (#854)
+
+The top of a job's pane in Matches says where the job stands and shows one main button. The stage is worked out in the browser from what the pane already reads, by one fixed rule (`jobNextStep`, `components/jobs/job-next-step.ts`): no AI call, and nothing new is stored. The first line that fits wins:
+
+| Where it stands | Main button |
+|---|---|
+| Applied to (any later stage; shown in Applications) | none: the date, the stage and the follow-up |
+| The employer's site was opened from here: "Did you apply?" | **I applied** (and a quiet Not yet) |
+| The posting has closed | **See your other jobs** |
+| The company's résumés are being read; or didn't load | none; or **Try again** |
+| A résumé is being made | none |
+| A tailored résumé not looked at yet, or below 80% for this job | **Review your résumé** |
+| Looked at, but the company is cooling down | **Apply on the employer’s site**, unavailable, saying until when |
+| Looked at, for a job added without a link | **I applied** |
+| Looked at: ready to apply | **Apply on the employer’s site** |
+| An assistant's draft, and no résumé of the person's: not read; then read | **Review the draft**; then **Use this draft** |
+| No free résumé left this month, and no AI key of their own in use | **Use your own AI key** |
+| The last tailoring didn't finish | **Try again** |
+| Nothing made yet | **Get my application ready** |
+
+- "Looked at" and "opened the employer's site" are known only while the app is open (the résumé read into the query cache by its Preview; the pane's own state). A résumé the person edited or approved counts as looked at.
+- Below 80% applying is still allowed (0015): Apply on the employer’s site stays beside the main button, as it does at every stage before (Apply without tailoring when there is no résumé).
+- The person's AI setting (`GET /me/ai-keys` and `GET /me/ai-settings`) is read only when the free runs are used up and there is no résumé or draft.
 
 ## Applying by hand, and moving a stage
 
@@ -59,7 +83,7 @@ sequenceDiagram
   User->>Web: a Matches row → the job's pane → Apply on the employer’s site
   Web->>Emp: open applyUrl (else jobUrl) in a new tab
   User->>Emp: applies there, and clicks Submit
-  Web->>User: "Did you apply on the employer site?" (I applied / Not yet)
+  Web->>User: "Did you apply?" (I applied / Not yet)
   User->>Web: I applied
   Web->>API: PUT /me/jobs/{jobId}/stage {stage: applied, from: new}
   API->>J: GetItem (consistent)
@@ -139,7 +163,7 @@ Each card (#850) shows the stage as steps (Applied, Interviewing, Offer, then Re
 | Offer | Waiting | *Reply to the offer when you’re ready* |
 | Rejected or withdrawn | Closed | none |
 
-A card's title opens its job over the list (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied in place of applying. No new request or data: the pane reads what Matches' does.
+A card's title opens its job over the list (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied and its stage in place of the next step. No new request or data: the pane reads what Matches' does.
 
 An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the card says *Follow up today* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read: no email or other message is sent.
 

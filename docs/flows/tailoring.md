@@ -282,7 +282,7 @@ sequenceDiagram
 
 ## In the app (PR C)
 
-The **Matches** job pane has **Your résumé for {company}** above Apply on the employer’s site (plan agreed on #51, 2026-11-26).
+The **Matches** job pane starts with where the job stands and one next step (#854, [the applications flow](applications.md#where-a-job-stands-and-its-one-next-step-854)): **Get my application ready** starts the tailoring, then **Review your résumé** opens its Preview. **Your résumé for {company}**, closed under its name further down, has the rest (plan agreed on #51, 2026-11-26).
 
 ```mermaid
 sequenceDiagram
@@ -291,7 +291,7 @@ sequenceDiagram
   participant M as Matches
   participant A as API
   P->>A: GET /me/tailorings?companyKey (versions, free runs left)
-  U->>P: Tailor résumé (or Re-tailor)
+  U->>P: Get my application ready (or Tailor résumé, Re-tailor in the section)
   P->>A: POST /me/tailorings {companyKey}
   A-->>P: 202 queued (or 429 / 409 / 422: said, with a link to fix)
   loop every 5 s while the newest version is queued or processing
@@ -312,7 +312,7 @@ sequenceDiagram
 ```
 
 - The score shown is the **newest ready** version's, for this job; while a new run works, it stays. A version made before this job showed says so and offers Re-tailor.
-- **#121 slice 3:** the score sits at the top of the pane under the job's fit (#847: one headline, "Fit: strong", with its number under it), as one sentence: "Your résumé covers 86% of what this job asks for" ("Résumé not tailored yet" until the company is tailored). The résumé card below holds its actions in one row: **Preview**, a **Download** menu (PDF, DOCX), and **⋯** (Edit, Re-tailor). The keywords still missing are collapsed under one line ("Raise your score: N skills to check"), as chips, at most 8 until Show all. **Slice 4:** the cover letter is one line ("Optional. Not written yet." and Write) until a letter is written; the free runs left (shared by résumés and letters) are said once, at the pane's foot.
+- **#121 slice 3:** the score sits at the top of the pane under the job's fit (#847: one headline, "Fit: strong", with its number under it), as one sentence: "Your résumé covers 86% of what this job asks for" (nothing until the company is tailored, #854: the next step says how to get one). The résumé card below holds its actions in one row: **Preview**, a **Download** menu (PDF, DOCX), and **⋯** (Edit, Re-tailor). The keywords still missing are under **Why?**, beside the fit, with "N skills to check" on its line (#854): the skills the résumé doesn't back are asked one at a time ("This job asks for Kafka. Do you have it?", 1 of 4), or all with See all; the answers and their requests are the same. **Slice 4:** the cover letter is one line ("Optional. Not written yet." and Write) until a letter is written; the free runs left (shared by résumés and letters) are said once, at the pane's foot.
 - `GET /me/matches` gives each job `match` (`score`, `base`, `resumeDocumentId`) only when made by today's `MATCH_SCORE_VERSION`.
 - Below 80% applying is still allowed (decision 0015); Apply on the employer’s site is unchanged.
 - **Preview** (PR C2) opens a wide dialog: `GET /me/tailorings/{id}` once, its `resume` laid out from `resumeBlocks` (the PDF and DOCX's own blocks), with the downloads under it.
@@ -397,7 +397,7 @@ Each missing skill is asked about once. In the job's pane and through an assista
 
 ## Using an assistant's draft (#287)
 
-The job pane shows the newest of an assistant's drafts beside the person's own résumé (the company's) and letter (the job's), read apart with `drafts=include` (`useTailoringDrafts`, `useCoverLetterDrafts`); the sections' own lists stay the person's. Each unused draft in that list says whether it is `usable` (`draftUsable`, `apps/api/src/generation.ts`: `madeFromCurrentBase` against the default résumé now; a draft saved without the file's ETag never is). A draft is offered (`draftOffer`, `apps/web/src/lib/api/drafts.ts`: the newest unused draft that hasn't failed, so an older ready one is still offered after a failed one) only when it is ready, usable, and newer than every version of the person's that is ready or being made; one that isn't usable is simply not offered. `usable` is about the résumé only: the card can be offered when every job the draft is for has since closed or been hidden, and Use then says so (422 `no_jobs`). While one is offered and the person has no ready version, the box under the fit says "Use the draft below, or tailor your résumé, to see how much of this job it covers." (free runs left or not). A draft being made is said in one quiet line ("Claude is drafting a résumé for this company."), never as the person's "Tailoring…"; a failed draft is not shown. Its card (`DraftCard`, `components/jobs/assistant-draft.tsx`) says who drafted it and when, a résumé draft's match for this job, and that the person's reading is the check, with Preview (the same dialog as the person's own), Download, and **Use this draft**.
+The job pane shows the newest of an assistant's drafts beside the person's own résumé (the company's) and letter (the job's), read apart with `drafts=include` (`useTailoringDrafts`, `useCoverLetterDrafts`); the sections' own lists stay the person's. Each unused draft in that list says whether it is `usable` (`draftUsable`, `apps/api/src/generation.ts`: `madeFromCurrentBase` against the default résumé now; a draft saved without the file's ETag never is). A draft is offered (`draftOffer`, `apps/web/src/lib/api/drafts.ts`: the newest unused draft that hasn't failed, so an older ready one is still offered after a failed one) only when it is ready, usable, and newer than every version of the person's that is ready or being made; one that isn't usable is simply not offered. `usable` is about the résumé only: the card can be offered when every job the draft is for has since closed or been hidden, and Use then says so (422 `no_jobs`). While one is offered and the person has no ready version, it is the pane's next step (#854, free runs left or not): **Review the draft**, then, once read, **Use this draft**. A draft being made is said in one quiet line ("Claude is drafting a résumé for this company."), never as the person's "Tailoring…"; a failed draft is not shown. Its card (`DraftCard`, `components/jobs/assistant-draft.tsx`) says who drafted it and when, a résumé draft's match for this job, and that the person's reading is the check, with Preview (the same dialog as the person's own), Download, and **Use this draft**.
 
 Use this draft is `POST /me/drafts/{documentId}/use` (`apps/api/src/draft-use.ts`, in the tailoring function). It is the **person's only**: `ROUTE_ACTIONS` marks it `{ person: true }`, so an agent is refused with `web_only` whatever it was granted, no MCP tool calls it, and API Gateway asks for the web app's scope (it isn't an extension route). Before anything is written:
 

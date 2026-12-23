@@ -1,7 +1,8 @@
 import { applicationFormUrl, type FormSite, formSiteOf } from '@jobdeputy/shared/extension';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { coolingUntil, momentHere } from '@/components/jobs/cooldown.ts';
-import { Button, buttonVariants } from '@/components/ui/button.tsx';
+import { QUIET_BUTTON } from '@/components/jobs/tailor-section.tsx';
+import { Button } from '@/components/ui/button.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import {
@@ -19,43 +20,35 @@ import { cn } from '@/lib/utils.ts';
 const text = copy.matchesPage.apply;
 
 /**
- * Applying, in Matches' job pane (#52 PR C, locked on the issue): **Apply on the employer’s site** opens the
- * employer's application (its apply page, else the posting) in a new tab, and asks "Did you
- * apply on the employer site?" (the prototype's check): I applied marks the job applied, and it
- * leaves Matches (`onApplied`); Not yet puts the question away. **Auto apply** shows, unavailable,
- * until the browser extension (#54).
+ * Applying, in Matches' job pane (#52 PR C; #854: its next step, `next-step.tsx`, draws the
+ * parts): **Apply on the employer’s site** opens the employer's application (its apply page, else
+ * the posting) in a new tab, and asks "Did you apply?" (the prototype's check): I applied marks
+ * the job applied, and it leaves Matches (`onApplied`); Not yet puts the question away.
  *
  * #54 PR D (decision 0020): with the extension installed (one this cell trusts, `useExtension`),
- * **Auto apply** hands it the job and its application form (built from the board and the posting's
- * ID, never the stored address); the extension opens it in a new tab and fills it in, and the
- * person submits. The same "Did you apply?" question then shows, and Matches is read again when
- * the page has the focus back (`onReturn`): a job the extension recorded leaves it. Auto apply is
- * unavailable, saying why, for a job on no site it can open (or one not turned on in the extension), while cooling down, and without
- * the extension; where the site has no extension yet it says Soon.
+ * **Fill the form for me** hands it the job and its application form (built from the board and
+ * the posting's ID, never the stored address); the extension opens it in a new tab and fills it
+ * in, and the person submits. The same question then shows, and Matches is read again when the
+ * page has the focus back (`onReturn`): a job the extension recorded leaves it. It is
+ * unavailable, saying why, for a job on no site it can open (or one not turned on in the
+ * extension), while cooling down, and without the extension; where the site has no extension yet
+ * it says Soon.
  *
  * The question takes the focus when it shows, so it is the first thing met on coming back from
  * the employer's tab. A job found changed elsewhere (409 `stage-changed`: applied in another
- * tab; it can only have moved on) or gone (404) leaves Matches (`onGone`). Any other failure is said below the
- * actions, and the list is read again (`onFailed`).
+ * tab; it can only have moved on) or gone (404) leaves Matches (`onGone`). Any other failure is
+ * said, and the list is read again (`onFailed`).
  *
- * #52 PR E (0013): while the job's company cools down (`coolingDownUntil`), Apply on the employer’s site is
- * unavailable, saying until when. An "I applied" refused for that (the list was out of date) says
- * so: the question goes, and if it had the focus, Apply on the employer’s site takes it (its description says why
- * and until when once the list is read again, which turns it off).
+ * #52 PR E (0013): while the job's company cools down (`coolingDownUntil`), Apply on the
+ * employer’s site is unavailable, saying until when. An "I applied" refused for that (the list
+ * was out of date) says so: the question goes, and if it had the focus, the link takes it.
  *
  * #531: once asked (the employer's page opened), the question stays while the person is away,
  * even if the list read again on their return now says the company cools down (an assistant's
  * automatic packet reserved meanwhile): they may well have applied, and the record is still
  * taken. Only a real refusal (409 `cooling-down`) puts it away.
  */
-export function ApplyActions({
-  job,
-  cooldown,
-  onApplied,
-  onGone,
-  onFailed,
-  onReturn,
-}: {
+export interface Applying {
   job: JobSummary;
   /** Matches' cooldown rule, to say it. */
   cooldown?: Cooldown;
@@ -64,9 +57,11 @@ export function ApplyActions({
   /** Not in Matches any more: applied to elsewhere, or taken down. */
   onGone: () => void;
   onFailed: () => void;
-  /** Back on this page after Auto apply: Matches read again (the extension may have recorded it). */
+  /** Back on this page after the form was filled: Matches read again (it may be recorded). */
   onReturn?: () => void;
-}) {
+}
+
+export function useApplying({ job, cooldown, onApplied, onGone, onFailed, onReturn }: Applying) {
   const api = useApi();
   const extension = useExtension();
   const link = useExtensionLink();
@@ -90,6 +85,11 @@ export function ApplyActions({
     cooling: boolean;
   } | null>(null);
   const manual = useRef<HTMLAnchorElement>(null);
+  // The question goes: the link takes the focus, once it is drawn (it may move with the stage).
+  const [toLink, setToLink] = useState(0);
+  useEffect(() => {
+    if (toLink > 0) manual.current?.focus();
+  }, [toLink]);
   const question = useRef<HTMLFieldSetElement>(null);
   const ids = { manual: useId(), auto: useId(), askLine: useId() };
   // The parent draws again when a cooldown ends (useRedrawAt), so this is always current.
@@ -177,7 +177,7 @@ export function ApplyActions({
           active === null ||
           active === document.body;
         setAsking(false);
-        if (hadFocus) manual.current?.focus();
+        if (hadFocus) setToLink((was) => was + 1);
       }
       setFailure((was) => ({
         cooling: coolingDown(error),
@@ -203,127 +203,192 @@ export function ApplyActions({
   function notYet() {
     setAsking(false);
     setFailure(null);
-    manual.current?.focus();
+    setToLink((was) => was + 1);
   }
+  return {
+    job,
+    ids,
+    manual,
+    question,
+    until,
+    asking,
+    saving,
+    handing,
+    failure,
+    auto,
+    cooldown,
+    ask,
+    notYet,
+    applied,
+    autoApply,
+  };
+}
+
+export type ApplyState = ReturnType<typeof useApplying>;
+
+/**
+ * Apply on the employer's site: one element in both states, so the focus stays on it when a
+ * cooldown starts or ends. While cooling down it is unavailable, not disabled (no address:
+ * nothing opens): it can still be reached, and says why and until when (`ApplyNotes`).
+ */
+export function ApplyLink({
+  apply,
+  className,
+  children,
+}: {
+  apply: ApplyState;
+  className: string;
+  children: ReactNode;
+}) {
+  const { job, until, ask } = apply;
+  const address = job.applyUrl ?? job.jobUrl;
   return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        {/*
-         * One element in both states, so the focus stays on it when a cooldown starts or ends.
-         * While cooling down it is unavailable, not disabled (no address: nothing opens): it can
-         * still be reached, and says why and until when.
-         */}
-        <a
-          ref={manual}
-          {...(until === undefined
-            ? {
-                // #385: a job brought without a link has nowhere to open: only the question.
-                ...((job.applyUrl ?? job.jobUrl)
-                  ? {
-                      href: job.applyUrl ?? job.jobUrl,
-                      target: '_blank',
-                      rel: 'noopener noreferrer',
+    <a
+      ref={apply.manual}
+      {...(until === undefined
+        ? {
+            // #385: a job brought without a link has nowhere to open: only the question.
+            ...(address
+              ? { href: address, target: '_blank', rel: 'noopener noreferrer' }
+              : {
+                  role: 'button',
+                  tabIndex: 0,
+                  onKeyDown: (event: React.KeyboardEvent) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      ask();
                     }
-                  : {
-                      role: 'button',
-                      tabIndex: 0,
-                      onKeyDown: (event: React.KeyboardEvent) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          ask();
-                        }
-                      },
-                    }),
-                // The employer's tab opens; the question waits here for the way back.
-                onClick: ask,
-                // A middle click opens it in a tab behind: ask all the same.
-                onAuxClick: (event: React.MouseEvent) => {
-                  if (event.button === 1) ask();
-                },
-              }
-            : { role: 'link', tabIndex: 0, 'aria-disabled': true, 'data-unavailable': true })}
-          aria-describedby={ids.manual}
-          className={cn(buttonVariants(), 'no-underline')}
-        >
-          {text.manual}
-          {until === undefined && (job.applyUrl ?? job.jobUrl) !== undefined && (
-            <>
-              <span aria-hidden="true">↗</span>
-              <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
-            </>
-          )}
-        </a>
-        {/* Unavailable, not disabled: it can still be reached, and says why. */}
-        <Button
-          variant="outline"
-          {...(auto.available
-            ? {
-                pending: handing,
-                pendingLabel: text.autoOpening,
-                onClick: () => void autoApply(),
-              }
-            : { 'aria-disabled': true })}
-          aria-describedby={ids.auto}
-        >
-          {text.auto}
-          {auto.soon && (
-            <span className="rounded-full bg-paper-deep px-2 py-0.5 text-[0.6875rem]/[1.3] font-[750] tracking-[0.08em] text-ink-soft uppercase">
-              {text.soon}
-            </span>
-          )}
-        </Button>
-      </div>
-      {/* #121: in the pane's header, so its notes are small, and shown only when they say why a
-          button is off, that it's still checking, or what to do first; otherwise they only describe the buttons (read with
-          them). With none shown, the box goes (`contents`), so it adds no gap. */}
-      <div
-        className={cn(
-          'grid gap-1 text-xs text-muted-foreground',
-          until === undefined && !auto.shown && 'contents',
-        )}
-      >
-        <p id={ids.manual} className={cn('m-0', until === undefined && 'sr-only')}>
-          {until !== undefined ? coolingLine(job, until, cooldown) : text.manualHint}
-        </p>
-        <p id={ids.auto} className={cn('m-0', !auto.shown && 'sr-only')}>
-          {auto.hint}
-        </p>
-      </div>
-      {asking && (
-        <div className="rounded-[18px] border border-green-line bg-green-wash p-4">
-          <fieldset
-            ref={question}
-            tabIndex={-1}
-            aria-describedby={ids.askLine}
-            className="m-0 min-w-0 border-0 p-0 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring focus-visible:outline-solid"
-          >
-            <legend className="p-0 font-[700] text-ink">{text.ask}</legend>
-            <p id={ids.askLine} className="m-0 mt-1 text-sm text-ink-soft">
-              {text.askLine}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-3">
-              <Button pending={saving} pendingLabel={text.saving} onClick={() => void applied()}>
-                {text.yes}
-              </Button>
-              <Button variant="outline" aria-disabled={saving} onClick={notYet}>
-                {text.no}
-              </Button>
-            </div>
-          </fieldset>
-        </div>
+                  },
+                }),
+            // The employer's tab opens; the question waits here for the way back.
+            onClick: ask,
+            // A middle click opens it in a tab behind: ask all the same.
+            onAuxClick: (event: React.MouseEvent) => {
+              if (event.button === 1) ask();
+            },
+          }
+        : { role: 'link', tabIndex: 0, 'aria-disabled': true, 'data-unavailable': true })}
+      aria-describedby={apply.ids.manual}
+      className={className}
+    >
+      {children}
+      {until === undefined && address !== undefined && (
+        <>
+          <span aria-hidden="true">↗</span>
+          <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
+        </>
       )}
-      {/*
-       * Always there, so a failure is read out when it comes. Outside the question: a refusal for
-       * the cooldown closes the question, and stays said until Apply on the employer’s site is pressed again.
-       */}
-      <p
-        key={failure?.count ?? 0}
-        role="alert"
-        className={failure ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}
-      >
-        {failure?.words ?? ''}
+    </a>
+  );
+}
+
+/** Fill the form for me: unavailable, not disabled, so it can still be reached, and says why. */
+export function FillForm({ apply, className }: { apply: ApplyState; className: string }) {
+  const { auto } = apply;
+  return (
+    <Button
+      variant="outline"
+      className={className}
+      {...(auto.available
+        ? {
+            pending: apply.handing,
+            pendingLabel: text.autoOpening,
+            onClick: () => void apply.autoApply(),
+          }
+        : { 'aria-disabled': true })}
+      aria-describedby={apply.ids.auto}
+    >
+      {text.auto}
+      {auto.soon && (
+        <span className="rounded-full bg-paper-deep px-2 py-0.5 text-[0.6875rem]/[1.3] font-[750] tracking-[0.08em] text-ink-soft uppercase">
+          {text.soon}
+        </span>
+      )}
+    </Button>
+  );
+}
+
+/**
+ * #121: the two actions' notes: small, and shown only when they say why one is off, that it's
+ * still checking, or what to do first; otherwise they only describe them (read with them). With
+ * none shown, the box goes (`contents`), so it adds no gap.
+ */
+export function ApplyNotes({ apply }: { apply: ApplyState }) {
+  const { job, until, auto, ids, cooldown } = apply;
+  return (
+    <div
+      className={cn(
+        'grid gap-1 text-xs text-ink-soft',
+        until === undefined && !auto.shown && 'contents',
+      )}
+    >
+      <p id={ids.manual} className={cn('m-0', until === undefined && 'sr-only')}>
+        {until !== undefined ? coolingLine(job, until, cooldown) : text.manualHint}
+      </p>
+      <p id={ids.auto} className={cn('m-0', !auto.shown && 'sr-only')}>
+        {auto.hint}
       </p>
     </div>
+  );
+}
+
+/** "Did you apply?", named by its words (`titleId`), with I applied and a quiet Not yet. */
+export function ApplyQuestion({ apply, titleId }: { apply: ApplyState; titleId: string }) {
+  return (
+    <fieldset
+      ref={apply.question}
+      tabIndex={-1}
+      aria-describedby={apply.ids.askLine}
+      className="m-0 min-w-0 border-0 p-0 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring focus-visible:outline-solid"
+    >
+      <legend id={titleId} className="p-0 text-lg/snug font-[700] text-ink">
+        {text.ask}
+      </legend>
+      <p id={apply.ids.askLine} className="m-0 mt-1 text-sm text-ink-soft">
+        {text.askLine}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <AppliedButton apply={apply} />
+        <Button
+          variant="outline"
+          className={QUIET_BUTTON}
+          aria-disabled={apply.saving}
+          onClick={apply.notYet}
+        >
+          {text.no}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+export function AppliedButton({ apply }: { apply: ApplyState }) {
+  return (
+    <Button
+      size="lg"
+      pending={apply.saving}
+      pendingLabel={text.saving}
+      onClick={() => void apply.applied()}
+    >
+      {text.yes}
+    </Button>
+  );
+}
+
+/**
+ * Always there, so a failure is read out when it comes. Outside the question: a refusal for the
+ * cooldown closes the question, and stays said until applying is tried again.
+ */
+export function ApplyFailure({ apply }: { apply: ApplyState }) {
+  const { failure } = apply;
+  return (
+    <p
+      key={failure?.count ?? 0}
+      role="alert"
+      className={failure ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}
+    >
+      {failure?.words ?? ''}
+    </p>
   );
 }
 

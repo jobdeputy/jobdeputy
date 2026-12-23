@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { FitBox } from '@/components/jobs/fit-box.tsx';
 import { dayHere, postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -10,7 +11,6 @@ import { copy, fill } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import {
   companyName,
-  fitOf,
   type Job,
   type JobSummary,
   matchesKey,
@@ -24,9 +24,10 @@ const text = copy.jobsPage.preview;
 /**
  * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
  * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
- * #121: first), then how well it fits (one headline, #847, and its `match`), the steps (`actions`), one
- * About the job group (why it fits, the AI's reasons; its visa sponsorship, #554; the posting's own text, read when it opens
- * and cut to 10 lines when longer; Open the posting), and its `footer`. Its title takes the focus
+ * #854: in Matches where it stands and its one next step), then how well it fits (one headline,
+ * #847, why behind it, and its `match`), the rest that can be done, closed (`actions`, and its visa
+ * sponsorship, #554), About the job (the posting's own text, read when it opens and cut to 10
+ * lines when longer; Open the posting), and its `footer`. Its title takes the focus
  * when it opens, so the change is announced; closing hands the focus back (the caller's job, to
  * the row that opened it).
  */
@@ -44,11 +45,11 @@ export function JobPreview({
   onClose: () => void;
   /** On a phone, where the sheet fills the screen, its close button's words (#121: the tab). */
   back?: string;
-  /** #121: how to apply, in the header under the title (in Matches, ApplyActions). */
+  /** #121: how to apply, in the header under the title (in Matches, NextStep). */
   apply?: ReactNode;
   /** How much of the job the résumé covers, under the fit (in Matches, ResumeMatch). */
   match?: ReactNode;
-  /** What else can be done with the job (the résumé, the letter), under its fit. */
+  /** What else can be done with the job (the résumé, the letter), under its fit, each closed under its name. */
   actions?: ReactNode;
   /** #121: a line at the very foot (in Matches, the free runs left). */
   footer?: ReactNode;
@@ -57,12 +58,12 @@ export function JobPreview({
   // here only adds the posting's text, and only when the board shared one (the list says so).
   const job = useJob(summary.hasDescription === false ? null : summary.jobId);
   const title = useRef<HTMLHeadingElement>(null);
-  const heads = { about: useId(), why: useId(), posting: useId() };
+  const heads = { about: useId(), posting: useId() };
   // Mounted afresh for each job (the list keys it by its ID).
   useEffect(() => {
     title.current?.focus();
   }, []);
-  const fit = fitOf(summary);
+  const stage = summary.status && summary.status !== 'new' ? summary.status : undefined;
   const where = whereText(summary);
   return (
     <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
@@ -96,42 +97,26 @@ export function JobPreview({
             <span className="max-sm:hidden">{text.close}</span>
           </Button>
         </div>
-        {apply}
+        {stage ? (
+          // #854: applied to: when (`apply`), and its stage. Nothing to apply with any more.
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {apply}
+            <p className="m-0 rounded-full bg-green-wash px-2.5 py-0.5 text-sm font-[650] text-ink">
+              {copy.applicationsPage.stage.names[stage]}
+            </p>
+          </div>
+        ) : (
+          apply
+        )}
       </header>
       <div className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:pb-8">
-        {/* #847: how well the job fits, then how much of it the résumé covers. */}
+        {/* #847: how well the job fits, with why, then how much of it the résumé covers. */}
+        <FitBox job={summary} match={match} />
         <div className="grid gap-3">
-          <section
-            aria-labelledby="job-fit-title"
-            className="grid content-start gap-1 rounded-[14px] border border-line bg-paper p-3"
-          >
-            {/* #847: the one headline, in words; its number is a detail under it. */}
-            <h3
-              id="job-fit-title"
-              className="m-0 font-display text-[1.75rem] leading-tight font-medium tracking-[-0.03em]"
-            >
-              {fill(text.fitTitle, { fit: text.fitWords[fit] })}
-            </h3>
-            {summary.relevance && (
-              <p className="m-0 text-sm font-[650] text-ink-soft">
-                {fill(text.fitNumber, { score: String(summary.relevance.score) })}
-              </p>
-            )}
-            {summary.relevance && (
-              <p className="m-0 text-sm text-muted-foreground">
-                {summary.relevance.cap
-                  ? fill(text.capped, {
-                      from: String(summary.relevance.cap.from),
-                      score: String(summary.relevance.score),
-                      match: String(summary.relevance.cap.match),
-                    })
-                  : text.score}
-              </p>
-            )}
-          </section>
-          {match}
+          {actions}
+          {/* #554: visa sponsorship, for a person who needs it in the job's country. */}
+          <SponsorHistory job={summary} />
         </div>
-        {actions}
         {/* #121: after the steps, the job's own story under one heading. */}
         <section
           aria-labelledby={heads.about}
@@ -140,31 +125,6 @@ export function JobPreview({
           <h3 id={heads.about} className="m-0 text-base font-[700]">
             {text.aboutTitle}
           </h3>
-          <section aria-labelledby={heads.why} className="grid gap-3">
-            <h4 id={heads.why} className="m-0 text-sm font-[700]">
-              {text.whyTitle}
-            </h4>
-            {summary.relevance?.reasons.length ? (
-              <ul className="m-0 grid list-none gap-2 p-0">
-                {summary.relevance.reasons.map((reason, index) => (
-                  <li
-                    // The AI's reasons never change order; two can read the same.
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
-                    key={index}
-                    className="relative ps-5 text-sm [overflow-wrap:anywhere] before:absolute before:start-1 before:top-[0.55em] before:size-1.5 before:rounded-full before:bg-green before:content-['']"
-                  >
-                    {reason}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="m-0 text-sm text-muted-foreground">
-                {summary.relevance ? text.whyNoReasons : text.whyNone}
-              </p>
-            )}
-          </section>
-          {/* #554: visa sponsorship, for a person who needs it in the job's country. */}
-          <SponsorHistory job={summary} />
           <section aria-labelledby={heads.posting} className="grid gap-3">
             <h4 id={heads.posting} className="m-0 text-sm font-[700]">
               {text.postingTitle}

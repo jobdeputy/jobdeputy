@@ -125,15 +125,10 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
       true,
     );
     expect(sent.some((r) => r.includes('/me/tailorings?') && !r.includes('drafts='))).toBe(true);
-    // The box under the fit points at it: a way to a number.
-    const match = within(
-      screen.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
-    );
-    expect(
-      match.getByText(
-        'Use the draft below, or tailor your résumé, to see how much of this job it covers.',
-      ),
-    ).toBeTruthy();
+    // The next step points at it (#854): the draft read first, then used.
+    const pane = within(screen.getByRole('region', { name: 'Senior Backend Engineer' }));
+    expect(pane.getByRole('heading', { name: 'Claude drafted your résumé' })).toBeTruthy();
+    expect(pane.getByRole('button', { name: 'Review the draft' })).toBeTruthy();
   });
 
   it("#611: labels a draft's skills score as skills only, in its card and once used", async () => {
@@ -200,7 +195,7 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     expect(sent.filter((r) => /^POST \/me\/drafts\/\w+\/use$/.test(r))).toHaveLength(1);
     // Said once (its card has gone), and shown as theirs: its line, its actions, its score.
     expect(
-      await resume.findByText('You’re using Claude’s draft. It’s your résumé for Drafted now.'),
+      await screen.findByText('You’re using Claude’s draft. It’s your résumé for Drafted now.'),
     ).toBeTruthy();
     expect(await resume.findByText(/^Drafted by Claude .*You chose it\.$/)).toBeTruthy();
     expect(resume.getByRole('button', { name: 'More for this résumé' })).toBeTruthy();
@@ -293,7 +288,7 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     use.focus();
     fireEvent.click(use);
     await waitFor(() => expect(resume.queryByRole('article')).toBeNull());
-    const alert = resume
+    const alert = screen
       .getAllByRole('alert')
       .find((a) => /^Your résumé changed after this draft was made/.test(a.textContent ?? ''));
     expect(alert).toBeTruthy();

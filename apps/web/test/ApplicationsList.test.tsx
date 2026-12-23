@@ -782,10 +782,12 @@ describe('a card opens its job (#121 slice 7)', () => {
     // Applied already: its header says when, in place of applying.
     expect(pane.getByText('You applied on Nov 25, 2026.')).toBeTruthy();
     expect(pane.queryByRole('link', { name: 'Apply on the employer’s site' })).toBeNull();
+    // Nothing left to do first: no main button (#854).
+    expect(document.querySelectorAll('[role="dialog"] .bg-primary')).toHaveLength(0);
     // The same pane as in Matches: the score block, the résumé and letter, the posting.
-    expect(
-      pane.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
-    ).toBeTruthy();
+    expect(pane.getByRole('heading', { level: 3, name: 'Fit: strong' })).toBeTruthy();
+    // Its stage beside the date (#854).
+    expect(pane.getByText('Applied', { exact: true })).toBeTruthy();
     expect(await pane.findByRole('region', { name: 'Your résumé for Acme' })).toBeTruthy();
     expect(pane.getByRole('region', { name: 'Cover letter' })).toBeTruthy();
     expect(pane.getByText('Back to Applications')).toBeTruthy();
