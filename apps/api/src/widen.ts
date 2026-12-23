@@ -1,3 +1,5 @@
+import { HURRY_END } from './typed-wish.js';
+
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -8,13 +10,20 @@ const UNLISTED = [
 const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
 /** #929: other names for a job's level, its kind of contract and the work. */
-const STARTER =
-  /,? ?\b(?:freshers?|graduates?|trainees?)\b(?! (?:programs?|programmes?|schools?|teaching|research\w*|students?|assistants?|admissions?)\b)/i;
-const ON_CONTRACT =
-  /,? ?\b(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ]hire|temp(?:orary)?)\b/i;
-const W2 = /,? ?\bw-?2\b(?: only\b)?/i;
-const PROGRAMMER =
-  /\b(?:computer |software )?(?:programmer analyst|programmer|(?<!\b(?:medical|clinical|billing|inpatient|outpatient|certified) )coder)(s?)\b/gi;
+const STARTERS =
+  '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?)\\b)';
+const CONTRACTS =
+  '(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ]hire|temp(?:orary)?)\\b';
+/** Every one said: "C2C or 1099", "fresher graduate". */
+const all = (words: string) =>
+  new RegExp(`,? ?\\b${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`, 'gi');
+const STARTER = all(STARTERS);
+const ON_CONTRACT = all(CONTRACTS);
+const W2 = /,? ?\bw-?2\b(?: only\b)?/gi;
+const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
+/** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
+const OTHER_TRADE =
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine|machinist|robot)\b/i;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -29,10 +38,19 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  */
 export function widened(query: string): string | undefined {
   let line = query;
-  const isNew = NO_EXPERIENCE.test(line) || STARTER.test(line);
-  const isContract = ON_CONTRACT.test(line);
-  for (const words of [NO_EXPERIENCE, STARTER, ON_CONTRACT, W2]) line = line.replace(words, ' ');
-  line = line.replace(PROGRAMMER, 'developer$1');
+  /** Takes the words out, and says whether there were any. */
+  const take = (words: RegExp): boolean => {
+    const left = line.replace(words, ' ');
+    const isThere = left !== line;
+    line = left;
+    return isThere;
+  };
+  // Read at the end of the line alone, where the level goes below.
+  take(HURRY_END);
+  const isNew = [take(NO_EXPERIENCE), take(STARTER)].includes(true);
+  const isContract = take(ON_CONTRACT);
+  take(W2);
+  if (!OTHER_TRADE.test(line)) line = line.replace(PROGRAMMER, 'developer$1');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line

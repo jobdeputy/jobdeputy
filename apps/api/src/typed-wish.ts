@@ -61,7 +61,7 @@ const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
-const HURRY_END =
+export const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
 /** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
 const WHO =
