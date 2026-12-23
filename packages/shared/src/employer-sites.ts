@@ -605,6 +605,13 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     url: 'https://www.globallogic.com/career-search-page/',
     search: { keywords: 'keywords', with: { 'location%5B%5D': 'united-states' } },
     weight: 74,
+    abroad: {
+      // #559: the same search with India as its location, opened on 2026-12-22 (Chennai, Hyderabad).
+      IN: {
+        url: 'https://www.globallogic.com/career-search-page/',
+        search: { keywords: 'keywords', with: { 'location%5B%5D': 'india' } },
+      },
+    },
   },
   {
     company: 'Akamai',
@@ -791,6 +798,11 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://www.jobs.global.fujitsu.com/search/',
         search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+      // #559: the same search for India (42 for "software engineer" on 2026-12-22).
+      IN: {
+        url: 'https://www.jobs.global.fujitsu.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'IN' } },
       },
     },
   },
@@ -1094,6 +1106,48 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       IN: {
         url: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs',
         search: { inPath: '/{words}%20India' },
+      },
+    },
+  },
+  // #558, 2026-12-22: Thales' search finds the UK's jobs with "United Kingdom" after the
+  // keywords (87 for "software engineer United Kingdom", in Reading, Belfast, Glasgow and
+  // Crawley), as Cisco's does; BBC's search with the UK as its location (4 for "software
+  // engineer", in London, Glasgow, Cardiff and Salford).
+  {
+    company: 'Thales UK',
+    abroad: {
+      GB: {
+        url: 'https://careers.thalesgroup.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20United%20Kingdom' },
+      },
+    },
+  },
+  {
+    company: 'BBC',
+    abroad: {
+      GB: {
+        url: 'https://careers.bbc.co.uk/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
+      },
+    },
+  },
+  // #559, 2026-12-22: Société Générale's search with its India location filter (54 for
+  // "software"), and Amdocs' with India as the location (8 for "software", all in India).
+  {
+    company: 'Société Générale',
+    abroad: {
+      IN: {
+        url: 'https://careers.societegenerale.com/en/search',
+        search: { keywords: 'query', with: { 'refinementList%5BjobLocation%5D%5B0%5D': 'India' } },
+      },
+    },
+  },
+  {
+    company: 'Amdocs',
+    abroad: {
+      IN: {
+        url: 'https://jobs.amdocs.com/careers',
+        search: { keywords: 'query', with: { location: 'India' } },
       },
     },
   },

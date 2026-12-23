@@ -51,7 +51,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(56);
+    expect(gb).toHaveLength(58);
     expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
@@ -76,7 +76,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(61);
+    expect(india).toHaveLength(65);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -290,7 +290,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       expect(given[company], company).toBe(url);
       expect(GB_EMPLOYERS[company], company).toBe(rank);
     }
-    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(56);
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(58);
   });
 
   it('puts them among the UK list by rank', () => {
@@ -492,7 +492,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     const us = Object.fromEntries(built(employersFor('US', ALL)));
     const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
-    expect(withIn).toHaveLength(26);
+    expect(withIn).toHaveLength(27);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
       if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
@@ -635,7 +635,7 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
         l.url,
       ]);
     for (const country of ['GB', 'IN'] as const) {
-      // The later addresses aside (#559's India ones, Cisco's UK and India ones, Siemens').
+      // The later addresses aside (#559's India ones, Cisco's UK and India ones, Siemens' and others).
       const now = built(employersFor(country, ALL, ABROAD_SITES)).filter(
         ([company]) => !INDIA_559.has(company as string),
       );
@@ -869,7 +869,17 @@ const INDIA_559_CHECKED: Readonly<Record<string, readonly [number, string]>> = {
   EPAM: [72, 'https://careers.epam.com/en/jobs/india?query=software%20engineer'],
   Synopsys: [99, 'https://synopsys.avature.net/careers/SearchJobs/software%20engineer%20India'],
 };
-const INDIA_559 = new Set([...Object.keys(INDIA_559_CHECKED), 'Cisco', 'Siemens']);
+const INDIA_559 = new Set([
+  ...Object.keys(INDIA_559_CHECKED),
+  'Cisco',
+  'Siemens',
+  'GlobalLogic',
+  'Fujitsu',
+  'Société Générale',
+  'Amdocs',
+  'Thales UK',
+  'BBC',
+]);
 
 describe('5 India addresses opened in a browser (#559)', () => {
   const india = employersFor('IN', ALL, ABROAD_SITES);
@@ -939,5 +949,77 @@ describe('Cisco in the UK and India, Siemens in India: the country after the key
       'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer',
     );
     expect(us.Siemens).toBeUndefined();
+  });
+});
+
+/** #559: four more India addresses, opened in a browser on 2026-12-22. */
+describe('GlobalLogic, Fujitsu, Société Générale and Amdocs in India', () => {
+  const links = (country: 'US' | 'GB' | 'IN', keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(
+        employersFor(country, ALL, country === 'US' ? undefined : ABROAD_SITES),
+        keywords ? { keywords } : {},
+      ).map((l) => [l.company, l.url]),
+    );
+
+  it('gives each as it was opened, at its India rank', () => {
+    const india = links('IN', 'software engineer');
+    expect(india.GlobalLogic).toBe(
+      'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=india',
+    );
+    expect(india.Fujitsu).toBe(
+      'https://www.jobs.global.fujitsu.com/search/?q=software%20engineer&locationsearch=IN',
+    );
+    expect(india['Société Générale']).toBe(
+      'https://careers.societegenerale.com/en/search?query=software%20engineer&refinementList%5BjobLocation%5D%5B0%5D=India',
+    );
+    expect(india.Amdocs).toBe(
+      'https://jobs.amdocs.com/careers?query=software%20engineer&location=India',
+    );
+    expect(
+      ['GlobalLogic', 'Amdocs', 'Fujitsu', 'Société Générale'].map((c) => IN_EMPLOYERS[c]),
+    ).toEqual([49, 59, 75, 77]);
+  });
+
+  it('leaves their US and UK addresses as they were', () => {
+    expect(links('US', 'software engineer').GlobalLogic).toBe(
+      'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=united-states',
+    );
+    expect(links('GB', 'software engineer').Fujitsu).toBe(
+      'https://www.jobs.global.fujitsu.com/search/?q=software%20engineer&locationsearch=GB',
+    );
+    expect(links('US', 'software engineer').Amdocs).toBeUndefined();
+  });
+});
+
+/** #558: Thales UK and BBC, opened in a browser on 2026-12-22. */
+describe('Thales UK and BBC in the UK', () => {
+  const links = (keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(employersFor('GB', ALL, ABROAD_SITES), keywords ? { keywords } : {}).map(
+        (l) => [l.company, l.url],
+      ),
+    );
+
+  it('gives each as it was opened, at its UK rank', () => {
+    const uk = links('software engineer');
+    expect(uk['Thales UK']).toBe(
+      'https://careers.thalesgroup.com/global/en/search-results?keywords=software%20engineer%20United%20Kingdom',
+    );
+    expect(uk.BBC).toBe(
+      'https://careers.bbc.co.uk/search/?q=software%20engineer&locationsearch=United%20Kingdom',
+    );
+    expect([GB_EMPLOYERS['Thales UK'], GB_EMPLOYERS.BBC]).toEqual([40, 36]);
+  });
+
+  it('opens the whole list with no keywords, and neither is linked in the US', () => {
+    expect(links()['Thales UK']).toBe('https://careers.thalesgroup.com/global/en/search-results');
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect([us['Thales UK'], us.BBC]).toEqual([undefined, undefined]);
   });
 });
