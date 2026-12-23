@@ -34,9 +34,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  * #792: 14 reads "Staff+" as staff.
+ * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
  * #794: 15 finds a role by its other names (`OTHER_NAMES`).
  */
-export const FILTER_VERSION = 15;
+export const FILTER_VERSION = 16;
 
 export type Seniority =
   | 'intern'
@@ -726,22 +727,41 @@ function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
 /** Levels the job title states. */
 function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
   const levels = new Set(levelsSaid(jobWords, roleWords).flat());
-  if (managerToo([...levels], roleWords, jobWords)) levels.add('manager');
+  for (const own of ownLevels([...levels], roleWords, jobWords)) levels.add(own);
   return levels;
 }
 /**
- * #767: a "Senior Engineering Manager" is a manager too, as the role's own word says. Not a
- * "Senior Product Manager", who manages no people.
+ * #804: a role's own words that lead people: a "Senior Director" is a director. Not "head", which may
+ * be a robot\'s.
  */
+const LEADS = new Set('director president chief lead'.split(' '));
+/** Beside one of these, or a grade alone ("II"), a manager manages people: not a "New Grad". */
 const MANAGER_GRADES: readonly Seniority[] = ['senior', 'lead', 'principal'];
-const managerToo = (
+/**
+ * #767, #804: the levels the role's own words say beside another level: a "Senior Engineering
+ * Manager" is a manager too, and so is an "Engineering Manager II". Not a "Senior Product Manager",
+ * who manages no people. None when the title says no other level: it is then not read at all.
+ */
+function ownLevels(
   levels: readonly Seniority[],
   roleWords: Set<string>,
   jobWords: string[],
-): boolean =>
-  roleWords.has('manager') &&
-  !NOT_PEOPLE_MANAGERS.some((words) => containsPhrase(jobWords, [...words, 'manager'])) &&
-  levels.some((level) => MANAGER_GRADES.includes(level));
+): Seniority[] {
+  if (levels.length === 0) return [];
+  // A level word, not only a grade ("II").
+  const worded = jobWords.some((word, at) => !roleWords.has(word) && levelAt(jobWords, at));
+  // A "Chief of Staff Intern" is no executive, nor a "Technical Lead, New Grad" a lead.
+  if (levels.includes('intern') || (worded && levels.every((level) => level === 'junior')))
+    return [];
+  const own = jobWords.flatMap((word, at) =>
+    LEADS.has(word) && roleWords.has(word) ? (levelAt(jobWords, at) ?? []) : [],
+  );
+  const manages =
+    roleWords.has('manager') &&
+    (!worded || levels.some((level) => MANAGER_GRADES.includes(level))) &&
+    !NOT_PEOPLE_MANAGERS.some((words) => containsPhrase(jobWords, [...words, 'manager']));
+  return manages ? [...own, 'manager'] : own;
+}
 
 // --- Places ---
 
@@ -1508,9 +1528,10 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
       const other = said.filter((levels) => !isAsked(levels, c.asked));
       if (said.length > 0 && other.length === 0) return ['asked'];
       // A senior manager, for a person who asks for manager, as a manager whose title says no more.
-      const manager = isAsked(['manager'], c.asked);
       return [
-        other.every((levels) => manager && managerToo(levels, role, found.words))
+        other.every((levels) =>
+          ownLevels(levels, role, found.words).some((own) => isAsked([own], c.asked)),
+        )
           ? 'not_said'
           : 'other',
       ];
