@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASSISTANT_THEMES } from '../src/components/landing/brand-logos.ts';
 import { chipColours, edgeColour } from '../src/components/landing/strips.tsx';
 import { copy } from '../src/copy/index.ts';
 import { renderApp } from './render-app.tsx';
@@ -92,6 +93,19 @@ describe('App (landing sections)', () => {
       'Can I use it outside the US?',
     ])
       expect(items.map((item) => item.question)).toContain(question);
+  });
+
+  it('gives every AI app that is light by day its own dark chat window at night (#602)', () => {
+    const light = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 128;
+    };
+    for (const theme of ASSISTANT_THEMES) {
+      if (!light(theme.bg)) continue;
+      expect(theme.night, theme.name).toBeDefined();
+      expect(light(theme.night?.bg ?? '#ffffff'), theme.name).toBe(false);
+      expect(light(theme.night?.text ?? '#000000'), theme.name).toBe(true);
+    }
   });
 
   it('draws no black bar in the AI strip: a black brand’s edge is a soft grey', () => {

@@ -156,7 +156,9 @@ function ChatScreen({
 }) {
   const night = useNightMode();
   const { demo } = copy.landing.integrations;
-  const theme = ASSISTANT_THEMES[index];
+  const base = ASSISTANT_THEMES[index];
+  // At night an app that is light by day shows its own dark look, never a bright white window.
+  const theme = base && night && base.night ? { ...base, ...base.night } : base;
   const chat = demo.chats[index];
   if (!theme || !chat) return null;
   const cli = theme.cli === true;

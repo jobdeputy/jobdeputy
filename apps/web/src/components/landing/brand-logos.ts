@@ -191,6 +191,17 @@ export const ASSISTANT_THEMES: readonly {
   bubbleText: string;
   reply: string;
   replyText: string;
+  /** #602: the app's own dark look, for the landing's night mode (apps that are light by day). */
+  night?: {
+    bg: string;
+    text: string;
+    line: string;
+    muted: string;
+    bubble: string;
+    bubbleText: string;
+    reply: string;
+    replyText: string;
+  };
 }[] = [
   {
     name: 'ChatGPT',
@@ -203,6 +214,16 @@ export const ASSISTANT_THEMES: readonly {
     bubbleText: '#0D0D0D',
     reply: '#F9F9F9',
     replyText: '#0D0D0D',
+    night: {
+      bg: '#212121',
+      text: '#ECECEC',
+      line: 'rgba(255, 255, 255, 0.1)',
+      muted: '#B4B4B4',
+      bubble: '#303030',
+      bubbleText: '#ECECEC',
+      reply: '#2A2A2A',
+      replyText: '#ECECEC',
+    },
   },
   {
     name: 'Gemini',
@@ -215,6 +236,16 @@ export const ASSISTANT_THEMES: readonly {
     bubbleText: '#1F1F1F',
     reply: '#FFFFFF',
     replyText: '#1F1F1F',
+    night: {
+      bg: '#1B1C1D',
+      text: '#E3E3E3',
+      line: 'rgba(255, 255, 255, 0.1)',
+      muted: '#C4C7C5',
+      bubble: '#333537',
+      bubbleText: '#E3E3E3',
+      reply: '#282A2C',
+      replyText: '#E3E3E3',
+    },
   },
   {
     name: 'Claude',
@@ -227,6 +258,16 @@ export const ASSISTANT_THEMES: readonly {
     bubbleText: '#141413',
     reply: '#FFFFFF',
     replyText: '#141413',
+    night: {
+      bg: '#262624',
+      text: '#FAF9F5',
+      line: 'rgba(255, 255, 255, 0.1)',
+      muted: '#A6A39B',
+      bubble: '#141413',
+      bubbleText: '#FAF9F5',
+      reply: '#30302E',
+      replyText: '#FAF9F5',
+    },
   },
   {
     name: 'Perplexity',
@@ -271,6 +312,16 @@ export const ASSISTANT_THEMES: readonly {
     bubbleText: '#FFFFFF',
     reply: '#F1F4F7',
     replyText: '#1C2B33',
+    night: {
+      bg: '#1C1E21',
+      text: '#E4E6EB',
+      line: 'rgba(255, 255, 255, 0.1)',
+      muted: '#B0B3B8',
+      bubble: '#0064E0',
+      bubbleText: '#FFFFFF',
+      reply: '#2A2D31',
+      replyText: '#E4E6EB',
+    },
   },
   {
     name: 'Claude Code',
