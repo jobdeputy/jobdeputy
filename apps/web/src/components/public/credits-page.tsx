@@ -91,6 +91,23 @@ export function CreditsPage() {
             ),
           },
           {
+            id: 'credits-jakes-resume',
+            title: text.jakesResume.title,
+            summary: (
+              <>
+                <Credit text={text.jakesResume.credit} links={text.jakesResume.links} />
+                <div className="grid gap-2 text-sm text-ink/70">
+                  <p className="m-0 font-semibold">{text.jakesResume.notice}</p>
+                  {text.jakesResume.permission.map((paragraph) => (
+                    <p key={paragraph.slice(0, 24)} className="m-0">
+                      {paragraph}
+                    </p>
+                  ))}
+                </div>
+              </>
+            ),
+          },
+          {
             id: 'credits-geonames',
             title: text.geonames.title,
             summary: (

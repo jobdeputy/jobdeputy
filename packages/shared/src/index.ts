@@ -13,6 +13,7 @@ export * from './company-rank.js';
 export * from './cover-letter.js';
 export * from './crawl.js';
 export * from './daily-picks.js';
+export * from './document-designs.js';
 export * from './documents.js';
 export * from './fill-ins.js';
 export * from './fit.js';

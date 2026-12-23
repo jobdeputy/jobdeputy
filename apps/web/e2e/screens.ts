@@ -83,6 +83,10 @@ export const SCREENS: Screen[] = [
   { name: 'guide-tailoring', path: '/tailor-resume-with-ai', ready: '#guide-title' },
   // #561: the free ATS checker, before a file is chosen.
   { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
+  // #773: the free cover letter page, before anything is chosen.
+  { name: 'cover-letter', path: '/cover-letter', ready: '#cover-letter-title' },
+  // #602: the free résumé templates page and its gallery.
+  { name: 'resume-templates', path: '/resume-templates', ready: '#resume-templates-title' },
   {
     name: 'sign-in-failed',
     path: '/auth/callback?error=access_denied',

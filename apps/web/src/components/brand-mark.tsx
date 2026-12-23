@@ -18,14 +18,14 @@ export function BrandMark({ onDark = false }: { onDark?: boolean }) {
         className="block w-[62px] min-w-0 shrink transition-transform duration-180 group-hover:-translate-y-px group-active:scale-98 motion-reduce:transition-none"
       />
       <span className="grid min-w-0 gap-[3px] leading-none">
-        <span className="text-[1.1875rem] tracking-[-0.05em]">
+        <span className={cn('text-[1.1875rem] tracking-[-0.05em]', onDark && 'text-cream')}>
           <span className="font-[620]">{copy.shell.wordmark[0]}</span>
           <span className="font-[720]">{copy.shell.wordmark[1]}</span>
         </span>
         <span
           className={cn(
             'block text-[0.53125rem] font-[680] tracking-[0.075em] uppercase',
-            onDark ? 'text-on-ink-muted' : 'text-ink-soft',
+            onDark ? 'text-cream/80' : 'text-ink-soft',
           )}
         >
           {copy.shell.tagline}

@@ -7,6 +7,9 @@
 @import "./chat-demo.css";
 @import "./intro.css";
 @import "./journey.css";
+@import "./document-designs.css";
+@import "./cover-letter.css";
+@import "./resume-template.css";
 
 @layer base {
   :root {
@@ -43,6 +46,27 @@
      bottom, so a person mid-way can't lose their place. */
   html[data-setting-up] {
     overscroll-behavior-y: none;
+  }
+
+  /* #602: a page that ends with the site's footer (the landing and every public page) doesn't
+     bounce past its ends either: pulled past the dark footer, the cream page showed under it like
+     one more section. */
+  html:has(footer[data-keep-day]) {
+    overscroll-behavior-y: none;
+  }
+
+  /* At night the page's own background is the night's, so no cream edge ever shows; and under the
+     boot loader at night (boot-mode.js) too, only while it is there: the app beneath decides its
+     own mode once it shows. */
+  html:has([data-mode="night"]),
+  html:has([data-mode="night"]) body,
+  html[data-boot-mode="night"]:has(#boot-loader),
+  html[data-boot-mode="night"]:has(#boot-loader) body {
+    background-color: var(--color-paper-night);
+  }
+  html:not([data-boot-mode="night"]) #boot-loader .boot-night,
+  html[data-boot-mode="night"] #boot-loader .boot-day {
+    display: none;
   }
 
   /* While a drawer or dialog is open, the page behind it does not scroll, and does not shift where

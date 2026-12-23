@@ -18,6 +18,7 @@
     "./employer-countries": "./src/employer-countries.ts",
     "./brought-job": "./src/brought-job.ts",
     "./cover-letter": "./src/cover-letter.ts",
+    "./document-designs": "./src/document-designs.ts",
     "./crawl": "./src/crawl.ts",
     "./crawl-work": "./src/crawl-work.ts",
     "./crawler": "./src/crawler.ts",
