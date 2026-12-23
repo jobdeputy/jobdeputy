@@ -12,7 +12,7 @@ const UNLISTED = [
   /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
   // A student visa's right to work.
   /,? ?\b(?:(?:for|on|with) )?(?:f-?1 )?(?:(?:stem )?opt|cpt)\b(?: ?(?:\/|or|and) ?(?:(?:stem )?opt|cpt)\b)?(?: (?:students?|visas?|candidates?|friendly|holders?)\b)?(?![ -](?:cod\w*|out)\b)(?!-in\b| in$)/gi,
-  /,? ?\b(?:with )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s) degree\b(?: (?:required|needed|preferred)\b)?/gi,
+  /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
 ];
@@ -74,7 +74,7 @@ const NO_FIELD =
   /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|on[- ]?site|(?:part|full)[- ]?time|mid(?:dle)?[- ]?level|intern(?:ship)?|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
-  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt(?= cod)|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
 /** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
 const UK_VISA =
   /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
@@ -134,6 +134,7 @@ export function widened(query: string): string | undefined {
     return isAsked;
   };
   take(POSTED);
+  line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   // Before "temporary" goes: a "temporary placement" is no internship.
