@@ -154,18 +154,21 @@ function WrittenScene() {
   );
 }
 
-/** The sample letter every template's gallery card shows (synthetic data only). */
-const SAMPLE_LETTER: CoverLetter = {
-  contact: {
-    name: text.sampleLetter.name,
-    email: text.sampleLetter.email,
-    phone: text.sampleLetter.phone,
-    links: [text.sampleLetter.link],
-  },
-  company: text.sampleLetter.company,
-  jobTitle: text.sampleLetter.role,
-  paragraphs: [...text.sampleLetter.paragraphs],
-} as CoverLetter;
+/** The role each template's sample letter applies for, on its gallery card. */
+const LETTER_ROLES = Object.fromEntries(
+  DESIGN_IDS.map((id) => [id, text.sampleLetters[id].role]),
+) as Record<DesignId, string>;
+
+/** Each template's sample letter, its own made-up person in a different role (synthetic data). */
+const sampleLetter = (id: DesignId): CoverLetter => {
+  const s = text.sampleLetters[id];
+  return {
+    contact: { name: s.name, email: s.email, phone: s.phone, links: [s.link] },
+    company: s.company,
+    jobTitle: s.role,
+    paragraphs: [...s.paragraphs],
+  } as CoverLetter;
+};
 
 /**
  * #773: the free cover letter (`/cover-letter`), in the ATS checker's look and from its parts
@@ -565,12 +568,14 @@ export function CoverLetterPage({
             names={text.designs}
             sheet={(id) => (
               <LetterSheet
-                letter={SAMPLE_LETTER}
+                letter={sampleLetter(id)}
+                addressee={text.sampleLetters[id].addressee}
                 design={id}
                 label={text.designs[id].name}
                 className="thumb-sheet"
               />
             )}
+            roles={LETTER_ROLES}
             onUse={(id) => {
               setDesign(id);
               const card = fileInput.current?.closest('form');

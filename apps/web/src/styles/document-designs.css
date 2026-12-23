@@ -100,34 +100,14 @@
 }
 /* generated:end */
 
-/* The template gallery's small copies (tool-page.tsx): the whole page, shrunk to its card's
-   width; two cards a row at every size, the row at most 42rem wide. */
+/* The template gallery's small copies (tool-page.tsx): the whole page, scaled to its card's width
+   (PageThumb sets --thumb-zoom from the card's width; the default is for before it is measured). */
 .thumb-sheet {
   width: 8.5in;
   max-width: none;
   min-height: 11in;
   box-shadow: none;
-  zoom: 0.16;
-}
-@media (min-width: 24rem) {
-  .thumb-sheet {
-    zoom: 0.2;
-  }
-}
-@media (min-width: 30rem) {
-  .thumb-sheet {
-    zoom: 0.26;
-  }
-}
-@media (min-width: 40rem) {
-  .thumb-sheet {
-    zoom: 0.34;
-  }
-}
-@media (min-width: 48rem) {
-  .thumb-sheet {
-    zoom: 0.38;
-  }
+  zoom: var(--thumb-zoom, 0.2);
 }
 
 /* The page's own preview (the résumé and letter pages): a whole US Letter page, shrunk to fit its

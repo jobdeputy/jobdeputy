@@ -210,43 +210,68 @@ export function resumeDocx(blocks: readonly ResumeBlock[], design: DesignId): Do
   });
 }
 
-export function letterDocx(blocks: readonly LetterBlock[], design: DesignId): Document {
+export function letterDocx(
+  blocks: readonly LetterBlock[],
+  design: DesignId,
+  addressee: readonly string[] = [],
+): Document {
   const d = designFor(design);
   const run = runs(design);
   const align = d.headerAlign === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT;
   const gap = twips(d.paragraphGap);
   const lastLine = blocks.findLastIndex((b) => b.kind === 'line');
-  const children = blocks.map((b, i) => {
+  const letterRun = (text: string, options: { bold?: boolean; colour?: string } = {}) =>
+    run(text, { ...options, size: d.size.body + 1.5 });
+  const children = blocks.flatMap((b, i): Paragraph[] => {
+    const before =
+      b.kind === 'greeting'
+        ? addressee.map(
+            (line, n) =>
+              new Paragraph({
+                children: [letterRun(line)],
+                spacing: { after: n === 0 || n === addressee.length - 1 ? gap : 0 },
+              }),
+          )
+        : [];
+    return [...before, ...one(b, i)];
+  });
+  function one(b: LetterBlock, i: number): Paragraph[] {
     switch (b.kind) {
       case 'name':
-        return new Paragraph({
-          children: [nameRun(design, b.text)],
-          alignment: align,
-          spacing: { after: 40 },
-          ...band(design),
-        });
+        return [
+          new Paragraph({
+            children: [nameRun(design, b.text)],
+            alignment: align,
+            spacing: { after: 40 },
+            ...band(design),
+          }),
+        ];
       case 'line':
-        return new Paragraph({
-          children: [run(b.text, d.band ? { colour: '#ffffff' } : {})],
-          alignment: align,
-          ...band(design),
-          ...(i === lastLine
-            ? {
-                spacing: { after: twips(14) },
-                ...(d.headerRule ? { border: rule(d.accent) } : {}),
-              }
-            : {}),
-        });
+        return [
+          new Paragraph({
+            children: [run(b.text, d.band ? { colour: '#ffffff' } : {})],
+            alignment: align,
+            ...band(design),
+            ...(i === lastLine
+              ? {
+                  spacing: { after: twips(22) },
+                  ...(d.headerRule ? { border: rule(d.accent) } : {}),
+                }
+              : {}),
+          }),
+        ];
       case 'greeting':
       case 'paragraph':
-        return new Paragraph({ children: [run(b.text)], spacing: { after: gap } });
+        return [new Paragraph({ children: [letterRun(b.text)], spacing: { after: gap } })];
       case 'signoff':
-        return new Paragraph({ children: [run(b.text)], spacing: { before: gap, after: 40 } });
+        return [
+          new Paragraph({ children: [letterRun(b.text)], spacing: { before: gap, after: 40 } }),
+        ];
       case 'signature':
-        return new Paragraph({ children: [run(b.text, { bold: true })] });
+        return [new Paragraph({ children: [letterRun(b.text, { bold: true })] })];
     }
-    return new Paragraph({});
-  });
+    return [];
+  }
   const name = blocks.find((b) => b.kind === 'name')?.text ?? '';
   return new Document({
     title: name ? `${name} – Cover letter` : 'Cover letter',

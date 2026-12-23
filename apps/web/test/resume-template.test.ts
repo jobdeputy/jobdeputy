@@ -122,3 +122,46 @@ describe('the industry samples (#602)', () => {
     }
   });
 });
+
+describe('each template’s own role sample (#602)', () => {
+  const roles = copy.resumeTemplatesPage.roleSamples;
+  test.each(Object.entries(roles))(
+    '%s passes every ATS checker format check, and reads into sections',
+    (_id, lines) => {
+      const text = lines.join('\n');
+      expect(
+        formatChecks(text)
+          .filter((c) => !c.ok)
+          .map((c) => c.id),
+      ).toEqual([]);
+      expect(
+        templateBlocks(text).filter((b) => b.kind === 'heading').length,
+      ).toBeGreaterThanOrEqual(4);
+    },
+  );
+
+  test('every template has its own person in a different role, all made up', () => {
+    const ids = Object.keys(copy.resumeTemplatesPage.designs).sort();
+    expect(Object.keys(roles).sort()).toEqual(ids);
+    expect(Object.keys(copy.resumeTemplatesPage.roles).sort()).toEqual(ids);
+    expect(Object.keys(copy.coverLetterPage.sampleLetters).sort()).toEqual(ids);
+    const names = Object.values(roles).map((lines) => lines[0]);
+    const titles = Object.values(roles).map((lines) => lines[1]);
+    expect(new Set(names).size).toBe(ids.length);
+    expect(new Set(titles).size).toBe(ids.length);
+    for (const lines of Object.values(roles)) {
+      const text = lines.join('\n');
+      expect(text).toMatch(/@example\.com/);
+      expect(text).toMatch(/\+1 555 01\d\d/);
+    }
+  });
+
+  test('each sample letter is from its template’s person', () => {
+    for (const [id, letter] of Object.entries(copy.coverLetterPage.sampleLetters)) {
+      const lines = roles[id as keyof typeof roles];
+      expect(letter.name).toBe(lines[0]);
+      expect(lines[2]).toContain(letter.email);
+      expect(letter.paragraphs).toHaveLength(4);
+    }
+  });
+});

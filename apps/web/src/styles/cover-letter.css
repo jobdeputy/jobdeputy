@@ -5,8 +5,8 @@
   background: #fff;
   color: #1b1a18;
   font-family: var(--doc-font);
-  font-size: calc(var(--doc-size) + 0.5pt);
-  line-height: var(--doc-line);
+  font-size: calc(var(--doc-size) + 1.5pt);
+  line-height: calc(var(--doc-line) + 0.08);
   padding: var(--doc-margin);
   overflow: hidden;
   & .letter-header {
@@ -26,7 +26,13 @@
     color: #3a3833;
   }
   & .letter-para {
-    margin-bottom: var(--doc-gap);
+    margin-bottom: calc(var(--doc-gap) + 4pt);
+  }
+  & .letter-addressee {
+    margin-bottom: calc(var(--doc-gap) + 8pt);
+    & p:first-child {
+      margin-bottom: calc(var(--doc-gap) + 6pt);
+    }
   }
   & .letter-signoff {
     margin-top: var(--doc-gap);

@@ -159,8 +159,11 @@ export function LetterSheet({
   design,
   label,
   className = 'print-sheet mx-auto',
+  addressee,
 }: {
   letter: CoverLetter;
+  /** The date and who the letter is to, above the greeting (the samples show them). */
+  addressee?: readonly string[];
   design: DesignId;
   label: string;
   /** The page's own letter prints (`print-sheet`); a gallery's small copy doesn't. */
@@ -191,6 +194,15 @@ export function LetterSheet({
         )}
       </header>
       <div className="letter-body">
+        {addressee && addressee.length > 0 && (
+          <div className="letter-addressee">
+            {addressee.map((line) => (
+              <p key={line} className="m-0">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
         {body.map((block, i) => {
           const key = `${block.kind}-${i}`;
           if (block.kind === 'paragraph') {

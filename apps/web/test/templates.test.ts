@@ -32,7 +32,11 @@ describe('the six templates (#773, #602)', () => {
 
   test('every template’s Word and PDF sample is stored, made from today’s definitions', () => {
     const manifest = JSON.parse(readFileSync(join(root, 'public/templates/manifest.json'), 'utf8'));
-    const samples = [copy.resumeTemplatesPage.samples, copy.coverLetterPage.sampleLetter];
+    const samples = [
+      copy.resumeTemplatesPage.samples,
+      copy.resumeTemplatesPage.roleSamples,
+      copy.coverLetterPage.sampleLetters,
+    ];
     expect(manifest.hash, remake).toBe(templatesHash(root, samples));
     for (const id of DESIGN_IDS) {
       for (const file of [

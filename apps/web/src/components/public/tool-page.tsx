@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -471,6 +472,42 @@ export function DeputyThinks({
   );
 }
 
+/** A US Letter page's width in CSS pixels (8.5in): what a card's preview is scaled from. */
+const PAGE_PX = 8.5 * 96;
+
+/**
+ * #602: a template card's preview, the whole page scaled to exactly the card's width, so it shows
+ * a real page and no blank band below it (a fixed scale per screen size left the card taller than
+ * the page). The scale is a CSS variable set through the CSSOM, which the CSP allows (it refuses
+ * only style="" attributes); until it is measured, document-designs.css's default applies.
+ */
+function PageThumb({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      if (el.clientWidth > 0)
+        el.style.setProperty('--thumb-zoom', String(el.clientWidth / PAGE_PX));
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div
+      ref={box}
+      aria-hidden="true"
+      inert
+      className="grid aspect-[17/22] content-start overflow-hidden rounded-xl border border-line-soft bg-white shadow-[0_8px_24px_rgba(55,48,36,0.08)] [contain:size]"
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * The six templates (#773, #602), each as a small live copy of its sample with its name, and
  * three ways to use it: Use (fills the tool above), or the stored sample as a Word or PDF file
@@ -485,11 +522,14 @@ export function TemplateGallery<T extends string>({
   sheet,
   onUse,
   scores,
+  roles,
 }: {
   id: string;
   kind: 'resume' | 'letter';
   /** Each template's ATS checker score, read back from its stored PDF (résumés only). */
   scores?: Record<T, number>;
+  /** The role each template's sample shows. */
+  roles?: Record<T, string>;
   ids: readonly T[];
   text: {
     galleryLabel: string;
@@ -515,7 +555,7 @@ export function TemplateGallery<T extends string>({
         </h2>
         <p className="m-0 max-w-[60ch] text-sm text-muted-foreground">{text.galleryLine}</p>
       </div>
-      <ul className="mx-auto m-0 grid w-full max-w-2xl list-none grid-cols-2 gap-x-4 gap-y-6 p-0 sm:gap-x-6">
+      <ul className="mx-auto m-0 grid w-full max-w-4xl list-none grid-cols-2 gap-x-4 gap-y-8 p-0 sm:gap-x-8">
         {ids.map((template) => {
           const name = names[template].name;
           const file = (format: 'docx' | 'pdf', label: string) => (
@@ -534,13 +574,7 @@ export function TemplateGallery<T extends string>({
               data-template={template}
               className="grid min-w-0 content-start gap-2"
             >
-              <div
-                aria-hidden="true"
-                inert
-                className="grid aspect-[17/22] justify-items-center overflow-hidden rounded-xl [contain:size] border border-line-soft bg-white shadow-[0_8px_24px_rgba(55,48,36,0.08)]"
-              >
-                {sheet(template)}
-              </div>
+              <PageThumb>{sheet(template)}</PageThumb>
               <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm font-[680] sm:text-base">
                 {name}
                 <span className="sr-only">: {names[template].line}</span>
@@ -551,6 +585,11 @@ export function TemplateGallery<T extends string>({
                   </span>
                 )}
               </p>
+              {roles && (
+                <p className="-mt-1.5 m-0 text-xs text-muted-foreground sm:text-sm">
+                  {roles[template]}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 sm:gap-x-3">
                 <Button
                   type="button"

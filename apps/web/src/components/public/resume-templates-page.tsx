@@ -41,6 +41,11 @@ type Industry = keyof typeof text.samples;
 const INDUSTRIES = Object.keys(text.samples) as Industry[];
 /** An industry's made-up sample résumé, as text. */
 const sampleText = (industry: Industry) => text.samples[industry].join('\n');
+/** A template's own made-up person, in its role (the gallery card and Use show it). */
+const roleText = (id: DesignId) => text.roleSamples[id].join('\n');
+const ROLE_BLOCKS = Object.fromEntries(
+  DESIGN_IDS.map((id) => [id, orderSections(templateBlocks(roleText(id)), designFor(id).sections)]),
+) as Record<DesignId, ReturnType<typeof templateBlocks>>;
 
 type Moment = keyof typeof text.deputy;
 const POSE: Record<Moment, PandaPose> = {
@@ -177,7 +182,6 @@ export function ResumeTemplatesPage({
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
   const [industry, setIndustry] = useState<Industry>('software');
-  const sampleBlocks = useMemo(() => templateBlocks(sampleText(industry)), [industry]);
   const [body, setBody] = useState<string | null>(null);
   const [sample, setSample] = useState(false);
   const [working, setWorking] = useState(false);
@@ -229,10 +233,14 @@ export function ResumeTemplatesPage({
   };
 
   /** The deputy works through his log on this résumé first, then the template shows. */
-  const open = (event?: FormEvent<HTMLFormElement>, nextDesign: DesignId = design) => {
+  const open = (
+    event?: FormEvent<HTMLFormElement>,
+    nextDesign: DesignId = design,
+    sample: string = sampleText(industry),
+  ) => {
     event?.preventDefault();
     const fromFile = resume ? templateText(templateBlocks(resume.text)) : null;
-    const next = fromFile ?? sampleText(industry);
+    const next = fromFile ?? sample;
     const lines = logOf(templateBlocks(next), !fromFile, resume?.text ?? '', nextDesign);
     setLog(lines);
     setWorking(true);
@@ -250,7 +258,7 @@ export function ResumeTemplatesPage({
     setDesign(next);
     if (body === null) {
       fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' });
-      open(undefined, next);
+      open(undefined, next, roleText(next));
     }
   };
   const again = () => {
@@ -425,7 +433,7 @@ export function ResumeTemplatesPage({
             names={text.designs}
             sheet={(id) => (
               <ResumeSheet
-                blocks={orderSections(sampleBlocks, designFor(id).sections)}
+                blocks={ROLE_BLOCKS[id]}
                 design={id}
                 label={text.designs[id].name}
                 className="thumb-sheet"
@@ -433,6 +441,7 @@ export function ResumeTemplatesPage({
             )}
             onUse={pick}
             scores={TEMPLATE_SCORES}
+            roles={text.roles}
           />
         )}
       </div>

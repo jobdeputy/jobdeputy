@@ -52,16 +52,26 @@ writeFileSync(
   ),
 );
 
-// 2. The samples: the Software résumé (the gallery's default) and the sample letter.
-const sampleResume = templateBlocks(copy.resumeTemplatesPage.samples.software.join('\n'));
-const s = copy.coverLetterPage.sampleLetter;
-const sampleLetter = {
-  contact: { name: s.name, email: s.email, phone: s.phone, links: [s.link] },
-  company: s.company,
-  jobTitle: s.role,
-  paragraphs: [...s.paragraphs],
-} as CoverLetter;
-const resumeFor = (id: DesignId) => orderSections(sampleResume, designFor(id).sections);
+// 2. The samples: each template's own made-up person, in a different role, and their letter.
+const resumeFor = (id: DesignId) =>
+  orderSections(
+    templateBlocks(copy.resumeTemplatesPage.roleSamples[id].join('\n')),
+    designFor(id).sections,
+  );
+const letterFor = (id: DesignId) => {
+  const s = copy.coverLetterPage.sampleLetters[id];
+  return {
+    contact: { name: s.name, email: s.email, phone: s.phone, links: [s.link] },
+    company: s.company,
+    jobTitle: s.role,
+    paragraphs: [...s.paragraphs],
+  } as CoverLetter;
+};
+/** A PDF's page count (each page object, not the page tree). */
+const pages = (pdf: Uint8Array) => {
+  const t = Buffer.from(pdf).toString('latin1');
+  return (t.match(/\/Type\s*\/Page\b/g) ?? []).length;
+};
 
 // 3. The Word files.
 mkdirSync(out, { recursive: true });
@@ -73,7 +83,9 @@ for (const id of DESIGN_IDS) {
   );
   writeFileSync(
     join(out, `letter-${id}.docx`),
-    await Packer.toBuffer(letterDocx(letterBlocks(sampleLetter), id)),
+    await Packer.toBuffer(
+      letterDocx(letterBlocks(letterFor(id)), id, copy.coverLetterPage.sampleLetters[id].addressee),
+    ),
   );
   files.push(`resume-${id}.docx`, `letter-${id}.docx`);
 }
@@ -96,6 +108,7 @@ ${sheetCss}
 const browser = await chromium.launch();
 const tab = await browser.newPage();
 const scores: Record<string, number> = {};
+const fills: Record<string, number> = {};
 for (const id of DESIGN_IDS) {
   const label = copy.resumeTemplatesPage.designs[id].name;
   await tab.setContent(
@@ -105,11 +118,30 @@ for (const id of DESIGN_IDS) {
       ),
     ),
   );
+  // How much of the page the sample fills: a real résumé fills its page, so 94–100%.
+  const fill = await tab.evaluate(() => {
+    const sheet = document.querySelector('.resume-sheet') as HTMLElement;
+    const last = sheet.lastElementChild as HTMLElement;
+    const pad = Number.parseFloat(getComputedStyle(sheet).paddingBottom);
+    return (
+      (last.getBoundingClientRect().bottom + pad - sheet.getBoundingClientRect().top) / (11 * 96)
+    );
+  });
+  fills[id] = Math.round(fill * 100);
   const resumePdf = await tab.pdf({ format: 'Letter', printBackground: true });
   writeFileSync(join(out, `resume-${id}.pdf`), resumePdf);
+  if (pages(resumePdf) !== 1)
+    throw new Error(`resume-${id}.pdf is ${pages(resumePdf)} pages: keep each sample to one page`);
   await tab.setContent(
     page(
-      renderToStaticMarkup(createElement(LetterSheet, { letter: sampleLetter, design: id, label })),
+      renderToStaticMarkup(
+        createElement(LetterSheet, {
+          letter: letterFor(id),
+          design: id,
+          label,
+          addressee: copy.coverLetterPage.sampleLetters[id].addressee,
+        }),
+      ),
     ),
   );
   writeFileSync(
@@ -143,7 +175,8 @@ writeFileSync(
     {
       hash: templatesHash(root, [
         copy.resumeTemplatesPage.samples,
-        copy.coverLetterPage.sampleLetter,
+        copy.resumeTemplatesPage.roleSamples,
+        copy.coverLetterPage.sampleLetters,
       ]),
       scores,
       files: files.sort(),
@@ -163,4 +196,12 @@ writeFileSync(
 export const TEMPLATE_SCORES: Record<DesignId, number> = ${JSON.stringify(scores, null, 2).replace(/"(\w+)":/g, '$1:')};
 `,
 );
-console.log(`Made ${files.length} template files in public/templates. ATS scores:`, scores);
+console.log(
+  `Made ${files.length} template files in public/templates. ATS scores:`,
+  scores,
+  'page filled %:',
+  fills,
+);
+const thin = Object.entries(fills).filter(([, f]) => f < 94 || f > 100);
+if (thin.length)
+  throw new Error(`Each sample should fill 94–100% of its page: ${JSON.stringify(thin)}`);
