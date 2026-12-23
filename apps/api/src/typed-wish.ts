@@ -129,7 +129,7 @@ const SPONSORS_SAID = new RegExp(
     String.raw`|(?<=\b(?:that|who|which|will|can) (?:(?:can|will|do|does|may) )?)sponsors?(?=$|,| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\b)`,
     '|(?:with|offers?|offering|provides?|providing|needs?|needing|requires?|requiring) (?:(?:employer|work|visa|h-?1b) )?sponsorship',
     ')|(?:(?:employer|work|visa|h-?1b) )?sponsorship (?:required|needed|available|provided|offered)',
-    String.raw`|(?<=\b(?:engineer|developer|programmer|analyst|scientist|designer|architect|administrator|tester|job|role)s? |, [a-z]{2} |\bin [a-z]{3,20} [a-z]{2} )sponsorship`,
+    String.raw`|(?<=\b(?:engineer|developer|programmer|analyst|scientist|designer|architect|administrator|tester|job|role)s? )sponsorship`,
     String.raw`)\b(?! (?:is )?(?:not|unavailable)\b)(?! (?:managers?|sales|specialists?|coordinators?|directors?|teams?|programs?|partnerships?|marketing|experience|background|skills|deals|packages|events|strategy|research)\b)`,
   ].join(''),
   'i',
@@ -402,6 +402,12 @@ export function readWish(
   if (take(CONTRACT)) understood.employmentType = 'contract';
   // "Engineer remote sponsorship": beside the job once the others are out.
   if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
+  // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
+  const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
+  if (maySponsor && placed && endingPlace(placed, home)) {
+    rest = placed;
+    understood.sponsor = 'sponsors';
+  }
   const at = endingPlace(rest, home);
   if (at) {
     rest = at.rest;

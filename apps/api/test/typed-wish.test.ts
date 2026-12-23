@@ -225,6 +225,8 @@ describe('readWish (#890)', () => {
     'sponsorship manager',
     'corporate sponsorship',
     'director of sponsorship',
+    'manager in charge of sponsorship',
+    'marketing, VP sponsorship',
     'software engineer no visa sponsorship required',
     "software engineer don't need sponsorship",
     'software engineer sponsorship not available',
