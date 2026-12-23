@@ -27,9 +27,14 @@ const REMOTE =
 const JUNIOR = /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|junior|jr)\b\.?/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
-  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:needs?|requires?) )?(?:h-?1b )?)(?:\b(?:with|offering|offers|needs?|requires?|requiring) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
-/** The most words of a place: "in Salt Lake City UT". */
-const PLACE_WORDS = 4;
+  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
+/** The most words of a place: "in Salt Lake City, UT, United States". */
+const PLACE_WORDS = 6;
+const COUNTRY_WORDS = 3;
+/** What people type for a city. "LA" is Louisiana's code too, but not in what a person types. */
+const SHORT: Readonly<Record<string, string>> = { sf: 'San Francisco', la: 'Los Angeles' };
+/** States' codes that are also words of the work: "in OR" (operating room), "in AR" (and VR). */
+const WORK_CODES = new Set(['OR', 'AR']);
 const IN = /^(?:in|near|around)$/i;
 
 const SIGNS = new Set(' ,;|–-');
@@ -73,7 +78,6 @@ for (const pack of COUNTRY_PACKS) {
   for (const [name = '', region = '', ...aliases] of cityRows(pack)) {
     for (const written of [name, ...aliases]) add(written, { country, name, region });
   }
-  if (country === 'US') add('SF', { country, name: 'San Francisco', region: 'CA' });
   for (const { name, region = '' } of pack.areas) add(name, { country, name, region });
   for (const { id, name, aliases = [] } of pack.regions) {
     for (const written of [name, ...aliases])
@@ -84,40 +88,56 @@ for (const pack of COUNTRY_PACKS) {
   }
 }
 
-/** A place as the search takes it; of several, any will do. */
-function asked(said: string, { country, name, region, whole }: Named, sure: boolean): string[] {
-  // Beside its state or country, that one: "Austin, TX"; "Texas, USA" is "TX".
-  if (sure) return [whole ? (region ?? name) : country === 'US' ? `${name}, ${region}` : name];
-  // "Bangalore" is "Bengaluru" in some jobs. But "Washington" is a state besides "Washington DC".
-  const isState = PLACES.get(placeKey(name))?.some((place) => place.whole);
-  return whole || isState ? [said] : [...new Set([said, name])];
+/** The country some words are the name of. */
+const countryCalled = (words: string) =>
+  PLACES.get(placeKey(words))?.find(({ region }) => region === undefined)?.country;
+
+/** One country's places among these: the person's own when several have the name. */
+function ofOneCountry(places: Named[], home: readonly string[]): Named[] {
+  const near = places.filter(({ country }) => home.includes(country));
+  const kept = near.length > 0 ? near : places;
+  return kept.every(({ country }) => country === kept[0]?.country) ? kept : [];
 }
 
-/**
- * The place some words name. One that two countries have ("Cambridge") is the one in the person's
- * own countries.
- */
+/** The place some words name, with its state or country after it or not. */
 function placeNamed(said: string, home: readonly string[]): NamedAs | undefined {
-  const pick = (places: Named[], sure: boolean) => {
-    const near = places.filter(({ country }) => home.includes(country));
-    const [first, ...others] = near.length > 0 ? near : places;
-    if (!first || others.some(({ country }) => country !== first.country)) return undefined;
-    return { ...first, sure, asked: asked(said, first, sure) };
-  };
-  const alone = PLACES.get(placeKey(said));
-  if (alone) return pick(alone, false);
   const words = said.split(' ');
-  const after = words.pop() ?? '';
-  const before = PLACES.get(placeKey(words.join(' '))) ?? [];
-  return pick(
-    before.filter(
-      ({ country, region }) =>
-        region !== undefined &&
-        (regionNamed(country, after) === region ||
-          PLACES.get(placeKey(after))?.some((p) => !p.region && p.country === country)),
-    ),
-    true,
+  // "Austin, TX, United States": the country first.
+  for (let n = Math.min(COUNTRY_WORDS, words.length - 1); n > 0; n--) {
+    const country = countryCalled(words.slice(-n).join(' '));
+    const place = country && placeNamed(spaced(words.slice(0, -n).join(' ')), [country]);
+    if (place && place.country === country && place.region !== undefined) {
+      return { ...place, sure: true };
+    }
+  }
+  const [first] = ofOneCountry(PLACES.get(placeKey(said)) ?? [], home);
+  if (first) {
+    // "Bangalore" is "Bengaluru" in some jobs: either will do. But "Washington" is a state besides
+    // "Washington DC", which the search reads as the city.
+    const isState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
+    const asked = first.whole || isState ? [said] : [...new Set([said, first.name])];
+    return { ...first, sure: false, asked };
+  }
+  const state = words.pop() ?? '';
+  const city = placeKey(words.join(' '));
+  const cities = (PLACES.get(city) ?? []).filter(
+    ({ country, region, whole }) =>
+      !whole && region !== undefined && regionNamed(country, state) === region,
   );
+  const [one] = ofOneCountry(cities, home);
+  if (!one) return undefined;
+  const asked = one.country === 'US' ? `${one.name}, ${one.region}` : one.name;
+  return { ...one, sure: true, asked: [asked] };
+}
+
+/** A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. */
+function shortPlace(said: string): NamedAs | undefined {
+  const sure = { country: 'US', sure: true };
+  const city = Object.hasOwn(SHORT, said.toLowerCase()) ? SHORT[said.toLowerCase()] : undefined;
+  if (city) return { ...sure, name: city, region: 'CA', asked: [city] };
+  if (!/^[A-Z]{2}$/.test(said) || WORK_CODES.has(said)) return undefined;
+  const region = regionNamed('US', said);
+  return region ? { ...sure, name: said, region, whole: true, asked: [said] } : undefined;
 }
 
 /** The place the words end in, and the words before it. */
@@ -133,14 +153,8 @@ function endingPlace(text: string, home: readonly string[]) {
     if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
     const isIn = IN.test(before.at(-1) ?? '');
     around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
-    // A state's code only as one is written: "in WA", not "in or".
-    const state =
-      isIn && /^[A-Z]{2}$/.test(said)
-        ? home.find((country) => regionNamed(country, said) !== undefined)
-        : undefined;
-    const place = state
-      ? { country: state, name: said, region: said, whole: true, sure: true, asked: [said] }
-      : placeNamed(said, home);
+    const place =
+      (isIn || /^sf$/i.test(said) ? shortPlace(said) : undefined) ?? placeNamed(said, home);
     if (!place) continue;
     if (isIn) {
       before.pop();
@@ -148,13 +162,16 @@ function endingPlace(text: string, home: readonly string[]) {
     }
     // Without "in" it may be the end of a name: "Bank of America", "Air India", "Project Phoenix".
     else if (/^of$/i.test(before.at(-1) ?? '')) return undefined;
-    else if (!place.sure && !/^(?:uk|UK|usa|USA|US|sf|SF)$/.test(said)) {
+    else if (!place.sure && !/^(?:uk|UK|usa|USA|US)$/.test(said)) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
     const rest = spaced(before.join(' '));
     if (rest === '') return undefined;
-    const near = around && !place.whole ? place.asked.map((one) => `near ${one}`) : [];
-    return { rest, place: { ...place, asked: [...place.asked, ...near] } };
+    if (!around) return { rest, place };
+    const near = place.asked.map((one) => `near ${one}`);
+    // "Near DC" is the cities around it, which the code alone would not be.
+    const isCode = place.whole === true && said.length === 2;
+    return { rest, place: { ...place, asked: isCode ? near : [...place.asked, ...near] } };
   }
   return undefined;
 }

@@ -33,7 +33,19 @@ describe('readWish (#890)', () => {
     ['software engineer in Washington DC', 'US', ['Washington DC'], 'Washington'],
     ['software engineer in Brooklyn', 'US', ['Brooklyn'], 'New York'],
     ['software engineer in Washington State', 'US', ['Washington State'], 'Washington'],
-    ['software engineer in Texas, USA', 'US', ['TX'], 'Texas'],
+    ['software engineer in Texas, USA', 'US', ['Texas'], 'Texas'],
+    ['software engineer in Seattle, WA, USA', 'US', ['Seattle, WA'], 'Seattle'],
+    [
+      'software engineer Salt Lake City UT United States',
+      'US',
+      ['Salt Lake City, UT'],
+      'Salt Lake City',
+    ],
+    ['software engineer in Bengaluru, Karnataka, India', 'IN', ['Bengaluru'], 'Bengaluru'],
+    // Virginia's too: no one state is picked.
+    ['software engineer in Arlington USA', 'US', ['Arlington'], 'Arlington'],
+    ['software engineer in LA', 'US', ['Los Angeles'], 'Los Angeles'],
+    ['software engineer near DC', 'US', ['near DC'], 'DC'],
     ['software engineer near Seattle', 'US', ['Seattle', 'near Seattle'], 'Seattle'],
     ['software engineer in Greater Boston', 'US', ['Boston', 'near Boston'], 'Boston'],
     [
@@ -42,7 +54,7 @@ describe('readWish (#890)', () => {
       ['Austin, TX', 'near Austin, TX'],
       'Austin',
     ],
-    ['software engineer sf', 'US', ['sf', 'San Francisco'], 'San Francisco'],
+    ['software engineer sf', 'US', ['San Francisco'], 'San Francisco'],
     ['software engineer in Bangalore', 'IN', ['Bangalore', 'Bengaluru'], 'Bengaluru'],
     ['software engineer in Birmingham UK', 'GB', ['Birmingham'], 'Birmingham'],
     ['software engineer in India', 'IN', undefined, 'India'],
@@ -57,6 +69,7 @@ describe('readWish (#890)', () => {
   it('takes a name two countries have as the person’s own, and guesses none', () => {
     expect(readWish('nurse in Cambridge', ['GB']).call.country).toBe('GB');
     expect(readWish('nurse in Cambridge', ['US']).call.country).toBe('US');
+    expect(readWish('data analyst in HR', ['IN']).understood).toBeUndefined();
     expect(readWish('nurse in Cambridge', ['IN'])).toEqual({
       call: { query: 'nurse in Cambridge' },
     });
@@ -70,6 +83,12 @@ describe('readWish (#890)', () => {
     'software engineer no visa sponsorship',
     'software engineer no H1B visa sponsorship',
     'software engineer without H1B',
+    'software engineer not requiring visa sponsorship',
+    'software engineer not offering visa sponsorship',
+    'software engineer no need for visa sponsorship',
+    'data analyst in HR',
+    'nurse in OR',
+    'engineer in ML',
     "software engineer don't need visa sponsorship",
     'H1B sponsorship specialist',
     'H1B visa sponsorship analyst',
