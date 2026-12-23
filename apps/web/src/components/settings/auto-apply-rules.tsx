@@ -118,9 +118,9 @@ export function AutoApplyRulesForm({
       onSubmit={(event) => void save(event)}
       className="grid gap-3 rounded-[14px] border border-line-soft p-3.5"
     >
-      <h5 id={titleId} className="m-0 text-sm font-[650]">
+      <h4 id={titleId} className="m-0 text-sm font-[650]">
         {text.title}
-      </h5>
+      </h4>
       <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.line}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field

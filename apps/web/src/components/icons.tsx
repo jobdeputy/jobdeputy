@@ -189,15 +189,6 @@ export function TerminalIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** #122: a speech bubble: the Connect page's things to ask. */
-export function ChatIcon({ className = 'size-5' }: { className?: string }) {
-  return (
-    <LineIcon className={className}>
-      <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z" />
-    </LineIcon>
-  );
-}
-
 /** #304: a shield with a tick: privacy, and what an assistant may do (the prototype's Privacy). */
 export function ShieldIcon({ className = 'size-5' }: { className?: string }) {
   return (

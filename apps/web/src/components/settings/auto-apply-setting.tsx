@@ -11,12 +11,12 @@ import { rememberReturnTo } from '@/lib/auth/return-to.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** A moment (`2026-12-03T10:00:00Z`) as the person reads its day here: "Dec 3, 2026". */
-function dayOf(value: string): string {
+export function dayOf(value: string): string {
   return new Intl.DateTimeFormat(copy.locale, { dateStyle: 'medium' }).format(new Date(value));
 }
 
 /**
- * #248 (decision 0028): auto-apply on an assistant's card. Locked until 10 clean applications in
+ * #248 (decision 0028): an assistant's auto-apply, in its sheet (#849). Locked until 10 clean applications in
  * a row (the count toward them, and why it started again); then the person may turn it on, after
  * reading the 10 that unlocked it, with a recent real sign-in (else: sign in again, and come back
  * here); on, it can be turned off at any time; paused, turned on again. A local or shared
@@ -121,10 +121,11 @@ export function AutoApplySetting({
   })();
 
   return (
-    <section aria-labelledby={titleId} className="grid gap-2.5 border-t border-line-soft pt-4">
-      <h4 id={titleId} className="m-0 text-[0.9375rem] font-[650]">
+    <section aria-labelledby={titleId} className="grid gap-2.5">
+      {/* The sheet's title says it on screen. */}
+      <h3 id={titleId} className="sr-only">
         {text.title}
-      </h4>
+      </h3>
       <p className="m-0 text-[0.9375rem]">{line}</p>
       {view.eligible && view.state === 'locked' && (
         <div className="grid gap-1.5">

@@ -2405,9 +2405,9 @@ export const en = {
   },
   connectPage: {
     eyebrow: 'Settings',
-    title: 'Use JobDeputy from your assistant.',
+    title: 'Your AI assistants.',
     intro:
-      'Connect Claude, then ask it to find jobs, tailor your résumé and track your applications. It asks you before each change, and never takes your AI key.',
+      'Do your job search from the AI app you already talk to. It asks you before each change, and never takes your AI key.',
     loading: 'Loading how to connect',
     unavailable: 'Connecting an assistant isn’t available here yet.',
     loadFailed: 'How to connect didn’t load.',
@@ -2425,6 +2425,16 @@ export const en = {
     claude: {
       title: 'Claude.',
       line: 'On the web, desktop and mobile apps.',
+      /** #849: the same card on the AI assistants page, where it leads. */
+      leadTitle: 'Use JobDeputy from Claude.',
+      leadLine: 'Ask Claude to find jobs, tailor your résumé and track your applications.',
+      /** Under the steps there: nothing is allowed yet (decision 0027). */
+      allowLine:
+        'Claude can do nothing until you allow it: the first time it needs something, it sends you a link.',
+      /** The closed part that holds the address to paste. */
+      manual: 'Add it yourself',
+      manualLine:
+        'In Claude, open Settings, then Connectors, choose Add custom connector, and paste this server address.',
       /** Where Claude must be given a client ID (#582: a stack whose pool admits no document). */
       steps: [
         'In Claude, open Settings, then Connectors, and choose Add custom connector.',
@@ -2443,6 +2453,11 @@ export const en = {
       ],
       byHand:
         'Or add it yourself: in Claude, open Settings, then Connectors, choose Add custom connector, and paste this server address.',
+    },
+    /** #849: every other way to connect, closed until it is opened. */
+    another: {
+      title: 'Another app.',
+      line: 'Claude Code, VS Code, OpenAI Codex, Cursor, Gemini CLI and other apps.',
     },
     claudeCode: {
       title: 'Claude Code.',
@@ -2480,7 +2495,6 @@ export const en = {
     agents: {
       title: 'Connected assistants.',
       line: 'What each assistant may do for you. Change it, or disconnect it, at any time.',
-      none: 'No assistant is connected yet. Connect one below: the first time it needs something, it sends you a link to allow it.',
       loading: 'Loading your assistants',
       loadFailed: 'Your assistants didn’t load.',
       /** "Last used Dec 3, 2026" */
@@ -2489,6 +2503,35 @@ export const en = {
       expiresOn: 'Disconnects if unused by {date}',
       expired: 'Disconnected after 90 days unused. Connect it again from the assistant.',
       mayLabel: 'What {name} may do',
+      /** #849: the three plain choices, each with what it holds (from `can`), then one by one. */
+      levels: {
+        look: { title: 'Look only', line: 'See {list}.' },
+        prepare: {
+          title: 'Look and prepare drafts',
+          line: 'All of “Look only”, plus: {list}.',
+        },
+        record: {
+          title: 'Also record applications',
+          line: 'All of “Look and prepare drafts”, plus: {list}.',
+        },
+      },
+      /** Each permission inside a choice's line, in the words of `agentScopes`. */
+      can: {
+        'profile:read': 'your profile and search settings',
+        'jobs:read': 'your jobs and searches',
+        'search:run': 'run new job searches',
+        'ratings:write': 'rate jobs for you',
+        'documents:read': 'your résumés and tailored versions',
+        'drafts:write': 'save answer, résumé and cover letter drafts',
+        'skills:write': 'add skills to your profile',
+        'preferences:write': 'save your target roles and search settings',
+        'applications:read': 'your applications',
+        'applications:write': 'record and update your applications',
+      },
+      oneByOne: 'Choose one by one',
+      oneByOneLine: 'Tick each of the {total} permissions yourself.',
+      /** What is ticked is none of the three choices. */
+      custom: 'Custom: {count} of {total} permissions.',
       save: 'Save changes',
       saving: 'Saving',
       saved: 'Saved.',
@@ -2507,6 +2550,17 @@ export const en = {
        */
       autoApply: {
         title: 'Auto-apply',
+        /** #849: its one line on the card, and the button that opens the rest. */
+        summary: {
+          ineligible: 'Not available for {name}.',
+          locked: 'Locked: {count} of {needed} clean applications.',
+          available: 'Off. You can turn it on.',
+          on: 'On since {date}.',
+          paused: 'Paused. {reason}',
+        },
+        open: 'Auto-apply settings',
+        sheetTitle: 'Auto-apply for {name}.',
+        close: 'Close',
         /** A local or shared assistant: never. */
         ineligible:
           '{name} can’t apply for you on its own: it signs in on this computer, or is shared by many apps. It can still help you apply.',
@@ -2587,18 +2641,13 @@ export const en = {
       },
     },
     examples: {
-      title: 'What you can ask.',
-      line: 'In your own words; a few to start with.',
-      label: 'Things to ask',
+      title: 'Then ask, in your own words:',
       /** Each one, quoted. */
       quoted: '“{item}”',
       items: [
-        'Where do I stand with my job search?',
         'Find me jobs at this careers page: …',
         'Tailor my résumé for Acme.',
-        'How did my last search go?',
-        'I got an interview at Acme.',
-        'I want to use my own OpenAI key.',
+        'Where do I stand with my job search?',
       ],
     },
   },
@@ -3530,7 +3579,7 @@ export const en = {
           answer: [
             'JobDeputy is a remote MCP server with sign-in. In your app, add a remote (HTTP) MCP server with the address below, then sign in to JobDeputy when the app opens your browser.',
             'VS Code and OpenAI Codex need only the address. Give Codex the address exactly as it is shown here.',
-            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open AI assistants to copy it.',
+            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy, open AI assistants, then “Another app”, to copy it.',
           ],
         },
         {
@@ -3689,7 +3738,7 @@ export const en = {
         'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps are below.',
       /** Where the site has no assistant server (or it didn't load): where the values are. */
       signInForValues:
-        'Sign in to JobDeputy and open AI assistants: it shows how to add JobDeputy to Claude.',
+        'Sign in to JobDeputy and open AI assistants: it shows how to add JobDeputy to Claude, and to other apps under “Another app”.',
     },
     chatgpt: {
       title: 'Can I use it from ChatGPT?',

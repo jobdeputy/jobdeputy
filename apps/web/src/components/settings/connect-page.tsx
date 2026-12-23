@@ -6,14 +6,21 @@ import {
 } from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChatIcon, KeyIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
+import {
+  ChevronDownIcon,
+  KeyIcon,
+  LinkIcon,
+  SparkIcon,
+  TerminalIcon,
+} from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
-import { Section } from '@/components/section.tsx';
+import { CARD_CLASS, SECTION_TITLE_CLASS, Section } from '@/components/section.tsx';
 import { ConnectedAgents } from '@/components/settings/connected-agents.tsx';
 import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { useGrants } from '@/lib/api/grants.ts';
 import { addressOnlyApps, admitsDocument, type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -56,6 +63,9 @@ export function claudeCodeClientCommand({
  * Code's one command and VS Code. Elsewhere Claude's custom connector also takes, under Advanced
  * settings, its OAuth Client ID. Each value has a Copy button. ChatGPT waits on a check from the
  * maintainer's account. Where the cell has no MCP server, the page says so.
+ *
+ * #849: one thing to do. The connected assistants come first, once there are any; then Claude's
+ * card with its one button; every other app is under "Another app", closed.
  */
 export function ConnectPage({
   read = readMcpConnect,
@@ -65,14 +75,24 @@ export function ConnectPage({
 } = {}) {
   const text = copy.connectPage;
   const values = useQuery({ queryKey: ['mcp-connect'], queryFn: read, staleTime: Infinity });
+  const grants = useGrants();
+  // Both read before either shows, so the connected assistants never push Claude's card down.
+  const waiting = !grants.isFetched;
   const { spoken, say } = useSaying();
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="connect-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
       {/* #238: first, what connected assistants may do (the consent page links here). */}
-      <ConnectedAgents say={say} />
+      <ConnectedAgents grants={grants} say={say} />
       <QueryRegion
-        query={values}
+        query={{
+          data: values.data,
+          isError: values.isError,
+          isFetching: values.isFetching,
+          isLoading: values.isLoading || waiting,
+          isPending: values.isPending || waiting,
+          isPaused: values.isPaused || (waiting && grants.isPaused),
+        }}
         skeleton={{ kind: 'block', rows: 3 }}
         label={text.loading}
         error={
@@ -88,20 +108,8 @@ export function ConnectPage({
         {(connect) =>
           connect ? (
             <div className="grid gap-8">
-              <Claude connect={connect} say={say} />
-              <ClaudeCode connect={connect} say={say} />
-              <Section
-                id="connect-chatgpt"
-                icon={<LinkIcon className="size-[22px]" />}
-                title={text.chatgpt.title}
-                line={text.chatgpt.line}
-              >
-                {null}
-              </Section>
-              {connect.genericClientId ? (
-                <OtherApps connect={connect} clientId={connect.genericClientId} say={say} />
-              ) : null}
-              <Examples />
+              <Claude connect={connect} say={say} lead />
+              <AnotherApp connect={connect} say={say} />
             </div>
           ) : (
             <p className="m-0 text-sm text-muted-foreground">{text.unavailable}</p>
@@ -115,30 +123,75 @@ export function ConnectPage({
   );
 }
 
-export function Claude({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
+/**
+ * How to connect Claude. The help page and the guide show every step open (they are
+ * instructions). `lead` (#849, the AI assistants page): the button first, what to ask, and the
+ * address to paste closed under "Add it yourself".
+ */
+export function Claude({
+  connect,
+  say,
+  lead = false,
+}: {
+  connect: McpConnect;
+  say: (words: string) => void;
+  lead?: boolean;
+}) {
   const text = copy.connectPage;
+  const title = lead ? text.claude.leadTitle : text.claude.title;
+  const line = lead ? text.claude.leadLine : text.claude.line;
   const [first, address, client, last] = text.claude.steps;
   const steps =
     'm-0 mt-[21px] grid list-decimal gap-4 ps-5 text-[0.9375rem] marker:font-[700] marker:text-ink-soft';
   if (admitsDocument(connect, CLAUDE_CLIENT_DOCUMENT)) {
     const [open, finish] = text.claude.addSteps;
+    const add = (size: 'default' | 'lg') => (
+      <Button asChild size={size}>
+        <a href={addToClaudeUrl(connect.url)} target="_blank" rel="noopener noreferrer">
+          {text.claude.add}
+          <span className="sr-only"> {text.newTab}</span>
+        </a>
+      </Button>
+    );
+    if (lead) {
+      return (
+        <Section
+          id="connect-claude"
+          icon={<SparkIcon className="size-[22px]" />}
+          title={title}
+          line={line}
+        >
+          <div className="mt-[21px] grid justify-items-start gap-3">
+            {add('lg')}
+            <p className="m-0 text-[0.9375rem]">{finish}</p>
+            <p className="m-0 text-sm text-muted-foreground">{text.claude.allowLine}</p>
+          </div>
+          <Examples />
+          <details className="group mt-6">
+            <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-[14px] text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+              <OpenMark />
+              {text.claude.manual}
+            </summary>
+            <div className="mt-2 grid gap-2">
+              <p className="m-0 text-sm text-muted-foreground">{text.claude.manualLine}</p>
+              <Value label={text.address} value={connect.url} say={say} multiline />
+            </div>
+          </details>
+        </Section>
+      );
+    }
     return (
       <Section
         id="connect-claude"
         icon={<SparkIcon className="size-[22px]" />}
-        title={text.claude.title}
-        line={text.claude.line}
+        title={title}
+        line={line}
       >
         <ol className={steps}>
           <li>
             <div className="grid justify-items-start gap-2">
               {open}
-              <Button asChild>
-                <a href={addToClaudeUrl(connect.url)} target="_blank" rel="noopener noreferrer">
-                  {text.claude.add}
-                  <span className="sr-only"> {text.newTab}</span>
-                </a>
-              </Button>
+              {add('default')}
             </div>
           </li>
           <li>{finish}</li>
@@ -154,8 +207,8 @@ export function Claude({ connect, say }: { connect: McpConnect; say: (words: str
     <Section
       id="connect-claude"
       icon={<SparkIcon className="size-[22px]" />}
-      title={text.claude.title}
-      line={text.claude.line}
+      title={title}
+      line={line}
     >
       <ol className={steps}>
         <li>{first}</li>
@@ -174,7 +227,55 @@ export function Claude({ connect, say }: { connect: McpConnect; say: (words: str
         </li>
         <li>{last}</li>
       </ol>
+      {lead && <Examples />}
     </Section>
+  );
+}
+
+/** The arrow of a closed part of the page: it points down once open. */
+function OpenMark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="-rotate-90 text-ink-soft transition-transform duration-180 group-open:rotate-0 motion-reduce:transition-none"
+    >
+      <ChevronDownIcon />
+    </span>
+  );
+}
+
+/** #849: every way to connect that isn't Claude's one button, closed until it is wanted. */
+function AnotherApp({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
+  const text = copy.connectPage;
+  return (
+    <details id="connect-another" className="group min-w-0">
+      <summary
+        className={cn(
+          CARD_CLASS,
+          'flex cursor-pointer list-none items-center gap-[21px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden',
+        )}
+      >
+        <div className="grid min-w-0 flex-1 gap-1">
+          <h2 className={SECTION_TITLE_CLASS}>{text.another.title}</h2>
+          <p className="m-0 text-sm text-muted-foreground">{text.another.line}</p>
+        </div>
+        <OpenMark />
+      </summary>
+      <div className="mt-6 grid gap-6">
+        <ClaudeCode connect={connect} say={say} />
+        {connect.genericClientId ? (
+          <OtherApps connect={connect} clientId={connect.genericClientId} say={say} />
+        ) : null}
+        <Section
+          id="connect-chatgpt"
+          icon={<LinkIcon className="size-[22px]" />}
+          title={text.chatgpt.title}
+          line={text.chatgpt.line}
+        >
+          {null}
+        </Section>
+      </div>
+    </details>
   );
 }
 
@@ -263,16 +364,15 @@ function OtherApps({
   );
 }
 
+/** Three things to ask, inside Claude's card. */
 function Examples() {
   const text = copy.connectPage.examples;
   return (
-    <Section
-      id="connect-examples"
-      icon={<ChatIcon className="size-[22px]" />}
-      title={text.title}
-      line={text.line}
-    >
-      <ul aria-label={text.label} className="m-0 mt-[21px] grid list-none gap-2 p-0">
+    <div className="mt-6 grid gap-2">
+      <h3 id="connect-examples" className="m-0 text-[0.9375rem] font-[650]">
+        {text.title}
+      </h3>
+      <ul aria-labelledby="connect-examples" className="m-0 grid list-none gap-2 p-0">
         {text.items.map((item) => (
           <li
             key={item}
@@ -282,7 +382,7 @@ function Examples() {
           </li>
         ))}
       </ul>
-    </Section>
+    </div>
   );
 }
 
@@ -349,7 +449,7 @@ export function Value({
   const box =
     'min-w-0 flex-1 resize-none rounded-[14px] border border-line bg-surface-strong px-[15px] py-2.5 font-mono text-[0.8125rem] text-ink outline-none focus:border-green focus:shadow-[0_0_0_4px_var(--color-green-wash)]';
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
       <label htmlFor={id} className="text-[0.8125rem] font-[680] tracking-[0.01em]">
         {label}
       </label>
