@@ -182,7 +182,7 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
   [/^(?:an? )?(?:jobs?|roles?|positions?|work|career) as (?:an? )?/i, ''],
   // #963: "best software engineer jobs". Not "Best Buy jobs" or "top secret jobs".
   [
-    /^(?:the )?(?:best|top|good|great|all|any) (?!(?:buy|secret|golf)\b)(?=(?:\S+ ){1,6}(?:jobs?|roles?|positions?|openings?)\b)/i,
+    /^(?:the )?(?:best|top|good|great|all|any) (?!(?:buy|secret|golf|paying|paid)\b)(?=(?:\S+ ){1,6}(?:jobs?|roles?|positions?|openings?)\b)/i,
     '',
   ],
 ];

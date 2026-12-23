@@ -534,6 +534,8 @@ describe('words that name no work, alone (#963)', () => {
 
   it('leaves "best" out before a job, and keeps an employer\'s', () => {
     expect(widened('best software engineer jobs', ['US'])).toBe('software engineer jobs');
+    expect(widened('best paying software engineer jobs')).toBe('software engineer jobs');
+    expect(widened('top paid data analyst roles')).toBe('data analyst roles');
     expect(widened('best buy jobs', ['US'])).toBeUndefined();
   });
 });
