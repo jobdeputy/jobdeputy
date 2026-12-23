@@ -34,10 +34,11 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * too low to be a year's (`LEAST_A_YEAR`). #780: 12 reads the job type in a title too (`jobTypes`).
  * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  * #792: 14 reads "Staff+" as staff.
- * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
  * #794: 15 finds a role by its other names (`OTHER_NAMES`).
+ * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
+ * #807: 17 finds a phrase however its hyphens are written.
  */
-export const FILTER_VERSION = 16;
+export const FILTER_VERSION = 17;
 
 export type Seniority =
   | 'intern'
@@ -1200,16 +1201,22 @@ function jobTypes({ title, employmentType }: FilterJob): string[] {
 /** Words to look for, read once for all the jobs a filter is asked about. */
 interface Phrase {
   text: string;
-  words: string[];
+  /** #807: its words, in each way its hyphens are written: "part-time" is "part time" too. */
+  ways: string[][];
   /** In each of `SPELLINGS`, for a job found by one. */
-  spelled: string[][];
+  spelled: string[][][];
 }
+/** As written too: a title's "Senior Part-Time Nurse" has the joined word between the others. */
+const waysOf = (text: string): string[][] => [...new Set([text, ...bothWays(text)])].map(tokens);
 const phrases = (texts: readonly string[]): Phrase[] =>
   texts.map((text) => ({
     text,
-    words: tokens(text),
-    spelled: SPELLINGS.map((spell) => tokens(spell(text))),
+    ways: waysOf(text),
+    spelled: SPELLINGS.map((spell) => waysOf(spell(text))),
   }));
+/** Whether a title's words have a phrase, in any of its ways. */
+const says = (words: string[], ways: readonly string[][]): boolean =>
+  ways.some((way) => containsPhrase(words, way));
 const excludedWord = ({ text }: Phrase): FilterReason => `excluded_word:${text.toLowerCase()}`;
 
 interface Candidate {
@@ -1383,7 +1390,7 @@ function judge(
 
   // Settings that apply to every role.
   const global: FilterReason[] = [];
-  const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
+  const unwanted = excluded.find((w) => says(jobWords, w.ways));
   if (unwanted !== undefined) global.push(excludedWord(unwanted));
   // #784: a job typed hybrid may be remote too, in the countries of the role it matches.
   const typedOff =
@@ -1422,7 +1429,7 @@ function judge(
     if (wrongWorkplace(places)) global.push('workplace');
     if (placesMatch(job, places) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
-    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
+    const skill = skills.some((s) => says(jobWords, s.ways));
     return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
   }
 
@@ -1435,13 +1442,11 @@ function judge(
     const { at } = found;
     const reasons: FilterReason[] = [];
     const word =
-      c.exclude.find((w) => containsPhrase(jobWords, w.words)) ??
+      c.exclude.find((w) => says(jobWords, w.ways)) ??
       // A job found by its other spelling: every excluded word is read in it too.
       (at === undefined
         ? undefined
-        : [...excluded, ...c.exclude].find((w) =>
-            containsPhrase(found.words, w.spelled[at] ?? []),
-          ));
+        : [...excluded, ...c.exclude].find((w) => says(found.words, w.spelled[at] ?? [])));
     if (word !== undefined) reasons.push(excludedWord(word));
     if (c.seniority.length > 0) {
       const levels = jobLevels(found.words, new Set(found.hit));
@@ -1458,7 +1463,7 @@ function judge(
   // Only from the profile (no roles): a skill in the title also counts as a match.
   if (matched.length === 0 && profile.roles.length === 0) {
     const places = search?.locations ?? [];
-    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
+    const skill = skills.some((s) => says(jobWords, s.ways));
     if (skill && !wrongWorkplace(places) && placesMatch(job, places) !== 'no') {
       matched.push({
         ...candidates[0],
