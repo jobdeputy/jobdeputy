@@ -10,7 +10,7 @@ const UNLISTED = [
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   // #945: what a person is, not the job.
-  /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
+  /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
   // Not "at Worldwide Express", an employer.
@@ -208,7 +208,8 @@ export function widened(query: string, home: readonly string[] = []): string | u
       return young || fresh || grads ? 'software developer graduate' : 'software developer';
     });
   }
-  line = line.replace(GRADUATE_SCHEME, 'graduate').replace(FOR_MONTHS, '');
+  const isScheme = take(GRADUATE_SCHEME);
+  line = line.replace(FOR_MONTHS, '');
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   // Before "temporary" goes: a "temporary placement" is no internship.
@@ -217,7 +218,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
   take(EITHER);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
-  const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
+  const isNew = [isScheme, take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
   const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
@@ -228,6 +229,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
   line = line.replace(PERMANENT, (said, at: number, whole: string) => {
+    // "Portland, OR permanent" is in Oregon.
+    const oregon = /^,? OR (?!.*\bOR\b)/.exec(said)?.[0];
+    if (oregon && /[a-z]/.test(whole) && !SIDE_BEFORE.test(whole.slice(0, at))) return oregon;
     if (!/ (?:job|role|position)/i.test(said) || !NO_FIELD.test(whole.slice(0, at))) return ' ';
     // "Permanent jobs in London" keeps its jobs, as a place alone is no search; "permanent role
     // software engineer" says the work itself.
