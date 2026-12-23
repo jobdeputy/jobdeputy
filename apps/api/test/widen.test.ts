@@ -289,6 +289,7 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['permanent DMV', 'jobs DMV'],
     // #954
     ['seattle data science', 'data science in seattle'],
+    ['read only memory startup', 'read only memory'],
     ['Austin, TX engineering manager', 'engineering manager in Austin, TX'],
     ['remote seattle data science', 'remote data science in seattle'],
     ['seattle data science remote', 'data science remote in seattle'],
@@ -361,4 +362,9 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     expect(widened('software engineer temp to perm', ['GB'])).toBe('software engineer contract');
     expect(widened('software engineer permanent or freelance', ['GB'])).toBe('software engineer');
   });
+});
+
+it("writes a state's code so that it is read again (#954)", () => {
+  expect(widened('ny data science', ['US'])).toBe('data science in NY');
+  expect(widened('ny data science', ['IN'])).toBeUndefined();
 });

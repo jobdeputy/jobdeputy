@@ -760,6 +760,7 @@ describe('a place alone (#952)', () => {
     ['new york', 'US', 'US', 'New York'],
     ['bangalore', 'IN', 'IN', 'Bengaluru'],
     ['ny', 'US', 'US', 'NY'],
+    ['ny or nj', 'US', 'US', 'NY or NJ'],
     ['Austin TX', 'US', 'US', 'Austin'],
     ['boston or seattle', 'US', 'US', 'Boston or Seattle'],
     ['India', 'IN', 'IN', 'India'],

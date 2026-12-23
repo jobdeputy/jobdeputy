@@ -456,6 +456,14 @@ function placePair(
 
 /** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
 const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** Such codes as they are written: "ny or nj" as "NY or NJ"; undefined for a text with none. */
+function inCodes(text: string, home: readonly string[]): string | undefined {
+  // Elsewhere they are other words: "CA jobs" in India are an accountant's.
+  if (!home.includes('US')) return undefined;
+  const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/);
+  if (!parts.some((one) => LEAD_CODE.test(one))) return undefined;
+  return parts.map((one) => (LEAD_CODE.test(one) ? one.toUpperCase() : one)).join('');
+}
 /** Universities, which hire too: "Georgia Tech jobs". */
 const IS_SCHOOL =
   /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
@@ -487,22 +495,12 @@ function leadingPlace(
   // The longest first: "New York City" before "New York".
   for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
     const typed = spaced(words.slice(0, n).join(' '));
-    // Each of "ny or nj", as a code is written.
-    let isCode = false;
-    const said = typed
-      .split(/( (?:or|and|&) | ?\/ ?|, )/)
-      .map((one) => {
-        // Elsewhere they are other words: "CA jobs" in India are an accountant's.
-        if (!home.includes('US') || !LEAD_CODE.test(one)) return one;
-        isCode = true;
-        return one.toUpperCase();
-      })
-      .join('');
+    const codes = inCodes(typed, home);
     const rest = `${levels}${words.slice(n).join(' ')}`;
     const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
-    if (IS_FIELD.test(said)) continue;
-    const place = endingPlaces(isCode ? `x in ${said}` : `x ${said}`, home);
+    if (IS_FIELD.test(typed)) continue;
+    const place = endingPlaces(codes ? `x in ${codes}` : `x ${typed}`, home);
     if (place?.rest === 'x') return { rest, place: place.place };
   }
   return undefined;
@@ -531,7 +529,7 @@ export function placeLast(line: string, home: readonly string[]): string | undef
     const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
     if (work.length === 0 || IS_FIELD.test(said)) continue;
     if (work.every((word) => WORK_WORD.test(word)) && placeAlone(said, home))
-      return `${first}${words.slice(n).join(' ')} in ${said}`;
+      return `${first}${words.slice(n).join(' ')} in ${inCodes(said, home) ?? said}`;
   }
   return undefined;
 }
@@ -546,10 +544,9 @@ function placeAlone(
 ): { rest: string; place: NamedAs } | undefined {
   // The VA and the DMV are employers as well.
   if (IS_FIELD.test(text) || /^(?:va|dmv)$/i.test(text)) return undefined;
-  const isCode = home.includes('US') && LEAD_CODE.test(text);
   const isCountry = text.length > 3 && countryCalled(text) !== undefined;
-  const said = isCode ? text.toUpperCase() : text;
-  const at = endingPlaces(isCode || isCountry ? `x in ${said}` : `x ${said}`, home);
+  const codes = inCodes(text, home);
+  const at = endingPlaces(codes || isCountry ? `x in ${codes ?? text}` : `x ${text}`, home);
   return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
 }
 

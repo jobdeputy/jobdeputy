@@ -10,7 +10,7 @@ const UNLISTED = [
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   // #954: "remote US only", "Seattle only".
-  /(?<!\bread[ -]) ?\bonly\b/gi,
+  /(?<!\bread[ -]?) ?\bonly\b/gi,
   // #945: what a person is, not the job.
   /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
   // #942: "High paying" names no amount.
