@@ -1415,6 +1415,7 @@ describe('a role’s other names (#794)', () => {
     ['Developer Relations Engineer', 'Investor Relations Engineer', false],
     ['Developer Advocate', 'DevRel Engineer', true],
     ['DevRel', 'Head of Developer Relations', true],
+    ['Engineering Manager', 'DevRel Manager', false],
     ['MLOps Engineer', 'Senior Machine Learning Platform Engineer', true],
     ['MLOps Engineer', 'Machine Learning Engineer', false],
     ['ML Ops Engineer', 'Machine Learning Infrastructure Engineer', true],

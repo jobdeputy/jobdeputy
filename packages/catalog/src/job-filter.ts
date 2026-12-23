@@ -331,8 +331,8 @@ export function tokens(text: string): string[] {
     .toLowerCase()
     // #693: "Dev Ops" is DevOps; in "Software Dev, Ops Tools" the two stay apart.
     .replace(/\bdev\s+ops\b/g, 'devops')
-    // #881: the phrase is a word too: apart, "Employee Relations, Engineering" has both its words.
-    .replace(/\b(?:developer[\s-]relations|devrel)\b/g, 'devrel developer relations')
+    // #881: the phrase is a word too, which a role asks for (`titleWords`).
+    .replace(/\bdeveloper[\s-]relations\b/g, 'developer relations devrel')
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
@@ -369,6 +369,12 @@ function titleWords(title: string): string[] {
     .filter(
       (w, i, words) =>
         w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
+    )
+    // #881: "Developer Relations" is "devrel": "Employee Relations, Engineering" has both its words.
+    .filter(
+      (w, i, words) =>
+        words[i + (w === 'engineer' ? 2 : 1)] !== 'devrel' ||
+        (w === 'engineer' ? words[i + 1] : w) !== 'relations',
     )
     .filter((w) => !STOP_WORDS.has(w));
   // #881: "Data Entry" asks for both its words: alone, "data" is every data job.
