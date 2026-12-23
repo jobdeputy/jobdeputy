@@ -23,30 +23,44 @@ const NAMES: Readonly<Record<string, string>> = {
 };
 const CODE = '(?:usd|gbp|eur|inr|cad|aud|(?:dollar|euro|pound|rupee)s?)';
 const UNIT = 'k| ?lpa| ?lakhs?';
-/** Words beside an amount that say it is pay. */
-const ABOUT = 'pay|salary|salaries|base|annual|range|total|compensation|comp|tc|package';
 const OR_MORE = String.raw`(?:\+| plus\b| or (?:more|above|over)\b| and (?:above|up|over)\b)?`;
+const PER = String.raw` ?(?:/ ?|per |an? )(?:year|yr|annum|month|mo|week|wk|day|hour|hr)\b| (?:annually|yearly|monthly|weekly|daily|hourly)\b| ?p[./]a(?:\.|\b)`;
+/** Pay words that are a job's name too: "$90k compensation analyst", "$150k total rewards manager". */
+const ENDS = String.raw`(?=$|[,+]| (?:in|and|or|with|remote|hybrid|jobs?|roles?)\b)`;
+const TAIL = [
+  'base|annual|min|minimum|salary|pay|comp|tc|ctc',
+  String.raw`total(?= (?:salary|pay|comp|compensation|package|ctc)\b)`,
+  '(?<=(?:total|base|annual) )compensation',
+  `(?:compensation|package|range)${ENDS}`,
+].join('|');
 const AMOUNT = new RegExp(
   [
     String.raw`(?<![\p{L}\p{N}.,$£€₹/-])`,
     `(?:(?<codeBefore>${CODE}) ?)?`,
-    String.raw`(?<sign>[$£€₹])? ?(?<num>\d{1,3}(?:,\d{2,3}){1,2}|\d{1,7}(?:\.\d{1,2})?)(?<unit>${UNIT})?`,
+    String.raw`(?<sign>[$£€₹])? ?(?<num>\d{1,3}(?:,\d{2,3}){1,2}(?:\.\d{1,2})?|\d{1,7}(?:\.\d{1,2})?)(?<unit>${UNIT})?`,
     // The high end of a range: the low one is the least wanted. "And 5 years" is none.
-    String.raw`(?:(?: ?(?:-|–|to) ?| and (?=[$£€₹]|\d{1,3}(?:${UNIT}|,\d{3})|\d{5,7}\b))`,
-    String.raw`[$£€₹]?\d[\d,.]{0,9}(?<highUnit>${UNIT})?)?`,
+    String.raw`(?:(?: ?(?<codeLow>${CODE})\b)?(?<perLow>${PER})?`,
+    String.raw`(?: ?(?:-|–|to) ?| and (?=[$£€₹]|\d{1,3}(?:${UNIT}|,\d{3})|\d{5,7}\b))`,
+    String.raw`(?:${CODE} ?)?[$£€₹]?\d[\d,.]{0,9}(?<highUnit>${UNIT})?)?`,
     OR_MORE,
     String.raw`(?: ?(?<code>${CODE})\b)?`,
-    String.raw`(?<per> ?(?:/ ?|per |an? )(?:year|yr|annum|month|mo|week|wk|day|hour|hr)\b| (?:annually|yearly|monthly|weekly|daily|hourly)\b)?`,
+    `(?<per>${PER})?`,
     String.raw`(?: (?<codeAfter>${CODE})\b)?`,
-    String.raw`(?<tail>(?: (?:${ABOUT}|min|minimum)\b){1,4})?`,
+    String.raw`(?<tail>(?: (?:${TAIL})(?![\p{L}\p{N}])){1,4})?`,
     OR_MORE,
     String.raw`(?![\p{L}\p{N}])`,
   ].join(''),
   'giu',
 );
-/** What is said before an amount. */
+/** What is said before an amount. Not a job's own name: "director of compensation". */
 const LEAD = new RegExp(
-  `(?:^|[ ,])(?:(?:with|and|between|a|an|that|which|for|of|is|at least|more than|over|above|>=?|from|starting(?: at)?|around|about|min|minimum|pays|paying|paid|earn|earning|making|${ABOUT})[ :]+){1,6}$`,
+  `(?:^|[ ,])(?:(?:${[
+    'with|and|between|a|an|that|which|for|of|is|at least|more than|over|above|>=?|from',
+    'starting(?: at)?|around|about|min|minimum|annual|base(?= (?:salary|pay|comp))',
+    'pays?|paying|paid|earn|earning|making|salary|salaries|tc|ctc',
+    '(?:total |base |annual |salary |pay )(?:comp|compensation|package|range)',
+    '(?:compensation|comp|package)(?= (?:of|range)\\b)|(?<=(?:compensation|comp) )range',
+  ].join('|')})[ :]+){1,6}$`,
   'i',
 );
 const NAMES_PAY = /\b(?:pay|pays|paying|paid|salary|salaries|compensation|earn|earning|making)\b/i;
@@ -58,9 +72,13 @@ const AT_MOST_AFTER = /^ ?(?:max|maximum|tops|at most|or|(?:and|&) (?:under|belo
 /**
  * #921: the lowest pay a typed line asks for, and the line without it: "software engineer $150k",
  * "over 120k", "$60/hr", "20 lpa". Undefined when it names none for sure. `minPay` gives the
- * amount once the country asked for is known, and none where its currency is not.
+ * amount once the country asked for is known, and none where its currency is not. `home`: the
+ * person's own country.
  */
-export function askedPay(line: string):
+export function askedPay(
+  line: string,
+  home?: string,
+):
   | {
       rest: string;
       minPay: (country: string | undefined) => SearchCall['minPay'];
@@ -71,8 +89,14 @@ export function askedPay(line: string):
     // Where this is no pay, the next number may be: "software engineer 2 - $150k".
     amounts.lastIndex =
       found.index + found[0].indexOf(found.groups?.num ?? '') + (found.groups?.num?.length ?? 1);
-    const { sign, num = '', unit, highUnit, per = '', tail, ...codes } = found.groups ?? {};
-    const typedCode = (codes.code ?? codes.codeAfter ?? codes.codeBefore)?.toLowerCase();
+    const { sign, num = '', unit, highUnit, tail, ...codes } = found.groups ?? {};
+    const per = codes.per ?? codes.perLow ?? '';
+    const typedCode = (
+      codes.code ??
+      codes.codeAfter ??
+      codes.codeLow ??
+      codes.codeBefore
+    )?.toLowerCase();
     const isDollars = sign === '$' || typedCode?.startsWith('dollar');
     const code =
       typedCode && !typedCode.startsWith('dollar')
@@ -107,8 +131,12 @@ export function askedPay(line: string):
     if (isMost || AT_MOST_AFTER.test(after)) return undefined;
     // The search takes pay a year, a month or an hour.
     if (/w(?:ee)?k|da/i.test(per)) return undefined;
+    // "£60k pa" is a year; "$150k, PA" is Pennsylvania.
+    const isInDollars =
+      isDollars || code === 'USD' || (!sign && !code && !isLakhs && home === 'US');
+    const left = isInDollars ? after : after.replace(/^ ?pa\b/i, '');
     return {
-      rest: `${kept} ${after.replace(/^ ?(?:,|&|and\b|with\b)(?= )/i, '')}`
+      rest: `${kept} ${left.replace(/^ ?(?:,|&|and\b|with\b)(?= )/i, '')}`
         .replace(/ {2,}/g, ' ')
         .replace(/^[ ,]+|[ ,]+$/g, ''),
       minPay: (country = '') => {

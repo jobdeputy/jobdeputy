@@ -226,6 +226,12 @@ describe('readWish (#890)', () => {
     ['software engineer 60k', 'GB', yearly(60_000, 'GBP')],
     ['software engineer 20 lpa', 'IN', yearly(2_000_000, 'INR')],
     ['software engineer salary 2500000', 'IN', yearly(2_500_000, 'INR')],
+    ['software engineer 20 lakhs ctc', 'IN', yearly(2_000_000, 'INR')],
+    ['software engineer £60k pa', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer 60k p.a.', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer $60/hr - $80/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
+    ['software engineer 100k USD to 150k USD', 'US', yearly(100_000)],
+    ['software engineer $150,000.00', 'US', yearly(150_000)],
     ['software engineer salary 25,00,000', 'IN', yearly(2_500_000, 'INR')],
   ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
     expect(readWish(typed, [country])).toEqual({
@@ -242,6 +248,18 @@ describe('readWish (#890)', () => {
       expect(call.place).toBeDefined();
     },
   );
+
+  it.each([
+    ['$90k compensation analyst', 'compensation analyst'],
+    ['$150k total rewards manager', 'total rewards manager'],
+    ['director of compensation $200k', 'director of compensation'],
+    ['knowledge base engineer $120k', 'knowledge base engineer'],
+    ['software engineer $150k in Pittsburgh, PA', 'software engineer'],
+  ])('keeps the job’s name in "%s" (#921)', (typed, query) => {
+    const { call } = readWish(typed, ['US']);
+    expect(call.query).toBe(query);
+    expect(call.minPay).toBeDefined();
+  });
 
   it('reads what is joined to the pay (#921)', () => {
     expect(readWish('software engineer $150k and remote', ['US']).call).toEqual({
