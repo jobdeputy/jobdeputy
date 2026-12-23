@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   boardTier,
   CLOSE_EVERY_MS,
+  LAUNCH_VISITS_PER_PASS,
   LOST_VISIT_MS,
   nextVisitAt,
   nextWave,
@@ -106,6 +107,34 @@ describe('which boards the planner queues (#371)', () => {
     expect(plannedVisit(board({ ...notDue, detailsRequested: [] }), ctx())).toBeUndefined();
     // Not while the catalog is off.
     expect(plannedVisit(board(notDue), ctx({ switches: CATALOG_OFF }))).toBeUndefined();
+  });
+
+  it('queues a description visit for each launch, until the board is marked for it (#974)', () => {
+    const launched = (countries: string[]) =>
+      ctx({ switches: { ...ON, launched: { fields: ['it'], countries } } as CatalogSwitches });
+    const notDue = { nextVisitAt: '2026-12-09T07:00:00.000Z' };
+    const visit = { reason: 'details', lost: false, launch: true };
+    expect(plannedVisit(board(notDue), launched(['US']))).toEqual(visit);
+    // Marked for it, in whatever order the switches name the countries.
+    expect(
+      plannedVisit(board({ ...notDue, launchedFor: 'it:GB,US' }), launched(['US', 'GB'])),
+    ).toBeUndefined();
+    // Another country is another launch.
+    expect(
+      plannedVisit(board({ ...notDue, launchedFor: 'it:US' }), launched(['US', 'GB'])),
+    ).toEqual(visit);
+    // One that did not get to it is tried again, a day later.
+    expect(
+      plannedVisit(board({ ...notDue, detailsQueuedAt: ago(23 * 3600_000) }), launched(['US'])),
+    ).toBeUndefined();
+    // Nothing launched, no open jobs, or a board that fails: none.
+    expect(plannedVisit(board(notDue), ctx())).toBeUndefined();
+    expect(plannedVisit(board({ ...notDue, counts: { open: 0 } }), launched(['US']))).toBe(
+      undefined,
+    );
+    expect(plannedVisit(board({ ...notDue, status: 'failing' }), launched(['US']))).toBe(undefined);
+    // Its schedule comes first.
+    expect(plannedVisit(board(), launched(['US']))).toEqual({ reason: 'schedule', lost: false });
   });
 });
 
@@ -241,6 +270,26 @@ describe('a planner pass (#371)', () => {
       'Took back a lost visit',
       expect.objectContaining({ boardKey: 'greenhouse:lost' }),
     );
+  });
+
+  it('queues the boards of a launch a few a pass, and the others all (#974)', async () => {
+    const waiting = Array.from({ length: LAUNCH_VISITS_PER_PASS + 5 }, (_, i) => ({
+      ...board({ nextVisitAt: '2027-01-01T00:00:00.000Z' }),
+      boardKey: `greenhouse:waiting-${i}`,
+    }));
+    const d = deps({
+      switches: async () =>
+        ({ ...ON, launched: { fields: ['it'], countries: ['US'] } }) as CatalogSwitches,
+      scan: async () => ({
+        boards: [...waiting, { ...board(), boardKey: 'greenhouse:due' }],
+        tripped: new Set<string>(),
+      }),
+    });
+    expect((await planVisits(d)).queued).toEqual({
+      schedule: 1,
+      details: LAUNCH_VISITS_PER_PASS,
+      close: 0,
+    });
   });
 
   it('queues only closing visits when the catalog is off or paused', async () => {

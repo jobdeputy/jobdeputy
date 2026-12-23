@@ -4,6 +4,7 @@ import {
   isExpired,
   isLaunched,
   jobEmployer,
+  launchKey,
   overBudget,
   reclassifiedJob,
   visitBlockedBy,
@@ -108,9 +109,14 @@ export async function reclassifyVisit(run: {
     [...(await run.load()).values()].some(
       (job) => Date.parse(job.changedAt) >= queuedAt - CLOCK_SKEW_MS,
     );
+  // #974: marked for another launch than the switches describe: the mark goes, as on a list visit.
+  let launchStale = false;
   const end = async (why: string): Promise<VisitReport> => {
     const forget = textList && readJobs && !(current && !(await rewrote()));
-    const ended = await deps.visits.endVisit(boardKey, own, forget ? { validator: null } : {});
+    const ended = await deps.visits.endVisit(boardKey, own, {
+      ...(forget ? { validator: null } : {}),
+      ...(launchStale ? { launchedFor: null } : {}),
+    });
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why };
   };
   const held = (why: ReclassifyHeld) => end(why);
@@ -131,6 +137,7 @@ export async function reclassifyVisit(run: {
     return held('settings_unreadable');
   }
   const [switches, costMode] = settings;
+  launchStale = board.launchedFor !== undefined && board.launchedFor !== launchKey(switches);
   // #381: a text is wanted only where it can be had, as on a list visit (not, say, Rippling's).
   const textsReadable = adapter.supports.descriptionInList || adapter.readJob !== undefined;
   const wants = (field: string, countries: readonly string[]) =>

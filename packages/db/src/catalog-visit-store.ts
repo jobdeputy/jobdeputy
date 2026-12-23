@@ -65,6 +65,8 @@ export interface VisitEndWrite {
   detailsWanted?: number;
   /** #381: requested job IDs this visit settled, removed from `detailsRequested`. */
   detailsDone?: readonly string[];
+  /** #974: the launch whose jobs this visit finished marking as wanting their text; `null` removes one that is over. */
+  launchedFor?: string | null;
   /**
    * #381: descriptions are left that this run had no time for. The board's visit is not set
    * back to `idle` but queued again at once, as a `details` visit (a new `visitId`, the next
@@ -396,7 +398,8 @@ export class CatalogVisitStore {
         .put('classifierSkips', end.classifierSkips)
         .put('pendingClose', end.pendingClose)
         .put('resume', end.resume)
-        .put('counts.detailsWanted', end.detailsWanted);
+        .put('counts.detailsWanted', end.detailsWanted)
+        .put('launchedFor', end.launchedFor);
       if (end.detailsDone !== undefined && end.detailsDone.length > 0) {
         update.deleteFrom('detailsRequested', end.detailsDone);
       }

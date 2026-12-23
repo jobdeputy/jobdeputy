@@ -32,6 +32,7 @@ import {
   isLaunched,
   type JobWrite,
   launchedTexts,
+  launchKey,
   linkReposts,
   NeverReadError,
   newestPosting,
@@ -590,9 +591,18 @@ export async function runVisit(
           // A launch's marking left jobs: on, whatever this run fetched, or they are never
           // marked (each run marks at most `LAUNCHED_PER_RUN`, so the chain ends).
           ...(more || (launchLeft && queueOk) ? { queueDetails: true } : {}),
+          ...(launchDone !== undefined ? { launchedFor: launchDone } : {}),
         };
   /** #381: a launch's marking left jobs for the next `details` visit (`LAUNCHED_PER_RUN`). */
   let launchLeft = false;
+  /** #974: the launch all of the board's stored jobs are now marked for. */
+  let launchDone: string | undefined;
+  /**
+   * #974: the board's jobs were marked for another launch than the switches describe. This visit
+   * may store jobs that want no text now, so the mark goes: the same launch, set again later, marks
+   * them.
+   */
+  let launchStale = false;
 
   /** The place this run has got to, for the visit's next run or (#444) the next visit. */
   const placeNow = (): VisitPlace => ({
@@ -657,6 +667,7 @@ export async function runVisit(
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
+      ...(launchStale ? { launchedFor: null } : {}),
       ...textsEnd(
         options.more === true && queuable(result.status ?? board.status),
         queuable(result.status ?? board.status),
@@ -810,6 +821,7 @@ export async function runVisit(
     return skip('settings_unreadable');
   }
   const [switches, costMode, tripped] = settings;
+  launchStale = board.launchedFor !== undefined && board.launchedFor !== launchKey(switches);
   const block = testBoard
     ? costMode === 'paused'
       ? ('cost_paused' as const)
@@ -1833,6 +1845,7 @@ export async function runVisit(
     launchLeft = marked.length > LAUNCHED_PER_RUN;
     await save(marked.slice(0, LAUNCHED_PER_RUN), 'written');
     changed = listChanged;
+    if (fits && !launchLeft) launchDone = launchKey(switches);
     if (!inList) {
       // #517 (c): a new field's facts from the stored files first, then the postings.
       await factsFromFiles();

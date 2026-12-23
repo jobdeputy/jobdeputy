@@ -7,7 +7,7 @@ import {
   isCatalogLane,
   tierByChange,
 } from '@jobdeputy/shared';
-import { visitBlockedBy } from './visit-gate.js';
+import { launchKey, visitBlockedBy } from './visit-gate.js';
 
 /**
  * #371 (docs/flows/catalog.md, "Requesting a visit", "Planner" and "When"): which boards the
@@ -22,6 +22,8 @@ const DAY_MS = 24 * HOUR_MS;
 export const LOST_VISIT_MS = 48 * HOUR_MS;
 /** Description requests queue a `details` visit at most this often. */
 export const DETAILS_EVERY_MS = DAY_MS;
+/** #974: boards one pass queues for a launch: many share a host, and their scheduled visits wait there too. */
+export const LAUNCH_VISITS_PER_PASS = 25;
 /** An opted-out board's closing visit is queued at most this often. */
 export const CLOSE_EVERY_MS = DAY_MS;
 
@@ -43,6 +45,8 @@ export interface PlannerBoard {
   counts: { open: number };
   detailsRequested?: readonly string[];
   detailsQueuedAt?: string;
+  /** #974: the launch (`launchKey`) its stored jobs were last marked for. */
+  launchedFor?: string;
   /** When a closing visit was last queued for an opted-out board: at most one a day. */
   closeQueuedAt?: string;
 }
@@ -70,6 +74,8 @@ export interface PlannedVisit {
   reason: QueuedReason | 'release';
   /** The board's visit was `queued` or `running` for over 48 hours: it is taken back. */
   lost: boolean;
+  /** #974: a `details` visit for a launch, not for a job a person asked for. */
+  launch?: true;
 }
 
 /** Statuses whose boards the planner visits on their schedule. */
@@ -178,12 +184,16 @@ function queueable(
   // A time that cannot be read is due: the visit writes a good one.
   if (before(board.nextVisitAt, now) ?? true) return { reason: 'schedule', lost };
   if (
-    DETAILS.has(board.status) &&
-    (board.detailsRequested?.length ?? 0) > 0 &&
-    (before(board.detailsQueuedAt, now - DETAILS_EVERY_MS) ?? true)
-  ) {
-    return { reason: 'details', lost };
-  }
+    !DETAILS.has(board.status) ||
+    !(before(board.detailsQueuedAt, now - DETAILS_EVERY_MS) ?? true)
+  )
+    return undefined;
+  if ((board.detailsRequested?.length ?? 0) > 0) return { reason: 'details', lost };
+  // #974: its jobs from before the launch are marked as wanting their text by such a visit. One
+  // that did not get to it (skipped, failed) is queued again the next day.
+  const launch = launchKey(ctx.switches);
+  if (launch !== undefined && board.launchedFor !== launch && (board.counts?.open ?? 0) > 0)
+    return { reason: 'details', lost, launch: true };
   return undefined;
 }
 
@@ -397,10 +407,15 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
       return [];
     }
   });
+  // #974: a launch's boards a few a pass. A lost visit left out is taken back by a later one.
+  let launches = 0;
+  const queue = due.filter(
+    ({ planned }) => planned.launch !== true || ++launches <= LAUNCH_VISITS_PER_PASS,
+  );
   let next = 0;
   const worker = async () => {
-    while (next < due.length) {
-      const item = due[next++];
+    while (next < queue.length) {
+      const item = queue[next++];
       if (item === undefined) break;
       const { board, planned } = item;
       try {
@@ -440,7 +455,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   if (result.failed > 0) {
     // The counts first: the run's summary is kept even though it fails.
     log('error', 'Planned catalog visits, with failures', { ...result });
-    throw new Error(`Could not write ${result.failed} of ${due.length} visits`);
+    throw new Error(`Could not write ${result.failed} of ${queue.length} visits`);
   }
   return result;
 }
