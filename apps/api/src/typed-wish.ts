@@ -33,8 +33,8 @@ const PLACE_WORDS = 6;
 const COUNTRY_WORDS = 3;
 /** What people type for a city. "LA" is Louisiana's code too, but not in what a person types. */
 const SHORT: Readonly<Record<string, string>> = { sf: 'San Francisco', la: 'Los Angeles' };
-/** States' codes that are also words of the work: "in OR" (operating room), "in AR" (and VR). */
-const WORK_CODES = new Set(['OR', 'AR']);
+/** States' codes that are also words of the work: "in OR" (operating room), "in HR", "in ML". */
+const WORK_CODES = new Set(['OR', 'AR', 'HR', 'ML', 'AP']);
 const IN = /^(?:in|near|around)$/i;
 
 const SIGNS = new Set(' ,;|–-');
@@ -130,14 +130,20 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   return { ...one, sure: true, asked: [asked] };
 }
 
-/** A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. */
-function shortPlace(said: string): NamedAs | undefined {
-  const sure = { country: 'US', sure: true };
+/**
+ * A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. A code two
+ * countries have ("TN") is the person's own country's.
+ */
+function shortPlace(said: string, home: readonly string[]): NamedAs | undefined {
   const city = Object.hasOwn(SHORT, said.toLowerCase()) ? SHORT[said.toLowerCase()] : undefined;
-  if (city) return { ...sure, name: city, region: 'CA', asked: [city] };
+  if (city) return { country: 'US', sure: true, name: city, region: 'CA', asked: [city] };
   if (!/^[A-Z]{2}$/.test(said) || WORK_CODES.has(said)) return undefined;
-  const region = regionNamed('US', said);
-  return region ? { ...sure, name: said, region, whole: true, asked: [said] } : undefined;
+  const states = COUNTRY_PACKS.flatMap(({ country }): Named[] => {
+    const region = regionNamed(country, said);
+    return region === undefined ? [] : [{ country, name: said, region, whole: true }];
+  });
+  const [state] = ofOneCountry(states, home);
+  return state && { ...state, sure: true, asked: [said] };
 }
 
 /** The place the words end in, and the words before it. */
@@ -154,7 +160,7 @@ function endingPlace(text: string, home: readonly string[]) {
     const isIn = IN.test(before.at(-1) ?? '');
     around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
     const place =
-      (isIn || /^sf$/i.test(said) ? shortPlace(said) : undefined) ?? placeNamed(said, home);
+      (isIn || /^sf$/i.test(said) ? shortPlace(said, home) : undefined) ?? placeNamed(said, home);
     if (!place) continue;
     if (isIn) {
       before.pop();

@@ -70,6 +70,11 @@ describe('readWish (#890)', () => {
     expect(readWish('nurse in Cambridge', ['GB']).call.country).toBe('GB');
     expect(readWish('nurse in Cambridge', ['US']).call.country).toBe('US');
     expect(readWish('data analyst in HR', ['IN']).understood).toBeUndefined();
+    expect(readWish('engineer in TN', ['IN']).call).toMatchObject({ country: 'IN', place: ['TN'] });
+    expect(readWish('engineer in TN', ['US']).call).toMatchObject({ country: 'US', place: ['TN'] });
+    expect(readWish('engineer in TN', ['GB']).understood).toBeUndefined();
+    // Only the US has it.
+    expect(readWish('engineer in WA', ['IN']).call).toMatchObject({ country: 'US', place: ['WA'] });
     expect(readWish('nurse in Cambridge', ['IN'])).toEqual({
       call: { query: 'nurse in Cambridge' },
     });
