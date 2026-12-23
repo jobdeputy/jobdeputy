@@ -275,7 +275,10 @@ export function readWish(
   // "Software Engineer (Remote, US)": the search reads no brackets either.
   let rest = spaced(typed.replace(/[()[\]]/g, ' '))
     .replace(SAID, '')
-    .replace(NEAR_ME, '')
+    .replace(NEAR_ME, (said, _at, line: string) =>
+      // "Near ME" is Maine, unless the whole line is in capitals.
+      said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+    )
     .replace(HURRY_END, '')
     .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
