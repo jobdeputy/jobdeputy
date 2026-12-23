@@ -47,8 +47,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #860: 26 reads more roles by their other names ("Help Desk Technician").
  * #867: 27 reads British spellings as American ones ("Programme Manager").
  * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
+ * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
  */
-export const FILTER_VERSION = 28;
+export const FILTER_VERSION = 29;
 
 export type Seniority =
   | 'intern'
@@ -177,6 +178,11 @@ export interface JobFilter {
 }
 
 const DEFAULT_PRIORITY = 50;
+
+/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
+const ENTRY_OF = new Set('data order field re'.split(' '));
+const isEntryLevel = (before: string | undefined, after: string | undefined): boolean =>
+  after === 'level' || !ENTRY_OF.has(before ?? '');
 
 /** Level words ignored when matching a title ("Senior Backend Engineer" is a "Backend Engineer"). */
 const LEVEL_WORDS = new Set([
@@ -363,7 +369,10 @@ function titleWords(title: string): string[] {
         w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
     )
     .filter((w) => !STOP_WORDS.has(w));
-  const core = all.filter((w) => !LEVEL_WORDS.has(w));
+  // #881: "Data Entry" asks for both its words: alone, "data" is every data job.
+  const core = all.filter(
+    (w, i) => !LEVEL_WORDS.has(w) || (w === 'entry' && !isEntryLevel(all[i - 1], all[i + 1])),
+  );
   return core.length > 0 ? core : all;
 }
 
@@ -634,6 +643,15 @@ function jobTitle(title: string): JobTitle {
   };
 }
 
+const DEVELOPER_RELATIONS = ['engineer', 'relations'];
+/**
+ * Whether a title has a role's words. #881: "Developer Relations" side by side: "Employee Relations
+ * Partner, Engineering" has both.
+ */
+const hasRole = ({ words, set }: TitleWords, role: string[]): boolean =>
+  containsAll(set, role) &&
+  (!containsPhrase(role, DEVELOPER_RELATIONS) || containsPhrase(words, DEVELOPER_RELATIONS));
+
 /**
  * The role's title a job has, with the job's words it was found in: as written, else both in the
  * first of `SPELLINGS` that finds it (`at`), where the excluded words are then read so too.
@@ -642,16 +660,16 @@ function titleFound(
   c: Pick<Candidate, 'titles' | 'spelled'>,
   job: JobTitle,
 ): { hit: string[]; words: string[]; at?: number } | undefined {
-  const written = c.titles.find((words) => containsAll(job.set, words));
+  const written = c.titles.find((words) => hasRole(job, words));
   if (written) return { hit: written, words: job.words };
   for (const [at, titles] of c.spelled.entries()) {
-    const { words, set } = job.spelled(at);
+    const read = job.spelled(at);
     const hit = titles.find(
       (title, i) =>
-        containsAll(set, title) &&
+        hasRole(read, title) &&
         (at === 0 || pairsTogether(job, at, title, c.spelled[0]?.[i] ?? [])),
     );
-    if (hit) return { hit, words, at };
+    if (hit) return { hit, words: read.words, at };
   }
   return undefined;
 }
@@ -680,9 +698,6 @@ const COOPERATIVE = new Set(
   'store stores shop grocery food foods bank housing credit market retail'.split(' '),
 );
 const PROGRAM = /^program(?:me)?s?$/;
-/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
-const ENTRY_OF = new Set('data order field re'.split(' '));
-
 /**
  * #767: what the word at `at` says of the level, read with the words beside it: "Early Career" is
  * junior, and the "Staff" of "Member of Technical Staff" is no level. Words that belong to the
@@ -728,7 +743,7 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
     case 'senior':
       return SENIOR_OF_THE_ROLE.has(next) ? undefined : LEVEL_OF.senior;
     case 'entry':
-      return next !== 'level' && ENTRY_OF.has(last) ? undefined : LEVEL_OF.entry;
+      return isEntryLevel(last, next) ? LEVEL_OF.entry : undefined;
     // A bank's "Assistant Vice President" is no executive.
     case 'president':
       return words[at - 2] === 'assistant' ? undefined : LEVEL_OF.president;
@@ -737,14 +752,21 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
   }
 }
 
+/** Whether a word is the role's own. #881: beside its "Data Entry", an "Entry Level" is a level. */
+const isOfRole = (jobWords: string[], at: number, roleWords: Set<string>): boolean => {
+  const word = jobWords[at] as string;
+  if (!roleWords.has(word)) return false;
+  return word !== 'entry' || !isEntryLevel(jobWords[at - 1], jobWords[at + 1]);
+};
+
 /**
  * What each level word of a title can mean, ignoring words that belong to the role's own title. A
  * level word wins over a grade ("Senior Software Engineer II" is senior).
  */
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
-  for (const [at, word] of jobWords.entries()) {
-    const levels = roleWords.has(word) ? undefined : levelAt(jobWords, at);
+  for (const at of jobWords.keys()) {
+    const levels = isOfRole(jobWords, at, roleWords) ? undefined : levelAt(jobWords, at);
     if (levels) said.push(levels);
   }
   // "Intern (Grad Year 2027)" is an internship and no junior job, the role's own "Intern" too.
@@ -786,7 +808,9 @@ function ownLevels(
 ): Seniority[] {
   if (levels.length === 0) return [];
   // A level word, not only a grade ("II").
-  const worded = jobWords.some((word, at) => !roleWords.has(word) && levelAt(jobWords, at));
+  const worded = jobWords.some(
+    (_, at) => !isOfRole(jobWords, at, roleWords) && levelAt(jobWords, at),
+  );
   // A "Chief of Staff Intern" is no executive, nor a "Technical Lead, New Grad" a lead.
   if (levels.includes('intern') || (worded && levels.every((level) => level === 'junior')))
     return [];
@@ -1579,6 +1603,19 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['Embedded Software Engineer', ['Firmware Engineer']],
   ['Embedded Engineer', ['Firmware Engineer']],
   ['Firmware Engineer', ['Embedded Engineer']],
+  // #881
+  [
+    'Incident Responder',
+    ['Incident Response Engineer', 'Incident Response Analyst', 'Incident Response Specialist'],
+  ],
+  // "Developer Relations" last: a grade is read after the words of the first name that fits.
+  ['Developer Advocate', ['Developer Relations Engineer', 'Developer Relations']],
+  ['Developer Relations', ['Developer Advocate']],
+  ['Developer Relations Engineer', ['Developer Advocate']],
+  [
+    'MLOps Engineer',
+    ['Machine Learning Infrastructure Engineer', 'Machine Learning Platform Engineer'],
+  ],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
@@ -1591,9 +1628,9 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['BI Developer', ['BI Engineer', 'BI Analyst']],
   ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
-/** Its short forms written out: "Helpdesk" is "Help Desk", and "BI" "Business Intelligence". */
+/** In its last spelling: "Helpdesk" is "Help Desk", "BI" "Business Intelligence", "ML Ops" "MLOps". */
 const titleOf = (title: string): string =>
-  titleWords(writtenOut(respelled(title)))
+  titleWords(joinedUp(writtenOut(respelled(title))))
     .sort()
     .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));

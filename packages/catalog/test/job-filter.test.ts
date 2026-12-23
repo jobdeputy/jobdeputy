@@ -1398,6 +1398,29 @@ describe('a role’s other names (#794)', () => {
     ['MTS', 'Technical Program Manager, Member Experience', false],
     ['MTS', 'Technical Staff Assistant', false],
     ['Firmware Engineer', 'Software Engineer', false],
+    // #881
+    ['Data Entry', 'Senior Data Engineer', false],
+    ['Data Entry', 'Data Entry Clerk', true],
+    ['Data Entry Clerk', 'Data Entry Clerk II', true],
+    ['Entry Level Data Engineer', 'Data Engineer', true],
+    ['Data Entry Level Analyst', 'Data Analyst', true],
+    ['Incident Responder', 'Sr. Incident Response Engineer', true],
+    ['Incident Responder', 'Incident Response Analyst Senior', true],
+    ['Incident Responder', 'Security Engineer', false],
+    ['Developer Advocate', 'Head of Developer Relations', true],
+    ['Developer Relations', 'Senior Developer Advocate', true],
+    ['Developer Advocate', 'Software Developer', false],
+    ['Developer Advocate', 'Employee Relations Partner, Engineering', false],
+    ['Developer Relations', 'Employee Relations Partner, Engineering', false],
+    ['Developer Relations Engineer', 'Investor Relations Engineer', false],
+    ['Developer Relations', 'Dev Relations Manager', true],
+    ['Developer Relations Manager', 'Manager, Developer Relations - Open Source', true],
+    ['DevRel', 'Head of Developer Relations', true],
+    ['Engineering Manager', 'DevRel Manager', false],
+    ['MLOps Engineer', 'Senior Machine Learning Platform Engineer', true],
+    ['MLOps Engineer', 'Machine Learning Engineer', false],
+    ['ML Ops Engineer', 'Machine Learning Infrastructure Engineer', true],
+    ['Machine Learning Operations Engineer', 'ML Platform Engineer', true],
     ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
@@ -1550,6 +1573,48 @@ describe('a role’s other names (#794)', () => {
       if (at(title) === 'unclassified undefined') continue;
       expect(others.map(at), title).toEqual(others.map(() => at(title)));
     }
+  });
+});
+
+describe('phrases left out beside developer relations (#881)', () => {
+  it.each([
+    ['relations manager', 'Developer Relations Manager'],
+    ['senior developer', 'Senior Developer Relations Lead'],
+    ['developer relations', 'Dev Relations Manager'],
+  ])('%j leaves out %j', (words, title) => {
+    const wanted = profile({ roles: [role({ title: 'Developer Relations', exclude: [words] })] });
+    expect(filterJob(job(title), wanted).state).not.toBe('candidate');
+    const other = profile({ roles: [role({ title: 'Developer Relations' })] });
+    expect(filterJob(job(title), other).state).toBe('candidate');
+  });
+
+  it('ranks a title that names the role with those that do', () => {
+    const wanted = profile({ roles: [role({ title: 'Developer Relations' })] });
+    const found = filterJob(job('Developer Relations Specialist'), wanted);
+    expect(found.state).toBe('candidate');
+    expect(found.wordsOnly).toBeUndefined();
+  });
+
+  it('reads a grade after them', () => {
+    const junior = profile({
+      roles: [role({ title: 'Developer Relations', seniority: ['senior'] })],
+    });
+    expect(filterJob(job('Developer Relations I'), junior).reasons).toEqual(['seniority']);
+  });
+});
+
+describe('an entry level beside data entry (#881)', () => {
+  const at = (title: string, seniority: FilterRole['seniority'], asked = 'Data Entry Clerk') =>
+    filterJob(job(title), profile({ roles: [role({ title: asked, seniority })] }));
+
+  it('reads the level, and none in the work’s own name', () => {
+    expect(at('Entry Level Data Entry Clerk', ['senior']).reasons).toEqual(['seniority']);
+    expect(at('Data Entry Clerk (Entry-Level)', ['senior']).reasons).toEqual(['seniority']);
+    expect(at('Entry Level Data Entry Clerk', ['junior']).state).toBe('candidate');
+    expect(at('Data Entry Clerk', ['senior']).state).toBe('candidate');
+    const manager = 'Entry Level Data Entry Manager';
+    expect(at(manager, ['manager'], 'Data Entry Manager').reasons).toEqual(['seniority']);
+    expect(at('Data Entry Manager', ['manager'], 'Data Entry Manager').state).toBe('candidate');
   });
 });
 
