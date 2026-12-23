@@ -523,6 +523,8 @@ const JOINED = new RegExp(
   'gi',
 );
 
+/** Where a title's parts end: "Software Engineer, Backend", "Engineer (AI)", "Engineer - Data". */
+const TITLE_PARTS = /[,;:|()[\]–—]|\s-\s?|\s?-\s/;
 /**
  * Whether a short form means something else here: read in the title's first part when it is there
  * ("Staff TPM, Developer Platform" is no developer), else in all of it ("Engineer - SDR").
@@ -1507,6 +1509,9 @@ const IT_SUPPORT = [
   'Help Desk Technician',
   'Help Desk Analyst',
   'Help Desk Specialist',
+  'IT Help Desk Technician',
+  'IT Help Desk Analyst',
+  'IT Help Desk Specialist',
   'Service Desk Analyst',
   'Service Desk Technician',
   'Desktop Support',
@@ -1566,7 +1571,11 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['BI Developer', ['BI Engineer', 'BI Analyst']],
   ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
-const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
+/** Its short forms written out: "Helpdesk" is "Help Desk", and "BI" "Business Intelligence". */
+const titleOf = (title: string): string =>
+  titleWords(writtenOut(respelled(title)))
+    .sort()
+    .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
 const alsoCalled = (titles: string[]): string[] => [
   ...new Set([...titles, ...titles.flatMap((title) => NAMED_TOO.get(titleOf(title)) ?? [])]),
@@ -1896,8 +1905,6 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
   };
 }
 
-/** Where a title's parts end: "Software Engineer, Backend", "Engineer (AI)", "Engineer - Data". */
-const TITLE_PARTS = /[,;:|()[\]–—]|\s-\s?|\s?-\s/;
 /** Fields named side by side: "AI/ML Engineer", "Data & Analytics Engineer". */
 const SIDE_BY_SIDE = /\/|&|\sand\s/i;
 /** Jobs of their own, whatever field is beside them: "Senior Manager, Data Engineering". */

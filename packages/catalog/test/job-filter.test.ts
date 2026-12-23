@@ -1355,6 +1355,9 @@ describe('a role’s other names (#794)', () => {
     // #860
     ['Help Desk Technician', 'IT Support Specialist II', true],
     ['IT Support Specialist', 'Helpdesk Technician', true],
+    ['Helpdesk Technician', 'IT Support Specialist', true],
+    ['IT Helpdesk Technician', 'IT Support Specialist', true],
+    ['Business Intelligence Developer', 'BI Analyst', true],
     ['Service Desk Analyst', 'IT Support Technician', true],
     ['Desktop Support', 'IT Support Engineer', true],
     ['Desktop Support Technician', 'Help Desk Analyst', true],
