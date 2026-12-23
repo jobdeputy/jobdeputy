@@ -66,6 +66,9 @@ const OTHER_TRADE =
 /** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
 const UK_VISA =
   /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
+/** The job itself, not the work of an "internship program manager". */
+const INTERNSHIP =
+  /\binternships?\b(?! (?:(?:program(?:me)?s?|and|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/i;
 const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VISA.source}`, 'gi');
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
@@ -163,7 +166,7 @@ export function widened(query: string): string | undefined {
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
   return (
-    [line, isNew && !/\binternships?\b/i.test(line) && 'entry level', isContract && 'contract']
+    [line, isNew && !INTERNSHIP.test(line) && 'entry level', isContract && 'contract']
       .filter(Boolean)
       .join(' ')
       // "Data contract" is a thing, and no kind of job.

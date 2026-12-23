@@ -40,6 +40,7 @@ describe('widened (#925)', () => {
     ['temporary placement nurse', 'placement nurse contract'],
     ['graduate placement', 'internship'],
     ['fresher internship', 'internship'],
+    ['internship program manager no experience', 'internship program manager entry level'],
     ['software engineer skilled worker visa sponsorship', 'software engineer visa sponsorship'],
     ['skilled worker visa jobs', 'visa sponsorship jobs'],
     ['companies that sponsor skilled worker visas', 'companies that sponsor visas'],
