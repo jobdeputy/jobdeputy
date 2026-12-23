@@ -327,7 +327,7 @@ export function Intro() {
                   </span>
                   {/* In the middle: the résumé tailored for this role, and when it went. */}
                   <span className="col-span-2 row-start-2 flex min-w-0 items-center gap-1.5 justify-self-start rounded-lg border border-line-soft bg-paper px-2 py-1 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-center">
-                    <span className="grid h-5 w-4 shrink-0 place-items-center rounded-[3px] bg-danger-ink/80 text-[0.4375rem] font-bold text-white">
+                    <span className="grid h-5 w-4 shrink-0 place-items-center rounded-[3px] bg-danger-ink text-[0.4375rem] font-bold text-paper">
                       PDF
                     </span>
                     <span className="grid min-w-0 leading-tight">
@@ -468,7 +468,7 @@ function MessItem({
   if (item.kind === 'file')
     return (
       <span className="intro-tilt flex items-center gap-1.5 rounded-md border border-line-soft bg-paper-deep px-2 py-1 text-[0.625rem] font-semibold text-ink-soft shadow-[0_6px_16px_rgba(55,48,36,0.10)] sm:text-[0.6875rem]">
-        <span className="grid h-4 w-3 place-items-center rounded-[2px] bg-danger-ink/80 text-[0.4375rem] font-bold text-white">
+        <span className="grid h-4 w-3 place-items-center rounded-[2px] bg-danger-ink text-[0.4375rem] font-bold text-paper">
           PDF
         </span>
         {item.title}

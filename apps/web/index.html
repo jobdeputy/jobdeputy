@@ -37,15 +37,6 @@
             <!-- The story plays once; under reduced motion the settled frame (the story's last
                  frame) takes its place at once. At the hand-over both go (#563: never shown over
                  the page, which a frame set visible would be). -->
-            <!-- #602: at night the same story, JD and the name in cream (the file's #night view;
-                 it settles by itself under reduced motion). One download for both. -->
-            <img
-              class="boot-night size-full group-data-[state=done]:invisible"
-              src="/jobdeputy-animated.svg#night"
-              alt=""
-              width="610"
-              height="377"
-            />
             <img
               class="boot-day size-full group-data-[state=done]:invisible motion-reduce:invisible"
               src="/jobdeputy-animated.svg"
@@ -65,6 +56,15 @@
                 height="377"
               />
             </picture>
+            <!-- #602: at night the same story, JD and the name in cream (the file's #night view;
+                 it settles by itself under reduced motion). One download for both. -->
+            <img
+              class="boot-night absolute inset-0 size-full group-data-[state=done]:invisible"
+              src="/jobdeputy-animated.svg#night"
+              alt=""
+              width="610"
+              height="377"
+            />
             <!-- The logo's own progress track, filled in step with the story. -->
             <span
               class="absolute top-[93.63%] left-[40.49%] noscript:hidden h-[max(3px,1.06%)] w-[19.02%] overflow-hidden rounded-full bg-ink/10"

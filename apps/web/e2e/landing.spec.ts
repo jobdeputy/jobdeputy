@@ -348,8 +348,11 @@ test.describe('landing page', () => {
     ).toBeVisible();
     // Under reduced motion the runs show finished, never animating.
     await expect(tools.getByText('Match score: 78%')).toBeVisible();
-    await expect(tools.getByText('Draft ready for you to edit')).toBeVisible();
-    await expect(tools.getByText('Coming soon').first()).toBeVisible();
+    await expect(tools.getByText('Draft ready for you to finish')).toBeVisible();
+    // #602, #773: all three tools are live, none coming soon.
+    await expect(tools.getByText('Coming soon')).toHaveCount(0);
+    for (const path of ['/ats-checker', '/cover-letter', '/resume-templates'])
+      await expect(tools.locator(`a[href="${path}"]`).first()).toBeVisible();
     // A light panel, not a dark band.
     await expect(tools).not.toHaveCSS('background-color', 'rgb(27, 26, 24)');
     await expectNoAccessibilityViolations(page);
@@ -533,7 +536,8 @@ test.describe('with reduced motion', () => {
     await openHome(page);
     const cards = page.locator('#features');
     await cards.scrollIntoViewIfNeeded();
-    await expect(cards.getByText('Shortlisted at top companies')).toBeVisible();
+    // #602: each card's own drawing and title, there at once.
+    await expect(cards.getByText('Reads every careers page for you.')).toBeVisible();
     // Mid-fade the words were half see-through: axe's contrast check failed on them by chance.
     expect(
       await page.evaluate(

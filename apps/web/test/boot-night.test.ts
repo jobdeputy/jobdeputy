@@ -40,7 +40,7 @@ describe('the boot loader at night', () => {
   it('runs before the first paint, and shows the logo’s night view at night', () => {
     expect(html.indexOf('<script src="/boot-mode.js"></script>')).toBeGreaterThan(-1);
     expect(html.indexOf('/boot-mode.js')).toBeLessThan(html.indexOf('<body>'));
-    expect(html).toContain('class="boot-night size-full');
+    expect(html).toContain('class="boot-night absolute inset-0 size-full');
     expect(html).toContain('src="/jobdeputy-animated.svg#night"');
     expect(svg).toContain('<view id="night"');
     expect(svg).toMatch(
