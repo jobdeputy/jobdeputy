@@ -750,7 +750,11 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
   for (const [at, word] of jobWords.entries()) {
-    const levels = roleWords.has(word) ? undefined : levelAt(jobWords, at);
+    // #881: beside a role's own "Data Entry", an "Entry Level" is still a level.
+    const own =
+      roleWords.has(word) &&
+      (word !== 'entry' || !isEntryLevel(jobWords[at - 1], jobWords[at + 1]));
+    const levels = own ? undefined : levelAt(jobWords, at);
     if (levels) said.push(levels);
   }
   // "Intern (Grad Year 2027)" is an internship and no junior job, the role's own "Intern" too.
@@ -1610,9 +1614,9 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['BI Developer', ['BI Engineer', 'BI Analyst']],
   ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
-/** Its short forms written out: "Helpdesk" is "Help Desk", and "BI" "Business Intelligence". */
+/** In its last spelling: "Helpdesk" is "Help Desk", "BI" "Business Intelligence", "ML Ops" "MLOps". */
 const titleOf = (title: string): string =>
-  titleWords(writtenOut(respelled(title)))
+  titleWords(joinedUp(writtenOut(respelled(title))))
     .sort()
     .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));

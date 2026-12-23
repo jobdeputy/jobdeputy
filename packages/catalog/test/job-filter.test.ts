@@ -1412,6 +1412,8 @@ describe('a role’s other names (#794)', () => {
     ['Developer Advocate', 'Software Developer', false],
     ['MLOps Engineer', 'Senior Machine Learning Platform Engineer', true],
     ['MLOps Engineer', 'Machine Learning Engineer', false],
+    ['ML Ops Engineer', 'Machine Learning Infrastructure Engineer', true],
+    ['Machine Learning Operations Engineer', 'ML Platform Engineer', true],
     ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
@@ -1564,6 +1566,18 @@ describe('a role’s other names (#794)', () => {
       if (at(title) === 'unclassified undefined') continue;
       expect(others.map(at), title).toEqual(others.map(() => at(title)));
     }
+  });
+});
+
+describe('an entry level beside data entry (#881)', () => {
+  const at = (title: string, seniority: FilterRole['seniority']) =>
+    filterJob(job(title), profile({ roles: [role({ title: 'Data Entry Clerk', seniority })] }));
+
+  it('reads the level, and none in the work’s own name', () => {
+    expect(at('Entry Level Data Entry Clerk', ['senior']).reasons).toEqual(['seniority']);
+    expect(at('Data Entry Clerk (Entry-Level)', ['senior']).reasons).toEqual(['seniority']);
+    expect(at('Entry Level Data Entry Clerk', ['junior']).state).toBe('candidate');
+    expect(at('Data Entry Clerk', ['senior']).state).toBe('candidate');
   });
 });
 
