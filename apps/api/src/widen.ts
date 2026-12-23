@@ -7,11 +7,9 @@ const UNLISTED = [
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
-  // #937: "anywhere in the US" keeps its country.
-  /,? ?\b(?:anywhere|nation-?wide|country-?wide)\b/gi,
+  // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
+  /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
-  // A student visa's right to work.
-  /,? ?\b(?:(?:for|on|with) )?(?:f-?1 )?(?:(?:stem )?opt|cpt)\b(?: ?(?:\/|or|and) ?(?:(?:stem )?opt|cpt)\b)?(?: (?:students?|visas?|candidates?|friendly|holders?)\b)?(?![ -](?:cod\w*|out)\b)(?!-in\b| in$)/gi,
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
@@ -20,6 +18,11 @@ const UNLISTED = [
 const POSTED =
   // "Posted today", "in the last 24 hours"; not "USA Today".
   /,? ?\b(?:(?:posted|added|listed) )?(?:(?<!\busa )today|yesterday|(?:in |within )?(?:the )?(?:this|last|past) (?:\d{1,3} |few )?(?:hours?|days?|weeks?|months?))\b/gi;
+/**
+ * #937: a student visa's right to work. CPT alone is a list of medical codes: "CPT auditor".
+ */
+const STUDENT_VISA =
+  /,? ?\b(?:(?:(?:for|on|with) )?(?:f-?1 )?(?:stem )?opt\b(?: ?(?:\/|or|and) ?cpt\b)?|(?:(?:for|on) (?:f-?1 )?|f-?1 )cpt\b(?: ?(?:\/|or|and) ?(?:stem )?opt\b)?|cpt ?(?:\/|or|and) ?(?:stem )?opt\b|cpt(?= (?:students?|visas?)\b))(?: (?:students?|visas?|candidates?|friendly|holders?)\b)?(?![ -](?:cod\w*|out)\b)(?!-in\b| in$)/gi;
 const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
 /** #929: other names for a job's level, its kind of contract and the work. */
@@ -74,7 +77,7 @@ const NO_FIELD =
   /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|on[- ]?site|(?:part|full)[- ]?time|mid(?:dle)?[- ]?level|intern(?:ship)?|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
-  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt(?= cod)|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
 /** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
 const UK_VISA =
   /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
@@ -134,6 +137,7 @@ export function widened(query: string): string | undefined {
     return isAsked;
   };
   take(POSTED);
+  take(STUDENT_VISA);
   line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
