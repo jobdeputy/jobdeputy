@@ -491,6 +491,7 @@ const ONLY_STARTS_LIKE: ReadonlyMap<string, RegExp> = new Map([
   ['sales', /^salesforce/],
   ['product', /^producti/],
   ['java', /^javascript/],
+  ['react', /^reactor/],
 ]);
 /** Whether a word is the one asked for, or starts with it; one of two letters is only itself. */
 const startsAs = (have: string, word: string): boolean =>
