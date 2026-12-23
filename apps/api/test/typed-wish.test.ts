@@ -789,6 +789,7 @@ describe("India's words (#953)", () => {
   it.each([
     ['software engineer delhi ncr', 'software engineer', 'Delhi NCR'],
     ['ncr software engineer', 'software engineer', 'Delhi NCR'],
+    ['software engineer in NCR, India', 'software engineer', 'Delhi NCR'],
     ['software engineer blr', 'software engineer', 'Bengaluru'],
     ['hyd', undefined, 'Hyderabad'],
     ['software engineer pan india', 'software engineer', 'India'],

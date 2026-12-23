@@ -288,11 +288,10 @@ const REGIONS: readonly (readonly [RegExp, string, string, string?])[] = [
 
 function regionOf(typed: string, home: readonly string[]): NamedAs | undefined {
   // "Midwest USA", "New England, United States".
+  const isIndia = home.includes('IN') || / india$/i.test(typed);
+  const area = typed.replace(/,? (?:us|usa|united states|india)$/i, '');
   // "NCR" alone is an employer, but to a person in India.
-  const said =
-    home.includes('IN') && /^ncr$/i.test(typed)
-      ? 'Delhi NCR'
-      : typed.replace(/,? (?:us|usa|united states|india)$/i, '');
+  const said = isIndia && /^ncr$/i.test(area) ? 'Delhi NCR' : area;
   const [, name, states, country = 'US'] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
   if (!name || !states) return undefined;
   return {
