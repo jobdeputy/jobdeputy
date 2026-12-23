@@ -227,6 +227,8 @@ describe('the catalog search (#608)', () => {
           line('4', { title: 'Product Manager', facets: { skills: ['Python'] } }),
           line('5', { facets: { skills: 'Python' } }),
           line('6', { companyName: 'Stripe', facets: { skills: ['Python', 'Kafka'] } }),
+          line('7', { title: 'Web Developer', facets: { skills: ['Kafka'] } }),
+          line('8', { title: 'Site Reliability Engineer', facets: { skills: ['Kafka'] } }),
         ],
       }),
     );
@@ -236,9 +238,12 @@ describe('the catalog search (#608)', () => {
     expect(await found('python developer', true)).toEqual(['2', '1', '6']);
     expect(await found('python developer at Stripe', true)).toEqual(['6']);
     expect(await found('python jobs at Stripe', true)).toEqual(['6']);
+    // The other words are read in every way a search is.
+    expect(await found('kafka web development', true)).toEqual(['7']);
+    expect(await found('kafka sre', true)).toEqual(['8']);
     // An "and" between two skills is no word of a title.
     expect(await found('backend python and aws developer', true)).toEqual(['1']);
-    expect(await found('kafka jobs', true)).toEqual(['6']);
+    expect((await found('kafka jobs', true)).sort()).toEqual(['6', '7', '8']);
     expect(await found('python and aws developer', true)).toEqual(['1']);
     expect((await found('python', true)).sort()).toEqual(['1', '2', '4', '6']);
     // The answer never lists them.

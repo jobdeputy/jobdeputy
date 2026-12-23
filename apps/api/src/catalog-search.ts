@@ -752,16 +752,21 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // #909: "python developer" is a developer whose text asks for Python too, after the titles.
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
-    const besides = (bySkill ? [bySkill.rest] : []).flatMap((rest) =>
-      /\b(?:developer|engineer)\b/i.test(rest)
-        ? ['developer', 'engineer'].map((who) => rest.replace(/\b(?:developer|engineer)\b/i, who))
-        : [rest],
-    );
-    const besideSkill = besides.map(reader);
+    const beside = bySkill?.rest ?? '';
+    // Read in every way a search is. Beside a skill, a developer is any engineer.
+    const besideSkill = [
+      ...(/\b(?:developer|engineer)\b/i.test(beside)
+        ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
+        : [beside]),
+      whoDoes(beside) ?? [],
+    ]
+      .flat()
+      .map(reader);
+    const isBesideCalled = byOtherName(beside, search.wanted?.search?.excludeKeywords ?? []);
     const hasSkills = (have: Kept) =>
       bySkill !== undefined &&
       bySkill.skills.every((skill) => have.skills.includes(skill)) &&
-      besideSkill.some((beside) => beside.hasWords(have));
+      (besideSkill.some((reading) => reading.hasWords(have)) || isBesideCalled?.(have) === true);
     const isNamed = (have: Kept) =>
       asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
     const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);
