@@ -45,6 +45,8 @@ sequenceDiagram
   M->>M: log: userId, tool, outcome, ms (never values)
 ```
 
+The read tools' names, words and answers are in `apps/api/src/read-tools.ts`, which the in-app chat will share ([0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md)). The MCP server registers each one behind the grant check below; the shared file checks no grant itself.
+
 ## The grant check, before every tool (#237, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md))
 
 Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant where the stack sets `AGENT_GRANTS=enforce`: every stack since #242 (dev and PR stacks since #238; the integration tests' `test` assistant is granted through `POST /me/grants`, as a person would). Someone connected before grants is refused once (`consent_required`, with the link) and carries on after saying yes. Agents' calls by outcome: the saved Logs Insights query `<stack>/agents-by-outcome`.

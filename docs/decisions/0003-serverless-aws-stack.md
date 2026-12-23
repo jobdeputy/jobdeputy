@@ -1,6 +1,6 @@
 # 0003: Serverless AWS stack, async backbone, and CI/CD
 
-- **Status:** Accepted; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md) (one exception to stream → Pipe → queue: the shared catalog's publisher reads its table's stream directly)
+- **Status:** Accepted; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md) (one exception to stream → Pipe → queue: the shared catalog's publisher reads its table's stream directly); amended by [0036](0036-in-app-chat-on-the-persons-own-key.md) (one exception to asynchronous AI calls: the in-app chat's reply streams, through a small REST API of its own)
 - **Date:** 2026-09-27
 - **Task:** t02
 

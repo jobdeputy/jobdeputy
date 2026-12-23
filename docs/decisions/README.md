@@ -6,14 +6,14 @@ Short records of choices that shape the project. Agents and contributors treat a
 |---|---|---|
 | [0001](0001-agentic-workspace-and-workflow.md) | Agentic workspace, task workflow, and branching | Accepted |
 | [0002](0002-llm-loop-and-token-budget.md) | LLM and agent loop limits (max 3) and token budget | Accepted |
-| [0003](0003-serverless-aws-stack.md) | Serverless AWS stack, async backbone, and CI/CD | Accepted (amended by 0034) |
+| [0003](0003-serverless-aws-stack.md) | Serverless AWS stack, async backbone, and CI/CD | Accepted (amended by 0034, 0036) |
 | [0004](0004-regional-cells-and-data-residency.md) | Regional cells and data residency (US, India, UK) | Superseded by 0017 |
 | [0005](0005-pre-launch-cost-guardrails.md) | Pre-launch cost guardrails ($20 hard stop) | Accepted (amended by 0009, 0010) |
 | [0006](0006-data-model.md) | Data model: tables, keys, and schemas | Accepted (amended by 0007, 0008, 0009, 0015, 0016, 0018, 0034) |
 | [0007](0007-crawler.md) | Crawler: plain fetch, SSRF-safe, polite, and limited | Accepted |
 | [0008](0008-job-extraction.md) | Job extraction: job-board feeds and schema.org first, LLM later | Accepted |
-| [0009](0009-llm-architecture-and-own-keys.md) | LLM architecture: Strands agents, the user's own keys, and token usage | Accepted (amended by 0015, 0018) |
-| [0010](0010-platform-ai-model.md) | Platform AI model (Ministral 3 14B) and prompt-injection rules | Accepted |
+| [0009](0009-llm-architecture-and-own-keys.md) | LLM architecture: Strands agents, the user's own keys, and token usage | Accepted (amended by 0015, 0018, 0036) |
+| [0010](0010-platform-ai-model.md) | Platform AI model (Ministral 3 14B) and prompt-injection rules | Accepted (amended by 0036) |
 | [0011](0011-web-hosting.md) | Web app hosting: dev.jobdeputy.com on S3 and CloudFront, with a delegated zone | Accepted |
 | [0012](0012-web-ui-styling-and-testing.md) | Web UI: Tailwind + shadcn/ui, Playwright on seven devices (a pull request tests three, amended 2026-12-20), translation-ready copy | Accepted |
 | [0013](0013-apply-flow-rules.md) | Apply flow: one résumé per company, an 80% match score, a per-company cooldown, and the user submits | Accepted (amended by 0015, 0028) |
@@ -39,6 +39,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0033](0033-api-at-its-own-domain.md) | The API answers at `api.<site>` (`api.jobdeputy.com` in prod); the MCP server's URL, and so the directory listings, are under it | Accepted |
 | [0034](0034-shared-catalog-tables-sources-and-fields.md) | The shared catalog's tables (`catalog-boards`, `catalog-jobs`), sources behind adapters, field and country packs, snapshots per country, field and family, and a staged size | Accepted (design) |
 | [0035](0035-daily-top-3-for-each-person.md) | The daily top 3: up to 3 catalog jobs a day for each person, picked in code, saved once a day, for premium accounts (amended 2026-12-22), off until switched on | Accepted |
+| [0036](0036-in-app-chat-on-the-persons-own-key.md) | A chat inside JobDeputy: on the person's own AI key, streamed, read-only (a change is a card the person clicks), and no conversation kept | Accepted (design) |
 
 ## Template
 

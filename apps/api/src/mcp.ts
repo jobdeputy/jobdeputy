@@ -42,19 +42,15 @@ import {
   MAX_RESUME_LEARNING,
   MAX_SKILLS,
   MAX_URL_LENGTH,
-  type MissingKeywords,
   type NewAnswersResult,
   type NewSkillAnswersInput,
   newSkillAnswersInput,
-  openAnswers,
   problem,
   QUESTION_MAX,
   questionKey,
   SKILL_MAX,
   type SkillAnswer,
-  SPONSOR_FILTERS,
   setRequestKeys,
-  sortMissing,
   type Tier,
   tailoredParts,
   tailoringId as tailoringIdSchema,
@@ -97,7 +93,6 @@ import {
   type McpToolError,
   platformLimits,
   platformShare,
-  ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
 import {
   isClientDocument,
@@ -136,35 +131,34 @@ import {
 } from './authorize.js';
 import { autoApplyPauseAudit } from './auto-apply.js';
 import { bringJob } from './brought-jobs.js';
-import {
-  type CatalogSearch,
-  type CatalogSearchAnswer,
-  CatalogUnavailableError,
-  catalogSearcher,
-  SEARCH_FAMILIES,
-  SEARCH_PAGE_MAX,
-} from './catalog-search.js';
+import { type CatalogSearch, type CatalogSearchAnswer, catalogSearcher } from './catalog-search.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import type { EmployerLinksPage } from './employer-links.js';
 import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
 import { type LetterDraftInput, saveLetterDraft } from './letter-drafts.js';
-import { type OverviewReads, overview, type Page, pageUrl, searchView } from './mcp-overview.js';
+import { type Page, pageUrl, searchView } from './mcp-overview.js';
 import {
   type PreferenceWrites,
-  readPreferences,
   SAVE_SEARCH_SETTINGS,
   SAVE_TARGET_ROLES,
   SEARCH_SETTINGS_INPUT,
-  SEARCH_SETTINGS_READ,
   saveSearchSettings,
   saveTargetRoles,
   TARGET_ROLES_INPUT,
 } from './preference-tools.js';
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
-import { readSaved, SAVED_SEARCH_INPUT, type SavedWants, searchWith } from './saved-search.js';
+import {
+  READ_ROUTES,
+  READ_TOOLS,
+  type ReadAnswer,
+  type ReadTool,
+  type ReadToolContext,
+  type SkillAnswersChange,
+  workInSkillAnswers,
+} from './read-tools.js';
 import { addSkillAnswers } from './skill-answers.js';
 import * as tailoring from './tailoring.js';
 import { type ResumeDraftInput, saveResumeDraft } from './tailoring-drafts.js';
@@ -259,19 +253,6 @@ const MAY_READ_PROFILE: ReadonlySet<string> = new Set([
 /** #614: what an offer's `toLearn` is, so it is never told as something the person knows. */
 const TO_LEARN_NOTE =
   'The person has an offer for this job, and said they will learn these skills it asks for. They do not have them yet: remind them, and offer to help them prepare.';
-
-/**
- * #399: the `sponsor` filter's and the `sponsorship` field's descriptions, the maintainer's
- * approved words (exact).
- */
-const SPONSOR_FILTER_WORDS =
-  "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or, for jobs JobDeputy's shared catalog holds, whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
-const SPONSORSHIP_FIELD =
-  "A job's `sponsorship`, where something is known: `from: 'job_text'` is what its listing says (`value` `sponsors` or `wont_sponsor`); otherwise its employer's government record (`uscis_h1b`: approved H-1B petitions, `approvals`, in `fiscalYear`; `uk_sponsor_register`: a licensed UK visa sponsor, as of `asOf`), naming the employer as the record spells it (`matchedName`). An employer's record shows it has sponsored before; it doesn't promise sponsorship for this role.";
-
-/** #551: the daily top 3, as list_matches gives it. */
-const PICKS_FIELD =
-  'JobDeputy may also pick up to 3 jobs a day for the person, each from another employer, from the open jobs it holds, without AI; such a match has `pickedOn`, its day. `picks: "latest"` gives only the newest day’s, best first: `picks.day`, `picks.isToday` (false: say which day they are from), `picks.picked` (how many were made; fewer than 3 means no more fitted, 0 that none did; `stoppedEarly`: more may have fitted), and on each job `pick.role` (the target role it matches) and `pick.pay` (`meets`: its stated pay meets their minimum; `not_stated`: it states none; `not_compared`: it could not be compared, such as another currency). `picks: null` means none was ever made: the person may not get daily picks, so don’t promise any. A pick has no description here (`hasDescription: false`): its employer’s page has it (`jobUrl`).';
 
 /** #498: the `bridges` field's description, the maintainer's approved words (exact). */
 export const BRIDGES_DESCRIPTION =
@@ -965,7 +946,7 @@ function toolsFor(
   const answer = async (
     tool: string,
     what: string,
-    run: (agent?: AgentWrite) => Promise<HttpResponse>,
+    run: (agent?: AgentWrite) => Promise<ReadAnswer>,
     page?: Page,
   ): Promise<CallToolResult> => {
     calls += 1;
@@ -974,7 +955,7 @@ function toolsFor(
     try {
       // A write that still collided after its retries: the app's 409 "try again" (as each
       // route's handler answers it), never a fault of ours.
-      const attempt = (write?: AgentWrite) =>
+      const attempt = (write?: AgentWrite): Promise<ReadAnswer | undefined> =>
         run(write).catch((error: unknown) => {
           // #237: the grant changed between the check and the write: nothing was written.
           if (isGuardFailure(error)) return undefined;
@@ -1020,6 +1001,8 @@ function toolsFor(
         throw new Error(`${what} answered ${res.statusCode}`);
       }
       if (res.statusCode >= 200 && res.statusCode < 300) {
+        // The audit says which reads weren't there (routes and statuses only, never values).
+        if (res.unread?.length) outcome = `${outcome} partial: ${res.unread.join(', ')}`;
         // Where it lives in the app, for the person to open.
         const link = page ? pageUrl(deps.site, page) : undefined;
         return {
@@ -1182,154 +1165,61 @@ function toolsFor(
     }
   };
 
-  /**
-   * #614: an answer with the person's skill answers worked in, where the grant may read the
-   * profile (`profile:read`). `change` gives the new body (undefined: as it was). A failed read
-   * never fails the call (a write may already be done): the answer goes as it was.
-   */
+  const { searchCatalog, skillContext } = deps;
+  /** What the read tools need to answer as this caller (read-tools.ts). */
+  const readContext: ReadToolContext = {
+    // The plan by the one rule every route uses (callerFromEvent).
+    tier: groupsFromClaim(claims['cognito:groups']).includes(PREMIUM_GROUP) ? 'premium' : 'free',
+    requestId,
+    ...(deps.site ? { site: deps.site } : {}),
+    now: deps.now,
+    logger,
+    may: (scope) => !granted || granted.has(scope),
+    noteProfileRead: () => alsoRead.push('profile'),
+    read: (routeKey, query, path) =>
+      deps[READ_ROUTES[routeKey]](apiEvent(routeKey, asMcp, requestId, query, path)),
+    ...(searchCatalog ? { searchCatalog } : {}),
+    ...(skillContext ? { skillContext: () => skillContext(userId) } : {}),
+  };
+
+  /** #614: a write's answer with the person's skill answers worked in (`addSkillAnswers`). */
   const withSkillAnswers = async (
     result: CallToolResult,
-    change: (
-      body: Record<string, unknown>,
-      context: { answers: SkillAnswer[]; held: string[] },
-    ) => Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined,
+    change: SkillAnswersChange,
   ): Promise<CallToolResult> => {
     const first = result.content[0];
-    if (!deps.skillContext || result.isError || first?.type !== 'text') return result;
-    if (granted && !granted.has('profile:read')) return result;
-    try {
-      const context = await deps.skillContext(userId);
-      const body = await change(JSON.parse(first.text) as Record<string, unknown>, context);
-      if (!body) return result;
-      alsoRead.push('profile');
-      return {
-        ...result,
-        content: [{ type: 'text', text: JSON.stringify(body) }, ...result.content.slice(1)],
-      };
-    } catch (error) {
-      logger.warn('Skill answers left out', { error: error as Error });
-      return result;
-    }
+    if (result.isError || first?.type !== 'text') return result;
+    const text = await workInSkillAnswers(first.text, readContext, change);
+    return { ...result, content: [{ type: 'text', text }, ...result.content.slice(1)] };
   };
-  /** A tailored version with each score's missing keywords sorted by the person's answers. */
-  const sortedScores = (
-    version: Record<string, unknown>,
-    { answers, held }: { answers: SkillAnswer[]; held: string[] },
-  ) =>
-    Array.isArray(version.scores)
-      ? {
-          ...version,
-          scores: (version.scores as MissingKeywords[]).map((s) => sortMissing(s, answers, held)),
-        }
-      : version;
 
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-  register(
-    'get_profile',
+  /** Registers a shared read tool (read-tools.ts) behind the same checks as every other tool. */
+  const registerRead = (
+    tool: ReadTool,
     {
-      title: 'Your profile',
-      description:
-        'The person’s JobDeputy profile: name, contact details, links, skills, languages, experience and education. `skillAnswers`: skills jobs asked for that they don’t have: `learning`, the ones they said they will learn (with the jobIds that asked), and `notForMe`. Neither is a skill they have: never say or write that it is, and don’t ask about them again.',
-      annotations: readOnly,
-    },
-    async () =>
-      withSkillAnswers(
-        await call('get_profile', deps.profile, 'GET /me/profile', undefined, 'profile'),
-        (body, { answers, held }) => {
-          const open = openAnswers(answers, held);
-          return {
-            ...body,
-            skillAnswers: {
-              learning: open
-                .filter((a) => a.answer === 'learning')
-                .map(({ skill, jobIds, at }) => ({ skill, jobIds: jobIds ?? [], at })),
-              notForMe: open.filter((a) => a.answer === 'not_for_me').map((a) => a.skill),
-            },
-          };
-        },
-      ),
-  );
-  register(
-    'list_matches',
-    {
-      title: 'Your matches',
-      description: `Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and \`agentRating\` where an assistant saved its own (save_ratings); a job whose cover letter is ready has \`materials.coverLetterDocumentId\`. \`fit.reasons\` says why it was kept: \`pay_not_stated\` (they set a minimum pay and the job states none), and, while they see only known sponsors, \`sponsor_in_text\` (its text offers sponsorship) or \`sponsor_record\` (its employer is on a government record). ${SPONSORSHIP_FIELD} ${PICKS_FIELD} ${BRIDGES_FIELD}`,
-      inputSchema: {
-        sponsor: z.enum(SPONSOR_FILTERS).optional().describe(SPONSOR_FILTER_WORDS),
-        picks: z
-          .literal('latest')
-          .optional()
-          .describe('`latest`: only the newest day’s daily top 3. Leave it out for all matches.'),
-      },
-      annotations: readOnly,
-    },
-    async ({ sponsor, picks }) =>
-      withBridges(
-        'list_matches',
-        await call(
-          'list_matches',
-          deps.jobs,
-          'GET /me/matches',
-          sponsor !== undefined || picks !== undefined
-            ? { ...(sponsor ? { sponsor } : {}), ...(picks ? { picks } : {}) }
-            : undefined,
-          'matches',
-        ),
-      ),
-  );
-  const readPreference = (routeKey: string) => deps.profile(apiEvent(routeKey, asMcp, requestId));
-  const { searchCatalog } = deps;
-  if (searchCatalog) {
-    register(
-      'search_jobs',
-      {
-        title: 'Search jobs',
-        description: `Searches the open jobs JobDeputy already holds, read from employers’ own careers boards and shared by everyone: for jobs the person hasn’t searched for yet (list_matches gives the ones already on their list). It covers IT jobs (software, data, cloud, security, QA, IT support, product, design, technical program management) in the countries the answer’s \`countries\` names; an empty \`countries\` means JobDeputy has none to show yet. Each job has its title, company, places, links and, where known, pay, level and visa sponsorship; its full description is on the employer’s page (\`jobUrl\`). \`total\` counts every job that fits; pass \`nextOffset\` as \`offset\` for more; \`partial\` means some jobs could not be read just now. What the person saved (get_search_settings) fills in what the call leaves out; what the call gives wins. \`savedFilters\` names the saved ones this search used: tell the person, and search without some or all of them with \`ignoreSaved\`. No \`savedFilters\` means none was used: none is saved, or this app may not read them. It saves nothing and doesn’t count toward the daily searches: once the person confirms one, find_jobs with its \`jobUrl\` reads it (one of their daily searches), and it shows in Jobs for you only if it fits their profile and target roles, so check get_search and never say it is saved before. Show a job’s \`credit\` where it has one. ${SPONSORSHIP_FIELD}`,
-        inputSchema: {
-          ...SAVED_SEARCH_INPUT,
-          family: z.enum(SEARCH_FAMILIES).optional().describe('One kind of job.'),
-          remote: z.boolean().optional().describe('true: only remote jobs.'),
-          sponsor: z.enum(SPONSOR_FILTERS).optional().describe(SPONSOR_FILTER_WORDS),
-          offset: z.number().int().min(0).max(100_000).optional(),
-          limit: z.number().int().min(1).max(SEARCH_PAGE_MAX).optional(),
-        },
-        annotations: readOnly,
-      },
-      (asked) =>
-        answer('search_jobs', 'search_jobs', async () => {
-          // #619: the saved settings and roles, only where the grant may read them.
-          const mayRead = !granted || granted.has('profile:read');
-          let saved: SavedWants | undefined;
-          if (mayRead && !asked.ignoreSaved?.includes('all')) {
-            alsoRead.push('profile');
-            const read = await readSaved(readPreference);
-            // Never a search that silently leaves out what the person saved.
-            if ('statusCode' in read) return read;
-            saved = read;
-          }
-          const { search, savedFilters } = searchWith(asked, saved);
-          if (!search) {
-            return problem(400, 'No country to search in', {
-              detail:
-                'Give a country (a two-letter code): no saved place of the person’s says where to search, or this app may not read them.',
-              requestId,
-            });
-          }
-          try {
-            const found = await searchCatalog(search);
-            return json(200, savedFilters ? { savedFilters, ...found } : found);
-          } catch (error) {
-            if (!(error instanceof CatalogUnavailableError)) throw error;
-            logger.warn('Catalog search unavailable', { error });
-            return problem(503, 'Try again in a moment', {
-              detail: 'JobDeputy could not search its jobs just now. Try again in a moment.',
-              code: 'catalog-unavailable',
-              requestId,
-            });
-          }
-        }),
-    );
-  }
+      description = tool.description,
+      finish = async (result) => result,
+    }: {
+      description?: string;
+      finish?: (result: CallToolResult) => Promise<CallToolResult>;
+    } = {},
+  ) => {
+    const { name, title, inputSchema, page } = tool;
+    const run = async (input: Record<string, unknown>) =>
+      finish(await answer(name, tool.route ?? name, () => tool.run(input, readContext), page));
+    const config = { title, description, annotations: readOnly };
+    // The SDK gives a tool's handler its input only where the tool has an input schema.
+    if (inputSchema) register(name, { ...config, inputSchema }, run);
+    else register(name, config, () => run({}));
+  };
+  registerRead(READ_TOOLS.get_profile);
+  // #498: with the person's bridge links, which only an assistant gets (their field says so).
+  registerRead(READ_TOOLS.list_matches, {
+    description: `${READ_TOOLS.list_matches.description} ${BRIDGES_FIELD}`,
+    finish: (result) => withBridges('list_matches', result),
+  });
+  if (searchCatalog) registerRead(READ_TOOLS.search_jobs);
   register(
     'list_employer_links',
     {
@@ -1362,34 +1252,8 @@ function toolsFor(
         });
       }),
   );
-  register(
-    'list_applications',
-    {
-      title: 'Your applications',
-      description:
-        'Jobs the person has applied to, newest first, with each one’s stage (Applied, Interviewing, Offer, Rejected, Withdrawn). Pass `cursor` from a previous answer’s `nextCursor` for more.',
-      inputSchema: { cursor: z.string().min(1).max(2048).optional() },
-      annotations: readOnly,
-    },
-    ({ cursor }) =>
-      call(
-        'list_applications',
-        deps.jobs,
-        'GET /me/applications',
-        cursor !== undefined ? { cursor } : undefined,
-        'applications',
-      ),
-  );
-  register(
-    'list_resumes',
-    {
-      title: 'Your résumés',
-      description:
-        'The person’s uploaded résumés (title, status, which one is the default), newest first. No file contents.',
-      annotations: readOnly,
-    },
-    () => call('list_resumes', deps.documents, 'GET /me/documents', undefined, 'resumes'),
-  );
+  registerRead(READ_TOOLS.list_applications);
+  registerRead(READ_TOOLS.list_resumes);
   // #122: seeing what a write tool started (a search, a tailored version), as the app shows it.
   register(
     'get_search',
@@ -1428,66 +1292,8 @@ function toolsFor(
         'search',
       ),
   );
-  register(
-    'list_tailorings',
-    {
-      title: 'A company’s tailored résumés',
-      description:
-        'The tailored versions of the person’s résumé for one company (`companyKey`, as list_matches shows it), newest first, each with its status and match scores (how much of what each job asks for the résumé covers), and how many of the month’s free tailored résumés and cover letters they have used. Drafts saved with save_drafts are listed too, marked with `draftedBy`: they are for the person to review, not résumés they chose, unless marked `usedAt` (the person chose it in JobDeputy).',
-      inputSchema: {
-        companyKey: tailoringsQuery.shape.companyKey.describe(
-          'The company, as list_matches shows it (its companyKey).',
-        ),
-      },
-      annotations: readOnly,
-    },
-    async ({ companyKey }) =>
-      withSkillAnswers(
-        // #273: with the assistants' drafts (the app's own list leaves them out).
-        await call(
-          'list_tailorings',
-          deps.tailoring,
-          'GET /me/tailorings',
-          { companyKey, drafts: 'include' },
-          'matches',
-        ),
-        (body, context) =>
-          Array.isArray(body.tailorings)
-            ? {
-                ...body,
-                tailorings: (body.tailorings as Record<string, unknown>[]).map((v) =>
-                  sortedScores(v, context),
-                ),
-              }
-            : undefined,
-      ),
-  );
-  register(
-    'get_tailoring',
-    {
-      title: 'A tailored résumé',
-      description:
-        'One tailored version, asked for by the person in the app (list_tailorings gives its documentId): its status, and when ready its match score for each job (before and after tailoring, and the job’s keywords the résumé still lacks, with `keywordSource`: `ai`, the full match score from the keywords an AI run found; `word_list`, an assistant’s draft scored against the technical skills JobDeputy found in code because no AI run has read the job, a skills match only, not the full match score: say so to the person; `missingUnproven` are the ones to ask the person about, once each; `missingLearning` are ones they said they will learn, which they do NOT have: don’t ask again; ones they answered “Not for me” are left out), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
-      inputSchema: {
-        documentId: tailoringIdSchema.describe(
-          'The version’s documentId, as list_tailorings gives it.',
-        ),
-      },
-      annotations: readOnly,
-    },
-    async ({ documentId }) =>
-      withSkillAnswers(
-        await call(
-          'get_tailoring',
-          deps.tailoring,
-          'GET /me/tailorings/{documentId}',
-          undefined,
-          'matches',
-          { documentId },
-        ),
-        (body, context) => (Array.isArray(body.scores) ? sortedScores(body, context) : undefined),
-      ),
-  );
+  registerRead(READ_TOOLS.list_tailorings);
+  registerRead(READ_TOOLS.get_tailoring);
   if (deps.tailoringPacket) {
     const readPacket = deps.tailoringPacket;
     register(
@@ -2188,23 +1994,13 @@ function toolsFor(
     );
   }
   // #615: what the person is looking for, read and saved (preference-tools.ts).
-  register(
-    'get_search_settings',
-    { title: 'What you are looking for', description: SEARCH_SETTINGS_READ, annotations: readOnly },
-    () =>
-      answer(
-        'get_search_settings',
-        'get_search_settings',
-        () => readPreferences(readPreference),
-        'profile',
-      ),
-  );
+  registerRead(READ_TOOLS.get_search_settings);
   if (deps.preferences) {
     const writes = deps.preferences;
     const preferenceCall = (write: AgentWrite | undefined) => ({
       userId,
       requestId,
-      read: readPreference,
+      read: readContext.read,
       writes,
       agent: write,
       mayRead: !granted || granted.has('profile:read'),
@@ -2491,76 +2287,7 @@ function toolsFor(
       );
     },
   );
-  register(
-    'get_overview',
-    {
-      title: 'Where you stand',
-      description:
-        'Start here. The person’s JobDeputy at a glance: plan, what the profile is missing, résumés, how many matches, applications by stage, searches running, suggested next steps, and links to each page in the app.',
-      annotations: readOnly,
-    },
-    async (): Promise<CallToolResult> => {
-      calls += 1;
-      const started = deps.now();
-      let outcome = 'error';
-      try {
-        // Each read as the app's own route; one that can't be read is said, never a guess.
-        const unread: string[] = [];
-        const read = async (api: ApiRoute, routeKey: string, query?: Record<string, string>) => {
-          // #237: an agent sees only the parts its grant covers (each route's own scope).
-          const needs = ROUTE_ACTIONS[routeKey];
-          if (
-            granted &&
-            !(needs && 'scope' in needs && (needs.scope === null || granted.has(needs.scope)))
-          ) {
-            unread.push(`${routeKey} not granted`);
-            return undefined;
-          }
-          const res = await api(apiEvent(routeKey, asMcp, requestId, query));
-          if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
-          if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);
-          unread.push(`${routeKey} ${res.statusCode}`);
-          return undefined;
-        };
-        const [p, m, a, d, c] = await Promise.all([
-          read(deps.profile, 'GET /me/profile'),
-          read(deps.jobs, 'GET /me/matches'),
-          read(deps.jobs, 'GET /me/applications', { limit: '50' }),
-          read(deps.documents, 'GET /me/documents'),
-          read(deps.crawls, 'GET /me/crawls', { limit: '10' }),
-        ]);
-        const reads: OverviewReads = {
-          profile: p,
-          matches: m,
-          applications: a,
-          documents: d,
-          crawls: c,
-        };
-        // The plan by the one rule every route uses (callerFromEvent).
-        const tier = groupsFromClaim(claims['cognito:groups']).includes(PREMIUM_GROUP)
-          ? 'premium'
-          : 'free';
-        // The audit says which reads weren't there (routes and statuses only, never values).
-        outcome = unread.length > 0 ? `200 partial: ${unread.join(', ')}` : '200';
-        return {
-          content: [
-            { type: 'text', text: JSON.stringify(overview(reads, tier, deps.site, deps.now())) },
-          ],
-        };
-      } catch (error) {
-        fault = true;
-        logger.error('MCP tool failed', { tool: 'get_overview', error: error as Error });
-        return { isError: true, content: [{ type: 'text', text: 'Internal error' }] };
-      } finally {
-        logger.info('MCP tool call', {
-          userId,
-          tool: 'get_overview',
-          outcome,
-          ms: deps.now() - started,
-        });
-      }
-    },
-  );
+  registerRead(READ_TOOLS.get_overview);
   return { server, faulted: () => fault, called: () => calls, unavailable: () => unavailableFor };
 }
 
