@@ -437,6 +437,15 @@ interface ShortForm {
   when?: RegExp;
 }
 /**
+ * #884: a line of support, alone ("1st Line") or in a list ("1st/2nd Line", "1st, 2nd & 3rd Line"),
+ * where each is one: "first line second line".
+ */
+const supportLine = (ordinal: string): RegExp => {
+  const next = '(?:\\s?[/&,+-]\\s?|\\s(?:and|or|to)\\s)(?:1st|2nd|3rd|first|second|third)';
+  return new RegExp(`\\b(?:${ordinal})(?:[\\s-]line\\b|(?=(?:${next}){1,2}[\\s-]line\\b))`, 'gi');
+};
+
+/**
  * #762: short forms written out. "PM" is left as it is (a product, project or program manager, or
  * the afternoon), and so is "CPA" (a licence asked for more often than the job).
  */
@@ -502,8 +511,9 @@ const SHORT_FORMS: readonly ShortForm[] = [
   // #884: the UK's "Graduate Software Engineer" is a "Software Engineer, New Grad".
   // Not an internship's "Grad Year: 2027".
   { short: /\b(?:new[\s-])?grad(?:uate)?s?\b(?![\s-](?:year|date))/gi, long: 'graduate' },
-  { short: /\b1st[\s-]line\b/gi, long: 'first line' },
-  { short: /\b2nd[\s-]line\b/gi, long: 'second line' },
+  { short: supportLine('1st|first'), long: 'first line' },
+  { short: supportLine('2nd|second'), long: 'second line' },
+  { short: supportLine('3rd|third'), long: 'third line' },
   // The whole phrase as one word: "member" and "technical" apart are other jobs.
   { short: /\bmembers? of (?:the )?technical staff\b/gi, long: 'mts' },
   { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
@@ -1606,7 +1616,13 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   // Not the others' name: a grade is read only after the role's words ("… Technician I").
   ['Desktop Support', IT_SUPPORT],
   // #884: what the UK calls it.
-  ...['First Line', 'Second Line'].flatMap((line) =>
+  ...[
+    'First Line',
+    'Second Line',
+    'First Line Second Line',
+    'Second Line Third Line',
+    'First Line Second Line Third Line',
+  ].flatMap((line) =>
     ['Support', 'Support Engineer', 'Support Analyst', 'Support Technician', 'Engineer'].map(
       (work) => [`${line} ${work}`, IT_SUPPORT] as const,
     ),
