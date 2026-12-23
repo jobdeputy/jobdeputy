@@ -604,7 +604,6 @@ describe('readWish (#890)', () => {
     'City of Austin',
     'engineer Phoenix',
     'Boston Dynamics',
-    'Seattle',
     'jobs',
     'work',
   ])('leaves "%s" as typed', (typed) => {
@@ -753,4 +752,35 @@ describe('a place first (#950)', () => {
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
   });
+});
+
+describe('a place alone (#952)', () => {
+  it.each([
+    ['Seattle', 'US', 'US', 'Seattle'],
+    ['new york', 'US', 'US', 'New York'],
+    ['bangalore', 'IN', 'IN', 'Bengaluru'],
+    ['ny', 'US', 'US', 'NY'],
+    ['Austin TX', 'US', 'US', 'Austin'],
+    ['boston or seattle', 'US', 'US', 'Boston or Seattle'],
+    ['India', 'IN', 'IN', 'India'],
+  ])('reads "%s" as any job there', (typed, home, country, place) => {
+    const { call, understood } = readWish(typed, [home]);
+    expect(call.query).toBeUndefined();
+    expect(call.country).toBe(country);
+    expect(understood).toEqual({ place });
+  });
+
+  it('reads the other filters beside it', () => {
+    expect(readWish('remote new york', ['US']).understood).toEqual({
+      remote: true,
+      place: 'New York',
+    });
+  });
+
+  it.each(['mobile', 'it', 'qa', 'va', 'dmv', 'reading', 'phoenix'])(
+    'leaves "%s" as typed',
+    (typed) => {
+      expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+    },
+  );
 });

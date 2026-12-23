@@ -496,6 +496,23 @@ function leadingPlace(
 }
 
 /**
+ * #952: a line that is only a place, or places: "Bangalore", "New York". Not "mobile", which is work,
+ * nor "it", which is Italy's code too.
+ */
+function placeAlone(
+  text: string,
+  home: readonly string[],
+): { rest: string; place: NamedAs } | undefined {
+  // The VA and the DMV are employers as well.
+  if (IS_FIELD.test(text) || /^(?:va|dmv)$/i.test(text)) return undefined;
+  const isCode = home.includes('US') && LEAD_CODE.test(text);
+  const isCountry = text.length > 3 && countryCalled(text) !== undefined;
+  const said = isCode ? text.toUpperCase() : text;
+  const at = endingPlaces(isCode || isCountry ? `x in ${said}` : `x ${said}`, home);
+  return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
+}
+
+/**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
  */
@@ -577,7 +594,7 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  const at = endingPlaces(rest, home) ?? leadingPlace(rest, home);
+  const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;
