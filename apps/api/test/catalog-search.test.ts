@@ -526,6 +526,8 @@ describe('the catalog search (#608)', () => {
     expect(await ids('java developer')).toEqual(['1', '2', '3']);
     expect(await ids('sde2')).toEqual(['4', '5']);
     expect(await ids('aiml engineer')).toEqual(['6']);
+    expect(await ids('machine learning dev')).toEqual(await ids('machine learning developer'));
+    expect(await ids('machine learning dev')).toEqual(['6']);
     // Other work, and other words.
     expect(await ids('dev ops')).toEqual(['7']);
     expect(await ids('business dev')).toEqual(['8']);
