@@ -203,6 +203,7 @@ describe('readWish (#890)', () => {
     ['software engineer that sponsors visas in Seattle', 'software engineer'],
     ['software engineer sponsorship in Seattle', 'software engineer'],
     ['software engineer with sponsorship remote', 'software engineer'],
+    ['software engineer with visa sponsorship available', 'software engineer'],
     ['data analyst sponsorship Austin TX', 'data analyst'],
     ['software engineer jobs that sponsor full time', 'software engineer jobs'],
     ['software engineer companies that sponsor visas', 'software engineer'],
