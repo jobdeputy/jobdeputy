@@ -37,7 +37,7 @@ import {
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
  * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
  */
-export const CLASSIFIER_VERSION = 9;
+export const CLASSIFIER_VERSION = 10;
 
 /** How the occupation was found: the step that decided. */
 export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
@@ -125,7 +125,14 @@ interface Pack {
   onet: ReadonlyMap<string, string>;
   isco: ReadonlyMap<string, string>;
   hints: { phrase: string[]; family: string }[];
-  levels: { phrase: string[]; text: string; level?: JobLevel; grade: boolean }[];
+  levels: {
+    phrase: string[];
+    text: string;
+    level?: JobLevel;
+    grade: boolean;
+    first: boolean;
+    roles?: string[];
+  }[];
   /** Words that make a title another field's, whichever step would give it to the pack. */
   never: string[];
 }
@@ -245,6 +252,8 @@ export function createClassifier(
         text: level.phrase,
         ...(level.level !== undefined ? { level: level.level } : {}),
         grade: level.grade === true,
+        first: level.first === true,
+        ...(level.roles ? { roles: level.roles.flatMap((role) => rawWords(role, spellings)) } : {}),
       })),
     };
   });
@@ -574,8 +583,18 @@ export function createClassifier(
         job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE),
         spellings,
       );
+      // The title's first part, for a level that names the role's last word.
+      const firstPart = rawWords(
+        (job.title.slice(0, MAX_TITLE).split(/\s[-–—|]\s|[,(]/)[0] ?? '').trim(),
+        spellings,
+      );
       for (const own of pack.levels) {
-        if (!has(written, own.phrase)) continue;
+        const found = own.first
+          ? written.length > own.phrase.length &&
+            own.phrase.every((word, k) => written[k] === word) &&
+            (own.roles === undefined || own.roles.includes(firstPart.at(-1) ?? ''))
+          : has(written, own.phrase);
+        if (!found) continue;
         if (own.grade) grade = own.text;
         if (own.level !== undefined) {
           // A step of the sector's ladder says more than a general word; otherwise the higher.

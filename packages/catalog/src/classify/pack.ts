@@ -38,6 +38,16 @@ export interface PackLevel {
   level?: JobLevel;
   /** Kept as the job's grade, as the title wrote it. */
   grade?: boolean;
+  /**
+   * Only when the title starts with the phrase and more words follow it: "Staff Spacecraft
+   * Engineer", not "IT Support Staff" or "Staff" alone.
+   */
+  first?: boolean;
+  /**
+   * With `first`: only when the title's first part (before a comma, dash or bracket) ends in
+   * one of these words: "Staff Spacecraft Engineer", not "Staff IT Technician" (the team's).
+   */
+  roles?: readonly string[];
 }
 
 export interface FieldPack {

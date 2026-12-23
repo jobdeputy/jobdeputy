@@ -418,6 +418,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   8: 'c1438283a14f89f9',
   // #799: "Staff" is a level before more roles ("Staff DevOps Engineer"), and so is "Staff+".
   9: 'e86edeb4eecfae87',
+  // #892: "Staff" that starts an IT title is a level before any role of the ladder.
+  10: '6e43ba1c86f2ab7a',
 };
 
 /**
