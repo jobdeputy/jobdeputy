@@ -547,8 +547,8 @@ export function spread<T>(
   };
   /** With nothing else left: in turns, the title shown longest ago first. */
   const showRest = () => {
-    const turns = [...held.keys()].sort((a, b) => (shownAt.get(a) ?? 0) - (shownAt.get(b) ?? 0));
-    while (held.size > 0) for (const key of turns) showHeld(key);
+    let turns = [...held.keys()].sort((a, b) => (shownAt.get(a) ?? 0) - (shownAt.get(b) ?? 0));
+    while (turns.length > 0) turns = turns.filter(showHeld);
   };
   let before: T | undefined;
   for (const one of ranked) {
