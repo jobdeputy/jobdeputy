@@ -88,15 +88,7 @@ export function SiteFooter({
               ))}
             </FooterColumn>
           ) : null}
-          {sections ? (
-            <FooterColumn title={copy.guides.footer.title} label={copy.guides.footer.label}>
-              {GUIDE_PATHS.map((path) => (
-                <FooterLink key={path} href={path} compact wrap>
-                  {GUIDES[path].footerName}
-                </FooterLink>
-              ))}
-            </FooterColumn>
-          ) : null}
+          {/* Product, then the free tools in the middle, the guides last (#602). */}
           {sections ? (
             <FooterColumn title={text.tools.title} label={text.tools.label}>
               <FooterLink href={ATS_PATH} compact>
@@ -108,6 +100,15 @@ export function SiteFooter({
               <FooterLink href={RESUME_TEMPLATES_PATH} compact>
                 {text.resumeTemplates}
               </FooterLink>
+            </FooterColumn>
+          ) : null}
+          {sections ? (
+            <FooterColumn title={copy.guides.footer.title} label={copy.guides.footer.label}>
+              {GUIDE_PATHS.map((path) => (
+                <FooterLink key={path} href={path} compact wrap>
+                  {GUIDES[path].footerName}
+                </FooterLink>
+              ))}
             </FooterColumn>
           ) : null}
         </div>

@@ -362,6 +362,15 @@ describe('the footer (#304)', () => {
     );
   });
 
+  it('orders the footer’s columns Product, Free tools, then Guides (#602)', () => {
+    render(<SiteFooter sections />);
+    const columns = screen
+      .getAllByRole('navigation')
+      .map((nav) => nav.getAttribute('aria-label'))
+      .filter((name) => ['Product', 'Free tools', 'Guides'].includes(name ?? ''));
+    expect(columns).toEqual(['Product', 'Free tools', 'Guides']);
+  });
+
   it('links our pages on other sites, each in a new tab', () => {
     render(<SiteFooter />);
     const social = within(screen.getByRole('list', { name: 'Social media' }));
