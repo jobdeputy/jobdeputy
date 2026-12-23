@@ -457,29 +457,17 @@ const SEASONS = ['summer', 'fall', 'autumn', 'spring', 'winter'];
 const YEAR = /^20[2-4]\d$/;
 const FOR_STUDENTS =
   /\b(?:intern(?:s|ships?)?|co[- ]?ops?|new[ -]?grads?|graduates?|grads?|early career|apprentice(?:s|ships?)?)\b/i;
+const isYear = (word: string) => YEAR.test(word);
+const isSeason = (word: string) => SEASONS.includes(word);
+const isWhen = (word = '') => isYear(word) || isSeason(word);
+const plainSeason = (word: string) => word.toLowerCase().replace('autumn', 'fall');
 /**
- * #976: "new grad 2027" or "summer internship 2027" without its year and season, and which titles
- * may answer that: one that states no other year or season. Most state none. Undefined when the
- * search is no student's or states no year.
+ * Which of these words say when. "Java Spring intern 2027" and "intern at Spring Health 2027" name
+ * no season, nor does "fall protection": those two count beside the year or another season, or right
+ * before the student's word ("fall co-op 2027"); "spring" there only when it comes first.
  */
-function undated(asked: string):
-  | {
-      text: string;
-      isOpen: (title: readonly string[]) => boolean;
-      states: (title: readonly string[]) => boolean;
-    }
-  | undefined {
-  if (!FOR_STUDENTS.test(asked)) return undefined;
-  const query = asked.replace(/\bclass of (?=20\d\d\b)/i, '');
-  const plain = (word: string) => word.toLowerCase().replace('autumn', 'fall');
-  const isYear = (word: string) => YEAR.test(word);
-  const isSeason = (word: string) => SEASONS.includes(word);
-  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map(plain);
-  const isWhen = (word = '') => isYear(word) || isSeason(word);
-  // "Java Spring intern 2027" and "intern at Spring Health 2027" name no season, nor does "fall
-  // protection": those two count beside the year or another season, or right before the student's
-  // word ("fall co-op 2027"); "spring" there only when it opens the search.
-  const isDate = words.map((word, at) => {
+const datesIn = (words: readonly string[]): boolean[] =>
+  words.map((word, at) => {
     if (!isSeason(word)) return isYear(word);
     if (word === 'summer' || word === 'winter') return true;
     // "Fall of 2027" too.
@@ -488,15 +476,36 @@ function undated(asked: string):
     const next = words.slice(at + 1, at + 3).join(' ');
     return (word !== 'spring' || at === 0) && FOR_STUDENTS.exec(next)?.index === 0;
   });
+/**
+ * #976: "new grad 2027" or "summer internship 2027" without its year and season, and which titles
+ * may answer that: one that states no other year or season. Most state none. Undefined when the
+ * search is no student's (`isJunior`: by the level asked for) or states no year.
+ */
+function undated(
+  asked: string,
+  isJunior: boolean,
+):
+  | {
+      text: string;
+      isOpen: (title: readonly string[]) => boolean;
+      states: (title: readonly string[]) => boolean;
+    }
+  | undefined {
+  if (!isJunior && !FOR_STUDENTS.test(asked)) return undefined;
+  const query = asked.replace(/\bclass of (?=20\d\d\b)/i, '');
+  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map(plainSeason);
+  const isDate = datesIn(words);
   const when = words.filter((_, at) => isDate[at]);
+  if (!when.some(isYear)) return undefined;
   // With the words that led to it: "at Google for the summer 2027".
   const goes = [...isDate];
   for (let at = words.length - 2; at >= 0; at--)
     if (goes[at + 1] && /^(?:for|in|of|from|starting|the)$/.test(words[at] ?? '')) goes[at] = true;
-  if (!when.some(isYear)) return undefined;
   /** Whether the title states one of those typed; undefined when it states none at all. */
   const states = (title: readonly string[], is: (word: string) => boolean) => {
-    const stated = title.map(plain).filter(is);
+    const said = title.map(plainSeason);
+    const isSaid = datesIn(said);
+    const stated = said.filter((word, at) => isSaid[at] && is(word));
     return stated.length === 0 ? undefined : stated.some((word) => when.includes(word));
   };
   const hasSeason = when.some(isSeason);
@@ -510,7 +519,7 @@ function undated(asked: string):
       .join(' '),
     isOpen: (title) => {
       const year = states(title, isYear);
-      // Without a year beside it, "Spring" may be the framework and "Fall" fall protection.
+      // Without a year beside it, "Summer" may name something else.
       return year === undefined || (year && !(hasSeason && states(title, isSeason) === false));
     },
     states: (title) =>
@@ -944,7 +953,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       return { hasWords, rank };
     };
     // #976: the search is read without its year and season; they only leave titles out and order.
-    const anytime = undated(search.query ?? '');
+    const isJunior = [...listed(search.level), ...(search.levelIfKnown ?? [])].some(
+      (level) => level === 'junior' || level === 'intern',
+    );
+    const anytime = undated(search.query ?? '', isJunior);
     const query = anytime?.text ?? search.query ?? '';
     const said = query.replace(SEVERAL, '$1');
     const typed = spelledOut(said).replace(SEVERAL, '$1');

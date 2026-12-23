@@ -1364,6 +1364,24 @@ describe('the catalog search (#608)', () => {
     expect(spring).toHaveLength(4);
   });
 
+  it('keeps a framework’s title that states the year, and a junior search’s undated jobs (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Spring Boot Intern 2027', level: 'intern' }),
+          line('2', { title: 'Java Intern, Spring 2027', level: 'intern' }),
+          line('3', { title: 'Software Engineer', level: 'junior' }),
+          line('4', { title: 'Software Engineer 2026', level: 'junior' }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual(['1']);
+    // "Early career software engineer 2027": the level is read before the search.
+    expect(
+      ids(await search({ country: 'US', query: 'software engineer 2027', level: 'junior' })),
+    ).toEqual(['3']);
+  });
+
   it('finds the season wherever it stands, and drops the words that lead to it (#976)', async () => {
     const { search } = searcher(
       published({
