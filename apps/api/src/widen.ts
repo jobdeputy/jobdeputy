@@ -152,5 +152,11 @@ export function widened(query: string): string | undefined {
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
-  return [line, isNew && 'entry level', isContract && 'contract'].filter(Boolean).join(' ');
+  return (
+    [line, isNew && 'entry level', isContract && 'contract']
+      .filter(Boolean)
+      .join(' ')
+      // "Data contract" is a thing, and no kind of job.
+      .replace(/\b(data|government|general|smart) contract$/i, '$1, contract')
+  );
 }

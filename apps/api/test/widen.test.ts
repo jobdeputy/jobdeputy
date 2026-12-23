@@ -34,6 +34,7 @@ describe('widened (#925)', () => {
     ['graduate data analyst', 'data analyst entry level'],
     ['freelance web developer', 'web developer contract'],
     ['c2c java developer', 'java developer contract'],
+    ['freelance big data', 'big data, contract'],
     ['java developer w2 only', 'java developer'],
     ['contract to hire java developer', 'java developer contract'],
     ['temporary it support', 'it support contract'],
