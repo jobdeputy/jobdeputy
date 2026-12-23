@@ -1,0 +1,45 @@
+/** What a person says of themselves or the employer, which no job lists. */
+const UNLISTED = [
+  // "5+ years of experience", "0-2 yrs exp", "3 yoe".
+  /(?:,? ?\b(?:with|and))? ?\b\d{1,2}\+?(?: ?(?:-|–|to) ?\d{1,2}\+?)? ?(?:years?|yrs?|yoe)\b(?: of)?(?: (?:work |professional )?(?:experience|exp)\b)?/gi,
+  /,? ?\b(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
+  /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
+];
+const NO_EXPERIENCE =
+  /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
+/** Frameworks the catalog does not list, by the language they are written in. */
+const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
+  ['Python', /\b(?:django|flask|fastapi)\b/gi],
+  ['Java', /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate)\b/gi],
+  ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
+];
+
+/**
+ * #925: a search that found nothing, without the words no job lists: "software engineer 5 years
+ * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
+ * or nothing else.
+ */
+export function widened(query: string): string | undefined {
+  let line = query;
+  const isNew = NO_EXPERIENCE.test(line);
+  if (isNew) line = line.replace(NO_EXPERIENCE, ' ');
+  for (const words of UNLISTED) line = line.replace(words, ' ');
+  for (const [language, framework] of WRITTEN_IN) {
+    // "Java Spring Boot developer" says it already.
+    const isSaid = new RegExp(`\\b${language}\\b`, 'i').test(line);
+    let named = isSaid;
+    line = line.replace(framework, () => {
+      if (named) return ' ';
+      named = true;
+      return language;
+    });
+  }
+  line = line
+    .split(/\s/)
+    .filter((word) => word !== '' && word !== ',')
+    .join(' ')
+    .replace(/^,|,$/g, '')
+    .trim();
+  if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
+  return isNew ? `entry level ${line}` : line;
+}

@@ -282,6 +282,36 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(body(none)).not.toHaveProperty('understood');
   });
 
+  it('leaves out the words no job lists, only when nothing is found (#925)', async () => {
+    const { deps, search } = person();
+    const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
+    search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([found('1')]));
+    const res = await route(typed({ query: 'remote software engineer 5 years experience' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'software engineer 5 years experience',
+      'software engineer',
+    ]);
+    expect(body(res)).toMatchObject({
+      total: 1,
+      understood: { remote: true, query: 'software engineer' },
+    });
+
+    // Misspelled too: put right first, then without them.
+    search.mockClear();
+    search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([]));
+    await route(typed({ query: 'sofware engineer no degree' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'sofware engineer no degree',
+      'software engineer no degree',
+      'software engineer',
+    ]);
+
+    // Jobs found: every word stays.
+    search.mockClear();
+    await route(typed({ query: 'django developer' }), deps);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {
