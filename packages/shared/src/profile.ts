@@ -49,8 +49,9 @@ export const SENIORITY = [
 ] as const;
 
 /**
- * #408: where a person is in their search (asked on the Profile page, #852). #549: `not_looking`
- * stops the daily top 3 (docs/flows/daily-picks.md) until another answer is saved.
+ * #408: where a person is in their search (the set-up's second screen). #549: `not_looking` is
+ * chosen on the Profile page only (the set-up asks a person who is looking); it stops the daily
+ * top 3 (docs/flows/daily-picks.md) until another answer is saved.
  */
 export const SEARCH_STATUSES = [
   'active',

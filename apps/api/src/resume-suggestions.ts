@@ -1,9 +1,9 @@
 import { MAX_SKILLS, SKILL_MAX, type StructuredResume } from '@jobdeputy/shared';
 
 /**
- * #479: what a résumé's structured copy gives the set-up's second screen ("Here is what I
- * read"), in the profile's own terms. Nothing here is saved: the set-up saves it through the usual
- * profile save, once the person goes on (#852).
+ * #479: what a résumé's structured copy gives the set-up's last screen ("Review your profile"),
+ * in the profile's own terms. Nothing here is saved: the person checks it, and the set-up saves
+ * what they confirm through the usual profile save.
  */
 export interface ProfileSuggestions {
   status: 'ready';

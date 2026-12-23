@@ -40,7 +40,7 @@ flowchart LR
 ## When
 
 - **Every day:** a message at 08:35 UTC. The queue holds each message for 10 minutes, then the worker finds everyone with an active role who may get picks and queues one message a person.
-- **The first time:** 10 minutes after a person saves a new role, or their search settings for the first time. The set-up saves its answers together (#852); the person can add places or pay in that time.
+- **The first time:** 10 minutes after a person saves a new role, or their search settings for the first time. The set-up saves its later answers (places, pay, visa) in that time.
 - **A picks day** is a UTC day that starts at 08:00 (`picksDay`): 3 or 4 AM in New York, 08:00 or 09:00 in London, 1:30 PM in India. A person whose first picks come in the evening gets others the next morning.
 
 A day is made once. Changing a role or a setting changes the next day's picks.

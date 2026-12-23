@@ -809,15 +809,63 @@ export const en = {
    * the terms, then what was read in it, to confirm or change.
    */
   getStarted: {
-    /** The save behind Show me jobs failed; the button tries again. */
-    saveFailed: 'Your answers didn’t save. Check your connection, then try again.',
+    /** #408: a screen's answers didn't save (Continue tries again). */
+    saveFailed: 'Your last answers didn’t save. Check your connection.',
+    tryAgain: 'Try again',
     step: 'Step {n} of {total}',
-    /** The footer's Help, during the set-up, explains the screen open. */
+    /** Trial: the footer's Help, during the set-up, explains the question on screen. */
     help: {
-      title: 'Help with this screen',
+      title: 'Help with this question',
       more: 'More help',
       close: 'Close',
       steps: {
+        name: [
+          {
+            q: 'Why do you need my name?',
+            a: 'It goes on the résumés we tailor and the applications we fill in for you.',
+          },
+          {
+            q: 'Why does the country matter?',
+            a: 'It decides the cities, pay and right-to-work questions that follow, and where we look for jobs.',
+          },
+        ],
+        status: [
+          {
+            q: 'What is this for?',
+            a: 'How actively you are looking tells us how many jobs to bring you and how often.',
+          },
+          { q: 'Can I skip it?', a: 'Yes. You can change it later under You.' },
+        ],
+        roles: [
+          {
+            q: 'Which roles should I pick?',
+            a: 'Pick every role you would apply for. We only keep jobs that match one of them.',
+          },
+        ],
+        level: [
+          {
+            q: 'What does the level change?',
+            a: 'It filters out jobs far above or below your experience.',
+          },
+        ],
+        work: [
+          {
+            q: 'What counts as remote or hybrid?',
+            a: 'Remote means from anywhere in your country; hybrid means some days in an office near your city.',
+          },
+        ],
+        place: [
+          {
+            q: 'Why ask for a city and pay?',
+            a: 'We keep jobs near your city and drop those that pay below your floor. Leave pay empty to see everything.',
+          },
+        ],
+        right: [
+          {
+            q: 'Why ask about the right to work?',
+            a: 'Some jobs need sponsorship or a work permit. We use your answer to fill in that question on applications.',
+          },
+        ],
         resume: [
           {
             q: 'What happens to my résumé?',
@@ -827,93 +875,150 @@ export const en = {
             q: 'Which files work?',
             a: 'PDF or Word. You can add one later under You, then Résumés.',
           },
+        ],
+        /** #473: the profile check. */
+        profile: [
+          {
+            q: 'Where did these details come from?',
+            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time under You.',
+          },
+        ],
+        /** #473: when they can start. */
+        start: [
+          {
+            q: 'Why do you ask when I can start?',
+            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it under You.',
+          },
+        ],
+        terms: [
           {
             q: 'What am I agreeing to?',
             a: 'Our terms and privacy policy. You always click Submit on an application yourself.',
           },
         ],
-        read: [
-          {
-            q: 'Where did these come from?',
-            a: 'From the résumé you uploaded. Change anything that isn’t right. If we couldn’t read it, you fill them in yourself.',
-          },
-          {
-            q: 'Which job titles should I keep?',
-            a: 'Every one you would apply for. We only keep jobs that match one of them, at your level and in your country.',
-          },
-          {
-            q: 'Why ask about the right to work?',
-            a: 'Some jobs need sponsorship or a work permit. We use your answer to leave out jobs that can’t hire you, and to fill in that question on applications.',
-          },
-          {
-            q: 'Where is the rest of my résumé?',
-            a: 'Your contact details, skills, experience and education are under You. You can change them any time.',
-          },
-        ],
       },
     },
     back: 'Back',
-    /** What the deputy says beside each screen. */
+    skip: 'Skip',
+    next: 'Continue',
+    finish: 'Continue',
+    pickOne: 'Pick one.',
+    pickAny: 'Pick all that fit.',
+    /**
+     * What the deputy says beside each screen. `{name}` is the first name, from the first
+     * screen on.
+     */
     deputy: {
+      name: 'Hi! I’m your deputy. What should I call you?',
+      status: 'How hard should I push? Tell me how actively you’re looking.',
+      roles: 'Pick your level, then the job titles. I search for each one.',
+      level: 'I’ll skip roles that are too junior or too senior.',
+      work: 'Remote, office, or a bit of both? I’ll stick to it.',
+      place: 'Pick a city, or skip it and I’ll look everywhere.',
+      right: 'This decides which roles I can apply to for you.',
+      /** #473: when they can start. */
+      start: 'Employers ask this first. I’ll answer it on every form.',
+      /** #473: the profile check. */
+      profile: 'Does everything look right? You can refine it any time.',
       resume: 'Start with your résumé. I tailor it for every role.',
       resumeWorking: 'Reading your résumé…',
       resumeReady: 'Got it. That’s a strong start.',
-      reading: 'I’m picking out your job titles and level.',
-      read: 'Did I get that right? Then I’ll show you jobs.',
-      ask: 'Tell me what you want, and I’ll show you jobs.',
+      terms: 'Last step, {name}, then I start looking.',
     },
     name: {
+      title: 'First, what should I call you?',
+      line: 'Your name goes on the applications I prepare. You can change it later under You.',
       firstName: 'First name',
       lastName: 'Last name',
       countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
+    },
+    roles: {
+      title: 'Which job titles should I look for?',
+      line: 'Add up to {max}. Type one, or pick from the list.',
     },
     resume: {
       title: 'Let’s begin with your résumé',
       line: 'Share your latest one. I’ll tailor it for every role.',
     },
-    /** #852: the second screen: what the résumé said, to confirm; or asked, with nothing read. */
-    read: {
-      readingTitle: 'Reading your résumé…',
-      readingLine: 'This can take a minute or two.',
-      dontWait: 'Don’t wait, I’ll type it in',
-      title: 'Here is what I read',
-      line: 'Change anything that isn’t right.',
-      askTitle: 'What kind of job are you looking for?',
-      /** Why it is asked: a résumé that couldn't be read, or one not read yet. */
-      askLine: {
-        unread: 'I couldn’t read your résumé, so tell me here. You can add another one under You.',
-        waiting: 'I’m still reading your résumé. You don’t have to wait: tell me here.',
-      },
-      titles: 'Job titles',
-      addTitle: 'Add a job title',
-      level: 'Level',
+    /** #473: the kind of roles: the level by experience, then the job titles. */
+    kind: {
+      title: 'What kind of roles are you looking for?',
+      line: 'Pick the level your experience fits, then add up to {max} job titles.',
+      level: 'Your level, by experience',
+      /** #547: the same field while it shows the level read from the résumé. */
+      levelRead: 'Your level, from your résumé',
+      levelSaid: 'Level set to {level}, from your résumé. Change it if it’s not right.',
       anyLevel: 'Any level',
-      country: 'Country',
-      /** On a chip that shows one answer and brings out the others; the second is its name. */
-      changeShort: 'Change',
-      change: '{value}. Change {label}',
-      callYou: 'What should I call you?',
-      /** #473, #852: what Show me jobs saves from the résumé besides the chips, to see before it does. */
-      rest: {
-        title: 'Everything else I read',
-        fix: 'Something wrong? Fix it under You after this step.',
-        name: 'Name',
-        headline: 'Headline',
-        years: 'Years of experience',
-        phone: 'Phone',
-        city: 'City',
-        links: 'Links',
-        skills: 'Skills ({count})',
-        history: 'Work and education',
-        jobs: { one: '1 job', other: '{count} jobs' },
-        schools: { one: '1 school', other: '{count} schools' },
-      },
-      underYou: 'You can check everything your deputy read under You.',
-      underYouAsked: 'You can change your job titles and level later under You.',
-      submit: 'Show me jobs',
     },
-    /** #549: How actively they are looking, asked and shown under You (#852). */
+    /** #473: the last screen while the résumé is still being read (or couldn't be). */
+    pending: {
+      title: 'We’re still reviewing your résumé',
+      line: 'Your search can start now. Your profile fills in as soon as we’re done.',
+      searching: 'I’ll start searching for',
+      anyLevel: 'Any level',
+      callYou: 'What should I call you?',
+      note: 'You can review and edit everything from your résumé any time under You.',
+      submit: 'Start my search',
+    },
+    /** #473: the last screen: what the résumé gave, as it goes into the profile. */
+    profileCheck: {
+      title: 'Review your profile',
+      line: 'Drafted from your résumé.',
+      note: 'These details are used to find matching roles and to complete your applications. Please review them carefully; you can update them at any time under You.',
+      reading: 'Still reviewing your résumé…',
+      edit: 'Edit',
+      done: 'Done',
+      missing: 'Not provided. You can add it now, or later under You.',
+      you: 'Personal details',
+      name: 'Name',
+      email: 'Email',
+      phone: 'Phone',
+      location: 'Location',
+      work: 'Professional summary',
+      headline: 'Headline',
+      years: 'Years of experience',
+      skills: 'Skills',
+      skillsHint: 'Skills, separated by commas',
+      experience: 'Experience',
+      education: 'Education',
+      jobN: 'Job {n}',
+      schoolN: 'Education {n}',
+      jobTitle: 'Job title',
+      company: 'Company',
+      from: 'From',
+      to: 'To',
+      toHint: 'Leave empty if you work here now.',
+      degree: 'Degree',
+      school: 'School or university',
+      year: 'Year',
+      remove: 'Remove',
+      addJob: 'Add a job',
+      editJob: 'Edit {job}',
+      untitled: 'New job',
+      description: 'What you did there',
+      add: 'Add',
+      addSkill: 'Add a skill',
+      skillPlaceholder: 'Choose from the list or type your own',
+      removeSkill: 'Remove {skill}',
+      addSchool: 'Add education',
+      editLater: 'You can always edit these details under You.',
+      now: 'present',
+      submit: 'Confirm and start searching',
+    },
+    /** #473: how soon they can start (the applicant answers' notice period). */
+    start: {
+      title: 'When can you start?',
+      line: 'Employers ask this on almost every application.',
+      options: {
+        '0': 'Immediately',
+        '15': 'In 15 days',
+        '30': 'In 30 days',
+        '60': 'In 60 days or more',
+      },
+    },
     status: {
+      title: 'How actively are you looking?',
+      line: 'So your deputy knows how hard to push.',
       options: {
         active: 'Actively looking',
         open: 'Open to offers',
@@ -923,6 +1028,8 @@ export const en = {
       },
     },
     level: {
+      title: 'What level are you aiming for?',
+      line: 'Roles above and below this are kept out.',
       options: {
         intern: 'Intern',
         junior: 'Junior',
@@ -934,20 +1041,57 @@ export const en = {
         director: 'Director',
       },
     },
+    work: {
+      title: 'How do you want to work?',
+      line: 'Pick where and how.',
+      setupLabel: 'Where',
+      typeLabel: 'How',
+      setup: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' },
+      types: {
+        full_time: 'Full-time',
+        part_time: 'Part-time',
+        contract: 'Contract',
+        internship: 'Internship',
+      },
+    },
+    /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
     account: {
+      done: 'Final step',
+      title: 'Your deputy is',
+      titleAccent: 'ready to start.',
+      line: 'Agree to the terms, and choose whether we email you tips.',
       /** #692: the tick's words (they tick it); the links are on their own line under it. */
       termsAgree: 'I agree to the Terms of Service and the Privacy Policy.',
       termsRead: 'Read the Terms of Service',
       privacyRead: 'Read the Privacy Policy',
       termsNeeded: 'Tick the box to agree to the terms before you continue.',
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
+      submit: 'Start my search',
+      /** Under the panda, one after another: what a reachable inbox brings. */
+      inbox: [
+        {
+          from: 'A recruiter replied',
+          tag: 'New',
+          text: '“Loved your application. Free for a quick call this week?”',
+        },
+        {
+          from: 'Interview invite',
+          tag: 'Tue, 10:00',
+          text: 'Video call with the hiring team, 45 minutes.',
+        },
+        {
+          from: 'You’re shortlisted',
+          tag: 'Next round',
+          text: '“You’re one of our final 3. Can you meet the team?”',
+        },
+      ],
     },
-    /** #408: whether they can work in their country (the applicant answers' work authorization). */
+    /** #408: after the place, whether they can work there (the profile's work authorization). */
     rights: {
       title: 'Can you work in {country}?',
       /** The countries as the title says them. */
       countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
-      line: 'Optional. Jobs that say they can’t sponsor a visa are left out if you need one.',
+      line: 'Roles that can’t sponsor a visa are kept out when you need one.',
       options: {
         US: {
           citizen: 'US citizen',
@@ -968,6 +1112,77 @@ export const en = {
           sponsor: 'I’ll need a work visa',
         },
       },
+    },
+    place: {
+      title: 'Where in {country}, and for what pay?',
+      /** The account's country as the title says it. */
+      countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
+      line: 'Both are optional. Skip if you are not sure yet.',
+      cityLabel: 'City (optional)',
+      cityHint: {
+        US: 'Search, e.g. Seattle',
+        GB: 'Search, e.g. Manchester',
+        IN: 'Search, e.g. Bengaluru',
+      },
+      /** Each country's tech hubs, for the city list; `also` holds other names it is found by. */
+      hubs: {
+        US: [
+          { name: 'New York, NY' },
+          { name: 'San Francisco, CA', also: ['SF', 'Bay Area'] },
+          { name: 'San Jose, CA', also: ['Silicon Valley'] },
+          { name: 'Seattle, WA' },
+          { name: 'Austin, TX' },
+          { name: 'Boston, MA' },
+          { name: 'Los Angeles, CA', also: ['LA'] },
+          { name: 'Chicago, IL' },
+          { name: 'Denver, CO' },
+          { name: 'Atlanta, GA' },
+          { name: 'Washington, DC', also: ['DC'] },
+          { name: 'Dallas, TX' },
+          { name: 'Raleigh, NC', also: ['Research Triangle'] },
+          { name: 'San Diego, CA' },
+          { name: 'Miami, FL' },
+        ],
+        GB: [
+          { name: 'London' },
+          { name: 'Manchester' },
+          { name: 'Edinburgh' },
+          { name: 'Cambridge' },
+          { name: 'Oxford' },
+          { name: 'Bristol' },
+          { name: 'Birmingham' },
+          { name: 'Leeds' },
+          { name: 'Glasgow' },
+          { name: 'Belfast' },
+          { name: 'Reading' },
+          { name: 'Newcastle' },
+        ],
+        IN: [
+          { name: 'Bengaluru', also: ['Bangalore'] },
+          { name: 'Hyderabad' },
+          { name: 'Pune' },
+          { name: 'Chennai', also: ['Madras'] },
+          { name: 'Mumbai', also: ['Bombay'] },
+          { name: 'Delhi NCR', also: ['New Delhi'] },
+          { name: 'Gurugram', also: ['Gurgaon'] },
+          { name: 'Noida' },
+          { name: 'Kolkata', also: ['Calcutta'] },
+          { name: 'Ahmedabad' },
+          { name: 'Kochi', also: ['Cochin'] },
+          { name: 'Thiruvananthapuram', also: ['Trivandrum'] },
+          { name: 'Coimbatore' },
+          { name: 'Jaipur' },
+          { name: 'Chandigarh' },
+          { name: 'Indore' },
+        ],
+      },
+      payLabel: 'Lowest yearly pay you would take',
+      payAny: 'Any',
+    },
+    /** The chips' Change (flow-fields.tsx, also on the You page's questions). */
+    read: {
+      changeShort: 'Change',
+      change: '{value}. Change {label}',
     },
   },
   auth: {

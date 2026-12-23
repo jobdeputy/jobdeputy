@@ -26,7 +26,7 @@ flowchart LR
 
 ## Reading a résumé as it is uploaded (#479)
 
-An uploaded résumé is read once as soon as it is ready, so the set-up can show what it says before any Tailor click. The set-up's second screen shows its recent job titles, chosen, and the level from it, to confirm or change (#547, #852, `apps/web/src/lib/suggested-roles.ts`); a person who doesn't wait for the reading types them instead. It is the same structured copy as step 1 above, cached per file version: tailoring then finds it and makes no call.
+An uploaded résumé is read once as soon as it is ready, so the set-up can show what it says before any Tailor click. The set-up's roles screen offers its recent job titles and sets the level from it (#547, `apps/web/src/lib/suggested-roles.ts`); read after that screen opened, the titles are added after the examples. It is the same structured copy as step 1 above, cached per file version: tailoring then finds it and makes no call.
 
 On a dev or PR stack (where the test stub is allowed), a test account (`@example.com`) without the stub key isn't read at all, so test runs never pay for the platform model; one with the stub key reads with the stub. Prod reads every upload.
 

@@ -607,19 +607,34 @@ export function RolesForm({
         className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
       >
         <legend className="mb-2 p-0 text-[0.8125rem] font-[680] tracking-[0.01em]">
-          <span>{place.listFirst?.name ?? text.chosen} </span>
+          {/* Trial: in the set-up, the list's name is read out only (the screen's title says it). */}
+          <span className={place.flow && !place.listFirst ? 'sr-only' : undefined}>
+            {place.listFirst?.name ?? text.chosen}{' '}
+          </span>
           {/* Beside the list, not in the field's hint: an error there would hide it. */}
-          <span className="font-[500] text-muted-foreground">{`· ${count}`}</span>
+          <span className="font-[500] text-muted-foreground">
+            {place.flow && !place.listFirst ? count : `· ${count}`}
+          </span>
         </legend>
-        {chips.map((title) => (
-          <Chip
-            key={title}
-            title={title}
-            checked={includes(chosen, title)}
-            locked={pending}
-            onChange={(checked) => toggle(title, checked)}
-          />
-        ))}
+        {/* #547: on a short laptop window the set-up's chips keep to one row, so it never scrolls. */}
+        <div
+          className={cn(
+            'contents',
+            place.flow &&
+              '[@media(min-width:1024px)_and_(max-height:700px)]:-m-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:flex [@media(min-width:1024px)_and_(max-height:700px)]:gap-2 [@media(min-width:1024px)_and_(max-height:700px)]:overflow-x-auto [@media(min-width:1024px)_and_(max-height:700px)]:p-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:shrink-0 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:whitespace-nowrap',
+          )}
+        >
+          {chips.map((title) => (
+            <Chip
+              key={title}
+              title={title}
+              checked={includes(chosen, title)}
+              locked={pending}
+              compact={place.flow}
+              onChange={(checked) => toggle(title, checked)}
+            />
+          ))}
+        </div>
       </fieldset>
       <p
         id={listErrorId}
@@ -698,12 +713,15 @@ function Chip({
   title,
   checked,
   locked,
+  compact,
   onChange,
 }: {
   title: string;
   checked: boolean;
   /** Saving: it can't change, and dims. */
   locked: boolean;
+  /** #408: smaller, in the set-up flow on phones. */
+  compact?: boolean | undefined;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -714,6 +732,7 @@ function Chip({
           ? 'border-2 border-green bg-green-soft px-3 font-[700] text-ink'
           : 'hover:border-line-strong hover:bg-white hover:text-ink',
         locked && 'cursor-default opacity-60',
+        compact && 'max-sm:min-h-9 max-sm:py-1 max-sm:text-[0.8125rem]',
       )}
     >
       <input
