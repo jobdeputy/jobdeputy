@@ -192,6 +192,7 @@ describe('readWish (#890)', () => {
     ['software engineer visa sponsorship United States', 'software engineer'],
     ['software engineer that sponsor Austin, TX', 'software engineer'],
     ['engineer not remote visa sponsorship', 'engineer not remote'],
+    ['engineer degree not required visa sponsorship', 'engineer degree not required'],
     ['jobs sponsoring visas', undefined],
     ['employers who sponsor', undefined],
     ['companies that will sponsor H1B visas', undefined],

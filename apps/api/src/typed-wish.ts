@@ -137,7 +137,7 @@ const SPONSORS_SAID = new RegExp(
 /** "Does not sponsor H1B", "unable to offer sponsorship", "sponsorship isn't required". */
 const NEGATIVE = "(?:not|never|cannot|unable to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)";
 const SPONSORS_NOT = new RegExp(
-  String.raw`\b${NEGATIVE} (?:(?:able|to|currently|be|offer\w*|provid\w*|need\w*|requir\w*|any|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
+  String.raw`\b${NEGATIVE} (?:(?:able|to|currently|be|offer(?:s|ing)?|provid(?:es?|ing)|need(?:s|ing)?|requir(?:es?|ing)|any|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
   'i',
 );
 /** The most words of a place: "in Salt Lake City, UT, United States". */
