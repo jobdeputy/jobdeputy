@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { inSupportLines, widened, withoutSkills } from '../src/widen.js';
+import { aloneWords, inSupportLines, widened, withoutSkills } from '../src/widen.js';
 
 describe('widened (#925)', () => {
   it.each([
@@ -484,5 +484,60 @@ describe('a job without its skills, the last try (#958)', () => {
 
   it('leaves a grade: "software engineer l2"', () => {
     expect(inSupportLines('software engineer l2')).toBeUndefined();
+  });
+});
+
+describe('words that name no work, alone (#963)', () => {
+  it.each([
+    ['stem opt', 'visa sponsorship jobs'],
+    ['OPT/CPT jobs', 'visa sponsorship jobs'],
+    ['f1 visa', 'visa sponsorship jobs'],
+    ['jobs for OPT students', 'visa sponsorship jobs'],
+    ['opt jobs in Texas', 'visa sponsorship jobs in Texas'],
+    ['programming jobs', 'software developer'],
+    ['coder jobs in Seattle', 'software developer in Seattle'],
+    ['computer science', 'software developer'],
+    ['internships for OPT students', 'visa sponsorship internships'],
+    ['latest jobs', ''],
+    ['the best new jobs', ''],
+    ['top jobs in Austin', 'jobs in Austin'],
+    ['W2 only', ''],
+    ['jobs', ''],
+    ['jobs near me', ''],
+    ['JOBS NEAR ME', ''],
+    ['latest jobs near me', ''],
+    ['opt jobs near me', 'visa sponsorship jobs'],
+  ])('reads "%s" as "%s"', (typed, read) => {
+    expect(aloneWords(typed)).toBe(read);
+  });
+
+  it.each([
+    'new',
+    'top',
+    'jobs in Seattle',
+    'jobs near US',
+    'nurse jobs near me',
+    'optical engineer',
+    'CPT auditor',
+    'medical coder jobs',
+    'CNC programmer',
+    'new york jobs',
+    'top secret jobs',
+    'best buy jobs',
+    'visa',
+    'visa jobs',
+    'software engineer opt',
+    'computer science teacher',
+  ])('leaves "%s" to the search', (typed) => {
+    expect(aloneWords(typed)).toBeUndefined();
+  });
+
+  it('leaves "best" out before a job, and keeps an employer\'s', () => {
+    expect(widened('best software engineer jobs', ['US'])).toBe('software engineer jobs');
+    expect(widened('best paying software engineer jobs')).toBe('software engineer jobs');
+    expect(widened('top paid data analyst roles')).toBe('data analyst roles');
+    expect(widened('top data analyst jobs in Seattle')).toBe('data analyst jobs in Seattle');
+    for (const employer of ['best buy jobs', 'Best Western jobs', 'Great Clips jobs'])
+      expect(widened(employer, ['US'])).toBeUndefined();
   });
 });

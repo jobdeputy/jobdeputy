@@ -39,7 +39,7 @@ import {
 import { respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { readWish, type Understood } from './typed-wish.js';
-import { inSupportLines, widened, withoutSkills } from './widen.js';
+import { aloneWords, inSupportLines, widened, withoutSkills } from './widen.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -255,12 +255,15 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
         const home = savedPlaces(saved, country, true).map((place) => place.country);
+        // #963: an empty line asks for any job, by what they saved.
+        const readLine = (line: string): ReturnType<typeof readWish> =>
+          line === '' ? { call: {} } : readWish(line, home);
         const answer = async (
           typed: string,
         ): Promise<
           CatalogSearchAnswer & { understood?: Understood; savedFilters?: SavedFilters }
         > => {
-          const { call, understood } = readWish(typed, home);
+          const { call, understood } = readLine(typed);
           const { search, savedFilters } = savedSearch(
             { offset: asked.data.offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
             saved,
@@ -275,6 +278,18 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
             ...found,
           };
         };
+        /** The answer to another line than the one typed, which it names; none when it finds nothing. */
+        const instead = async (line: string) => {
+          const again = await answer(line);
+          if (again.total === 0) return undefined;
+          const { call } = readLine(line);
+          const query = call.query ?? call.titles?.join(' or ');
+          return query ? { ...again, understood: { ...again.understood, query } } : again;
+        };
+        // #963: "stem opt" alone, before "opt" finds what is optical.
+        const alone = aloneWords(asked.data.query);
+        const byAlone = alone === undefined ? undefined : await instead(alone);
+        if (byAlone) return json(200, byAlone);
         const found = await answer(asked.data.query);
         if (found.total > 0) return json(200, found);
         // #902: only a search that finds nothing is read as misspelled; then (#925) without the
@@ -287,14 +302,8 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           for (const line of [asked.data.query, ...lines]) lines.push(line && other(line, home));
         for (const line of new Set(lines)) {
           if (line === undefined) continue;
-          const again = await answer(line);
-          if (again.total === 0) continue;
-          const { call } = readWish(line, home);
-          const query = call.query ?? call.titles?.join(' or ');
-          return json(200, {
-            ...again,
-            understood: { ...again.understood, ...(query ? { query } : {}) },
-          });
+          const again = await instead(line);
+          if (again) return json(200, again);
         }
         return json(200, found);
       }

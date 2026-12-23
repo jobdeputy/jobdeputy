@@ -181,9 +181,57 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
   [/\b(jobs?|roles?|positions?|openings?)(?: (?:currently|now))? available\b/gi, '$1'],
   [/^(?:an? )?(?:jobs?|roles?|positions?|work|career) as (?:an? )?/i, ''],
 ];
+/** #963: "best software engineer jobs", before a job known here: "Best Western jobs" is an employer's. */
+const BEST = /^(?:the )?(?:best|top|good|great|all|any) (.{1,80}?)((?: (?:in|near) .{1,80})?)$/i;
 /** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
 const HIRES_ABROAD =
   /\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
+/** #963: a whole line of words that name no work, and what is asked by them. */
+const ALONE: readonly (readonly [RegExp, string])[] = [
+  // As for students from abroad (#956).
+  [
+    /^(?:(?:jobs?|roles?|(?<interns>internships?)) (?:for|on|with) (?:an? )?)?(?:(?:(?:f-?1|student) )?(?:stem )?(?:opt|cpt)(?: ?(?:\/|or|and) ?(?:stem )?(?:opt|cpt))?(?: (?:students?|visas?|candidates?|friendly|holders?))?|(?:f-?1|student)(?: student)? visas?)(?: sponsor(?:ship|s)?)?$/i,
+    'visa sponsorship jobs',
+  ],
+  [
+    /^(?:(?:computer )?(?:programming|coding|programmers?|coders?)|computer science(?: (?:majors?|degree))?|cs (?:majors?|degree))$/i,
+    'software developer',
+  ],
+  [
+    /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?) ?){1,3}$/i,
+    'jobs',
+  ],
+];
+/**
+ * #963: "stem opt", "programming jobs" or "latest jobs", with or without a place after them: read
+ * before anything is searched, as "opt" starts "optical". Empty when any job will do; undefined for
+ * every other line.
+ */
+export function aloneWords(typed: string): string | undefined {
+  const line = typed
+    .trim()
+    .split(/\s+/)
+    .join(' ')
+    // "Near US" is the country, unless the whole line is in capitals.
+    .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
+      /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
+    );
+  if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
+  const [, words = '', jobs, where = ''] =
+    /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
+      line,
+    ) ?? [];
+  for (const [said, asked] of ALONE) {
+    const found = said.exec(words);
+    if (!found) continue;
+    if (found.groups?.interns) return `visa sponsorship internships${where}`;
+    if (asked !== 'jobs') return `${asked}${where}`;
+    // "New" or "top" without "jobs" may be anything. With no place, the ones they saved count.
+    if (jobs || /^w/i.test(words)) return where && `jobs${where}`;
+  }
+  return undefined;
+}
+
 /** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
 const LINE_OF_SUPPORT =
   /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
@@ -242,6 +290,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
       : 'visa sponsorship',
   );
   for (const [words, left] of ASKING) line = line.replace(words, left);
+  line = line.replace(BEST, (said, job: string, where: string) =>
+    isFullJob(job) ? `${job}${where}` : said,
+  );
   line = line.replace(WITHIN, 'near');
   take(POSTED);
   take(STUDENT_VISA);
