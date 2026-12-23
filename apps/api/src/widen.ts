@@ -1,5 +1,7 @@
+import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
+import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, placeLast, readWish } from './typed-wish.js';
+import { HURRY_END, isFullJob, placeLast, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
@@ -182,6 +184,9 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
 /** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
 const HIRES_ABROAD =
   /\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
+/** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
+const LINE_OF_SUPPORT =
+  /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -237,7 +242,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
       : 'visa sponsorship',
   );
   for (const [words, left] of ASKING) line = line.replace(words, left);
-  line = line.replace(WITHIN, 'near');
+  line = line
+    .replace(WITHIN, 'near')
+    .replace(LINE_OF_SUPPORT, (_, one?: string) => (one ? 'first line' : 'second line'));
   take(POSTED);
   take(STUDENT_VISA);
   line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
@@ -338,4 +345,26 @@ export function widened(query: string, home: readonly string[] = []): string | u
       // "Data contract" is a thing, and no kind of job.
       .replace(/\b(data|government|general|smart) contract(?=$| over 100k$)/i, '$1, contract')
   );
+}
+
+/** Skills and trades the catalog does not list. */
+const MORE_SKILLS =
+  /\b(?:spark|cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
+/**
+ * #958: the last try: a job without the skills typed beside it, where no open job names them all:
+ * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
+ * developer" is not any developer.
+ */
+export function withoutSkills(line: string, home: readonly string[] = []): string | undefined {
+  const without = (words: string) => {
+    const left = words.replace(MORE_SKILLS, ' ').split(/\s+/).join(' ').trim();
+    const asked = askedSkills(left);
+    // A clearance is asked of the person: a job without it is another job.
+    if (asked?.skills.some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES))
+      return undefined;
+    return asked?.rest ?? (left === words ? undefined : left);
+  };
+  const work = readWish(line, home).call.query;
+  const job = work && without(work);
+  return job && isFullJob(job) ? without(line) : undefined;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { widened } from '../src/widen.js';
+import { widened, withoutSkills } from '../src/widen.js';
 
 describe('widened (#925)', () => {
   it.each([
@@ -426,5 +426,41 @@ describe('a search said as a sentence (#956)', () => {
     'find',
   ])('leaves "%s" as typed', (typed) => {
     expect(widened(typed, ['US'])).toBeUndefined();
+  });
+});
+
+describe('a job without its skills, the last try (#958)', () => {
+  it.each([
+    ['aws data engineer', 'data engineer'],
+    ['data engineer aws in Austin, TX', 'data engineer in Austin TX'],
+    ['front end developer react', 'front end developer'],
+    ['network engineer cisco', 'network engineer'],
+    ['remote senior data engineer spark', 'remote senior data engineer'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(withoutSkills(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'python developer',
+    'data engineer',
+    'ts/sci data engineer',
+    'java aws',
+    'agile coach',
+    'aws',
+    'excel',
+  ])('has none for "%s"', (typed) => {
+    expect(withoutSkills(typed, ['US'])).toBeUndefined();
+  });
+
+  it.each([
+    ['l1 support', 'first line support'],
+    ['Tier 2 support engineer', 'second line support engineer'],
+    ['level 1 it support', 'first line support'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(widened(typed)).toBe(left);
+  });
+
+  it('leaves a grade: "software engineer l2"', () => {
+    expect(widened('software engineer l2')).toBeUndefined();
   });
 });

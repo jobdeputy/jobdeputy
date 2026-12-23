@@ -68,10 +68,15 @@ const WHO =
   'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher';
 const FIELD =
   'front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|devops|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|salesforce|aws|azure|qa|test|automation|product|program|project|technical|business|analytics|research|solutions?|ux|ui|embedded|firmware|hardware|database|infrastructure|site reliability|applications?|game|it|help ?desk|support';
+const LEVEL = '(?:senior|sr\\.?|staff|principal|lead|junior|jr\\.?)';
 const ONE_JOB = new RegExp(
   `^(?:(senior|sr\\.?) )?(?:((?:${FIELD})(?: (?:${FIELD}))*)(?: (${WHO})s?)?|(swe|sde|sre)s?)$`,
   'i',
 );
+/** #958: a job said in full, with its field: "data engineer", not "engineer" alone. */
+const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
+export const isFullJob = (work: string): boolean =>
+  FULL_JOB.test(work.replace(/ (?:jobs?|roles?|positions?)$/i, ''));
 /**
  * The jobs of "software engineer or data engineer"; undefined unless each part names one, by words
  * known here: another may be an employer's ("Google software engineer"), which no title has.
@@ -471,7 +476,6 @@ const IS_SCHOOL =
 const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
 /** What may follow a place at the start: "staff software engineer intern", "tech jobs". */
 const JOBS = '(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies)|careers?)';
-const LEVEL = '(?:senior|sr\\.?|staff|principal|lead|junior|jr\\.?)';
 const JUST_JOBS = new RegExp(
   `^(?:(?:tech|technology|engineering|developer|${FIELD}) )*(?:${JOBS}|internships?)$`,
   'i',
