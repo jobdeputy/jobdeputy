@@ -269,16 +269,30 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer 12 month contract', 'software engineer contract'],
     ['software engineer 6-12 month fixed term', 'software engineer fixed term'],
     ['software engineer 12 month ftc', 'software engineer fixed term'],
+    ['software engineer contract 12 months', 'software engineer contract'],
+    ['software engineer 12 month internship', 'software engineer internship'],
+    ['contract or permanent software engineer', 'software engineer'],
+    ['perm/ftc developer', 'developer'],
+    ['perm or contract or freelance developer', 'developer'],
   ])('reads "%s" as "%s"', (typed, line) => {
     expect(widened(typed, ['GB'])).toBe(line);
   });
 
-  it.each(['graduate programme manager', 'permanent way engineer', '12 month roadmap manager'])(
-    'leaves "%s" as typed',
-    (typed) => {
-      expect(widened(typed, ['GB'])).toBeUndefined();
-    },
-  );
+  it('keeps a contract that is the work itself', () => {
+    expect(widened('permanent contract manager', ['GB'])).toBe('contract manager');
+    expect(widened('software engineer permanent contract', ['GB'])).toBe('software engineer');
+  });
+
+  it.each([
+    'graduate programme manager',
+    'graduate program analyst',
+    'graduate program support',
+    'permanent way engineer',
+    'permanent or contract manager',
+    '12 month roadmap manager',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed, ['GB'])).toBeUndefined();
+  });
 
   it('reads FTC as a contract in the UK alone', () => {
     expect(widened('ftc attorney', ['US'])).toBeUndefined();

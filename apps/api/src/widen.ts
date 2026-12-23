@@ -115,13 +115,22 @@ const SIX_FIGURES =
   /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
 /** #945: a UK graduate's first job, not the "graduate programme manager" who runs one. */
 const GRADUATE_SCHEME =
-  /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?)\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+  /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const PERMANENT =
-  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|contract|basis)\b)?(?! (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
+  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|basis|contract(?=$|,| (?:in|jobs?|roles?|positions?)\b))\b)?(?! ?\/| or\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
 /** "12 month contract": no job lists the months. */
-const FOR_MONTHS =
-  /\b\d{1,2}(?: ?(?:-|–|to) ?\d{1,2})?[- ]?(?:months?|mths?|weeks?)[- ](?=(?:contract|ftc|fixed[- ]term|temp(?:orary)?|freelance)\b)/gi;
+const TERM = '(?:contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
+const MONTHS = '\\d{1,2}(?: ?(?:-|–|to) ?\\d{1,2})?[- ]?(?:months?|mths?|weeks?)';
+const FOR_MONTHS = new RegExp(
+  `\\b${MONTHS}[- ](?=${TERM}\\b)|(?<=\\b${TERM}),? (?:(?:for|of) )?${MONTHS}\\b`,
+  'gi',
+);
+/** Either will do: "permanent or contract", "FTC / perm". */
+const PERMANENT_OR = new RegExp(
+  `,? ?\\b(?:(?:permanent|perm)${OR}${TERM}|${TERM}${OR}(?:permanent|perm))(?:${OR}(?:permanent|perm|${TERM})){0,2}\\b(?! (?:managers?|administrators?|way|recruit\\w*)\\b)`,
+  'gi',
+);
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -186,6 +195,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
     });
   }
   line = line.replace(GRADUATE_SCHEME, 'graduate').replace(FOR_MONTHS, '');
+  take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
