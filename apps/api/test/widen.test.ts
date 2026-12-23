@@ -255,6 +255,8 @@ describe('a field of study, and what a job is not (#942)', () => {
     'walk-in clinic nurse',
     'green card paralegal',
     'boston scientific engineer',
+    'georgia power',
+    'texas quality',
     'new york times engineer',
     'georgia tech engineering',
     'mobile testing',
@@ -367,4 +369,9 @@ describe('graduate schemes and kinds of contract (#945)', () => {
 it("writes a state's code so that it is read again (#954)", () => {
   expect(widened('ny data science', ['US'])).toBe('data science in NY');
   expect(widened('ny data science', ['IN'])).toBeUndefined();
+});
+
+it("leaves an employer's name, with the person's country known (#954)", () => {
+  for (const typed of ['georgia power', 'boston scientific', 'new york power', 'virginia tech'])
+    expect(widened(typed, ['US'])).toBeUndefined();
 });

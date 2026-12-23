@@ -511,6 +511,9 @@ const WORK_WORD = new RegExp(
   `^(?:${LEVEL}|${JOBS}|${FIELD}|(?:${WHO}|intern|lead|owner|master|writer|hacker|recruiter|accountant|operator|coach|dba|sre|swe|sde)s?|front|back|full|end|stack|help|desk|machine|learning|cyber|site|reliability|engineering|development|science|design|testing|administration|management|intelligence|artificial|generative|gen|llm|nlp|mlops|devsecops|finops|scrum|agile|big|bi|power|etl|sql|sap|erp|crm|node|vue|angular|typescript|kubernetes|terraform|linux|windows|desktop|computer|vision|deep|robotics|blockchain|penetration|information|assurance|quality|integration|principal|associate|of|and|&)$`,
   'i',
 );
+/** Those that alone may be an employer's: "Georgia Power". One of the others has to be there. */
+const VAGUE_WORD =
+  /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
@@ -528,7 +531,10 @@ export function placeLast(line: string, home: readonly string[]): string | undef
     // The filters are read after the work as well: "Seattle data science remote".
     const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
     if (work.length === 0 || IS_FIELD.test(said)) continue;
-    if (work.every((word) => WORK_WORD.test(word)) && placeAlone(said, home))
+    if (!work.every((word) => WORK_WORD.test(word))) continue;
+    // Two such words are the work again: "machine learning", "help desk".
+    if (work.length === 1 && VAGUE_WORD.test(work[0] ?? '')) continue;
+    if (placeAlone(said, home))
       return `${first}${words.slice(n).join(' ')} in ${inCodes(said, home) ?? said}`;
   }
   return undefined;
