@@ -1388,6 +1388,13 @@ describe('a role’s other names (#794)', () => {
     ['Data Modeller', 'Data Modeler', true],
     ['Optimization Scientist', 'Optimisation Scientist', true],
     ['Service Desk Analyst', 'Service Desk Engineer', true],
+    // #872
+    ['MTS', 'Member of Technical Staff, Sandbox', true],
+    ['Member of Technical Staff', 'Senior MTS, Inference', true],
+    ['Embedded Software Engineer', 'Senior Firmware Engineer', true],
+    ['Embedded Engineer', 'Firmware Engineer', true],
+    ['Firmware Engineer', 'Embedded Software Engineer', true],
+    ['Firmware Engineer', 'Software Engineer', false],
     ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],

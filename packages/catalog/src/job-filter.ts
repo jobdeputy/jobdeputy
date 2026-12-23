@@ -46,8 +46,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #843: 25 reads more kinds of work as who does them ("Software Development").
  * #860: 26 reads more roles by their other names ("Help Desk Technician").
  * #867: 27 reads British spellings as American ones ("Programme Manager").
+ * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
  */
-export const FILTER_VERSION = 27;
+export const FILTER_VERSION = 28;
 
 export type Seniority =
   | 'intern'
@@ -488,6 +489,7 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'generative artificial intelligence',
   },
   { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
+  { short: /\bmts\b/gi, long: 'member of technical staff' },
   { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
   { short: /\behs\b/gi, long: 'environmental health and safety' },
   { short: /\benvironment(?=,?\shealth\b)/gi, long: 'environmental' },
@@ -1572,6 +1574,10 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
   // Not the others' name: a grade is read only after the role's words ("… Technician I").
   ['Desktop Support', IT_SUPPORT],
+  // #872
+  ['Embedded Software Engineer', ['Firmware Engineer']],
+  ['Embedded Engineer', ['Firmware Engineer']],
+  ['Firmware Engineer', ['Embedded Software Engineer']],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
