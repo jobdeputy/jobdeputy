@@ -71,7 +71,7 @@ export function Hero({
           {SKY.map(([x, y, size, delay]) => (
             <span
               key={`${x}-${y}`}
-              className="absolute rounded-full bg-paper motion-safe:animate-[film-twinkle_2.6s_ease-in-out_infinite]"
+              className="absolute rounded-full bg-paper sm:motion-safe:animate-[film-twinkle_2.6s_ease-in-out_infinite]"
               style={{
                 left: `${x}%`,
                 top: `${y}%`,

@@ -294,6 +294,26 @@ test.describe('landing page', () => {
     expect(await lines.count()).toBe(before);
   });
 
+  test('on a phone the sections stand still as they scroll in, and the stars do not twinkle (#778)', async ({
+    page,
+  }) => {
+    test.skip((page.viewportSize()?.width ?? 0) >= 640, 'phones only');
+    // A section still rising under a button the page has just scrolled to kept that button moving,
+    // so taps (and Playwright's clicks) on the iPhone timed out waiting for it to settle.
+    const sections = page.locator('main section');
+    await expect(sections.first()).toBeAttached();
+    const names = await sections.evaluateAll((els) =>
+      els.map((el) => getComputedStyle(el).animationName),
+    );
+    expect(names.filter((name) => name.includes('flow-rise'))).toEqual([]);
+    const twinkling = await page
+      .locator('span.rounded-full.bg-paper')
+      .evaluateAll(
+        (els) => els.filter((el) => getComputedStyle(el).animationName.includes('film-twinkle')).length,
+      );
+    expect(twinkling).toBe(0);
+  });
+
   test('the free tools band comes right after how it works, shows the deputy at work, and opens the checker', async ({
     page,
   }) => {
