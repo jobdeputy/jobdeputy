@@ -260,7 +260,7 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
 
 /** #928: regions of the United States, by the states in them: a
  * state whose code is a word too ("in USA", "Austin or Dallas") by its name. */
-const REGIONS: readonly (readonly [RegExp, string, string])[] = [
+const REGIONS: readonly (readonly [RegExp, string, string, string?])[] = [
   [/^new england$/i, 'New England', 'CT Maine MA NH RI VT'],
   [
     /^(?:us )?east(?:ern)? coast$/i,
@@ -277,15 +277,26 @@ const REGIONS: readonly (readonly [RegExp, string, string])[] = [
     'Dallas-Fort Worth',
     'Dallas|near Dallas|Fort Worth|near Fort Worth',
   ],
+  // #953
+  [
+    /^(?:(?:new )?delhi ?[-/]? ?ncr|ncr[- ]delhi|(?:delhi )?national capital region)$/i,
+    'Delhi NCR',
+    'Delhi|New Delhi|Gurugram|Gurgaon|Noida|Greater Noida|Ghaziabad|Faridabad',
+    'IN',
+  ],
 ];
 
-function regionOf(typed: string): NamedAs | undefined {
+function regionOf(typed: string, home: readonly string[]): NamedAs | undefined {
   // "Midwest USA", "New England, United States".
-  const said = typed.replace(/,? (?:us|usa|united states)$/i, '');
-  const [, name, states] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
+  // "NCR" alone is an employer, but to a person in India.
+  const said =
+    home.includes('IN') && /^ncr$/i.test(typed)
+      ? 'Delhi NCR'
+      : typed.replace(/,? (?:us|usa|united states|india)$/i, '');
+  const [, name, states, country = 'US'] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
   if (!name || !states) return undefined;
   return {
-    country: 'US',
+    country,
     sure: true,
     name,
     region: '',
@@ -341,7 +352,7 @@ function endingPlace(
     if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
     const isIn = IN.test(before.at(-1) ?? '');
     around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
-    const area = regionOf(said);
+    const area = regionOf(said, home);
     if (area) {
       if (/^the$/i.test(before.at(-1) ?? '')) before.pop();
       if (isIn || /^on$/i.test(before.at(-1) ?? '')) before.pop();
@@ -544,6 +555,11 @@ export function readWish(
     .replace(NEAR_ME, (said, _at, line: string) =>
       // "Near ME" is Maine, unless the whole line is in capitals.
       said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+    )
+    // #953: all of it. Said first too: "pan India software engineer".
+    .replace(/^(.*?),? ?\b(?:pan|across)[- ]india\b(.*)$/i, '$1$2 in India')
+    .replace(/\b(?:blr|hyd)\b/gi, (said) =>
+      home.includes('IN') ? (/^blr$/i.test(said) ? 'Bangalore' : 'Hyderabad') : said,
     )
     .replace(HURRY_END, '')
     .replace(HURRY_START, '')

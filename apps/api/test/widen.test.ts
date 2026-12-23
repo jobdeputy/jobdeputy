@@ -283,6 +283,7 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['London graduate scheme', 'London entry level'],
     ['permanent London', 'London'],
     ['permanent DMV', 'jobs DMV'],
+    ['java developer c2h', 'java developer contract'],
     ['freelance DMV', 'jobs DMV contract'],
     ['freelance London', 'London contract'],
     ['software engineer internship or graduate scheme', 'software engineer internship'],

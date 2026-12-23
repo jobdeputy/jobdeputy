@@ -784,3 +784,30 @@ describe('a place alone (#952)', () => {
     },
   );
 });
+
+describe("India's words (#953)", () => {
+  it.each([
+    ['software engineer delhi ncr', 'software engineer', 'Delhi NCR'],
+    ['ncr software engineer', 'software engineer', 'Delhi NCR'],
+    ['software engineer blr', 'software engineer', 'Bengaluru'],
+    ['hyd', undefined, 'Hyderabad'],
+    ['software engineer pan india', 'software engineer', 'India'],
+    ['pan india software engineer', 'software engineer', 'India'],
+  ])('reads "%s"', (typed, query, place) => {
+    const { call, understood } = readWish(typed, ['IN']);
+    expect(call.query).toBe(query);
+    expect(call.country).toBe('IN');
+    expect(understood).toEqual({ place });
+  });
+
+  it('takes "Delhi NCR" for the cities around Delhi too', () => {
+    expect(readWish('jobs in Delhi NCR', ['IN']).call.place).toEqual(
+      expect.arrayContaining(['Delhi', 'Gurugram', 'Noida']),
+    );
+  });
+
+  it('leaves the short ones as typed elsewhere: NCR is an employer', () => {
+    for (const typed of ['NCR', 'software engineer ncr', 'blr', 'hyd'])
+      expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});
