@@ -15,6 +15,11 @@ describe('askedSkills (#909)', () => {
     ['go developer', ['Go'], 'developer'],
     ['terraform', ['Terraform'], ''],
     ['python jobs', ['Python'], ''],
+    ['jobs in python', ['Python'], ''],
+    ['jobs with python and sql', ['Python', 'SQL'], ''],
+    ['developer with python experience', ['Python'], 'developer'],
+    ['react js developer', ['React'], 'developer'],
+    ['node js developer', ['Node.js'], 'developer'],
     ['python developer at Snowflake', ['Python'], 'developer at Snowflake'],
     ['python jobs at Stripe', ['Python'], 'at Stripe'],
   ])('reads "%s"', (query, skills, rest) => {

@@ -13,6 +13,9 @@ const KINDS_OF_JOB = new Set([
   'SAP',
   'ServiceNow',
 ]);
+const KNOWING = new Set(['experience', 'skills', 'knowledge']);
+const JOINING = new Set(['and', 'with', 'in', 'using']);
+const JOBS = new Set('job jobs role roles position positions opening openings work'.split(' '));
 /** How each other skill is written, the longest first: "react native" is no "react". */
 const WAYS = Object.entries(IT_SKILLS)
   .filter(([name]) => !KINDS_OF_JOB.has(name))
@@ -42,18 +45,20 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   const [work = '', ...employer] = query.split(/ at /i);
   const skills = new Set<string>();
   // "Go" is a skill only before who writes it: descriptions, and people, use the word too.
-  let rest = work.replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang');
+  let rest = work
+    .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
+    .replace(/\b(node|react|vue|next|angular) js\b/gi, '$1js');
   for (const { name, pattern } of WAYS) {
     if (!pattern.test(rest)) continue;
     skills.add(name);
     rest = rest.replace(pattern, ' ');
   }
   if (skills.size === 0) return undefined;
-  const others = rest
-    .replace(/[\s,/&+]+/g, ' ')
-    .replace(/^ ?and | and ?$/gi, '')
-    .trim();
-  // "Python jobs" asks for nothing else.
-  const role = /^(?:(?:jobs?|roles?|positions?|openings?|work) ?)+$/i.test(others) ? '' : others;
+  // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.
+  const words = rest.split(/[\s,/&+]+/).filter((word) => word !== '');
+  if (KNOWING.has(words.at(-1)?.toLowerCase() ?? '')) words.pop();
+  while (JOINING.has(words[0]?.toLowerCase() ?? '')) words.shift();
+  while (JOINING.has(words.at(-1)?.toLowerCase() ?? '')) words.pop();
+  const role = words.every((word) => JOBS.has(word.toLowerCase())) ? '' : words.join(' ');
   return { skills: [...skills], rest: [role, ...employer].join(' at ').trim() };
 }

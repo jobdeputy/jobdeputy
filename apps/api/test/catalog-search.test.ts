@@ -236,6 +236,8 @@ describe('the catalog search (#608)', () => {
     expect(await found('python developer', true)).toEqual(['2', '1', '6']);
     expect(await found('python developer at Stripe', true)).toEqual(['6']);
     expect(await found('python jobs at Stripe', true)).toEqual(['6']);
+    // An "and" between two skills is no word of a title.
+    expect(await found('backend python and aws developer', true)).toEqual(['1']);
     expect(await found('kafka jobs', true)).toEqual(['6']);
     expect(await found('python and aws developer', true)).toEqual(['1']);
     expect((await found('python', true)).sort()).toEqual(['1', '2', '4', '6']);
