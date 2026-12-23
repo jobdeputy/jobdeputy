@@ -4,6 +4,7 @@ import {
   expectNoHorizontalScroll,
   FIRST_STEP,
   openHome,
+  TODAY_TITLE,
   tickTerms,
 } from './checks.ts';
 import { findBox, openPlace, openSettings } from './screens.ts';
@@ -144,8 +145,15 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   });
   await expectNoAccessibilityViolations(page);
   await page.getByRole('button', { name: 'Confirm and start searching' }).click();
-  // Matches (#52), where the app opens: at its own address, named in the tab, passing axe; empty,
-  // it points to Search.
+  // Today (#855), where the app opens: at its own address, named in the tab, passing axe.
+  await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeFocused();
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveTitle('Today · JobDeputy');
+  await expect(page.getByRole('button', { name: /^Keep this job: / }).first()).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
+  // Jobs for you (#52); empty, it points to Search.
+  await openPlace(page, 'Jobs');
   await expect(
     page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
   ).toBeFocused();

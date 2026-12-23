@@ -8,6 +8,7 @@ import {
   passResumeStep,
   serverWork,
   skipToReview,
+  TODAY_TITLE,
 } from './checks.ts';
 import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
@@ -138,8 +139,46 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toTermsMissing,
   },
-  // #52: Matches, where the app opens (empty, pointing to Search; #548: what the deputy looks for
-  // above it), and Search before any link.
+  // #855: Today, where the app opens: right after the set-up; one of each kind of item; nothing to
+  // do; and a part of it that didn't load.
+  {
+    name: 'today-first',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toToday,
+  },
+  {
+    name: 'today',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTodayFull,
+  },
+  {
+    name: 'today-new',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTodayNew,
+  },
+  {
+    name: 'today-nothing',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTodayNothing,
+  },
+  {
+    name: 'today-failed',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    before: applicationsDown,
+    steps: toTodayFailed,
+  },
+  // #52: Matches (empty, pointing to Search; #548: what the deputy looks for above it), and Search
+  // before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
   // #548: the empty Matches leads with what the deputy looks for; its job titles edited in place.
   {
@@ -1332,10 +1371,95 @@ async function toProfileEdit(page: Page) {
   await page.getByText('Enter the number, or clear the country code.').waitFor();
 }
 
-/** Set up and signed in: the app opens on Matches (#52), empty. */
+/** #855: set up and signed in: the app opens on Today, with open jobs that fit. */
+export async function toToday(page: Page) {
+  await toFinal(page);
+  await confirmProfile(page);
+  await keepShown(page);
+}
+
+async function keepShown(page: Page) {
+  await page
+    .getByRole('region', { name: 'New jobs that fit' })
+    .getByRole('button', { name: /^Keep this job: / })
+    .first()
+    .waitFor();
+  await page.getByText('Checking what needs you…').waitFor({ state: 'detached' });
+}
+
+/** #855: Today again, from the menu, all of it read. */
+export async function openToday(page: Page) {
+  await openPlace(page, 'Today');
+  await page.getByRole('heading', { level: 1, name: TODAY_TITLE }).waitFor();
+  await settled(page);
+  await page.getByText('Checking what needs you…').waitFor({ state: 'detached' });
+}
+
+/**
+ * #855: Today with one of each: a follow-up due and one ahead (at Acme), a résumé to review and
+ * new jobs (at Globex), and open jobs that fit in the room they leave.
+ */
+export async function toTodayFull(page: Page) {
+  await toApplicationsGroups(page);
+  await openTab(page, 'Find jobs');
+  await findBox(page).fill('boards.greenhouse.io/globex');
+  await page.getByRole('button', { name: 'Find jobs' }).click();
+  await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
+  await openTab(page, 'Jobs for you');
+  // Acme's three are applied to: these are Globex's.
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Get my application ready' }).click();
+  await serverWork(page, page.getByRole('button', { name: 'Review your résumé' }), 30_000);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await openToday(page);
+  await page.getByRole('button', { name: /^Review your résumé: / }).waitFor();
+}
+
+/** #855: Today with jobs kept, open ones in the room they leave, and a search still running. */
+export async function toTodayNew(page: Page) {
+  await toMatches(page);
+  await openTab(page, 'Find jobs');
+  await findBox(page).fill('still-crawling.example.com/careers');
+  await page.getByRole('button', { name: 'Find jobs' }).click();
+  await page.getByText('Reading still-crawling.example.com…').waitFor();
+  await openToday(page);
+  await page.getByText('Reading still-crawling.example.com…').waitFor();
+}
+
+/** #855: Today with nothing for the person: no jobs found, and no open ones for their job title. */
+export async function toTodayNothing(page: Page) {
+  await toSignedIn(page);
+  await page.getByRole('button', { name: 'Edit Target roles' }).click();
+  const roles = page.getByRole('form', { name: 'Target roles' });
+  await roles.getByRole('checkbox', { checked: true }).press(' ');
+  await roles.getByRole('combobox', { name: 'Job title' }).fill('Lighthouse keeper');
+  await roles.getByRole('button', { name: 'Add', exact: true }).click();
+  await roles.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Target roles' }).waitFor();
+  await openToday(page);
+  await page.getByText('Nothing needs you today.').waitFor();
+}
+
+/** #855: before the walk: the test build's applications don't load (DOWN_KEY in fake.ts). */
+export async function applicationsDown(page: Page) {
+  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-api.down', '/me/applications'));
+}
+
+/** #855: Today when the applications don't load (`applicationsDown` before). */
+export async function toTodayFailed(page: Page) {
+  await toFinal(page);
+  await confirmProfile(page);
+  await page.getByText('Your applications didn’t load.').waitFor();
+  await keepShown(page);
+}
+
+/** Set up and signed in, then Jobs for you from the menu (#52, #855), empty. */
 export async function toJobs(page: Page) {
   await toFinal(page);
   await confirmProfile(page);
+  await openPlace(page, 'Jobs');
+  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page.getByRole('link', { name: 'Go to Find jobs' }).waitFor();
   // #548: what the deputy looks for, read: its level, and its job titles' Edit.
   const card = page.getByRole('region', { name: 'What you are looking for' });
@@ -1362,7 +1486,7 @@ async function toFirstJobs(page: Page) {
 }
 
 /** A place in the menu (#853): beside the page, or on a phone the bar at the bottom. */
-export async function openPlace(page: Page, name: 'Jobs' | 'Applications' | 'You') {
+export async function openPlace(page: Page, name: 'Today' | 'Jobs' | 'Applications' | 'You') {
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name, exact: true })

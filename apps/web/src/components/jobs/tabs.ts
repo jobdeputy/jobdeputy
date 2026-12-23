@@ -1,7 +1,16 @@
 import { copy } from '@/copy/index.ts';
 
+/** #855: the deputy's briefing: what needs the person, new jobs that fit, and what waits. */
+export const TODAY_PAGE = { path: '/today', label: copy.nav.today } as const;
+
 /**
- * The tabs of Jobs (#52, #853): Jobs for you (the jobs found, where the app opens) and Find jobs
+ * Where the app opens: after signing in, after the set-up, and at an address that is no page. The
+ * one place that says so.
+ */
+export const HOME_PAGE = TODAY_PAGE;
+
+/**
+ * The tabs of Jobs (#52, #853): Jobs for you (the jobs found) and Find jobs
  * (links given, and their runs). Each is a page of its own, at its own address. Kept apart from
  * the components, so any of them can link to a tab.
  */
@@ -10,8 +19,8 @@ export const JOBS_TABS = [
   { path: '/search', label: copy.jobsTabs.search },
 ] as const;
 
-/** The tab the app opens on (#52): Jobs for you. */
-export const HOME_TAB = JOBS_TABS[0];
+/** Jobs for you (called Matches until #847). */
+export const MATCHES_TAB = JOBS_TABS[0];
 
 export const SEARCH_TAB = JOBS_TABS[1];
 
@@ -22,15 +31,18 @@ export const APPLICATIONS_TAB = { path: '/applications', label: copy.nav.applica
  * #121: a job open in Matches or Applications has its own address (`/matches/<jobId>`,
  * `/applications/<jobId>`), so Back closes it and a link can open it. The pages that open jobs.
  */
-const JOB_TABS: readonly string[] = [HOME_TAB.path, APPLICATIONS_TAB.path];
+const JOB_TABS: readonly string[] = [MATCHES_TAB.path, APPLICATIONS_TAB.path];
 
 /** The address of `jobId` open in the page at `path`. */
 export function jobPath(
-  path: typeof HOME_TAB.path | typeof APPLICATIONS_TAB.path,
+  path: typeof MATCHES_TAB.path | typeof APPLICATIONS_TAB.path,
   jobId: string,
 ): string {
   return `${path}/${encodeURIComponent(jobId)}`;
 }
+
+/** #855: at the end of an application's address: it opens at its follow-up. */
+export const FOLLOW_UP_HASH = '#follow-up';
 
 /** The ID of the job open at `path`, if any (one segment after a page that opens jobs). */
 export function jobAt(path: string): string | null {

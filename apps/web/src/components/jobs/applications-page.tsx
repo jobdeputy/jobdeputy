@@ -11,7 +11,13 @@ import { dayHere } from '@/components/jobs/job-text.ts';
 import { TableEmpty } from '@/components/jobs/jobs-table.tsx';
 import { SentWith } from '@/components/jobs/sent-with.tsx';
 import { isAppliedStage, StageSteps } from '@/components/jobs/stage-steps.tsx';
-import { APPLICATIONS_TAB, HOME_TAB, jobAt, jobPath } from '@/components/jobs/tabs.ts';
+import {
+  APPLICATIONS_TAB,
+  FOLLOW_UP_HASH,
+  jobAt,
+  jobPath,
+  MATCHES_TAB,
+} from '@/components/jobs/tabs.ts';
 import { ResumeMatch, RunsLeft, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
@@ -27,7 +33,7 @@ import {
   type JobSummary,
   setStage,
   stageGone,
-  useApplications,
+  useAllApplications,
   useJob,
 } from '@/lib/api/jobs.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
@@ -55,8 +61,8 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
 }
 
 /**
- * Every job applied to (#52, locked on the issue), 50 at a time with More applications, a card each
- * (#850, ApplicationCard) in three groups: Needs you, Waiting, Closed (`groupOf`), newest applied
+ * Every job applied to (#52, locked on the issue), read to the end by itself, 50 at a time (#869,
+ * `useAllApplications`), a card each (#850, ApplicationCard) in three groups: Needs you, Waiting, Closed (`groupOf`), newest applied
  * first in each (the server's order). Each card's stage is set in place (StageSteps).
  *
  * The headings and cards are one keyed list, not a list per group: a card whose stage moves it to
@@ -67,14 +73,13 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
  * it is as new or newer (`newest`), so a read that was on its way during a save never undoes it.
  * Stages saved here also go into the list's cache (by the same rule), so they show on coming
  * back to the tab. A saved stage is said out loud (a status line, once per choice), and shown with
- * Undo in a bar that stays at the screen's end; a failed one in an alert there. A job changed elsewhere meanwhile is read again, as it is now. Focus is never dropped: after
- * More applications it moves to the first new job's link, or to the heading when none came and
- * the button went; a list read again that leaves out what had it hands it to the heading.
+ * Undo in a bar that stays at the screen's end; a failed one in an alert there. A job changed elsewhere meanwhile is read again, as it is now. Focus is never dropped: a
+ * list read again that leaves out what had it hands it to the heading.
  */
 export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }) {
   const api = useApi();
   const queries = useQueryClient();
-  const apps = useApplications(pageSize);
+  const apps = useAllApplications(pageSize);
   // The stages saved here, by job: each row shows the newer of its own and this (`newest`).
   const [savedHere, setSavedHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
   // #555: the follow-ups saved here, by the same rule (`newestFollowUp`).
@@ -86,7 +91,6 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       ),
     [apps.data, savedHere, followUpsHere],
   );
-  const { isFetchingNextPage, hasNextPage } = apps;
   // #121: a card opens its job over the list, at its own address (`/applications/<jobId>`): the
   // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
   // rows (an older one, past the pages read) is read on its own, once Applications has been read
@@ -137,8 +141,11 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   useEffect(() => {
     if (left) close();
   }, [left, openId]);
-  // #850: what the card opened its job at (its follow-up, from its next thing).
-  const [openedAt, setOpenedAt] = useState<'follow-up' | undefined>(undefined);
+  // #850: what the card opened its job at (its follow-up, from its next thing). #855: Today's
+  // button opens it there too, by its address.
+  const [openedAt, setOpenedAt] = useState<'follow-up' | undefined>(() =>
+    openId !== null && window.location.hash === FOLLOW_UP_HASH ? 'follow-up' : undefined,
+  );
   /** A card: opens its job, at its own address, over Applications. */
   function show(job: JobSummary, at?: 'follow-up') {
     closed.current = null;
@@ -192,29 +199,6 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     /** #555: whose follow-up may not have saved, which saving it clears. */
     followUp?: string | undefined;
   } | null>(null);
-  // After More applications: where the focus goes once that read ends, however it ended.
-  const firstNew = useRef<number | null>(null);
-  // Only once a read of the next page has run and ended (not on a render before it starts).
-  const readingNext = useRef(false);
-  useEffect(() => {
-    if (isFetchingNextPage) {
-      readingNext.current = true;
-      return;
-    }
-    if (!readingNext.current) return;
-    readingNext.current = false;
-    const wanted = firstNew.current;
-    firstNew.current = null;
-    if (wanted === null || !rows) return;
-    if (rows[wanted]) {
-      // The first of the new ones as shown: they may be in any group.
-      const fresh = new Set(rows.slice(wanted).map((job) => job.jobId));
-      const titles = section.current?.querySelectorAll<HTMLElement>('[data-job-id]') ?? [];
-      [...titles].find((title) => fresh.has(title.dataset.jobId ?? ''))?.focus();
-    } else if (!hasNextPage) {
-      heading.current?.focus();
-    }
-  }, [rows, isFetchingNextPage, hasNextPage]);
   // What had the focus in the list: if a read again leaves it out, the heading takes it.
   const lastFocused = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -303,7 +287,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   function failed(job: JobSummary, error: unknown) {
     const changed = stageGone(error);
     // Changed elsewhere: Applications as it is now (the job may have left it). Not over a read
-    // on its way (More applications): after it, as that read may have started before the change.
+    // on its way (the next page): after it, as that read may have started before the change.
     if (changed) {
       const again = { queryKey: applicationsKey };
       void queries
@@ -319,7 +303,6 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     setFailure((was) => ({ words: fill(words, named(job)), count: (was?.count ?? 0) + 1 }));
   }
   const refreshing = apps.isFetching && !apps.isFetchingNextPage;
-  const moreFailed = apps.isFetchNextPageError && !apps.isFetchingNextPage;
   /**
    * #125: a file of the row didn't download: said in the page's alert, as a stage that failed
    * (a stage's words still waiting to be read out are left to be read).
@@ -346,7 +329,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         : was,
     );
     say(words);
-    // A read on its way (More applications) may write back pages read before the save: read
+    // A read on its way (the next page) may write back pages read before the save: read
     // again after it, so the row keeps what was saved.
     sentStale();
   }
@@ -412,7 +395,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         >
           {text.groups[group]}{' '}
           <span className="text-sm font-[650] text-muted-foreground tabular-nums">
-            {/* Older ones not loaded yet may be in it too. */}
+            {/* Older ones still being read may be in it too. */}
             {apps.hasNextPage ? fill(text.someCount, { count }) : count}
           </span>
         </h3>,
@@ -457,7 +440,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         {said}
       </p>
       <QueryRegion
-        // More applications says its own wait on its button, not "Updating…" over the cards.
+        // The next pages say their own wait under the cards, not "Updating…" over them.
         query={{ ...apps, isFetching: refreshing }}
         skeleton={{ kind: 'cards', rows: 3 }}
         label={text.loading}
@@ -484,7 +467,10 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
                   // An empty Applications points to Matches, where jobs are applied to.
                   action={
                     <Button asChild variant="outline">
-                      <a href={HOME_TAB.path} onClick={(event) => followLink(event, HOME_TAB.path)}>
+                      <a
+                        href={MATCHES_TAB.path}
+                        onClick={(event) => followLink(event, MATCHES_TAB.path)}
+                      >
                         {text.toMatches}
                       </a>
                     </Button>
@@ -492,31 +478,20 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
                 />
               </div>
             )}
-            {apps.hasNextPage && (
-              <div className="grid justify-items-start">
-                <Button
-                  variant="outline"
-                  pending={apps.isFetchingNextPage}
-                  pendingLabel={text.loadingMore}
-                  // Not while the pages are read again: the next one would follow the old ones.
-                  aria-disabled={refreshing}
-                  onClick={() => {
-                    if (refreshing) return;
-                    firstNew.current = rows?.length ?? 0;
-                    void apps.fetchNextPage({ cancelRefetch: false });
-                  }}
-                >
-                  {text.more}
-                </Button>
-              </div>
-            )}
-            <p
-              key={apps.errorUpdateCount}
-              role="alert"
-              className={moreFailed ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}
-            >
-              {moreFailed ? text.moreFailed : ''}
+            {/* #869: the older ones, read by themselves: said quietly, and why if they stop. */}
+            <p role="status" className="m-0 text-sm text-muted-foreground empty:hidden">
+              {apps.loadingRest ? text.loadingRest : ''}
             </p>
+            {apps.restFailed && (
+              <LoadFailed
+                key={apps.errorUpdateCount}
+                error={apps.error}
+                message={text.restFailed}
+                retry={text.retry}
+                onRetry={apps.retryRest}
+                retrying={apps.isFetching}
+              />
+            )}
           </div>
         )}
       </QueryRegion>

@@ -28,7 +28,7 @@ import {
 } from '@/components/jobs/jobs-table.tsx';
 import { MatchPane } from '@/components/jobs/match-pane.tsx';
 import { shownSponsorship, sponsorShort, useSponsorNeeds } from '@/components/jobs/sponsor-text.ts';
-import { HOME_TAB, jobAt, jobPath, SEARCH_TAB } from '@/components/jobs/tabs.ts';
+import { jobAt, jobPath, MATCHES_TAB, SEARCH_TAB } from '@/components/jobs/tabs.ts';
 import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -233,7 +233,7 @@ export function MatchesList({
   function close() {
     if (openId === null || closed.current === openId) return;
     closed.current = openId;
-    leaveTo(HOME_TAB.path);
+    leaveTo(MATCHES_TAB.path);
   }
   /**
    * The sheet gone: a line saying a job left takes the focus if it was waiting for it; else the
@@ -259,7 +259,7 @@ export function MatchesList({
   function show(job: JobSummary) {
     setNotice(null);
     closed.current = null;
-    navigate(jobPath(HOME_TAB.path, job.jobId), { stacked: true });
+    navigate(jobPath(MATCHES_TAB.path, job.jobId), { stacked: true });
   }
   /**
    * A job out of Matches: marked applied here, or found applied elsewhere (or gone) when this

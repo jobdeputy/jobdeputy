@@ -31,6 +31,7 @@ sequenceDiagram
 - A sign-in that comes back unfinished (`?error=`, or no sign-in to finish) shows the bar saying so; Try again goes the same way in (log in or create an account, kept in sessionStorage). Back from the sign-in page brings the landing page back with its button ready.
 - Back from the callback is a fresh page load: focus starts at the top, as on any load.
 - **The page asked for (#180):** opened signed out at one of the app's pages (a job's link, `/matches/<jobId>`), its address (path, query and fragment) is kept in sessionStorage (`jobdeputy.return-to`) before the landing takes the address to `/`; a reload of the landing keeps it, a signed-in load or one at another address forgets it, and a sign-in that finishes lands there, once. Only an app page's path is kept (`isAppPage`); when followed, it is checked again: one leading slash, no `//` or `\`, the same origin, and an app page, so no other site's address can come back from it (no open redirect).
+- **Otherwise** a sign-in, and a set-up just finished, opens Today (`/today`, #855), as does an address that is no page (`HOME_PAGE`).
 - The person's email comes from the ID token (`email` scope); managed login gives no login ID.
 
 ## Continue with Google (#31)

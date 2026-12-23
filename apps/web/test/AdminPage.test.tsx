@@ -4,7 +4,7 @@ import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { ApiClient } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -17,7 +17,7 @@ async function open(admin: boolean, api: ApiClient = createFakeApi({ delay: 0, c
   window.history.replaceState(null, '', '/');
   await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
   await renderApp(auth, {}, api);
-  await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+  await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
   const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
   fireEvent.click(menu.getByRole('link', { name: 'Settings' }));
   await screen.findByRole('heading', { level: 1, name: 'Settings' });

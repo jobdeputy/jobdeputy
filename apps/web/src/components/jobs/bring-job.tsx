@@ -6,7 +6,7 @@ import { Field, TextAreaField } from '@/components/auth/fields.tsx';
 import { refusal } from '@/components/jobs/find-errors.ts';
 import { withScheme } from '@/components/jobs/find-input.ts';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
-import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
+import { jobPath, MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type BroughtJob, bringJob, runsKey, useCrawl } from '@/lib/api/crawls.ts';
@@ -128,8 +128,8 @@ export function BroughtOutcome({
           </p>
           <Button asChild variant="outline">
             <a
-              href={jobPath(HOME_TAB.path, sent.jobId)}
-              onClick={(event) => followLink(event, jobPath(HOME_TAB.path, sent.jobId))}
+              href={jobPath(MATCHES_TAB.path, sent.jobId)}
+              onClick={(event) => followLink(event, jobPath(MATCHES_TAB.path, sent.jobId))}
             >
               {text.open}
             </a>
