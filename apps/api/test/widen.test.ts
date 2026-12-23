@@ -446,6 +446,8 @@ describe('a job without its skills, the last try (#958)', () => {
     ['apache spark data engineer', 'data engineer'],
     ['data engineer, remote, spark', 'data engineer, remote'],
     ['data engineer - aws', 'data engineer'],
+    ['aws data engineer $100k - $120k', 'data engineer $100k - $120k'],
+    ['remote, spark, data engineer', 'remote, data engineer'],
     ['data engineer, remote, aws, in Seattle', 'data engineer, remote, in Seattle'],
     ['data engineer (aws) in Seattle', 'data engineer in Seattle'],
     ['front end developer react', 'front end developer'],

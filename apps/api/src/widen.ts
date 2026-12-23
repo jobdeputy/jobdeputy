@@ -364,7 +364,7 @@ const MORE_SKILLS =
 export function withoutSkills(typed: string, home: readonly string[] = []): string | undefined {
   // The search reads no such signs either: "data engineer (AWS)", "data engineer - AWS".
   const line = typed
-    .replace(/[()[\]]| [-–|] /g, ' ')
+    .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
     .split(/\s+/)
     .join(' ')
     .trim();
@@ -375,6 +375,7 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
       .split(/\s+/)
       .join(' ')
       .replace(/(?:(?:,| (?:with|and|in|using))\s*){1,3}$/i, '')
+      .replace(/^[ ,]+/, '')
       .trim();
     const asked = askedSkills(left);
     // A clearance is asked of the person: a job without it is another job.
