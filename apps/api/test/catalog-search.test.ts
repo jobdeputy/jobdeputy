@@ -581,6 +581,28 @@ describe('the catalog search (#608)', () => {
     ).toEqual([]);
   });
 
+  it('finds the same jobs for "architects" as for "architect" (#823)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Solutions Architect' }),
+          line('2', { title: 'Solution Architect, Retail' }),
+          line('3', { title: 'Cybersecurity Engineer' }),
+          line('4', { title: 'Security Engineering Manager' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of [
+      'solutions architect',
+      'Solutions Architects',
+      'solutions architects jobs',
+    ])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['security engineer', 'security engineers'])
+      expect(await found(query), query).toEqual(['3', '4']);
+  });
+
   it('adds no other work when it reads the words another way (#809)', async () => {
     const { search } = searcher(
       published({
