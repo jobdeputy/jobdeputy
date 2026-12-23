@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { edgeColour } from '../src/components/landing/strips.tsx';
+import { chipColours, edgeColour } from '../src/components/landing/strips.tsx';
 import { renderApp } from './render-app.tsx';
 
 afterEach(cleanup);
@@ -86,15 +86,17 @@ describe('App (landing sections)', () => {
     expect(edgeColour(undefined)).toBeUndefined();
   });
 
-  it('gives no chip in the AI strip a black top edge', async () => {
+  it('colours each AI chip all the way round in its app’s colour, never black', async () => {
     await renderApp();
     const strip = document.getElementById('integrations') as HTMLElement;
-    const edges = [...strip.querySelectorAll<HTMLElement>('[style*="border-top-color"]')].map(
-      (chip) => chip.style.borderTopColor,
-    );
-    expect(edges.length).toBeGreaterThan(0);
-    for (const edge of edges)
-      expect(edge).not.toMatch(/^(rgb\((0|13|27), (0|13|26), (0|13|24)\)|#0d0d0d|#000000)$/i);
+    // jsdom drops color-mix() styles, so the chips are found by their border (chipColours, tested
+    // below, gives the colours).
+    const chips = [...strip.querySelectorAll<HTMLElement>('[class*="border-[1.5px]"]')];
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.className).not.toContain('border-t-[3px]');
+      expect(chip.getAttribute('style') ?? '').not.toMatch(/#0d0d0d|#000000|#1b1a18/i);
+    }
   });
 
   it('lets the strips’ chip shadows fade out instead of ending in a hard line', async () => {
@@ -106,5 +108,13 @@ describe('App (landing sections)', () => {
       expect(strip.className).toMatch(/(^|\s)-mb-\d+(\s|$)/);
       expect(strip.className).not.toMatch(/(^|\s)py-2(\s|$)/);
     }
+  });
+
+  it('tints a chip faintly in its app’s colour, with a softer border of it', () => {
+    expect(chipColours('#4285F4')).toEqual({
+      borderColor: 'color-mix(in srgb, #4285F4 55%, transparent)',
+      backgroundColor: 'color-mix(in srgb, #4285F4 5%, white)',
+    });
+    expect(chipColours(undefined)).toBeUndefined();
   });
 });

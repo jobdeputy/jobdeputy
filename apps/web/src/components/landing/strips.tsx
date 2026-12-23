@@ -3,6 +3,15 @@ import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { ASSISTANT_THEMES, COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logos.ts';
 
+/** A chip's colours from its app's: a soft border all the way round and a faint tint inside. */
+export function chipColours(colour: string | undefined) {
+  if (!colour) return undefined;
+  return {
+    borderColor: `color-mix(in srgb, ${colour} 55%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${colour} 5%, white)`,
+  };
+}
+
 /**
  * A chip's top edge: its app's colour, but a near-black brand (ChatGPT's) in a soft grey, so no
  * black bar slides along the strip and smears where the strip fades at its edges.
@@ -53,11 +62,12 @@ export function IntegrationsStrip() {
           return {
             key: ask,
             // What someone asks, and the app they ask it in: the deputy works where they are. Each
-            // chip carries its app's colour on its top edge (a black brand's in a soft grey).
+            // chip carries its app's colour all the way round, softly, and a faint tint of it inside (a
+            // black brand's in a soft grey).
             content: (
               <span
-                style={{ borderTopColor: edgeColour(logo?.color) }}
-                className="grid gap-0.5 rounded-2xl border border-t-[3px] border-line-soft bg-white px-3.5 pt-1.5 pb-2 shadow-[0_8px_22px_rgba(55,48,36,0.10)]"
+                style={chipColours(edgeColour(logo?.color))}
+                className="grid gap-0.5 rounded-2xl border-[1.5px] border-line-soft bg-white px-3.5 pt-1.5 pb-2 shadow-[0_8px_22px_rgba(55,48,36,0.10)]"
               >
                 <span className="flex items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink">
                   {logo && <LogoMark logo={logo} className="size-4" />}
