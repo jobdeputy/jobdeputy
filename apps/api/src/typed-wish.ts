@@ -21,16 +21,16 @@ export interface Understood {
   place?: string;
 }
 
-/** Not the work itself ("Remote Sensing Engineer"), nor the company called Remote. */
+/** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
 const REMOTE =
-  /(?<!\bat )\b(?:(?:fully )?remote(?: only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|support|pilots?|operat\w+|hands|control\w*|sites?|infrastructure|patient|proctor\w*)\b)/i;
-const JUNIOR = /\b(?:entry[ -]level|early[ -]career|junior|jr)\b\.?/i;
-/** Not "no visa sponsorship", nor the work of a "Sponsorship Manager". */
+  /(?<!\b(?:at|not|no|non)[ -](?:fully )?)\b(?:(?:fully )?remote(?: only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|support|pilots?|operat\w+|hands|control\w*|sites?|infrastructure|patient|proctor\w*)\b)/i;
+const JUNIOR = /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|junior|jr)\b\.?/i;
+/** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
-  /(?<!\b(?:no|not|without|need|needs) )(?:\b(?:with|offering|offers) )?\b(?:(?:h-?1b )?visa sponsor(?:ship|s)?|h-?1b(?: sponsor(?:ship|s)?)?)\b(?! (?:managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?))/i;
+  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:needs?|requires?) )?(?:h-?1b )?)(?:\b(?:with|offering|offers|needs?|requires?|requiring) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
 /** The most words of a place: "in Salt Lake City UT". */
 const PLACE_WORDS = 4;
-const NEAR = /^(?:in|near|around)$/i;
+const IN = /^(?:in|near|around)$/i;
 
 const SIGNS = new Set(' ,;|–-');
 
@@ -50,6 +50,8 @@ interface Named {
   name: string;
   /** The region it is, or lies in; a country has none. */
   region?: string;
+  /** It is that region itself: a state, not a city in one. */
+  whole?: true;
 }
 
 interface NamedAs extends Named {
@@ -74,11 +76,21 @@ for (const pack of COUNTRY_PACKS) {
   if (country === 'US') add('SF', { country, name: 'San Francisco', region: 'CA' });
   for (const { name, region = '' } of pack.areas) add(name, { country, name, region });
   for (const { id, name, aliases = [] } of pack.regions) {
-    for (const written of [name, ...aliases]) add(written, { country, name, region: id });
+    for (const written of [name, ...aliases])
+      add(written, { country, name, region: id, whole: true });
   }
   for (const written of new Set([...pack.names, country])) {
     add(written, { country, name: pack.names[0] ?? country });
   }
+}
+
+/** A place as the search takes it; of several, any will do. */
+function asked(said: string, { country, name, region, whole }: Named, sure: boolean): string[] {
+  // Beside its state or country, that one: "Austin, TX"; "Texas, USA" is "TX".
+  if (sure) return [whole ? (region ?? name) : country === 'US' ? `${name}, ${region}` : name];
+  // "Bangalore" is "Bengaluru" in some jobs. But "Washington" is a state besides "Washington DC".
+  const isState = PLACES.get(placeKey(name))?.some((place) => place.whole);
+  return whole || isState ? [said] : [...new Set([said, name])];
 }
 
 /**
@@ -90,10 +102,7 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
     const near = places.filter(({ country }) => home.includes(country));
     const [first, ...others] = near.length > 0 ? near : places;
     if (!first || others.some(({ country }) => country !== first.country)) return undefined;
-    // "Bangalore" is "Bengaluru" in some jobs: either will do. Beside its state, that one city.
-    const alone = [...new Set([said, first.name])];
-    const place = first.country === 'US' ? [`${first.name}, ${first.region}`] : [first.name];
-    return { ...first, sure, asked: sure ? place : alone };
+    return { ...first, sure, asked: asked(said, first, sure) };
   };
   const alone = PLACES.get(placeKey(said));
   if (alone) return pick(alone, false);
@@ -118,26 +127,34 @@ function endingPlace(text: string, home: readonly string[]) {
   for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
     const said = words.slice(-n).join(' ');
     const before = words.slice(0, -n);
-    const the = /^(?:the|greater)$/i.test(before.at(-1) ?? '') && NEAR.test(before.at(-2) ?? '');
-    if (the) before.pop();
-    const isIn = NEAR.test(before.at(-1) ?? '');
+    // "Near Seattle" and "Greater Seattle" are the cities around it too.
+    let around = /^greater$/i.test(before.at(-1) ?? '');
+    if (around) before.pop();
+    if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
+    const isIn = IN.test(before.at(-1) ?? '');
+    around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
     // A state's code only as one is written: "in WA", not "in or".
     const state =
       isIn && /^[A-Z]{2}$/.test(said)
         ? home.find((country) => regionNamed(country, said) !== undefined)
         : undefined;
     const place = state
-      ? { country: state, name: said, region: said, sure: true, asked: [said] }
+      ? { country: state, name: said, region: said, whole: true, sure: true, asked: [said] }
       : placeNamed(said, home);
     if (!place) continue;
-    if (isIn) before.pop();
+    if (isIn) {
+      before.pop();
+      if (/^not$/i.test(before.at(-1) ?? '')) return undefined;
+    }
     // Without "in" it may be the end of a name: "Bank of America", "Air India", "Project Phoenix".
     else if (/^of$/i.test(before.at(-1) ?? '')) return undefined;
     else if (!place.sure && !/^(?:uk|UK|usa|USA|US|sf|SF)$/.test(said)) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
     const rest = spaced(before.join(' '));
-    return rest === '' ? undefined : { rest, place };
+    if (rest === '') return undefined;
+    const near = around && !place.whole ? place.asked.map((one) => `near ${one}`) : [];
+    return { rest, place: { ...place, asked: [...place.asked, ...near] } };
   }
   return undefined;
 }
