@@ -187,6 +187,8 @@ describe('a field of study, and what a job is not (#942)', () => {
     ['computer science jobs', 'software developer'],
     ['jobs for computer science majors', 'software developer'],
     ['remote coding jobs', 'remote software developer'],
+    ['jobs for cs grads', 'software developer entry level'],
+    ['software engineer walk in interview today', 'software engineer'],
     ['software engineer not remote', 'software engineer onsite'],
     ['software engineer visa transfer', 'software engineer visa sponsorship'],
     ['software engineer h1b transfer', 'software engineer visa sponsorship'],
@@ -197,6 +199,16 @@ describe('a field of study, and what a job is not (#942)', () => {
     ['software engineer walk in interview', 'software engineer'],
   ])('reads "%s" as "%s"', (typed, line) => {
     expect(widened(typed)).toBe(line);
+  });
+
+  it('asks for six figures, except in India', () => {
+    expect(widened('software engineer six figures', ['US'])).toBe('software engineer over 100k');
+    expect(widened('software engineer six figures', ['IN'])).toBe('software engineer');
+    const over = widened('software engineer over six figures', ['US']) ?? '';
+    expect(readWish(over, ['US']).call).toMatchObject({
+      query: 'software engineer',
+      minPay: { amount: 100_000 },
+    });
   });
 
   it.each([

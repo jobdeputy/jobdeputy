@@ -11,7 +11,7 @@ const UNLISTED = [
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid)|world-?wide)\b/gi,
-  /,? ?\b(?:with )?walk[- ]?ins?(?: (?:interviews?|drives?))?$/gi,
+  /,? ?\b(?:with )?walk[- ]?ins?(?: (?:interviews?|drives?))?\s*$/gi,
   /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
@@ -93,7 +93,7 @@ const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #942: a field of study, or what is done all day, for the job itself. */
 const CODING_JOBS =
-  /\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|graduates?|grads?)|computer science|coding|programming))\b/gi;
+  /\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|(graduates?|grads?))|computer science|coding|programming))\b/gi;
 /** Never just left out: the jobs found would be the ones not wanted. */
 const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b(?: (?:jobs?|work)\b)?/gi;
 /** A visa another employer takes over, and the step after it. */
@@ -113,7 +113,7 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
  * or nothing else.
  */
-export function widened(query: string): string | undefined {
+export function widened(query: string, home: readonly string[] = []): string | undefined {
   // The search reads no brackets either: "engineer (no C2C)".
   const typed = query
     .replace(/[()[\]]/g, ' ')
@@ -155,7 +155,14 @@ export function widened(query: string): string | undefined {
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   line = line.replace(NOT_REMOTE, 'onsite').replace(VISA_TRANSFER, 'visa sponsorship');
-  const isSixFigures = take(SIX_FIGURES);
+  // A bare amount says no pay in India: thousands or lakhs.
+  const isSixFigures = take(SIX_FIGURES) && home[0] !== 'IN';
+  // Before "grads" goes, which is the level: "jobs for CS grads".
+  if (!OTHER_TRADE.test(line)) {
+    line = line.replace(CODING_JOBS, (_, grads?: string) =>
+      grads ? 'software developer graduate' : 'software developer',
+    );
+  }
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
@@ -165,7 +172,6 @@ export function widened(query: string): string | undefined {
   const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
   const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
   if (!OTHER_TRADE.test(line)) {
-    line = line.replace(CODING_JOBS, 'software developer');
     line = line.replace(
       PROGRAMMER,
       (_, many: string, at: number, whole: string) =>
