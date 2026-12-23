@@ -1,6 +1,6 @@
 import { DeputyWorking } from '@/components/deputy/deputy-working.tsx';
 import { linkError } from '@/components/jobs/find-errors.ts';
-import { HOME_TAB } from '@/components/jobs/tabs.ts';
+import { MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Progress } from '@/components/ui/progress.tsx';
@@ -85,7 +85,7 @@ export function CrawlProgress({ crawl }: { crawl: Crawl | null }) {
       {/* #52: the jobs found are in the Matches tab. */}
       {!working && foundJobs(crawl) && (
         <Button asChild variant="outline" className="mt-4 justify-self-start">
-          <a href={HOME_TAB.path} onClick={(event) => followLink(event, HOME_TAB.path)}>
+          <a href={MATCHES_TAB.path} onClick={(event) => followLink(event, MATCHES_TAB.path)}>
             {text.result.toMatches}
           </a>
         </Button>

@@ -566,6 +566,7 @@ export function createFakeApi({
       await new Promise((resolve) => setTimeout(resolve, delay));
       const me = await user();
       if (!me) throw new ApiError('signed-out', { status: 401 });
+      if (isDown(path)) throw new ApiError('server', { status: 503 });
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
@@ -1664,7 +1665,11 @@ export function createFakeApi({
         );
         const title = mine[0]?.title;
         return {
-          jobs: title ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })) : [],
+          // #855: nobody is hiring lighthouse keepers.
+          jobs:
+            title && !/lighthouse/i.test(title)
+              ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) }))
+              : [],
         } as T;
       }
       if (path.startsWith('/me/employer-links?') && method === 'GET') {
@@ -1996,6 +2001,17 @@ const FAKE_WORKDAY_PAGES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * #855: the test build's switch for a read that fails (screenshots, e2e): the start of its path, such
+ * as `/me/applications`; removed, it answers again.
+ */
+const DOWN_KEY = 'jobdeputy.fake-api.down';
+
+function isDown(path: string): boolean {
+  const down = globalThis.sessionStorage?.getItem(DOWN_KEY);
+  return !!down && path.startsWith(down);
+}
+
+/**
  * The companies the fake's finished crawls found (#49), newest crawl first, one per link:
  * named from the link ("boards.greenhouse.io/acme" is Acme), with three jobs, ranked. A link with
  * "no-ai" in it was ranked without AI (no scores); "nothing-fits" found none that fit.
@@ -2004,15 +2020,21 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
   const seen = new Set<string>();
   const companies: Record<string, unknown>[] = [];
   // #50: a list run's companies, each as its own crawl once read (the last one's read failed).
-  const crawled = views.flatMap((view) => {
+  const crawlsOf = (view: Record<string, unknown>) => {
     if (view.kind !== 'list') return [view];
     const list = view.list as { companies: { url: string }[]; ended: number } | undefined;
     const read = Math.min(list?.ended ?? 0, FAKE_LIST_COMPANIES.length - 1);
     return (list?.companies ?? [])
       .slice(0, read)
       .map((company) => ({ status: 'succeeded', url: company.url, createdAt: view.createdAt }));
-  });
-  for (const crawl of crawled) {
+  };
+  // Each company's number, in the order they were first read: its jobs keep their IDs (and the
+  // stage they are at) when another company is read later (#855).
+  const numbers = new Map<string, number>();
+  for (const { url } of views.toReversed().flatMap<Record<string, unknown>>(crawlsOf)) {
+    if (!numbers.has(String(url))) numbers.set(String(url), numbers.size);
+  }
+  for (const crawl of views.flatMap<Record<string, unknown>>(crawlsOf)) {
     if (crawl.status !== 'succeeded' || /nothing-fits/i.test(String(crawl.url))) continue;
     const url = new URL(String(crawl.url));
     const slug = url.pathname.split('/').filter(Boolean)[0] ?? url.hostname.split('.')[0] ?? 'x';
@@ -2036,7 +2058,7 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
       companyKey: key,
       ...named,
       jobs: FAKE_JOBS.map((job, i) => ({
-        jobId: `${String(companies.length)}${String(i)}`.padEnd(32, 'a'),
+        jobId: `${String(numbers.get(String(crawl.url)))}${String(i)}`.padEnd(32, 'a'),
         title: job.title,
         companyKey: key,
         ...named,

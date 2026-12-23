@@ -1371,6 +1371,8 @@ export const en = {
     menuTitle: 'Menu',
     /** The sidebar's foot: who is signed in. */
     signedInAs: 'Signed in as',
+    /** #855: where the app opens. */
+    today: 'Today',
     jobs: 'Jobs',
     applications: 'Applications',
     you: 'You',
@@ -1605,7 +1607,86 @@ export const en = {
       none: 'Not known',
     },
   },
-  /** The Jobs for you tab (#52, at /matches), where the app opens: the best jobs at each company. */
+  /**
+   * #855: Today, where the app opens: the deputy's briefing, in fixed sentences (no AI call), then
+   * what needs the person, new jobs that fit, and what waits.
+   */
+  today: {
+    greetings: { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
+    /** The page's title: the greeting, with the person's first name when it is known. */
+    named: '{greeting}, {name}.',
+    unnamed: '{greeting}.',
+    checking: 'Checking what needs you…',
+    /** The sentences, the most urgent first; three at most, and only the ones that are true. */
+    sentences: {
+      due: {
+        one: '1 application needs you: follow up with {company} today.',
+        other: '{count} applications need you: follow up today.',
+      },
+      review: {
+        one: 'A résumé is ready for you to review.',
+        other: '{count} résumés are ready for you to review.',
+      },
+      apply: {
+        one: 'You’re ready to apply for 1 job.',
+        other: 'You’re ready to apply for {count} jobs.',
+      },
+      found: {
+        one: 'I found 1 job that fits you.',
+        other: 'I found {count} jobs that fit you.',
+      },
+      waiting: {
+        one: '1 application is waiting on the employer.',
+        other: '{count} applications are waiting on the employer.',
+      },
+      /** The same, when one of them is an offer: that one waits for the person. */
+      inProgress: {
+        one: '1 application is in progress.',
+        other: '{count} applications are in progress.',
+      },
+    },
+    nothing: 'Nothing needs you today.',
+    /** Part of the page failed: what is said above it may not be all. */
+    partly: 'Part of this page didn’t load, so there may be more.',
+    toSearch: 'Find jobs',
+    retry: 'Try again',
+    loading: 'Loading what is new for you',
+    review: {
+      title: 'For you to review',
+      /** What each item is, after its company. */
+      due: 'Applied {date}',
+      resume: 'Résumé ready to review',
+      draft: '{name} drafted your résumé',
+      ready: 'Ready to apply',
+      /** Its one button: it opens the job, where the step is taken. */
+      reviewResume: 'Review your résumé',
+      reviewDraft: 'Review the draft',
+      apply: 'Apply',
+      seeDue: 'See all applications',
+    },
+    found: {
+      title: 'New jobs that fit',
+      /** Kept or posted in the last 7 days. */
+      fresh: 'New',
+      jobsFailed: 'Your jobs didn’t load.',
+      openFailed: 'Open jobs that fit didn’t load.',
+      seeAll: 'See all in Jobs for you',
+    },
+    waiting: {
+      title: 'Waiting',
+      /** A next step that is not a day to follow up on: in interviews, or an offer. */
+      open: 'Open application',
+      /** A résumé being made: nothing to do yet. */
+      tailoring: 'Getting your résumé for {company} ready…',
+      failed: 'Your applications didn’t load.',
+      seeAll: 'See all applications',
+    },
+    /** Under a list cut at its most: how much of it shows. */
+    shown: 'Showing {shown} of {count}.',
+    shownDue: 'Showing {shown} of {count} to follow up on.',
+    shownJobs: 'Showing {shown} of {count} jobs.',
+  },
+  /** The Jobs for you tab (#52, at /matches): the best jobs at each company. */
   matchesPage: {
     title: 'The best jobs at each company.',
     intro: 'The 3 roles that fit you best at each company your deputy has read.',
@@ -2236,9 +2317,9 @@ export const en = {
       emptyLine: 'When you mark a job as applied in Jobs for you, it moves here.',
       /** The empty Applications tab points to Jobs for you. */
       toMatches: 'Go to Jobs for you',
-      more: 'More applications',
-      loadingMore: 'Loading more…',
-      moreFailed: 'More applications didn’t load. Press More applications to try again.',
+      /** #869: past the first 50, while the rest are read by themselves. */
+      loadingRest: 'Loading the rest…',
+      restFailed: 'The rest of your applications didn’t load.',
       /** #850: on a card, before the day it was applied to. */
       applied: 'Applied',
       /** #850: the groups, each with its count ("3+" while older applications aren’t loaded). */

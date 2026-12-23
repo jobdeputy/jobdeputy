@@ -9,7 +9,7 @@ import {
   reportContext,
 } from '../src/lib/report-context.ts';
 import { navigate } from '../src/lib/router.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -22,7 +22,7 @@ async function signedIn() {
   const api = createFakeApi({ delay: 0, checkMs: 0 });
   await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
   await renderApp(auth, {}, api);
-  await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+  await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
   return api;
 }
 
@@ -79,11 +79,7 @@ describe('Report a problem (#164)', () => {
     const api = createFakeApi({ delay: 300, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
-    await screen.findByRole(
-      'heading',
-      { level: 1, name: 'The best jobs at each company.' },
-      { timeout: 5000 },
-    );
+    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE }, { timeout: 5000 });
     let sheet = await open();
     fireEvent.change(sheet.getByLabelText('What happened?'), { target: { value: 'Slow.' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));

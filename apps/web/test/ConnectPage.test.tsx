@@ -20,7 +20,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { addressOnlyApps, type McpConnect } from '../src/lib/config.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -321,7 +321,7 @@ describe('the Connect page (#122)', () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
     fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
     fireEvent.click(await screen.findByRole('link', { name: /^AI assistants/ }));

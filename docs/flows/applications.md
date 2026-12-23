@@ -69,6 +69,22 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 - Below 80% applying is still allowed (0015): Apply on the employer’s site stays beside the main button, as it does at every stage before (Apply without tailoring when there is no résumé).
 - The person's AI setting (`GET /me/ai-keys` and `GET /me/ai-settings`) is read only when the free runs are used up and there is no résumé or draft.
 
+## Today, the home screen (#855)
+
+The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read (`components/today/`): no AI call, no new route or data, and nothing here applies for the person or starts a tailoring run.
+
+| List | What is in it, in order | Its button |
+|---|---|---|
+| For you to review | Applications to follow up on now (5 at most); a résumé or an assistant's draft to look at (each once, though it covers up to 3 jobs); jobs ready to apply to | *Follow up today* (the application, at its follow-up); *Review your résumé*, *Review the draft* or *Apply* (the job's pane in Matches) |
+| New jobs that fit | 5 at most: the jobs in Matches with nothing made yet, the newest day first; then, in the room left, open jobs that fit and the person doesn't have (`GET /me/first-jobs`) | *Get my application ready* (the job's pane, where the run is started); *Keep this job* |
+| Waiting | The search running now and the résumés being made, a line each; then applications (5 at most): an offer, then the soonest day to follow up, then the rest | *Follow up on Dec 2*, or *Open application* |
+
+- **The sentences** (`briefing.ts`) are fixed patterns filled with the lists' counts, the most urgent first: follow-ups due, résumés to review, jobs ready to apply to, new jobs, applications waiting. With none: *Nothing needs you today.* and the way to Find jobs. A list cut at 5 says how many there are.
+- **What changed** since the last visit is said by the order and a *New* mark (kept or posted in the last 7 days): when the person last came is not stored.
+- **Where a job stands** is the pane's own rule (above), from the job itself (its `match` says a résumé is ready) and the résumés the app has read since it opened. An assistant's draft, and a run started elsewhere, are known only once the company's job was opened: no route lists every company's résumés.
+- **Loading and failures:** each list shows as its own read ends; one that fails says so in its place, with *Try again*, and the sentences then say there may be more.
+- **Requests:** the newest crawl, Matches, a page of applications per 50, the job titles, the search settings, the profile, and `first-jobs` when fewer than five kept jobs are new: at most 7 for up to 50 applications.
+
 ## Applying by hand, and moving a stage
 
 ```mermaid
@@ -140,7 +156,7 @@ sequenceDiagram
   API->>I: Query userId, newest appliedAt first, 50, keys only (eventually consistent)
   API->>J: BatchGetItem the page's jobs (consistent, summary fields); drop any back at new
   API-->>Web: jobs, nextCursor
-  Note over Web: a card each (#850), grouped by the browser: Needs you (a follow-up is due), Waiting, Closed,<br/>the server's order in each (More applications reads the next page; until the last one a count shows as "3+")
+  Note over Web: a card each (#850), grouped by the browser: Needs you (a follow-up is due), Waiting, Closed,<br/>the server's order in each (#869: the next pages are read by themselves, to the end; until then a count shows as "3+")
   Web->>API: PUT /me/jobs/{jobId}/stage {stage: interviewing, from: applied}
   alt changed meanwhile (another tab or device)
     API-->>Web: 404 / 409 stage-changed

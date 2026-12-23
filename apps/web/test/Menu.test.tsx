@@ -5,7 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import { navigate } from '../src/lib/router.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 beforeEach(() => {
   // No site config here (as on a stack without one): never a real request from a unit test.
@@ -45,11 +45,12 @@ const PROFILE = 'What your deputy knows about you.';
 /** Every address of the signed-in app: its page's title, its place, its tab, the browser's tab. */
 const ADDRESSES: [
   address: string,
-  heading: string,
+  heading: string | RegExp,
   place: string | null,
   tab: string | null,
   title: string,
 ][] = [
+  ['/today', TODAY_TITLE, 'Today', null, 'Today'],
   ['/matches', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/matches/some-job', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
@@ -64,8 +65,10 @@ const ADDRESSES: [
   ['/admin', 'Private beta invites', 'Settings', null, 'Admin'],
   // The consent page has no place in the menu.
   ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
-  // An old address (#49), and one that is no page: where the app opens.
-  ['/jobs', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
+  // The landing's, an old address (#49), and one that is no page: where the app opens (#855).
+  ['/', TODAY_TITLE, 'Today', null, 'Today'],
+  ['/jobs', TODAY_TITLE, 'Today', null, 'Today'],
+  ['/no-such-page', TODAY_TITLE, 'Today', null, 'Today'],
 ];
 
 describe('every signed-in address (#853)', () => {
@@ -79,7 +82,9 @@ describe('every signed-in address (#853)', () => {
       expect(tabs ? marked(within(tabs)) : []).toEqual(tab ? [tab] : []);
       expect(document.title).toBe(`${title} · JobDeputy`);
       const [path] = address.split('#');
-      expect(window.location.pathname).toBe(address === '/jobs' ? '/matches' : path);
+      expect(window.location.pathname).toBe(
+        ['/', '/jobs', '/no-such-page'].includes(address) ? '/today' : path,
+      );
     },
   );
 
@@ -105,10 +110,11 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is three places, then Settings, the same for everyone', async () => {
+  it('is four places, Today first, then Settings, the same for everyone', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Today', '/today'],
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
       ['You', '/profile'],

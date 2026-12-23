@@ -1,11 +1,16 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import {
+  doubleText,
+  expectNoAccessibilityViolations,
+  expectNoHorizontalScroll,
+  TODAY_TITLE,
+} from './checks.ts';
 import { openSettings, showScreen, toJobs } from './screens.ts';
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
 
 /** An address of the app, opened in the page (a reload would empty the test build's server). */
-async function goTo(page: Page, path: string, heading: string) {
+async function goTo(page: Page, path: string, heading: string | RegExp) {
   await page.evaluate((to) => {
     window.history.pushState(null, '', to);
     window.dispatchEvent(new Event('jobdeputy:navigate'));
@@ -133,7 +138,15 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       if (large) await doubleText(page);
       await goTo(page, '/matches', 'The best jobs at each company.');
       const links = bar.getByRole('link');
-      await expect(links).toHaveText(['Jobs', 'Applications', 'You']);
+      await expect(links).toHaveText(['Today', 'Jobs', 'Applications', 'You']);
+      // #855: every place's word is on the screen, whole; only with the text at 200% are there icons
+      // alone, the words still their names.
+      for (const name of ['Today', 'Jobs', 'Applications', 'You']) {
+        await expect(bar.getByRole('link', { name, exact: true })).toBeVisible();
+        const word = await boxOf(bar.getByText(name, { exact: true }));
+        if (large) expect(word.width).toBeLessThanOrEqual(1 + PIXEL);
+        else expect(word.width).toBeGreaterThan(15);
+      }
       const edge = await boxOf(bar);
       expect(edge.bottom).toBeGreaterThan(height - PIXEL);
       // One row, even with large text: the page keeps its room.
@@ -152,6 +165,7 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       expect(end).toBeLessThanOrEqual(width + PIXEL);
 
       for (const [path, heading] of [
+        ['/today', TODAY_TITLE],
         ['/matches', 'The best jobs at each company.'],
         ['/search', 'Find your next job.'],
         ['/applications', 'Every job you’ve applied to.'],

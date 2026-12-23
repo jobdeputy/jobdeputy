@@ -8,6 +8,9 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
 import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
 
+/** #855: Today's title, the greeting for the time of day here: where the app opens. */
+export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
+
 /**
  * Renders the app with in-memory authentication and API (no Cognito, no network) and waits until
  * it has checked the session and shown its first page. Each render gets its own query cache.

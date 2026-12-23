@@ -11,6 +11,7 @@ import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
 /** #52: a job's stage, as the API has them (packages/shared `JOB_STAGES`). */
@@ -297,11 +298,37 @@ export function useApplications(
         `/me/applications?limit=${pageSize}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`,
       ),
     initialPageParam: '',
-    // An empty cursor is the end too (else page 1 would be read again and again).
-    getNextPageParam: (last) => last.nextCursor || undefined,
+    // An empty cursor is the end too (else page 1 would be read again and again), and so is the
+    // one the page was read with (#869: the pages are followed by themselves).
+    getNextPageParam: (last, _pages, readWith) =>
+      last.nextCursor === readWith ? undefined : last.nextCursor || undefined,
     refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
     select: (data) => data.pages.flatMap((page) => page.jobs),
   });
+}
+
+/**
+ * #869: every application, read to the end by itself, a page after another, so a due follow-up on an
+ * old one is never missed. `data` has what is read so far. `loadingRest`: more is on its way;
+ * `restFailed`: a later page didn't load (what was read stays, and it waits for `retryRest`).
+ * Shared by Applications and Today.
+ */
+export function useAllApplications(pageSize?: number) {
+  const apps = useApplications(pageSize);
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = apps;
+  useEffect(() => {
+    // Not while the pages are read again: the next one would follow the old ones.
+    if (hasNextPage && !isFetching && !isFetchNextPageError) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+  const restFailed = hasNextPage && isFetchNextPageError;
+  return {
+    ...apps,
+    loadingRest: hasNextPage && !restFailed,
+    restFailed,
+    retryRest: () => void fetchNextPage({ cancelRefetch: false }),
+  };
 }
