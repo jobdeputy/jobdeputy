@@ -38,7 +38,7 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
  * #807: 17 finds a phrase however its hyphens are written.
  */
-export const FILTER_VERSION = 17;
+export const FILTER_VERSION = 18;
 
 export type Seniority =
   | 'intern'
@@ -245,6 +245,9 @@ const CANONICAL: Record<string, string> = {
   ui: 'user interface',
   ux: 'user experience',
   vp: 'vice president',
+  infosec: 'information security',
+  appsec: 'application security',
+  mlops: 'machine learning ops',
   internship: 'intern',
   trainee: 'intern',
   analytics: 'analyst',

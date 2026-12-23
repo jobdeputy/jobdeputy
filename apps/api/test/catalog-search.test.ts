@@ -406,6 +406,59 @@ describe('the catalog search (#608)', () => {
     ]);
   });
 
+  it('finds a job by a phrase, and by the short form of its words (#813)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', companyName: 'Databricks' }),
+          line('2', { title: 'Vice President, Engineering' }),
+          line('3', { title: 'VP of Engineering' }),
+          line('4', { title: 'UX Designer' }),
+          line('5', { title: 'Information Security Analyst' }),
+          line('6', { title: 'AppSec Lead' }),
+          line('7', { title: 'MLOps Lead' }),
+          line('8', { title: 'Machine Learning Ops Developer' }),
+          line('9', { title: 'User Interface/Experience Developer' }),
+          line('10', { title: 'Network Technician', companyName: 'AT&T' }),
+          line('11', { title: 'Network Technician', companyName: 'T-Mobile' }),
+          line('12', { title: 'Network Technician', companyName: 'Infosec Global' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of [
+      'engineer at databricks',
+      'a software engineer at Databricks',
+      'jobs at databricks',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    for (const query of ['vp engineering', 'vp of engineering', 'vice president of engineering'])
+      expect(await found(query), query).toEqual(['2', '3']);
+    expect(await found('user experience designer')).toEqual(['4']);
+    expect(await found('infosec analyst')).toEqual(['5']);
+    expect(await found('application security lead')).toEqual(['6']);
+    expect(await found('ml ops lead')).toEqual(['7']);
+    expect(await found('mlops engineer')).toEqual(['8']);
+    expect(await found('ml ops engineer')).toEqual(['8']);
+    expect(await found('user experience engineer')).toEqual(['9']);
+    for (const query of [
+      'engineer jobs at Databricks?',
+      '(jobs at Databricks)',
+      'Databricks - jobs!',
+      'databricks,jobs',
+      'databricks jobs/roles',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    expect(await found('technician at AT&T')).toEqual(['10']);
+    expect(await found('technician at Infosec Global')).toEqual(['12']);
+    for (const query of [
+      'job openings at Databricks',
+      'software engineer job openings at Databricks',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    for (const query of ['for', 'jobs for', 'the']) expect(await found(query), query).toEqual([]);
+  });
+
   it('finds the jobs of an area by its name (#811)', async () => {
     const at = (id: string, city: string, region: string) =>
       line(id, { locations: [{ text: `${city}, ${region}`, city, region, country: 'US' }] });
@@ -617,6 +670,31 @@ describe('the catalog search (#608)', () => {
       }
     },
   );
+
+  it.each([
+    ['InfoSec', 'Information Security'],
+    ['AppSec', 'Application Security'],
+    ['UX', 'User Experience'],
+    ['MLOps', 'ML Ops'],
+    ['QA', 'Quality Assurance'],
+    ['Frontend', 'Front End'],
+    ['DevOps', 'Dev Ops'],
+  ])('leaves out "%s" when "%s" is excluded, and the reverse', async (short, long) => {
+    for (const [title, excluded] of [
+      [short, long],
+      [long, short],
+    ] as const) {
+      const { search } = searcher(
+        published({ software: [line('1', { title: `${title} Engineer` })] }),
+      );
+      for (const query of [`${short} engineer`, `${long} engineer`]) {
+        const found = async (excludeKeywords: string[]) =>
+          ids(await search({ country: 'US', query, wanted: wants({ excludeKeywords }) }));
+        expect(await found([]), query).toEqual(['1']);
+        expect(await found([excluded]), query).toEqual([]);
+      }
+    }
+  });
 
   it('writes out short forms as whole words only', () => {
     expect(titleWords('Sr. ML/AI Engineer, Fullstack')).toEqual([
