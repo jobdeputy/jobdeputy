@@ -1266,6 +1266,35 @@ describe('a role’s other names (#794)', () => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
   });
 
+  it('keeps for "Nurses" what it keeps for "Nurse" (#825)', () => {
+    for (const [title, posted] of [
+      ['Registered Nurses', 'Registered Nurse'],
+      ['Solutions Architects', 'Solution Architect, Retail'],
+      ['Account Executives', 'Account Executive'],
+      ['Registered Nurses jobs', 'Registered Nurse'],
+      ['Sales representatives', 'Sales Representative'],
+      ['QA Testers', 'QA Tester'],
+      ['Registered Nurses', 'Registered Nurses, Night Shift'],
+    ] as const) {
+      const found = filterJob(job(posted), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    for (const [title, posted] of [
+      ['Sales Operations', 'Sales Operation Clerk'],
+      ['Team Leads', 'Team Member'],
+      ['Registered Nurses', 'Nurse Recruiter'],
+    ] as const)
+      expect(filterJob(job(posted), asked(title)).state, title).toBe('not_relevant');
+    // What the person leaves out is read as they wrote it.
+    expect(
+      filterJob(job('Data Recruiter'), {
+        ...asked('Data Recruiter'),
+        roles: asked('Data Recruiter').roles.map((r) => ({ ...r, exclude: ['recruiters'] })),
+      }).state,
+    ).toBe('candidate');
+  });
+
   it('reads "jobs" or "roles" at the end of a saved role as no part of it (#821)', () => {
     for (const title of [
       'Data Engineer jobs',

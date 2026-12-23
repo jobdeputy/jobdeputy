@@ -39,8 +39,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #807: 17 finds a phrase however its hyphens are written. #813: 18 reads "infosec", "appsec" and
  * "MLOps" written out. #819: 19 reads a saved area as its cities (`withAreas`).
  * #821: 20 finds more roles by their other names, and reads "Data Engineer jobs" as the role.
+ * #825: 21 reads "Registered Nurses" as "Registered Nurse" too.
  */
-export const FILTER_VERSION = 20;
+export const FILTER_VERSION = 21;
 
 export type Seniority =
   | 'intern'
@@ -1434,13 +1435,22 @@ function roleTitle(title: string): string {
   return NAMES_JOB.test(role) ? role : title;
 }
 
+/**
+ * #825: "Registered Nurses" is the role "Registered Nurse" too. A list, as "Sales Operations" is no
+ * "operation", and without the words that name a level: "Team Leads" would ask only for "team".
+ */
+const SEVERAL =
+  /\b(accountant|administrator|advisor|architect|assistant|consultant|coordinator|driver|electrician|executive|master|mechanic|nurse|owner|programmer|recruiter|representative|researcher|specialist|supervisor|teacher|technician|tester|therapist|writer)s$/i;
+const withSingular = (title: string): string[] =>
+  SEVERAL.test(title) ? [title, title.replace(SEVERAL, '$1')] : [title];
+
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
   const search = profile.search;
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => {
       const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
-      const own = [r.title, ...r.altTitles].map(roleTitle);
+      const own = [r.title, ...r.altTitles].map(roleTitle).flatMap(withSingular);
       const titles = alsoCalled(own);
       return {
         roleId: r.roleId,
