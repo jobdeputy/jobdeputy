@@ -7,6 +7,7 @@ import {
   regionNamed,
 } from '@jobdeputy/catalog/classify';
 import { PROGRAMS } from '@jobdeputy/catalog/filter';
+import { askedPay } from './asked-pay.js';
 import { CONTRACT } from './catalog-search.js';
 import type { SearchCall } from './saved-search.js';
 
@@ -24,6 +25,8 @@ export interface Understood {
   level?: 'junior' | 'mid' | 'senior';
   sponsor?: 'sponsors';
   place?: string;
+  /** #921: the lowest pay wanted. */
+  minPay?: NonNullable<SearchCall['minPay']>;
   /** #902: the words searched for, where the ones typed were misspelled and found nothing. */
   query?: string;
 }
@@ -303,6 +306,7 @@ function endingPlace(
 export function readWish(
   typed: string,
   home: readonly string[],
+  readsPay = true,
 ): {
   call: Pick<
     SearchCall,
@@ -315,6 +319,7 @@ export function readWish(
     | 'workplace'
     | 'employmentType'
     | 'sponsor'
+    | 'minPay'
     | 'ignoreSaved'
   >;
   understood?: Understood;
@@ -330,6 +335,8 @@ export function readWish(
     .replace(HURRY_END, '')
     .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
+  const pay = readsPay ? askedPay(rest) : undefined;
+  if (pay) rest = pay.rest;
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);
     if (!found) return false;
@@ -367,6 +374,12 @@ export function readWish(
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;
+  }
+  if (pay) {
+    const minPay = pay.minPay(at?.place.country ?? home[0]);
+    // An amount in no currency we know stays among the words.
+    if (!minPay) return readWish(typed, home, false);
+    understood.minPay = minPay;
   }
   // "Software engineer level 2" is a "Software Engineer 2".
   rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');

@@ -185,6 +185,58 @@ describe('readWish (#890)', () => {
     });
   });
 
+  const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
+  it.each([
+    ['software engineer $150k', 'US', yearly(150_000)],
+    ['software engineer over 120k', 'US', yearly(120_000)],
+    ['software engineer $120,000+', 'US', yearly(120_000)],
+    ['software engineer salary 150000', 'US', yearly(150_000)],
+    ['software engineer 100k-150k', 'US', yearly(100_000)],
+    ['$100-150k software engineer', 'US', yearly(100_000)],
+    ['software engineer paying at least $130k a year', 'US', yearly(130_000)],
+    ['software engineer with a salary of $130k', 'US', yearly(130_000)],
+    ['software engineer 100k or more', 'US', yearly(100_000)],
+    ['software engineer $60/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
+    ['software engineer 45 per hour', 'US', { amount: 45, currency: 'USD', period: 'hour' }],
+    ['software engineer £60k', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer 60k', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer 20 lpa', 'IN', yearly(2_000_000, 'INR')],
+  ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
+    expect(readWish(typed, [country])).toEqual({
+      call: { query: 'software engineer', minPay },
+      understood: { minPay },
+    });
+  });
+
+  it('reads pay beside the other filters, in the currency of the place typed (#921)', () => {
+    const { call } = readWish('remote software engineer 60k in London', ['US']);
+    expect(call).toMatchObject({
+      query: 'software engineer',
+      remote: true,
+      country: 'GB',
+      minPay: yearly(60_000, 'GBP'),
+    });
+    const { call: jobs } = readWish('100k jobs in Seattle', ['US']);
+    expect(jobs).toMatchObject({ minPay: yearly(100_000), place: ['Seattle'] });
+    expect(jobs).not.toHaveProperty('query');
+  });
+
+  it.each([
+    ['software engineer under 100k', 'US'],
+    ['software engineer up to $150k', 'US'],
+    ['401k analyst', 'US'],
+    ['4k video engineer', 'US'],
+    ['software engineer $60', 'US'],
+    ['software engineer 2', 'US'],
+    ['sap s/4hana developer', 'US'],
+    ['engineer 2027', 'US'],
+    // In India pay is said in lakhs.
+    ['software engineer 100k', 'IN'],
+    ['software engineer 100k', 'BR'],
+  ])('reads no pay in "%s" (#921)', (typed, country) => {
+    expect(readWish(typed, [country])).toEqual({ call: { query: typed } });
+  });
+
   it.each([
     ['remote jobs', { remote: true }],
     ['remote', { remote: true }],
