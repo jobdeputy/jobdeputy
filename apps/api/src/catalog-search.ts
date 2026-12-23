@@ -36,6 +36,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
+import { askedSkills } from './asked-skills.js';
 
 const logger = createLogger('api-catalog-search');
 
@@ -110,6 +111,8 @@ export interface CatalogSearch {
   workplace?: 'hybrid' | 'onsite' | undefined;
   /** #900: only jobs known to be this; for full time, none known to be something else. */
   employmentType?: 'full_time' | 'part_time' | 'contract' | undefined;
+  /** #909: a skill in `query` may be one the job's text asks for, in place of a word of its title. */
+  skillsInText?: boolean | undefined;
   sponsor?: SponsorFilter | undefined;
   /** #548: countries where the person needs sponsorship: no job there whose text refuses it. */
   needsSponsorshipIn?: readonly string[] | undefined;
@@ -180,6 +183,8 @@ export interface CatalogSearchAnswer {
 interface Kept {
   job: FoundJob;
   adapter: string;
+  /** #909: as the catalog names them; never given out. */
+  skills: readonly string[];
   title: string[];
   text: string[];
   /** Its title's words in each of the filter's `SPELLINGS`, where they are others. */
@@ -539,6 +544,7 @@ function kept(line: SnapshotLine): Kept | undefined {
       ...(line.source.credit ? { credit: line.source.credit } : {}),
     },
     adapter: line.source.adapter,
+    skills: Array.isArray(line.facets?.skills) ? (line.facets.skills as string[]) : [],
     title,
     text: [...title, ...company],
     ...(plain.join(' ') === title.join(' ') && sameCompany
@@ -743,8 +749,34 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const doer = whoDoes(typed);
     const doing = doer === undefined ? undefined : reader(doer);
     const isAlsoCalled = byOtherName(typed, search.wanted?.search?.excludeKeywords ?? []);
-    const hasWords = (have: Kept) =>
+    // #909: "python developer" is a developer whose text asks for Python too, after the titles.
+    const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
+    // Beside a skill, a developer is any engineer.
+    const beside = bySkill?.rest ?? '';
+    const asksDoer = /\b(?:developer|engineer)\b/i.test(beside);
+    // Read in every way a search is. Beside a skill, a developer is any engineer.
+    const besideSkill = [
+      ...(asksDoer
+        ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
+        : [beside]),
+      whoDoes(beside) ?? [],
+    ]
+      .flat()
+      .map(reader);
+    const isBesideCalled = byOtherName(beside, search.wanted?.search?.excludeKeywords ?? []);
+    // Who does it, not who leads it: no "Engineering Manager", nor an accountant at an engineering firm.
+    const isDoer = ({ title }: Kept) =>
+      title.some((word) =>
+        /^(?:engineer|developer|programmer)s?$|^intern(?:s|ships?)?$/.test(word),
+      );
+    const hasSkills = (have: Kept) =>
+      bySkill !== undefined &&
+      (!asksDoer || isDoer(have)) &&
+      bySkill.skills.every((skill) => have.skills.includes(skill)) &&
+      (besideSkill.some((reading) => reading.hasWords(have)) || isBesideCalled?.(have) === true);
+    const isNamed = (have: Kept) =>
       asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
+    const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
@@ -848,7 +880,13 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // The role's words side by side, then every word in the title, then the titles that name the role, then the newest; the link
     // settles a tie, so pages hold still.
     const inTitle = (have: Kept): number =>
-      Math.min(2 * asTyped.rank(have), doing === undefined ? Infinity : 2 * doing.rank(have) + 1);
+      // Found by what its text asks for alone: after every job found by its words.
+      bySkill && !isNamed(have)
+        ? 8
+        : Math.min(
+            2 * asTyped.rank(have),
+            doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
+          );
     const ranked = found
       .map((entry) => ({
         entry,

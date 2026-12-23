@@ -214,6 +214,53 @@ describe('the catalog search (#608)', () => {
     expect(await found({})).toHaveLength(17);
   });
 
+  it('finds a skill the job’s text asks for, after the titles, only when asked to (#909)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', {
+            facets: { skills: ['Python', 'AWS'] },
+            firstSeenAt: '2026-12-05T00:00:00.000Z',
+          }),
+          line('2', { title: 'Python Developer' }),
+          line('3', { facets: { skills: ['Java'] } }),
+          line('4', { title: 'Product Manager', facets: { skills: ['Python'] } }),
+          line('5', { facets: { skills: 'Python' } }),
+          line('6', { companyName: 'Stripe', facets: { skills: ['Python', 'Kafka'] } }),
+          line('7', { title: 'Web Developer', facets: { skills: ['Kafka'] } }),
+          line('9', { title: 'Software Engineer', facets: { skills: ['Rust'] } }),
+          line('10', { title: 'Engineering Manager', facets: { skills: ['Rust'] } }),
+          line('11', {
+            title: 'Accountant',
+            companyName: 'Acme Engineering',
+            facets: { skills: ['Rust'] },
+          }),
+          line('12', { title: 'Software Engineering Internship', facets: { skills: ['Rust'] } }),
+          line('8', { title: 'Site Reliability Engineer', facets: { skills: ['Kafka'] } }),
+        ],
+      }),
+    );
+    const found = async (query: string, skillsInText?: boolean) =>
+      ids(await search({ country: 'US', query, skillsInText }));
+    expect(await found('python developer')).toEqual(['2']);
+    expect(await found('python developer', true)).toEqual(['2', '1', '6']);
+    expect(await found('python developer at Stripe', true)).toEqual(['6']);
+    expect(await found('python jobs at Stripe', true)).toEqual(['6']);
+    // The other words are read in every way a search is.
+    expect(await found('kafka web development', true)).toEqual(['7']);
+    // A developer or engineer, not who leads them or works at an engineering firm.
+    expect(await found('rust developer', true)).toEqual(['12', '9']);
+    expect(await found('kafka sre', true)).toEqual(['8']);
+    // An "and" between two skills is no word of a title.
+    expect(await found('backend python and aws developer', true)).toEqual(['1']);
+    expect((await found('kafka jobs', true)).sort()).toEqual(['6', '7', '8']);
+    expect(await found('python and aws developer', true)).toEqual(['1']);
+    expect((await found('python', true)).sort()).toEqual(['1', '2', '4', '6']);
+    // The answer never lists them.
+    const { jobs } = await search({ country: 'US', query: 'python', skillsInText: true });
+    expect(JSON.stringify(jobs)).not.toContain('AWS');
+  });
+
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {
     const { search } = searcher(
       published({
