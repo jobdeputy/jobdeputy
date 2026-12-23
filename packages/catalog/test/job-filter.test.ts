@@ -1384,6 +1384,13 @@ describe('a role’s other names (#794)', () => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
   });
 
+  it('reads the grade after another name of the role (#860)', () => {
+    const senior = asked('IT Support Specialist', { seniority: ['senior'] });
+    for (const title of ['IT Support Technician I', 'Desktop Support Technician I'])
+      expect(filterJob(job(title), senior).reasons, title).toEqual(['seniority']);
+    expect(filterJob(job('Senior Desktop Support Technician'), senior).state).toBe('candidate');
+  });
+
   it('finds a role as employers write it (#829)', () => {
     for (const [title, posted] of [
       ['Dot Net Developer', 'Senior .NET Developer'],

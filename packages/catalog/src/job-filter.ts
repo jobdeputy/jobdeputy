@@ -1514,10 +1514,11 @@ const IT_SUPPORT = [
   'IT Help Desk Specialist',
   'Service Desk Analyst',
   'Service Desk Technician',
-  'Desktop Support',
   'Desktop Support Technician',
   'Desktop Support Specialist',
   'Desktop Support Engineer',
+  // Last: the first that matches is read for a grade, as in "Desktop Support Technician I".
+  'Desktop Support',
 ];
 
 /**
