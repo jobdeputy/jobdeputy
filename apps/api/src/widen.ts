@@ -362,9 +362,9 @@ const MORE_SKILLS =
  * developer" is not any developer.
  */
 export function withoutSkills(typed: string, home: readonly string[] = []): string | undefined {
-  // The search reads no brackets either: "data engineer (AWS)".
+  // The search reads no such signs either: "data engineer (AWS)", "data engineer - AWS".
   const line = typed
-    .replace(/[()[\]]/g, ' ')
+    .replace(/[()[\]]| [-–|] /g, ' ')
     .split(/\s+/)
     .join(' ')
     .trim();
@@ -388,18 +388,23 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
   // Of the work alone: a place may have its own "or", "New York or New Jersey".
   if (line.includes(work)) return line.replace(work, () => job);
   // "AWS remote data engineer": each word that went, where it stands.
-  const kept = job.split(' ');
-  const gone = work.split(' ').filter((word) => {
-    const at = kept.indexOf(word);
-    if (at >= 0) kept.splice(at, 1);
-    return at < 0;
-  });
+  const bare = (word: string) => word.replace(/,$/, '');
+  const kept = job.split(' ').map(bare);
+  const gone = work
+    .split(' ')
+    .map(bare)
+    .filter((word) => {
+      const at = kept.indexOf(word);
+      if (at >= 0) kept.splice(at, 1);
+      return at < 0;
+    });
   return line
     .split(' ')
     .filter((word) => {
-      const at = gone.indexOf(word);
+      const at = gone.indexOf(bare(word));
       if (at >= 0) gone.splice(at, 1);
       return at < 0;
     })
-    .join(' ');
+    .join(' ')
+    .replace(/,$/, '');
 }
