@@ -185,6 +185,155 @@ describe('readWish (#890)', () => {
     });
   });
 
+  const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
+  it.each([
+    ['software engineer $150k', 'US', yearly(150_000)],
+    ['software engineer over 120k', 'US', yearly(120_000)],
+    ['software engineer $120,000+', 'US', yearly(120_000)],
+    ['software engineer salary 150000', 'US', yearly(150_000)],
+    ['software engineer 100k-150k', 'US', yearly(100_000)],
+    ['$100-150k software engineer', 'US', yearly(100_000)],
+    ['software engineer paying at least $130k a year', 'US', yearly(130_000)],
+    ['software engineer with a salary of $130k', 'US', yearly(130_000)],
+    ['software engineer 100k or more', 'US', yearly(100_000)],
+    ['software engineer $60/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
+    ['software engineer 45 per hour', 'US', { amount: 45, currency: 'USD', period: 'hour' }],
+    ['software engineer £60k', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer $12k/month', 'US', { amount: 12_000, currency: 'USD', period: 'month' }],
+    [
+      'software engineer ₹50,000 per month',
+      'IN',
+      { amount: 50_000, currency: 'INR', period: 'month' },
+    ],
+    ['software engineer between $100k and $150k', 'US', yearly(100_000)],
+    ['software engineer between 100 and 150k', 'US', yearly(100_000)],
+    ['software engineer and $150k', 'US', yearly(150_000)],
+    ['software engineer starting at $150k', 'US', yearly(150_000)],
+    ['software engineer around $150k', 'US', yearly(150_000)],
+    ['software engineer $150k minimum', 'US', yearly(150_000)],
+    ['software engineer 150k annual salary', 'US', yearly(150_000)],
+    ['software engineer 80k euros', 'US', yearly(80_000, 'EUR')],
+    ['software engineer 100k dollars', 'CA', yearly(100_000, 'CAD')],
+    ['software engineer base salary $150k', 'US', yearly(150_000)],
+    ['software engineer salary range $100k-$150k', 'US', yearly(100_000)],
+    ['software engineer $200k total comp', 'US', yearly(200_000)],
+    ['software engineer >$150k', 'US', yearly(150_000)],
+    ['software engineer 150k USD or more', 'US', yearly(150_000)],
+    ['software engineer 90k pounds', 'US', yearly(90_000, 'GBP')],
+    ['software engineer $150k USD', 'US', yearly(150_000)],
+    ['software engineer 100k USD', 'GB', yearly(100_000)],
+    ['software engineer USD 150,000 per year', 'GB', yearly(150_000)],
+    ['software engineer 60k', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer 20 lpa', 'IN', yearly(2_000_000, 'INR')],
+    ['software engineer salary 2500000', 'IN', yearly(2_500_000, 'INR')],
+    ['software engineer 20 lakhs ctc', 'IN', yearly(2_000_000, 'INR')],
+    ['software engineer £60k pa', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer 60k p.a.', 'GB', yearly(60_000, 'GBP')],
+    ['software engineer $60/hr - $80/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
+    ['software engineer 100k USD to 150k USD', 'US', yearly(100_000)],
+    ['software engineer $150,000.00', 'US', yearly(150_000)],
+    ['software engineer $100,000 - $150k', 'US', yearly(100_000)],
+    ['software engineer ₹1500000 - 20 lakhs', 'IN', yearly(1_500_000, 'INR')],
+    ['software engineer 2 - 4 lpa', 'IN', yearly(200_000, 'INR')],
+    ['software engineer 10-50 lpa', 'IN', yearly(1_000_000, 'INR')],
+    ['software engineer - $150k', 'US', yearly(150_000)],
+    ['$150k | software engineer', 'US', yearly(150_000)],
+    ['software engineer salary 25,00,000', 'IN', yearly(2_500_000, 'INR')],
+  ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
+    expect(readWish(typed, [country])).toEqual({
+      call: { query: 'software engineer', minPay },
+      understood: { minPay },
+    });
+  });
+
+  it.each(['Portland, OR', 'Portland OR', 'portland, or'])(
+    'reads pay after "%s" (#921)',
+    (place) => {
+      const { call } = readWish(`software engineer ${place} $150k`, ['US']);
+      expect(call).toMatchObject({ query: 'software engineer', minPay: yearly(150_000) });
+      expect(call.place).toBeDefined();
+    },
+  );
+
+  it.each([
+    ['$90k compensation analyst', 'compensation analyst'],
+    ['$150k total rewards manager', 'total rewards manager'],
+    ['director of compensation $200k', 'director of compensation'],
+    ['knowledge base engineer $120k', 'knowledge base engineer'],
+    ['software engineer $150k in Pittsburgh, PA', 'software engineer'],
+  ])('keeps the job’s name in "%s" (#921)', (typed, query) => {
+    const { call } = readWish(typed, ['US']);
+    expect(call.query).toBe(query);
+    expect(call.minPay).toBeDefined();
+  });
+
+  it('reads two jobs beside the pay (#921)', () => {
+    const { call } = readWish('frontend or backend engineer - $150k', ['US']);
+    expect(call).toEqual({
+      ...readWish('frontend or backend engineer', ['US']).call,
+      minPay: yearly(150_000),
+    });
+    expect(call.titles).toHaveLength(2);
+  });
+
+  it('reads what is joined to the pay (#921)', () => {
+    expect(readWish('software engineer $150k and remote', ['US']).call).toEqual({
+      query: 'software engineer',
+      remote: true,
+      minPay: yearly(150_000),
+    });
+  });
+
+  it('reads pay after another number (#921)', () => {
+    expect(readWish('software engineer 2 - $150k', ['US']).call.minPay).toEqual(yearly(150_000));
+    expect(readWish('SDE 2 - 20 lpa', ['IN']).call).toEqual({
+      query: 'SDE 2',
+      minPay: yearly(2_000_000, 'INR'),
+    });
+    const { call } = readWish('python and 5 years experience $150k', ['US']);
+    expect(call).toEqual({ query: 'python and 5 years experience', minPay: yearly(150_000) });
+  });
+
+  it('reads pay beside the other filters, in the currency of the place typed (#921)', () => {
+    const { call } = readWish('remote software engineer 60k in London', ['US']);
+    expect(call).toMatchObject({
+      query: 'software engineer',
+      remote: true,
+      country: 'GB',
+      minPay: yearly(60_000, 'GBP'),
+    });
+    const { call: jobs } = readWish('100k jobs in Seattle', ['US']);
+    expect(jobs).toMatchObject({ minPay: yearly(100_000), place: ['Seattle'] });
+    expect(jobs).not.toHaveProperty('query');
+  });
+
+  it.each([
+    ['software engineer under 100k', 'US'],
+    ['software engineer up to $150k', 'US'],
+    ['software engineer max salary $150k', 'US'],
+    ['software engineer maximum pay of 150k', 'US'],
+    ['software engineer no more than 150k', 'US'],
+    ['software engineer not over $150k', 'US'],
+    ['software engineer $150k max', 'US'],
+    ['software engineer $150k and under', 'US'],
+    ['software engineer $150k or less', 'US'],
+    ['software engineer < $150k', 'US'],
+    ['401k analyst', 'US'],
+    ['software engineer salary 2500000', 'US'],
+    ['software engineer $800 a day', 'US'],
+    ['software engineer $3k per week', 'US'],
+    ['4k video engineer', 'US'],
+    ['software engineer $60', 'US'],
+    ['software engineer 2', 'US'],
+    ['sap s/4hana developer', 'US'],
+    ['engineer 2027', 'US'],
+    // In India pay is said in lakhs.
+    ['software engineer 100k', 'IN'],
+    ['software engineer 100k', 'BR'],
+  ])('reads no pay in "%s" (#921)', (typed, country) => {
+    expect(readWish(typed, [country])).toEqual({ call: { query: typed } });
+  });
+
   it.each([
     ['remote jobs', { remote: true }],
     ['remote', { remote: true }],
