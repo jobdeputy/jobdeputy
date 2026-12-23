@@ -301,6 +301,16 @@ function plainAsked(query: string): PlainAsked {
     alone,
   };
 }
+const unlinked = (words: readonly string[]): string[] => words.filter((word) => !LINKS.has(word));
+/** One word, give or take its ending: "engineer" and "engineering", but not "data" and "datacenter". */
+const sameWord = (have: string, asked: string): boolean => {
+  const word = singular(asked, true) ?? asked;
+  return have.startsWith(word) && /^(?:s|es|ing)?$/.test(have.slice(word.length));
+};
+/** #817: whether the words asked for stand side by side in the title, in their order. */
+const inARow = (title: readonly string[], asked: readonly string[]): boolean =>
+  asked.length > 0 &&
+  title.some((_, from) => asked.every((word, at) => sameWord(title[from + at] ?? '', word)));
 /** As `holds`, but a plural finds its singular too, and "intern" is no start of "Internal". */
 const holdsPlain = (text: readonly string[], asked: readonly string[]) =>
   asked.every((word, at) => {
@@ -517,6 +527,16 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       plain.words.length > 0 &&
       (holdsPlain(have[where], plain.words) ||
         (!plain.alone && holdsPlain(have.plain?.[where] ?? [], plain.words)));
+    const isRole = (have: Kept) =>
+      words.length === 0 ||
+      inARow(have.title, words) ||
+      // Without linking words on either side: "VP of Engineering" for "vp engineering".
+      inARow(unlinked(have.title), plain.words) ||
+      (!plain.alone && inARow(unlinked(have.plain?.title ?? []), plain.words)) ||
+      // "Hospice RN" for "registered nurse".
+      inOther(have, false, (at) =>
+        inARow(have.spelled[at] ?? have.title, spelledQueries[at]?.asked ?? []),
+      );
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
@@ -622,14 +642,15 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       wanted &&
       jobFilter({ ...wanted, roles: wanted.roles.map((role) => ({ ...role, priority: 0 })) });
     const named = ({ job, facts }: Kept) => (byTitle?.({ ...job, ...facts }).wordsOnly ? 1 : 0);
-    // Every word in the title first, then the titles that name the role, then the newest; the link
+    // The role's words side by side, then every word in the title, then the titles that name the role, then the newest; the link
     // settles a tie, so pages hold still.
     const ranked = found
       .map((entry) => ({
         entry,
         pay: pay(entry),
-        // The words as asked for, then written another way, then only with the company's name.
-        inTitle: inTitle(entry) ? 0 : isPlain(entry, 'title') ? 1 : 2,
+        // The words side by side, in either wording: "Data Engineer" before "Network Engineer, Data
+        // Center". Then apart, as asked for and written another way; then only with the company's name.
+        inTitle: isRole(entry) ? 0 : inTitle(entry) ? 1 : isPlain(entry, 'title') ? 2 : 3,
         named: named(entry),
       }))
       .sort(
