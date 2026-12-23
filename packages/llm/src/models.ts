@@ -57,6 +57,15 @@ export function resolveModel(choice: ModelChoice): ModelSource {
 }
 
 /**
+ * #979: what OpenAI's gpt-6 models need to answer by a tool call, as every task asks: "Chat
+ * Completions supports function calling only with `reasoning_effort` set to `none`" (the page of
+ * gpt-6-luna, 2026-12-23). Without reasoning, a task's `maxTokens` is all for its answer too.
+ * An older model may refuse the value, so it is sent to these alone.
+ */
+const openAiParams = (modelId: string): { params?: Record<string, unknown> } =>
+  /^gpt-6(?![0-9])/i.test(modelId) ? { params: { reasoning_effort: 'none' } } : {};
+
+/**
  * The user's own key. The provider clients must not retry either (the queue owns retries),
  * and the key is passed only to the client, never logged.
  */
@@ -66,7 +75,14 @@ function ownModel(choice: Extract<ModelChoice, { source: 'own' }>): ModelSource 
   const create = ({ maxTokens }: { maxTokens: number }): Model => {
     switch (provider) {
       case 'openai':
-        return new OpenAIModel({ api: 'chat', modelId, apiKey, maxTokens, clientConfig });
+        return new OpenAIModel({
+          api: 'chat',
+          modelId,
+          apiKey,
+          maxTokens,
+          clientConfig,
+          ...openAiParams(modelId),
+        });
       case 'anthropic':
         return new AnthropicModel({ modelId, apiKey, maxTokens, clientConfig });
       default:

@@ -8,10 +8,12 @@ export type OwnKeyProvider = (typeof OWN_KEY_PROVIDERS)[number];
 
 /**
  * The model a new key is saved with unless the person names another: the one each provider's
- * smaller, cheaper model, as the round 7 prototype recommends.
+ * smaller, cheaper model, as the round 7 prototype recommends. OpenAI shut down gpt-5-mini on
+ * 2026-12-11 (#979). A new name needs a look at `packages/llm/src/models.ts` too: every task answers
+ * by a tool call, and a provider's newer models may need other request settings for one.
  */
 export const RECOMMENDED_MODEL: Record<OwnKeyProvider, string> = {
-  openai: 'gpt-5-mini',
+  openai: 'gpt-6-luna',
   anthropic: 'claude-haiku-4-5',
 };
 

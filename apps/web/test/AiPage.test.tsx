@@ -50,7 +50,7 @@ describe('Your own AI key (#197, #848)', () => {
     expect(option(/Your OpenAI key/)).toHaveProperty('disabled', true);
     expect(option(/Your Anthropic key/)).toHaveProperty('disabled', true);
     expect(within(card('OpenAI')).getByText('Not connected')).toBeTruthy();
-    expect(within(card('OpenAI')).getByText('Model gpt-5-mini')).toBeTruthy();
+    expect(within(card('OpenAI')).getByText('Model gpt-6-luna')).toBeTruthy();
   });
 
   it('adds a key with consent, checks it, and lets it be chosen; it shows only the last 4', async () => {
@@ -138,7 +138,7 @@ describe('Your own AI key (#197, #848)', () => {
       (api: FakeApi) =>
         api.request('PUT', '/me/ai-keys/openai', {
           apiKey: OPENAI_KEY,
-          modelId: 'gpt-5-mini',
+          modelId: 'gpt-6-luna',
           consent: true,
         }),
     ],
