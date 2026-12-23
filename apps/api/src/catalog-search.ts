@@ -753,9 +753,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
     const beside = bySkill?.rest ?? '';
+    const asksDoer = /\b(?:developer|engineer)\b/i.test(beside);
     // Read in every way a search is. Beside a skill, a developer is any engineer.
     const besideSkill = [
-      ...(/\b(?:developer|engineer)\b/i.test(beside)
+      ...(asksDoer
         ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
         : [beside]),
       whoDoes(beside) ?? [],
@@ -763,8 +764,14 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .flat()
       .map(reader);
     const isBesideCalled = byOtherName(beside, search.wanted?.search?.excludeKeywords ?? []);
+    // Who does it, not who leads it: no "Engineering Manager", nor an accountant at an engineering firm.
+    const isDoer = ({ title }: Kept) =>
+      title.some((word) =>
+        /^(?:engineer|developer|programmer)s?$|^intern(?:s|ships?)?$/.test(word),
+      );
     const hasSkills = (have: Kept) =>
       bySkill !== undefined &&
+      (!asksDoer || isDoer(have)) &&
       bySkill.skills.every((skill) => have.skills.includes(skill)) &&
       (besideSkill.some((reading) => reading.hasWords(have)) || isBesideCalled?.(have) === true);
     const isNamed = (have: Kept) =>
