@@ -2,7 +2,6 @@ import { openAnswers } from '@jobdeputy/shared/skill-answers';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { SparkIcon } from '@/components/icons.tsx';
-import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -14,6 +13,7 @@ import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { answerSkill, SKILL_ANSWERS_KEY, useSkillAnswers } from '@/lib/api/skill-answers.ts';
 import { addSkill } from '@/lib/api/tailorings.ts';
 import { saveBody } from './profile-form.tsx';
+import { ProfileSection } from './profile-section.tsx';
 import { SourceNote } from './source-note.tsx';
 
 const text = copy.profilePage.skills;
@@ -100,11 +100,18 @@ export function SkillsSection({
     );
 
   return (
-    <Section
+    <ProfileSection
       id="skills"
       icon={<SparkIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
+      state={
+        held.length === 0
+          ? text.noneState
+          : held.length === 1
+            ? text.oneState
+            : fill(text.state, { count: String(held.length) })
+      }
     >
       <SkillList
         title={text.have.title}
@@ -176,7 +183,7 @@ export function SkillsSection({
           {failed}
         </p>
       )}
-    </Section>
+    </ProfileSection>
   );
 }
 

@@ -5,7 +5,7 @@ import {
   expectNoHorizontalScroll,
   TODAY_TITLE,
 } from './checks.ts';
-import { openSettings, showScreen, toJobs } from './screens.ts';
+import { openProfileSection, openSettings, showScreen, toJobs } from './screens.ts';
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
 
@@ -187,6 +187,8 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       }).toPass({ timeout: 10_000 });
       await last.click({ trial: true });
       // Focused from the page's top, a control stops above the bar too, not under it.
+      // #856: in its section, closed until it is opened.
+      await openProfileSection(page, 'delete-account');
       await page.evaluate(() => window.scrollTo(0, 0));
       const remove = page.getByRole('button', { name: 'Delete account' });
       await remove.focus();

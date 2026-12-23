@@ -4,7 +4,7 @@ import { copy } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { useTier } from '@/lib/auth/use-tier.ts';
 import { putText } from './fields.ts';
-import { type Done, Facts, Group, GroupForm } from './group.tsx';
+import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
 
 const text = copy.profilePage.search.status;
@@ -33,6 +33,13 @@ const OPTIONS = [
   ...SEARCH_STATUSES.map((value) => ({ value, label: STATUS_WORDS[value] })),
 ];
 
+export function statusFacts(profile: Profile): FactRow[] {
+  const saved = profile.searchStatus;
+  return [
+    [text.label, typeof saved === 'string' ? STATUS_WORDS[saved as SearchStatus] : undefined],
+  ];
+}
+
 /**
  * #549: Your search → Search status (#674's `SearchSection`): the set-up's "How actively are you looking?" answer
  * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
@@ -46,17 +53,17 @@ export function SearchStatusGroup({
   profile: Profile;
   say: (words: string) => void;
 }) {
-  const saved = profile.searchStatus;
-  const words = typeof saved === 'string' ? STATUS_WORDS[saved as SearchStatus] : undefined;
+  const facts = statusFacts(profile);
   const tier = useTier(typeof profile.email === 'string' ? profile.email : '');
   return (
     <Group
       id="search-status"
       title={text.title}
       say={say}
+      empty={isEmpty(facts)}
       view={
         <>
-          <Facts empty={copy.profilePage.answers.notAnswered} facts={[[text.label, words]]} />
+          <Facts empty={copy.profilePage.answers.notAnswered} facts={facts} />
           {tier === 'premium' ? (
             <p className="m-0 mt-[13px] text-[0.8125rem] text-muted-foreground">{text.awayPause}</p>
           ) : null}

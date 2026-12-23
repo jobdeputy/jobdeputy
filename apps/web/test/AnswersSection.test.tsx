@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { openProfileSections } from './open-profile.ts';
 import { renderApp } from './render-app.tsx';
 
 // #53: the Profile page's Application answers, against the in-memory API (its schemas are the
@@ -30,6 +31,7 @@ async function onProfile(
   window.history.replaceState(null, '', '/profile');
   await renderApp(auth, {}, api);
   await screen.findByRole('heading', { level: 2, name: 'Application answers' });
+  await openProfileSections();
   return api;
 }
 

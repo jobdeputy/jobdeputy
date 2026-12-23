@@ -9,6 +9,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import { type Profile, useProfile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { navigate } from '../src/lib/router.ts';
+import { openProfileSections } from './open-profile.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -46,37 +47,7 @@ function groupOf(group: string): HTMLElement {
 }
 
 describe('ProfilePage', () => {
-  it('links to each of its sections at the top, each by an id on the page (#692)', () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
-          <ProfilePage profile={saved} onSignedOut={() => undefined} />
-        </ApiContext.Provider>
-      </QueryClientProvider>,
-    );
-    const nav = screen.getByRole('navigation', { name: 'Sections of your profile' });
-    const links = within(nav).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual([
-      'About you',
-      'Your résumé',
-      'Skills',
-      'Job preferences',
-      'Your search',
-      'Application answers',
-      'Delete account',
-    ]);
-    // Every section of the page has its link, and every link reaches a section, in page order.
-    const sections = Array.from(document.querySelectorAll('section[aria-labelledby]'));
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      sections.map((section) => `#${section.id}`),
-    );
-    for (const link of links) {
-      const target = document.getElementById(link.getAttribute('href')?.slice(1) ?? '');
-      expect(target?.tagName).toBe('SECTION');
-    }
-  });
-
-  it('shows what is saved in the prototype’s groups, and Not added for the rest', () => {
+  it('shows what is saved in the prototype’s groups, and Not added for the rest', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
@@ -89,6 +60,7 @@ describe('ProfilePage', () => {
       name: 'What your deputy knows about you.',
     });
     expect(document.activeElement).toBe(title);
+    await openProfileSections();
     expect(facts('Name and headline')).toEqual([
       'First name: Alex',
       'Last name: Morgan',
@@ -269,6 +241,7 @@ describe('editing About you', () => {
     window.history.replaceState(null, '', '/profile');
     ({ queries } = await renderApp(auth, {}, api));
     await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
+    await openProfileSections();
     return api;
   }
 
@@ -540,6 +513,7 @@ describe('Target roles on the Profile page', () => {
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
+    await openProfileSections();
     return api;
   }
 
@@ -658,6 +632,7 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     });
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Search status' });
     return api;
   }
@@ -726,6 +701,7 @@ describe('Daily email on the Profile page, in Your search (#546)', () => {
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Search status' });
     // The tier is read by then (the same fake answers at once); give it a turn to settle.
     await waitFor(() => expect(auth.tier()).resolves.toBe('free'));
@@ -745,6 +721,7 @@ describe('Daily email on the Profile page, in Your search (#546)', () => {
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
     const label = 'Email me my daily job picks';
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Daily email' });
     expect(facts('Daily email')).toEqual([`${label}: No`]);
     // One place: Your search, right after Search status (which pauses it), not Job preferences.

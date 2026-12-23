@@ -7,7 +7,7 @@ import {
   TODAY_TITLE,
   tickTerms,
 } from './checks.ts';
-import { findBox, openPlace, openSettings } from './screens.ts';
+import { findBox, openPlace, openProfileSection, openSettings } from './screens.ts';
 
 /**
  * The way in (#14, #111, #408) in real browsers. Sign in and Get started free go straight to
@@ -252,12 +252,13 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   // A group's form, open in place: axe, no sideways scroll, saved, and back to its facts.
+  await openProfileSection(page, 'about');
   await page.getByRole('button', { name: 'Edit Contact and location' }).click();
   await expect(page.getByLabel('Phone number')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByLabel('Phone number').fill('512 555 0100');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Contact and location' })).toBeFocused();
   await expect(page.getByText('+1 512 555 0100')).toBeVisible();
   await page.getByRole('button', { name: 'Edit Links' }).click();
@@ -266,6 +267,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Cancel' }).click();
   // Target roles: the set-up's editor, in place.
+  await openProfileSection(page, 'preferences');
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
   await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
@@ -273,7 +275,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   // The chip, as a person clicks it (its checkbox is out of sight).
   await page.getByText('Engineering manager', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Target roles' })).toBeFocused();
   await expect(page.getByRole('list', { name: 'Target roles' })).toContainText(
     'Engineering manager',
