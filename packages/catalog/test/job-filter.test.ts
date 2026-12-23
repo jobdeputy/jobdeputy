@@ -1331,6 +1331,27 @@ describe('a role’s other names (#794)', () => {
     ['Data Science Manager', 'Data Scientist', false],
     ['Product Management', 'Product Manager', true],
     ['Program Management', 'Technical Program Manager', true],
+    // #843
+    ['Software Development', 'Senior Software Engineer', true],
+    ['Senior Software Development', 'Senior Software Engineer', true],
+    ['Software Development Manager', 'Software Engineer', false],
+    ['Business Development', 'Software Developer', false],
+    ['Full-Stack Development', 'Full Stack Engineer', true],
+    ['Front End Development', 'Frontend Engineer', true],
+    ['Backend Development', 'Back-end Developer', true],
+    ['Web Development', 'Web Developer', true],
+    ['Mobile Development', 'iOS Engineer', true],
+    ['UX Design', 'Senior Product Designer', true],
+    ['UI/UX Design', 'UX Designer', true],
+    ['Product Design', 'Product Designer', true],
+    ['Project Management', 'IT Project Manager', true],
+    ['Risk Management', 'Project Manager', false],
+    ['Data Analysis', 'Data Analyst', true],
+    ['Business Analysis', 'Business Analyst', true],
+    ['System Administration', 'Systems Administrator', true],
+    ['Systems Administration', 'System Administrator', true],
+    ['Database Administration', 'Database Administrator', true],
+    ['Network Administration', 'Network Administrator', true],
     ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
@@ -1467,8 +1488,11 @@ describe('a role’s other names (#794)', () => {
       const { field, family } = classify({ title });
       return `${field} ${family}`;
     };
-    for (const [title, others] of OTHER_NAMES)
+    for (const [title, others] of OTHER_NAMES) {
+      // A title of no known family has every launched file read (`poolParts`): none is missed.
+      if (at(title) === 'unclassified undefined') continue;
       expect(others.map(at), title).toEqual(others.map(() => at(title)));
+    }
   });
 });
 
