@@ -461,13 +461,20 @@ function placePair(
 
 /** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
 const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** More of them at the end of a line, after a job; and those that need an "in": a TN is a visa too. */
+const LAST_CODE = /^(?:md|pa|mn|ut|ct|wi|mo|sc|ky|nv|nm|nh|ri|ks|ia|vt|wv|wy)$/i;
+const CODE_IN = /^(?:co|tn|al|ak|mt|ne|nd|sd)$/i;
 /** Such codes as they are written: "ny or nj" as "NY or NJ"; undefined for a text with none. */
-function inCodes(text: string, home: readonly string[]): string | undefined {
+function inCodes(
+  text: string,
+  home: readonly string[],
+  isCode = (one: string) => LEAD_CODE.test(one),
+): string | undefined {
   // Elsewhere they are other words: "CA jobs" in India are an accountant's.
   if (!home.includes('US')) return undefined;
   const parts = text.split(/( (?:or|and|&) | ?\/ ?|, )/);
-  if (!parts.some((one) => LEAD_CODE.test(one))) return undefined;
-  return parts.map((one) => (LEAD_CODE.test(one) ? one.toUpperCase() : one)).join('');
+  if (!parts.some(isCode)) return undefined;
+  return parts.map((one) => (isCode(one) ? one.toUpperCase() : one)).join('');
 }
 /** Universities, which hire too: "Georgia Tech jobs". */
 const IS_SCHOOL =
@@ -573,7 +580,9 @@ const ENDS_IN_CODES =
 function codesLast(line: string, home: readonly string[]): string {
   const [, before = '', near, last = ''] = ENDS_IN_CODES.exec(line) ?? [];
   // The country is read for a person anywhere; the states' codes are other words elsewhere.
-  const codes = /^us$/i.test(last) ? 'US' : inCodes(last, home);
+  const isCode = (one: string) =>
+    LEAD_CODE.test(one) || LAST_CODE.test(one) || (near !== undefined && CODE_IN.test(one));
+  const codes = /^us$/i.test(last) ? 'US' : inCodes(last, home, isCode);
   if (!codes) return line;
   const isJob =
     ONE_JOB.test(before.replace(AROUND_JOB, '')) ||
