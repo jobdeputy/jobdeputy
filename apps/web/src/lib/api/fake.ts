@@ -71,6 +71,8 @@ import {
   editTailoringBody,
   TAILORING_ERRORS,
   tailoringApprovalInput,
+  WAITING_TAILORINGS_PAGE,
+  waitingTailoringsQuery,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 import type { AuditEntry } from './saved-by.ts';
@@ -1163,6 +1165,7 @@ export function createFakeApi({
         );
         return undefined as T;
       }
+      if (!crawls.has(me)) crawls.set(me, readBefore(now()));
       const myCrawls = crawls.get(me) ?? [];
       if (path.startsWith('/me/crawls?') && method === 'GET') {
         // Newest first, a page at a time, as the API pages them (`?limit=&cursor=`).
@@ -1411,12 +1414,9 @@ export function createFakeApi({
         myTailorings.unshift(edited);
         return { tailoring: tailoringView(edited) } as T;
       }
-      if (path.startsWith('/me/tailorings?') && method === 'GET') {
-        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-        const companyKey = query.get('companyKey');
-        if (!companyKey) throw new ApiError('invalid', { status: 400 });
-        // #287: a "drafted" board's company has Claude's résumé draft, made a minute before it
-        // was first read (a "draft-fails" board's ended failed).
+      // #287: a "drafted" board's company has Claude's résumé draft, made a minute before it
+      // was first read (a "draft-fails" board's ended failed).
+      const draftFor = (companyKey: string) => {
         if (/drafted|draft-fails/i.test(companyKey) && !drafted.has(`${me}#${companyKey}`)) {
           drafted.add(`${me}#${companyKey}`);
           const jobs = myJobs()
@@ -1477,6 +1477,47 @@ export function createFakeApi({
           });
           audit(me, 'search.saved', 'search', 'claude', FAKE_ASSISTANT_AT);
         }
+      };
+      /**
+       * #889: waiting for the person's review: a ready draft they haven't chosen, or their company's
+       * newest ready résumé, not edited, approved or applied with.
+       */
+      const waitsForReview = (t: FakeTailoring) => {
+        if (tailoringView(t).status !== 'ready') return false;
+        if (unusedDraft(t)) return true;
+        const newest = myTailorings.find(
+          (each) =>
+            each.companyKey === t.companyKey &&
+            !unusedDraft(each) &&
+            tailoringView(each).status === 'ready',
+        );
+        return (
+          newest === t &&
+          !t.draftedBy &&
+          !t.editedFrom &&
+          !t.approvedAt &&
+          !myTailorings.some((each) => each.editedFrom === t.documentId) &&
+          ![...myStages.values()].some((stage) => stage.appliedResumeId === t.documentId)
+        );
+      };
+      if (path.startsWith('/me/tailorings?') && method === 'GET') {
+        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        // #889: across companies, what waits for the person's review: by the API's rules
+        // (`waitingForReview`, apps/api/src/tailoring.ts).
+        if (query.has('waiting')) {
+          if (!waitingTailoringsQuery.safeParse(Object.fromEntries(query)).success) {
+            throw new ApiError('invalid', { status: 400 });
+          }
+          for (const key of new Set(myJobs().map((job) => String(job.companyKey)))) draftFor(key);
+          const waiting = myTailorings.filter(waitsForReview);
+          return {
+            tailorings: waiting.slice(0, WAITING_TAILORINGS_PAGE).map(tailoringView),
+            total: waiting.length,
+          } as T;
+        }
+        const companyKey = query.get('companyKey');
+        if (!companyKey) throw new ApiError('invalid', { status: 400 });
+        draftFor(companyKey);
         const drafts = query.get('drafts') === 'include';
         return {
           tailorings: myTailorings
@@ -2005,6 +2046,22 @@ const FAKE_WORKDAY_PAGES: Readonly<Record<string, string>> = {
  * as `/me/applications`; removed, it answers again.
  */
 const DOWN_KEY = 'jobdeputy.fake-api.down';
+
+/**
+ * #889: the test build's switch for a board already read when the app opens (e2e): its address. What
+ * came in while the app was closed (a "drafted" board's draft) is then there on the first load.
+ */
+const READ_BEFORE_KEY = 'jobdeputy.fake-api.read-before';
+
+function readBefore(now: number): FakeCrawl[] {
+  const url = globalThis.sessionStorage?.getItem(READ_BEFORE_KEY);
+  if (!url) return [];
+  const startedAt = now - 86_400_000;
+  const createdAt = new Date(startedAt).toISOString();
+  return [
+    { view: { crawlId: 'fake-crawl-before', url, aiSource: 'platform', createdAt }, startedAt },
+  ];
+}
 
 function isDown(path: string): boolean {
   const down = globalThis.sessionStorage?.getItem(DOWN_KEY);

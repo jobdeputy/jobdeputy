@@ -1,8 +1,11 @@
 import { type KeywordSource, MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
+import type { waitingTailoringsQuery } from '@jobdeputy/shared/tailoring';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
 import type { Profile } from './profile.ts';
+
+type WaitingQuery = (typeof waitingTailoringsQuery)['_output'];
 
 /**
  * #51 (decision 0015): tailored résumés, one version a run for a company's top shown jobs
@@ -130,6 +133,31 @@ export function useTailoringDrafts(companyKey: string, checkEvery = TAILORING_CH
       isTailoring(state.data?.tailorings.find((t) => t.draftedBy && !t.usedAt))
         ? checkEvery
         : false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/**
+ * #889: `GET /me/tailorings?waiting=review`: what waits for the person's review across companies,
+ * newest first: an assistant's drafts they haven't chosen, and a company's newest résumé they haven't
+ * taken further (edited, approved or applied with). At most 20; `total` counts them all.
+ */
+export interface WaitingTailorings {
+  tailorings: Tailoring[];
+  total: number;
+}
+
+export const waitingTailoringsKey = ['waiting-tailorings'] as const;
+
+/** The list Today reads, once each time it opens (and when a run it follows ends: `RunWatcher`). */
+export function useWaitingTailorings() {
+  const api = useApi();
+  const query = new URLSearchParams({ waiting: 'review' } satisfies WaitingQuery);
+  return useQuery({
+    queryKey: waitingTailoringsKey,
+    queryFn: () => api.request<WaitingTailorings>('GET', `/me/tailorings?${query.toString()}`),
+    refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

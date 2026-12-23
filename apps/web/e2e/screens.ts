@@ -162,6 +162,15 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toTodayNew,
   },
+  // #889: right after opening: a draft Claude saved while the app was closed.
+  {
+    name: 'today-draft',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    before: readBefore,
+    steps: toToday,
+  },
   {
     name: 'today-nothing',
     path: '/',
@@ -1439,6 +1448,19 @@ export async function toTodayNothing(page: Page) {
   await page.getByRole('button', { name: 'Edit Target roles' }).waitFor();
   await openToday(page);
   await page.getByText('Nothing needs you today.').waitFor();
+}
+
+/**
+ * #889: before the walk: a board read, and Claude's draft for it saved, before the app opens
+ * (READ_BEFORE_KEY in fake.ts).
+ */
+export async function readBefore(page: Page) {
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'jobdeputy.fake-api.read-before',
+      'https://boards.greenhouse.io/drafted',
+    ),
+  );
 }
 
 /** #855: before the walk: the test build's applications don't load (DOWN_KEY in fake.ts). */
