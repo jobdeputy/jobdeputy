@@ -49,7 +49,8 @@ describe('the opening claims a fit only when the résumé shows one (#911)', () 
     '• Ran services on Kubernetes.';
   const little =
     'Sam Sample\nsam@example.com\nEXPERIENCE\nShop assistant, Mart\n• Served customers.';
-  const claim = /my experience matches/i;
+  // #911 review: the current-job sentence makes the same claim.
+  const claim = /experience matches|much of what this position|kind of work this role/i;
 
   test('says the experience matches when every required skill is on the résumé', () => {
     const text = draftLetter(fits, post, 'formal', t.tones.formal, t.gaps).paragraphs.join('\n');

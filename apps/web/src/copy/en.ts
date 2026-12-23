@@ -5414,6 +5414,7 @@ export const en = {
         openingPost:
           'I am writing to apply for the {role} position at {company}, and I would welcome the chance to contribute.',
         current: 'In my current role as {title}, I work on much of what this position involves.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, my résumé shows that I {evidence}.',
         skillsListed: 'I also bring experience with {skills}.',
         gap: '{skill}',
@@ -5429,6 +5430,7 @@ export const en = {
           'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
         current:
           'Right now I work as {title}, and I enjoy exactly the kind of work this role describes.',
+        currentPlain: 'Right now I work as {title}.',
         skill: 'You’re looking for {skill}: I {evidence}.',
         skillsListed: 'I’m also at home with {skills}.',
         gap: '{skill}',
@@ -5441,6 +5443,7 @@ export const en = {
         opening: 'I’m applying for the {role} role at {company}.',
         openingPost: 'I’m applying for the {role} role at {company}.',
         current: 'I currently work as {title}.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, I {evidence}.',
         skillsListed: 'I also work with {skills}.',
         gap: '{skill}',
