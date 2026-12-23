@@ -126,12 +126,18 @@ const SPONSORS_SAID = new RegExp(
     String.raw`(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t|won['’]?t|cannot|can['’]?t|never)[ -](?:(?:visa|h-?1b|work|employer|need|offer\w*|requir\w*|provid\w*) ){0,2})\b(?:`,
     '(?:(?:companies|company|employers?) )?(?:(?:that|who|which|can|will|do|does|may) ){0,3}(?:',
     'sponsor(?:s|ing)? (?:for )?(?:(?:work|us|my|an?) )?(?:h-?1bs?(?: visas?)?|visas?)',
-    String.raw`|(?<=\b(?:that|who|which|will|can) (?:(?:can|will|do|does|may) )?)sponsors?`,
+    String.raw`|(?<=\b(?:that|who|which|will|can) (?:(?:can|will|do|does|may) )?)sponsors?(?=$|,| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\b)`,
     '|(?:with|offers?|offering|provides?|providing|needs?|needing|requires?|requiring) (?:(?:employer|work|visa|h-?1b) )?sponsorship',
     ')|(?:(?:employer|work|visa|h-?1b) )?sponsorship (?:required|needed|available|provided|offered)',
-    String.raw`|(?<=\b(?:engineer|developer|programmer|analyst|scientist|designer|architect|administrator|tester|job|role)s? |, [a-z]{2} )sponsorship`,
-    String.raw`)\b(?! (?:is )?(?:not|unavailable)\b)(?! (?:managers?|sales|specialists?|coordinators?|directors?|teams?|programs?|partnerships?|marketing)\b)`,
+    String.raw`|(?<=\b(?:engineer|developer|programmer|analyst|scientist|designer|architect|administrator|tester|job|role)s? |, [a-z]{2} |\bin [a-z]{3,20} [a-z]{2} )sponsorship`,
+    String.raw`)\b(?! (?:is )?(?:not|unavailable)\b)(?! (?:managers?|sales|specialists?|coordinators?|directors?|teams?|programs?|partnerships?|marketing|experience|background|skills|deals|packages|events|strategy|research)\b)`,
   ].join(''),
+  'i',
+);
+/** "Does not sponsor H1B", "unable to offer sponsorship", "sponsorship isn't required". */
+const NEGATIVE = String.raw`(?:not|never|cannot|unable to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)`;
+const SPONSORS_NOT = new RegExp(
+  String.raw`\b${NEGATIVE} (?:[\w-]+ ){0,3}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|un\w+)\b`,
   'i',
 );
 /** The most words of a place: "in Salt Lake City, UT, United States". */
@@ -375,8 +381,9 @@ export function readWish(
     return true;
   };
   // Before "H1B" alone is taken: "that sponsor H1B".
-  if (take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
-  if (take(SPONSORS)) understood.sponsor = 'sponsors';
+  const maySponsor = !SPONSORS_NOT.test(rest);
+  if (maySponsor && [take(SPONSORS_SAID), take(SPONSORS)].includes(true))
+    understood.sponsor = 'sponsors';
   // Every such word is taken out, or it would have to be in a title. Of two, the last here is
   // meant: "hybrid remote" and "hybrid, onsite" are hybrid.
   if (take(ONSITE)) understood.workplace = 'onsite';
@@ -390,6 +397,8 @@ export function readWish(
     understood.employmentType = 'full_time';
   if (take(PART_TIME)) understood.employmentType = 'part_time';
   if (take(CONTRACT)) understood.employmentType = 'contract';
+  // "Engineer remote sponsorship": beside the job once the others are out.
+  if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   const at = endingPlace(rest, home);
   if (at) {
     rest = at.rest;
