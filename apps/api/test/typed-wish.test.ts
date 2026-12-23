@@ -919,3 +919,12 @@ it.each([
   expect(wish.call.query).toBe(query);
   expect(wish.understood).toEqual({ place });
 });
+
+it('reads no developer in "business dev" (#961)', () => {
+  for (const typed of ['business dev or product manager', 'product dev or data analyst'])
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  expect(readWish('java dev or data analyst', ['US']).call.titles).toEqual([
+    'java dev',
+    'data analyst',
+  ]);
+});

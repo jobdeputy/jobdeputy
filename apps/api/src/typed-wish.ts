@@ -65,7 +65,7 @@ export const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
 /** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
 const WHO =
-  'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher|dev';
+  'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher|(?<!\\b(?:business|product|research) )dev';
 const FIELD =
   'front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|devops|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|salesforce|aws|azure|qa|test|automation|product|program|project|technical|business|analytics|research|solutions?|ux|ui|embedded|firmware|hardware|database|infrastructure|site reliability|applications?|game|it|help ?desk|support';
 const LEVEL = '(?:senior|sr\\.?|staff|principal|lead|junior|jr\\.?)';
