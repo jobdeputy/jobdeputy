@@ -260,6 +260,9 @@ describe('readWish (#890)', () => {
     ['software engineer on the west coast', 'West Coast', ['CA', 'Oregon', 'WA']],
     ['software engineer in the pacific northwest', 'Pacific Northwest', ['WA', 'Oregon']],
     ['software engineer dmv', 'DMV', ['DC', 'MD', 'VA']],
+    ['software engineer dmv area, USA', 'DMV', ['DC', 'MD', 'VA']],
+    ['software engineer west coast USA', 'West Coast', ['CA', 'Oregon', 'WA']],
+    ['software engineer pnw, United States', 'Pacific Northwest', ['WA', 'Oregon']],
     ['software engineer tri state area', 'Tri-State Area', ['NY', 'NJ', 'CT']],
   ])('reads the region in "%s" (#928)', (typed, name, place) => {
     const { call, understood } = readWish(typed, ['US']);

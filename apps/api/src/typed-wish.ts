@@ -275,7 +275,9 @@ const REGIONS: readonly (readonly [RegExp, string, string])[] = [
   ],
 ];
 
-function regionOf(said: string): NamedAs | undefined {
+function regionOf(typed: string): NamedAs | undefined {
+  // "Midwest USA", "New England, United States".
+  const said = typed.replace(/,? (?:us|usa|united states)$/i, '');
   const [, name, states] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
   if (!name || !states) return undefined;
   return {
