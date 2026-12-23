@@ -1245,6 +1245,27 @@ describe('the catalog search (#608)', () => {
       expect(all, query).toHaveLength(4);
     }
     expect((await found('engineer at Databricks'))[0]).toBe('2');
+    // However the name is written.
+    const names = searcher(
+      published({
+        software: [
+          line('1', { title: 'CoreWeave Engineer', companyName: 'Other' }),
+          line('2', { title: 'Engineer', companyName: 'CoreWeave' }),
+          line('3', { title: 'Engineer, Home Depot', companyName: 'Other' }),
+          line('4', { title: 'Engineer', companyName: 'The Home Depot' }),
+          line('5', { title: 'Engineer, Insight Architects', companyName: 'Other' }),
+          line('6', { title: 'Engineer', companyName: 'Insight Architects' }),
+        ],
+      }),
+    );
+    for (const [query, first] of [
+      ['engineer at Core Weave', '2'],
+      ['engineer at coreweave', '2'],
+      ['engineer at Home Depot', '4'],
+      ['engineer at the Home Depot', '4'],
+      ['engineer at Insight Architects', '6'],
+    ] as const)
+      expect(ids(await names.search({ country: 'US', query }))[0], query).toBe(first);
     // Without "at" it may be the skill: the titles that say it first, as before.
     expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
   });

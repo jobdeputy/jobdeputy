@@ -1010,12 +1010,17 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
             doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
           );
     // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
-    const [, employer = ''] = /^.* at (.+)$/i.exec(typed) ?? [];
-    const atWords = searchWords(queryWithoutFillers(employer));
+    const [, employer = ''] = /^.* at (.+)$/i.exec(search.query ?? '') ?? [];
+    const nameWords = (name: string): string[] => {
+      const words = searchWords(name);
+      return words[0] === 'the' ? words.slice(1) : words;
+    };
+    // Joined, as "Core Weave" is CoreWeave; up to the end of a word of the name.
+    const atName = nameWords(queryWithoutFillers(employer)).join('');
     const elsewhere = ({ job }: Kept): number => {
-      if (atWords.length === 0) return 0;
-      const name = searchWords(job.companyName);
-      return atWords.every((word, at) => name[at] === word) ? 0 : 1;
+      if (atName === '') return 0;
+      const name = nameWords(job.companyName);
+      return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
     };
     const inOrder = found
       .map((entry) => ({
