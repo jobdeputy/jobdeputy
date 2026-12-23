@@ -234,6 +234,8 @@ describe('readWish (#890)', () => {
     'software engineer sponsorship not available',
     'software engineer does not sponsor h1b',
     'companies unable to sponsor visas',
+    'software engineer no future sponsorship required',
+    'software engineer without any sponsorship needed',
     'software engineer companies not willing to sponsor visas',
     'companies unwilling to sponsor visas',
     'companies that refuse to sponsor h1b',

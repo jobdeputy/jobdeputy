@@ -138,7 +138,7 @@ const SPONSORS_SAID = new RegExp(
 const NEGATIVE =
   "(?:not|never|cannot|unable to|unwilling to|refus(?:es?|ing) to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)";
 const SPONSORS_NOT = new RegExp(
-  String.raw`\b${NEGATIVE} (?:(?:able|willing|going|planning|open|usually|always|currently|to|be|offer(?:s|ing)?|provid(?:es?|ing)|need(?:s|ing)?|requir(?:es?|ing)|any|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
+  String.raw`\b(?:no|without|${NEGATIVE}) (?:(?:able|willing|going|planning|open|usually|always|currently|to|be|offer(?:s|ing)?|provid(?:es?|ing)|need(?:s|ing)?|requir(?:es?|ing)|any|future|current|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
   'i',
 );
 /** The most words of a place: "in Salt Lake City, UT, United States". */
