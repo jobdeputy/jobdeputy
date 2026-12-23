@@ -508,6 +508,38 @@ describe('code filter: level', () => {
     );
   });
 
+  it.each([
+    ['Director of Engineering', 'Senior Director of Engineering', ['director'], true],
+    ['Director of Engineering', 'Senior Director of Engineering', ['junior'], false],
+    ['Vice President of Engineering', 'Senior Vice President, Engineering', ['executive'], true],
+    ['Technical Lead', 'Senior Technical Lead', ['lead'], true],
+    ['Engineering Manager', 'Engineering Manager II', ['manager'], true],
+    ['Engineering Manager', 'Engineering Manager Intern', ['manager'], false],
+    ['Marketing Manager', 'Associate Marketing Manager, New Grad', ['manager'], false],
+    ['Head of Engineering', 'Senior Engineer, Robot Head', ['director'], false],
+    ['Chief of Staff', 'Chief of Staff Intern', ['executive'], false],
+    ['Recruiting Manager', 'Senior Recruiting Manager, Intern Programs', ['manager'], true],
+    ['Product Manager', 'Product Manager Internship Program', ['senior'], false],
+    [
+      'Recruiting Coordinator',
+      'Recruiting Coordinator Intern, Program Operations',
+      ['senior'],
+      false,
+    ],
+    ['Software Engineer', 'Software Engineer, Intern Program', ['senior'], false],
+    ['Program Manager', 'Intern, Program Manager', ['senior'], false],
+    ['Software Engineer', 'Software Engineer Internship, Programming', ['senior'], false],
+    ['Software Engineer', 'Software Engineer, Early Career Programming', ['senior'], false],
+    ['Technical Lead', 'Technical Lead, New Grad', ['lead'], false],
+    ['Director of Engineering', 'Associate Director of Engineering', ['director'], true],
+    ['Product Manager', 'Product Manager II', ['manager'], false],
+    ['Software Engineer', 'Senior Software Engineer', ['director'], false],
+  ] as const)('#804: for a %s, reads the level of %s for %j', (title, found, levels, kept) => {
+    expect(verdict(job(found), p([...levels], title))).toBe(
+      kept ? 'candidate title_match' : 'not_relevant seniority',
+    );
+  });
+
   it('ranks a senior manager for a person who asks for senior as asked, as before (#767)', () => {
     const asks = p(['senior'], 'Product Manager');
     const found = job('Senior Product Manager');
