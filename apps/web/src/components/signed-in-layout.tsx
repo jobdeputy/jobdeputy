@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { AppNav, SettingsButton } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
@@ -11,13 +12,15 @@ import { cn } from '@/lib/utils.ts';
 
 /**
  * The frame of every signed-in page (#33): a plain header (the brand, what the page puts there
- * with HeaderAside, Premium for the premium tier (#153), Sign out) over the page's `main`. Sign out is always there, while the profile loads, waits
- * for a connection, or fails too, so nobody is ever stuck on a page.
+ * with HeaderAside, Premium for the premium tier (#153), Report a problem) over the page's `main`,
+ * with the app's menu beside it (on a phone, a bar at the bottom). #853: Sign out is in Settings;
+ * where there is no menu to reach it by (the set-up, and while the profile loads, waits for a
+ * connection, or fails), it is in the header, so nobody is ever stuck on a page.
  */
 export function SignedInLayout({
   email,
   onSignedOut,
-  nav,
+  menuPath,
   report = true,
   footer = true,
   children,
@@ -35,16 +38,18 @@ export function SignedInLayout({
   /** Who is signed in: the tier is theirs (#153). */
   email: string;
   onSignedOut: () => void;
-  /** The app's page list, beside `main` (not inside it): a landmark of its own. */
-  nav?: ReactNode;
+  /** The address the app's menu is shown for; none: no menu, and Sign out in the header. */
+  menuPath?: string | undefined;
   children: ReactNode;
 }) {
+  const menu = menuPath !== undefined;
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
   return (
     <div
       className={cn(
-        'grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        // Under md the menu is a bar over the window's foot: the page ends above it (#853).
+        'grid min-h-dvh pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
         // #473: the set-up on the sign-in pages' background: their soft shapes on paper
         // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
         !report &&
@@ -79,21 +84,26 @@ export function SignedInLayout({
           <PremiumBadge email={email} compact={report} />
           {/* #164: reachable on every page of the app (not in the set-up, #408). */}
           {report && <ReportProblem />}
-          <SignOutButton
-            onSignedOut={onSignedOut}
-            compact={report}
-            messageClassName="basis-full text-end"
-          />
+          {menu ? (
+            <SettingsButton path={menuPath} />
+          ) : (
+            <SignOutButton
+              onSignedOut={onSignedOut}
+              compact={report}
+              messageClassName="basis-full text-end"
+            />
+          )}
         </div>
       </header>
       <div
         className={
-          nav
+          menu
             ? 'grid grid-cols-[minmax(0,1fr)] content-start md:grid-cols-[233px_minmax(0,1fr)] md:content-stretch'
             : 'grid grid-cols-[minmax(0,1fr)]'
         }
       >
-        {nav}
+        {/* Beside `main`, not inside it: a landmark of its own. */}
+        {menu && <AppNav path={menuPath} />}
         <main className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
           <HeaderAsideSlot.Provider value={aside}>{children}</HeaderAsideSlot.Provider>
         </main>

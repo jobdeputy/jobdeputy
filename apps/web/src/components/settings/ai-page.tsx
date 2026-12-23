@@ -1,10 +1,10 @@
 import { type AiSource, modelId as modelIdSchema, saveAiKeyInput } from '@jobdeputy/shared/ai';
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
-import { KeyIcon, SparkIcon } from '@/components/icons.tsx';
+import { ChevronDownIcon, KeyIcon, SparkIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
-import { Section } from '@/components/section.tsx';
+import { CARD_CLASS, SECTION_TITLE_CLASS, Section } from '@/components/section.tsx';
 import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
@@ -30,8 +30,9 @@ import { cn } from '@/lib/utils.ts';
 const KEY_PREFIX: Record<OwnKeyProvider, string> = { openai: 'sk-', anthropic: 'sk-ant-' };
 
 /**
- * #197: the AI model page (the round 7 prototype's ai-preview, Settings · AI & credits): what runs
- * the person's AI work, and the keys they own. Its first section is the choice (`PUT
+ * #197, #848: Your own AI key (the round 7 prototype's ai-preview, Settings · AI & credits),
+ * reached from Settings. Nobody needs it: it says first that JobDeputy's own AI does the work, and
+ * the rest is closed until it is opened (`OwnKey`). There, the first section is the choice (`PUT
  * /me/ai-settings`, versioned): their OpenAI or Anthropic key, JobDeputy's free model, or no AI;
  * a key that is missing or doesn't work can't be chosen. Its second, one card per provider: the
  * key's state (only its last 4 shown), its model, Add or Replace (the key, its model, and consent
@@ -61,16 +62,53 @@ export function AiPage({ checkEvery = KEY_CHECK_EVERY_MS }: { checkEvery?: numbe
         }
       >
         {(data) => (
-          <div className="grid gap-8">
+          <OwnKey model={data}>
             <ModelChoice model={data} say={say} />
             <Keys model={data} say={say} />
-          </div>
+          </OwnKey>
         )}
       </QueryRegion>
       <p role="status" className="sr-only">
         {spoken}
       </p>
     </div>
+  );
+}
+
+/**
+ * #848: the choice and the keys, closed until they are opened. Open from the start for someone who
+ * uses them (a saved key, or anything but JobDeputy's own AI chosen), so they see what they have;
+ * it also opens if that becomes so elsewhere, and never closes by itself (removing the last key).
+ */
+function OwnKey({ model, children }: { model: AiModel; children: ReactNode }) {
+  const text = copy.aiPage.own;
+  const uses = model.keys.length > 0 || model.settings.defaultSource !== 'platform';
+  const [open, setOpen] = useState(uses);
+  const [used, setUsed] = useState(uses);
+  if (uses && !used) {
+    setUsed(true);
+    setOpen(true);
+  }
+  return (
+    <details
+      className="group min-w-0"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className={cn(
+          CARD_CLASS,
+          'flex cursor-pointer list-none items-center gap-[21px] outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid sm:py-[21px] [&::-webkit-details-marker]:hidden',
+        )}
+      >
+        <div className="grid min-w-0 flex-1 gap-1">
+          <h2 className={SECTION_TITLE_CLASS}>{text.title}</h2>
+          <p className="m-0 text-sm text-muted-foreground">{text.line}</p>
+        </div>
+        <ChevronDownIcon className="size-4 -rotate-90 text-ink-soft transition-transform duration-180 group-open:rotate-0 motion-reduce:transition-none" />
+      </summary>
+      <div className="mt-6 grid gap-6">{children}</div>
+    </details>
   );
 }
 

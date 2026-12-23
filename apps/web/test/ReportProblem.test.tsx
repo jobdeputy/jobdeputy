@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -8,6 +8,7 @@ import {
   recordRequestId,
   reportContext,
 } from '../src/lib/report-context.ts';
+import { navigate } from '../src/lib/router.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -67,7 +68,8 @@ describe('Report a problem (#164)', () => {
   it('forgets what it would attach once the person signs out', async () => {
     await signedIn();
     recordRequestId('Hnm9=');
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    act(() => navigate('/settings'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(reportContext().requestIds).toEqual([]));
   });
 

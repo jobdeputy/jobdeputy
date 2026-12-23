@@ -18,6 +18,9 @@
     /* Focused or linked content stops below the sticky header, not under it; 8px clears the focus ring
        (2px + 3px offset). WCAG 2.4.11. --header-offset is the header's real height (site-header.tsx). */
     scroll-padding-top: calc(var(--header-offset, var(--header-height)) + 8px);
+    /* #853: and above the signed-in app's menu bar on a phone (app-shell.tsx publishes its height;
+       no bar, no padding). */
+    scroll-padding-bottom: calc(var(--menu-bar-height, -8px) + 8px);
   }
 
   body {

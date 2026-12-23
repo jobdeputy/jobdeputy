@@ -307,7 +307,7 @@ describe('the Connect page (#122)', () => {
     expect(screen.queryByRole('region', { name: 'Use JobDeputy from Claude.' })).toBeNull();
   });
 
-  it('is in the sidebar, at its own address, named in the tab', async () => {
+  it('is in Settings, at its own address, named in the tab', async () => {
     // No site config here (as on a stack without one): never a real request from a unit test.
     vi.stubGlobal(
       'fetch',
@@ -323,7 +323,8 @@ describe('the Connect page (#122)', () => {
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    fireEvent.click(nav.getByRole('link', { name: 'AI assistants' }));
+    fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^AI assistants/ }));
     const title = await screen.findByRole('heading', {
       level: 1,
       name: 'Your AI assistants.',

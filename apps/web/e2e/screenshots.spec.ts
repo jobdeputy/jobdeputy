@@ -21,8 +21,17 @@ for (const screen of SCREENS) {
     const sheet = await page
       .locator('[data-slot="sheet-content"]')
       .evaluateAll((all) => Math.max(0, ...all.map((each) => each.scrollHeight)));
+    // #853: a phone's menu is a bar fixed at the window's foot, which a full-page shot would draw
+    // over the middle of the page: the window grows to the page's height, so the bar is at its end.
+    const barred = await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--menu-bar-height') &&
+      !document.querySelector('[role="dialog"], [role="alertdialog"]')
+        ? document.documentElement.scrollHeight
+        : 0,
+    );
+    const height = sheet || (screen.windowOnly ? 0 : barred);
     const size = page.viewportSize();
-    if (size && sheet > size.height) {
+    if (size && height > size.height) {
       // #217: an open menu places itself again for the taller window; shot before that, it
       // showed above its button one run and below it the next. So: the page's own resize event
       // first, then its place read until three reads 100 ms apart agree.
@@ -31,7 +40,7 @@ for (const screen of SCREENS) {
           window.addEventListener('resize', () => done(), { once: true }),
         );
       });
-      await page.setViewportSize({ ...size, height: sheet });
+      await page.setViewportSize({ ...size, height });
       await menusSettled(page);
     }
     await page.screenshot({

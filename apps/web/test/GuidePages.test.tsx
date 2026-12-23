@@ -208,7 +208,9 @@ describe('the Cursor, VS Code and Codex guide (#788)', () => {
     expect(connect.getByRole('button', { name: /Copy/ })).toBeTruthy();
     expect(document.body.textContent).not.toContain('generic-789');
     expect(
-      connect.getByText(/Sign in to JobDeputy, open AI assistants, then “Another app”, to copy it/),
+      connect.getByText(
+        /Sign in to JobDeputy and open Settings, then AI assistants, then “Another app”, to copy it/,
+      ),
     ).toBeTruthy();
   });
 

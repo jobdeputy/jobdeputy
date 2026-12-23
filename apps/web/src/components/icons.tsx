@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 /** The prototype's line icons (24 viewBox, 1.75 stroke), shared where they repeat. */
 
-/** A person: the Profile page, in the sidebar and on its About you section. */
+/** A person: You in the menu, the Profile page's About you, and Settings' Account. */
 export function PersonIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <svg
@@ -62,7 +62,7 @@ export function TargetIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** A document: a résumé's line (the set-up's step 3, the Résumés page) and the sidebar. */
+/** A document: a résumé's line (the set-up's step 3, the Résumés page). */
 export function DocumentIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -72,7 +72,7 @@ export function DocumentIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** A clipboard with a tick: the Profile page's Application answers (#53). */
+/** A clipboard with a tick: Applications in the menu, and the Profile page's Application answers (#53). */
 export function ClipboardIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -83,7 +83,7 @@ export function ClipboardIcon({ className = 'size-5' }: { className?: string }) 
   );
 }
 
-/** A briefcase: the Job matches page, in the sidebar (the round 7 prototype's nav icon). */
+/** A briefcase: Jobs, in the menu (the round 7 prototype's nav icon). */
 export function BriefcaseIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -160,7 +160,7 @@ export function UploadIcon({ className = 'size-6' }: { className?: string }) {
   );
 }
 
-/** #197: a key: the AI model page's own keys. */
+/** #197: a key: Your own AI key, on its page and in Settings. */
 export function KeyIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -170,7 +170,7 @@ export function KeyIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** #197: a spark: what runs the AI (the AI model page and its nav link). */
+/** #197: a spark: what runs the AI (the choice on Your own AI key's page). */
 export function SparkIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -214,6 +214,16 @@ export function MailIcon({ className = 'size-5' }: { className?: string }) {
     <LineIcon className={className}>
       <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
       <path d="m4 7 8 6 8-6" />
+    </LineIcon>
+  );
+}
+
+/** #853: a gear: Settings, in the side menu and in a phone's header. */
+export function GearIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M10.48 5.78 L10.55 3.52 L13.45 3.52 L13.52 5.78 L15.32 6.53 L16.96 4.98 L19.02 7.04 L17.47 8.68 L18.22 10.48 L20.48 10.55 L20.48 13.45 L18.22 13.52 L17.47 15.32 L19.02 16.96 L16.96 19.02 L15.32 17.47 L13.52 18.22 L13.45 20.48 L10.55 20.48 L10.48 18.22 L8.68 17.47 L7.04 19.02 L4.98 16.96 L6.53 15.32 L5.78 13.52 L3.52 13.45 L3.52 10.55 L5.78 10.48 L6.53 8.68 L4.98 7.04 L7.04 4.98 L8.68 6.53Z" />
+      <circle cx="12" cy="12" r="2.75" />
     </LineIcon>
   );
 }

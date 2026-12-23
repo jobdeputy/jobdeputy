@@ -521,8 +521,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         )}
       </QueryRegion>
       {/* #850: what just changed, with Undo, and what went wrong: at the screen's end while the
-          list goes on past it, so it is seen from whichever card was pressed. */}
-      <div ref={bar} className="sticky bottom-3 z-10 grid gap-2">
+          list goes on past it, so it is seen from whichever card was pressed. On a phone that is
+          above the menu's bar (#853). */}
+      <div
+        ref={bar}
+        className="sticky bottom-[calc(0.75rem+var(--menu-bar-height,0px))] z-10 grid gap-2"
+      >
         <div className={failure ? cn(BAR_CLASS, 'border-line bg-paper') : 'contents'}>
           {/* Always there, so a failure is read out when it comes; a new one is a new alert. */}
           <p
