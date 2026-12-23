@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DESIGN_IDS, DESIGNS, designCss } from '@jobdeputy/shared/document-designs';
 import { describe, expect, test } from 'vitest';
 import { copy } from '@/copy/index.ts';
+import { TEMPLATE_SCORES } from '@/lib/template-scores.ts';
 import { templatesHash } from '@/lib/templates-hash.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -31,7 +32,7 @@ describe('the six templates (#773, #602)', () => {
 
   test('every template’s Word and PDF sample is stored, made from today’s definitions', () => {
     const manifest = JSON.parse(readFileSync(join(root, 'public/templates/manifest.json'), 'utf8'));
-    const samples = [copy.resumeTemplatesPage.sample, copy.coverLetterPage.sampleLetter];
+    const samples = [copy.resumeTemplatesPage.samples, copy.coverLetterPage.sampleLetter];
     expect(manifest.hash, remake).toBe(templatesHash(root, samples));
     for (const id of DESIGN_IDS) {
       for (const file of [
@@ -43,5 +44,11 @@ describe('the six templates (#773, #602)', () => {
         expect(existsSync(join(root, 'public/templates', file)), file).toBe(true);
       }
     }
+  });
+
+  test('every résumé template scores 100 when the ATS checker reads its stored PDF', () => {
+    const manifest = JSON.parse(readFileSync(join(root, 'public/templates/manifest.json'), 'utf8'));
+    expect(manifest.scores, remake).toEqual(TEMPLATE_SCORES);
+    for (const id of DESIGN_IDS) expect(TEMPLATE_SCORES[id], id).toBe(100);
   });
 });

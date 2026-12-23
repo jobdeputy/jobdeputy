@@ -1,13 +1,9 @@
 import { type CoverLetter, letterBlocks, letterText } from '@jobdeputy/shared/cover-letter';
-import {
-  DEFAULT_DESIGN,
-  DESIGN_IDS,
-  type DesignId,
-  designFor,
-} from '@jobdeputy/shared/document-designs';
+import { DEFAULT_DESIGN, DESIGN_IDS, type DesignId } from '@jobdeputy/shared/document-designs';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
+import { LetterSheet } from '@/components/public/document-sheets.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
   AgentLog,
@@ -67,90 +63,6 @@ export function keepCoverLetterPending(pending: Pending) {
 }
 function takePending(): Pending | null {
   return takeHandOver<Pending>('coverLetter');
-}
-
-/** The letter as text, its gaps marked, so a gap never looks finished (words, not colour alone). */
-function Marked({ paragraph }: { paragraph: string }) {
-  const parts = paragraph.split(/(\[[^\]\n]{1,80}\])/g);
-  return (
-    <>
-      {parts.map((part, i) =>
-        /^\[.*\]$/.test(part) ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string.
-          <mark key={i} className="rounded-sm bg-sun-soft px-0.5 text-ink">
-            {part}
-          </mark>
-        ) : (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string.
-          <span key={i}>{part}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-/** The letter on a page in the chosen design: what Download PDF prints. */
-function LetterSheet({
-  letter,
-  design,
-  className = 'print-sheet mx-auto',
-}: {
-  letter: CoverLetter;
-  design: DesignId;
-  /** The page's own letter prints (`print-sheet`); a gallery's small copy doesn't. */
-  className?: string;
-}) {
-  const d = designFor(design);
-  return (
-    <article
-      aria-label={text.previewLabel}
-      data-design={d.id}
-      className={cn('cover-letter-sheet w-full max-w-[8.5in] rounded-md shadow-panel', className)}
-    >
-      {letterBlocks(letter).map((block, i) => {
-        const key = `${block.kind}-${i}`;
-        switch (block.kind) {
-          case 'name':
-            return (
-              <p key={key} className="letter-name m-0 font-bold">
-                {block.text}
-              </p>
-            );
-          case 'line':
-            return (
-              <p key={key} className="letter-contact m-0">
-                {block.text}
-              </p>
-            );
-          case 'paragraph':
-            return (
-              <p key={key} className="letter-para m-0">
-                <Marked paragraph={block.text} />
-              </p>
-            );
-          case 'greeting':
-            return (
-              <p key={key} className="letter-para m-0">
-                {block.text}
-              </p>
-            );
-          case 'signoff':
-            return (
-              <p key={key} className="letter-signoff m-0">
-                {block.text}
-              </p>
-            );
-          case 'signature':
-            return (
-              <p key={key} className="m-0 font-semibold">
-                {block.text}
-              </p>
-            );
-        }
-        return null;
-      })}
-    </article>
-  );
 }
 
 /** Step 1's scene: the résumé, read on the device. */
@@ -634,7 +546,7 @@ export function CoverLetterPage({
               </div>
               <p className="m-0 text-xs text-muted-foreground">{text.printHint}</p>
             </div>
-            <LetterSheet letter={letter} design={design} />
+            <LetterSheet letter={letter} design={design} label={text.previewLabel} />
           </section>
         ) : (
           <TemplateGallery
@@ -644,7 +556,12 @@ export function CoverLetterPage({
             text={text}
             names={text.designs}
             sheet={(id) => (
-              <LetterSheet letter={SAMPLE_LETTER} design={id} className="thumb-sheet" />
+              <LetterSheet
+                letter={SAMPLE_LETTER}
+                design={id}
+                label={text.designs[id].name}
+                className="thumb-sheet"
+              />
             )}
             onUse={(id) => {
               setDesign(id);

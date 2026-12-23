@@ -6,9 +6,10 @@
  * - `public/templates/<resume|letter>-<id>.docx` and `.pdf`: the made-up sample person in each
  *   template (synthetic data only), served with the site's files from its S3 bucket behind
  *   CloudFront: billed per download, nothing while idle (decision 0005);
- * - `public/templates/manifest.json`: a hash of everything the files are made from. A test
- *   (test/templates.test.ts) fails when the definitions, the sample or the renderers change and
- *   the files were not made again.
+ * - `public/templates/manifest.json`: a hash of everything the files are made from, and each
+ *   résumé PDF's score when read back by the ATS checker's own reader (lib/ats-file.ts), the
+ *   proof the gallery shows. A test (test/templates.test.ts) fails when the definitions, the
+ *   samples or the renderers change and the files were not made again, or a score is below 100.
  *
  * Run: `pnpm --filter @jobdeputy/web templates` (needs Playwright's Chromium, as the browser
  * tests do, for the PDFs).
@@ -23,10 +24,15 @@ import {
   designCss,
   designFor,
 } from '@jobdeputy/shared/document-designs';
-import type { ResumeBlock } from '@jobdeputy/shared/resume';
 import { chromium } from '@playwright/test';
 import { Packer } from 'docx';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { LetterSheet, ResumeSheet } from '../src/components/public/document-sheets.tsx';
 import { copy } from '../src/copy/index.ts';
+import { formatChecks, healthScore } from '../src/lib/ats-check.ts';
+import { readResumeFile } from '../src/lib/ats-file.ts';
+import { sectionsOf } from '../src/lib/ats-view.ts';
 import { letterDocx, resumeDocx } from '../src/lib/document-docx.ts';
 import { orderSections, templateBlocks } from '../src/lib/resume-template.ts';
 import { templatesHash } from '../src/lib/templates-hash.ts';
@@ -46,8 +52,8 @@ writeFileSync(
   ),
 );
 
-// 2. The samples.
-const sampleResume = templateBlocks(copy.resumeTemplatesPage.sample.join('\n'));
+// 2. The samples: the Software résumé (the gallery's default) and the sample letter.
+const sampleResume = templateBlocks(copy.resumeTemplatesPage.samples.software.join('\n'));
 const s = copy.coverLetterPage.sampleLetter;
 const sampleLetter = {
   contact: { name: s.name, email: s.email, phone: s.phone, links: [s.link] },
@@ -72,74 +78,89 @@ for (const id of DESIGN_IDS) {
   files.push(`resume-${id}.docx`, `letter-${id}.docx`);
 }
 
-// 4. The PDFs: the page's own sheet and stylesheets, printed by Chromium as the browser would.
-const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// 4. The PDFs: the page's own sheets (document-sheets.tsx) and stylesheets, printed by Chromium
+// as the browser's Download PDF would.
 const sheetCss = ['document-designs.css', 'cover-letter.css', 'resume-template.css']
   .map((f) => readFileSync(join(styles, f), 'utf8'))
   .join('\n');
-const page = (design: DesignId, sheet: string, body: string) => `<!doctype html>
+const page = (sheet: string) => `<!doctype html>
 <html><head><meta charset="utf-8"><style>
 @page { size: letter; margin: 0 }
 html, body { margin: 0 }
-p, h3 { margin: 0 }
-.font-bold { font-weight: 700 }
+*, ::before, ::after { box-sizing: border-box }
+.m-0 { margin: 0 } .font-bold { font-weight: 700 } .w-full { width: 100% }
 ${sheetCss}
-.${sheet} { width: 8.5in; box-sizing: border-box; print-color-adjust: exact }
-</style></head><body><article class="${sheet}" data-design="${design}">${body}</article></body></html>`;
-const resumeHtml = (blocks: readonly ResumeBlock[]) =>
-  blocks
-    .map((b) => {
-      if (b.kind === 'skills')
-        return `<p class="resume-para"><span class="font-bold">${esc(b.group)}:</span> ${esc(b.items)}</p>`;
-      const tag = b.kind === 'heading' ? 'h3' : 'p';
-      const bold = ['name', 'heading', 'entry'].includes(b.kind) ? ' font-bold' : '';
-      const cls = {
-        name: 'resume-name',
-        line: 'resume-line',
-        heading: 'resume-heading',
-        entry: 'resume-entry',
-        meta: 'resume-meta',
-        bullet: 'resume-bullet',
-        paragraph: 'resume-para',
-      }[b.kind];
-      return `<${tag} class="${cls}${bold}">${esc(b.text)}</${tag}>`;
-    })
-    .join('');
-const letterHtml = () =>
-  letterBlocks(sampleLetter)
-    .map((b) => {
-      const cls = {
-        name: 'letter-name font-bold',
-        line: 'letter-contact',
-        greeting: 'letter-para',
-        paragraph: 'letter-para',
-        signoff: 'letter-signoff',
-        signature: 'font-bold',
-      }[b.kind];
-      return `<p class="${cls}">${esc(b.text)}</p>`;
-    })
-    .join('');
+.resume-sheet, .cover-letter-sheet { width: 8.5in; min-height: 11in; print-color-adjust: exact }
+</style></head><body>${sheet}</body></html>`;
 
 const browser = await chromium.launch();
 const tab = await browser.newPage();
+const scores: Record<string, number> = {};
 for (const id of DESIGN_IDS) {
-  await tab.setContent(page(id, 'resume-sheet', resumeHtml(resumeFor(id))));
-  writeFileSync(
-    join(out, `resume-${id}.pdf`),
-    await tab.pdf({ format: 'Letter', printBackground: true }),
+  const label = copy.resumeTemplatesPage.designs[id].name;
+  await tab.setContent(
+    page(
+      renderToStaticMarkup(
+        createElement(ResumeSheet, { blocks: resumeFor(id), design: id, label }),
+      ),
+    ),
   );
-  await tab.setContent(page(id, 'cover-letter-sheet', letterHtml()));
+  const resumePdf = await tab.pdf({ format: 'Letter', printBackground: true });
+  writeFileSync(join(out, `resume-${id}.pdf`), resumePdf);
+  await tab.setContent(
+    page(
+      renderToStaticMarkup(createElement(LetterSheet, { letter: sampleLetter, design: id, label })),
+    ),
+  );
   writeFileSync(
     join(out, `letter-${id}.pdf`),
     await tab.pdf({ format: 'Letter', printBackground: true }),
   );
   files.push(`resume-${id}.pdf`, `letter-${id}.pdf`);
+
+  // 5. The proof: the PDF read back as the ATS checker reads a person's file.
+  const read = await readResumeFile(
+    new File([new Uint8Array(resumePdf)], `resume-${id}.pdf`, { type: 'application/pdf' }),
+  );
+  if (typeof read === 'string')
+    throw new Error(`The ATS checker could not read resume-${id}.pdf: ${read}`);
+  const sections = sectionsOf(read.text);
+  scores[id] = healthScore([
+    ...formatChecks(read.text).map((c) => c.ok),
+    read.layout.length === 0,
+    sections.contact === 'found',
+    sections.experience === 'found',
+    sections.education === 'found',
+    sections.skills === 'found',
+  ]);
 }
 await browser.close();
 
-// 5. What the files were made from.
+// 6. What the files were made from, and their scores.
 writeFileSync(
   join(out, 'manifest.json'),
-  `${JSON.stringify({ hash: templatesHash(root, [copy.resumeTemplatesPage.sample, copy.coverLetterPage.sampleLetter]), files: files.sort() }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      hash: templatesHash(root, [
+        copy.resumeTemplatesPage.samples,
+        copy.coverLetterPage.sampleLetter,
+      ]),
+      scores,
+      files: files.sort(),
+    },
+    null,
+    2,
+  )}\n`,
 );
-console.log(`Made ${files.length} template files in public/templates.`);
+writeFileSync(
+  join(root, 'src', 'lib', 'template-scores.ts'),
+  `import type { DesignId } from '@jobdeputy/shared/document-designs';
+
+/**
+ * #602: each résumé template's score when its stored sample PDF is read back by the ATS checker's
+ * own reader (lib/ats-file.ts). Written by scripts/make-templates.ts; do not edit by hand.
+ */
+export const TEMPLATE_SCORES: Record<DesignId, number> = ${JSON.stringify(scores, null, 2).replace(/"(\w+)":/g, '$1:')};
+`,
+);
+console.log(`Made ${files.length} template files in public/templates. ATS scores:`, scores);

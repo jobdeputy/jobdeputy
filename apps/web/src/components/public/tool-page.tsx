@@ -476,9 +476,12 @@ export function TemplateGallery<T extends string>({
   names,
   sheet,
   onUse,
+  scores,
 }: {
   id: string;
   kind: 'resume' | 'letter';
+  /** Each template's ATS checker score, read back from its stored PDF (résumés only). */
+  scores?: Record<T, number>;
   ids: readonly T[];
   text: {
     galleryLabel: string;
@@ -487,6 +490,7 @@ export function TemplateGallery<T extends string>({
     galleryFile: string;
     galleryWord: string;
     galleryPdf: string;
+    galleryScore?: string;
   };
   names: Record<T, { name: string; line: string }>;
   /** The template's sample, as a sheet the card shrinks. */
@@ -515,13 +519,27 @@ export function TemplateGallery<T extends string>({
             </a>
           );
           return (
-            <li key={template} data-template={template} className="grid content-start gap-3">
-              <div
-                aria-hidden="true"
-                inert
-                className="h-[300px] overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
-              >
-                {sheet(template)}
+            <li
+              key={template}
+              data-template={template}
+              className="grid min-w-0 content-start gap-3"
+            >
+              <div className="relative">
+                <div
+                  aria-hidden="true"
+                  inert
+                  className="h-[300px] overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
+                >
+                  {sheet(template)}
+                </div>
+                {scores && text.galleryScore && (
+                  <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-xs font-bold text-paper shadow-sm">
+                    <span aria-hidden="true" className="text-green-soft">
+                      ✓
+                    </span>
+                    {fill(text.galleryScore, { score: String(scores[template]) })}
+                  </span>
+                )}
               </div>
               <div className="grid gap-2">
                 <span className="grid">

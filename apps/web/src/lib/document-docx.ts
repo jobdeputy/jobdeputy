@@ -8,6 +8,8 @@ import {
   LevelFormat,
   Paragraph,
   type ParagraphChild,
+  ShadingType,
+  TabStopType,
   TextRun,
 } from 'docx';
 
@@ -26,15 +28,38 @@ const half = (pt: number) => Math.round(pt * 2);
 const twips = (pt: number) => Math.round(pt * 20);
 const hex = (colour: string) => colour.replace('#', '').toUpperCase();
 
+/** US Letter, the template's margins; Edge's bar as a page border down the left. */
 function page(design: DesignId) {
-  const margin = twips(designFor(design).margin);
+  const d = designFor(design);
+  const margin = twips(d.margin);
   return {
     page: {
       size: { width: 12_240, height: 15_840 },
       margin: { top: margin, bottom: margin, left: margin, right: margin },
+      ...(d.edge
+        ? {
+            borders: {
+              pageBorderLeft: {
+                style: BorderStyle.SINGLE,
+                size: 48,
+                color: hex(d.accent),
+                space: 24,
+              },
+            },
+          }
+        : {}),
     },
   };
 }
+
+/** The text width, twips: where a right tab stop puts a role's dates. */
+const textWidth = (design: DesignId) => 12_240 - 2 * twips(designFor(design).margin);
+
+/** Banner's band: the header's paragraphs shaded in the accent. */
+const band = (design: DesignId) =>
+  designFor(design).band
+    ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: hex(designFor(design).accent) } }
+    : {};
 
 function runs(design: DesignId) {
   const d = designFor(design);
@@ -60,7 +85,7 @@ function nameRun(design: DesignId, text: string): ParagraphChild {
     font: d.font,
     size: half(d.size.name),
     bold: true,
-    color: hex(d.accent),
+    color: d.band ? 'FFFFFF' : hex(d.accent),
     ...(d.nameCase === 'upper' ? { characterSpacing: 30 } : {}),
   });
 }
@@ -71,47 +96,96 @@ export function resumeDocx(blocks: readonly ResumeBlock[], design: DesignId): Do
   const align = d.headerAlign === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT;
   const gap = twips(d.paragraphGap);
   const lastHeader = blocks.findIndex((b) => b.kind === 'heading') - 1;
-  const children = blocks.map((b, i) => {
+  const onBand = d.band ? { colour: '#ffffff' } : {};
+  const children: Paragraph[] = [];
+  blocks.forEach((b, i) => {
+    const next = blocks[i + 1];
     switch (b.kind) {
       case 'name':
-        return new Paragraph({
-          children: [nameRun(design, b.text)],
-          alignment: align,
-          spacing: { after: 40 },
-        });
+        children.push(
+          new Paragraph({
+            children: [nameRun(design, b.text)],
+            alignment: align,
+            spacing: { after: 40 },
+            ...band(design),
+          }),
+        );
+        return;
       case 'line':
-        return new Paragraph({
-          children: [run(b.text)],
-          alignment: align,
-          spacing: { after: 20 },
-          ...(d.headerRule && i === lastHeader ? { border: rule(d.accent) } : {}),
-        });
-      case 'heading':
-        return new Paragraph({
-          children: [
-            run(b.text.toUpperCase(), { bold: true, size: d.size.heading, colour: d.accent }),
-          ],
-          spacing: { before: twips(12), after: twips(4) },
-          ...(d.headingRule ? { border: rule(d.accent) } : {}),
-        });
-      case 'entry':
-        return new Paragraph({ children: [run(b.text, { bold: true })], spacing: { before: 120 } });
+        children.push(
+          new Paragraph({
+            children: [run(b.text, onBand)],
+            alignment: align,
+            spacing: { after: i === lastHeader ? 160 : 20 },
+            ...band(design),
+            ...(d.headerRule && i === lastHeader ? { border: rule(d.accent) } : {}),
+          }),
+        );
+        return;
+      case 'heading': {
+        const label = d.id === 'proven' ? b.text : b.text.toUpperCase();
+        children.push(
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: d.id === 'fresh' ? ` ${label} ` : label,
+                font: d.font,
+                size: half(d.size.heading + (d.id === 'proven' ? 1.5 : 0)),
+                bold: d.id !== 'proven',
+                smallCaps: d.id === 'proven',
+                color: d.id === 'fresh' ? 'FFFFFF' : hex(d.id === 'proven' ? '#1b1a18' : d.accent),
+                ...(d.id === 'fresh'
+                  ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: hex(d.accent) } }
+                  : {}),
+              }),
+            ],
+            alignment: d.id === 'executive' ? AlignmentType.CENTER : AlignmentType.LEFT,
+            spacing: { before: twips(12), after: twips(4) },
+            ...(d.headingRule ? { border: rule(d.id === 'proven' ? '#1b1a18' : d.accent) } : {}),
+          }),
+        );
+        return;
+      }
+      case 'entry': {
+        // A role and its place and dates on one line, the dates at the right margin.
+        const meta = next?.kind === 'meta' ? next.text : null;
+        children.push(
+          new Paragraph({
+            children: [
+              run(b.text, { bold: true }),
+              ...(meta ? [new TextRun({ text: '\t' }), run(meta, { colour: '#55524b' })] : []),
+            ],
+            tabStops: [{ type: TabStopType.RIGHT, position: textWidth(design) }],
+            spacing: { before: 120 },
+          }),
+        );
+        return;
+      }
       case 'meta':
-        return new Paragraph({ children: [run(b.text, { colour: '#4a4740' })] });
+        // Already on its role's line, unless it stands alone.
+        if (blocks[i - 1]?.kind !== 'entry') {
+          children.push(new Paragraph({ children: [run(b.text, { colour: '#55524b' })] }));
+        }
+        return;
       case 'bullet':
-        return new Paragraph({
-          children: [run(b.text)],
-          numbering: { reference: BULLETS, level: 0 },
-        });
+        children.push(
+          new Paragraph({ children: [run(b.text)], numbering: { reference: BULLETS, level: 0 } }),
+        );
+        return;
       case 'skills':
-        return new Paragraph({
-          children: [run(`${b.group}: `, { bold: true }), run(b.items)],
-          spacing: { after: 20 },
-        });
+        children.push(
+          new Paragraph({
+            children: [run(`${b.group}: `, { bold: true }), run(b.items)],
+            spacing: { after: 20 },
+          }),
+        );
+        return;
       case 'paragraph':
-        return new Paragraph({ children: [run(b.text)], spacing: { after: Math.min(gap, 80) } });
+        children.push(
+          new Paragraph({ children: [run(b.text)], spacing: { after: Math.min(gap, 80) } }),
+        );
+        return;
     }
-    return new Paragraph({});
   });
   const name = blocks.find((b) => b.kind === 'name')?.text ?? '';
   return new Document({
@@ -149,11 +223,13 @@ export function letterDocx(blocks: readonly LetterBlock[], design: DesignId): Do
           children: [nameRun(design, b.text)],
           alignment: align,
           spacing: { after: 40 },
+          ...band(design),
         });
       case 'line':
         return new Paragraph({
-          children: [run(b.text)],
+          children: [run(b.text, d.band ? { colour: '#ffffff' } : {})],
           alignment: align,
+          ...band(design),
           ...(i === lastLine
             ? {
                 spacing: { after: twips(14) },

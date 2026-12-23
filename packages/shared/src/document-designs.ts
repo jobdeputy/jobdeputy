@@ -7,16 +7,16 @@
  * the spacing, one accent and the order of the résumé's sections differ.
  */
 
-export type DesignId = 'classic' | 'modern' | 'compact' | 'executive' | 'student' | 'technical';
+export type DesignId = 'proven' | 'banner' | 'edge' | 'timeline' | 'executive' | 'fresh';
 export const DESIGN_IDS: readonly DesignId[] = [
-  'classic',
-  'modern',
-  'compact',
+  'proven',
+  'banner',
+  'edge',
+  'timeline',
   'executive',
-  'student',
-  'technical',
+  'fresh',
 ];
-export const DEFAULT_DESIGN: DesignId = 'classic';
+export const DEFAULT_DESIGN: DesignId = 'proven';
 
 export interface DocumentDesign {
   id: DesignId;
@@ -30,18 +30,26 @@ export interface DocumentDesign {
   lineHeight: number;
   /** Points between paragraphs. */
   paragraphGap: number;
-  /** The name, the headings and the rules: a hex colour (ink for Classic). */
+  /** The name, the headings and the rules: a hex colour. */
   accent: string;
+  /** A light tint of the accent: chips, labels and the timeline's rail. */
+  accentSoft: string;
   /** How the header sets the name: as is, or in capitals with letter spacing. */
   nameCase: 'as-is' | 'upper';
   /** The header (name and contact line) on the left or centred. */
   headerAlign: 'left' | 'center';
+  /** The header on a full-width band of the accent, the name in white (Banner). */
+  band: boolean;
+  /** A bar of the accent down the page's left edge (Edge). */
+  edge: boolean;
   /** A thin rule under the header. */
   headerRule: boolean;
   /** A thin rule under each résumé heading. */
   headingRule: boolean;
+  /** Skills shown as chips (still one line of real text each). */
+  chips: boolean;
   /**
-   * The résumé's sections as written, or one kind first: Education for a student, Skills for a
+   * The résumé's sections as written, or one kind first: Education for a graduate, Skills for a
    * technical role. Only moved, never dropped.
    */
   sections: 'as-written' | 'education-first' | 'skills-first';
@@ -49,95 +57,110 @@ export interface DocumentDesign {
   margin: number;
 }
 
-const base = { headerAlign: 'left', sections: 'as-written' } as const;
+const plain = {
+  headerAlign: 'left',
+  band: false,
+  edge: false,
+  headerRule: false,
+  headingRule: true,
+  chips: false,
+  nameCase: 'as-is',
+  sections: 'as-written',
+} as const;
 
+/**
+ * The six layouts. Proven is adapted from Jake's Resume (MIT, © 2020 Jake Gutierrez; credited on
+ * the Credits page): small-capital headings over a full rule, the role's dates on its right. The
+ * other five are JobDeputy's own. The look of each layout is in apps/web/src/styles/
+ * resume-template.css and cover-letter.css, keyed by its id.
+ */
 export const DESIGNS: Record<DesignId, DocumentDesign> = {
-  classic: {
-    ...base,
-    id: 'classic',
-    font: 'Arial',
-    fontStack: 'Arial, Helvetica, sans-serif',
-    size: { body: 11, name: 18, heading: 11 },
-    lineHeight: 1.3,
-    paragraphGap: 10,
-    accent: '#1b1a18',
-    nameCase: 'as-is',
-    headerRule: false,
-    headingRule: false,
-    margin: 54,
-  },
-  modern: {
-    ...base,
-    id: 'modern',
-    font: 'Calibri',
-    fontStack: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif',
-    size: { body: 11, name: 22, heading: 11.5 },
-    lineHeight: 1.35,
-    paragraphGap: 10,
-    accent: '#23795b',
-    nameCase: 'as-is',
-    headerRule: true,
-    headingRule: true,
-    margin: 54,
-  },
-  compact: {
-    ...base,
-    id: 'compact',
+  proven: {
+    ...plain,
+    id: 'proven',
     font: 'Georgia',
     fontStack: 'Georgia, "Times New Roman", serif',
-    size: { body: 10.5, name: 16, heading: 10.5 },
+    size: { body: 10.5, name: 22, heading: 11.5 },
     lineHeight: 1.25,
-    paragraphGap: 7,
-    accent: '#2d2b27',
-    nameCase: 'upper',
+    paragraphGap: 8,
+    accent: '#1b1a18',
+    accentSoft: '#ecebe8',
+    headerAlign: 'center',
+    margin: 40,
+  },
+  banner: {
+    ...plain,
+    id: 'banner',
+    font: 'Calibri',
+    fontStack: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif',
+    size: { body: 10.5, name: 24, heading: 11.5 },
+    lineHeight: 1.3,
+    paragraphGap: 9,
+    accent: '#1f5f4a',
+    accentSoft: '#e3f0ea',
+    band: true,
+    headingRule: false,
+    margin: 44,
+  },
+  edge: {
+    ...plain,
+    id: 'edge',
+    font: 'Arial',
+    fontStack: 'Arial, Helvetica, sans-serif',
+    size: { body: 10, name: 22, heading: 10.5 },
+    lineHeight: 1.35,
+    paragraphGap: 8,
+    accent: '#2f5ea8',
+    accentSoft: '#e6edf8',
+    edge: true,
+    headingRule: false,
+    chips: true,
+    sections: 'skills-first',
+    margin: 44,
+  },
+  timeline: {
+    ...plain,
+    id: 'timeline',
+    font: 'Verdana',
+    fontStack: 'Verdana, Geneva, "DejaVu Sans", sans-serif',
+    size: { body: 9.5, name: 20, heading: 10.5 },
+    lineHeight: 1.4,
+    paragraphGap: 8,
+    accent: '#1e6f7a',
+    accentSoft: '#e2f1f2',
     headerRule: true,
-    headingRule: true,
-    margin: 46,
+    margin: 44,
   },
   executive: {
-    ...base,
+    ...plain,
     id: 'executive',
     font: 'Cambria',
     fontStack: 'Cambria, Caladea, Georgia, serif',
-    size: { body: 11, name: 20, heading: 11.5 },
+    size: { body: 11, name: 22, heading: 11.5 },
     lineHeight: 1.3,
     paragraphGap: 9,
     accent: '#1f3a5f',
+    accentSoft: '#e7ecf3',
     nameCase: 'upper',
     headerAlign: 'center',
     headerRule: true,
-    headingRule: true,
-    margin: 58,
-  },
-  student: {
-    ...base,
-    id: 'student',
-    font: 'Calibri',
-    fontStack: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif',
-    size: { body: 11, name: 20, heading: 11.5 },
-    lineHeight: 1.35,
-    paragraphGap: 9,
-    accent: '#2f5ea8',
-    nameCase: 'as-is',
-    headerRule: false,
-    headingRule: true,
-    sections: 'education-first',
+    headingRule: false,
     margin: 54,
   },
-  technical: {
-    ...base,
-    id: 'technical',
-    font: 'Verdana',
-    fontStack: 'Verdana, Geneva, "DejaVu Sans", sans-serif',
-    size: { body: 10, name: 18, heading: 10.5 },
+  fresh: {
+    ...plain,
+    id: 'fresh',
+    font: 'Calibri',
+    fontStack: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif',
+    size: { body: 10.5, name: 24, heading: 10.5 },
     lineHeight: 1.35,
-    paragraphGap: 8,
-    accent: '#1e6f7a',
-    nameCase: 'as-is',
-    headerRule: true,
-    headingRule: true,
-    sections: 'skills-first',
-    margin: 48,
+    paragraphGap: 9,
+    accent: '#c2410c',
+    accentSoft: '#fdeee6',
+    headingRule: false,
+    chips: true,
+    sections: 'education-first',
+    margin: 46,
   },
 };
 
@@ -164,6 +187,7 @@ export function designCss(): string {
       `--doc-line: ${d.lineHeight}`,
       `--doc-gap: ${d.paragraphGap}pt`,
       `--doc-accent: ${d.accent}`,
+      `--doc-accent-soft: ${d.accentSoft}`,
       `--doc-name-case: ${d.nameCase === 'upper' ? 'uppercase' : 'none'}`,
       `--doc-name-spacing: ${d.nameCase === 'upper' ? '0.08em' : 'normal'}`,
       `--doc-align: ${d.headerAlign}`,

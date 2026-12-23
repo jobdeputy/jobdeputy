@@ -8,6 +8,7 @@ import type { ResumeBlock } from '@jobdeputy/shared/resume';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
+import { ResumeSheet } from '@/components/public/document-sheets.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
   AgentLog,
@@ -31,12 +32,15 @@ import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
 import { fileName } from '@/lib/file-name.ts';
 import { orderSections, templateBlocks, templateText } from '@/lib/resume-template.ts';
+import { TEMPLATE_SCORES } from '@/lib/template-scores.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumeTemplatesPage;
-const SAMPLE = text.sample.join('\n');
-const SAMPLE_BLOCKS = templateBlocks(SAMPLE);
+type Industry = keyof typeof text.samples;
+const INDUSTRIES = Object.keys(text.samples) as Industry[];
+/** An industry's made-up sample résumé, as text. */
+const sampleText = (industry: Industry) => text.samples[industry].join('\n');
 
 type Moment = keyof typeof text.deputy;
 const POSE: Record<Moment, PandaPose> = {
@@ -47,87 +51,6 @@ const POSE: Record<Moment, PandaPose> = {
   problem: 'pending',
   working: 'search',
 };
-
-/**
- * A résumé laid out in one of the shared designs (packages/shared document-designs.ts; the look
- * is in styles/resume-template.css, a stylesheet because the site's CSP refuses inline styles).
- * The same blocks as the app's tailored files (`ResumeBlock`), so a template and a tailored
- * résumé read alike.
- */
-export function ResumeSheet({
-  blocks,
-  design,
-  label,
-  className,
-}: {
-  blocks: readonly ResumeBlock[];
-  design: DesignId;
-  label: string;
-  className?: string;
-}) {
-  return (
-    <article
-      aria-label={label}
-      data-design={design}
-      className={cn('resume-sheet w-full max-w-[8.5in] rounded-md shadow-panel', className)}
-    >
-      {blocks.map((block, i) => {
-        const key = `${block.kind}-${i}`;
-        switch (block.kind) {
-          case 'name':
-            return (
-              <p key={key} className="resume-name m-0 font-bold">
-                {block.text}
-              </p>
-            );
-          case 'line':
-            return (
-              <p key={key} className="resume-line m-0">
-                {block.text}
-              </p>
-            );
-          case 'heading':
-            return (
-              <h3 key={key} className="resume-heading m-0 font-bold">
-                {block.text}
-              </h3>
-            );
-          case 'entry':
-            return (
-              <p key={key} className="resume-entry m-0 font-bold">
-                {block.text}
-              </p>
-            );
-          case 'meta':
-            return (
-              <p key={key} className="resume-meta m-0">
-                {block.text}
-              </p>
-            );
-          case 'bullet':
-            return (
-              <p key={key} className="resume-bullet m-0">
-                {block.text}
-              </p>
-            );
-          case 'skills':
-            return (
-              <p key={key} className="resume-para m-0">
-                <span className="font-bold">{block.group}:</span> {block.items}
-              </p>
-            );
-          case 'paragraph':
-            return (
-              <p key={key} className="resume-para m-0">
-                {block.text}
-              </p>
-            );
-        }
-        return null;
-      })}
-    </article>
-  );
-}
 
 /** The deputy's log for this résumé: what he really found in it. */
 function logOf(
@@ -253,6 +176,8 @@ export function ResumeTemplatesPage({
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
+  const [industry, setIndustry] = useState<Industry>('software');
+  const sampleBlocks = useMemo(() => templateBlocks(sampleText(industry)), [industry]);
   const [body, setBody] = useState<string | null>(null);
   const [sample, setSample] = useState(false);
   const [working, setWorking] = useState(false);
@@ -307,7 +232,7 @@ export function ResumeTemplatesPage({
   const open = (event?: FormEvent<HTMLFormElement>, nextDesign: DesignId = design) => {
     event?.preventDefault();
     const fromFile = resume ? templateText(templateBlocks(resume.text)) : null;
-    const next = fromFile ?? SAMPLE;
+    const next = fromFile ?? sampleText(industry);
     const lines = logOf(templateBlocks(next), !fromFile, resume?.text ?? '', nextDesign);
     setLog(lines);
     setWorking(true);
@@ -376,6 +301,22 @@ export function ResumeTemplatesPage({
             onChoose={(file) => void choose(file)}
             onRemove={remove}
           />
+          {!resume && (
+            <label className="-mt-2 flex flex-wrap items-center gap-2 text-sm font-[620]">
+              {text.industryLabel}
+              <select
+                value={industry}
+                onChange={(event) => setIndustry(event.target.value as Industry)}
+                className="min-h-10 rounded-[12px] border border-line bg-surface px-3 py-1.5 font-normal outline-none focus:border-green focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {INDUSTRIES.map((id) => (
+                  <option key={id} value={id}>
+                    {text.industries[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="grid gap-1.5">
             <StepTitle n={2} done={body !== null}>
               {text.stepDesign}
@@ -481,13 +422,14 @@ export function ResumeTemplatesPage({
             names={text.designs}
             sheet={(id) => (
               <ResumeSheet
-                blocks={orderSections(SAMPLE_BLOCKS, designFor(id).sections)}
+                blocks={orderSections(sampleBlocks, designFor(id).sections)}
                 design={id}
                 label={text.designs[id].name}
                 className="thumb-sheet"
               />
             )}
             onUse={pick}
+            scores={TEMPLATE_SCORES}
           />
         )}
       </div>

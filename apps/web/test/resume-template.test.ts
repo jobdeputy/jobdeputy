@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { copy } from '@/copy/index.ts';
+import { formatChecks } from '@/lib/ats-check.ts';
 import { fileName } from '@/lib/file-name.ts';
 import { orderSections, templateBlocks, templateText } from '@/lib/resume-template.ts';
 
@@ -54,10 +55,10 @@ describe('a résumé’s text as a template’s blocks, without AI (#602)', () =
   });
 
   test('the sample every template shows reads into its parts', () => {
-    const sample = templateBlocks(copy.resumeTemplatesPage.sample.join('\n'));
+    const sample = templateBlocks(copy.resumeTemplatesPage.samples.software.join('\n'));
     expect(
       sample.filter((b) => b.kind === 'heading').map((b) => b.kind === 'heading' && b.text),
-    ).toEqual(['Summary', 'Experience', 'Skills', 'Education']);
+    ).toEqual(['Summary', 'Experience', 'Skills', 'Education', 'Certifications']);
   });
 });
 
@@ -95,5 +96,29 @@ describe('a download’s file name (#773, #602)', () => {
     ['', 'resume', 'resume.docx'],
   ] as const)('%s', (name, kind, expected) => {
     expect(fileName(name, kind)).toBe(expected);
+  });
+});
+
+describe('the industry samples (#602)', () => {
+  test.each(Object.entries(copy.resumeTemplatesPage.samples))(
+    '%s passes every ATS checker format check, and reads into sections',
+    (_industry, lines) => {
+      const text = lines.join('\n');
+      expect(
+        formatChecks(text)
+          .filter((c) => !c.ok)
+          .map((c) => c.id),
+      ).toEqual([]);
+      const headings = templateBlocks(text).filter((b) => b.kind === 'heading');
+      expect(headings.length).toBeGreaterThanOrEqual(4);
+    },
+  );
+
+  test('every sample is a made-up person (example.com, 555 numbers)', () => {
+    for (const lines of Object.values(copy.resumeTemplatesPage.samples)) {
+      const text = lines.join('\n');
+      expect(text).toMatch(/@example\.com/);
+      expect(text).toMatch(/\+1 555 01\d\d/);
+    }
   });
 });

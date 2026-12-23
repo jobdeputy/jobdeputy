@@ -411,7 +411,10 @@ describe('the credits page (#376)', () => {
     expect(titles).toHaveLength(3);
     expect(places).toHaveLength(1);
     render(<CreditsPage />);
-    const quotes = [...document.querySelectorAll('blockquote')];
+    // The data publishers' credits (the template's own credit is tested below).
+    const quotes = [...document.querySelectorAll('blockquote')].filter(
+      (quote) => !quote.closest('#credits-jakes-resume'),
+    );
     const expected = [...titles, ...places];
     expect(quotes).toHaveLength(expected.length);
     quotes.forEach((quote, index) => {
@@ -422,6 +425,19 @@ describe('the credits page (#376)', () => {
       ]);
       expect(links).toEqual(expected[index]?.links);
     });
+  });
+
+  it('credits the Proven template to Jake’s Resume with its whole MIT notice (#602)', () => {
+    render(<CreditsPage />);
+    const section = within(document.getElementById('credits-jakes-resume') as HTMLElement);
+    expect(section.getByRole('link', { name: 'Jake’s Resume' }).getAttribute('href')).toBe(
+      'https://github.com/jakegut/resume',
+    );
+    expect(section.getByText('Copyright (c) 2020 Jake Gutierrez')).toBeTruthy();
+    expect(
+      section.getByText(/shall be included in all copies or substantial portions of the Software/),
+    ).toBeTruthy();
+    expect(section.getByText(/THE SOFTWARE IS PROVIDED "AS IS"/)).toBeTruthy();
   });
 
   it('names the ONS source beside its credit, and links what we changed', () => {
@@ -458,7 +474,8 @@ describe('the credits page (#376)', () => {
     await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
     expect(await screen.findByRole('heading', { level: 1, name: 'Data credits.' })).toBeTruthy();
     expect(document.title).toBe('Credits · JobDeputy');
-    expect(screen.getAllByRole('blockquote')).toHaveLength(4);
+    // The four data publishers' credits and the Proven template's (#602).
+    expect(screen.getAllByRole('blockquote')).toHaveLength(5);
     // The footer marks the page you are on; from any other page it is a link.
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByText('Credits').getAttribute('aria-current')).toBe('page');
