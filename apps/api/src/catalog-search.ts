@@ -8,6 +8,7 @@ import {
   shardNames,
   textRefusesSponsorship,
 } from '@jobdeputy/catalog';
+import { CONTRACT_ROLES } from '@jobdeputy/catalog/classify';
 import {
   askedPlaces,
   type FilterJob,
@@ -20,6 +21,7 @@ import {
   payMeets,
   SPELLINGS,
   statesPay,
+  typesInTitle,
   WRITTEN_PAIRS,
 } from '@jobdeputy/catalog/filter';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
@@ -104,6 +106,10 @@ export interface CatalogSearch {
    */
   wanted?: FilterProfile | undefined;
   remote?: boolean | undefined;
+  /** #900: only jobs known to be worked this way; a saved setting keeps those that don't say. */
+  workplace?: 'hybrid' | 'onsite' | undefined;
+  /** #900: only jobs known to be this; for full time, none known to be something else. */
+  employmentType?: 'full_time' | 'part_time' | 'contract' | undefined;
   sponsor?: SponsorFilter | undefined;
   /** #548: countries where the person needs sponsorship: no job there whose text refuses it. */
   needsSponsorshipIn?: readonly string[] | undefined;
@@ -131,6 +137,33 @@ export interface FoundJob {
   payNotStated?: true;
   /** A credit the job's source requires shown. */
   credit?: string;
+}
+
+/**
+ * #900: a contract job, not the work of contracts: not "Smart Contract Engineer", "Contract Manager"
+ * or "contract-to-hire". Read in a title and in what a person types.
+ */
+export const CONTRACT = new RegExp(
+  `(?<!\\b(?:not|no|non|smart|government|data|general)[ -])\\b(?:contract(?:or)?|fixed[ -]term)\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|administration\\b|negotiations?\\b|procurement\\b|pricing\\b|close-?outs?\\b|reviews?\\b|reviewers?\\b|drafting\\b|operations\\b|performance\\b|research\\b|manufacturing\\b|sales\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
+  'i',
+);
+
+/** As its field or its title says. */
+function isOfType(
+  { title, employmentType }: FoundJob,
+  asked: CatalogSearch['employmentType'],
+): boolean {
+  if (asked === undefined) return true;
+  // The field often gives only the hours: "Data Engineer (Contract)" is typed full time.
+  const isContract = employmentType === 'contract' || CONTRACT.test(title);
+  if (asked === 'contract') return isContract;
+  const said = typesInTitle(title);
+  if (asked === 'part_time') return employmentType === asked || said.includes(asked);
+  if (isContract) return false;
+  if (said.includes(asked)) return true;
+  // An internship is often typed full time too.
+  const isOther = said.some((type) => type !== 'contract' && type !== asked);
+  return (employmentType ?? asked) === asked && !isOther;
 }
 
 export interface CatalogSearchAnswer {
@@ -757,6 +790,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
         (search.remote !== true || isOpenRemotely({ ...job, ...facts }, wantedCountries)) &&
+        (search.workplace === undefined || job.workplace === search.workplace) &&
+        isOfType(job, search.employmentType) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
         hasWords(have) &&
         inPlace(have) &&

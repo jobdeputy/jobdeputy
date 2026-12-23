@@ -161,6 +161,59 @@ describe('the catalog search (#608)', () => {
     expect(await found({ sponsor: 'not_wont' })).toEqual(['1', '2', '3', '5', '6']);
   });
 
+  it('finds only jobs known to be hybrid, onsite, contract or part time (#900)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { workplace: 'hybrid', employmentType: 'full_time' }),
+          line('2', { workplace: 'onsite', employmentType: 'contract' }),
+          line('3', { title: 'Backend Engineer (Contract)' }),
+          line('4', { title: 'Part-Time Backend Engineer' }),
+          line('5'),
+          line('17', { title: 'Temporary Backend Engineer' }),
+          line('16', { title: 'Backend Engineer, Contract Pricing', employmentType: 'full_time' }),
+          line('15', {
+            title: 'Backend Engineer (Full or Part Time)',
+            employmentType: 'part_time',
+          }),
+          line('13', { title: 'Backend Engineer (Contractor)', employmentType: 'full_time' }),
+          line('14', { title: 'Backend Engineer, Fixed-Term' }),
+          line('10', { title: 'Backend Engineer (Part-Time)', employmentType: 'full_time' }),
+          line('11', { title: 'Backend Engineer Intern', employmentType: 'full_time' }),
+          line('12', { title: 'Backend Engineer, Part-Time MBA Programs' }),
+          line('6', { title: 'Backend Engineer, Smart Contract Platform' }),
+          line('7', {
+            title: 'Backend Engineer, Contract Management',
+            employmentType: 'full_time',
+          }),
+          line('8', { title: 'Backend Engineer (Contract)', employmentType: 'full_time' }),
+          line('9', {
+            title: 'Backend Engineer, Full-Time or Part-Time',
+            employmentType: 'full_time',
+          }),
+        ],
+      }),
+    );
+    const found = async (asked: object) =>
+      ids(await search({ country: 'US', query: 'backend engineer', ...asked })).sort();
+    expect(await found({ workplace: 'hybrid' })).toEqual(['1']);
+    expect(await found({ workplace: 'onsite' })).toEqual(['2']);
+    expect(await found({ employmentType: 'contract' })).toEqual(['13', '14', '2', '3', '8']);
+    expect(await found({ employmentType: 'part_time' })).toEqual(['10', '15', '4', '9']);
+    // Most jobs don't say: full time leaves out only those that say something else.
+    expect(await found({ employmentType: 'full_time' })).toEqual([
+      '1',
+      '12',
+      '15',
+      '16',
+      '5',
+      '6',
+      '7',
+      '9',
+    ]);
+    expect(await found({})).toHaveLength(17);
+  });
+
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {
     const { search } = searcher(
       published({
