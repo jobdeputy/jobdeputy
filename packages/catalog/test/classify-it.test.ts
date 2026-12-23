@@ -84,6 +84,28 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('reads "Staff" that starts an IT title as a level before any role (#892)', () => {
+    // Real titles from dev's US snapshot that had no level: their specialty is on no list.
+    for (const title of [
+      'Staff Spacecraft Platform Engineer',
+      'Staff C++ Software Engineer',
+      'Staff TDI Site Reliability Engineer, Okta Federal',
+      'Staff Quantitative User Researcher',
+      'Staff IT Program Manager',
+    ]) {
+      expect(classify({ title }), title).toMatchObject({ field: 'it', level: 'lead' });
+    }
+    expect(classify({ title: 'Senior Staff Spacecraft Platform Engineer' }).level).toBe(
+      'principal',
+    );
+    // Not at the start, or with no role after it.
+    expect(classify({ title: 'IT Support Staff' }).level).toBeUndefined();
+    expect(classify({ title: 'Member of Technical Staff' }).level).toBeUndefined();
+    // The lists still decide first, and a higher word still wins.
+    expect(classify({ title: 'Senior Staff Software Engineer' }).level).toBe('principal');
+    expect(classify({ title: 'Staff Engineering Manager' }).level).toBe('manager');
+  });
+
   it('reads the sector’s level words only for IT’s jobs', () => {
     expect(classify({ title: 'Staff Nurse' }).level).toBeUndefined();
     expect(classify({ title: 'Staff Accountant' }).level).toBeUndefined();

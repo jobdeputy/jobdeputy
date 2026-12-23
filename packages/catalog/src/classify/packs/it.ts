@@ -898,6 +898,12 @@ const STAFF_BEFORE = [
   ...['ux', 'user researcher', 'front end', 'salesforce'],
 ];
 
+/** The roles "Staff" is a level of wherever it starts the title (#892). */
+const STAFF_ROLES = [
+  ...['engineer', 'developer', 'scientist', 'designer', 'architect', 'analyst', 'researcher'],
+  'manager',
+];
+
 /**
  * The sector's level words, read once a job is IT's. The first that the title has decides,
  * so the longer come first. Company ladders ("L5", "IC4") mean different levels at
@@ -926,6 +932,11 @@ const IT_LEVELS: FieldPack['levels'] = [
   ...STAFF_BEFORE.map((role) => ({ phrase: `Staff+ ${role}`, level: 'lead' as const })),
   { phrase: 'Module Lead', level: 'lead' },
   { phrase: 'Fresher', level: 'junior' },
+  // Any other IT role a title starts with "Staff" before (#892): "Staff Spacecraft Platform
+  // Engineer", "Staff C++ Software Engineer". Last, so the lists above decide first.
+  // Only before a role of the ladder: "Staff IT Technician" is the IT team's staff.
+  { phrase: 'Senior Staff', level: 'principal', first: true, roles: STAFF_ROLES },
+  { phrase: 'Staff', level: 'lead', first: true, roles: STAFF_ROLES },
 ];
 
 export const itPack: FieldPack = {
