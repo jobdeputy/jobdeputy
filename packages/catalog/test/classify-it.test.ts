@@ -68,9 +68,9 @@ describe('the IT field pack (#377)', () => {
   });
 
   it('has a title for each of the sector’s level words', () => {
-    // "Staff" and "Senior Staff" before each role are one word each: their titles are the
+    // "Staff", "Staff+" and "Senior Staff" before each role are one word each: their titles are the
     // level cases' staff rows.
-    const own = (itPack.levels ?? []).filter(({ phrase }) => !/^(senior )?staff /i.test(phrase));
+    const own = (itPack.levels ?? []).filter(({ phrase }) => !/^(senior )?staff\+? /i.test(phrase));
     expect(own.length).toBeLessThan((itPack.levels ?? []).length);
     for (const { phrase } of own) {
       const words = phrase.toLowerCase();

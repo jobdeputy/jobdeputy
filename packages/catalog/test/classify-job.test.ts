@@ -416,6 +416,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   7: '7ed63b5f16d50836',
   // #398: titles India's boards write (a named technology's technical lead, SIEM, analytics lead).
   8: 'c1438283a14f89f9',
+  // #799: "Staff" is a level before more roles ("Staff DevOps Engineer"), and so is "Staff+".
+  9: 'e86edeb4eecfae87',
 };
 
 /**

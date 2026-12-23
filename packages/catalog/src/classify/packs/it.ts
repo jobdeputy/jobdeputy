@@ -888,6 +888,14 @@ const STAFF_BEFORE = [
   // Level phrases are read as written, not made singular: both forms.
   ...['business system', 'enterprise application', 'people system'],
   ...['business systems', 'enterprise applications', 'people systems'],
+  // #799: real titles that had no level.
+  ...['technical program', 'technical product', 'technical project', 'forward deployed'],
+  ...['solution architect', 'solutions architect', 'embedded', 'firmware', 'flight software'],
+  ...['ai', 'computer vision', 'robotics', 'analytics', 'business intelligence'],
+  ...['devops', 'client platform', 'observability', 'kubernetes', 'aws', 'hpc', 'gpu'],
+  ...['application security', 'information security', 'enterprise security', 'cyber', 'iam'],
+  ...['offensive security', 'corporate security', 'systems security', 'mission software'],
+  ...['ux', 'user researcher', 'front end', 'salesforce'],
 ];
 
 /**
@@ -910,6 +918,12 @@ const IT_LEVELS: FieldPack['levels'] = [
   // "Staff" only right before the role or its specialty: "IT Support Staff" is no staff engineer.
   ...STAFF_BEFORE.map((role) => ({ phrase: `Senior Staff ${role}`, level: 'principal' as const })),
   ...STAFF_BEFORE.map((role) => ({ phrase: `Staff ${role}`, level: 'lead' as const })),
+  // Here and not in `spellings`, which would change the fields these titles get too.
+  ...STAFF_BEFORE.map((role) => ({
+    phrase: `Senior Staff+ ${role}`,
+    level: 'principal' as const,
+  })),
+  ...STAFF_BEFORE.map((role) => ({ phrase: `Staff+ ${role}`, level: 'lead' as const })),
   { phrase: 'Module Lead', level: 'lead' },
   { phrase: 'Fresher', level: 'junior' },
 ];
