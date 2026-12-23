@@ -254,6 +254,10 @@ describe('a field of study, and what a job is not (#942)', () => {
     'software engineer no travel',
     'walk-in clinic nurse',
     'green card paralegal',
+    'boston scientific engineer',
+    'new york times engineer',
+    'georgia tech engineering',
+    'mobile testing',
   ])('leaves "%s" as typed', (typed) => {
     expect(widened(typed)).toBeUndefined();
   });
@@ -283,6 +287,12 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['London graduate scheme', 'London entry level'],
     ['permanent London', 'London'],
     ['permanent DMV', 'jobs DMV'],
+    // #954
+    ['seattle data science', 'data science in seattle'],
+    ['Austin, TX engineering manager', 'engineering manager in Austin, TX'],
+    ['remote seattle data science', 'remote data science in seattle'],
+    ['seattle data science remote', 'data science remote in seattle'],
+    ['software engineer seattle only', 'software engineer seattle'],
     ['java developer c2h', 'java developer contract'],
     ['freelance DMV', 'jobs DMV contract'],
     ['freelance London', 'London contract'],

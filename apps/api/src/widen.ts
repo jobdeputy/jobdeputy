@@ -1,5 +1,5 @@
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, readWish } from './typed-wish.js';
+import { HURRY_END, placeLast, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
@@ -9,6 +9,8 @@ const UNLISTED = [
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  // #954: "remote US only", "Seattle only".
+  /(?<!\bread[ -]) ?\bonly\b/gi,
   // #945: what a person is, not the job.
   /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
   // #942: "High paying" names no amount.
@@ -283,6 +285,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
     .join(' or ');
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
+  line = placeLast(line, home) ?? line;
   // A place that alone is read as something else: "permanent DMV".
   if (line !== typed && readWish(line, home).call.query) {
     const { country, query } = readWish(`jobs ${line}`, home).call;

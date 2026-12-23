@@ -820,3 +820,24 @@ describe("India's words (#953)", () => {
       expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });
 });
+
+describe('"us" and "only" (#954)', () => {
+  it.each([
+    ['software engineer us', 'software engineer', { place: 'United States' }],
+    ['software engineer us only', 'software engineer', { place: 'United States' }],
+    [
+      'software engineer remote us only',
+      'software engineer',
+      { remote: true, place: 'United States' },
+    ],
+    ['US only', undefined, { place: 'United States' }],
+  ])('reads "%s"', (typed, query, understood) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call.query).toBe(query);
+    expect(wish.understood).toEqual(understood);
+  });
+
+  it.each(['join us', 'work with us', 'about us'])('leaves "%s" as typed', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});

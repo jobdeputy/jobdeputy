@@ -508,6 +508,34 @@ function leadingPlace(
   return undefined;
 }
 
+/** Words of the work beside `FIELD` and `WHO`, one by one. */
+const WORK_WORD = new RegExp(
+  `^(?:${LEVEL}|${JOBS}|${FIELD}|(?:${WHO}|intern|lead|owner|master|writer|hacker|recruiter|accountant|operator|coach|dba|sre|swe|sde)s?|front|back|full|end|stack|help|desk|machine|learning|cyber|site|reliability|engineering|development|science|design|testing|administration|management|intelligence|artificial|generative|gen|llm|nlp|mlops|devsecops|finops|scrum|agile|big|bi|power|etl|sql|sap|erp|crm|node|vue|angular|typescript|kubernetes|terraform|linux|windows|desktop|computer|vision|deep|robotics|blockchain|penetration|information|assurance|quality|integration|principal|associate|of|and|&)$`,
+  'i',
+);
+/**
+ * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
+ * work after the place, not only a job we know. "Boston Scientific" stays an employer.
+ */
+export function placeLast(line: string, home: readonly string[]): string | undefined {
+  if (IS_SCHOOL.test(line)) return undefined;
+  // "Remote Seattle data science": what is said before the place stays before the work.
+  const [first] =
+    /^(?:(?:remote|hybrid|on-?site|contract|entry[- ]level|(?:full|part)[- ]time|junior|jr\.?|mid[- ]level|senior|sr\.?) ){0,3}/i.exec(
+      line,
+    ) ?? [''];
+  const words = line.slice(first.length).split(' ');
+  for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
+    const said = spaced(words.slice(0, n).join(' '));
+    // The filters are read after the work as well: "Seattle data science remote".
+    const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
+    if (work.length === 0 || IS_FIELD.test(said)) continue;
+    if (work.every((word) => WORK_WORD.test(word)) && placeAlone(said, home))
+      return `${first}${words.slice(n).join(' ')} in ${said}`;
+  }
+  return undefined;
+}
+
 /**
  * #952: a line that is only a place, or places: "Bangalore", "New York". Not "mobile", which is work,
  * nor "it", which is Italy's code too.
@@ -563,6 +591,7 @@ export function readWish(
     .replace(/\b(?:blr|hyd)\b/gi, (said) =>
       home.includes('IN') ? (/^blr$/i.test(said) ? 'Bangalore' : 'Hyderabad') : said,
     )
+    .replace(/\b(?:usa?|united states)[- ]only\b/i, 'USA')
     .replace(HURRY_END, '')
     .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
@@ -612,6 +641,9 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
+  // #954: "software engineer us", but not "join us".
+  if (/ us$/.test(rest) && ONE_JOB.test(rest.slice(0, -3).replace(AROUND_JOB, '')))
+    rest = `${rest.slice(0, -3)} US`;
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;
