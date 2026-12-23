@@ -1266,6 +1266,37 @@ describe('a role’s other names (#794)', () => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
   });
 
+  it('finds a role as employers write it (#829)', () => {
+    for (const [title, posted] of [
+      ['Dot Net Developer', 'Senior .NET Developer'],
+      ['Dotnet Developer', '.NET Developer'],
+      ['Pentester', 'Penetration Tester'],
+      ['DevRel', 'Developer Relations'],
+      ['Database Admin', 'SQL Database Administrator'],
+      ['Database Admins', 'Database Administrator'],
+      ['Network Administrator', 'Network Admin'],
+    ] as const) {
+      const found = filterJob(job(posted), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    expect(filterJob(job('Network Engineer'), asked('Network Admin')).state).toBe('not_relevant');
+    expect(filterJob(job('Database Administrator'), asked('Admin Assistant')).state).toBe(
+      'not_relevant',
+    );
+    for (const title of ['Admin', 'Senior Admin', 'Admins'])
+      expect(filterJob(job('Database Administrator'), asked(title)).state, title).toBe(
+        'not_relevant',
+      );
+    // An excluded "admin" hides no administrator.
+    expect(
+      filterJob(job('Database Administrator'), {
+        ...asked('Database Admin'),
+        roles: asked('Database Admin').roles.map((r) => ({ ...r, exclude: ['admin'] })),
+      }).state,
+    ).toBe('candidate');
+  });
+
   it('keeps for "Nurses" what it keeps for "Nurse" (#825)', () => {
     for (const [title, posted] of [
       ['Registered Nurses', 'Registered Nurse'],

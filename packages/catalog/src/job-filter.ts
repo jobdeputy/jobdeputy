@@ -40,8 +40,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * "MLOps" written out. #819: 19 reads a saved area as its cities (`withAreas`).
  * #821: 20 finds more roles by their other names, and reads "Data Engineer jobs" as the role.
  * #825: 21 reads "Registered Nurses" as "Registered Nurse" too.
+ * #829: 22 reads "Database Admin" and "Dot Net Developer" as employers write them (`WRITTEN_AS`).
  */
-export const FILTER_VERSION = 21;
+export const FILTER_VERSION = 22;
 
 export type Seniority =
   | 'intern'
@@ -1440,9 +1441,28 @@ function roleTitle(title: string): string {
  * "operation", and without the words that name a level: "Team Leads" would ask only for "team".
  */
 const SEVERAL =
-  /\b(accountant|administrator|advisor|architect|assistant|consultant|coordinator|driver|electrician|executive|master|mechanic|nurse|owner|programmer|recruiter|representative|researcher|specialist|supervisor|teacher|technician|tester|therapist|writer)s$/i;
+  /\b(accountant|admin|administrator|advisor|architect|assistant|consultant|coordinator|driver|electrician|executive|master|mechanic|nurse|owner|programmer|recruiter|representative|researcher|specialist|supervisor|teacher|technician|tester|therapist|writer)s$/i;
 const withSingular = (title: string): string[] =>
   SEVERAL.test(title) ? [title, title.replace(SEVERAL, '$1')] : [title];
+
+/** #829: what people save, and how employers write it. Only of a role: excluded words stay as typed. */
+const WRITTEN_AS: readonly (readonly [RegExp, string])[] = [
+  [/\bdot[ -]?net\b/i, '.NET'],
+  [/\bpen[ -]?tester\b/i, 'Penetration Tester'],
+  [/\bdevrel\b/i, 'Developer Relations'],
+];
+const ADMIN_AS: typeof WRITTEN_AS = [
+  [/\badmin$/i, 'Administrator'],
+  [/\badministrator$/i, 'Admin'],
+];
+function withOtherForms(title: string): string[] {
+  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often.
+  const forms = titleWords(title).length > 1 ? [...WRITTEN_AS, ...ADMIN_AS] : WRITTEN_AS;
+  return [
+    title,
+    ...forms.flatMap(([form, as]) => (form.test(title) ? [title.replace(form, as)] : [])),
+  ];
+}
 
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
@@ -1450,7 +1470,10 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => {
       const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
-      const own = [r.title, ...r.altTitles].map(roleTitle).flatMap(withSingular);
+      const own = [r.title, ...r.altTitles]
+        .map(roleTitle)
+        .flatMap(withSingular)
+        .flatMap(withOtherForms);
       const titles = alsoCalled(own);
       return {
         roleId: r.roleId,
