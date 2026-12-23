@@ -109,6 +109,8 @@ export interface CatalogBoard {
   /** Job IDs whose description a person's search needs (a string set; read as sorted). */
   detailsRequested?: string[];
   detailsQueuedAt?: string;
+  /** #974: the launched fields and countries its stored jobs were last marked for (`launchKey`). */
+  launchedFor?: string;
   /** #371: when the planner last queued the closing visit of an opted-out board. */
   closeQueuedAt?: string;
   revivedAt?: string;
@@ -137,6 +139,7 @@ export type ScannedBoard = Pick<
   | 'counts'
   | 'detailsRequested'
   | 'detailsQueuedAt'
+  | 'launchedFor'
   | 'closeQueuedAt'
   | 'discoveredBy'
 >;
@@ -160,7 +163,7 @@ const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING|SITES)#/;
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
   ProjectionExpression:
-    'boardKey, adapter, lane, discoveredBy, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
+    'boardKey, adapter, lane, discoveredBy, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, launchedFor, closeQueuedAt, tripped',
   ExpressionAttributeNames: { '#status': 'status' },
 };
 

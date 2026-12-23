@@ -1547,6 +1547,31 @@ describe('descriptions (#381)', () => {
     expect(closed.board.detailsRequested).toEqual(['job-4']);
   });
 
+  it('a details visit after a launch takes the texts of older jobs from the list (#974)', async () => {
+    const w = world({
+      switches: IT_ON,
+      board: {
+        visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+        listHash: 'list:same',
+      },
+      jobs: [waitingJob('1', { detail: { state: 'not_needed' } })],
+      answers: {
+        [LIST]: {
+          ...page(['1']),
+          jobs: [
+            listed('1', {
+              title: 'Software Engineer',
+              description: TEXT,
+            }),
+          ],
+        },
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
+    expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+    expect(w.calls.ended[0]).toMatchObject({ launchedFor: 'it:GB', detailsWanted: 0 });
+  });
+
   it('queues a details visit for a list-carried request its time did not reach', async () => {
     const w = world({
       board: { detailsRequested: ['job-1', 'job-2'] },
@@ -1729,6 +1754,8 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
         expect(w.jobs.get('job-2')?.detail.state).toBe('not_needed');
         expect(w.jobs.get('job-3')?.detail.state).toBe('not_needed');
+        // #974: the board records the launch its jobs are marked for.
+        expect(w.calls.ended[0]).toMatchObject({ launchedFor: 'it:GB' });
       } finally {
         adapterMode.inList = true;
       }
@@ -1750,6 +1777,8 @@ describe('descriptions (#381)', () => {
         );
         expect(untouched).toHaveLength(1);
         expect(w.calls.ended[0]).toMatchObject({ queueDetails: true });
+        // #974: not marked for the launch yet.
+        expect(w.calls.ended[0]).not.toHaveProperty('launchedFor');
       } finally {
         adapterMode.inList = true;
       }

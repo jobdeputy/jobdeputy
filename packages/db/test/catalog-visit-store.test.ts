@@ -274,6 +274,15 @@ describe('ending a visit (#372)', () => {
     await expect(store.endVisit(BOARD, OWN, { detailsWanted: -1 })).rejects.toThrow(RangeError);
   });
 
+  it('records the launch a board is marked for, and leaves it otherwise (#974)', async () => {
+    const { store, input } = client();
+    await store.endVisit(BOARD, OWN, { launchedFor: 'it:GB,US' });
+    expect(update(input())).toContain('launchedFor = "it:GB,US"');
+    const other = client();
+    await other.store.endVisit(BOARD, OWN, { open: 2 });
+    expect(update(other.input())).not.toContain('launchedFor');
+  });
+
   it('queues a details visit at once for descriptions a run had no time for (#381)', async () => {
     const { store, input } = client();
     await store.endVisit(BOARD, OWN, { queueDetails: true, open: 2 });

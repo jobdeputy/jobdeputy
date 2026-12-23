@@ -60,6 +60,16 @@ export function isLaunched(
   );
 }
 
+/**
+ * #974: the launch the switches describe, as a board records it (`launchedFor`) once its stored
+ * jobs are marked for it. Undefined when nothing is launched.
+ */
+export function launchKey(switches: CatalogSwitches): string | undefined {
+  const { fields, countries } = switches.launched;
+  if (fields.length === 0 || countries.length === 0) return undefined;
+  return `${[...fields].sort().join(',')}:${[...countries].sort().join(',')}`;
+}
+
 /** Rules longer than this are obeyed for the visit but not cached (an item holds 400 KB). */
 export const MAX_CACHED_RULES = 100_000;
 
