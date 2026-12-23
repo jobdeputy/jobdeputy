@@ -106,7 +106,7 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
 
 /** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
 const NO_WORK = new Set(
-  'job jobs role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+  'job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
     ' ',
   ),
 );
@@ -388,7 +388,24 @@ function endingPlaces(
   most = MOST_PLACES,
 ): { rest: string; place: NamedAs } | undefined {
   const one = endingPlace(text, home);
+  // "Seattle/New York" is no York: the place read begins after the slash, and leaves some of it.
+  const [, left = '', right = ''] = /^(.*[^\s/]) ?\/ ?([^/]+)$/.exec(text) ?? [];
+  const isCut =
+    one !== undefined &&
+    one.rest.length > left.length + 1 &&
+    endingPlace(`x ${right}`, home)?.rest === 'x' &&
+    endingPlace(left, home)?.place.region !== undefined;
+  if (isCut && most > 1) return placePair(text, home, most);
   if (one || most < 2) return one;
+  return placePair(text, home, most);
+}
+
+/** Two places or more, at the end of the line. */
+function placePair(
+  text: string,
+  home: readonly string[],
+  most: number,
+): { rest: string; place: NamedAs } | undefined {
   // At the last joining word: the "OR" of "Portland, OR or Seattle" is Oregon.
   const splits = [/^(.*[^\s,])(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i];
   // "Boston, Denver, CO or Seattle": a comma alone joins only before the last. A state stays
@@ -420,6 +437,60 @@ function endingPlaces(
         asked: [...new Set([...first.place.asked, ...last.place.asked])],
       },
     };
+  }
+  return undefined;
+}
+
+/** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
+const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** Universities, which hire too: "Georgia Tech jobs". */
+const IS_SCHOOL =
+  /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
+/** Places that are a field of work too: "mobile developer" is not in Alabama. */
+const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
+/** What may follow a place at the start: "staff software engineer intern", "tech jobs". */
+const JOBS = '(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies)|careers?)';
+const LEVEL = '(?:senior|sr\\.?|staff|principal|lead|junior|jr\\.?)';
+const JUST_JOBS = new RegExp(
+  `^(?:(?:tech|technology|engineering|developer|${FIELD}) )*(?:${JOBS}|internships?)$`,
+  'i',
+);
+const AROUND_JOB = new RegExp(
+  `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|(?:level )?(?:[1-5]|i{1,3}|iv|v)))?(?: ${JOBS})?$`,
+  'gi',
+);
+/**
+ * #950: the place a line starts with, or the places: "Seattle software engineer", "NYC jobs". What
+ * follows is a job we know, or no more than "jobs": "Boston Scientific software engineer" names an
+ * employer.
+ */
+function leadingPlace(
+  text: string,
+  home: readonly string[],
+): { rest: string; place: NamedAs } | undefined {
+  const levels = new RegExp(`^(?:${LEVEL} )+`, 'i').exec(text)?.[0] ?? '';
+  if (IS_SCHOOL.test(text)) return undefined;
+  const words = text.slice(levels.length).replace(/^in /i, '').split(' ');
+  // The longest first: "New York City" before "New York".
+  for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
+    const typed = spaced(words.slice(0, n).join(' '));
+    // Each of "ny or nj", as a code is written.
+    let isCode = false;
+    const said = typed
+      .split(/( (?:or|and|&) | ?\/ ?|, )/)
+      .map((one) => {
+        // Elsewhere they are other words: "CA jobs" in India are an accountant's.
+        if (!home.includes('US') || !LEAD_CODE.test(one)) return one;
+        isCode = true;
+        return one.toUpperCase();
+      })
+      .join('');
+    const rest = `${levels}${words.slice(n).join(' ')}`;
+    const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
+    if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
+    if (IS_FIELD.test(said)) continue;
+    const place = endingPlaces(isCode ? `x in ${said}` : `x ${said}`, home);
+    if (place?.rest === 'x') return { rest, place: place.place };
   }
   return undefined;
 }
@@ -506,7 +577,7 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  const at = endingPlaces(rest, home);
+  const at = endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;

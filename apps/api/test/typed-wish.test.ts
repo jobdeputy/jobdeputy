@@ -534,7 +534,7 @@ describe('readWish (#890)', () => {
     'urgent care data analyst',
     'jobs at USA Today',
     'hiring manager',
-    'new york data analyst',
+    'new york times data analyst',
     'onsite, hybrid or remote data analyst',
     'full time, part time or contract data analyst',
     'data analyst, remote, hybrid, or onsite',
@@ -695,4 +695,62 @@ it('reads an H-1B transfer as sponsorship (#942)', () => {
     call: { query: 'software engineer', sponsor: 'sponsors' },
   });
   expect(readWish('software engineer no h1b transfer', ['US']).understood).toBeUndefined();
+});
+
+describe('a place first (#950)', () => {
+  it.each([
+    ['seattle software engineer', 'software engineer', 'Seattle'],
+    ['new york data analyst', 'data analyst', 'New York'],
+    ['Austin, TX data analyst jobs', 'data analyst jobs', 'Austin'],
+    ['ny software engineer', 'software engineer', 'NY'],
+    ['bay area senior software engineer', 'senior software engineer', 'Bay Area'],
+    ['staff seattle software engineer', 'staff software engineer', 'Seattle'],
+    ['seattle tech jobs', 'tech jobs', 'Seattle'],
+    ['ny or nj software engineer', 'software engineer', 'NY or NJ'],
+    ['seattle/new york software engineer', 'software engineer', 'Seattle or New York'],
+    ['software engineer seattle/new york', 'software engineer', 'Seattle or New York'],
+    ['in NYC or NJ data analyst', 'data analyst', 'New York or NJ'],
+    ['seattle software engineer level 2', 'software engineer 2', 'Seattle'],
+    ['boston or seattle software engineer', 'software engineer', 'Boston or Seattle'],
+  ])('reads "%s"', (typed, query, place) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call).toMatchObject({ query, country: 'US' });
+    expect(wish.understood).toEqual({ place });
+  });
+
+  it('keeps "Dallas/Fort Worth" one place, with the cities around it', () => {
+    for (const typed of [
+      'software engineer Dallas/Fort Worth',
+      'dallas/fort worth software engineer',
+    ])
+      expect(readWish(typed, ['US']).call.place).toContain('near Dallas');
+  });
+
+  it("reads states' codes at the start in the US alone", () => {
+    expect(readWish('CA jobs', ['US']).understood).toEqual({ place: 'CA' });
+    expect(readWish('CA jobs', ['IN']).understood).toBeUndefined();
+  });
+
+  it('reads "seattle jobs" as any job there, with the other filters', () => {
+    expect(readWish('seattle careers', ['US'])).toEqual(readWish('seattle jobs', ['US']));
+    const { call, understood } = readWish('remote seattle jobs', ['US']);
+    expect(call.query).toBeUndefined();
+    expect(understood).toEqual({ remote: true, place: 'Seattle' });
+    expect(readWish('london software engineer', ['GB']).call).toMatchObject({ country: 'GB' });
+  });
+
+  it.each([
+    'new york times software engineer',
+    'boston scientific software engineer',
+    'texas instruments software engineer',
+    'washington post data engineer',
+    'phoenix developer',
+    'georgia tech jobs',
+    'Virginia Tech careers',
+    'mobile developer',
+    'it jobs',
+    'qa engineer',
+  ])('reads no place in "%s"', (typed) => {
+    expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
 });

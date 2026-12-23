@@ -258,3 +258,94 @@ describe('a field of study, and what a job is not (#942)', () => {
     expect(widened(typed)).toBeUndefined();
   });
 });
+
+describe('graduate schemes and kinds of contract (#945)', () => {
+  it.each([
+    ['graduate scheme software engineer', 'software engineer entry level'],
+    ['software engineer graduate programme', 'software engineer entry level'],
+    ['software engineer permanent', 'software engineer'],
+    ['permanent software engineer', 'software engineer'],
+    ['software engineer on a permanent basis', 'software engineer'],
+    ['software engineer full time/permanent', 'software engineer full time'],
+    ['software engineer full time or permanent', 'software engineer full time'],
+    ['software engineer full time OR permanent', 'software engineer full time'],
+    ['software engineer - permanent', 'software engineer'],
+    ['permanent or full time software engineer', 'full time software engineer'],
+    ['software engineer permanent only', 'software engineer'],
+    ['software engineer permanent, no contract', 'software engineer'],
+    ['software engineer must be permanent', 'software engineer'],
+    ['software engineer permanent resident', 'software engineer'],
+    ['software engineer in US permanent resident', 'software engineer in US'],
+    ['java developer in Portland, OR permanent', 'java developer in Portland, OR'],
+    ['graduate scheme research analyst', 'research analyst entry level'],
+    ['data analyst graduate scheme', 'data analyst entry level'],
+    ['graduate scheme London', 'jobs London entry level'],
+    ['London graduate scheme', 'jobs London entry level'],
+    ['permanent London', 'jobs London'],
+    ['freelance London', 'jobs London contract'],
+    ['software engineer internship or graduate scheme', 'software engineer internship'],
+    ['graduate scheme or internship software engineer', 'internship software engineer'],
+    ['graduate scheme/graduate job software engineer', 'job software engineer entry level'],
+    ['software engineer Portland OR graduate scheme', 'software engineer Portland OR entry level'],
+    ['software engineer contract, not permanent', 'software engineer contract'],
+    ['non-permanent software engineer', 'software engineer contract'],
+    ['non-permanent contract manager', 'contract manager contract'],
+    ['contract manager, not permanent', 'contract manager contract'],
+    ['software engineer for green card holders', 'software engineer'],
+    ['full time permanent jobs in London', 'full time jobs in London'],
+    ['remote permanent jobs in London', 'remote jobs in London'],
+    ['permanent jobs London', 'jobs London'],
+    ['permanent role software engineer', 'software engineer'],
+    ['permanent staff software engineer', 'staff software engineer'],
+    ['permanent employment lawyer', 'employment lawyer'],
+    ['permanent or contract to hire software engineer', 'software engineer'],
+    ['software engineer temp to perm or contract', 'software engineer contract'],
+    ['software engineer London in a permanent role', 'software engineer London'],
+    ['software engineer looking for permanent', 'software engineer'],
+    ['software engineer as a permanent employee', 'software engineer'],
+    ['software engineer contract to perm', 'software engineer contract'],
+    ['permanent contract software engineer', 'software engineer'],
+    ['software engineer permanent contract London', 'software engineer London'],
+    ['permanent jobs in London', 'jobs in London'],
+    ['software engineer 12 month contract', 'software engineer contract'],
+    ['software engineer 6-12 month fixed term', 'software engineer fixed term'],
+    ['software engineer 12 month ftc', 'software engineer fixed term'],
+    ['software engineer contract 12 months', 'software engineer contract'],
+    ['software engineer 12 month internship', 'software engineer internship'],
+    ['contract or permanent software engineer', 'software engineer'],
+    ['perm/ftc developer', 'developer'],
+    ['permanent or fixed term contract software engineer', 'software engineer'],
+    ['fixed term contract or permanent software engineer', 'software engineer'],
+    ['software engineer 12 month fixed term contract', 'software engineer fixed term contract'],
+    ['perm or contract or freelance developer', 'developer'],
+  ])('reads "%s" as "%s"', (typed, line) => {
+    expect(widened(typed, ['GB'])).toBe(line);
+  });
+
+  it('keeps a contract that is the work itself', () => {
+    expect(widened('permanent contract manager', ['GB'])).toBe('contract manager');
+    expect(widened('software engineer permanent contract', ['GB'])).toBe('software engineer');
+  });
+
+  it.each([
+    'graduate programme manager',
+    'graduate program analyst',
+    'coordinator, graduate programs',
+    'director of graduate programmes',
+    'graduate program support',
+    'permanent way engineer',
+    'permanent or contract manager',
+    '12 month roadmap manager',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed, ['GB'])).toBeUndefined();
+  });
+
+  it('reads FTC as a contract in the UK alone', () => {
+    expect(widened('ftc attorney', ['US'])).toBeUndefined();
+  });
+
+  it('keeps "permanent or contract" and "contract to perm" as they were', () => {
+    expect(widened('software engineer temp to perm', ['GB'])).toBe('software engineer contract');
+    expect(widened('software engineer permanent or freelance', ['GB'])).toBe('software engineer');
+  });
+});

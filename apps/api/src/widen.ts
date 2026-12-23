@@ -1,4 +1,4 @@
-import { TEMPORARY_WORK } from './catalog-search.js';
+import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
@@ -9,6 +9,8 @@ const UNLISTED = [
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  // #945: what a person is, not the job.
+  /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
   // Not "at Worldwide Express", an employer.
@@ -33,7 +35,7 @@ const NO_EXPERIENCE =
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university|boot ?camp) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
-const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
+const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ](?:hire|perm(?:anent)?)|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
  * thing asked for: "part time or freelance".
@@ -113,6 +115,48 @@ const VISA_TRANSFER =
   /\b(?:(?:h-?1b|visa)(?: visa)? transfers?|green ?card sponsor(?:ship|s|ed)?)\b/gi;
 const SIX_FIGURES =
   /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
+/** #945: a UK graduate's first job, not the "graduate programme manager" who runs one. */
+const GRADUATE_SCHEME =
+  /(?<!\b(?:managers?|coordinators?|directors?|heads?|deans?|chairs?|administrators?|officers?|recruiters?|advis[eo]rs?),?(?: (?:-|–|of|for|the)){0,2} )(?<!\b(?:leads?|specialists?|assistants?|associates?|analysts?)(?:,| (?:-|–|of|for)) )\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+/** Stands for a scheme until its "or" is gone too. */
+const SCHEME = '\u0000';
+const SCHEME_JOINED = new RegExp(
+  `(?:,? (?:or|and|&) | ?/ ?|, ?| )?${SCHEME}(?:(?:,? (?:or|and|&) | ?/ ?)(?! ))?`,
+  'gi',
+);
+/** After "contract", these say it is the work itself: "contract manager". */
+const CONTRACT_WORK =
+  '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
+/** A contract, then: "not permanent", "non-permanent". */
+const NOT_PERMANENT = new RegExp(
+  `,? ?\\b(?:not|no|non)[ -](?:an? )?(?:permanent|perm)\\b(?: (?:jobs?|roles?|positions?|contracts?(?! ${CONTRACT_WORK}))\\b)?(?! residen)`,
+  'gi',
+);
+/** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
+const PERMANENT = new RegExp(
+  [
+    '(?:,? ?\\b(?:(?:looking|searching) for|must be|on|as|for|in)(?: an?)? | ?/ ?|,? (?:or|and|-|–) |,? ?)\\b(?:permanent|perm)\\b',
+    // "Or full time" goes on below: a full-time job.
+    `(?: (?:jobs?|roles?|positions?|basis|(?:employ(?:ees?|ment)|staff)(?=$|,| (?:in|at|near|only|jobs?|roles?|positions?)\\b)|contract(?! ${CONTRACT_WORK}))\\b)?`,
+    `(?:,? (?:not?|non)[ -](?:contract(?:s|ors?|ing)?|temp(?:orary)?)\\b(?! ${CONTRACT_WORK}))?(?: only\\b)?`,
+    '(?:(?: ?/ ?| or )(?=full[- ]time))?',
+    '(?! ?/| or\\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\\w*|residen\\w*)\\b)',
+  ].join(''),
+  'gi',
+);
+/** "12 month contract": no job lists the months. */
+const TERM =
+  '(?:(?:(?:ftc|fixed[- ]term|temp(?:orary)?|freelance) )?contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
+const MONTHS = '\\d{1,2}(?: ?(?:-|–|to) ?\\d{1,2})?[- ]?(?:months?|mths?|weeks?)';
+const FOR_MONTHS = new RegExp(
+  `\\b${MONTHS}[- ](?=${TERM}\\b)|(?<=\\b${TERM}),? (?:(?:for|of) )?${MONTHS}\\b`,
+  'gi',
+);
+/** Either will do: "permanent or contract", "FTC / perm". */
+const PERMANENT_OR = new RegExp(
+  `,? ?\\b(?<!\\bto[- ])(?:(?:permanent|perm)${OR}${TERM}|${TERM}${OR}(?:permanent|perm))(?:${OR}(?:permanent|perm|${TERM})){0,2}\\b(?![- ]to\\b)(?! (?:managers?|administrators?|way|recruit\\w*)\\b)`,
+  'gi',
+);
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -176,14 +220,28 @@ export function widened(query: string, home: readonly string[] = []): string | u
       return young || fresh || grads ? 'software developer graduate' : 'software developer';
     });
   }
+  const isScheme = GRADUATE_SCHEME.test(line);
+  GRADUATE_SCHEME.lastIndex = 0;
+  if (isScheme) {
+    line = line
+      .replace(GRADUATE_SCHEME, SCHEME)
+      // "Internship or graduate scheme": with its "or", which may be Oregon after a place.
+      .replace(SCHEME_JOINED, (said) =>
+        /^,? OR /.test(said) && /[a-z]/.test(line) ? `${said.replace(SCHEME, '').trimEnd()} ` : ' ',
+      );
+  }
+  const isNotPermanent = take(NOT_PERMANENT);
+  line = line.replace(FOR_MONTHS, '');
+  take(PERMANENT_OR);
+  if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
   take(EITHER);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
-  const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
-  const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
+  const isNew = [isScheme, take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
+  const isContract = takeAsked(HIRED_AS, ON_CONTRACT) || (isNotPermanent && !CONTRACT.test(line));
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
       PROGRAMMER,
@@ -192,6 +250,16 @@ export function widened(query: string, home: readonly string[] = []): string | u
     );
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
+  line = line.replace(PERMANENT, (said, at: number, whole: string) => {
+    // "Portland, OR permanent" is in Oregon.
+    const oregon = /^,? OR (?!.*\bOR\b)/.exec(said)?.[0];
+    if (oregon && /[a-z]/.test(whole) && !SIDE_BEFORE.test(whole.slice(0, at))) return oregon;
+    if (!/ (?:job|role|position)/i.test(said) || !NO_FIELD.test(whole.slice(0, at))) return ' ';
+    // "Permanent jobs in London" keeps its jobs, as a place alone is no search; "permanent role
+    // software engineer" says the work itself.
+    const after = whole.slice(at + said.length).trim();
+    return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
+  });
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
@@ -215,7 +283,11 @@ export function widened(query: string, home: readonly string[] = []): string | u
     .join(' or ');
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
-  if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
+  // A place alone is no search: "graduate scheme London", "freelance in Leeds".
+  if (line !== typed && readWish(line, home).call.query) {
+    const { country, query } = readWish(`jobs ${line}`, home).call;
+    if (/^(?:in|near|around) /i.test(line) || (country && !query)) line = `jobs ${line}`;
+  }
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // A bare amount says no pay in India: thousands or lakhs.
   const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
