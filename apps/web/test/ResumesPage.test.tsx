@@ -8,7 +8,7 @@ import { createFakeApi, FAKE_DOWNLOAD_URL } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { saveFile } from '../src/lib/save-file.ts';
-import { renderApp } from './render-app.tsx';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 vi.mock('../src/lib/save-file.ts', () => ({ saveFile: vi.fn() }));
 
@@ -692,7 +692,7 @@ describe('the Résumés page in the app', () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
-    await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
     fireEvent.click(
       within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
         name: 'You',

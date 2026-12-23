@@ -8,16 +8,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ApplyActions } from '@/components/jobs/apply-actions.tsx';
 import {
   coolingUntil,
   momentHere,
   nextCoolingEnd,
   useRedrawAt,
 } from '@/components/jobs/cooldown.ts';
-import { CoverLetterSection, LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
+import { LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
-import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, jobLayers, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
 import { pickedDay, postedDay, postedTime, whereText } from '@/components/jobs/job-text.ts';
@@ -28,14 +26,10 @@ import {
   ROW_BUTTON_CLASS,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
+import { MatchPane } from '@/components/jobs/match-pane.tsx';
 import { shownSponsorship, sponsorShort, useSponsorNeeds } from '@/components/jobs/sponsor-text.ts';
-import { HOME_TAB, jobAt, jobPath, SEARCH_TAB } from '@/components/jobs/tabs.ts';
-import {
-  ResumeMatch,
-  RunsLeft,
-  RunWatcher,
-  TailorSection,
-} from '@/components/jobs/tailor-section.tsx';
+import { jobAt, jobPath, MATCHES_TAB, SEARCH_TAB } from '@/components/jobs/tabs.ts';
+import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -79,8 +73,8 @@ type Notice =
 /**
  * Matches (#52 PR C): every job not applied to yet, in the jobs area's table, best fit first
  * (each column sorts in the browser: every row is loaded). A row opens its job in the pane
- * (JobPreview, in a sheet over the table since #121, at the job's own address, `/matches/<id>`:
- * Back closes it, and a link opens it), where the job is applied to (ApplyActions); once marked
+ * (MatchPane, in a sheet over the table since #121, at the job's own address, `/matches/<id>`:
+ * Back closes it, and a link opens it), where the job is applied to (its next step, #854); once marked
  * applied, it leaves the table, and the list says so with Undo. `version` is what the list
  * reflects (useMatches).
  *
@@ -239,7 +233,7 @@ export function MatchesList({
   function close() {
     if (openId === null || closed.current === openId) return;
     closed.current = openId;
-    leaveTo(HOME_TAB.path);
+    leaveTo(MATCHES_TAB.path);
   }
   /**
    * The sheet gone: a line saying a job left takes the focus if it was waiting for it; else the
@@ -265,7 +259,7 @@ export function MatchesList({
   function show(job: JobSummary) {
     setNotice(null);
     closed.current = null;
-    navigate(jobPath(HOME_TAB.path, job.jobId), { stacked: true });
+    navigate(jobPath(MATCHES_TAB.path, job.jobId), { stacked: true });
   }
   /**
    * A job out of Matches: marked applied here, or found applied elsewhere (or gone) when this
@@ -421,30 +415,19 @@ export function MatchesList({
         {/* #121: the job in a sheet over the table. */}
         <JobSheet open={open !== null} onClose={close} onCloseAutoFocus={focusAfterClose}>
           {shown && (
-            <JobPreview
+            <MatchPane
               key={shown.jobId}
-              summary={shown}
+              job={shown}
               onClose={close}
-              apply={
-                <ApplyActions
-                  job={shown}
-                  {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
-                  onApplied={() =>
-                    leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
-                  }
-                  onGone={() => leave(shown, { kind: 'left', job: shown })}
-                  onFailed={() => void refetch()}
-                  onReturn={() => void refetch()}
-                />
+              {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
+              onApplied={() =>
+                leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
               }
-              match={<ResumeMatch job={shown} />}
-              footer={<RunsLeft job={shown} />}
-              actions={
-                <>
-                  <TailorSection job={shown} onWorking={watch} />
-                  <CoverLetterSection job={shown} onWorking={watchLetter} />
-                </>
-              }
+              onGone={() => leave(shown, { kind: 'left', job: shown })}
+              onFailed={() => void refetch()}
+              onReturn={() => void refetch()}
+              onWorking={watch}
+              onWritingLetter={watchLetter}
             />
           )}
         </JobSheet>

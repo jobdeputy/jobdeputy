@@ -6,7 +6,7 @@ import {
   JobsTable,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
-import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
+import { jobPath, MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -174,7 +174,7 @@ const COLUMNS: JobsColumn<Crawl>[] = [
         if (!saved || !run.paste) {
           return <span className="inline-grid min-h-11 content-center text-ink">{name}</span>;
         }
-        const brought = jobPath(HOME_TAB.path, run.paste.jobId);
+        const brought = jobPath(MATCHES_TAB.path, run.paste.jobId);
         return (
           <a
             href={brought}

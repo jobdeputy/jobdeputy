@@ -249,7 +249,7 @@ describe('crawl pipeline (T06b)', () => {
     ]);
   });
 
-  it('lets the first jobs only read: what the person saved, and the published catalog (#548)', () => {
+  it('lets the first jobs read what the person saved and the published catalog, and count a typed search (#548, #875)', () => {
     const statements = statementsFor('FirstJobsApi');
     expect(actionsOn(statements, 'UsersTable')).toEqual(['dynamodb:GetItem']);
     expect(actionsOn(statements, 'PreferencesTable')).toEqual([
@@ -259,10 +259,12 @@ describe('crawl pipeline (T06b)', () => {
     expect([...new Set(statements.flatMap((s) => [s.Action].flat()))].sort()).toEqual([
       'dynamodb:GetItem',
       'dynamodb:Query',
+      'dynamodb:UpdateItem',
       's3:GetObject',
       's3:ListBucket',
       'ssm:GetParameter',
     ]);
+    expect(actionsOn(statements, 'UsageTable')).toEqual(['dynamodb:UpdateItem']);
     // Of the bucket, the published files alone: no résumé, no description.
     const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
     for (const statement of s3) {

@@ -47,6 +47,21 @@ async function setUp(applied: string[], clock = { now: Date.parse('2026-11-25T15
   return { api, byTitle };
 }
 
+/** Holds each read past the first page until `release`; `reads` counts them. */
+function holdPages(api: FakeApi) {
+  const request = api.request.bind(api);
+  let release = () => {};
+  let reads = 0;
+  vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+    if (String(path).includes('cursor=')) {
+      reads += 1;
+      await new Promise<void>((done) => (release = done));
+    }
+    return request(method, path, body);
+  });
+  return { release: () => release(), reads: () => reads };
+}
+
 function renderPage(api: FakeApi, pageSize?: number) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -507,7 +522,7 @@ describe('Applications (#52 PR D)', () => {
     expect(stageOf(BACKEND)).toBe('offer');
   });
 
-  it('reads the list again after a change found elsewhere, even with More applications on its way', async () => {
+  it('reads the list again after a change found elsewhere, even with the next page on its way', async () => {
     const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
     const request = api.request.bind(api);
     let releaseMore = () => {};
@@ -519,7 +534,6 @@ describe('Applications (#52 PR D)', () => {
     });
     renderPage(api, 1);
     await screen.findByRole('button', { name: /^Platform Engineer/ });
-    fireEvent.click(screen.getByRole('button', { name: 'More applications' }));
     // Another tab moves Platform on meanwhile; this one then tries to.
     await request('PUT', `/me/jobs/${byTitle.get(PLATFORM)?.jobId}/stage`, {
       stage: 'withdrawn',
@@ -562,42 +576,62 @@ describe('Applications (#52 PR D)', () => {
     );
   });
 
-  it('reads more a page at a time, moving the focus to the first new job', async () => {
+  it('reads the rest by itself, a page at a time, and never moves the focus (#869)', async () => {
     const { api } = await setUp([BACKEND, PLATFORM, STAFF]);
-    renderPage(api, 2);
-    await screen.findByRole('button', { name: /^Platform Engineer/ });
-    expect(titles()).toEqual([STAFF, PLATFORM]);
-    const more = screen.getByRole('button', { name: 'More applications' });
-    more.focus();
-    fireEvent.click(more);
+    const { release, reads } = holdPages(api);
+    renderPage(api, 1);
+    const first = await screen.findByRole('button', { name: STAFF });
+    expect(titles()).toEqual([STAFF]);
+    expect(await screen.findByText('Loading the rest…')).toBeTruthy();
+    first.focus();
+    await waitFor(() => expect(reads()).toBe(1));
+    release();
+    await waitFor(() => expect(titles()).toEqual([STAFF, PLATFORM]));
+    // The next page only once this one is here.
+    await waitFor(() => expect(reads()).toBe(2));
+    release();
     await waitFor(() => expect(titles()).toEqual([STAFF, PLATFORM, BACKEND]));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(list().getByRole('button', { name: BACKEND })),
-    );
+    expect(screen.queryByText('Loading the rest…')).toBeNull();
     expect(screen.queryByRole('button', { name: 'More applications' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: STAFF }));
+    expect(reads()).toBe(2);
   });
 
-  it('says when more didn’t load', async () => {
+  it('keeps what loaded when a later page fails, and Try again reads the rest (#869)', async () => {
     const { api } = await setUp([BACKEND, PLATFORM, STAFF]);
     const request = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (String(path).includes('cursor=')) throw new ApiError('server', { status: 500 });
+    let down = true;
+    const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (down && String(path).includes('cursor=')) throw new ApiError('server', { status: 500 });
       return request(method, path, body);
     });
     renderPage(api, 2);
-    fireEvent.click(await screen.findByRole('button', { name: 'More applications' }));
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole('alert')
-          .some(
-            (alert) =>
-              alert.textContent ===
-              'More applications didn’t load. Press More applications to try again.',
-          ),
-      ).toBe(true),
-    );
+    expect(await screen.findByText('The rest of your applications didn’t load.')).toBeTruthy();
     expect(titles()).toEqual([STAFF, PLATFORM]);
+    expect(groups()).toEqual({ 'Needs you 2+': [STAFF, PLATFORM] });
+    // It waits for Try again: a failing page is not asked for over and over.
+    const asked = spy.mock.calls.length;
+    await new Promise((done) => setTimeout(done, 50));
+    expect(spy.mock.calls.length).toBe(asked);
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(groups()).toEqual({ 'Needs you 3': [STAFF, PLATFORM, BACKEND] }));
+    expect(screen.queryByText('The rest of your applications didn’t load.')).toBeNull();
+  });
+
+  it('stops at a cursor that leads back to the same page', async () => {
+    const { api } = await setUp([BACKEND, PLATFORM]);
+    const request = api.request.bind(api);
+    const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request<object>(method, path, body);
+      return (
+        String(path).includes('/me/applications') ? { ...answer, nextCursor: 'same' } : answer
+      ) as never;
+    });
+    renderPage(api, 1);
+    await screen.findByRole('button', { name: /^Platform Engineer/ });
+    await waitFor(() => expect(screen.queryByText('Loading the rest…')).toBeNull());
+    expect(spy.mock.calls.length).toBe(2);
   });
 });
 
@@ -623,13 +657,28 @@ describe('what is next for each application (#850)', () => {
     });
   });
 
-  it('leaves out an empty group, and says a count is not all while more can load', async () => {
+  it('leaves out an empty group, and says a count is not all while more is read', async () => {
     const { api } = await setUp([BACKEND, PLATFORM, STAFF], ago(1));
+    const { release } = holdPages(api);
     renderPage(api, 2);
     await screen.findByRole('article', { name: STAFF });
     expect(groups()).toEqual({ 'Waiting 2+': [STAFF, PLATFORM] });
-    fireEvent.click(screen.getByRole('button', { name: 'More applications' }));
-    await waitFor(() => expect(groups()).toEqual({ 'Waiting 3': [STAFF, PLATFORM, BACKEND] }));
+    await waitFor(() => {
+      release();
+      expect(groups()).toEqual({ 'Waiting 3': [STAFF, PLATFORM, BACKEND] });
+    });
+  });
+
+  it('shows a due follow-up on an old application, past the first page, without a press (#869)', async () => {
+    const clock = ago(8);
+    const { api, byTitle } = await setUp([BACKEND, PLATFORM, STAFF], clock);
+    // The two newest can wait; the oldest, on the last page, is due.
+    await followUp(api, byTitle.get(STAFF)?.jobId, '2099-01-15');
+    await followUp(api, byTitle.get(PLATFORM)?.jobId, '2099-01-15');
+    renderPage(api, 1);
+    await waitFor(() =>
+      expect(groups()).toEqual({ 'Needs you 1': [BACKEND], 'Waiting 2': [STAFF, PLATFORM] }),
+    );
   });
 
   it('a follow-up due: Follow up today opens the job at its follow-up, and Close comes back', async () => {
@@ -782,10 +831,12 @@ describe('a card opens its job (#121 slice 7)', () => {
     // Applied already: its header says when, in place of applying.
     expect(pane.getByText('You applied on Nov 25, 2026.')).toBeTruthy();
     expect(pane.queryByRole('link', { name: 'Apply on the employer’s site' })).toBeNull();
+    // Nothing left to do first: no main button (#854).
+    expect(document.querySelectorAll('[role="dialog"] .bg-primary')).toHaveLength(0);
     // The same pane as in Matches: the score block, the résumé and letter, the posting.
-    expect(
-      pane.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
-    ).toBeTruthy();
+    expect(pane.getByRole('heading', { level: 3, name: 'Fit: strong' })).toBeTruthy();
+    // Its stage beside the date (#854).
+    expect(pane.getByText('Applied', { exact: true })).toBeTruthy();
     expect(await pane.findByRole('region', { name: 'Your résumé for Acme' })).toBeTruthy();
     expect(pane.getByRole('region', { name: 'Cover letter' })).toBeTruthy();
     expect(pane.getByText('Back to Applications')).toBeTruthy();
@@ -883,7 +934,7 @@ describe('a card opens its job (#121 slice 7)', () => {
     renderPage(api);
     await screen.findByRole('button', { name: BACKEND });
     expect(screen.queryByRole('dialog')).toBeNull();
-    // Not left naming it: a later read (More applications) never opens it unasked.
+    // Not left naming it: a later read never opens it unasked.
     await waitFor(() => expect(window.location.pathname).toBe('/applications'));
   });
 });

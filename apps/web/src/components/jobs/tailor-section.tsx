@@ -1,12 +1,12 @@
-import type { SkillAnswerKind } from '@jobdeputy/shared/skill-answers';
-import { COVERAGE_WARNING, TAILORING_OWN_KEY_RUNS_PER_MONTH } from '@jobdeputy/shared/tailoring';
+import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
-import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
+import { type Ref, useEffect, useId, useRef, useState } from 'react';
 import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
+import { Folded } from '@/components/jobs/folded.tsx';
 import { ResumeEditDialog } from '@/components/jobs/resume-editor.tsx';
-import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
+import { ResumePreviewButton, ResumePreviewDialog } from '@/components/jobs/resume-preview.tsx';
+import { type Said, type TailorRun, useTailorRun } from '@/components/jobs/tailor-run.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -18,186 +18,79 @@ import {
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { coverLetterListsKey, useCoverLetters } from '@/lib/api/cover-letters.ts';
-import { draftedByName, draftOffer } from '@/lib/api/drafts.ts';
+import { useCoverLetters } from '@/lib/api/cover-letters.ts';
+import { draftedByName } from '@/lib/api/drafts.ts';
 import { useGrants } from '@/lib/api/grants.ts';
-import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
-import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
-import { useProfile } from '@/lib/api/profile.ts';
+import { isFinal, useApi } from '@/lib/api/index.ts';
+import { type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import {
-  answerFor,
-  answerSkill,
-  SKILL_ANSWERS_KEY,
-  useSkillAnswers,
-} from '@/lib/api/skill-answers.ts';
-import {
-  addSkill,
   approveTailoring,
   isTailoring,
   READY_SCORE,
-  requestTailoring,
   type Tailoring,
-  type Tailorings,
-  tailoringDraftsKey,
   tailoringFiles,
   tailoringsKey,
-  useTailoringDrafts,
   useTailorings,
+  waitingTailoringsKey,
 } from '@/lib/api/tailorings.ts';
 import { followLink } from '@/lib/router.ts';
 import { saveFile } from '@/lib/save-file.ts';
-import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.tailor;
 const draftText = copy.matchesPage.draft;
 
-/** A message the section says, with a link to fix it where there is one. */
-export interface Said {
-  words: string;
-  link?: { label: string; path: string };
-  /** A new failure is a new alert, read out again. */
-  count: number;
-}
-
 /**
- * #51 PR C (decision 0015, the plan agreed on #51): the job pane's "Your résumé for {company}".
- * One version a run covers the company's top shown jobs; this shows the newest ready one's score
- * for **this** job (the tailored one, with the base résumé's beside it) and the 80% line, the
- * keywords still missing (those the résumé backs; those it doesn't, each with **I have this**,
- * which saves the skill to the profile and offers Re-tailor), and the PDF and DOCX downloads
- * (their 5-minute links read on the click). A run at work is followed every 5 s; the score
- * already there stays meanwhile. A run seen at work is handed to `onWorking`, so Matches follows
- * it to its end even once the pane closes (`RunWatcher`), and then reads its scores again.
+ * #51 PR C (decision 0015, the plan agreed on #51), #854: the job pane's "Your résumé for
+ * {company}", closed under its name: when it was made, Preview, the PDF and DOCX downloads (their
+ * 5-minute links read on the click), ⋯ for Edit and Re-tailor, and an assistant's draft. One
+ * version a run covers the company's top shown jobs. In Matches the pane's next step holds the
+ * run (`run`) and says how it goes; in Applications this does.
  */
 export function TailorSection({
   job,
-  onWorking,
+  run,
 }: {
   job: JobSummary;
-  /** A run for the company is at work: Matches follows it (`RunWatcher`). */
-  onWorking?: (companyKey: string) => void;
+  /** The pane's own run, whose progress and refusals its next step says. */
+  run?: TailorRun;
 }) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const list = useTailorings(job.companyKey);
-  // #287: an assistant's drafts, read apart: `list` stays the person's own versions.
-  const drafts = useTailoringDrafts(job.companyKey);
-  const ids = { title: useId(), status: useId() };
-  const company = companyName(job);
-  const [starting, setStarting] = useState(false);
-  const [refusal, setRefusal] = useState<Said | null>(null);
-  // Re-tailor's start, said in the status line on the shared loading timing (never a flash).
-  const startingShown = useDelayedPending(starting, { hideNow: refusal !== null });
-  const versions = list.data?.tailorings ?? [];
-  const newest = versions[0];
-  const working = isTailoring(newest);
-  const ready = versions.find((v) => v.status === 'ready');
-  const failed = newest?.status === 'failed' ? newest : undefined;
-  // Said in place of an earlier failure (a new start is what matters now); never beside a
-  // refusal (its alert says it).
-  const startingSaid = startingShown && !!ready && !working && refusal === null;
-  // The status line says why Edit and Re-tailor wait: a run at work, or one starting.
-  const waitSaid = working || startingSaid;
-  const offer = draftOffer(drafts.data?.tailorings, versions);
-  // #287: said once a draft is used (its card has gone; the section shows it as current).
-  const [usedSaid, setUsedSaid] = useState<string | null>(null);
+  return run ? <ResumeSection job={job} run={run} /> : <OwnRunSection job={job} />;
+}
+
+function OwnRunSection({ job }: { job: JobSummary }) {
+  return <ResumeSection job={job} run={useTailorRun(job)} says />;
+}
+
+function ResumeSection({
+  job,
+  run,
+  says = false,
+}: {
+  job: JobSummary;
+  run: TailorRun;
+  /** Says the run's progress, its end, and why it didn't start. */
+  says?: boolean;
+}) {
+  const titleId = useId();
+  const { list, company, ready, working, starting, offer } = run;
   // #287: where focus goes once a draft is used (its card, and the button, have gone).
   const heading = useRef<HTMLHeadingElement>(null);
-
-  function draftUsed(used: Tailoring) {
-    // Shown as current at once, before the lists are read again.
-    queries.setQueryData<Tailorings>(tailoringsKey(job.companyKey), (was) =>
-      was
-        ? {
-            ...was,
-            tailorings: [used, ...was.tailorings.filter((t) => t.documentId !== used.documentId)],
-          }
-        : was,
-    );
-    queries.setQueryData<Tailorings>(tailoringDraftsKey(job.companyKey), (was) =>
-      was
-        ? {
-            ...was,
-            tailorings: was.tailorings.map((t) => (t.documentId === used.documentId ? used : t)),
-          }
-        : was,
-    );
-    setJustReady(null);
-    setRefusal(null);
-    setUsedSaid(
-      fill(draftText.usedResume, {
-        name: draftedByName(used.draftedBy, draftText.someone),
-        company,
-      }),
-    );
-    // After the render that drops the card: the section, now showing it as current.
-    requestAnimationFrame(() => heading.current?.focus());
-  }
-
-  useEffect(() => {
-    if (working) onWorking?.(job.companyKey);
-  }, [working, onWorking, job.companyKey]);
-  // A run seen at work here that ends ready is said (the score shows outside the status region).
-  const wasWorking = useRef(working);
-  const [justReady, setJustReady] = useState<{ score: number | null } | null>(null);
-  useEffect(() => {
-    // A refusal is about the run it met (another tab's): once a run at work ends, it no longer
-    // holds. Not when a run is first seen: that is the run the refusal is about.
-    if (wasWorking.current && !working) {
-      setRefusal(null);
-      // A run that ends failed before any AI call gives its free run back: the letter section,
-      // which counts the same runs, reads the count again.
-      void queries.invalidateQueries({ queryKey: coverLetterListsKey });
-    }
-    if (wasWorking.current && !working && newest?.status === 'ready') {
-      const score = newest.scores?.find((s) => s.jobId === job.jobId)?.tailored;
-      setJustReady({ score: score ?? null });
-    }
-    if (working) setJustReady(null);
-    wasWorking.current = working;
-  }, [working, newest, job.jobId, queries]);
-
-  async function start() {
-    setStarting(true);
-    setRefusal(null);
-    setUsedSaid(null);
-    // An earlier run's "ready" is old news once a new one is asked for (even if it's refused).
-    setJustReady(null);
-    try {
-      const { tailoring } = await requestTailoring(api, job.companyKey);
-      // Shown at once (and followed), before the list is read again.
-      queries.setQueryData<Tailorings>(tailoringsKey(job.companyKey), (was) =>
-        was ? { ...was, tailorings: [tailoring, ...was.tailorings] } : was,
-      );
-      // Cover letters use the same free runs: their sections read the count again.
-      void queries.invalidateQueries({ queryKey: coverLetterListsKey });
-    } catch (error) {
-      setRefusal((was) => ({
-        ...refusalOf(error, list.data?.allowance),
-        count: (was?.count ?? 0) + 1,
-      }));
-      // Refused as out of runs (used elsewhere): the letter section's count is out of date too.
-      void queries.invalidateQueries({ queryKey: coverLetterListsKey });
-    } finally {
-      setStarting(false);
-      // The allowance (a run counted), or a run found at work: the list as the API has it.
-      void list.refetch();
-    }
-  }
-
   if (list.isPending) {
     return (
-      <section aria-labelledby={ids.title} aria-busy="true" className={SECTION_CLASS}>
-        <Heading id={ids.title} company={company} />
-        <Skeleton kind="lines" rows={2} />
+      <section aria-labelledby={titleId} aria-busy="true" className={SECTION_CLASS}>
+        <Folded title={<Heading id={titleId} company={company} />}>
+          <Skeleton kind="lines" rows={2} />
+        </Folded>
       </section>
     );
   }
   if (list.isError && !list.data) {
+    // The pane's next step says so, with its Try again.
+    if (!says) return null;
     return (
-      <section aria-labelledby={ids.title} className={SECTION_CLASS}>
-        <Heading id={ids.title} company={company} />
+      <section aria-labelledby={titleId} className={SECTION_CLASS}>
+        <Heading id={titleId} company={company} />
         <LoadFailed
           error={list.error}
           message={text.loadFailed}
@@ -208,28 +101,109 @@ export function TailorSection({
       </section>
     );
   }
+  // The status line says why Edit and Re-tailor wait: a run at work, or one starting.
+  const waitId = working || run.startingSaid ? run.statusId : undefined;
   return (
-    <section aria-labelledby={ids.title} className={SECTION_CLASS}>
-      <div className="grid gap-1">
-        <Heading id={ids.title} company={company} focusRef={heading} />
-        {ready?.finishedAt ? (
-          <p className="m-0 text-sm text-muted-foreground">
-            {ready.draftedBy
-              ? fill(draftText.madeBy, {
-                  name: draftedByName(ready.draftedBy, draftText.someone),
-                  date: momentHere(ready.finishedAt),
+    <section aria-labelledby={titleId} className={SECTION_CLASS}>
+      <Folded
+        title={<Heading id={titleId} company={company} focusRef={heading} />}
+        note={
+          working
+            ? text.notes.working
+            : offer.ready
+              ? fill(text.notes.drafted, {
+                  name: draftedByName(offer.ready.draftedBy, draftText.someoneStart),
                 })
-              : fill(text.made, { date: momentHere(ready.finishedAt) })}
-          </p>
+              : ready
+                ? text.notes.ready
+                : text.notes.none
+        }
+      >
+        {ready ? (
+          <>
+            {ready.finishedAt && (
+              <p className="m-0 text-sm text-muted-foreground">
+                {ready.draftedBy
+                  ? fill(draftText.madeBy, {
+                      name: draftedByName(ready.draftedBy, draftText.someone),
+                      date: momentHere(ready.finishedAt),
+                    })
+                  : fill(text.made, { date: momentHere(ready.finishedAt) })}
+              </p>
+            )}
+            {/*
+             * Not keyed by version: an open Preview stays open (showing the new version) when a
+             * re-tailor ends. Its parts that say something about a version are keyed by it.
+             */}
+            <ReadyVersion
+              version={ready}
+              company={company}
+              busy={working || starting}
+              statusId={waitId}
+              onRetailor={() => void run.start()}
+            />
+          </>
         ) : (
-          !ready && <p className="m-0 text-sm text-muted-foreground">{text.intro}</p>
+          <>
+            <p className="m-0 text-sm text-muted-foreground">{text.intro}</p>
+            <div>
+              {/* Outline: the pane's one main button is its next step. */}
+              <Button
+                variant="outline"
+                pending={starting}
+                pendingLabel={text.starting}
+                aria-disabled={working || undefined}
+                data-unavailable={working || undefined}
+                aria-describedby={working ? run.statusId : undefined}
+                onClick={() => void run.start()}
+              >
+                {text.start}
+              </Button>
+            </div>
+          </>
         )}
-      </div>
+        {offer.ready && (
+          <ResumeDraft
+            key={offer.ready.documentId}
+            version={offer.ready}
+            job={job}
+            company={company}
+            onUsed={(used) => {
+              run.draftUsed(used);
+              // After the render that drops the card: the section, now showing it as current.
+              requestAnimationFrame(() => heading.current?.focus());
+            }}
+            onRefused={(words) => run.refuse({ words })}
+            // After the render that drops the card: the section's heading.
+            onGone={() => requestAnimationFrame(() => heading.current?.focus())}
+            onSettled={run.draftSettled}
+          />
+        )}
+        {/* #287: a draft being made is said quietly: never the person's "Tailoring…" or failure. */}
+        {offer.drafting && (
+          <p className="m-0 text-sm text-muted-foreground">
+            {fill(draftText.draftingResume, {
+              name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
+            })}
+          </p>
+        )}
+      </Folded>
+      {/* Outside the closed part, so it is seen and read out either way. */}
+      {says && <RunSaid run={run} />}
+    </section>
+  );
+}
+
+/** How the run goes, its end (ready or failed), a draft just used, and why a start was refused. */
+function RunSaid({ run }: { run: TailorRun }) {
+  const { working, failed, newest, company, justReady } = run;
+  return (
+    <>
       {/* Always there, so the run's progress and its end (ready or failed) are read out. */}
       <div
-        id={ids.status}
+        id={run.statusId}
         role="status"
-        className={working || failed || startingSaid ? 'grid gap-1' : 'sr-only'}
+        className={working || failed || run.startingSaid ? 'grid gap-1' : 'sr-only'}
       >
         {working && (
           <>
@@ -242,93 +216,79 @@ export function TailorSection({
             </p>
           </>
         )}
-        {/* Re-tailor is in the ⋯ menu, which has closed: its start is said here. */}
-        {startingSaid && (
-          <p className="m-0 flex items-center gap-2 text-sm text-ink-soft">
-            <Spinner />
-            {text.startingLine}
-          </p>
-        )}
+        <RunNotes run={run} />
         {/* Said only (the score shows under the fit): the run seen at work here ended ready. */}
-        {!working && !failed && !startingShown && justReady && (
+        {!working && !failed && !run.startingShown && justReady && (
           <p className="m-0">
             {justReady.score === null
               ? fill(text.readyNow, { company })
               : fill(text.readyNowScore, { company, score: String(justReady.score) })}
           </p>
         )}
-        {failed && !startingSaid && (
-          <>
-            <p className="m-0 font-[650] text-danger-ink">
-              {newest?.editedFrom ? text.editFailedTitle : text.failedTitle}
-            </p>
-            {failed.message && <p className="m-0 text-sm text-ink-soft">{failed.message}</p>}
-          </>
-        )}
       </div>
-      {/*
-       * Not keyed by version: an open Preview stays open (showing the new version) when a
-       * re-tailor ends. Its parts that say something about a version are keyed by it.
-       */}
-      {ready ? (
-        <ReadyVersion
-          version={ready}
-          job={job}
-          company={company}
-          busy={working || starting}
-          working={working}
-          statusId={waitSaid ? ids.status : undefined}
-          onRetailor={() => {
-            if (!working && !starting) void start();
-          }}
-        />
-      ) : (
-        <div>
-          <Button
-            pending={starting}
-            pendingLabel={text.starting}
-            aria-disabled={working || undefined}
-            data-unavailable={working || undefined}
-            aria-describedby={working ? ids.status : undefined}
-            onClick={() => {
-              if (!working) void start();
-            }}
-          >
-            {text.start}
-          </Button>
-        </div>
-      )}
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
-      <p role="status" className={usedSaid ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
-        {usedSaid ?? ''}
+      <p role="status" className={run.usedSaid ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
+        {run.usedSaid ?? ''}
       </p>
-      {offer.ready && (
-        <ResumeDraft
-          key={offer.ready.documentId}
-          version={offer.ready}
-          job={job}
-          company={company}
-          onUsed={draftUsed}
-          onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
-          // After the render that drops the card: the section's heading.
-          onGone={() => requestAnimationFrame(() => heading.current?.focus())}
-          onSettled={() => {
-            void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
-            // Matches' Résumé covers column: the jobs' match is the draft's now.
-            void queries.invalidateQueries({ queryKey: matchesKey });
-          }}
-        />
-      )}
-      {/* #287: a draft being made is said quietly: never the person's "Tailoring…" or failure. */}
-      {offer.drafting && (
-        <p className="m-0 text-sm text-muted-foreground">
-          {fill(draftText.draftingResume, {
-            name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
-          })}
-        </p>
-      )}
-      <Alert said={refusal} />
-    </section>
+      <Alert said={run.refusal} />
+    </>
+  );
+}
+
+/** Re-tailor on its way (its ⋯ menu has closed), or that the last run didn't finish, and why. */
+export function RunNotes({ run }: { run: TailorRun }) {
+  const { failed, newest } = run;
+  if (run.startingSaid) {
+    return (
+      <p className="m-0 flex items-center gap-2 text-sm text-ink-soft">
+        <Spinner />
+        {text.startingLine}
+      </p>
+    );
+  }
+  if (!failed) return null;
+  return (
+    <>
+      <p className="m-0 font-[650] text-danger-ink">
+        {newest?.editedFrom ? text.editFailedTitle : text.failedTitle}
+      </p>
+      {failed.message && <p className="m-0 text-sm text-ink-soft">{failed.message}</p>}
+    </>
+  );
+}
+
+/** #854: a version's Preview, opened by the pane's next step: the same dialog and downloads. */
+export function ResumeReview({
+  version,
+  company,
+  ...dialog
+}: {
+  version: Tailoring;
+  company: string;
+  title?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
+  const downloads = useDownloads(version);
+  return (
+    <ResumePreviewDialog
+      version={version}
+      company={company}
+      footer={<Downloads version={version} state={downloads} />}
+      {...dialog}
+    />
+  );
+}
+
+/** #854: the résumé's Download menu beside the next step, and what a failed one says. */
+export function QuickDownload({ version }: { version: Tailoring }) {
+  const downloads = useDownloads(version);
+  return (
+    <>
+      <DownloadMenu state={downloads} of={text.downloadHere} className={QUIET_BUTTON} />
+      <Alert said={downloads.said} />
+    </>
   );
 }
 
@@ -434,8 +394,11 @@ export function RunsLeft({ job }: { job: JobSummary }) {
   );
 }
 
-// A plain section of the pane, as About the job: the score block holds its boxes.
-const SECTION_CLASS = 'grid gap-4';
+const SECTION_CLASS = 'grid gap-3';
+
+/** #854: a button of the next step's quiet row: its words alone. */
+export const QUIET_BUTTON =
+  'min-h-11 rounded-md border-0 bg-transparent px-0 font-[650] text-green-ink no-underline underline-offset-4 hover:translate-y-0 hover:underline';
 
 function Heading({
   id,
@@ -485,81 +448,25 @@ export function Alert({ said }: { said: Said | null }) {
   );
 }
 
-/** #212: the month's own-key runs (résumés and letters together) are used up. */
-export function ownKeyLimitWords(nextAt: string | undefined): string {
-  const max = String(TAILORING_OWN_KEY_RUNS_PER_MONTH);
-  return nextAt
-    ? fill(text.ownKeyLimit, { max, date: momentHere(nextAt) })
-    : fill(text.ownKeyLimitNoDate, { max });
-}
-
-/** Why a Tailor click started nothing (apps/api/src/tailoring.ts codes). */
-function refusalOf(
-  error: unknown,
-  allowance: Tailorings['allowance'] | undefined,
-): Omit<Said, 'count'> {
-  if (!(error instanceof ApiError)) return { words: text.startFailed };
-  switch (error.code) {
-    case 'tailoring_allowance':
-      // The list read again after it says the same, with the day more come.
-      return allowance
-        ? {
-            words: fill(text.allowanceNone, {
-              perMonth: String(allowance.perMonth),
-              date: momentHere(allowance.nextAt),
-            }),
-          }
-        : { words: text.startFailed };
-    case 'own_key_limit':
-      return { words: ownKeyLimitWords(allowance?.nextAt) };
-    case 'tailoring_busy':
-      return { words: text.busy };
-    // #275: the platform paused new AI work.
-    case 'cost-paused':
-      return { words: text.paused };
-    case 'model_needed':
-      return { words: text.modelNeeded, link: { label: text.toAiModel, path: AI_MODEL_PATH } };
-    case 'ai-key-not-usable':
-      return { words: text.keyNotUsable, link: { label: text.toAiModel, path: AI_MODEL_PATH } };
-    case 'no_resume':
-      return { words: text.noResume, link: { label: text.toResumes, path: '/resumes' } };
-    case 'no_jobs':
-      return { words: text.noJobs };
-  }
-  // The answer was lost: the run may have started. The list read again after says.
-  if (error.kind === 'unsure') return { words: text.unsure };
-  return { words: error.kind === 'offline' ? text.offline : text.startFailed };
-}
-
-/**
- * The newest ready version, as it reads for this job (#121): its actions in one row (Preview, a
- * Download menu, and ⋯ for Edit and Re-tailor), then the skill gaps, collapsed under one line.
- */
+/** The newest ready version's actions in one row: Preview, a Download menu, ⋯ (Edit, Re-tailor). */
 function ReadyVersion({
   version,
-  job,
   company,
   busy,
-  working,
   statusId,
   onRetailor,
 }: {
   version: Tailoring;
-  job: JobSummary;
   company: string;
   /** A run at work or on its way: Edit and Re-tailor wait for it. */
   busy: boolean;
-  /** A run at work (not only asked for): "Re-tailor to use it" is being done. */
-  working: boolean;
-  /** The section's status line, while it says why Edit and Re-tailor wait. */
+  /** The status line, while it says why Edit and Re-tailor wait. */
   statusId: string | undefined;
   onRetailor: () => void;
 }) {
-  const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
-  const gaps = score ? score.missingProven.length + score.missingUnproven.length : 0;
   return (
-    <div className="grid gap-4">
+    <>
       {version.coverage !== undefined && version.coverage < COVERAGE_WARNING && (
         <p className="m-0 text-sm text-ink-soft">{text.coverage}</p>
       )}
@@ -582,28 +489,7 @@ function ReadyVersion({
         <Alert said={downloads.said} />
         <Approval version={version} />
       </div>
-      {score &&
-        gaps > 0 &&
-        (score.missingUnproven.length > 0 ? (
-          // What an I have this says (added, or why not) sits under the collapsible part, so it
-          // is seen and read out even if the user folds it meanwhile.
-          <MissingSkills
-            key={version.documentId}
-            keywords={score.missingUnproven}
-            jobId={job.jobId}
-            working={working}
-            frame={(unproven, hidden) =>
-              gaps > hidden && (
-                <Gaps count={gaps - hidden} proven={score.missingProven}>
-                  {unproven}
-                </Gaps>
-              )
-            }
-          />
-        ) : (
-          <Gaps count={gaps} proven={score.missingProven} />
-        ))}
-    </div>
+    </>
   );
 }
 
@@ -664,83 +550,14 @@ function Approval({ version }: { version: Tailoring }) {
   );
 }
 
-/** The skill gaps, collapsed under one line: the keywords the résumé backs, then `children`. */
-function Gaps({
-  count,
-  proven,
-  children,
-}: {
-  count: number;
-  proven: string[];
-  children?: ReactNode;
-}) {
-  return (
-    <details className="group rounded-[14px] border border-line">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-[14px] px-3 py-2 text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <span
-          aria-hidden="true"
-          className="text-ink-soft transition-transform duration-180 group-open:rotate-90 motion-reduce:transition-none"
-        >
-          ▸
-        </span>
-        <span>{count === 1 ? text.gapsOne : fill(text.gaps, { count: String(count) })}</span>
-      </summary>
-      <div className="grid gap-4 px-3 pt-1 pb-3">
-        <p className="m-0 text-sm text-muted-foreground">
-          {children ? text.gapsLine : text.gapsLineProven}
-        </p>
-        {proven.length > 0 && (
-          <div className="grid gap-2">
-            <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
-            <Chips items={proven}>
-              {(keyword) => (
-                <li key={keyword} className={CHIP_CLASS}>
-                  {keyword}
-                </li>
-              )}
-            </Chips>
-          </div>
-        )}
-        {children}
-      </div>
-    </details>
-  );
-}
-
-const CHIP_CLASS =
-  'rounded-full border border-line bg-paper px-3 py-1 text-[0.8125rem] font-[620] text-ink-soft [overflow-wrap:anywhere]';
-
-/** At most this many chips show before "Show all" (#121: a long posting's list stays short). */
-const CHIPS_SHOWN = 8;
-
-/** A wrapped row of chips: the first `CHIPS_SHOWN`, then Show all (and Show fewer) for the rest. */
-function Chips({ items, children }: { items: string[]; children: (item: string) => ReactNode }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, CHIPS_SHOWN);
-  return (
-    <div className="grid justify-items-start gap-2">
-      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{shown.map(children)}</ul>
-      {/* Kept (its words change), so the focus stays on it. */}
-      {items.length > CHIPS_SHOWN && (
-        <button
-          type="button"
-          aria-expanded={all}
-          onClick={() => setAll((was) => !was)}
-          className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {all ? text.showFewer : fill(text.showAll, { count: String(items.length) })}
-        </button>
-      )}
-    </div>
-  );
-}
-
 /** Download ▾: PDF or DOCX. The button shows the wait while the file's link is read. */
 function DownloadMenu({
   state,
   of = text.downloadOf,
+  className,
 }: {
   state: DownloadsState;
+  className?: string;
   /** Read after Download (not shown): what it saves (#287: an assistant's draft's own). */
   of?: string;
 }) {
@@ -751,6 +568,7 @@ function DownloadMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
+          className={className}
           pending={getting !== null}
           pendingLabel={
             <>
@@ -858,269 +676,52 @@ function MoreMenu({
 }
 
 /**
- * How much of the job the tailored résumé covers, under the fit at the top of the pane (#847): the
- * newest ready version's ATS match for this job (80% is ready), with the base résumé's under it. It reads the same list
- * as the résumé card below (one query), which says why there is no number yet and how to get one.
+ * How much of the job the tailored résumé covers, a detail under the job's fit (#847, #854): the
+ * newest ready version's ATS match for this job (80% is ready), with the base résumé's beside it.
+ * Nothing until there is a tailored résumé: the pane's next step says how to get one.
  */
 export function ResumeMatch({ job }: { job: JobSummary }) {
   const list = useTailorings(job.companyKey);
-  // #287: the same drafts query as the résumé card's (one request): a usable draft offered there.
-  const drafts = useTailoringDrafts(job.companyKey);
   const id = useId();
-  const versions = list.data?.tailorings ?? [];
-  const offered = draftOffer(drafts.data?.tailorings, versions).ready !== undefined;
-  const ready = versions.find((v) => v.status === 'ready');
-  const score = ready?.scores?.find((s) => s.jobId === job.jobId);
+  const ready = list.data?.tailorings.find((v) => v.status === 'ready');
+  if (!ready) return null;
+  const score = ready.scores?.find((s) => s.jobId === job.jobId);
+  // Being made again now: not to ask for the re-tailor that is at work.
+  if (!score && isTailoring(list.data?.tailorings[0])) return null;
   const tailored = score?.tailored ?? null;
   // #611: a skills score (a used draft's, from the skills found in code) is never the 80% line's.
   const skillsOnly = score?.keywordSource === 'word_list';
   const isReady = !skillsOnly && tailored !== null && tailored >= READY_SCORE;
-  let line: string | null = null;
-  if (list.isPending) line = null;
-  else if (!list.data) line = text.scoreFailed;
-  else if (!score && isTailoring(versions[0])) line = text.scoreWorking;
-  // #287: the draft below is a way to a number, free runs left or not.
-  else if (!ready && offered) line = text.scoreDraft;
-  else if (!ready && versions[0]?.status === 'failed') line = text.scoreRunFailed;
-  else if (!ready) {
-    const { used, perMonth } = list.data.allowance;
-    line = used >= perMonth ? text.scoreNoRuns : text.scoreNotYet;
-  } else if (!score) line = text.notIncludedShort;
-  // #847: one sentence names the box: what the résumé covers, or why there is no number.
-  let title: string = text.scoreUnread;
-  if (tailored !== null)
-    title = fill(skillsOnly ? text.scoreSkills : text.score, { score: String(tailored) });
-  else if (ready) title = text.scoreUnscored;
-  else if (list.data) title = text.scoreNotTailored;
   return (
-    <section
-      aria-labelledby={id}
-      aria-busy={list.isPending || undefined}
-      className={cn(
-        'grid content-start gap-1 rounded-[14px] border p-3',
-        tailored === null || skillsOnly
-          ? 'border-line bg-paper'
-          : isReady
-            ? 'border-green-line bg-green-wash'
-            : 'border-orange-soft bg-paper',
-      )}
-    >
-      <h3 id={id} className="m-0 text-base font-[700]">
-        {title}
-      </h3>
-      {list.isPending ? (
-        <Skeleton kind="lines" rows={2} />
-      ) : score ? (
-        <>
-          {/* Ink-soft, not muted: muted text is below 4.5:1 on the green wash. #165: unscored, one line says why instead of a base score. */}
-          {tailored !== null && (
-            <p className="m-0 text-sm text-ink-soft">
+    <section aria-labelledby={id} className="grid gap-0.5 border-t border-line-soft pt-2">
+      <h4 id={id} className="m-0 text-sm font-[650]">
+        {tailored === null
+          ? text.scoreUnscored
+          : fill(skillsOnly ? text.scoreSkills : text.score, { score: String(tailored) })}
+      </h4>
+      <p className="m-0 flex flex-wrap gap-x-2 text-sm text-ink-soft">
+        {!score ? (
+          <span>{text.notIncludedShort}</span>
+        ) : tailored === null ? (
+          // Nothing to measure: neither ready nor short of it. #165: said plainly, with what
+          // still tells how well it fits (when the job has a fit).
+          <span>
+            {text.scoreNoKeywords}
+            {job.relevance ? ` ${text.scoreFitStill}` : ''}
+          </span>
+        ) : (
+          <>
+            <span className={cn(isReady && 'font-[650] text-green-ink')}>
+              {skillsOnly ? text.scoreSkillsOnly : isReady ? text.ready : text.below}
+            </span>
+            <span>
               {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
-            </p>
-          )}
-          {/* Nothing to measure: neither ready nor short of it. #165: said plainly, with what
-              still tells how well it fits (when the job has a fit). */}
-          {tailored === null ? (
-            <p className="m-0 text-sm text-ink-soft">
-              {text.scoreNoKeywords}
-              {job.relevance ? ` ${text.scoreFitStill}` : ''}
-            </p>
-          ) : skillsOnly ? (
-            <p className="m-0 text-sm text-ink-soft">{text.scoreSkillsOnly}</p>
-          ) : (
-            <p
-              className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}
-            >
-              {isReady ? text.ready : text.below}
-            </p>
-          )}
-        </>
-      ) : (
-        <p className="m-0 text-sm text-ink-soft">{line}</p>
-      )}
+            </span>
+          </>
+        )}
+      </p>
     </section>
   );
-}
-
-/**
- * The keywords the résumé doesn't show, each with I have this: it saves the skill to the profile
- * (`POST /me/profile/skills`), so the next run may use it; once added, the chip says so.
- */
-function MissingSkills({
-  keywords,
-  jobId,
-  working,
-  frame,
-}: {
-  keywords: string[];
-  /** #614: the job that asks, kept with a skill they'll learn. */
-  jobId: string;
-  working: boolean;
-  /** #121: what holds the list (the collapsible gaps); what an add says follows it, outside. */
-  frame: (list: ReactNode, hidden: number) => ReactNode;
-}) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const profile = useProfile();
-  const [addedHere, setAdded] = useState<ReadonlySet<string>>(new Set());
-  // Added here, or already on the profile (added before, in another pane or tab).
-  const onProfile = new Set(
-    ((profile.data?.skills as string[] | undefined) ?? []).map((s) => s.toLocaleLowerCase('en')),
-  );
-  const added = (skill: string) =>
-    addedHere.has(skill) || onProfile.has(skill.toLocaleLowerCase('en'));
-  const [adding, setAdding] = useState<string | null>(null);
-  const [said, setSaid] = useState<Said | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const lineId = useId();
-  // #614: what they answered: a skill they'll learn says so, one not for them is left out (but
-  // for one answered here, which stays with its Undo until the pane is opened again).
-  const answers = useSkillAnswers();
-  const entries = answers.data?.entries;
-  const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(new Set());
-  const shown = keywords.filter(
-    (k) => added(k) || answeredHere.has(k) || answerFor(entries, k) !== 'not_for_me',
-  );
-  const box = useRef<HTMLDivElement>(null);
-  /** The button that takes the pressed one's place, focused once it shows. */
-  const focusOn = useRef<string | null>(null);
-  useEffect(() => {
-    if (focusOn.current === null) return;
-    const next = Array.from(box.current?.querySelectorAll<HTMLElement>('[data-answer]') ?? []).find(
-      (el) => el.dataset.answer === focusOn.current,
-    );
-    if (!next) return;
-    focusOn.current = null;
-    next.focus();
-  });
-  async function answer(skill: string, kind: SkillAnswerKind | undefined, words: string) {
-    if (adding !== null) return;
-    setAdding(skill);
-    setSaid(null);
-    try {
-      const next = await answerSkill(api, skill, kind, kind === 'learning' ? jobId : undefined);
-      focusOn.current = `${skill}:${kind ?? ''}`;
-      setAnsweredHere((was) => new Set(was).add(skill));
-      queries.setQueryData(SKILL_ANSWERS_KEY, next);
-      setDone(fill(words, { skill }));
-    } catch {
-      setDone(null);
-      setSaid((was) => ({
-        words: fill(text.answerFailed, { skill }),
-        count: (was?.count ?? 0) + 1,
-      }));
-    } finally {
-      setAdding(null);
-    }
-  }
-  async function have(skill: string) {
-    if (adding !== null) return;
-    setAdding(skill);
-    setSaid(null);
-    try {
-      await addSkill(api, skill);
-      setAdded((was) => new Set(was).add(skill));
-      setDone(fill(text.added, { skill }));
-      void queries.invalidateQueries({ queryKey: ['profile'] });
-    } catch (error) {
-      setDone(null);
-      setSaid((was) => ({ ...skillRefusal(error, skill), count: (was?.count ?? 0) + 1 }));
-    } finally {
-      setAdding(null);
-    }
-  }
-  return (
-    <div ref={box} className="grid gap-2">
-      {frame(
-        <div className="grid gap-2">
-          <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
-          <p id={lineId} className="m-0 text-sm text-muted-foreground">
-            {text.missingUnprovenLine}
-          </p>
-          {/* #121: chips, not a row each, so a long posting's list stays short. */}
-          <Chips items={shown}>
-            {(skill) => (
-              <li
-                key={skill}
-                className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-[22px] border border-line bg-paper py-1 ps-3 pe-1"
-              >
-                <span className="text-[0.8125rem] font-[650] [overflow-wrap:anywhere]">
-                  {skill}
-                </span>
-                {added(skill) ? (
-                  <span className="pe-2 text-[0.8125rem] font-[650] text-green-ink">
-                    {text.addedShort}
-                  </span>
-                ) : answerFor(entries, skill) ? (
-                  <>
-                    <span className="text-[0.8125rem] text-ink-soft">
-                      {answerFor(entries, skill) === 'learning' ? text.learning : text.skipped}
-                    </span>
-                    <Button
-                      variant="outline"
-                      data-answer={`${skill}:${answerFor(entries, skill)}`}
-                      aria-disabled={adding !== null || undefined}
-                      aria-label={fill(text.undoName, { skill })}
-                      onClick={() => void answer(skill, undefined, text.undoSaid)}
-                    >
-                      {text.undo}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button
-                      variant="outline"
-                      data-answer={`${skill}:`}
-                      pending={adding === skill}
-                      pendingLabel={text.adding}
-                      aria-disabled={(adding !== null && adding !== skill) || undefined}
-                      aria-describedby={lineId}
-                      aria-label={fill(text.haveName, { skill })}
-                      onClick={() => void have(skill)}
-                    >
-                      {text.have}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      aria-disabled={adding !== null || undefined}
-                      aria-label={fill(text.learnName, { skill })}
-                      onClick={() => void answer(skill, 'learning', text.learnSaid)}
-                    >
-                      {text.learn}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      aria-disabled={adding !== null || undefined}
-                      aria-label={fill(text.skipName, { skill })}
-                      onClick={() => void answer(skill, 'not_for_me', text.skipSaid)}
-                    >
-                      {text.skip}
-                    </Button>
-                  </>
-                )}
-              </li>
-            )}
-          </Chips>
-        </div>,
-        keywords.length - shown.length,
-      )}
-      {/* One element, its words changed: a status region mounted with its words is often not read. */}
-      <p role="status" className={done && !working ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
-        {working ? '' : (done ?? '')}
-      </p>
-      <Alert said={said} />
-    </div>
-  );
-}
-
-function skillRefusal(error: unknown, skill: string): Omit<Said, 'count'> {
-  if (error instanceof ApiError && error.code === 'profile-needed') {
-    return { words: text.profileNeeded, link: { label: text.toProfile, path: '/profile' } };
-  }
-  if (error instanceof ApiError && error.code === 'skills-full') {
-    return { words: text.skillsFull, link: { label: text.toProfile, path: '/profile' } };
-  }
-  return { words: fill(text.addFailed, { skill }) };
 }
 
 /**
@@ -1221,6 +822,8 @@ export function RunWatcher({
     }
     if (!list.data || working) return;
     void queries.invalidateQueries({ queryKey: matchesKey });
+    // #889: Today's list of what waits for a review: the résumé just made may be in it.
+    void queries.invalidateQueries({ queryKey: waitingTailoringsKey });
     onDone(companyKey);
   }, [list.data, list.isError, working, stopped, queries, onDone, companyKey]);
   return null;

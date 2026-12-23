@@ -7,6 +7,12 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
 import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
+// The signed-in pages, which the app imports when it first shows them: read here, before any test
+// begins. Read cold inside a file's first test, they used up its first wait on a busy machine (#856).
+import '../src/components/signed-in-pages.tsx';
+
+/** #855: Today's title, the greeting for the time of day here: where the app opens. */
+export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
 
 /**
  * Renders the app with in-memory authentication and API (no Cognito, no network) and waits until

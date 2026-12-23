@@ -7,6 +7,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { useProfile } from '../src/lib/api/profile.ts';
 import { type AuditEntry, assistantSaves } from '../src/lib/api/saved-by.ts';
+import { openProfileSections } from './open-profile.ts';
 
 // #674: the Profile shows everything the deputy saved or worked out, and where it came from.
 
@@ -236,6 +237,7 @@ describe('Your search (#674)', () => {
       sponsorsOnly: true,
     });
     show(api);
+    await openProfileSections();
     await waitFor(() =>
       expect(facts('Level and how you work')).toEqual([
         'Levels: Senior',
@@ -320,6 +322,7 @@ describe('what an assistant saved (#674)', () => {
         : request(method, path, body),
     );
     show(api);
+    await openProfileSections();
     const learning = (await screen.findByRole('list', { name: 'Skills you’ll learn' }))
       .parentElement as HTMLElement;
     expect(await within(learning).findByText('Saved by Claude on Dec 20')).toBeTruthy();
@@ -338,6 +341,7 @@ describe('what an assistant saved (#674)', () => {
       return request(method, path, body);
     });
     show(api);
+    await openProfileSections();
     await screen.findByRole('heading', { level: 3, name: 'Level and how you work' });
     await waitFor(() => expect(facts('Level and how you work')).toHaveLength(3));
     expect(screen.queryByText(/Saved by/)).toBeNull();

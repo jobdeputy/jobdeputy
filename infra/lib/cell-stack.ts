@@ -1883,7 +1883,7 @@ export class CellStack extends Stack {
       integration: behindApi('AuditIntegration', auditApi.fn),
     });
 
-    // #548: the empty Matches tab's first jobs. A function of its own, which can only read: the
+    // #548: the empty Matches tab's first jobs. A function of its own, which only reads: the
     // person's roles, settings, profile and right-to-work answers, the catalog's switches and
     // its published files. Listing that prefix alone tells a file that is not there yet from a
     // refusal (`CatalogSnapshotStore`).
@@ -1898,12 +1898,19 @@ export class CellStack extends Stack {
         PREFERENCES_TABLE_NAME: preferencesTable.tableName,
         DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
         CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
+        USAGE_TABLE_NAME: usageTable.tableName,
+        CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
       },
     });
+    // #875: counting a typed search is its only write.
+    usageTable.grant(firstJobsApi.fn, 'dynamodb:UpdateItem');
     usersTable.grant(firstJobsApi.fn, 'dynamodb:GetItem');
     preferencesTable.grant(firstJobsApi.fn, 'dynamodb:GetItem', 'dynamodb:Query');
     for (const statement of [
-      { actions: ['ssm:GetParameter'], resources: [catalogSwitches.parameterArn] },
+      {
+        actions: ['ssm:GetParameter'],
+        resources: [crawlLimits.parameterArn, catalogSwitches.parameterArn],
+      },
       {
         actions: ['s3:GetObject'],
         resources: [documents.bucket.arnForObjects('catalog/snapshots/v1/*')],
@@ -1916,11 +1923,11 @@ export class CellStack extends Stack {
     ]) {
       firstJobsApi.fn.addToRolePolicy(new PolicyStatement(statement));
     }
-    httpApi.addRoutes({
-      path: '/me/first-jobs',
-      methods: [HttpMethod.GET],
-      integration: behindApi('FirstJobsIntegration', firstJobsApi.fn),
-    });
+    const firstJobsIntegration = behindApi('FirstJobsIntegration', firstJobsApi.fn);
+    // #875: and the open jobs with the words typed on Find jobs, from the jobs already in memory.
+    for (const path of ['/me/first-jobs', '/me/open-jobs']) {
+      httpApi.addRoutes({ path, methods: [HttpMethod.GET], integration: firstJobsIntegration });
+    }
 
     const jobsIntegration = behindApi('JobsIntegration', jobsApi.fn);
     httpApi.addRoutes({

@@ -54,6 +54,8 @@ export type FieldSpec = {
   missing?: string;
   /** Said when a list holds too many (`{max}`). */
   tooMany?: string;
+  /** #856: said when it is left empty where an answer is asked for (the API takes none). */
+  required?: string;
   /** Fields that make one value (a phone's code and number): taken in from elsewhere together. */
   together?: string;
 };
@@ -69,6 +71,32 @@ export type FormSpec<N extends string> = {
   /** What the form saves: the profile unless given. */
   resource?: Resource;
 };
+
+/**
+ * #856: a form that asks only some of another's fields, and wants an answer to `needed` of them:
+ * saved by the same call, its other fields as they are saved.
+ */
+export function only<N extends string, K extends N>(
+  spec: FormSpec<N>,
+  names: readonly K[],
+  required: string,
+  needed: readonly K[] = names,
+): FormSpec<K> {
+  const fields = Object.fromEntries(
+    names.map((name) => [
+      name,
+      { ...spec.fields[name], ...(needed.includes(name) ? { required } : {}) },
+    ]),
+  ) as Record<K, FieldSpec>;
+  return {
+    ...spec,
+    fields,
+    apply(body, answers) {
+      const saved = answersOf(spec, valuesOf(spec, body as Profile));
+      spec.apply(body, { ...saved, ...answers });
+    },
+  };
+}
 
 type Values<N extends string> = Record<N, string>;
 type Errors<N extends string> = Partial<Record<N, string>>;
@@ -261,6 +289,10 @@ export function useProfileForm<N extends string>({
       return;
     }
     const found = check(spec, body, answers);
+    for (const name of names) {
+      const { required } = spec.fields[name];
+      if (required && answers[name] === '') found.fields[name] = required;
+    }
     // A field the browser can't read (a date typed in part) reports '' to the page: it is
     // wrong, not empty, so it is never saved as unanswered.
     for (const name of names) {

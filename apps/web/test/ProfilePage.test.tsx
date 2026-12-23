@@ -9,7 +9,8 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import { type Profile, useProfile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { navigate } from '../src/lib/router.ts';
-import { renderApp } from './render-app.tsx';
+import { openProfileSections } from './open-profile.ts';
+import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -46,37 +47,7 @@ function groupOf(group: string): HTMLElement {
 }
 
 describe('ProfilePage', () => {
-  it('links to each of its sections at the top, each by an id on the page (#692)', () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
-          <ProfilePage profile={saved} onSignedOut={() => undefined} />
-        </ApiContext.Provider>
-      </QueryClientProvider>,
-    );
-    const nav = screen.getByRole('navigation', { name: 'Sections of your profile' });
-    const links = within(nav).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual([
-      'About you',
-      'Your résumé',
-      'Skills',
-      'Job preferences',
-      'Your search',
-      'Application answers',
-      'Delete account',
-    ]);
-    // Every section of the page has its link, and every link reaches a section, in page order.
-    const sections = Array.from(document.querySelectorAll('section[aria-labelledby]'));
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      sections.map((section) => `#${section.id}`),
-    );
-    for (const link of links) {
-      const target = document.getElementById(link.getAttribute('href')?.slice(1) ?? '');
-      expect(target?.tagName).toBe('SECTION');
-    }
-  });
-
-  it('shows what is saved in the prototype’s groups, and Not added for the rest', () => {
+  it('shows what is saved in the prototype’s groups, and Not added for the rest', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
@@ -89,6 +60,7 @@ describe('ProfilePage', () => {
       name: 'What your deputy knows about you.',
     });
     expect(document.activeElement).toBe(title);
+    await openProfileSections();
     expect(facts('Name and headline')).toEqual([
       'First name: Alex',
       'Last name: Morgan',
@@ -194,7 +166,7 @@ describe('the landing page’s address', () => {
 });
 
 describe('the signed-in app’s pages', () => {
-  it('opens Matches at /matches once the set-up is done, whatever the path was (#52)', async () => {
+  it('opens Today at /today once the set-up is done, whatever the path was (#855)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
@@ -202,21 +174,17 @@ describe('the signed-in app’s pages', () => {
     // The landing page's title (index.html).
     document.title = 'JobDeputy';
     await renderApp(auth, {}, api);
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
-    ).toBeTruthy();
-    expect(window.location.pathname).toBe('/matches');
-    expect(document.title).toBe('Jobs for you · JobDeputy');
+    expect(await screen.findByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
+    expect(window.location.pathname).toBe('/today');
+    expect(document.title).toBe('Today · JobDeputy');
     // The page list is a landmark of its own, beside the page's main content, not inside it.
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(screen.getByRole('main').contains(nav)).toBe(false);
-    // Later (Back to an entry from before), the address is left alone: Matches still shows.
+    // Later (Back to an entry from before), the address is left alone: Today still shows.
     act(() => navigate('/nowhere'));
     expect(window.location.pathname).toBe('/nowhere');
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
     // Signing out goes back to the landing page's address, and its title.
     act(() => navigate('/settings'));
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
@@ -244,8 +212,8 @@ describe('the signed-in app’s pages', () => {
       });
       window.history.replaceState(null, '', '/');
       await renderApp(auth, {}, api);
-      await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
-      expect(window.location.pathname).toBe('/matches');
+      await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+      expect(window.location.pathname).toBe('/today');
       expect(found()).toBeUndefined();
       // Back on the landing, it is the home page again.
       act(() => navigate('/settings'));
@@ -273,6 +241,7 @@ describe('editing About you', () => {
     window.history.replaceState(null, '', '/profile');
     ({ queries } = await renderApp(auth, {}, api));
     await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
+    await openProfileSections();
     return api;
   }
 
@@ -544,6 +513,7 @@ describe('Target roles on the Profile page', () => {
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
+    await openProfileSections();
     return api;
   }
 
@@ -662,6 +632,7 @@ describe('How actively you’re looking on the Profile page (#549)', () => {
     });
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Search status' });
     return api;
   }
@@ -730,6 +701,7 @@ describe('Daily email on the Profile page, in Your search (#546)', () => {
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Search status' });
     // The tier is read by then (the same fake answers at once); give it a turn to settle.
     await waitFor(() => expect(auth.tier()).resolves.toBe('free'));
@@ -749,6 +721,7 @@ describe('Daily email on the Profile page, in Your search (#546)', () => {
     window.history.replaceState(null, '', '/profile');
     await renderApp(auth, {}, api);
     const label = 'Email me my daily job picks';
+    await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Daily email' });
     expect(facts('Daily email')).toEqual([`${label}: No`]);
     // One place: Your search, right after Search status (which pauses it), not Job preferences.
@@ -785,8 +758,7 @@ describe('the jobs tabs (#52)', () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
-    // #49's old address goes to Matches.
-    window.history.replaceState(null, '', '/jobs');
+    window.history.replaceState(null, '', '/matches');
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
     expect(window.location.pathname).toBe('/matches');

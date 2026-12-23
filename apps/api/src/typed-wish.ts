@@ -1,0 +1,350 @@
+import {
+  COUNTRY_PACKS,
+  cityRows,
+  HYBRID_OF_THE_ROLE,
+  isCountryPlace,
+  placeKey,
+  regionNamed,
+} from '@jobdeputy/catalog/classify';
+import { PROGRAMS } from '@jobdeputy/catalog/filter';
+import { CONTRACT } from './catalog-search.js';
+import type { SearchCall } from './saved-search.js';
+
+/**
+ * #890: what a person types in Find jobs is often a whole wish: "remote software engineer in
+ * Seattle". Every word of a search must be in a job's title or company, so the words that are a
+ * filter of the search are read out of it here. Plain rules: no request, and no model is called.
+ */
+
+/** What was read out of the words, as the answer names it. */
+export interface Understood {
+  remote?: true;
+  workplace?: 'hybrid' | 'onsite';
+  employmentType?: 'full_time' | 'part_time' | 'contract';
+  level?: 'junior' | 'mid';
+  sponsor?: 'sponsors';
+  place?: string;
+  /** #902: the words searched for, where the ones typed were misspelled and found nothing. */
+  query?: string;
+}
+
+/** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
+const REMOTE =
+  /(?<!\b(?:at|not|no|non)[ -](?:fully[ -])?)\b(?:(?:fully[ -]|100% )?remote(?:[ -]only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|pilots?|operators?|hands|control\w*|sites?(?! reliability)|patient|proctor\w*)\b)/i;
+/** Not a school or a name: "Junior High Teacher", "Junior Achievement". */
+const JUNIOR =
+  /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?:[ -]level\b)?(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
+const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
+/** Not the work itself: "Hybrid Cloud", "Onsite Support", "jobs in office administration". */
+const HYBRID = new RegExp(
+  `(?<!\\b(?:not|no|non)[ -](?:fully[ -])?)\\b(?:fully[ -])?hybrid\\b(?![ -](?:mobile|apps?|applications?|it|infrastructure|identity|systems?|${[...HYBRID_OF_THE_ROLE].join('|')})\\b)`,
+  'i',
+);
+const ONSITE =
+  /(?<!\b(?:not|no|non)[ -](?:fully[ -])?)\b(?:fully[ -]|100% )?(?:on[ -]?site|in-(?:office|person)|(?<=^|% |\bfully )in (?:office|person)|in (?:office|person)(?=$|,| [-–|]| (?:in|near) ))\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
+/** Not "Part-Time MBA Program Manager". */
+const hours = (part: 'full' | 'part') =>
+  new RegExp(
+    `(?<!\\b(?:not|no|non)[ -])\\b${part}[ -]?time\\b(?! (?:${[...PROGRAMS].join('|')})\\b)`,
+    'i',
+  );
+const FULL_TIME = hours('full');
+const PART_TIME = hours('part');
+/** The rest of a list of choices: "onsite, hybrid or remote". */
+const LISTED =
+  /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
+/** #902: these name no work. Where to look is saved, so "near me" says nothing new. */
+const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
+/** Not "recent graduate", "urgent care" or "USA Today". */
+const HURRY_START =
+  /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
+const HURRY_END =
+  /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
+/** How a wish starts when it is said, not searched: "I'm looking for a …". */
+const SAID =
+  /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
+/** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
+const SPONSORS =
+  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
+/** The most words of a place: "in Salt Lake City, UT, United States". */
+const PLACE_WORDS = 6;
+const COUNTRY_WORDS = 3;
+const STATE_WORDS = 3;
+/** What people type for a city. "LA" is Louisiana's code too, but not in what a person types. */
+const SHORT: Readonly<Record<string, string>> = { sf: 'San Francisco', la: 'Los Angeles' };
+/** States' codes that are also words of the work: "in OR" (operating room), "in HR", "in ML". */
+const WORK_CODES = new Set(['OR', 'AR', 'HR', 'ML', 'AP', 'TS']);
+const IN = /^(?:in|near|around)$/i;
+
+const SIGNS = new Set(' ,;|–-');
+
+/** One space between words, and no sign left at either end. */
+function spaced(text: string): string {
+  const line = text
+    .split(/\s/)
+    .filter((word) => word !== '')
+    .join(' ');
+  let from = 0;
+  let to = line.length;
+  while (from < to && SIGNS.has(line[from] as string)) from++;
+  while (to > from && SIGNS.has(line[to - 1] as string)) to--;
+  return line.slice(from, to);
+}
+
+interface Named {
+  country: string;
+  name: string;
+  /** The region it is, or lies in; a country has none. */
+  region?: string;
+  /** It is that region itself: a state, not a city in one. */
+  whole?: true;
+}
+
+interface NamedAs extends Named {
+  /** Its state or country stands after it ("Austin TX"). */
+  sure: boolean;
+  /** As the search takes it. */
+  asked: string[];
+}
+
+/** Every place the country packs name, by each way it is written. A city comes before a state. */
+const PLACES = new Map<string, Named[]>();
+for (const pack of COUNTRY_PACKS) {
+  const { country } = pack;
+  const add = (written: string, place: Named) => {
+    const key = placeKey(written);
+    const known = PLACES.get(key) ?? [];
+    if (key !== '') PLACES.set(key, [...known, place]);
+  };
+  for (const [name = '', region = '', ...aliases] of cityRows(pack)) {
+    for (const written of [name, ...aliases]) add(written, { country, name, region });
+  }
+  for (const { name, region = '' } of pack.areas) add(name, { country, name, region });
+  for (const { id, name, aliases = [] } of pack.regions) {
+    for (const written of [name, ...aliases])
+      add(written, { country, name, region: id, whole: true });
+  }
+  for (const written of new Set([...pack.names, country])) {
+    add(written, { country, name: pack.names[0] ?? country });
+  }
+}
+
+/** The country some words are the name of. */
+const countryCalled = (words: string) =>
+  PLACES.get(placeKey(words))?.find(({ region }) => region === undefined)?.country;
+
+/** One country's places among these: the person's own when several have the name. */
+function ofOneCountry(places: Named[], home: readonly string[]): Named[] {
+  const near = places.filter(({ country }) => home.includes(country));
+  const kept = near.length > 0 ? near : places;
+  return kept.every(({ country }) => country === kept[0]?.country) ? kept : [];
+}
+
+/** The place some words name, with its state or country after it or not. */
+function placeNamed(said: string, home: readonly string[]): NamedAs | undefined {
+  const words = said.split(' ');
+  // "Salem, IN" is Indiana's to a person in the US, not India's.
+  const isState = home.some((country) => regionNamed(country, words.at(-1) ?? '') !== undefined);
+  // "Austin, TX, United States": the country first.
+  for (let n = Math.min(COUNTRY_WORDS, words.length - 1); n > (isState ? 1 : 0); n--) {
+    const country = countryCalled(words.slice(-n).join(' '));
+    const place = country && placeNamed(spaced(words.slice(0, -n).join(' ')), [country]);
+    if (place && place.country === country && place.region !== undefined) {
+      return { ...place, sure: true };
+    }
+  }
+  const [first] = ofOneCountry(PLACES.get(placeKey(said)) ?? [], home);
+  if (first) {
+    // "Bangalore" is "Bengaluru" in some jobs: either will do. But "Washington" is a state besides
+    // "Washington DC", which the search reads as the city.
+    const isAlsoState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
+    const asked = first.whole || isAlsoState ? [said] : [...new Set([said, first.name])];
+    return { ...first, sure: false, asked };
+  }
+  // Its state after it, in full or as a code: "Charlotte, North Carolina".
+  for (let n = Math.min(STATE_WORDS, words.length - 1); n > 0; n--) {
+    const state = words.slice(-n).join(' ');
+    const city = spaced(words.slice(0, -n).join(' '));
+    const cities = (PLACES.get(placeKey(city)) ?? []).filter(
+      ({ country, region, whole }) =>
+        !whole && region !== undefined && regionNamed(country, state) === region,
+    );
+    const [one] = ofOneCountry(cities, home);
+    if (!one) continue;
+    const asked = [...new Set([city, one.name])].map((name) =>
+      one.country === 'US' ? `${name}, ${one.region}` : name,
+    );
+    return { ...one, sure: true, asked };
+  }
+  return undefined;
+}
+
+/**
+ * A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. A code two
+ * countries have ("TN") is the person's own country's.
+ */
+function shortPlace(said: string, home: readonly string[]): NamedAs | undefined {
+  const city = Object.hasOwn(SHORT, said.toLowerCase()) ? SHORT[said.toLowerCase()] : undefined;
+  if (city) return { country: 'US', sure: true, name: city, region: 'CA', asked: [city] };
+  if (!/^[A-Z]{2}$/.test(said) || WORK_CODES.has(said)) return undefined;
+  // "In IN" is India to a person there.
+  if (home.includes(said)) return undefined;
+  const states = COUNTRY_PACKS.flatMap(({ country }): Named[] => {
+    const region = regionNamed(country, said);
+    return region === undefined ? [] : [{ country, name: said, region, whole: true }];
+  });
+  const [state] = ofOneCountry(states, home);
+  // Another country's codes are little known, and often short for the work: only the US's are read.
+  if (!state || (state.country !== 'US' && !home.includes(state.country))) return undefined;
+  return { ...state, sure: true, asked: [said] };
+}
+
+/**
+ * Whether the words before a place name another one, or one we don't know: "Seattle or Austin",
+ * "in London, Ontario", "in Paris, Texas". Half of what was asked for is not to be searched.
+ */
+function isUnread(rest: string, isIn: boolean, home: readonly string[]): boolean {
+  const words = rest.split(' ');
+  if (/^(?:or|and|&|\/)$/i.test(words.at(-1) ?? '')) return true;
+  if (!isIn && words.some((word) => IN.test(word))) return true;
+  return endingPlace(rest, home) !== undefined;
+}
+
+/** The place the words end in, and the words before it. */
+function endingPlace(
+  text: string,
+  home: readonly string[],
+): { rest: string; place: NamedAs } | undefined {
+  const words = text.split(' ');
+  // The longest first: "New York" before "York". A word at least stays.
+  for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
+    const said = spaced(words.slice(-n).join(' '));
+    const before = words.slice(0, -n);
+    // "Near Seattle" and "Greater Seattle" are the cities around it too.
+    let around = /^greater$/i.test(before.at(-1) ?? '');
+    if (around) before.pop();
+    if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
+    const isIn = IN.test(before.at(-1) ?? '');
+    around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
+    const place =
+      (isIn || /^sf$/i.test(said) ? shortPlace(said, home) : undefined) ?? placeNamed(said, home);
+    if (!place) continue;
+    if (isIn) {
+      before.pop();
+      if (/^not$/i.test(before.at(-1) ?? '')) return undefined;
+    }
+    // Without "in" it may be the end of a name: "Bank of America", "The Hartford", "Air India".
+    else if (/^(?:of|at|the)$/i.test(before.at(-1) ?? '')) return undefined;
+    else if (!place.sure && !/^(?:uk|UK|usa|USA|US)$/.test(said)) {
+      if (place.region === undefined || !isCountryPlace(said)) return undefined;
+    }
+    const rest = spaced(before.join(' '));
+    if (rest === '' || isUnread(rest, isIn, home)) return undefined;
+    if (!around) return { rest, place };
+    const near = place.asked.map((one) => `near ${one}`);
+    // "Near DC" is the cities around it, which the code alone would not be.
+    const isCode = place.whole === true && said.length === 2;
+    return { rest, place: { ...place, asked: isCode ? near : [...place.asked, ...near] } };
+  }
+  return undefined;
+}
+
+/**
+ * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
+ * the person's own countries.
+ */
+export function readWish(
+  typed: string,
+  home: readonly string[],
+): {
+  call: Pick<
+    SearchCall,
+    | 'query'
+    | 'country'
+    | 'place'
+    | 'level'
+    | 'remote'
+    | 'workplace'
+    | 'employmentType'
+    | 'sponsor'
+    | 'ignoreSaved'
+  >;
+  understood?: Understood;
+} {
+  const understood: Understood = {};
+  // "Software Engineer (Remote, US)": the search reads no brackets either.
+  let rest = spaced(typed.replace(/[()[\]]/g, ' '))
+    .replace(SAID, '')
+    .replace(NEAR_ME, (said, _at, line: string) =>
+      // "Near ME" is Maine, unless the whole line is in capitals.
+      said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+    )
+    .replace(HURRY_END, '')
+    .replace(HURRY_START, '')
+    .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
+  const take = (words: RegExp): boolean => {
+    const found = words.exec(rest);
+    if (!found) return false;
+    const before = rest.slice(0, found.index).trim();
+    const after = rest.slice(found.index + found[0].length).trim();
+    // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
+    // But "Portland, OR" is a place.
+    const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
+    if (
+      (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
+      /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
+      LISTED.test(after)
+    )
+      return false;
+    rest = spaced(`${before} ${after}`);
+    // Said twice: "remote, work from home".
+    take(words);
+    return true;
+  };
+  if (take(SPONSORS)) understood.sponsor = 'sponsors';
+  // Every such word is taken out, or it would have to be in a title. Of two, the last here is
+  // meant: "hybrid remote" and "hybrid, onsite" are hybrid.
+  if (take(ONSITE)) understood.workplace = 'onsite';
+  if (take(HYBRID)) understood.workplace = 'hybrid';
+  if (take(REMOTE) && !understood.workplace) understood.remote = true;
+  if (take(MID)) understood.level = 'mid';
+  if (take(JUNIOR)) understood.level = 'junior';
+  // "Full time contract" is a contract: of several, the rarest says the most.
+  // An internship is rarely typed full time: there the words say only its hours.
+  if (take(FULL_TIME) && !/\bintern(?:ship)?s?\b/i.test(rest))
+    understood.employmentType = 'full_time';
+  if (take(PART_TIME)) understood.employmentType = 'part_time';
+  if (take(CONTRACT)) understood.employmentType = 'contract';
+  const at = endingPlace(rest, home);
+  if (at) {
+    rest = at.rest;
+    understood.place = at.place.name;
+  }
+  // "Software engineer level 2" is a "Software Engineer 2".
+  rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');
+  // "Remote jobs" names no work: its words are searched as typed.
+  const names = rest.replace(/\b(?:jobs?|roles?|positions?|work|openings?)\b/gi, '');
+  if (!/[\p{L}\p{N}]/u.test(names)) return { call: { query: typed } };
+  if (Object.keys(understood).length === 0) {
+    const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
+    return { call: { query: isAsTyped ? typed : rest } };
+  }
+  const { place: _, ...filters } = understood;
+  const ignoreSaved: SearchCall['ignoreSaved'] = [
+    // The country typed, whole: not the saved places in it.
+    ...(at ? (['places'] as const) : []),
+    ...(filters.workplace ? (['workplace'] as const) : []),
+    ...(filters.employmentType ? (['employmentTypes'] as const) : []),
+  ];
+  return {
+    call: {
+      query: rest,
+      ...filters,
+      ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
+      ...(at ? { country: at.place.country } : {}),
+      // A country alone is the search's own input, not a place in it.
+      ...(at?.place.region !== undefined ? { place: at.place.asked } : {}),
+    },
+    understood,
+  };
+}

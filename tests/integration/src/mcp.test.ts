@@ -192,6 +192,10 @@ describe('the MCP server (#122, deployed)', () => {
     } else {
       expect(first.body).toEqual({ jobs: [] });
     }
+    // #875: the web app's typed words, counted in `usage` with the same function's own rights.
+    const open = await callApi(api, 'GET', 'me/open-jobs?query=engineer', alice.accessToken);
+    expect(open.status, JSON.stringify(open.body)).toBe(200);
+    expect(open.body).toMatchObject({ jobs: expect.any(Array), total: expect.any(Number) });
     // #619: a search that names only a country uses them, and says so.
     expect(await save('search_jobs', { country: 'ZZ' })).toMatchObject({
       savedFilters: {

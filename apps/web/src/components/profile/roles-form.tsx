@@ -1,6 +1,14 @@
 import { createRoleInput, MAX_ROLES } from '@jobdeputy/shared/profile';
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { Field } from '@/components/auth/fields.tsx';
 import { FLOW_FOOTER, FLOW_NEXT, refusalText, useSaying } from '@/components/setup/parts.tsx';
@@ -27,8 +35,10 @@ export type RolesFormPlace = {
   cancel: string;
   /** The set-up's large buttons, or the Profile page's. */
   size: 'lg' | 'default';
-  /** #408: the set-up flow's footer: Back on the left, the save on the right, over a line. */
+  /** #408: the set-up flow's footer, one button, and its own suggestion list. */
   flow?: boolean;
+  /** #852: the chosen titles above the field that adds one, under this name (`{count}`, `{max}`). */
+  listFirst?: { name: string; add: string };
   /** `{max}`, `{count}`, `{extra}`: more chosen than fit, and the button that saves. */
   tooMany: string;
   /** The roles changed elsewhere, shown here now. */
@@ -36,7 +46,8 @@ export type RolesFormPlace = {
 };
 
 /**
- * The target roles editor (#33): set-up step 2, and the Profile page's Target roles group. A
+ * The target roles editor (#33): the set-up's second screen (#852), and the Profile page's Target
+ * roles group. A
  * title is typed (with suggestions) and added, or picked from the prototype's chips; each chosen
  * title is a checked chip. Saving removes the roles dropped, then adds the new ones
  * (`/me/roles`); roles changed elsewhere are taken in, never removed unseen.
@@ -48,6 +59,9 @@ export function RolesForm({
   onChosen,
   suggested = NONE,
   given,
+  onTitles,
+  saving = false,
+  children,
   onCancel,
 }: {
   /** The roles saved now (kept up to date as this form saves them). */
@@ -66,6 +80,12 @@ export function RolesForm({
    * `saved` may not have them yet: the list opens with these, or its next save would delete them.
    */
   given?: GivenRoles;
+  /** #852 (the set-up): each change to the chosen titles, with the saved ones seen here. */
+  onTitles?: (titles: string[], seen: string[]) => void;
+  /** #852 (the set-up): what `onChosen` was handed is being saved: the form waits. */
+  saving?: boolean;
+  /** #852 (the set-up): what else its screen asks, above the button. */
+  children?: ReactNode;
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -128,7 +148,8 @@ export function RolesForm({
   const [listError, setListError] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const { spoken, say, hush } = useSaying();
-  const [pending, setPending] = useState(false);
+  const [sending, setPending] = useState(false);
+  const pending = sending || saving;
   const waiting = useDelayedPending(pending);
   const listId = useId();
   const refusalId = useId();
@@ -145,6 +166,17 @@ export function RolesForm({
       here.current = false;
     };
   }, []);
+
+  /** The titles chosen now, by the person. */
+  function choose(titles: string[]) {
+    setChosen(titles);
+    onTitles?.(titles, seenBy());
+  }
+
+  /** The saved titles shown here, and those given before (saved by now or not). */
+  function seenBy() {
+    return [...new Set([...before.current, ...(given ? [...given.titles, ...given.seen] : [])])];
+  }
 
   function titleInput() {
     return form.current?.querySelector<HTMLInputElement>('[name="title"]') ?? null;
@@ -223,7 +255,7 @@ export function RolesForm({
       return null;
     }
     if (!includes(chips, chip)) setChips([chip, ...chips]);
-    setChosen(next);
+    choose(next);
     setDraft('');
     setError(null);
     setListError(null);
@@ -280,7 +312,7 @@ export function RolesForm({
       return;
     }
     setListError(null);
-    setChosen(next);
+    choose(next);
     // Still more than fit: what is left to remove is said; fitting again, the reason is gone.
     if (count > MAX_ROLES) failOver(count);
     else hush();
@@ -344,7 +376,7 @@ export function RolesForm({
     }
     if (onChosen) {
       // Those given before were shown too, saved by now or not.
-      onChosen(titles, [...before.current, ...(given ? [...given.titles, ...given.seen] : [])]);
+      onChosen(titles, seenBy());
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).
@@ -464,19 +496,12 @@ export function RolesForm({
   const count = fill(text.count, { count: String(roles), max: MAX });
   // More chosen than fit is always said under the list, for as long as it is so.
   const listReason = roles > MAX_ROLES ? overText(place.tooMany, roles) : listError;
-  return (
-    <form
-      ref={form}
-      noValidate
-      onSubmit={submit}
-      aria-labelledby={place.labelledBy}
-      aria-describedby={refusal ? refusalId : undefined}
-      className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
-    >
+  const field = (
+    <>
       <div className="relative z-30">
         <Field
           name="title"
-          label={text.jobTitle}
+          label={place.listFirst?.add ?? text.jobTitle}
           {...(place.flow ? {} : { hint: text.hint })}
           error={error}
           value={draft}
@@ -573,37 +598,28 @@ export function RolesForm({
           ))}
         </datalist>
       )}
+    </>
+  );
+  const list = (
+    <>
       <fieldset
         aria-describedby={listReason ? listErrorId : undefined}
         className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
       >
         <legend className="mb-2 p-0 text-[0.8125rem] font-[680] tracking-[0.01em]">
-          {/* Trial: in the set-up, the list's name is read out only (the screen's title says it). */}
-          <span className={place.flow ? 'sr-only' : undefined}>{text.chosen} </span>
+          <span>{place.listFirst?.name ?? text.chosen} </span>
           {/* Beside the list, not in the field's hint: an error there would hide it. */}
-          <span className="font-[500] text-muted-foreground">
-            {place.flow ? count : `· ${count}`}
-          </span>
+          <span className="font-[500] text-muted-foreground">{`· ${count}`}</span>
         </legend>
-        {/* #547: on a short laptop window the set-up's chips keep to one row, so it never scrolls. */}
-        <div
-          className={cn(
-            'contents',
-            place.flow &&
-              '[@media(min-width:1024px)_and_(max-height:700px)]:-m-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:flex [@media(min-width:1024px)_and_(max-height:700px)]:gap-2 [@media(min-width:1024px)_and_(max-height:700px)]:overflow-x-auto [@media(min-width:1024px)_and_(max-height:700px)]:p-1.5 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:shrink-0 [@media(min-width:1024px)_and_(max-height:700px)]:[&>label]:whitespace-nowrap',
-          )}
-        >
-          {chips.map((title) => (
-            <Chip
-              key={title}
-              title={title}
-              checked={includes(chosen, title)}
-              locked={pending}
-              compact={place.flow}
-              onChange={(checked) => toggle(title, checked)}
-            />
-          ))}
-        </div>
+        {chips.map((title) => (
+          <Chip
+            key={title}
+            title={title}
+            checked={includes(chosen, title)}
+            locked={pending}
+            onChange={(checked) => toggle(title, checked)}
+          />
+        ))}
       </fieldset>
       <p
         id={listErrorId}
@@ -614,6 +630,19 @@ export function RolesForm({
       >
         {listReason}
       </p>
+    </>
+  );
+  return (
+    <form
+      ref={form}
+      noValidate
+      onSubmit={submit}
+      aria-labelledby={place.labelledBy}
+      aria-describedby={refusal ? refusalId : undefined}
+      className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
+    >
+      {place.listFirst ? list : field}
+      {place.listFirst ? field : list}
       <p role="status" className="sr-only">
         {pending && waiting ? copy.setUp.saving : spoken}
       </p>
@@ -624,6 +653,7 @@ export function RolesForm({
       >
         {refusal}
       </p>
+      {children}
       {place.flow ? (
         <div className={FLOW_FOOTER}>
           <Button
@@ -668,21 +698,17 @@ function Chip({
   title,
   checked,
   locked,
-  compact,
   onChange,
 }: {
   title: string;
   checked: boolean;
   /** Saving: it can't change, and dims. */
   locked: boolean;
-  /** #408: smaller, in the set-up flow on phones. */
-  compact?: boolean | undefined;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <label
       className={cn(
-        compact && 'max-sm:min-h-9 max-sm:py-1 max-sm:text-[0.8125rem]',
         'relative inline-flex min-h-11 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-[13px] py-2 text-sm font-[650] wrap-anywhere text-muted-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-ring has-focus-visible:outline-solid',
         checked
           ? 'border-2 border-green bg-green-soft px-3 font-[700] text-ink'

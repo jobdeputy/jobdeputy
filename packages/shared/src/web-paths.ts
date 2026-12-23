@@ -6,6 +6,7 @@
  * React code neither of those can import.
  */
 export const APP_ONLY_PATHS = [
+  '/today',
   '/search',
   '/matches',
   '/applications',

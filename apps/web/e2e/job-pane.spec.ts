@@ -1,0 +1,156 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { serverWork } from './checks.ts';
+import { openTab, SCREENS, showScreen } from './screens.ts';
+
+/**
+ * #854 with the app's menu (#853): the job's pane on a phone, whose menu is a bar fixed at the
+ * window's foot, and where each way out of the pane leads.
+ */
+async function open(page: Page, name: string) {
+  test.setTimeout(120_000);
+  const screen = SCREENS.find((each) => each.name === name);
+  if (!screen) throw new Error(`No screen ${name}`);
+  await showScreen(page, screen);
+}
+
+const pane = (page: Page) => page.getByRole('dialog');
+
+/** The menu's place marked as the one shown (the sheet over it hides the menu from the reader). */
+const marked = (page: Page, name: string) =>
+  expect(
+    page
+      .getByRole('navigation', { name: 'Primary', includeHidden: true })
+      .getByRole('link', { name, exact: true, includeHidden: true }),
+  ).toHaveAttribute('aria-current', 'page');
+
+/** What a press in the middle of `target` would reach is `target` itself, nothing over it. */
+const onTop = (target: Locator) =>
+  target.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return at !== null && (el === at || el.contains(at));
+  });
+
+test('on a phone, the menu bar hides nothing of the job’s pane', async ({ page }) => {
+  await open(page, 'matches-tailored-below');
+  for (const width of [390, 320]) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 640 });
+      const sheet = pane(page);
+      // The pane's end: its last control and the line under it, scrolled all the way down.
+      const last = sheet.getByRole('link', { name: /^Open the posting/ });
+      const foot = sheet.getByText(/free tailored résumés and letters left this month/);
+      await sheet.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      for (const part of [last, foot]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+        expect(await onTop(part)).toBe(true);
+      }
+      await last.click({ trial: true });
+      // The next step, back at the top.
+      const main = sheet.getByRole('button', { name: 'Review your résumé' });
+      await main.scrollIntoViewIfNeeded();
+      expect(await onTop(main)).toBe(true);
+      await main.click({ trial: true });
+    });
+  }
+  await marked(page, 'Jobs');
+  await pane(page)
+    .getByRole('button', { name: /Back to Jobs for you/ })
+    .click();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/matches$/);
+  await marked(page, 'Jobs');
+});
+
+test('the pane opened from an application goes back to Applications', async ({ page }) => {
+  await open(page, 'applications-job');
+  await expect(page).toHaveURL(/\/applications\/[^/]+$/);
+  await marked(page, 'Applications');
+  await page.setViewportSize({ width: 390, height: 640 });
+  await pane(page)
+    .getByRole('button', { name: /Back to Applications/ })
+    .click();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/applications$/);
+  await marked(page, 'Applications');
+});
+
+test('Use your own AI key opens that page, in Settings', async ({ page }) => {
+  await open(page, 'matches-none-left');
+  await pane(page).getByRole('link', { name: 'Use your own AI key' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Your own AI key' })).toBeVisible();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/settings\/ai$/);
+});
+
+test('See your other jobs, on a closed job, lands on Jobs for you', async ({ page }) => {
+  await open(page, 'matches-job-closed');
+  await pane(page).getByRole('button', { name: 'See your other jobs' }).click();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/matches$/);
+  await marked(page, 'Jobs');
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Jobs', exact: true })
+      .getByRole('link', { name: 'Jobs for you' }),
+  ).toHaveAttribute('aria-current', 'page');
+});
+
+/** The pane says `stage` and shows `main` as its one main button. */
+async function expectStep(page: Page, stage: string, main: string) {
+  const next = pane(page).locator('[data-stage]');
+  await expect(next.getByRole('heading', { level: 3, name: stage })).toBeVisible();
+  await expect(pane(page).locator('.bg-primary')).toHaveText([main]);
+}
+
+test('a job added in Find jobs opens at its first step, and Back returns to Find jobs', async ({
+  page,
+}) => {
+  await open(page, 'search-brought');
+  await expect(page).toHaveURL(/\/search$/);
+  const openJob = page.getByRole('link', { name: 'Open the job' });
+  await openJob.click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
+  await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
+  await page.goBack();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/search$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your next job.' })).toBeVisible();
+  // Opened from its address again, the pane's own button goes where it says.
+  await page.goForward();
+  await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
+  await pane(page)
+    .getByRole('button', { name: /Back to Jobs for you|^Close$/ })
+    .click();
+  await expect(pane(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/matches$/);
+});
+
+test('a job kept from Find jobs’ open jobs is at its first step in Jobs for you', async ({
+  page,
+}) => {
+  await open(page, 'search-role');
+  const jobs = page.getByRole('region', { name: 'Open jobs that fit' });
+  await jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }).click();
+  await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
+  await openTab(page, 'Jobs for you');
+  await page
+    .getByRole('main')
+    .locator('table')
+    .getByRole('button', { expanded: false })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
+  await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
+});
+
+test('answers to a job’s skill questions are in the Profile’s Skills, each in its list (#856)', async ({
+  page,
+}) => {
+  // Its walk answers in the pane (I’ll learn it: Kafka, Not for me: Terraform), then opens Skills.
+  await open(page, 'profile-skills');
+  const list = (name: string) => page.locator('#skills').getByRole('list', { name });
+  await expect(list('Skills you’ll learn').getByText('Kafka', { exact: true })).toBeVisible();
+  await expect(list('Not for you').getByText('Terraform', { exact: true })).toBeVisible();
+  await expect(list('Skills you have').getByText(/^(Kafka|Terraform)$/)).toHaveCount(0);
+});

@@ -1250,6 +1250,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/jobs',
       'GET /me/jobs/{jobId}',
       'GET /me/matches',
+      'GET /me/open-jobs',
       'GET /me/preferences/search',
       'GET /me/profile',
       'GET /me/profile/suggestions',

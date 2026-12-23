@@ -3,16 +3,20 @@ import {
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   FIRST_STEP,
+  moveToStep,
   openHome,
+  READ_STEP,
+  setTitle,
+  TODAY_TITLE,
   tickTerms,
 } from './checks.ts';
-import { findBox, openPlace, openSettings } from './screens.ts';
+import { findBox, openPlace, openProfileSection, openSettings } from './screens.ts';
 
 /**
  * The way in (#14, #111, #408) in real browsers. Sign in and Get started free go straight to
  * Cognito's managed login page; the test build's fake (src/lib/auth/fake.ts) leaves for
  * /auth/callback at once instead, as you@example.com (sign in) or new@example.com (create an
- * account). A new account goes through its set-up: résumé and terms, questions, job titles, profile.
+ * account). A new account goes through its set-up (#852): the résumé with the terms, then what was read in it.
  */
 
 /** Clicks the first visible button with this name on the landing. */
@@ -39,30 +43,10 @@ async function expectBackAtSetUp(page: Page) {
   });
 }
 
-/** Skips the set-up screen open now, then checks the next one, `next`, has focus. */
-/**
- * Clicks `button` until the step titled `next` has the focus. A click can land while the step's
- * card redraws as its data arrives, on the button's old copy, and be lost (CI: Firefox's name
- * step, the iPad's résumé step, #429); so it clicks again, never past the next step.
- */
-async function moveTo(page: Page, button: string, next: string | RegExp) {
-  const heading = page.getByRole('heading', { level: 1, name: next });
-  await expect(async () => {
-    if (!(await heading.isVisible())) {
-      await page.getByRole('button', { name: button, exact: true }).click({ timeout: 2_000 });
-    }
-    await expect(heading).toBeFocused({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
-}
-
-async function skipTo(page: Page, next: string | RegExp) {
-  await moveTo(page, 'Skip', next);
-}
-
 test('creates an account through the sign-in page, lands signed in, and signs out', async ({
   page,
 }) => {
-  // The whole journey (sign-up, the set-up's three steps with the résumé check's 3 s, then the
+  // The whole journey (sign-up, the set-up's two screens with the résumé check's 3 s, then the
   // Profile page's forms, axe at each): over the 30 s limit on CI's WebKit (main run 44968165243).
   test.setTimeout(240_000);
   // Still screens, so axe never checks one mid fade.
@@ -72,7 +56,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
   // At its end, where the Continue bar covers nothing: on a short phone it lies over the terms'
   // links until the page is scrolled, and axe measures only the part of a link that shows.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -113,13 +97,17 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoHorizontalScroll(page);
   // The terms, ticked in every engine (WebKit included: #495).
   await tickTerms(page);
-  await moveTo(page, 'Continue', 'How actively are you looking?');
-  await expectNoAccessibilityViolations(page);
-  await skipTo(page, /kind of roles/);
-  // The job titles: at least one, then saved.
-  const jobTitle = page.getByRole('combobox', { name: 'Job title' });
+  // What was read (the fake's sample, #547), to confirm or change in place.
+  await moveToStep(page, 'Continue', READ_STEP);
+  await expect(page.getByText('Step 2 of 2')).toBeVisible();
+  const jobTitle = page.getByRole('combobox', { name: 'Add a job title' });
   await jobTitle.waitFor();
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
+  // At least one job title, or it says so and goes nowhere.
+  const read = ['Staff software engineer', 'Senior software engineer', 'Software engineer'];
+  for (const each of read) await setTitle(page, each, false);
+  await page.getByRole('button', { name: 'Show me jobs' }).click();
   await expect(jobTitle).toBeFocused();
   await expect(page.getByText('Add at least one role, or pick a suggestion.')).toBeVisible();
   await expectNoAccessibilityViolations(page);
@@ -127,25 +115,26 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await jobTitle.press('Enter');
   await expect(page.getByRole('checkbox', { name: 'Staff engineer' })).toBeChecked();
   await expect(jobTitle).toBeFocused();
-  // #547: the level and the titles come from the résumé (the fake's sample); a title is picked.
-  await expect(page.getByLabel('Your level, from your résumé')).toHaveValue('lead');
-  await page.getByText('Senior software engineer', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Senior software engineer' })).toBeChecked();
+  await setTitle(page, 'Senior software engineer', true);
+  // The level and the country open in place, the focus on the answer they had.
+  await page.getByRole('button', { name: 'Lead. Change level' }).click();
+  await expect(page.getByRole('radio', { name: 'Lead', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'United States. Change country' }).click();
+  await expect(page.getByRole('radio', { name: 'United States' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await moveTo(page, 'Continue', 'Can you work in the US?');
-  await expectNoAccessibilityViolations(page);
-  await skipTo(page, 'When can you start?');
-  await expectNoAccessibilityViolations(page);
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  // The profile check, from the résumé (the fake's sample), then the app.
-  await expect(page.getByRole('heading', { level: 1, name: 'Review your profile' })).toBeVisible({
+  await page.getByRole('button', { name: 'Show me jobs' }).click();
+  // Today (#855), where the app opens: at its own address, named in the tab, passing axe.
+  await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeFocused({
     timeout: 15_000,
   });
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveTitle('Today · JobDeputy');
+  await expect(page.getByRole('button', { name: /^Keep this job: / }).first()).toBeVisible();
   await expectNoAccessibilityViolations(page);
-  await page.getByRole('button', { name: 'Confirm and start searching' }).click();
-  // Matches (#52), where the app opens: at its own address, named in the tab, passing axe; empty,
-  // it points to Search.
+  await expectNoHorizontalScroll(page);
+  // Jobs for you (#52); empty, it points to Search.
+  await openPlace(page, 'Jobs');
   await expect(
     page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
   ).toBeFocused();
@@ -203,13 +192,11 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(job.getByText(/Design and run TypeScript services on AWS/)).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  // Apply on the employer’s site opens the employer's page in a new tab, and asks; I applied moves it out.
+  // Apply without tailoring opens the employer's page in a new tab, and asks; I applied moves it out.
   const employer = page.waitForEvent('popup');
-  await job.getByRole('link', { name: /^Apply on the employer’s site/ }).click();
+  await job.getByRole('link', { name: /^Apply without tailoring/ }).click();
   await (await employer).close();
-  await expect(
-    job.getByRole('group', { name: 'Did you apply on the employer site?' }),
-  ).toBeFocused();
+  await expect(job.getByRole('group', { name: 'Did you apply?' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await job.getByRole('button', { name: 'I applied' }).click();
   await expect(page.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeFocused();
@@ -246,12 +233,13 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   // A group's form, open in place: axe, no sideways scroll, saved, and back to its facts.
+  await openProfileSection(page, 'about');
   await page.getByRole('button', { name: 'Edit Contact and location' }).click();
   await expect(page.getByLabel('Phone number')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByLabel('Phone number').fill('512 555 0100');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Contact and location' })).toBeFocused();
   await expect(page.getByText('+1 512 555 0100')).toBeVisible();
   await page.getByRole('button', { name: 'Edit Links' }).click();
@@ -260,6 +248,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Cancel' }).click();
   // Target roles: the set-up's editor, in place.
+  await openProfileSection(page, 'preferences');
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
   await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
@@ -267,7 +256,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   // The chip, as a person clicks it (its checkbox is out of sight).
   await page.getByText('Engineering manager', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Target roles' })).toBeFocused();
   await expect(page.getByRole('list', { name: 'Target roles' })).toContainText(
     'Engineering manager',

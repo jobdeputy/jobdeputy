@@ -1,6 +1,19 @@
 import { type MouseEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
-import { BriefcaseIcon, ClipboardIcon, GearIcon, PersonIcon } from '@/components/icons.tsx';
-import { APPLICATIONS_TAB, HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
+import {
+  BriefcaseIcon,
+  ClipboardIcon,
+  GearIcon,
+  PersonIcon,
+  SunIcon,
+} from '@/components/icons.tsx';
+import {
+  APPLICATIONS_TAB,
+  HOME_PAGE,
+  JOBS_TABS,
+  MATCHES_TAB,
+  TODAY_PAGE,
+  withoutJob,
+} from '@/components/jobs/tabs.ts';
 import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -25,7 +38,13 @@ export const SETTINGS_PAGES = [
 ] as const;
 
 /** Every page of the app, at its own address; `label` names it in the browser's tab. */
-export const PAGES = [...JOBS_TABS, APPLICATIONS_TAB, ...YOU_TABS, ...SETTINGS_PAGES] as const;
+export const PAGES = [
+  TODAY_PAGE,
+  ...JOBS_TABS,
+  APPLICATIONS_TAB,
+  ...YOU_TABS,
+  ...SETTINGS_PAGES,
+] as const;
 
 export type AppPagePath = (typeof PAGES)[number]['path'];
 export interface AppPage {
@@ -43,10 +62,11 @@ interface Place {
   tabs?: true;
 }
 
-/** #853: the places in the menu, in its order. #855 adds Today at the front, once it exists. */
+/** #853: the places in the menu, in its order: Today first (#855), where the app opens. */
 export const PLACES: readonly Place[] = [
+  { path: TODAY_PAGE.path, label: TODAY_PAGE.label, icon: <SunIcon />, pages: [TODAY_PAGE] },
   {
-    path: HOME_TAB.path,
+    path: MATCHES_TAB.path,
     label: copy.nav.jobs,
     icon: <BriefcaseIcon />,
     pages: JOBS_TABS,
@@ -86,9 +106,9 @@ export function isAppPage(path: string): boolean {
   return path === CONSENT_PAGE_PATH || findPage(path) !== undefined;
 }
 
-/** The page at this path; Jobs for you, where the app opens (#52), at an address that is no page. */
+/** The page at this path; where the app opens (#855: Today) at an address that is no page. */
 export function pageAt(path: string): AppPage {
-  return findPage(path) ?? HOME_TAB;
+  return findPage(path) ?? HOME_PAGE;
 }
 
 /** The place marked in the menu at this path (Settings is one); none on the consent page. */
@@ -127,9 +147,10 @@ export function AppNav({ path }: { path: string }) {
         'md:sticky md:top-0 md:flex md:min-h-[calc(100dvh-var(--header-height)-2.25rem)] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px]',
       )}
     >
-      {/* Phones: equal columns; with large text a longer word takes the room it needs, and only
-          then does the bar take a second row: never wider than the screen, no word broken. */}
-      <ul className="m-0 flex list-none flex-wrap gap-[4px] p-0 md:grid">
+      {/* Phones: one row of equal columns, a longer word taking the room it needs. #855: where the
+          text is so large (200%) that the four words don't fit, their icons alone, larger, the
+          words still read out: never wider than the screen, no word broken. */}
+      <ul className="m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
         {PLACES.map((place) => (
           <li key={place.path} className="max-md:min-w-max max-md:flex-1">
             <PlaceLink place={place} current={place === current} />
@@ -160,7 +181,7 @@ function PlaceLink({
       onClick={(event) => openPlace(event, place.path)}
       className={cn(
         'flex items-center rounded-[11px] border border-transparent font-[650] whitespace-nowrap text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
-        'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px]',
+        'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px] max-md:@max-[12.5rem]:[&_svg]:size-6',
         'md:min-h-12 md:gap-[13px] md:px-[13px] md:text-sm/tight md:focus-visible:outline-offset-2',
         quiet && 'font-[550] text-muted-foreground',
         // The green edge again on hover, or the link's own hover border paints over it.
@@ -169,7 +190,7 @@ function PlaceLink({
       )}
     >
       {place.icon}
-      {place.label}
+      <span className="max-md:@max-[12.5rem]:sr-only">{place.label}</span>
     </a>
   );
 }

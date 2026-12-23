@@ -64,10 +64,13 @@ function show(description: string) {
 }
 
 describe('About the job (#121 slice 4)', () => {
-  it('groups why it fits and the posting under one heading, after the steps, then the foot', async () => {
+  it('keeps the posting under its heading, after why it fits, then the foot', async () => {
     show('A short posting.');
     const about = within(screen.getByRole('region', { name: 'About the job' }));
-    expect(about.getByRole('heading', { level: 4, name: 'Why it fits' })).toBeTruthy();
+    // #854: why it fits is under Why?, beside the fit.
+    const why = screen.getByRole('heading', { level: 4, name: 'Why it fits' });
+    expect(why.closest('details')?.querySelector('summary')?.textContent).toContain('Why?');
+    expect(about.queryByRole('heading', { name: 'Why it fits' })).toBeNull();
     expect(about.getByRole('heading', { level: 4, name: 'What the posting says' })).toBeTruthy();
     expect(await about.findByText('A short posting.')).toBeTruthy();
     // Nothing hidden: no toggle.

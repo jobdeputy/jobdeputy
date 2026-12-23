@@ -71,6 +71,8 @@ import {
   editTailoringBody,
   TAILORING_ERRORS,
   tailoringApprovalInput,
+  WAITING_TAILORINGS_PAGE,
+  waitingTailoringsQuery,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 import type { AuditEntry } from './saved-by.ts';
@@ -566,12 +568,20 @@ export function createFakeApi({
       await new Promise((resolve) => setTimeout(resolve, delay));
       const me = await user();
       if (!me) throw new ApiError('signed-out', { status: 401 });
+      if (isDown(path)) throw new ApiError('server', { status: 503 });
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
-        // No résumé uploaded (Skip in dev): still reading, so the set-up shows its other last screen.
+        // As the API (documents.ts): nothing from an unusable résumé, and `reading` until its check
+        // is over. #852: "still-reading" in the name holds there; "photo" has no text to read.
         const read = (documents.get(me) ?? [])[0];
         if (!read) return { status: 'reading' } as T;
+        const { status } = documentView(read);
+        if (status === 'rejected' || status === 'failed') return { status: 'none' } as T;
+        if (status !== 'ready' || /still-reading/i.test(read.view.fileName)) {
+          return { status: 'reading' } as T;
+        }
+        if (/photo/i.test(read.view.fileName)) return { status: 'none' } as T;
         // #479: read on upload, as the worker does: its structured copy now exists.
         readOnUpload.add(read.view.documentId);
         return {
@@ -1162,6 +1172,7 @@ export function createFakeApi({
         );
         return undefined as T;
       }
+      if (!crawls.has(me)) crawls.set(me, readBefore(now()));
       const myCrawls = crawls.get(me) ?? [];
       if (path.startsWith('/me/crawls?') && method === 'GET') {
         // Newest first, a page at a time, as the API pages them (`?limit=&cursor=`).
@@ -1288,7 +1299,10 @@ export function createFakeApi({
           throw new ApiError('invalid', { status: 422, code: 'no_jobs' });
         }
         // As the API: the allowance is checked first.
-        if (platformRunsThisMonth(me) >= FAKE_TAILORINGS_PER_MONTH) {
+        if (
+          platformRunsThisMonth(me) >= FAKE_TAILORINGS_PER_MONTH ||
+          /none-left/i.test(companyKey)
+        ) {
           throw new ApiError('too-many', { status: 429, code: 'tailoring_allowance' });
         }
         if (
@@ -1316,6 +1330,8 @@ export function createFakeApi({
               FAKE_UNPROVEN.some((u) => u.toLowerCase() === s.toLowerCase()),
             ),
           ),
+          // #854: a "run-fails" board's run doesn't finish.
+          ...(/run-fails/i.test(companyKey) ? { fails: true } : {}),
           startedAt: now(),
         };
         myTailorings.unshift(tailoring);
@@ -1405,12 +1421,9 @@ export function createFakeApi({
         myTailorings.unshift(edited);
         return { tailoring: tailoringView(edited) } as T;
       }
-      if (path.startsWith('/me/tailorings?') && method === 'GET') {
-        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-        const companyKey = query.get('companyKey');
-        if (!companyKey) throw new ApiError('invalid', { status: 400 });
-        // #287: a "drafted" board's company has Claude's résumé draft, made a minute before it
-        // was first read (a "draft-fails" board's ended failed).
+      // #287: a "drafted" board's company has Claude's résumé draft, made a minute before it
+      // was first read (a "draft-fails" board's ended failed).
+      const draftFor = (companyKey: string) => {
         if (/drafted|draft-fails/i.test(companyKey) && !drafted.has(`${me}#${companyKey}`)) {
           drafted.add(`${me}#${companyKey}`);
           const jobs = myJobs()
@@ -1471,12 +1484,56 @@ export function createFakeApi({
           });
           audit(me, 'search.saved', 'search', 'claude', FAKE_ASSISTANT_AT);
         }
+      };
+      /**
+       * #889: waiting for the person's review: a ready draft they haven't chosen, or their company's
+       * newest ready résumé, not edited, approved or applied with.
+       */
+      const waitsForReview = (t: FakeTailoring) => {
+        if (tailoringView(t).status !== 'ready') return false;
+        if (unusedDraft(t)) return true;
+        const newest = myTailorings.find(
+          (each) =>
+            each.companyKey === t.companyKey &&
+            !unusedDraft(each) &&
+            tailoringView(each).status === 'ready',
+        );
+        return (
+          newest === t &&
+          !t.draftedBy &&
+          !t.editedFrom &&
+          !t.approvedAt &&
+          !myTailorings.some((each) => each.editedFrom === t.documentId) &&
+          ![...myStages.values()].some((stage) => stage.appliedResumeId === t.documentId)
+        );
+      };
+      if (path.startsWith('/me/tailorings?') && method === 'GET') {
+        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        // #889: across companies, what waits for the person's review: by the API's rules
+        // (`waitingForReview`, apps/api/src/tailoring.ts).
+        if (query.has('waiting')) {
+          if (!waitingTailoringsQuery.safeParse(Object.fromEntries(query)).success) {
+            throw new ApiError('invalid', { status: 400 });
+          }
+          for (const key of new Set(myJobs().map((job) => String(job.companyKey)))) draftFor(key);
+          const waiting = myTailorings.filter(waitsForReview);
+          return {
+            tailorings: waiting.slice(0, WAITING_TAILORINGS_PAGE).map(tailoringView),
+            total: waiting.length,
+          } as T;
+        }
+        const companyKey = query.get('companyKey');
+        if (!companyKey) throw new ApiError('invalid', { status: 400 });
+        draftFor(companyKey);
         const drafts = query.get('drafts') === 'include';
         return {
           tailorings: myTailorings
             .filter((t) => t.companyKey === companyKey && (drafts || !unusedDraft(t)))
             .map(tailoringView),
-          allowance: allowanceNow(me),
+          // #854: a "none-left" board finds the month's free runs used.
+          allowance: /none-left/i.test(companyKey)
+            ? { ...allowanceNow(me), used: FAKE_TAILORINGS_PER_MONTH }
+            : allowanceNow(me),
         } as T;
       }
       // #287: the person uses an assistant's draft: the jobs' résumé, or the job's letter.
@@ -1656,7 +1713,11 @@ export function createFakeApi({
         );
         const title = mine[0]?.title;
         return {
-          jobs: title ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })) : [],
+          // #855: nobody is hiring lighthouse keepers.
+          jobs:
+            title && !/lighthouse/i.test(title)
+              ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) }))
+              : [],
         } as T;
       }
       if (path.startsWith('/me/employer-links?') && method === 'GET') {
@@ -1904,7 +1965,16 @@ export function createFakeApi({
           startedAt: now(),
           // A job at Acme (a board the fake's catalog reads) is matched to its posting there.
           ...(/^acme$/i.test(parsed.data.companyName)
-            ? { match: { title: parsed.data.title, companyName: 'Acme' } }
+            ? {
+                match: {
+                  title: parsed.data.title,
+                  companyName: 'Acme',
+                  // #854: one whose title says "closed" was closed by the employer since.
+                  ...(/closed/i.test(parsed.data.title)
+                    ? { closedAt: new Date(now()).toISOString() }
+                    : {}),
+                },
+              }
             : {}),
         };
         brought.set(me, [job, ...myBrought]);
@@ -1979,6 +2049,33 @@ const FAKE_WORKDAY_PAGES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * #855: the test build's switch for a read that fails (screenshots, e2e): the start of its path, such
+ * as `/me/applications`; removed, it answers again.
+ */
+const DOWN_KEY = 'jobdeputy.fake-api.down';
+
+/**
+ * #889: the test build's switch for a board already read when the app opens (e2e): its address. What
+ * came in while the app was closed (a "drafted" board's draft) is then there on the first load.
+ */
+const READ_BEFORE_KEY = 'jobdeputy.fake-api.read-before';
+
+function readBefore(now: number): FakeCrawl[] {
+  const url = globalThis.sessionStorage?.getItem(READ_BEFORE_KEY);
+  if (!url) return [];
+  const startedAt = now - 86_400_000;
+  const createdAt = new Date(startedAt).toISOString();
+  return [
+    { view: { crawlId: 'fake-crawl-before', url, aiSource: 'platform', createdAt }, startedAt },
+  ];
+}
+
+function isDown(path: string): boolean {
+  const down = globalThis.sessionStorage?.getItem(DOWN_KEY);
+  return !!down && path.startsWith(down);
+}
+
+/**
  * The companies the fake's finished crawls found (#49), newest crawl first, one per link:
  * named from the link ("boards.greenhouse.io/acme" is Acme), with three jobs, ranked. A link with
  * "no-ai" in it was ranked without AI (no scores); "nothing-fits" found none that fit.
@@ -1987,15 +2084,21 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
   const seen = new Set<string>();
   const companies: Record<string, unknown>[] = [];
   // #50: a list run's companies, each as its own crawl once read (the last one's read failed).
-  const crawled = views.flatMap((view) => {
+  const crawlsOf = (view: Record<string, unknown>) => {
     if (view.kind !== 'list') return [view];
     const list = view.list as { companies: { url: string }[]; ended: number } | undefined;
     const read = Math.min(list?.ended ?? 0, FAKE_LIST_COMPANIES.length - 1);
     return (list?.companies ?? [])
       .slice(0, read)
       .map((company) => ({ status: 'succeeded', url: company.url, createdAt: view.createdAt }));
-  });
-  for (const crawl of crawled) {
+  };
+  // Each company's number, in the order they were first read: its jobs keep their IDs (and the
+  // stage they are at) when another company is read later (#855).
+  const numbers = new Map<string, number>();
+  for (const { url } of views.toReversed().flatMap<Record<string, unknown>>(crawlsOf)) {
+    if (!numbers.has(String(url))) numbers.set(String(url), numbers.size);
+  }
+  for (const crawl of views.flatMap<Record<string, unknown>>(crawlsOf)) {
     if (crawl.status !== 'succeeded' || /nothing-fits/i.test(String(crawl.url))) continue;
     const url = new URL(String(crawl.url));
     const slug = url.pathname.split('/').filter(Boolean)[0] ?? url.hostname.split('.')[0] ?? 'x';
@@ -2019,7 +2122,7 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
       companyKey: key,
       ...named,
       jobs: FAKE_JOBS.map((job, i) => ({
-        jobId: `${String(companies.length)}${String(i)}`.padEnd(32, 'a'),
+        jobId: `${String(numbers.get(String(crawl.url)))}${String(i)}`.padEnd(32, 'a'),
         title: job.title,
         companyKey: key,
         ...named,
@@ -2193,7 +2296,7 @@ interface FakeTailoring {
   usedAt?: string;
   /** #249: when the person approved it for automatic applications. */
   approvedAt?: string;
-  /** #287: a draft that ended failed (a "draft-fails" board's). */
+  /** #287: a run that ended failed (a "draft-fails" board's draft, a "run-fails" board's). */
   fails?: boolean;
   startedAt: number;
 }

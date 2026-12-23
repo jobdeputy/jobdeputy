@@ -7,9 +7,6 @@ import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Role } from '../src/lib/api/roles.ts';
-import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { renderApp } from './render-app.tsx';
-import { passResumeScreen } from './set-up-steps.ts';
 
 afterEach(cleanup);
 
@@ -66,7 +63,12 @@ describe('titles from the résumé (#547)', () => {
   const step = (suggested: string[]) => (
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <StepRoles intro={false} onSaved={vi.fn()} onBack={vi.fn()} suggested={suggested} />
+        <StepRoles
+          flow={{ labelledBy: 'title', submit: 'Show me jobs' }}
+          onSaved={vi.fn()}
+          onBack={vi.fn()}
+          suggested={suggested}
+        />
       </ApiContext.Provider>
     </QueryClientProvider>
   );
@@ -117,43 +119,6 @@ function alertText(): string {
 }
 
 describe('Set it up, step 2: target roles', () => {
-  it('comes in the set-up after the search status, saves the titles chosen, and moves on (#473)', async () => {
-    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    const api = createFakeApi({ delay: 0, checkMs: 0 });
-    await renderApp(auth, {}, api);
-    await passResumeScreen();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    const title = await screen.findByRole('heading', { level: 1, name: /kind of roles/ });
-    expect(screen.getByText('Step 3 of 6')).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(title));
-    await screen.findByLabelText('Job title');
-    // The set-up shows three picks; the titles save behind as the next screen opens.
-    // #547: the résumé's titles, read by now, are the chips.
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Senior software engineer' }));
-    add('Staff engineer');
-    await continueOn();
-    expect(await screen.findByRole('heading', { level: 1, name: /Can you work/ })).toBeTruthy();
-    await waitFor(async () =>
-      expect(await savedTitles(api)).toEqual(['Senior software engineer', 'Staff engineer']),
-    );
-  });
-
-  it('goes back to the search status, its answer still there (#473)', async () => {
-    // The set-up keeps its answers (the terms ticked too) in sessionStorage: start without them.
-    sessionStorage.clear();
-    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
-    await passResumeScreen();
-    fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
-    await continueOn();
-    await screen.findByLabelText('Job title');
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' });
-    expect(
-      screen.getByRole('button', { name: 'Actively looking' }).getAttribute('aria-pressed'),
-    ).toBe('true');
-  });
-
   it('adds a typed title as a chosen chip at the front, tidied, and says so', async () => {
     await renderStep();
     add('  Staff   engineer ');
@@ -849,19 +814,6 @@ describe('reconcile', () => {
     });
     // A role removed here and elsewhere is no change.
     expect(reconcile(['A', 'B'], ['B'], ['B'])).toEqual({ titles: ['B'], changed: false });
-  });
-});
-
-describe('Set it up, the search status (#546)', () => {
-  it('offers no daily-matches email: none is sent yet', async () => {
-    sessionStorage.clear();
-    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
-    await passResumeScreen();
-    expect(screen.queryByRole('checkbox', { name: /new matches/i })).toBeNull();
-    expect(screen.queryByText(/every day/i)).toBeNull();
-    // The other tick on this screen stays.
-    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
   });
 });
 

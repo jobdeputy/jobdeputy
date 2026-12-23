@@ -1,0 +1,208 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  doubleText,
+  expectNoAccessibilityViolations,
+  expectNoHorizontalScroll,
+  TODAY_TITLE,
+} from './checks.ts';
+import {
+  applicationsDown,
+  openToday,
+  readBefore,
+  type Screen,
+  showScreen,
+  toToday,
+  toTodayFailed,
+  toTodayFull,
+  toTodayNew,
+  toTodayNothing,
+} from './screens.ts';
+
+/** #855: Today, where the app opens. */
+
+const BACKEND = 'Senior Backend Engineer';
+const PIXEL = 1;
+
+const show = (page: Page, steps: Screen['steps'], before?: Screen['before']) =>
+  showScreen(page, {
+    name: 'today',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    ...(before ? { before } : {}),
+    ...(steps ? { steps } : {}),
+  });
+const title = (page: Page) => page.getByRole('heading', { level: 1, name: TODAY_TITLE });
+const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+
+/** At `width`: nothing wider than the screen or cut in its section, nothing left under the bar. */
+async function expectFits(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 640 });
+  await expectNoHorizontalScroll(page);
+  const cut = await page.locator('main section').evaluateAll((all) =>
+    all.flatMap((each) => {
+      const edge = each.getBoundingClientRect();
+      return [...each.querySelectorAll('*')]
+        .filter((part) => part.getBoundingClientRect().right > edge.right + 1)
+        .map((part) => part.outerHTML.slice(0, 80));
+    }),
+  );
+  expect(cut).toEqual([]);
+  const bar = page.getByRole('navigation', { name: 'Primary' });
+  const clear = async (part: Locator) => {
+    const [box, over] = [await part.boundingBox(), await bar.boundingBox()];
+    if (!box || !over) throw new Error('It has no box.');
+    return box.y + box.height - over.y;
+  };
+  // The page's last button: scrolled to by the keyboard's focus, it is above the bar.
+  const last = page.getByRole('main').getByRole('button').last();
+  await last.blur();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await last.focus();
+  await expect.poll(() => clear(last)).toBeLessThanOrEqual(PIXEL);
+  await last.click({ trial: true });
+}
+
+test('right after the set-up: open jobs that fit, and one clear next step', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toToday);
+  await expect(title(page)).toHaveText('Good afternoon, Alex.');
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(page.getByText('I found 3 jobs that fit you.')).toBeVisible();
+  await expect(section(page, 'New jobs that fit').getByRole('button')).toHaveCount(3);
+  // Nothing empty: no other section, no table.
+  await expect(page.getByRole('main').getByRole('region')).toHaveCount(1);
+  await expect(page.getByRole('table')).toHaveCount(0);
+  await expectNoAccessibilityViolations(page);
+
+  // Kept: its search runs, then it is a job of theirs, with the next step as its button.
+  await page.getByRole('button', { name: /^Keep this job: .* at Fabrikam$/ }).click();
+  await expect(page.getByText(/^Your deputy is reading /)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /^Get my application ready: / }).first(),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/today$/);
+  await page.getByRole('link', { name: 'See all in Jobs for you' }).click();
+  await expect(page).toHaveURL(/\/matches$/);
+  await page.goBack();
+  await expect(title(page)).toBeFocused();
+});
+
+test('one of each: every item’s button opens its place, and Back comes back', async ({ page }) => {
+  test.setTimeout(180_000);
+  await show(page, toTodayFull);
+  await expect(page.getByRole('status').filter({ hasText: 'needs you' })).toHaveText(
+    /^1 application needs you: follow up with Acme today\.A résumé is ready for you to review\.I found 3 jobs that fit you\.$/,
+  );
+  const review = section(page, 'For you to review');
+  const found = section(page, 'New jobs that fit');
+  const waiting = section(page, 'Waiting');
+  // Each item: one button, which names its job.
+  for (const list of [review, found, waiting]) {
+    for (const item of await list.getByRole('listitem').all()) {
+      await expect(item.getByRole('button')).toHaveCount(1);
+      await expect(item.getByRole('button')).toHaveAccessibleName(/: .+ at .+$/);
+    }
+  }
+  await expect(found.getByRole('listitem')).toHaveCount(3);
+  await expectNoAccessibilityViolations(page);
+
+  // A due follow-up: the application, at its follow-up.
+  await review.getByRole('button', { name: `Follow up today: ${BACKEND} at Acme` }).click();
+  await expect(page.getByRole('dialog', { name: BACKEND })).toBeVisible();
+  await expect(page).toHaveURL(/\/applications\/[^/]+#follow-up$/);
+  await expect(page.getByRole('heading', { name: 'Follow-up and contact' })).toBeInViewport();
+  await page.goBack();
+  await expect(title(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // A résumé to review: the job's pane in Jobs for you, whose own way out goes there.
+  await review.getByRole('button', { name: `Review your résumé: ${BACKEND} at Globex` }).click();
+  await expect(page.getByRole('dialog', { name: BACKEND })).toBeVisible();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/matches$/);
+  await openToday(page);
+
+  // One waiting: the day to follow up, at the follow-up.
+  await waiting.getByRole('button', { name: /^Follow up on Dec \d+: Platform Engineer/ }).click();
+  await expect(page.getByRole('dialog', { name: /^Platform Engineer/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/applications\/[^/]+#follow-up$/);
+  await page.goBack();
+  await expect(title(page)).toBeVisible();
+});
+
+test('a draft saved while the app was closed shows on the first load (#889)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toToday, readBefore);
+  const review = section(page, 'For you to review');
+  await expect(review.getByRole('listitem')).toHaveCount(1);
+  await expect(review.getByText('Drafted · Claude drafted your résumé')).toBeVisible();
+  await expect(page.getByText('A résumé is ready for you to review.')).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
+  await review.getByRole('button', { name: `Review the draft: ${BACKEND} at Drafted` }).click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
+  const pane = page.getByRole('dialog', { name: BACKEND });
+  await expect(pane.getByRole('heading', { name: 'Claude drafted your résumé' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Review the draft' })).toBeVisible();
+});
+
+test('Today fits every phone, and nothing hides behind the bar', async ({ page }) => {
+  test.setTimeout(180_000);
+  await show(page, toTodayFull);
+  for (const width of [390, 320]) {
+    await test.step(`${width}px`, () => expectFits(page, width));
+  }
+  await test.step('320px, text at 200%', async () => {
+    await doubleText(page);
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+test('jobs kept come first, and open ones wait while a search runs', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toTodayNew);
+  const buttons = section(page, 'New jobs that fit').getByRole('button');
+  await expect(buttons).toHaveText([
+    ...Array(3).fill('Get my application ready'),
+    ...Array(2).fill('Keep this job'),
+  ]);
+  // One search at a time: said to be unavailable, and still in reach of the keyboard.
+  await expect(buttons.last()).toHaveAttribute('aria-disabled', 'true');
+  await expect(section(page, 'Waiting').getByRole('listitem')).toHaveCount(0);
+  await expectNoAccessibilityViolations(page);
+  await buttons.first().click();
+  await expect(page.getByRole('dialog', { name: BACKEND })).toBeVisible();
+  // Only opened: the run is started there.
+  await expect(page.getByRole('button', { name: 'Get my application ready' })).toBeVisible();
+});
+
+test('nothing for the person: says so, with one way on', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toTodayNothing);
+  await expect(page.getByText('Nothing needs you today.')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
+  await expectNoAccessibilityViolations(page);
+  await page.getByRole('main').getByRole('link', { name: 'Find jobs' }).click();
+  await expect(page).toHaveURL(/\/search$/);
+});
+
+test('the applications failing leaves the jobs, and says it may not be all', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toTodayFailed, applicationsDown);
+  await expect(section(page, 'New jobs that fit').getByRole('listitem')).not.toHaveCount(0);
+  const waiting = section(page, 'Waiting');
+  await expect(waiting.getByRole('alert')).toHaveText('Your applications didn’t load.');
+  await expect(
+    page.getByText('Part of this page didn’t load, so there may be more.'),
+  ).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+  await page.evaluate(() => sessionStorage.removeItem('jobdeputy.fake-api.down'));
+  // By keyboard: a click on it gives it no focus in Safari.
+  await waiting.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByText(/^Part of this page/)).toHaveCount(0);
+  // The button went with its section: the page's title has the focus.
+  await expect(title(page)).toBeFocused();
+});

@@ -19,7 +19,13 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { coverLetterView } from '../src/cover-letters.js';
-import { route, TAILORING_JOBS, type TailoringDeps, tailoringView } from '../src/tailoring.js';
+import {
+  route,
+  TAILORING_JOBS,
+  type TailoringDeps,
+  tailoringView,
+  waitingForReview,
+} from '../src/tailoring.js';
 
 const NOW = new Date('2026-11-22T06:00:00.000Z');
 const DOC = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
@@ -998,5 +1004,97 @@ describe('PUT /me/tailorings/{documentId}/approval (#249, decision 0028)', () =>
     const { deps, runs } = setup();
     expect((await route(put({ approved: 'yes' }), deps)).statusCode).toBe(400);
     expect(runs.setApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /me/tailorings?waiting=review (#889)', () => {
+  // ULIDs sort by time: a later letter is a newer version.
+  const id = (c: string) => `01J8ZQ4Y3N5W6X7Y8Z9A0B1C${c}`;
+  const agent = { grantId: 'G1', platform: 'claude' };
+  const at = (c: string, over: Partial<GeneratedDocument> = {}) =>
+    version({ documentId: id(c), status: 'ready', ...over });
+  const ids = (vs: { documentId: string }[]) => vs.map((v) => v.documentId);
+
+  it('lists an assistant’s unused draft of any company, and the newest untouched résumé', () => {
+    const versions = [
+      // Acme: an older résumé and a newer one, untouched: only the newer waits.
+      at('A1'),
+      at('A2'),
+      // Beta: an assistant's draft waits; the person's own (older) résumé too.
+      at('B1', { companyKey: 'greenhouse:beta' }),
+      at('B2', { companyKey: 'greenhouse:beta', tailoring: { calls: 0, attempts: 0, agent } }),
+    ];
+    expect(ids(waitingForReview(versions, NOW))).toEqual([id('B2'), id('B1'), id('A2')]);
+  });
+
+  it('leaves out what is being made, failed, stopped, approved, edited, applied with or used', () => {
+    const old = new Date(NOW.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const leftOut = [
+      at('C1', { companyKey: 'c:queued', status: 'queued' }),
+      at('C2', { companyKey: 'c:failed', status: 'failed', error: 'model_unavailable' }),
+      // Stopped: still `processing`, long past its time, so read as failed.
+      at('C3', { companyKey: 'c:stopped', status: 'processing', createdAt: old }),
+      at('C4', { companyKey: 'c:approved', approvedAt: NOW.toISOString() }),
+      at('C5', { companyKey: 'c:applied', appliedJobIds: new Set([job(1)]) }),
+      // Edited: the source and the person's own edit both are reviewed.
+      at('C6', { companyKey: 'c:edited' }),
+      at('C7', {
+        companyKey: 'c:edited',
+        tailoring: { calls: 0, attempts: 0, edit: { fromDocumentId: id('C6') } },
+      }),
+      // A draft the person chose (Use this draft): theirs now, and hides the older résumé.
+      at('C8', { companyKey: 'c:used' }),
+      at('C9', {
+        companyKey: 'c:used',
+        tailoring: { calls: 0, attempts: 0, agent: { ...agent, usedAt: NOW.toISOString() } },
+      }),
+      // A draft still being made.
+      at('D1', {
+        companyKey: 'c:draft',
+        status: 'processing',
+        tailoring: { calls: 0, attempts: 0, agent },
+      }),
+    ];
+    expect(waitingForReview(leftOut, NOW)).toEqual([]);
+  });
+
+  it('answers with the first page and the full count, from one query of the person’s own', async () => {
+    const { deps, runs } = setup();
+    const many = Array.from({ length: 25 }, (_, n) =>
+      at(String(n).padStart(2, '0'), {
+        companyKey: `greenhouse:c${n}`,
+        tailoring: { calls: 0, attempts: 0, agent },
+      }),
+    );
+    runs.list.mockResolvedValueOnce(many);
+    const res = await route(
+      event('GET /me/tailorings', { queryStringParameters: { waiting: 'review' } }),
+      deps,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(runs.list).toHaveBeenCalledWith('user-a');
+    const b = body(res);
+    expect(b.total).toBe(25);
+    expect(b.tailorings).toHaveLength(20);
+    expect(b.tailorings[0]).toMatchObject({
+      documentId: id('24'),
+      companyKey: 'greenhouse:c24',
+      draftedBy: 'claude',
+      usable: expect.any(Boolean),
+    });
+    expect(b.allowance).toBeUndefined();
+  });
+
+  it('refuses another value, or a company with it, as the other lists do', async () => {
+    const { deps, runs } = setup();
+    for (const queryStringParameters of [
+      { waiting: 'all' },
+      { waiting: 'review', companyKey: 'greenhouse:acme' },
+    ]) {
+      const res = await route(event('GET /me/tailorings', { queryStringParameters }), deps);
+      expect(res.statusCode).toBe(400);
+    }
+    expect(runs.list).not.toHaveBeenCalled();
+    expect((await route(event('GET /me/tailorings', {}, null), deps)).statusCode).toBe(401);
   });
 });

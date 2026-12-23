@@ -92,7 +92,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     const request = vi.spyOn(api, 'request');
     const listens = vi.spyOn(window, 'addEventListener');
     fireEvent.click(auto);
-    expect(await pane.findByText('Did you apply on the employer site?')).toBeTruthy();
+    expect(await pane.findByText('Did you apply?')).toBeTruthy();
     // The board's own form, built from the posting's ID, not the job's stored address.
     const [jobId, url] = link.autoApply.mock.calls[0] ?? [];
     expect(jobId).toMatch(/^[0-9a-f]{32}$/);
@@ -172,7 +172,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
       const { pane } = await renderWith(link, board);
       await pane.findByText(/fills it in with your saved answers/);
       fireEvent.click(autoButton(pane));
-      await pane.findByText('Did you apply on the employer site?');
+      await pane.findByText('Did you apply?');
       expect(link.autoApply.mock.calls[0]?.[1]).toBe(form);
       cleanup();
       window.history.replaceState(null, '', '/matches');
@@ -219,7 +219,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const request = vi.spyOn(api, 'request');
     fireEvent.click(autoButton(pane));
-    await pane.findByText('Did you apply on the employer site?');
+    await pane.findByText('Did you apply?');
     expect(
       request.mock.calls.filter(([method, path]) => method === 'GET' && path === '/me/matches'),
     ).toHaveLength(1);
@@ -230,7 +230,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     const { pane } = await renderWith(link);
     await pane.findByText(/fills it in with your saved answers/);
     fireEvent.click(autoButton(pane));
-    expect(await pane.findByText('Did you apply on the employer site?')).toBeTruthy();
+    expect(await pane.findByText('Did you apply?')).toBeTruthy();
     expect(pane.getByText(/took too long to answer/)).toBeTruthy();
   });
 
@@ -245,7 +245,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     await pane.findByText(/fills it in with your saved answers/);
     fireEvent.click(autoButton(pane));
     expect(await pane.findByText(words)).toBeTruthy();
-    expect(pane.queryByText('Did you apply on the employer site?')).toBeNull();
+    expect(pane.queryByText('Did you apply?')).toBeNull();
     // Asked again: the extension's state may have changed.
     expect(link.check.mock.calls.length).toBeGreaterThan(1);
   });

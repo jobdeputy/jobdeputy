@@ -1,5 +1,5 @@
-import { test } from '@playwright/test';
-import { expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import { expect, type Page, test } from '@playwright/test';
+import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
 import { SCREENS, showScreen } from './screens.ts';
 
 /**
@@ -15,6 +15,13 @@ for (const name of [
   'matches-resume-preview',
   'matches-cover-letter',
   'matches-letter-preview',
+  // #854: a stage of the next step each.
+  'matches-tailoring',
+  'matches-ready',
+  'matches-tailoring-failed',
+  'matches-none-left',
+  'matches-draft-read',
+  'matches-job-closed',
 ]) {
   test(`tailoring: ${name} has no accessibility violations`, async ({ page }) => {
     const screen = SCREENS.find((each) => each.name === name);
@@ -25,5 +32,39 @@ for (const name of [
     await showScreen(page, screen);
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
+  });
+}
+
+/** Nothing in the job's sheet reaches past it (the sheet scrolls by itself, not the page). */
+async function expectSheetFits(page: Page) {
+  const past = await page.locator('[data-slot="sheet-content"]').evaluate((sheet) => {
+    const right = sheet.getBoundingClientRect().right;
+    return Array.from(sheet.querySelectorAll('button, a, p, h2, h3, h4, li, summary'))
+      .filter((el) => el.getClientRects().length > 0 && !el.closest('.sr-only'))
+      .filter((el) => el.getBoundingClientRect().right > right + 1)
+      .map((el) => el.textContent);
+  });
+  expect(past, 'wider than the sheet').toEqual([]);
+}
+
+// #854: the next step, the closed sections and the skill questions, on the narrowest screen in
+// use and with the text at 200%, on every browser.
+for (const name of ['matches-tailored-below', 'matches-assistant-drafts', 'matches-cooling-held']) {
+  test(`the job pane: ${name} fits a 320px screen, also with text at 200%`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const screen = SCREENS.find((each) => each.name === name);
+    if (!screen) throw new Error(`No screen ${name}`);
+    await showScreen(page, screen);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectNoHorizontalScroll(page);
+    await expectSheetFits(page);
+    await doubleText(page);
+    await expectNoHorizontalScroll(page);
+    await expectSheetFits(page);
+    // The one main button is whole, and can be pressed.
+    const main = page.locator('[data-stage] .bg-primary');
+    await expect(main).toHaveCount(1);
+    await main.scrollIntoViewIfNeeded();
+    await expect(main).toBeInViewport({ ratio: 0.9 });
   });
 }

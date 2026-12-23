@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import { readWish } from '../src/typed-wish.js';
+
+describe('readWish (#890)', () => {
+  it.each([
+    ['remote software engineer', 'software engineer', { remote: true }],
+    ['Software Engineer (Remote)', 'Software Engineer', { remote: true }],
+    [
+      'Software Engineer (Remote, US)',
+      'Software Engineer',
+      { remote: true, place: 'United States' },
+    ],
+    [
+      'Software Engineer [Remote - UK]',
+      'Software Engineer',
+      { remote: true, place: 'United Kingdom' },
+    ],
+    ['junior level data analyst', 'data analyst', { level: 'junior' }],
+    ['fully-remote data analyst', 'data analyst', { remote: true }],
+    ['data analyst, remote-only', 'data analyst', { remote: true }],
+    ['remote site reliability engineer', 'site reliability engineer', { remote: true }],
+    ['remote support engineer', 'support engineer', { remote: true }],
+    ['remote infrastructure engineer', 'infrastructure engineer', { remote: true }],
+    ['data analyst in Portland, OR (remote)', 'data analyst', { remote: true, place: 'Portland' }],
+    // #900
+    ['hybrid data analyst', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (on-site)', 'data analyst', { workplace: 'onsite' }],
+    ['hybrid remote data analyst', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (Remote, Hybrid)', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (Hybrid, Onsite)', 'data analyst', { workplace: 'hybrid' }],
+    ['entry level mid level data analyst', 'data analyst', { level: 'junior' }],
+    ['remote data analyst, work from home', 'data analyst', { remote: true }],
+    ['fully onsite data analyst', 'data analyst', { workplace: 'onsite' }],
+    ['fully in office data analyst', 'data analyst', { workplace: 'onsite' }],
+    ['data analyst near ME', 'data analyst', { place: 'ME' }],
+    ['fixed-term data analyst', 'data analyst', { employmentType: 'contract' }],
+    ['in office data analyst', 'data analyst', { workplace: 'onsite' }],
+    ['data analyst in person', 'data analyst', { workplace: 'onsite' }],
+    [
+      'data analyst in office in Seattle',
+      'data analyst',
+      { workplace: 'onsite', place: 'Seattle' },
+    ],
+    ['data analyst 100% onsite', 'data analyst', { workplace: 'onsite' }],
+    ['100% remote data analyst', 'data analyst', { remote: true }],
+    ['contract data analyst', 'data analyst', { employmentType: 'contract' }],
+    ['full time contract data analyst', 'data analyst', { employmentType: 'contract' }],
+    ['Part-Time data analyst', 'data analyst', { employmentType: 'part_time' }],
+    ['full time data analyst', 'data analyst', { employmentType: 'full_time' }],
+    ['mid-level data analyst', 'data analyst', { level: 'mid' }],
+    [
+      "I'm looking for a full-time hybrid data analyst job in Seattle",
+      'data analyst job',
+      { workplace: 'hybrid', employmentType: 'full_time', place: 'Seattle' },
+    ],
+    ['work from home data analyst', 'data analyst', { remote: true }],
+    ['entry level software engineer', 'software engineer', { level: 'junior' }],
+    ['Jr. developer', 'developer', { level: 'junior' }],
+    ['software engineer with visa sponsorship', 'software engineer', { sponsor: 'sponsors' }],
+    ['h1b software engineer', 'software engineer', { sponsor: 'sponsors' }],
+    ['software engineer visa sponsorship required', 'software engineer', { sponsor: 'sponsors' }],
+    ['H1B sponsorship available data analyst', 'data analyst', { sponsor: 'sponsors' }],
+    ['software engineer H1B visa', 'software engineer', { sponsor: 'sponsors' }],
+    ['software engineer need H-1B visa sponsorship', 'software engineer', { sponsor: 'sponsors' }],
+    [
+      'remote entry level data analyst in chicago',
+      'data analyst',
+      { remote: true, level: 'junior', place: 'Chicago' },
+    ],
+  ])('reads the filters out of "%s"', (typed, query, understood) => {
+    const read = readWish(typed, ['US']);
+    expect(read.call.query).toBe(query);
+    expect(read.understood).toEqual(understood);
+  });
+
+  it.each([
+    ['software engineer in Seattle', 'US', ['Seattle'], 'Seattle'],
+    ['software engineer new york', 'US', ['new york'], 'New York'],
+    ['software engineer, Austin, TX', 'US', ['Austin, TX'], 'Austin'],
+    ['software engineer in the Bay Area', 'US', ['Bay Area'], 'Bay Area'],
+    ['software engineer in WA', 'US', ['WA'], 'WA'],
+    // Not the state of the same name.
+    ['software engineer in Washington DC', 'US', ['Washington DC'], 'Washington'],
+    ['software engineer in Brooklyn', 'US', ['Brooklyn'], 'New York'],
+    ['software engineer in Washington State', 'US', ['Washington State'], 'Washington'],
+    ['software engineer in Texas, USA', 'US', ['Texas'], 'Texas'],
+    ['software engineer in Seattle, WA, USA', 'US', ['Seattle, WA'], 'Seattle'],
+    [
+      'software engineer Salt Lake City UT United States',
+      'US',
+      ['Salt Lake City, UT'],
+      'Salt Lake City',
+    ],
+    ['software engineer in Bengaluru, Karnataka, India', 'IN', ['Bengaluru'], 'Bengaluru'],
+    // Virginia's too: no one state is picked.
+    ['software engineer in Bangalore, Karnataka', 'IN', ['Bangalore', 'Bengaluru'], 'Bengaluru'],
+    ['software engineer in Charlotte, North Carolina', 'US', ['Charlotte, NC'], 'Charlotte'],
+    ['software engineer Buffalo, New York', 'US', ['Buffalo, NY'], 'Buffalo'],
+    ['software engineer in Chennai, Tamil Nadu, India', 'IN', ['Chennai'], 'Chennai'],
+    ['software engineer - San Francisco', 'US', ['San Francisco'], 'San Francisco'],
+    ['software engineer in Arlington USA', 'US', ['Arlington'], 'Arlington'],
+    ['software engineer in LA', 'US', ['Los Angeles'], 'Los Angeles'],
+    ['software engineer near DC', 'US', ['near DC'], 'DC'],
+    ['software engineer near Seattle', 'US', ['Seattle', 'near Seattle'], 'Seattle'],
+    ['software engineer in Greater Boston', 'US', ['Boston', 'near Boston'], 'Boston'],
+    [
+      'software engineer in the greater Austin TX',
+      'US',
+      ['Austin, TX', 'near Austin, TX'],
+      'Austin',
+    ],
+    ['software engineer sf', 'US', ['San Francisco'], 'San Francisco'],
+    ['software engineer in Bangalore', 'IN', ['Bangalore', 'Bengaluru'], 'Bengaluru'],
+    ['software engineer in Birmingham UK', 'GB', ['Birmingham'], 'Birmingham'],
+    ['software engineer in India', 'IN', undefined, 'India'],
+    ['software engineer uk', 'GB', undefined, 'United Kingdom'],
+  ])('reads the place at the end of "%s"', (typed, country, place, name) => {
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', country });
+    expect(call.place).toEqual(place);
+    expect(understood).toEqual({ place: name });
+  });
+
+  it('reads one wish the same, however it is written', () => {
+    const works = [
+      'remote W',
+      'W remote',
+      'W (remote)',
+      'W - remote',
+      'fully remote W',
+      'W work from home',
+    ];
+    const places = ['in Portland, OR', 'Portland OR', '(Portland, OR)', 'in Portland, Oregon, USA'];
+    for (const level of ['junior ', 'entry-level ', 'jr. ']) {
+      for (const work of works) {
+        for (const place of places) {
+          const typed = `${level}${work.replace('W', 'site reliability engineer')} ${place}`;
+          const { call, understood } = readWish(typed, ['US']);
+          expect(call.query, typed).toBe('site reliability engineer');
+          expect(understood, typed).toEqual({ remote: true, level: 'junior', place: 'Portland' });
+        }
+      }
+    }
+  });
+
+  it.each([
+    ['senior level software engineer', 'senior software engineer'],
+    ['software engineer level 2', 'software engineer 2'],
+    ['looking for software engineer', 'software engineer'],
+    ['full time software internship', 'software internship'],
+    ['i want a data analyst job', 'data analyst job'],
+    ['find me a product manager job', 'product manager job'],
+    ['software engineers near me', 'software engineers'],
+    ['DATA ANALYST NEAR ME', 'DATA ANALYST'],
+    ['latest data analyst jobs', 'data analyst jobs'],
+    ['urgently hiring: data analyst', 'data analyst'],
+    ['data analyst jobs today', 'data analyst jobs'],
+    ['data analyst, hiring now', 'data analyst'],
+  ])('reads "%s" as "%s", with nothing to say about it (#900)', (typed, query) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query } });
+  });
+
+  it('uses what is typed in place of the saved setting of its kind', () => {
+    expect(readWish('hybrid contract data analyst in Seattle', ['US']).call.ignoreSaved).toEqual([
+      'places',
+      'workplace',
+      'employmentTypes',
+    ]);
+  });
+
+  it('takes a name two countries have as the person’s own, and guesses none', () => {
+    expect(readWish('nurse in Cambridge', ['GB']).call.country).toBe('GB');
+    expect(readWish('nurse in Cambridge', ['US']).call.country).toBe('US');
+    expect(readWish('data analyst in HR', ['IN']).understood).toBeUndefined();
+    expect(readWish('engineer in TN', ['IN']).call).toMatchObject({ country: 'IN', place: ['TN'] });
+    expect(readWish('engineer in TN', ['US']).call).toMatchObject({ country: 'US', place: ['TN'] });
+    expect(readWish('engineer in TN', ['GB']).understood).toBeUndefined();
+    // Indiana's Salem, which we don't know, is not India's.
+    expect(readWish('nurse in Salem, IN', ['US']).call.country).not.toBe('IN');
+    expect(readWish('nurse in Salem, IN', ['IN']).call.country).toBe('IN');
+    expect(readWish('engineer in IN', ['IN']).call).toEqual({
+      query: 'engineer',
+      country: 'IN',
+      ignoreSaved: ['places'],
+    });
+    // Only the US has it.
+    expect(readWish('engineer in WA', ['IN']).call).toMatchObject({ country: 'US', place: ['WA'] });
+    expect(readWish('nurse in Cambridge', ['IN'])).toEqual({
+      call: { query: 'nurse in Cambridge' },
+    });
+  });
+
+  it.each([
+    'data engineer',
+    'remote sensing engineer',
+    'engineer at Remote',
+    'remote site manager',
+    'remote desktop engineer',
+    'hybrid cloud engineer',
+    'hybrid-cloud engineer',
+    'on-site-support technician',
+    'contract coordinator',
+    'contract paralegal',
+    'contract pricing analyst',
+    'recent graduate data analyst',
+    'urgent care data analyst',
+    'jobs at USA Today',
+    'hiring manager',
+    'new york data analyst',
+    'onsite, hybrid or remote data analyst',
+    'full time, part time or contract data analyst',
+    'data analyst, remote, hybrid, or onsite',
+    'not fully onsite data analyst',
+    'contract closeout specialist',
+    'senior level designer',
+    'junior to mid level developer',
+    'general contractor',
+    'contract administration lead',
+    'part time mba program manager',
+    'jobs in office administration',
+    'contract directors',
+    'hybrid event producer',
+    'hybrid battery engineer',
+    'contract officer',
+    'onsite support technician',
+    'smart contract engineer',
+    'contract manager',
+    'contract-to-hire data analyst',
+    'not hybrid data analyst',
+    'hybrid or remote data analyst',
+    'need for speed',
+    'looking for engineers',
+    'visa sponsorship manager',
+    'software engineer no visa sponsorship',
+    'software engineer no H1B visa sponsorship',
+    'software engineer without H1B',
+    'software engineer visa sponsorship not required',
+    'software engineer visa sponsorship is not available',
+    'software engineer not requiring visa sponsorship',
+    'software engineer not offering visa sponsorship',
+    'software engineer no need for visa sponsorship',
+    'data analyst in HR',
+    'nurse in OR',
+    'engineer in ML',
+    'Junior Achievement',
+    'Junior High teacher',
+    'developer in TS',
+    'engineer in KA',
+    "software engineer don't need visa sponsorship",
+    'H1B sponsorship specialist',
+    'H1B visa sponsorship analyst',
+    'software engineer not remote',
+    'software engineer non-remote',
+    'software engineer not fully remote',
+    'software engineer not entry level',
+    'software engineer not in Seattle',
+    // One thing or another: neither half alone.
+    'software engineer in Seattle or remote',
+    'software engineer in Portland or remote',
+    'software engineer remote or in Seattle',
+    'software engineer remote/hybrid',
+    'junior or senior software engineer',
+    'junior/mid software engineer',
+    // Two places, or one we don't know.
+    'software engineer in Seattle or Austin',
+    'software engineer Seattle and Austin',
+    'software engineer in London, Ontario',
+    'software engineer in Paris, Texas',
+    'software engineer in test',
+    'manager in training',
+    'Bank of America',
+    'software engineer Bank of America',
+    'Air India',
+    'The Hartford',
+    'software engineer at The Hartford',
+    'software engineer at Boston',
+    'University of Washington',
+    'City of Austin',
+    'engineer Phoenix',
+    'Boston Dynamics',
+    // Nothing else is typed: there is no work to look for without them.
+    'remote jobs',
+    'Seattle',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});

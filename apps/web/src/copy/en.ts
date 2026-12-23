@@ -805,67 +805,19 @@ export const en = {
     progressMilestone: '{label}, {percent}',
   },
   /**
-   * #408: a new account's set-up, right after creating it: the name first, then the questions,
-   * the job titles, the résumé, and the terms, one screen each.
+   * #408, #852: a new account's set-up, right after creating it, in two screens: the résumé with
+   * the terms, then what was read in it, to confirm or change.
    */
   getStarted: {
-    /** #408: a screen's answers didn't save (Continue tries again). */
-    saveFailed: 'Your last answers didn’t save. Check your connection.',
-    tryAgain: 'Try again',
+    /** The save behind Show me jobs failed; the button tries again. */
+    saveFailed: 'Your answers didn’t save. Check your connection, then try again.',
     step: 'Step {n} of {total}',
-    /** Trial: the footer's Help, during the set-up, explains the question on screen. */
+    /** The footer's Help, during the set-up, explains the screen open. */
     help: {
-      title: 'Help with this question',
+      title: 'Help with this screen',
       more: 'More help',
       close: 'Close',
       steps: {
-        name: [
-          {
-            q: 'Why do you need my name?',
-            a: 'It goes on the résumés we tailor and the applications we fill in for you.',
-          },
-          {
-            q: 'Why does the country matter?',
-            a: 'It decides the cities, pay and right-to-work questions that follow, and where we look for jobs.',
-          },
-        ],
-        status: [
-          {
-            q: 'What is this for?',
-            a: 'How actively you are looking tells us how many jobs to bring you and how often.',
-          },
-          { q: 'Can I skip it?', a: 'Yes. You can change it later under You.' },
-        ],
-        roles: [
-          {
-            q: 'Which roles should I pick?',
-            a: 'Pick every role you would apply for. We only keep jobs that match one of them.',
-          },
-        ],
-        level: [
-          {
-            q: 'What does the level change?',
-            a: 'It filters out jobs far above or below your experience.',
-          },
-        ],
-        work: [
-          {
-            q: 'What counts as remote or hybrid?',
-            a: 'Remote means from anywhere in your country; hybrid means some days in an office near your city.',
-          },
-        ],
-        place: [
-          {
-            q: 'Why ask for a city and pay?',
-            a: 'We keep jobs near your city and drop those that pay below your floor. Leave pay empty to see everything.',
-          },
-        ],
-        right: [
-          {
-            q: 'Why ask about the right to work?',
-            a: 'Some jobs need sponsorship or a work permit. We use your answer to fill in that question on applications.',
-          },
-        ],
         resume: [
           {
             q: 'What happens to my résumé?',
@@ -875,150 +827,93 @@ export const en = {
             q: 'Which files work?',
             a: 'PDF or Word. You can add one later under You, then Résumés.',
           },
-        ],
-        /** #473: the profile check. */
-        profile: [
-          {
-            q: 'Where did these details come from?',
-            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time under You.',
-          },
-        ],
-        /** #473: when they can start. */
-        start: [
-          {
-            q: 'Why do you ask when I can start?',
-            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it under You.',
-          },
-        ],
-        terms: [
           {
             q: 'What am I agreeing to?',
             a: 'Our terms and privacy policy. You always click Submit on an application yourself.',
           },
         ],
+        read: [
+          {
+            q: 'Where did these come from?',
+            a: 'From the résumé you uploaded. Change anything that isn’t right. If we couldn’t read it, you fill them in yourself.',
+          },
+          {
+            q: 'Which job titles should I keep?',
+            a: 'Every one you would apply for. We only keep jobs that match one of them, at your level and in your country.',
+          },
+          {
+            q: 'Why ask about the right to work?',
+            a: 'Some jobs need sponsorship or a work permit. We use your answer to leave out jobs that can’t hire you, and to fill in that question on applications.',
+          },
+          {
+            q: 'Where is the rest of my résumé?',
+            a: 'Your contact details, skills, experience and education are under You. You can change them any time.',
+          },
+        ],
       },
     },
     back: 'Back',
-    skip: 'Skip',
-    next: 'Continue',
-    finish: 'Continue',
-    pickOne: 'Pick one.',
-    pickAny: 'Pick all that fit.',
-    /**
-     * What the deputy says beside each screen. `{name}` is the first name, from the first
-     * screen on.
-     */
+    /** What the deputy says beside each screen. */
     deputy: {
-      name: 'Hi! I’m your deputy. What should I call you?',
-      status: 'How hard should I push? Tell me how actively you’re looking.',
-      roles: 'Pick your level, then the job titles. I search for each one.',
-      level: 'I’ll skip roles that are too junior or too senior.',
-      work: 'Remote, office, or a bit of both? I’ll stick to it.',
-      place: 'Pick a city, or skip it and I’ll look everywhere.',
-      right: 'This decides which roles I can apply to for you.',
-      /** #473: when they can start. */
-      start: 'Employers ask this first. I’ll answer it on every form.',
-      /** #473: the profile check. */
-      profile: 'Does everything look right? You can refine it any time.',
       resume: 'Start with your résumé. I tailor it for every role.',
       resumeWorking: 'Reading your résumé…',
       resumeReady: 'Got it. That’s a strong start.',
-      terms: 'Last step, {name}, then I start looking.',
+      reading: 'I’m picking out your job titles and level.',
+      read: 'Did I get that right? Then I’ll show you jobs.',
+      ask: 'Tell me what you want, and I’ll show you jobs.',
     },
     name: {
-      title: 'First, what should I call you?',
-      line: 'Your name goes on the applications I prepare. You can change it later under You.',
       firstName: 'First name',
       lastName: 'Last name',
       countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
-    },
-    roles: {
-      title: 'Which job titles should I look for?',
-      line: 'Add up to {max}. Type one, or pick from the list.',
     },
     resume: {
       title: 'Let’s begin with your résumé',
       line: 'Share your latest one. I’ll tailor it for every role.',
     },
-    /** #473: the kind of roles: the level by experience, then the job titles. */
-    kind: {
-      title: 'What kind of roles are you looking for?',
-      line: 'Pick the level your experience fits, then add up to {max} job titles.',
-      level: 'Your level, by experience',
-      /** #547: the same field while it shows the level read from the résumé. */
-      levelRead: 'Your level, from your résumé',
-      levelSaid: 'Level set to {level}, from your résumé. Change it if it’s not right.',
-      anyLevel: 'Any level',
-    },
-    /** #473: the last screen while the résumé is still being read (or couldn't be). */
-    pending: {
-      title: 'We’re still reviewing your résumé',
-      line: 'Your search can start now. Your profile fills in as soon as we’re done.',
-      searching: 'I’ll start searching for',
-      anyLevel: 'Any level',
-      callYou: 'What should I call you?',
-      note: 'You can review and edit everything from your résumé any time under You.',
-      submit: 'Start my search',
-    },
-    /** #473: the last screen: what the résumé gave, as it goes into the profile. */
-    profileCheck: {
-      title: 'Review your profile',
-      line: 'Drafted from your résumé.',
-      note: 'These details are used to find matching roles and to complete your applications. Please review them carefully; you can update them at any time under You.',
-      reading: 'Still reviewing your résumé…',
-      edit: 'Edit',
-      done: 'Done',
-      missing: 'Not provided. You can add it now, or later under You.',
-      you: 'Personal details',
-      name: 'Name',
-      email: 'Email',
-      phone: 'Phone',
-      location: 'Location',
-      work: 'Professional summary',
-      headline: 'Headline',
-      years: 'Years of experience',
-      skills: 'Skills',
-      skillsHint: 'Skills, separated by commas',
-      experience: 'Experience',
-      education: 'Education',
-      jobN: 'Job {n}',
-      schoolN: 'Education {n}',
-      jobTitle: 'Job title',
-      company: 'Company',
-      from: 'From',
-      to: 'To',
-      toHint: 'Leave empty if you work here now.',
-      degree: 'Degree',
-      school: 'School or university',
-      year: 'Year',
-      remove: 'Remove',
-      addJob: 'Add a job',
-      editJob: 'Edit {job}',
-      untitled: 'New job',
-      description: 'What you did there',
-      add: 'Add',
-      addSkill: 'Add a skill',
-      skillPlaceholder: 'Choose from the list or type your own',
-      removeSkill: 'Remove {skill}',
-      addSchool: 'Add education',
-      editLater: 'You can always edit these details under You.',
-      now: 'present',
-      submit: 'Confirm and start searching',
-    },
-    /** #473: how soon they can start (the applicant answers' notice period). */
-    start: {
-      title: 'When can you start?',
-      line: 'Employers ask this on almost every application.',
-      options: {
-        '0': 'Immediately',
-        '15': 'In 15 days',
-        '30': 'In 30 days',
-        '60': 'In 60 days or more',
+    /** #852: the second screen: what the résumé said, to confirm; or asked, with nothing read. */
+    read: {
+      readingTitle: 'Reading your résumé…',
+      readingLine: 'This can take a minute or two.',
+      dontWait: 'Don’t wait, I’ll type it in',
+      title: 'Here is what I read',
+      line: 'Change anything that isn’t right.',
+      askTitle: 'What kind of job are you looking for?',
+      /** Why it is asked: a résumé that couldn't be read, or one not read yet. */
+      askLine: {
+        unread: 'I couldn’t read your résumé, so tell me here. You can add another one under You.',
+        waiting: 'I’m still reading your résumé. You don’t have to wait: tell me here.',
       },
+      titles: 'Job titles',
+      addTitle: 'Add a job title',
+      level: 'Level',
+      anyLevel: 'Any level',
+      country: 'Country',
+      /** On a chip that shows one answer and brings out the others; the second is its name. */
+      changeShort: 'Change',
+      change: '{value}. Change {label}',
+      callYou: 'What should I call you?',
+      /** #473, #852: what Show me jobs saves from the résumé besides the chips, to see before it does. */
+      rest: {
+        title: 'Everything else I read',
+        fix: 'Something wrong? Fix it under You after this step.',
+        name: 'Name',
+        headline: 'Headline',
+        years: 'Years of experience',
+        phone: 'Phone',
+        city: 'City',
+        links: 'Links',
+        skills: 'Skills ({count})',
+        history: 'Work and education',
+        jobs: { one: '1 job', other: '{count} jobs' },
+        schools: { one: '1 school', other: '{count} schools' },
+      },
+      underYou: 'You can check everything your deputy read under You.',
+      underYouAsked: 'You can change your job titles and level later under You.',
+      submit: 'Show me jobs',
     },
+    /** #549: How actively they are looking, asked and shown under You (#852). */
     status: {
-      title: 'How actively are you looking?',
-      line: 'So your deputy knows how hard to push.',
       options: {
         active: 'Actively looking',
         open: 'Open to offers',
@@ -1028,8 +923,6 @@ export const en = {
       },
     },
     level: {
-      title: 'What level are you aiming for?',
-      line: 'Roles above and below this are kept out.',
       options: {
         intern: 'Intern',
         junior: 'Junior',
@@ -1041,57 +934,20 @@ export const en = {
         director: 'Director',
       },
     },
-    work: {
-      title: 'How do you want to work?',
-      line: 'Pick where and how.',
-      setupLabel: 'Where',
-      typeLabel: 'How',
-      setup: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' },
-      types: {
-        full_time: 'Full-time',
-        part_time: 'Part-time',
-        contract: 'Contract',
-        internship: 'Internship',
-      },
-    },
-    /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
     account: {
-      done: 'Final step',
-      title: 'Your deputy is',
-      titleAccent: 'ready to start.',
-      line: 'Agree to the terms, and choose whether we email you tips.',
       /** #692: the tick's words (they tick it); the links are on their own line under it. */
       termsAgree: 'I agree to the Terms of Service and the Privacy Policy.',
       termsRead: 'Read the Terms of Service',
       privacyRead: 'Read the Privacy Policy',
       termsNeeded: 'Tick the box to agree to the terms before you continue.',
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
-      submit: 'Start my search',
-      /** Under the panda, one after another: what a reachable inbox brings. */
-      inbox: [
-        {
-          from: 'A recruiter replied',
-          tag: 'New',
-          text: '“Loved your application. Free for a quick call this week?”',
-        },
-        {
-          from: 'Interview invite',
-          tag: 'Tue, 10:00',
-          text: 'Video call with the hiring team, 45 minutes.',
-        },
-        {
-          from: 'You’re shortlisted',
-          tag: 'Next round',
-          text: '“You’re one of our final 3. Can you meet the team?”',
-        },
-      ],
     },
-    /** #408: after the place, whether they can work there (the profile's work authorization). */
+    /** #408: whether they can work in their country (the applicant answers' work authorization). */
     rights: {
       title: 'Can you work in {country}?',
       /** The countries as the title says them. */
       countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
-      line: 'Roles that can’t sponsor a visa are kept out when you need one.',
+      line: 'Optional. Jobs that say they can’t sponsor a visa are left out if you need one.',
       options: {
         US: {
           citizen: 'US citizen',
@@ -1112,72 +968,6 @@ export const en = {
           sponsor: 'I’ll need a work visa',
         },
       },
-    },
-    place: {
-      title: 'Where in {country}, and for what pay?',
-      /** The account's country as the title says it. */
-      countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
-      line: 'Both are optional. Skip if you are not sure yet.',
-      cityLabel: 'City (optional)',
-      cityHint: {
-        US: 'Search, e.g. Seattle',
-        GB: 'Search, e.g. Manchester',
-        IN: 'Search, e.g. Bengaluru',
-      },
-      /** Each country's tech hubs, for the city list; `also` holds other names it is found by. */
-      hubs: {
-        US: [
-          { name: 'New York, NY' },
-          { name: 'San Francisco, CA', also: ['SF', 'Bay Area'] },
-          { name: 'San Jose, CA', also: ['Silicon Valley'] },
-          { name: 'Seattle, WA' },
-          { name: 'Austin, TX' },
-          { name: 'Boston, MA' },
-          { name: 'Los Angeles, CA', also: ['LA'] },
-          { name: 'Chicago, IL' },
-          { name: 'Denver, CO' },
-          { name: 'Atlanta, GA' },
-          { name: 'Washington, DC', also: ['DC'] },
-          { name: 'Dallas, TX' },
-          { name: 'Raleigh, NC', also: ['Research Triangle'] },
-          { name: 'San Diego, CA' },
-          { name: 'Miami, FL' },
-        ],
-        GB: [
-          { name: 'London' },
-          { name: 'Manchester' },
-          { name: 'Edinburgh' },
-          { name: 'Cambridge' },
-          { name: 'Oxford' },
-          { name: 'Bristol' },
-          { name: 'Birmingham' },
-          { name: 'Leeds' },
-          { name: 'Glasgow' },
-          { name: 'Belfast' },
-          { name: 'Reading' },
-          { name: 'Newcastle' },
-        ],
-        IN: [
-          { name: 'Bengaluru', also: ['Bangalore'] },
-          { name: 'Hyderabad' },
-          { name: 'Pune' },
-          { name: 'Chennai', also: ['Madras'] },
-          { name: 'Mumbai', also: ['Bombay'] },
-          { name: 'Delhi NCR', also: ['New Delhi'] },
-          { name: 'Gurugram', also: ['Gurgaon'] },
-          { name: 'Noida' },
-          { name: 'Kolkata', also: ['Calcutta'] },
-          { name: 'Ahmedabad' },
-          { name: 'Kochi', also: ['Cochin'] },
-          { name: 'Thiruvananthapuram', also: ['Trivandrum'] },
-          { name: 'Coimbatore' },
-          { name: 'Jaipur' },
-          { name: 'Chandigarh' },
-          { name: 'Indore' },
-        ],
-      },
-      payLabel: 'Lowest yearly pay you would take',
-      payAny: 'Any',
     },
   },
   auth: {
@@ -1469,6 +1259,8 @@ export const en = {
     menuTitle: 'Menu',
     /** The sidebar's foot: who is signed in. */
     signedInAs: 'Signed in as',
+    /** #855: where the app opens. */
+    today: 'Today',
     jobs: 'Jobs',
     applications: 'Applications',
     you: 'You',
@@ -1703,7 +1495,88 @@ export const en = {
       none: 'Not known',
     },
   },
-  /** The Jobs for you tab (#52, at /matches), where the app opens: the best jobs at each company. */
+  /**
+   * #855: Today, where the app opens: the deputy's briefing, in fixed sentences (no AI call), then
+   * what needs the person, new jobs that fit, and what waits.
+   */
+  today: {
+    greetings: { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
+    /** The page's title: the greeting, with the person's first name when it is known. */
+    named: '{greeting}, {name}.',
+    unnamed: '{greeting}.',
+    checking: 'Checking what needs you…',
+    /** The sentences, the most urgent first; three at most, and only the ones that are true. */
+    sentences: {
+      due: {
+        one: '1 application needs you: follow up with {company} today.',
+        other: '{count} applications need you: follow up today.',
+      },
+      review: {
+        one: 'A résumé is ready for you to review.',
+        other: '{count} résumés are ready for you to review.',
+      },
+      apply: {
+        one: 'You’re ready to apply for 1 job.',
+        other: 'You’re ready to apply for {count} jobs.',
+      },
+      found: {
+        one: 'I found 1 job that fits you.',
+        other: 'I found {count} jobs that fit you.',
+      },
+      waiting: {
+        one: '1 application is waiting on the employer.',
+        other: '{count} applications are waiting on the employer.',
+      },
+      /** The same, when one of them is an offer: that one waits for the person. */
+      inProgress: {
+        one: '1 application is in progress.',
+        other: '{count} applications are in progress.',
+      },
+    },
+    nothing: 'Nothing needs you today.',
+    /** Part of the page failed: what is said above it may not be all. */
+    partly: 'Part of this page didn’t load, so there may be more.',
+    toSearch: 'Find jobs',
+    retry: 'Try again',
+    loading: 'Loading what is new for you',
+    review: {
+      title: 'For you to review',
+      /** What each item is, after its company. */
+      due: 'Applied {date}',
+      resume: 'Résumé ready to review',
+      draft: '{name} drafted your résumé',
+      ready: 'Ready to apply',
+      /** Its one button: it opens the job, where the step is taken. */
+      reviewResume: 'Review your résumé',
+      reviewDraft: 'Review the draft',
+      apply: 'Apply',
+      seeDue: 'See all applications',
+      failed: 'What is ready for you to review didn’t load.',
+    },
+    found: {
+      title: 'New jobs that fit',
+      /** Kept or posted in the last 7 days. */
+      fresh: 'New',
+      jobsFailed: 'Your jobs didn’t load.',
+      openFailed: 'Open jobs that fit didn’t load.',
+      seeAll: 'See all in Jobs for you',
+    },
+    waiting: {
+      title: 'Waiting',
+      /** A next step that is not a day to follow up on: in interviews, or an offer. */
+      open: 'Open application',
+      /** A résumé being made: nothing to do yet. */
+      tailoring: 'Getting your résumé for {company} ready…',
+      failed: 'Your applications didn’t load.',
+      seeAll: 'See all applications',
+    },
+    /** Under a list cut at its most: how much of it shows. */
+    shown: 'Showing {shown} of {count}.',
+    shownDue: 'Showing {shown} of {count} to follow up on.',
+    shownJobs: 'Showing {shown} of {count} jobs.',
+    shownReview: 'Showing {shown} of {count} résumés to review.',
+  },
+  /** The Jobs for you tab (#52, at /matches): the best jobs at each company. */
   matchesPage: {
     title: 'The best jobs at each company.',
     intro: 'The 3 roles that fit you best at each company your deputy has read.',
@@ -1858,10 +1731,6 @@ export const en = {
        * it. #847: said as one sentence, under the job's fit.
        */
       score: 'Your résumé covers {score}% of what this job asks for',
-      /** Before there is a number: the box's name while it is read, or when it didn't load. */
-      scoreUnread: 'Your résumé',
-      /** No ready tailored résumé yet; the line under it says how to get one. */
-      scoreNotTailored: 'Résumé not tailored yet',
       /** A tailored résumé with no number for this job, in the pane. */
       scoreUnscored: 'Résumé not scored for this job',
       /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
@@ -1873,15 +1742,6 @@ export const en = {
       scoreNoKeywords: 'This version has no match score for this job.',
       /** With scoreNoKeywords, when the job has a fit. */
       scoreFitStill: 'Its fit still shows how well it suits you.',
-      scoreNotYet: 'Tailor it below to see how much of this job it covers.',
-      scoreWorking: 'Tailoring…',
-      scoreNoRuns:
-        'No free tailored résumés and letters left this month, unless you use your own AI key.',
-      /** #287: an assistant's usable draft is offered below (free runs left or not). */
-      scoreDraft:
-        'Use the draft below, or tailor your résumé, to see how much of this job it covers.',
-      scoreRunFailed: 'The last run didn’t finish. Try again below.',
-      scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
       baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
@@ -1895,9 +1755,24 @@ export const en = {
         'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
       notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
-      /** #121: the skill gaps, collapsed under one line. */
-      gaps: 'Raise your score: {count} skills to check',
-      gapsOne: 'Raise your score: 1 skill to check',
+      /** #121, #854: the skills to ask about, beside Why?. */
+      gaps: '{count} skills to check',
+      gapsOne: '1 skill to check',
+      /** #854: behind Why?, over the questions. */
+      raise: 'Raise your score',
+      /** One skill at a time, in the deputy’s words. */
+      question: 'This job asks for {skill}. Do you have it?',
+      questionCount: '{at} of {of}',
+      questionsDone: 'That’s every skill this job asks about.',
+      seeAll: 'See all {count}',
+      oneAtATime: 'One at a time',
+      /** How the résumé stands, beside its closed section’s name. */
+      notes: {
+        none: 'Not made yet',
+        ready: 'Ready',
+        working: 'Tailoring…',
+        drafted: '{name} drafted one',
+      },
       gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
       /** Only keywords the résumé already backs: nothing to add, a re-tailor may fit them in. */
       gapsLineProven: 'Your résumé backs these. Re-tailoring may fit them in.',
@@ -1907,6 +1782,8 @@ export const en = {
       download: 'Download',
       /** Read after Download (not shown), naming it apart from the letter's. */
       downloadOf: 'the résumé',
+      /** The same, beside the pane’s next step. */
+      downloadHere: 'your résumé',
       pdf: 'PDF',
       docx: 'DOCX (Word)',
       moreName: 'More for this résumé',
@@ -2055,6 +1932,13 @@ export const en = {
       /** In its place when the month's free runs are used. */
       noRuns:
         'Optional. No free tailored résumés and letters left this month, unless you use your own AI key.',
+      /** #854: how the letter stands, beside its closed section’s name. */
+      notes: {
+        none: 'Optional',
+        ready: 'Ready',
+        working: 'Writing…',
+        drafted: '{name} drafted one',
+      },
       /** Under a written letter's Rewrite, when the month's free runs are used. */
       noRunsAgain:
         'No free tailored résumés and letters left this month for a rewrite, unless you use your own AI key.',
@@ -2165,6 +2049,55 @@ export const en = {
       /** The answer was lost: it may have been used. The section reads again and shows which. */
       unsure: 'We couldn’t tell whether the draft was used. If it was, it shows here in a moment.',
     },
+    /**
+     * #854: the top of the job pane: where the job stands, and its one next step
+     * (`job-next-step.ts` decides which).
+     */
+    next: {
+      /** Nothing made yet: how well it fits, in words. */
+      fits: {
+        strong: 'Fits you: a strong fit',
+        good: 'Fits you: a good fit',
+        stretch: 'A stretch for you',
+        unscored: 'New for you',
+      },
+      titles: {
+        loading: 'Checking where this job stands…',
+        unread: 'Your tailored résumés didn’t load.',
+        tailoring: 'Getting your résumé ready…',
+        review: 'Résumé ready to review',
+        ready: 'Ready to apply',
+        cooling: 'Ready, but you can’t apply here yet',
+        'no-link': 'Ready to apply',
+        draft: '{name} drafted your résumé',
+        'no-allowance': 'No free tailored résumés left this month',
+        failed: 'This tailoring didn’t finish.',
+        closed: 'This job has closed',
+        applied: 'Applied',
+      },
+      lines: {
+        new: 'Your deputy tailors your résumé to this job. You check it before you apply.',
+        review: 'Read it first: only you know it’s all true.',
+        /** Read already, and short of the 80% line. */
+        below:
+          'It covers {score}% of what this job asks for. You can still apply, or see Why? to raise it.',
+        ready: 'Download your résumé, attach it on the employer’s site, and click Submit there.',
+        noLink: 'You added this job without a link. Apply where you found it, then say so here.',
+        draft: 'JobDeputy checked it, but only you know it’s all true: read it before you use it.',
+        draftRead: 'If it’s all true, make it your résumé for {company}.',
+        noAllowance:
+          'More from {date}. Until then, use your own AI key or apply without tailoring.',
+        closed: 'The employer isn’t taking applications for it any more.',
+        unread: 'Check your connection, then try again.',
+      },
+      start: 'Get my application ready',
+      review: 'Review your résumé',
+      reviewDraft: 'Review the draft',
+      ownKey: 'Use your own AI key',
+      otherJobs: 'See your other jobs',
+      /** Quiet, beside the main button, until there is a tailored résumé. */
+      withoutTailoring: 'Apply without tailoring',
+    },
     /** In the job pane: applying (#52 PR C; the prototype's "Did you apply?" check). */
     apply: {
       manual: 'Apply on the employer’s site',
@@ -2209,8 +2142,8 @@ export const en = {
         late: 'The extension took too long to answer. If it opened the application, finish it there.',
       },
       /** Asked once Apply on the employer's site has opened the employer's page. */
-      ask: 'Did you apply on the employer site?',
-      askLine: 'Confirm only if you sent the application yourself.',
+      ask: 'Did you apply?',
+      askLine: 'Say so only if you sent the application on the employer’s site yourself.',
       yes: 'I applied',
       no: 'Not yet',
       saving: 'Saving…',
@@ -2274,9 +2207,9 @@ export const en = {
       emptyLine: 'When you mark a job as applied in Jobs for you, it moves here.',
       /** The empty Applications tab points to Jobs for you. */
       toMatches: 'Go to Jobs for you',
-      more: 'More applications',
-      loadingMore: 'Loading more…',
-      moreFailed: 'More applications didn’t load. Press More applications to try again.',
+      /** #869: past the first 50, while the rest are read by themselves. */
+      loadingRest: 'Loading the rest…',
+      restFailed: 'The rest of your applications didn’t load.',
       /** #850: on a card, before the day it was applied to. */
       applied: 'Applied',
       /** #850: the groups, each with its count ("3+" while older applications aren’t loaded). */
@@ -2552,6 +2485,8 @@ export const en = {
         'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',
       /** #121: the job's own story, after the steps: why it fits, then the posting. */
       aboutTitle: 'About the job',
+      /** #854: beside the headline, closed: what is behind the number. */
+      why: 'Why?',
       whyTitle: 'Why it fits',
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
       /** The AI scored it, and gave no reasons. */
@@ -3623,18 +3558,101 @@ export const en = {
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
     intro: 'Everything your deputy uses to apply. Nothing reaches an employer without you.',
-    /** #692: the links at the top, one per section (keyed by the section's id), in page order. */
-    jump: {
-      label: 'Sections of your profile',
-      links: {
-        about: 'About you',
-        'resume-read': 'Your résumé',
-        skills: 'Skills',
-        preferences: 'Job preferences',
-        search: 'Your search',
-        answers: 'Application answers',
-        'delete-account': 'Delete account',
+    /**
+     * #856: the person in a sentence or two, at the top. The words of its fixed patterns
+     * (`components/profile/summary.ts`); `{at}` is `inPlaces`, or nothing.
+     */
+    summary: {
+      label: 'In short',
+      year: '1 year',
+      years: '{years} years',
+      experience: '{time} of experience',
+      basedIn: 'Based in {place}',
+      roles: 'Looking for {roles} roles {at}',
+      levelsAndTitles: 'Looking for {level} roles {at}, as {title}',
+      anyRoles: 'Looking for roles {at}',
+      notLooking: 'Not looking for a job right now',
+      inPlaces: 'in {places}',
+      more: '{count} more',
+      levels: {
+        intern: 'intern',
+        junior: 'junior',
+        mid: 'mid-level',
+        senior: 'senior',
+        lead: 'lead',
+        principal: 'principal',
+        manager: 'manager',
+        director: 'director',
+        executive: 'executive',
       } as Record<string, string>,
+      countries: { US: 'the US', GB: 'the UK' } as Record<string, string>,
+      nothing:
+        'Your deputy doesn’t know much about you yet. Add your résumé, and it fills in most of this for you.',
+      resume: 'Default résumé: {name}.',
+      seeResumes: 'See your résumés',
+      addResume: 'Add your résumé',
+    },
+    /** #856: what the deputy doesn't know yet, one question at a time. */
+    help: {
+      title: 'A few things that would help your deputy',
+      count: '{at} of {total}',
+      save: 'Save answer',
+      skip: 'Skip',
+      required: 'Answer this, or press Skip.',
+      /** Said before the next question. */
+      saved: 'Saved.',
+      skipped: 'Skipped.',
+      doneTitle: 'That’s all for now.',
+      doneLine: 'You can add or change anything in the sections below.',
+      questions: {
+        roles: {
+          title: 'Which job titles should your deputy look for?',
+          why: 'It finds jobs by these first.',
+        },
+        levels: {
+          title: 'What level of job do you want?',
+          why: 'So your deputy skips jobs that are too junior or too senior.',
+        },
+        work: {
+          title: 'Can you work in the United States?',
+          why: 'Nearly every form asks, and if you need a visa your deputy leaves out jobs that say they won’t sponsor one.',
+        },
+        headline: {
+          title: 'How would you sum up your work in one line?',
+          why: 'Your deputy uses it to judge how well a job fits you.',
+        },
+        phone: {
+          title: 'What’s your phone number?',
+          why: 'Nearly every form asks for it.',
+        },
+        city: {
+          title: 'Which city do you live in?',
+          why: 'Nearly every form asks for it.',
+        },
+        linkedin: {
+          title: 'What’s your LinkedIn address?',
+          why: 'Most forms have a place for it.',
+        },
+        start: {
+          title: 'When could you start a new job?',
+          why: 'Many forms ask for a date.',
+        },
+        years: {
+          title: 'How many years have you worked in your field?',
+          why: 'Many forms ask for it.',
+        },
+        status: {
+          title: 'How actively are you looking?',
+          why: 'So your deputy knows whether to keep bringing you jobs.',
+        },
+      },
+    },
+    /** #856: a closed section's heading, and the line that brings out what isn't filled in. */
+    section: {
+      filled: '{filled} of {total} filled',
+      unsaved: 'Not saved yet',
+      more: '{count} more you can add',
+      allEmpty: '{count} you can add',
     },
     /** A fact with nothing saved yet. */
     notAdded: 'Not added',
@@ -3715,6 +3733,10 @@ export const en = {
         line: 'Left out when a job asks for them. Remove one to be asked again.',
         none: 'None.',
       },
+      /** The closed section's heading (#856): how many skills they have. */
+      noneState: 'No skills yet',
+      state: '{count} skills',
+      oneState: '1 skill',
       haveNow: 'I have it now',
       haveNowName: 'I have it now: {skill}',
       haveSaid: '{skill} was added to the skills you have.',
@@ -3739,6 +3761,8 @@ export const en = {
         'From {name}, your default résumé. Edit changes its sections, which every draft starts from.',
       noResume:
         'No résumé yet. Add one under You, then Résumés, and what your deputy reads in it shows here.',
+      /** The closed section's heading (#856), with no résumé. */
+      noneState: 'No résumé yet',
       reading: 'Your deputy is still reading your résumé.',
       loading: 'Loading what your deputy read in your résumé',
       loadFailed: 'What your deputy read in your résumé couldn’t load.',
@@ -3757,15 +3781,15 @@ export const en = {
     /** #674: the set-up's answers about the search, and the search settings. */
     search: {
       title: 'Your search',
-      line: 'How your deputy searches: what you said in the set-up, and the settings an assistant can save too.',
+      line: 'How your deputy searches: what you told it, and the settings an assistant can save too.',
       loading: 'Loading your search settings',
       loadFailed: 'Your search settings couldn’t load.',
       savedMeanwhile: 'Other settings were saved meanwhile. Press Save to save this too.',
       changedElsewhere:
         'These settings changed somewhere else. They show here now: check them, then save.',
       /**
-       * #549: the set-up's "How actively are you looking?", saved on the profile (`SearchStatusGroup`). Its options are
-       * the set-up's (`getStarted.status.options`) and one more, chosen only here.
+       * #549: "How actively are you looking?", saved on the profile (`SearchStatusGroup`). Its options are
+       * `getStarted.status.options` and one more.
        */
       status: {
         title: 'Search status',
@@ -3837,6 +3861,9 @@ export const en = {
       roles: {
         title: 'Target roles',
         none: 'None yet. Add the job titles your deputy should look for.',
+        /** The closed section's heading (#856). */
+        noneState: 'No target roles yet',
+        moreState: '{title} and {more} more',
         tooMany: 'Up to {max} roles fit, and {count} are chosen. Remove {extra} to save.',
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',
@@ -5985,7 +6012,7 @@ export const en = {
             items: [
               'Your account: your email address, and your password or the Google account you sign in with. From Google we take only your email address and an ID for your Google account.',
               'Your profile: your name, contact details, location, links, experience, skills and languages, and your answers to common application questions (such as work authorization, notice period and expected salary). We never ask for or keep your current salary, government ID numbers, or bank or card details.',
-              'Your set-up choices: where you are in your search, which version of our terms you agreed to and when, and whether you want job-search tips by email.',
+              'Your choices: where you are in your search, which version of our terms you agreed to and when, and whether you want job-search tips by email.',
               'Voluntary self-identification answers (such as gender, race, veteran and disability status), only if you give them. They are encrypted, used only to fill those same questions on applications, and never sent to an AI model or shown to an assistant.',
               'Your résumés, the tailored résumés and cover letters made from them, and answer drafts.',
               'The careers pages you ask us to search, the jobs found there, how well each fits you, and your applications and their stages.',

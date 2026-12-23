@@ -47,8 +47,12 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #860: 26 reads more roles by their other names ("Help Desk Technician").
  * #867: 27 reads British spellings as American ones ("Programme Manager").
  * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
+ * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
+ * #884: 30 reads "New Grad" as "Graduate", and first and second line support as help desk work.
+ * #886: 31 reads "SW Engineer", "Tech Support" and more titles as they are usually written.
+ * #897: 32 finds more narrow or rare titles' jobs under their usual name ("Mobile App Developer").
  */
-export const FILTER_VERSION = 28;
+export const FILTER_VERSION = 32;
 
 export type Seniority =
   | 'intern'
@@ -177,6 +181,11 @@ export interface JobFilter {
 }
 
 const DEFAULT_PRIORITY = 50;
+
+/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
+const ENTRY_OF = new Set('data order field re'.split(' '));
+const isEntryLevel = (before: string | undefined, after: string | undefined): boolean =>
+  after === 'level' || !ENTRY_OF.has(before ?? '');
 
 /** Level words ignored when matching a title ("Senior Backend Engineer" is a "Backend Engineer"). */
 const LEVEL_WORDS = new Set([
@@ -363,7 +372,10 @@ function titleWords(title: string): string[] {
         w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
     )
     .filter((w) => !STOP_WORDS.has(w));
-  const core = all.filter((w) => !LEVEL_WORDS.has(w));
+  // #881: "Data Entry" asks for both its words: alone, "data" is every data job.
+  const core = all.filter(
+    (w, i) => !LEVEL_WORDS.has(w) || (w === 'entry' && !isEntryLevel(all[i - 1], all[i + 1])),
+  );
   return core.length > 0 ? core : all;
 }
 
@@ -427,6 +439,15 @@ interface ShortForm {
   when?: RegExp;
 }
 /**
+ * #884: a line of support, alone ("1st Line") or in a list ("1st/2nd Line", "1st, 2nd & 3rd Line"),
+ * where each is one: "first line second line".
+ */
+const supportLine = (ordinal: string): RegExp => {
+  const next = '(?:\\s?[/&,+-]\\s?|\\s(?:and|or|to)\\s)(?:1st|2nd|3rd|first|second|third)';
+  return new RegExp(`\\b(?:${ordinal})(?:[\\s-]line\\b|(?=(?:${next}){1,2}[\\s-]line\\b))`, 'gi');
+};
+
+/**
  * #762: short forms written out. "PM" is left as it is (a product, project or program manager, or
  * the afternoon), and so is "CPA" (a licence asked for more often than the job).
  */
@@ -489,6 +510,20 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'generative artificial intelligence',
   },
   { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
+  // #886: "SW" only before the work it is of: a "SW Region Manager" works in the south-west.
+  {
+    short:
+      /\bs\/?w(?=[\s-](?:engineer(?:s|ing)?|engg|developers?|development|dev|architects?|qa|test(?:er|ing)?|quality)\b)/gi,
+    long: 'software',
+  },
+  { short: /\bengg\b/gi, long: 'engineer' },
+  { short: /\btech[\s-]support\b/gi, long: 'technical support' },
+  // #884: the UK's "Graduate Software Engineer" is a "Software Engineer, New Grad".
+  // Not an internship's "Grad Year: 2027".
+  { short: /\b(?:new[\s-])?grad(?:uate)?s?\b(?![\s-](?:year|date))/gi, long: 'graduate' },
+  { short: supportLine('1st|first'), long: 'first line' },
+  { short: supportLine('2nd|second'), long: 'second line' },
+  { short: supportLine('3rd|third'), long: 'third line' },
   // The whole phrase as one word: "member" and "technical" apart are other jobs.
   { short: /\bmembers? of (?:the )?technical staff\b/gi, long: 'mts' },
   { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
@@ -634,6 +669,15 @@ function jobTitle(title: string): JobTitle {
   };
 }
 
+const DEVELOPER_RELATIONS = ['engineer', 'relations'];
+/**
+ * Whether a title has a role's words. #881: "Developer Relations" side by side: "Employee Relations
+ * Partner, Engineering" has both.
+ */
+const hasRole = ({ words, set }: TitleWords, role: string[]): boolean =>
+  containsAll(set, role) &&
+  (!containsPhrase(role, DEVELOPER_RELATIONS) || containsPhrase(words, DEVELOPER_RELATIONS));
+
 /**
  * The role's title a job has, with the job's words it was found in: as written, else both in the
  * first of `SPELLINGS` that finds it (`at`), where the excluded words are then read so too.
@@ -642,16 +686,16 @@ function titleFound(
   c: Pick<Candidate, 'titles' | 'spelled'>,
   job: JobTitle,
 ): { hit: string[]; words: string[]; at?: number } | undefined {
-  const written = c.titles.find((words) => containsAll(job.set, words));
+  const written = c.titles.find((words) => hasRole(job, words));
   if (written) return { hit: written, words: job.words };
   for (const [at, titles] of c.spelled.entries()) {
-    const { words, set } = job.spelled(at);
+    const read = job.spelled(at);
     const hit = titles.find(
       (title, i) =>
-        containsAll(set, title) &&
+        hasRole(read, title) &&
         (at === 0 || pairsTogether(job, at, title, c.spelled[0]?.[i] ?? [])),
     );
-    if (hit) return { hit, words, at };
+    if (hit) return { hit, words: read.words, at };
   }
   return undefined;
 }
@@ -680,9 +724,6 @@ const COOPERATIVE = new Set(
   'store stores shop grocery food foods bank housing credit market retail'.split(' '),
 );
 const PROGRAM = /^program(?:me)?s?$/;
-/** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
-const ENTRY_OF = new Set('data order field re'.split(' '));
-
 /**
  * #767: what the word at `at` says of the level, read with the words beside it: "Early Career" is
  * junior, and the "Staff" of "Member of Technical Staff" is no level. Words that belong to the
@@ -728,7 +769,7 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
     case 'senior':
       return SENIOR_OF_THE_ROLE.has(next) ? undefined : LEVEL_OF.senior;
     case 'entry':
-      return next !== 'level' && ENTRY_OF.has(last) ? undefined : LEVEL_OF.entry;
+      return isEntryLevel(last, next) ? LEVEL_OF.entry : undefined;
     // A bank's "Assistant Vice President" is no executive.
     case 'president':
       return words[at - 2] === 'assistant' ? undefined : LEVEL_OF.president;
@@ -737,14 +778,21 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
   }
 }
 
+/** Whether a word is the role's own. #881: beside its "Data Entry", an "Entry Level" is a level. */
+const isOfRole = (jobWords: string[], at: number, roleWords: Set<string>): boolean => {
+  const word = jobWords[at] as string;
+  if (!roleWords.has(word)) return false;
+  return word !== 'entry' || !isEntryLevel(jobWords[at - 1], jobWords[at + 1]);
+};
+
 /**
  * What each level word of a title can mean, ignoring words that belong to the role's own title. A
  * level word wins over a grade ("Senior Software Engineer II" is senior).
  */
 function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
   const said: Seniority[][] = [];
-  for (const [at, word] of jobWords.entries()) {
-    const levels = roleWords.has(word) ? undefined : levelAt(jobWords, at);
+  for (const at of jobWords.keys()) {
+    const levels = isOfRole(jobWords, at, roleWords) ? undefined : levelAt(jobWords, at);
     if (levels) said.push(levels);
   }
   // "Intern (Grad Year 2027)" is an internship and no junior job, the role's own "Intern" too.
@@ -786,7 +834,9 @@ function ownLevels(
 ): Seniority[] {
   if (levels.length === 0) return [];
   // A level word, not only a grade ("II").
-  const worded = jobWords.some((word, at) => !roleWords.has(word) && levelAt(jobWords, at));
+  const worded = jobWords.some(
+    (_, at) => !isOfRole(jobWords, at, roleWords) && levelAt(jobWords, at),
+  );
   // A "Chief of Staff Intern" is no executive, nor a "Technical Lead, New Grad" a lead.
   if (levels.includes('intern') || (worded && levels.every((level) => level === 'junior')))
     return [];
@@ -1390,7 +1440,7 @@ export function isOpenRemotely(
 // --- Job type ---
 
 /** After "part-time" or "full-time" these are what is taught or run, not the job's hours. */
-const PROGRAMS: ReadonlySet<string> = new Set(
+export const PROGRAMS: ReadonlySet<string> = new Set(
   'mba program programs students studies degree'.split(' '),
 );
 const NONE: ReadonlySet<string> = new Set();
@@ -1443,6 +1493,12 @@ function jobTypes({ title, employmentType }: FilterJob): string[] {
   const types = [...(employmentType ? [employmentType] : []), ...typesSaid(title, HOURS)];
   return types.length > 0 ? [...types, ...typesSaid(title, KINDS)] : types;
 }
+
+/** #900: every type a title says, whatever the job's field says. */
+export const typesInTitle = (title: string): string[] => [
+  ...typesSaid(title, HOURS),
+  ...typesSaid(title, KINDS),
+];
 
 // --- The filter ---
 
@@ -1575,10 +1631,85 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
   // Not the others' name: a grade is read only after the role's words ("… Technician I").
   ['Desktop Support', IT_SUPPORT],
+  // #884: what the UK calls it.
+  ...[
+    'First Line',
+    'Second Line',
+    'First Line Second Line',
+    'Second Line Third Line',
+    'First Line Second Line Third Line',
+  ].flatMap((line) =>
+    ['Support', 'Support Engineer', 'Support Analyst', 'Support Technician', 'Engineer'].map(
+      (work) => [`${line} ${work}`, IT_SUPPORT] as const,
+    ),
+  ),
   // #872
   ['Embedded Software Engineer', ['Firmware Engineer']],
   ['Embedded Engineer', ['Firmware Engineer']],
   ['Firmware Engineer', ['Embedded Engineer']],
+  // #881
+  [
+    'Incident Responder',
+    ['Incident Response Engineer', 'Incident Response Analyst', 'Incident Response Specialist'],
+  ],
+  // "Developer Relations" last: a grade is read after the words of the first name that fits.
+  ['Developer Advocate', ['Developer Relations Engineer', 'Developer Relations']],
+  ['Developer Relations', ['Developer Advocate']],
+  ['Developer Relations Engineer', ['Developer Advocate']],
+  [
+    'MLOps Engineer',
+    ['Machine Learning Infrastructure Engineer', 'Machine Learning Platform Engineer'],
+  ],
+  // #886: only this way: a "Security Engineer" may do more than information security.
+  ['Information Security Engineer', ['Security Engineer']],
+  ['Networking Engineer', ['Network Engineer']],
+  ['Software Development Manager', ['Software Engineering Manager']],
+  ['Customer Support Engineer', ['Technical Support Engineer']],
+  ['Product Support Engineer', ['Technical Support Engineer']],
+  ...['SQA Engineer', 'Software QA Engineer', 'Software Quality Assurance Engineer'].map(
+    (title) => [title, ['QA Engineer', 'Software Test Engineer']] as const,
+  ),
+  // #897: a narrower or rarer title, never back: a "Data Engineer" finds what it did.
+  ...['Mobile App Developer', 'Mobile Application Developer'].map(
+    (title) => [title, ['Mobile Developer', 'iOS Engineer', 'Android Engineer']] as const,
+  ),
+  ['React Native Developer', ['Mobile Developer']],
+  ['Flutter Developer', ['Mobile Developer']],
+  ['Swift Developer', ['iOS Engineer']],
+  ['iPhone Developer', ['iOS Engineer']],
+  ['Kotlin Developer', ['Android Engineer']],
+  ...[
+    'AWS Engineer',
+    'AWS Cloud Engineer',
+    'Azure Engineer',
+    'Azure Cloud Engineer',
+    'GCP Engineer',
+  ].map((title) => [title, ['Cloud Engineer']] as const),
+  ...[
+    'AWS Architect',
+    'AWS Solutions Architect',
+    'Azure Architect',
+    'Cloud Solutions Architect',
+  ].map((title) => [title, ['Cloud Architect']] as const),
+  ...['ETL Engineer', 'Big Data Engineer', 'Data Warehouse Engineer'].map(
+    (title) => [title, ['Data Engineer']] as const,
+  ),
+  ['Database Architect', ['Data Architect']],
+  ['Data Modeler', ['Data Architect']],
+  ['Decision Scientist', ['Data Scientist']],
+  ['Machine Learning Researcher', ['Machine Learning Scientist']],
+  ['Ethical Hacker', ['Penetration Tester', 'Offensive Security Engineer']],
+  ['Red Team Operator', ['Penetration Tester', 'Offensive Security Engineer']],
+  ['Interaction Designer', ['UX Designer', 'Product Designer']],
+  ['Design Researcher', ['UX Researcher']],
+  ['IT Technician', IT_SUPPORT],
+  ['Computer Technician', IT_SUPPORT],
+  ['Agile Coach', ['Scrum Master']],
+  ['Technical Business Analyst', ['Business Analyst']],
+  ['Sales Engineer', ['Solutions Engineer']],
+  ['Presales Engineer', ['Solutions Engineer', 'Sales Engineer']],
+  ['Smart Contract Engineer', ['Blockchain Engineer']],
+  ['MERN Stack Developer', ['Full Stack Developer']],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
@@ -1591,9 +1722,9 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['BI Developer', ['BI Engineer', 'BI Analyst']],
   ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
-/** Its short forms written out: "Helpdesk" is "Help Desk", and "BI" "Business Intelligence". */
+/** In its last spelling: "Helpdesk" is "Help Desk", "BI" "Business Intelligence", "ML Ops" "MLOps". */
 const titleOf = (title: string): string =>
-  titleWords(writtenOut(respelled(title)))
+  titleWords(joinedUp(writtenOut(respelled(title))))
     .sort()
     .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
@@ -1632,18 +1763,23 @@ const WRITTEN_AS: readonly (readonly [RegExp, string])[] = [
   [/\bdot[ -]?net\b/i, '.NET'],
   [/\bpen[ -]?tester\b/i, 'Penetration Tester'],
   [/\bdevrel\b/i, 'Developer Relations'],
+  [/\bsfdc\b/i, 'Salesforce'],
+  [/\bservice now\b/i, 'ServiceNow'],
+  [/\bpre-sales\b/i, 'Presales'],
 ];
 const ADMIN_AS: typeof WRITTEN_AS = [
   [/\badmin$/i, 'Administrator'],
   [/\badministrator$/i, 'Admin'],
 ];
 function withOtherForms(title: string): string[] {
-  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often.
-  const forms = titleWords(title).length > 1 ? [...WRITTEN_AS, ...ADMIN_AS] : WRITTEN_AS;
-  return [
-    title,
-    ...forms.flatMap(([form, as]) => (form.test(title) ? [title.replace(form, as)] : [])),
+  const withForms = (written: string, forms: typeof WRITTEN_AS) => [
+    written,
+    ...forms.flatMap(([form, as]) => (form.test(written) ? [written.replace(form, as)] : [])),
   ];
+  const all = withForms(title, WRITTEN_AS);
+  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often. Of each form:
+  // "SFDC Admin" is a "Salesforce Administrator".
+  return titleWords(title).length > 1 ? all.flatMap((form) => withForms(form, ADMIN_AS)) : all;
 }
 
 /** Roles to match against: the active roles; without any, what the profile says the user does. */

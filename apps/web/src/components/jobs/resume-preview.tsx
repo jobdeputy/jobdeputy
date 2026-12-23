@@ -21,14 +21,12 @@ const text = copy.matchesPage.tailor.preview;
 /**
  * #51 PR C2 (agreed on #51): a ready version's résumé in a wide dialog, laid out from the same
  * blocks as its PDF and DOCX (`resumeBlocks`, decision 0015), so what is previewed is what is
- * sent. The résumé is read when the dialog opens; `footer` (the downloads) sits under it.
+ * sent. The résumé is read when the dialog opens; `footer` (the downloads) sits under it. #854:
+ * opened by its own Preview button here, or by the pane's next step (`ResumePreviewDialog`).
  */
 export function ResumePreviewButton({
-  version,
-  company,
-  footer,
   name,
-  title,
+  ...dialog
 }: {
   version: Tailoring;
   company: string;
@@ -39,6 +37,40 @@ export function ResumePreviewButton({
   title?: string;
 }) {
   const [open, setOpen] = useState(false);
+  return (
+    <ResumePreviewDialog
+      {...dialog}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button variant="outline" aria-label={name}>
+          {text.open}
+        </Button>
+      }
+    />
+  );
+}
+
+export function ResumePreviewDialog({
+  version,
+  company,
+  footer,
+  title,
+  open,
+  onOpenChange,
+  trigger,
+  onCloseAutoFocus,
+}: {
+  version: Tailoring;
+  company: string;
+  footer: ReactNode;
+  title?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Its own button; without one, `onCloseAutoFocus` places the focus as it closes. */
+  trigger?: ReactNode;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
   // A re-tailor that ends while the dialog is open shows its version here: said inside the
   // dialog (the page behind it is hidden from screen readers while it is open).
   const [shown, setShown] = useState(version.documentId);
@@ -52,16 +84,12 @@ export function ResumePreviewButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
+        onOpenChange(next);
         setNewer(false);
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline" aria-label={name}>
-          {text.open}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
+      <DialogContent {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}>
         <div className="grid gap-5 p-5 sm:p-8">
           <div className="flex flex-wrap-reverse items-start justify-between gap-3">
             <div className="grid gap-1">
@@ -88,19 +116,32 @@ export function ResumePreviewButton({
   );
 }
 
-/** The résumé, read for the dialog: a white page in the template's single column. */
-function ResumeSheet({ documentId }: { documentId: string }) {
+/** A ready version's résumé: once read, it is kept while the app is open (it never changes). */
+function useResumeFiles(documentId: string | undefined, read: boolean) {
   const api = useApi();
-  const files = useQuery({
+  return useQuery({
     queryKey: ['tailorings', 'resume', documentId],
-    queryFn: () => tailoringFiles(api, documentId),
-    // A ready version never changes: once read, it is kept while the page is open.
+    queryFn: () => tailoringFiles(api, documentId ?? ''),
+    enabled: read && documentId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
+}
+
+/**
+ * #854: whether the person has looked at a version since the app opened: its résumé was read, which
+ * only its Preview and Edit do. Nothing is stored: after a reload it is theirs to look at again.
+ */
+export function useLookedAt(documentId: string | undefined): boolean {
+  return useResumeFiles(documentId, false).data !== undefined;
+}
+
+/** The résumé, read for the dialog: a white page in the template's single column. */
+function ResumeSheet({ documentId }: { documentId: string }) {
+  const files = useResumeFiles(documentId, true);
   return (
     <QueryRegion
       query={files}

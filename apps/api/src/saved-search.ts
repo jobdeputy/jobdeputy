@@ -78,7 +78,10 @@ export const SAVED_SEARCH_INPUT = {
 
 /** A call's filters: what `SAVED_SEARCH_INPUT` takes, and the rest of the catalog's search. */
 export type SearchCall = z.infer<z.ZodObject<typeof SAVED_SEARCH_INPUT>> &
-  Pick<CatalogSearch, 'family' | 'remote' | 'sponsor' | 'offset' | 'limit'>;
+  Pick<
+    CatalogSearch,
+    'family' | 'remote' | 'workplace' | 'employmentType' | 'sponsor' | 'offset' | 'limit'
+  >;
 
 /** What the person saved: their settings, and their active target roles. */
 export interface SavedWants {

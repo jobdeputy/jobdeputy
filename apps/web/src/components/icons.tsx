@@ -22,6 +22,26 @@ export function PersonIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** A sun: Today in the menu. */
+export function SunIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${className}`}
+    >
+      <circle cx="12" cy="12" r="3.75" />
+      <path d="M12 3.25v2M12 18.75v2M3.25 12h2M18.75 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M5.8 18.2l1.4-1.4M16.8 7.2l1.4-1.4" />
+    </svg>
+  );
+}
+
 /** A pencil: a group's Edit button on the Profile page. */
 export function EditIcon({ className = 'size-4' }: { className?: string }) {
   return (
