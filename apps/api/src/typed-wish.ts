@@ -215,9 +215,14 @@ export function readWish(
   const understood: Understood = {};
   let rest = spaced(typed);
   const take = (words: RegExp): boolean => {
-    const without = spaced(rest.replace(words, ' '));
-    if (without === rest) return false;
-    rest = without;
+    const found = words.exec(rest);
+    if (!found) return false;
+    const before = rest.slice(0, found.index).trim();
+    const after = rest.slice(found.index + found[0].length).trim();
+    // One of two: "in Seattle or remote", "junior/mid". Half of it is not to be searched.
+    if (/(?:\b(?:or|and)|[&/])$/i.test(before) || /^(?:(?:or|and)\b|[&/])/i.test(after))
+      return false;
+    rest = spaced(`${before} ${after}`);
     return true;
   };
   if (take(SPONSORS)) understood.sponsor = 'sponsors';

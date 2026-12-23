@@ -107,6 +107,13 @@ describe('readWish (#890)', () => {
     'software engineer not fully remote',
     'software engineer not entry level',
     'software engineer not in Seattle',
+    // One thing or another: neither half alone.
+    'software engineer in Seattle or remote',
+    'software engineer in Portland or remote',
+    'software engineer remote or in Seattle',
+    'software engineer remote/hybrid',
+    'junior or senior software engineer',
+    'junior/mid software engineer',
     // Two places, or one we don't know.
     'software engineer in Seattle or Austin',
     'software engineer Seattle and Austin',
