@@ -547,11 +547,39 @@ describe('the catalog search (#608)', () => {
     expect(groups.slice(0, 10).every((one) => one.group === 0)).toBe(true);
     expect(groups.findLastIndex((one) => one.key === 'a')).toBe(29);
 
+    // Nothing else left: in turns.
+    expect(inOrder([...many(3, 0, 'a'), ...many(3, 0, 'b')]).map((one) => one.key)).toEqual([
+      'a',
+      'b',
+      'a',
+      'b',
+      'a',
+      'b',
+    ]);
+
     // Nothing else to show, or no employer's name: the order as it was.
     const alone = many(30, 0, 'a');
     expect(inOrder(alone)).toEqual(alone);
     const nameless = many(30, 0).map((one) => ({ ...one, key: undefined }));
     expect(inOrder(nameless)).toEqual(nameless);
+  });
+
+  it('puts 50,000 jobs a page apart without comparing each with every repeat (#967)', () => {
+    let reads = 0;
+    const jobs = Array.from({ length: 50_000 }, (_, at) => ({
+      at,
+      key: at < 10_000 ? 'one title' : `title ${at % 10 === 0 ? at % 700 : at}`,
+    }));
+    const shown = spread(
+      jobs,
+      () => true,
+      (job) => {
+        reads += 1;
+        return job.key;
+      },
+    );
+    expect(new Set(shown).size).toBe(jobs.length);
+    expect(reads).toBe(jobs.length);
   });
 
   it('leaves out words that only start like the one asked for (#966)', async () => {

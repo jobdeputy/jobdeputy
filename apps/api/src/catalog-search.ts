@@ -511,7 +511,7 @@ const startsAs = (have: string, word: string): boolean =>
 /**
  * #967: one title an employer posts in several cities, a page apart, so it does not fill the first
  * one. Each place in the order takes the first job whose title was not in the page before it, only
- * among jobs that match equally well; with none left, the first there is. Each stays a result.
+ * among jobs that match equally well; with none left, the repeats in turns. Each stays a result.
  */
 export function spread<T>(
   ranked: readonly T[],
@@ -519,42 +519,50 @@ export function spread<T>(
   keyOf: (one: T) => string | undefined,
 ): readonly T[] {
   const out: T[] = [];
+  const keys: (string | undefined)[] = [];
   const shownAt = new Map<string, number>();
-  const isFree = (one: T): boolean => {
-    const key = keyOf(one);
-    const at = key ? shownAt.get(key) : undefined;
-    return at === undefined || out.length - at >= SEARCH_PAGE;
-  };
-  const show = (one: T) => {
-    const key = keyOf(one);
+  const show = (one: T, key: string | undefined) => {
     if (key) shownAt.set(key, out.length);
     out.push(one);
+    keys.push(key);
   };
-  /** Repeats waiting for their place, in order; all match equally well. */
-  const held: T[] = [];
-  const showHeld = (at: number) => {
-    for (const one of held.splice(at, 1)) show(one);
+  /** Repeats waiting for their place, in order, by title: looked up, as there may be thousands. */
+  const held = new Map<string, { jobs: T[]; next: number }>();
+  const showHeld = (key: string): boolean => {
+    const waiting = held.get(key);
+    const one = waiting?.jobs[waiting.next];
+    if (waiting === undefined || one === undefined) return false;
+    waiting.next += 1;
+    if (waiting.next === waiting.jobs.length) held.delete(key);
+    show(one, key);
+    return true;
   };
-  /** One may be free again only when the title shown a page ago is among them. */
+  /** Only the title shown a page ago, and not since, can have its place again. */
   const showFreed = () => {
     for (;;) {
-      const old = out[out.length - SEARCH_PAGE];
-      const key = old === undefined || held.length === 0 ? undefined : keyOf(old);
-      const at = key ? held.findIndex((one) => keyOf(one) === key && isFree(one)) : -1;
-      if (at < 0) return;
-      showHeld(at);
+      const at = out.length - SEARCH_PAGE;
+      const key = keys[at];
+      if (!key || shownAt.get(key) !== at || !showHeld(key)) return;
     }
   };
+  /** With nothing else left: in turns, the title shown longest ago first. */
   const showRest = () => {
-    while (held.length > 0) showHeld(Math.max(0, held.findIndex(isFree)));
+    const turns = [...held.keys()].sort((a, b) => (shownAt.get(a) ?? 0) - (shownAt.get(b) ?? 0));
+    while (held.size > 0) for (const key of turns) showHeld(key);
   };
   let before: T | undefined;
   for (const one of ranked) {
     if (before !== undefined && !equal(before, one)) showRest();
     before = one;
     showFreed();
-    if (isFree(one)) show(one);
-    else held.push(one);
+    const key = keyOf(one);
+    const at = key ? shownAt.get(key) : undefined;
+    if (!key || at === undefined || out.length - at >= SEARCH_PAGE) show(one, key);
+    else {
+      const waiting = held.get(key);
+      if (waiting) waiting.jobs.push(one);
+      else held.set(key, { jobs: [one], next: 0 });
+    }
   }
   showRest();
   return out;
