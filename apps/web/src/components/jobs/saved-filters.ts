@@ -1,10 +1,10 @@
-import { copy, fill, plural } from '@/copy/index.ts';
-import type { SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
+import { copy, fill, perPeriod, plural } from '@/copy/index.ts';
+import type { MinPay, SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
 
-const { filters: text, sponsorNames } = copy.searchPage.role;
+const { filters: text, moreRoles, sponsorNames } = copy.searchPage.role;
 const names = copy.profilePage.search;
 
-/** How many places, or words left out, are named before the rest are only counted. */
+/** How many roles, places, or words left out, are named before the rest are only counted. */
 const NAMED = 3;
 
 const lower = (word: string) => word.toLocaleLowerCase(copy.locale);
@@ -22,6 +22,15 @@ function countryName(code: string): string {
 function few(items: string[], more: { one: string; other: string }): string[] {
   const rest = items.length - NAMED;
   return rest > 0 ? [...items.slice(0, NAMED), plural(more, rest)] : items;
+}
+
+/** The lowest pay wanted: "pay from 120,000 USD a year". */
+function payText({ amount, currency, period }: MinPay): string {
+  return fill(text.pay, {
+    amount: new Intl.NumberFormat(copy.locale).format(amount),
+    currency,
+    period: perPeriod(period),
+  });
 }
 
 /**
@@ -49,8 +58,20 @@ function placeNames(places: readonly string[], countries: readonly string[]): st
 }
 
 /**
+ * #919: the saved target roles a search was for, by title: the first three, and how many more
+ * ("Nurse, Midwife, Carer and 2 more"); undefined when it was for none.
+ */
+export function savedRolesText(saved: SavedFilters | undefined): string | undefined {
+  const titles = [...new Set((saved?.roles ?? []).map((role) => role.title).filter(Boolean))];
+  if (titles.length === 0) return undefined;
+  const list = titles.slice(0, NAMED).join(', ');
+  const rest = titles.length - NAMED;
+  return rest > 0 ? fill(moreRoles, { list, count: String(rest) }) : list;
+}
+
+/**
  * #875: the saved filters a search by typed words used, in one line's words ("Remote, United
- * States, senior"); undefined when it used none.
+ * States, senior"), without the target roles (`savedRolesText`); undefined when it used none.
  */
 export function savedFiltersText(saved: SavedFilters | undefined): string | undefined {
   if (!saved) return undefined;
@@ -60,15 +81,7 @@ export function savedFiltersText(saved: SavedFilters | undefined): string | unde
     ...few(placeNames(saved.places ?? [], saved.countries ?? []), text.morePlaces),
     ...(saved.employmentTypes ?? []).map((each) => lower(names.typeNames[each] ?? each)),
     ...(saved.levels ?? []).map((each) => lower(names.levelNames[each] ?? each)),
-    ...(minPay
-      ? [
-          fill(text.pay, {
-            amount: new Intl.NumberFormat(copy.locale).format(minPay.amount),
-            currency: minPay.currency,
-            period: names.periods[minPay.period] ?? minPay.period,
-          }),
-        ]
-      : []),
+    ...(minPay ? [payText(minPay)] : []),
     ...(saved.sponsorsOnly ? [lower(sponsorNames.sponsors ?? '')] : []),
     ...few(
       (saved.excludeWords ?? []).map((word) => fill(text.without, { word })),
@@ -79,18 +92,18 @@ export function savedFiltersText(saved: SavedFilters | undefined): string | unde
 }
 
 /**
- * #890: what was read out of the words typed ("Hybrid · Mid-level · Contract · Seattle"), in the
- * same words as the saved filters; undefined when nothing was. What this page has no words for is
- * not named, rather than shown as a code.
+ * #890: what was read out of the words typed ("Hybrid", "Mid-level", "Contract", "Seattle"), in the
+ * same words as the saved filters; empty when nothing was. What this page has no words for is not
+ * named, rather than shown as a code.
  */
-export function understoodText(read: Understood | undefined): string | undefined {
+export function understoodParts(read: Understood | undefined): string[] {
   const workplace = read?.remote ? 'remote' : read?.workplace;
-  const parts = [
+  return [
     workplace && names.workplaceNames[workplace],
     read?.level && names.levelNames[read.level],
     read?.employmentType && names.typeNames[read.employmentType],
+    read?.minPay && payText(read.minPay),
     read?.place,
     read?.sponsor && sponsorNames[read.sponsor],
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : undefined;
+  ].flatMap((part) => part || []);
 }

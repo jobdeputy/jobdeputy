@@ -32,3 +32,9 @@ export function plural(
   const form = new Intl.PluralRules(copy.locale).select(count);
   return fill(forms[form] ?? forms.other, { count: String(count) });
 }
+
+/** What a pay is for: "a year", "an hour"; a period with no words here is shown as given. */
+export function perPeriod(period: string): string {
+  const { periods, otherPeriod } = copy.profilePage.search;
+  return periods[period] ?? fill(otherPeriod, { period });
+}

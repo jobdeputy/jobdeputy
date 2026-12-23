@@ -37,8 +37,8 @@ export const FIND_MAX_CHARS = BROUGHT_LIMITS.descriptionChars + MAX_URL_LENGTH;
 const LONG_TEXT_CHARS = 200;
 const MANY_LINES = 4;
 const ROLE_MAX_CHARS = 80;
-/** #890: a whole wish is one too: "remote entry level … in San Francisco with visa sponsorship". */
-const ROLE_MAX_WORDS = 11;
+/** #890, #919: a whole wish is one too: "hybrid mid level … in Seattle with visa sponsorship $150k". */
+const ROLE_MAX_WORDS = 14;
 const TITLE_MAX_CHARS = 100;
 const TITLE_MAX_WORDS = 12;
 

@@ -1747,14 +1747,28 @@ export function createFakeApi({
         if (/unavailable/i.test(words)) {
           throw new ApiError('server', { status: 503, code: 'catalog-unavailable' });
         }
-        const { rest, understood } = readWish(words);
-        const all = /nurse/i.test(words) ? [] : openJobsFor(rest);
-        const next = offset + OPEN_JOBS_PAGE;
+        // #902: a misspelled word is put right (the API: only when the words typed find nothing).
+        const right = words
+          .replace(/\bsofware\b/gi, 'software')
+          .replace(/\benginer\b/gi, 'engineer');
+        const { rest, understood: read, namesNoWork } = readWish(right);
+        const understood = right === words ? read : { ...read, query: rest };
         const [settings, { roles: mine }, profile] = await Promise.all([
           this.request<Record<string, unknown>>('GET', '/me/preferences/search'),
-          this.request<{ roles: { locations?: FakePlace[] }[] }>('GET', '/me/roles'),
+          this.request<{ roles: { title: string; active: boolean; locations?: FakePlace[] }[] }>(
+            'GET',
+            '/me/roles',
+          ),
           this.request<{ location?: FakePlace }>('GET', '/me/profile').catch(() => undefined),
         ]);
+        // #916: words that name no kind of work are searched for the saved target roles, if any.
+        const titles = namesNoWork
+          ? mine.filter((role) => role.active).map((role) => role.title)
+          : [];
+        const all = /nurse/i.test(words)
+          ? []
+          : openJobsFor(titles[0] ?? (namesNoWork ? 'Engineer' : rest));
+        const next = offset + OPEN_JOBS_PAGE;
         return {
           jobs: all.slice(offset, next),
           total: all.length,
@@ -1768,6 +1782,7 @@ export function createFakeApi({
               ...(profile?.location ? [{ country: profile.location.country }] : []),
             ],
             understood,
+            titles,
           ),
         } as T;
       }
@@ -2290,7 +2305,12 @@ function openJobsFor(words: string) {
  * #890: what is read out of the words typed, and the rest of them: a few of the API's rules
  * (`apps/api/src/typed-wish.ts`), any words after "in" being the place.
  */
-function readWish(words: string): { rest: string; understood?: Understood } {
+function readWish(words: string): {
+  rest: string;
+  understood?: Understood;
+  /** #916: "remote jobs": what is left names no kind of work. */
+  namesNoWork?: true;
+} {
   const understood: Understood = {};
   let rest = words;
   const take = (pattern: RegExp) => {
@@ -2307,34 +2327,47 @@ function readWish(words: string): { rest: string; understood?: Understood } {
   if (take(/\bcontract\b/i)) understood.employmentType = 'contract';
   else if (take(/\bpart[ -]time\b/i)) understood.employmentType = 'part_time';
   else if (take(/\bfull[ -]time\b/i)) understood.employmentType = 'full_time';
+  // #921: "$150k", a year, or "$45 an hour".
+  const pay = take(/\$(\d+)(k| an hour)\b/i);
+  if (pay) {
+    const yearly = pay[2]?.toLowerCase() === 'k';
+    understood.minPay = {
+      amount: Number(pay[1]) * (yearly ? 1000 : 1),
+      currency: 'USD',
+      period: yearly ? 'year' : 'hour',
+    };
+  }
   const place = take(/ in ([\p{L} ,]+)$/iu)?.[1];
   if (place) understood.place = place.split(',', 1)[0] ?? place;
-  // Nothing but such words: searched as typed.
-  if (Object.keys(understood).length === 0 || /^(?:jobs?|roles?)?$/i.test(rest)) {
-    return { rest: words };
-  }
-  return { rest, understood };
+  if (Object.keys(understood).length === 0) return { rest: words };
+  return {
+    rest,
+    understood,
+    ...(/^(?:jobs?|roles?)?$/i.test(rest) ? { namesNoWork: true } : {}),
+  };
 }
 
 /**
  * #875: the saved filters used, as the API names them (`apps/api/src/saved-search.ts`): not those
- * whose kind was typed.
+ * whose kind was typed, and the target roles only when given (#916).
  */
 function openJobsFilters(
   saved: Record<string, unknown>,
   home: FakePlace[],
   typed: Understood = {},
+  titles: string[] = [],
 ) {
   const own = (saved.locations ?? []) as FakePlace[];
   const locations = typed.place ? [] : own.length > 0 ? own : home;
   const all = {
+    roles: titles.map((title) => ({ title })),
     countries: [...new Set(locations.map((place) => place.country))],
     places: [
       ...new Set(locations.map((p) => [p.city, p.region, p.country].filter(Boolean).join(', '))),
     ],
     workplace: typed.remote || typed.workplace ? undefined : saved.workplace,
     employmentTypes: typed.employmentType ? undefined : saved.employmentTypes,
-    minPay: saved.minSalary,
+    minPay: typed.minPay ? undefined : saved.minSalary,
     levels: typed.level ? undefined : saved.seniority,
     excludeWords: saved.excludeKeywords,
     sponsorsOnly: (!typed.sponsor && saved.sponsorsOnly) || undefined,

@@ -1396,15 +1396,20 @@ export const en = {
       none: 'No open jobs for “{words}” right now. Try other words, or paste a company’s careers page.',
       /** Some of the jobs held couldn't be read. */
       partial: 'Some jobs couldn’t be read just now, so there may be more.',
+      /** #919: the words typed found nothing, and these, with the spelling put right, did. */
+      corrected: 'Showing jobs for “{corrected}”. You typed “{words}”.',
       /** #890: what was read out of the words typed; {list}: "Remote · Junior · Seattle". */
       understood: 'Read as: {list}',
       /** Jobs whose text or employer's record says so, by the API's name for the filter. */
       sponsorNames: { sponsors: 'Sponsors visas' } as Record<string, string>,
-      /** What the person saved that the search used; {list}: "Remote, United States, senior". */
+      /** #919: the saved target roles searched for, when the words typed name no kind of work. */
+      roles: 'Searched for your target roles: {list}.',
+      moreRoles: '{list} and {count} more',
+      /** What else the person saved that the search used; {list}: "Remote, United States, senior". */
       filters: {
         line: 'Using your saved filters: {list}.',
         change: 'Change them',
-        pay: 'pay from {amount} {currency} a {period}',
+        pay: 'pay from {amount} {currency} {period}',
         without: 'without “{word}”',
         morePlaces: { one: '{count} more place', other: '{count} more places' },
         moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
@@ -3850,8 +3855,8 @@ export const en = {
         title: 'Places and pay',
         places: 'Places',
         pay: 'Lowest pay',
-        payValue: '{amount} {currency} a {period}',
-        payLabel: 'Lowest pay ({currency} a {period})',
+        payValue: '{amount} {currency} {period}',
+        payLabel: 'Lowest pay ({currency} {period})',
         payHint: 'Jobs that say they pay less are kept out. Leave it empty for any pay.',
         payInvalid: 'Enter the pay as a number, such as 120000.',
         defaultCurrency: 'USD',
@@ -3881,7 +3886,10 @@ export const en = {
         internship: 'Internship',
         temporary: 'Temporary',
       } as Record<string, string>,
-      periods: { year: 'year', month: 'month', hour: 'hour' } as Record<string, string>,
+      /** What a pay is for, as `perPeriod` (copy/index.ts) says it. */
+      periods: { year: 'a year', month: 'a month', hour: 'an hour' } as Record<string, string>,
+      /** One newer than this page. */
+      otherPeriod: 'a {period}',
     },
     preferences: {
       title: 'Job preferences',
