@@ -1,4 +1,9 @@
-import { DEFAULT_DESIGN, DESIGN_IDS, type DesignId } from '@jobdeputy/shared/document-designs';
+import {
+  DEFAULT_DESIGN,
+  DESIGN_IDS,
+  type DesignId,
+  designFor,
+} from '@jobdeputy/shared/document-designs';
 import type { ResumeBlock } from '@jobdeputy/shared/resume';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PandaPose } from '@/components/deputy/panda.tsx';
@@ -13,8 +18,10 @@ import {
   FileGlyph,
   HowSteps,
   LOG_STEP_MS,
+  PrivacyNote,
   ResumeDrop,
   StepTitle,
+  TemplateGallery,
   ToolFaq,
   ToolHero,
 } from '@/components/public/tool-page.tsx';
@@ -22,12 +29,14 @@ import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
-import { templateBlocks, templateText } from '@/lib/resume-template.ts';
+import { fileName } from '@/lib/file-name.ts';
+import { orderSections, templateBlocks, templateText } from '@/lib/resume-template.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumeTemplatesPage;
 const SAMPLE = text.sample.join('\n');
+const SAMPLE_BLOCKS = templateBlocks(SAMPLE);
 
 type Moment = keyof typeof text.deputy;
 const POSE: Record<Moment, PandaPose> = {
@@ -169,48 +178,6 @@ function VersionsScene() {
   );
 }
 
-/** Under the tool until a template is open: the three designs, each showing the sample. */
-function Gallery({ onPick }: { onPick: (design: DesignId) => void }) {
-  const blocks = useMemo(() => templateBlocks(SAMPLE), []);
-  return (
-    <section aria-labelledby="resume-gallery" className="grid gap-4">
-      <h2
-        id="resume-gallery"
-        className="m-0 text-center text-sm font-[680] tracking-[0.08em] uppercase"
-      >
-        {text.galleryLabel}
-      </h2>
-      <ul className="m-0 grid list-none gap-5 p-0 md:grid-cols-3">
-        {DESIGN_IDS.map((id) => (
-          <li key={id} className="grid gap-3">
-            <div
-              aria-hidden="true"
-              inert
-              className="resume-thumb h-[330px] overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
-            >
-              <ResumeSheet
-                blocks={blocks}
-                design={id}
-                label={text.designs[id].name}
-                className="resume-thumb-sheet"
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="grid">
-                <span className="font-[680]">{text.designs[id].name}</span>
-                <span className="text-sm text-muted-foreground">{text.designs[id].line}</span>
-              </span>
-              <Button type="button" variant="outline" onClick={() => onPick(id)}>
-                {fill(text.galleryUse, { design: text.designs[id].name })}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** Step 1's scene: the résumé, read on the device. */
 function FileScene() {
   return (
@@ -298,6 +265,15 @@ export function ResumeTemplatesPage({
   const form = useId();
 
   const blocks = useMemo(() => (body === null ? [] : templateBlocks(body)), [body]);
+  const ordered = useMemo(
+    () => orderSections(blocks, designFor(design).sections),
+    [blocks, design],
+  );
+  const word = async () => {
+    const { downloadDocx, resumeDocx } = await import('@/lib/document-docx.ts');
+    const name = blocks.find((b) => b.kind === 'name')?.text ?? 'resume';
+    await downloadDocx(resumeDocx(ordered, design), fileName(name, 'resume'));
+  };
 
   // Once shown, the résumé comes into view and takes the focus (on opening, not on each edit).
   const shown = body !== null;
@@ -422,6 +398,16 @@ export function ResumeTemplatesPage({
           </div>
         </form>
       </ToolHero>
+      <PrivacyNote
+        line={copy.toolPrivacy.resume}
+        onClear={() => {
+          window.clearTimeout(timer.current);
+          setWorking(false);
+          remove();
+          setBody(null);
+          setSample(false);
+        }}
+      />
 
       <div ref={result} aria-live="polite">
         {body !== null ? (
@@ -464,6 +450,9 @@ export function ResumeTemplatesPage({
                 <Button size="lg" onClick={() => window.print()}>
                   {text.print}
                 </Button>
+                <Button size="lg" variant="outline" onClick={() => void word()}>
+                  {text.word}
+                </Button>
                 <Button size="lg" variant="outline" onClick={again}>
                   {text.startAgain}
                 </Button>
@@ -477,14 +466,29 @@ export function ResumeTemplatesPage({
               <p className="m-0 text-xs text-muted-foreground">{text.printHint}</p>
             </div>
             <ResumeSheet
-              blocks={blocks}
+              blocks={ordered}
               design={design}
               label={text.previewLabel}
               className="print-sheet order-first mx-auto lg:order-none"
             />
           </section>
         ) : (
-          <Gallery onPick={pick} />
+          <TemplateGallery
+            id="resume-gallery"
+            kind="resume"
+            ids={DESIGN_IDS}
+            text={text}
+            names={text.designs}
+            sheet={(id) => (
+              <ResumeSheet
+                blocks={orderSections(SAMPLE_BLOCKS, designFor(id).sections)}
+                design={id}
+                label={text.designs[id].name}
+                className="thumb-sheet"
+              />
+            )}
+            onUse={pick}
+          />
         )}
       </div>
       <DeputyThinks id="resume-templates-think" text={text} />

@@ -4748,6 +4748,18 @@ export const en = {
    * and the job post (lib/cover-letter-draft.ts). Each tone's sentences have `{slots}`; a sentence
    * whose fact the résumé or post lacks is left out, and what only the person knows is a `[gap]`.
    */
+  /** #773, #602, #561: what each free tool keeps, where and for how long; Clear my data wipes it. */
+  toolPrivacy: {
+    label: 'Your privacy',
+    ats: 'Your résumé and the job post stay in this tab and are never sent. We only count your free checks, on this device.',
+    coverLetter:
+      'Your résumé, the job post and your letter stay in this tab and are never sent. We only count your free letters, on this device.',
+    resume: 'Your résumé stays in this tab and is never sent. Nothing is counted or kept.',
+    handOver:
+      'Sign up from here and they wait in this tab for 30 minutes at most, to finish once you’re in.',
+    clear: 'Clear my data',
+    cleared: 'Cleared from this tab',
+  },
   /** #602: the free résumé templates page (`/resume-templates`), no AI, in the ATS checker's look. */
   resumeTemplatesPage: {
     tabTitle: 'Free ATS résumé templates',
@@ -4776,16 +4788,24 @@ export const en = {
     stepDesign: 'Pick a design',
     designLabel: 'Design',
     designs: {
-      classic: { name: 'Classic', line: 'Plain and timeless.' },
-      modern: { name: 'Modern', line: 'A green name and a thin rule.' },
-      compact: { name: 'Compact', line: 'More on one page.' },
+      classic: { name: 'Classic', line: 'Arial, plain and timeless.' },
+      modern: { name: 'Modern', line: 'Calibri, a green name and thin rules.' },
+      compact: { name: 'Compact', line: 'Georgia, more on one page.' },
+      executive: { name: 'Executive', line: 'Cambria, a centred header in navy.' },
+      student: { name: 'Student', line: 'Calibri, Education first.' },
+      technical: { name: 'Technical', line: 'Verdana, Skills first.' },
     },
     makeMine: 'Use my résumé',
     makeSample: 'Start from a sample',
     note: 'Free, no sign-up. Nothing leaves your device.',
     /** Under the tool, until a template is open: the three designs, each with the sample. */
     galleryLabel: 'The templates',
+    galleryLine: 'Use one with your own résumé, or download its sample to edit in Word.',
     galleryUse: 'Use {design}',
+    galleryFile: 'Download the {design} sample as {format}',
+    galleryWord: 'Word',
+    galleryPdf: 'PDF',
+    word: 'Download Word',
     previewLabel: 'Your résumé',
     editLabel: 'Edit the text',
     editHint:
@@ -5037,9 +5057,26 @@ export const en = {
     designLabel: 'Design',
     /** #773, #602: the shared designs (packages/shared document-designs.ts). */
     designs: {
-      classic: { name: 'Classic', line: 'Arial, quiet and plain.' },
-      modern: { name: 'Modern', line: 'Calibri, a green rule under your name.' },
-      compact: { name: 'Compact', line: 'Georgia, tighter spacing, name in capitals.' },
+      classic: { name: 'Classic', line: 'Arial, plain and timeless.' },
+      modern: { name: 'Modern', line: 'Calibri, a green name and thin rules.' },
+      compact: { name: 'Compact', line: 'Georgia, more on one page.' },
+      executive: { name: 'Executive', line: 'Cambria, a centred header in navy.' },
+      student: { name: 'Student', line: 'Calibri, Education first.' },
+      technical: { name: 'Technical', line: 'Verdana, Skills first.' },
+    },
+    /** A made-up letter (synthetic data only), the sample in every template's stored files. */
+    sampleLetter: {
+      name: 'Sam Example',
+      email: 'sam@example.com',
+      phone: '+1 555 0100',
+      link: 'linkedin.com/in/sam-example',
+      company: 'Acme',
+      role: 'Backend Engineer',
+      paragraphs: [
+        'I am writing to apply for the Backend Engineer position at Acme. My experience matches what the role asks for, and I would welcome the chance to contribute.',
+        'In my current role as Senior Backend Engineer, I built the shipment tracking API in TypeScript, serving 2 million requests a day, and cut report times from 40 to 6 minutes by moving batch jobs to PostgreSQL.',
+        'Thank you for considering my application. I would welcome the opportunity to discuss how I could contribute to Acme.',
+      ],
     },
     previewLabel: 'Your letter',
     editLabel: 'Paragraph {n}',
@@ -5066,6 +5103,13 @@ export const en = {
     fromAts: 'Write a cover letter for this job',
     /** Under the tool, until a letter is written: a faded example of one. */
     sampleLabel: 'What you’ll get',
+    galleryLabel: 'The templates',
+    galleryLine: 'Pick one for your letter, or download its sample to edit in Word.',
+    galleryUse: 'Use {design}',
+    galleryFile: 'Download the {design} sample as {format}',
+    galleryWord: 'Word',
+    galleryPdf: 'PDF',
+    word: 'Download Word',
     featuresEyebrow: 'What goes in',
     featuresTitle: 'What your deputy writes',
     featuresLine: 'A letter a recruiter reads in a minute, built only from what is true.',

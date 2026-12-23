@@ -19,8 +19,10 @@ import {
   HowSteps,
   LimitCard,
   LOG_STEP_MS,
+  PrivacyNote,
   ResumeDrop,
   StepTitle,
+  TemplateGallery,
   ToolFaq,
   ToolHero,
 } from '@/components/public/tool-page.tsx';
@@ -39,12 +41,13 @@ import {
   type Tone,
   usedCoverLetters,
 } from '@/lib/cover-letter-draft.ts';
+import { fileName } from '@/lib/file-name.ts';
+import { keepHandOver, takeHandOver } from '@/lib/tool-hand-over.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.coverLetterPage;
 /** A letter waiting for a sign-up, or carried over from the ATS checker: this tab only. */
-const PENDING = 'jobdeputy.cover-letter-pending';
 
 type Moment = keyof typeof text.deputy;
 const POSE: Record<Moment, PandaPose> = {
@@ -58,22 +61,12 @@ const POSE: Record<Moment, PandaPose> = {
 };
 type Pending = { resume: string; resumeName: string; job: string };
 
-/** Keeps a résumé and post for this tab (the ATS checker's hand-over, or a sign-up). */
+/** Keeps a résumé and post for this tab, for 30 minutes at most (lib/tool-hand-over.ts). */
 export function keepCoverLetterPending(pending: Pending) {
-  try {
-    sessionStorage.setItem(PENDING, JSON.stringify(pending));
-  } catch {
-    // Storage unavailable: nothing carried over.
-  }
+  keepHandOver('coverLetter', pending);
 }
 function takePending(): Pending | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING);
-    sessionStorage.removeItem(PENDING);
-    return raw ? (JSON.parse(raw) as Pending) : null;
-  } catch {
-    return null;
-  }
+  return takeHandOver<Pending>('coverLetter');
 }
 
 /** The letter as text, its gaps marked, so a gap never looks finished (words, not colour alone). */
@@ -97,13 +90,22 @@ function Marked({ paragraph }: { paragraph: string }) {
 }
 
 /** The letter on a page in the chosen design: what Download PDF prints. */
-function LetterSheet({ letter, design }: { letter: CoverLetter; design: DesignId }) {
+function LetterSheet({
+  letter,
+  design,
+  className = 'print-sheet mx-auto',
+}: {
+  letter: CoverLetter;
+  design: DesignId;
+  /** The page's own letter prints (`print-sheet`); a gallery's small copy doesn't. */
+  className?: string;
+}) {
   const d = designFor(design);
   return (
     <article
       aria-label={text.previewLabel}
       data-design={d.id}
-      className="cover-letter-sheet print-sheet mx-auto w-full max-w-[8.5in] rounded-md shadow-panel"
+      className={cn('cover-letter-sheet w-full max-w-[8.5in] rounded-md shadow-panel', className)}
     >
       {letterBlocks(letter).map((block, i) => {
         const key = `${block.kind}-${i}`;
@@ -240,39 +242,18 @@ function WrittenScene() {
   );
 }
 
-/** Under the tool before a letter is written: a faded example, so the visitor sees what comes. */
-function Sample() {
-  return (
-    <section aria-labelledby="cover-letter-sample" className="grid gap-3">
-      <h2
-        id="cover-letter-sample"
-        className="m-0 text-center text-sm font-[680] tracking-[0.08em] uppercase"
-      >
-        {text.sampleLabel}
-      </h2>
-      <div className="relative overflow-hidden rounded-[28px]">
-        <div
-          aria-hidden="true"
-          inert
-          className="grid gap-3 border border-line-soft bg-white/90 p-6 blur-[2px] select-none sm:p-10"
-        >
-          <div className="h-5 w-48 rounded-full bg-green/40" />
-          <div className="h-3 w-80 max-w-full rounded-full bg-ink/10" />
-          <div className="mt-3 h-3 w-40 rounded-full bg-ink/15" />
-          {[0, 1, 2].map((n) => (
-            <div key={n} className="grid gap-2 pt-2">
-              <div className="h-3 w-full rounded-full bg-ink/10" />
-              <div className="h-3 w-11/12 rounded-full bg-ink/10" />
-              <div
-                className={cn('h-3 rounded-full', n === 1 ? 'w-1/2 bg-sun' : 'w-3/4 bg-ink/10')}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
+/** The sample letter every template's gallery card shows (synthetic data only). */
+const SAMPLE_LETTER: CoverLetter = {
+  contact: {
+    name: text.sampleLetter.name,
+    email: text.sampleLetter.email,
+    phone: text.sampleLetter.phone,
+    links: [text.sampleLetter.link],
+  },
+  company: text.sampleLetter.company,
+  jobTitle: text.sampleLetter.role,
+  paragraphs: [...text.sampleLetter.paragraphs],
+} as CoverLetter;
 
 /**
  * #773: the free cover letter (`/cover-letter`), in the ATS checker's look and from its parts
@@ -422,6 +403,14 @@ export function CoverLetterPage({
       paragraphs: paragraphs.length > 0 ? paragraphs : [''],
     } as CoverLetter;
   }, [draft, paragraphs, company, role]);
+  const word = async () => {
+    if (!letter) return;
+    const { downloadDocx, letterDocx } = await import('@/lib/document-docx.ts');
+    await downloadDocx(
+      letterDocx(letterBlocks(letter), design),
+      fileName(letter.contact.name, 'cover-letter'),
+    );
+  };
   const gaps = gapsIn([...paragraphs, letter?.contact.name ?? '']);
   const left = Math.max(0, FREE_COVER_LETTERS - used);
   const moment: Moment = limit
@@ -544,6 +533,19 @@ export function CoverLetterPage({
           </div>
         </form>
       </ToolHero>
+      <PrivacyNote
+        line={copy.toolPrivacy.coverLetter}
+        handOver
+        onClear={() => {
+          window.clearTimeout(timer.current);
+          setWorking(false);
+          remove();
+          setJob('');
+          setParagraphs([]);
+          setCompany('');
+          setRole('');
+        }}
+      />
 
       <div ref={result} aria-live="polite">
         {limit ? (
@@ -599,9 +601,10 @@ export function CoverLetterPage({
                   <textarea
                     value={paragraph}
                     rows={4}
-                    onChange={(event) =>
-                      setParagraphs((all) => all.map((p, j) => (j === i ? event.target.value : p)))
-                    }
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setParagraphs((all) => all.map((p, j) => (j === i ? value : p)));
+                    }}
                     className="rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
@@ -619,6 +622,9 @@ export function CoverLetterPage({
                 <Button size="lg" onClick={() => window.print()}>
                   {text.print}
                 </Button>
+                <Button size="lg" variant="outline" onClick={() => void word()}>
+                  {text.word}
+                </Button>
                 <Button size="lg" variant="outline" onClick={() => void copyText()}>
                   {copied ? text.copied : text.copyText}
                 </Button>
@@ -631,7 +637,22 @@ export function CoverLetterPage({
             <LetterSheet letter={letter} design={design} />
           </section>
         ) : (
-          <Sample />
+          <TemplateGallery
+            id="cover-letter-gallery"
+            kind="letter"
+            ids={DESIGN_IDS}
+            text={text}
+            names={text.designs}
+            sheet={(id) => (
+              <LetterSheet letter={SAMPLE_LETTER} design={id} className="thumb-sheet" />
+            )}
+            onUse={(id) => {
+              setDesign(id);
+              const card = fileInput.current?.closest('form');
+              card?.scrollIntoView?.({ block: 'center' });
+              card?.querySelector<HTMLElement>('label, textarea')?.focus();
+            }}
+          />
         )}
       </div>
       <DeputyThinks id="cover-letter-think" text={text} />

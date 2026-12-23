@@ -11,7 +11,8 @@ import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.ts
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthMode } from '@/components/landing/auth-button.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { fill } from '@/copy/index.ts';
+import { copy, fill } from '@/copy/index.ts';
+import { clearHandOvers } from '@/lib/tool-hand-over.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -459,6 +460,140 @@ export function DeputyThinks({
       </ol>
       <p className="m-0 text-center text-sm text-muted-foreground">{text.thinkNote}</p>
     </section>
+  );
+}
+
+/**
+ * The six templates (#773, #602), each as a small live copy of its sample with its name, and
+ * three ways to use it: Use (fills the tool above), or the stored sample as a Word or PDF file
+ * (`/templates/<kind>-<id>.<ext>`, made by scripts/make-templates.ts from the same definitions).
+ */
+export function TemplateGallery<T extends string>({
+  id,
+  kind,
+  ids,
+  text,
+  names,
+  sheet,
+  onUse,
+}: {
+  id: string;
+  kind: 'resume' | 'letter';
+  ids: readonly T[];
+  text: {
+    galleryLabel: string;
+    galleryLine: string;
+    galleryUse: string;
+    galleryFile: string;
+    galleryWord: string;
+    galleryPdf: string;
+  };
+  names: Record<T, { name: string; line: string }>;
+  /** The template's sample, as a sheet the card shrinks. */
+  sheet: (template: T) => ReactNode;
+  onUse: (template: T) => void;
+}) {
+  return (
+    <section aria-labelledby={id} className="grid gap-4">
+      <div className="grid justify-items-center gap-1 text-center">
+        <h2 id={id} className="m-0 text-sm font-[680] tracking-[0.08em] uppercase">
+          {text.galleryLabel}
+        </h2>
+        <p className="m-0 text-sm text-muted-foreground">{text.galleryLine}</p>
+      </div>
+      <ul className="m-0 grid list-none gap-5 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        {ids.map((template) => {
+          const name = names[template].name;
+          const file = (format: 'docx' | 'pdf', label: string) => (
+            <a
+              href={`/templates/${kind}-${template}.${format}`}
+              download
+              aria-label={fill(text.galleryFile, { design: name, format: label })}
+              className="rounded-full border border-line px-3 py-1.5 text-sm font-semibold hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {label}
+            </a>
+          );
+          return (
+            <li key={template} data-template={template} className="grid content-start gap-3">
+              <div
+                aria-hidden="true"
+                inert
+                className="h-[300px] overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
+              >
+                {sheet(template)}
+              </div>
+              <div className="grid gap-2">
+                <span className="grid">
+                  <span className="font-[680]">{name}</span>
+                  <span className="text-sm text-muted-foreground">{names[template].line}</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" onClick={() => onUse(template)}>
+                    {fill(text.galleryUse, { design: name })}
+                  </Button>
+                  {file('docx', text.galleryWord)}
+                  {file('pdf', text.galleryPdf)}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * What the tool keeps, where and for how long, and Clear my data (agreed on #773): the page's
+ * résumé, post and result are dropped, and every hand-over this tab holds (lib/tool-hand-over.ts).
+ */
+export function PrivacyNote({
+  line,
+  handOver = false,
+  onClear,
+}: {
+  line: string;
+  /** The tool hands over across a sign-up (the ATS checker, the cover letter). */
+  handOver?: boolean;
+  onClear: () => void;
+}) {
+  const text = copy.toolPrivacy;
+  const [cleared, setCleared] = useState(false);
+  return (
+    <aside
+      aria-label={text.label}
+      className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-2xl border border-line-soft bg-white/70 px-4 py-3 text-xs text-muted-foreground"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 fill-none stroke-green stroke-2"
+      >
+        <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+      <p className="m-0 min-w-0 flex-1 basis-60">
+        <span className="font-[680] text-ink">{text.label}: </span>
+        {line}
+        {handOver && ` ${text.handOver}`}
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          clearHandOvers();
+          onClear();
+          setCleared(true);
+          window.setTimeout(() => setCleared(false), 4000);
+        }}
+        className="cursor-pointer font-[680] text-ink underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        {text.clear}
+      </button>
+      <span role="status" className="basis-full empty:hidden">
+        {cleared ? text.cleared : ''}
+      </span>
+    </aside>
   );
 }
 

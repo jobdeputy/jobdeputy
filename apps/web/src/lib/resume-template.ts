@@ -101,10 +101,41 @@ export function templateBlocks(text: string): ResumeBlock[] {
 export function templateText(blocks: readonly ResumeBlock[]): string {
   const out: string[] = [];
   for (const block of blocks) {
-    if (block.kind === 'heading') out.push('', block.text.toUpperCase());
+    // A heading an ATS knows stays as written (it is found again); any other goes in capitals.
+    if (block.kind === 'heading')
+      out.push('', HEADINGS.test(block.text) ? block.text : block.text.toUpperCase());
     else if (block.kind === 'bullet') out.push(`• ${block.text}`);
     else if (block.kind === 'skills') out.push(`${block.group}: ${block.items}`);
     else out.push(block.text);
   }
   return out.join('\n').trim();
+}
+
+const FIRST: Record<'education-first' | 'skills-first', RegExp> = {
+  'education-first': /education/i,
+  'skills-first': /skills|expertise/i,
+};
+
+/**
+ * The template's order of sections (#602): as written, or one kind moved up to follow the
+ * header and the summary (Education for Student, Skills for Technical). Only moved, never dropped.
+ */
+export function orderSections(
+  blocks: readonly ResumeBlock[],
+  order: 'as-written' | 'education-first' | 'skills-first',
+): ResumeBlock[] {
+  if (order === 'as-written') return [...blocks];
+  const start = blocks.findIndex((b) => b.kind === 'heading');
+  if (start < 0) return [...blocks];
+  const header = blocks.slice(0, start);
+  const sections: ResumeBlock[][] = [];
+  for (const block of blocks.slice(start)) {
+    if (block.kind === 'heading') sections.push([block]);
+    else sections.at(-1)?.push(block);
+  }
+  const heading = (s: ResumeBlock[]) => (s[0]?.kind === 'heading' ? s[0].text : '');
+  const moved = sections.filter((s) => FIRST[order].test(heading(s)));
+  const summary = sections.filter((s) => /summary|profile|about|objective/i.test(heading(s)));
+  const rest = sections.filter((s) => !moved.includes(s) && !summary.includes(s));
+  return [...header, ...summary.flat(), ...moved.flat(), ...rest.flat()];
 }

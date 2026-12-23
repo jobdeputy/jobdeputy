@@ -12,6 +12,7 @@ import {
   HowSteps,
   LimitCard,
   LOG_STEP_MS,
+  PrivacyNote,
   ResumeDrop,
   StepTitle,
   ToolFaq,
@@ -50,6 +51,7 @@ import {
   sectionsOf,
 } from '@/lib/ats-view.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
+import { keepHandOver, takeHandOver } from '@/lib/tool-hand-over.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -58,27 +60,17 @@ const text = copy.atsPage;
 /** How long the deputy reads before the result shows (at once under reduced motion). */
 
 /** The check waiting for a sign-up: kept in this tab only, then run once back, signed in. */
-const PENDING = 'jobdeputy.ats-pending';
 export const ATS_PAGE_PATH = '/ats-checker';
 
 type Resume = ReadResume & { name: string; size: number; pdf: boolean; bytes?: Uint8Array };
 type Pending = { resume: Omit<Resume, 'bytes'>; job: string };
 
+/** Keeps a résumé and post for this tab, for 30 minutes at most (lib/tool-hand-over.ts). */
 function keepPending(pending: Pending) {
-  try {
-    sessionStorage.setItem(PENDING, JSON.stringify(pending));
-  } catch {
-    // Storage unavailable: the check isn't run by itself after the sign-up.
-  }
+  keepHandOver('ats', pending);
 }
 function takePending(): Pending | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING);
-    sessionStorage.removeItem(PENDING);
-    return raw ? (JSON.parse(raw) as Pending) : null;
-  } catch {
-    return null;
-  }
+  return takeHandOver<Pending>('ats');
 }
 
 /** ✓ / ✗ / ⚠ with words: never colour alone. */
@@ -1066,6 +1058,16 @@ export function AtsCheckerPage({
           </form>
         </div>
       </div>
+      <PrivacyNote
+        line={copy.toolPrivacy.ats}
+        handOver
+        onClear={() => {
+          window.clearTimeout(timer.current);
+          setChecking(false);
+          remove();
+          setJob('');
+        }}
+      />
       <div ref={result} aria-live="polite">
         {limit ? (
           <LimitCard id="ats-limit" text={text} onSignUp={signUp} />
