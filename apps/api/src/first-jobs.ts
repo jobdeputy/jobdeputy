@@ -281,7 +281,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         // words no job lists.
         const right = respelled(asked.data.query);
         // The words as typed too: "Exxon Mobil" is no misspelling.
-        const lines = [right, right && widened(right), widened(asked.data.query)];
+        const lines = [right, right && widened(right, home), widened(asked.data.query, home)];
         for (const line of new Set(lines)) {
           if (line === undefined) continue;
           const again = await answer(line);

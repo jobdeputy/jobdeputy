@@ -181,3 +181,80 @@ describe('widened (#925)', () => {
     expect(widened(typed)).toBeUndefined();
   });
 });
+
+describe('a field of study, and what a job is not (#942)', () => {
+  it.each([
+    ['computer science jobs', 'software developer'],
+    ['jobs for computer science majors', 'software developer'],
+    ['remote coding jobs', 'remote software developer'],
+    ['jobs for cs grads', 'software developer entry level'],
+    ['jobs for computer science graduate students', 'software developer entry level'],
+    ['computer programming jobs', 'software developer'],
+    ['jobs for recent computer science graduates', 'software developer entry level'],
+    ['cs graduate jobs', 'software developer entry level'],
+    ['cs major jobs', 'software developer'],
+    ['computer science internships', 'software developer internship'],
+    ['internships for computer science students', 'software developer internship'],
+    ['jobs in computer programming', 'software developer'],
+    ['software engineer walk in interview today', 'software engineer'],
+    ['software engineer not remote', 'software engineer onsite'],
+    ['non-remote jobs in Seattle', 'onsite jobs in Seattle'],
+    ['software engineer visa transfer', 'software engineer visa sponsorship'],
+    ['software engineer h1b transfer', 'software engineer visa sponsorship'],
+    ['software engineer green card sponsorship', 'software engineer visa sponsorship'],
+    ['high paying software engineer', 'software engineer'],
+    ['six figure tech jobs', 'tech jobs over 100k'],
+    ['remote software engineer worldwide', 'remote software engineer'],
+    ['worldwide remote software engineer', 'remote software engineer'],
+    ['remote worldwide software engineer', 'remote software engineer'],
+    ['software engineer walk in interview', 'software engineer'],
+  ])('reads "%s" as "%s"', (typed, line) => {
+    expect(widened(typed)).toBe(line);
+  });
+
+  it('asks for six figures, except in India', () => {
+    expect(widened('software engineer six figures', ['US'])).toBe('software engineer over 100k');
+    expect(widened('software engineer six figures', ['IN'])).toBe('software engineer');
+    expect(widened('software engineer six figures in Bangalore', ['US'])).toBe(
+      'software engineer in Bangalore',
+    );
+    expect(widened('software engineer six figures in Austin TX', ['IN'])).toBe(
+      'software engineer in Austin TX over 100k',
+    );
+  });
+
+  it('reads a contract and six figures together', () => {
+    const line = widened('big data freelance six figures', ['US']) ?? '';
+    expect(readWish(line, ['US']).call).toMatchObject({
+      employmentType: 'contract',
+      minPay: { amount: 100_000 },
+    });
+  });
+
+  it.each(['over', 'at least', 'paying over', 'with'])('reads "%s six figures"', (said) => {
+    const line = widened(`software engineer ${said} six figures in Seattle`, ['US']) ?? '';
+    expect(readWish(line, ['US']).call).toMatchObject({
+      query: 'software engineer',
+      place: ['Seattle'],
+      minPay: { amount: 100_000 },
+    });
+  });
+
+  it.each([
+    'medical coding jobs',
+    'non-coding jobs',
+    'software engineer at Worldwide Express',
+    'software engineer Worldwide Express',
+    'software engineer at Worldwide',
+    'tech jobs no coding jobs',
+    'computer science teacher',
+    'no coding jobs',
+    'no computer programming jobs',
+    'software engineer night shift',
+    'software engineer no travel',
+    'walk-in clinic nurse',
+    'green card paralegal',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed)).toBeUndefined();
+  });
+});

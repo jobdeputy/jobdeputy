@@ -1,5 +1,5 @@
 import { TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END } from './typed-wish.js';
+import { HURRY_END, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
@@ -9,6 +9,11 @@ const UNLISTED = [
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  // #942: "High paying" names no amount.
+  /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
+  // Not "at Worldwide Express", an employer.
+  /,? ?\b(?:(?<=\b[Rr]emote,? )[Ww]orld-?wide\b(?! \p{Lu})|(?<!\b(?:at|for|with|by) )[Ww]orld-?wide(?= [Rr]emote\b|\s*$))/gu,
+  /,? ?\b(?:with )?walk[- ]?ins?(?: (?:interviews?|drives?))?\s*$/gi,
   /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
@@ -88,6 +93,26 @@ const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VI
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
+/** #942: a field of study, or what is done all day, for the job itself. */
+const STUDY = '(?:computer science|comp sci|cs)';
+const CODING = '(?:computer )?(?:coding|programming)';
+const JOBS = '(?:jobs?|roles?|positions?|careers?)';
+const GRADS = '(?:(?:recent|new|fresh) )?(?:graduates?|grads?)';
+const CODING_JOBS = new RegExp(
+  `(?<!\\b(?:no|not|non|without)[ -](?:computer )?)\\b(?:${[
+    `${STUDY} (?<young>${GRADS}) ${JOBS}`,
+    `(?:${STUDY}(?: (?:majors?|students?|degree))?|${CODING}) (?:${JOBS}|(?<intern>intern(?:ship)?s?))`,
+    `(?:${JOBS}|(?<interns>internships?)) (?:for|in|with) (?:an? )?(?:(?<fresh>recent|new|fresh) )?(?:${STUDY}(?: (?:majors?|degree|(?<grads>graduates?|grads?)(?: students?)?|students?))?|${CODING})`,
+  ].join('|')})\\b`,
+  'gi',
+);
+/** Never just left out: the jobs found would be the ones not wanted. */
+const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b/gi;
+/** A visa another employer takes over, and the step after it. */
+const VISA_TRANSFER =
+  /\b(?:(?:h-?1b|visa)(?: visa)? transfers?|green ?card sponsor(?:ship|s|ed)?)\b/gi;
+const SIX_FIGURES =
+  /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -100,7 +125,7 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
  * or nothing else.
  */
-export function widened(query: string): string | undefined {
+export function widened(query: string, home: readonly string[] = []): string | undefined {
   // The search reads no brackets either: "engineer (no C2C)".
   const typed = query
     .replace(/[()[\]]/g, ' ')
@@ -141,6 +166,16 @@ export function widened(query: string): string | undefined {
   line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
+  line = line.replace(NOT_REMOTE, 'onsite').replace(VISA_TRANSFER, 'visa sponsorship');
+  const isSixFigures = take(SIX_FIGURES);
+  // Before "grads" goes, which is the level: "jobs for CS grads".
+  if (!OTHER_TRADE.test(line)) {
+    line = line.replace(CODING_JOBS, (...said) => {
+      const { young, intern, interns, fresh, grads } = said.at(-1) as Record<string, string>;
+      if (intern || interns) return 'software developer internship';
+      return young || fresh || grads ? 'software developer graduate' : 'software developer';
+    });
+  }
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
@@ -182,12 +217,19 @@ export function widened(query: string): string | undefined {
   if (line === '' && (isNew || isContract)) line = 'jobs';
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
+  // A bare amount says no pay in India: thousands or lakhs.
+  const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
   // At the end: "looking for a …" is read only at the start.
   return (
-    [line, isNew && !INTERNSHIP.test(line) && 'entry level', isContract && 'contract']
+    [
+      line,
+      isNew && !INTERNSHIP.test(line) && 'entry level',
+      isContract && 'contract',
+      isPaid && 'over 100k',
+    ]
       .filter(Boolean)
       .join(' ')
       // "Data contract" is a thing, and no kind of job.
-      .replace(/\b(data|government|general|smart) contract$/i, '$1, contract')
+      .replace(/\b(data|government|general|smart) contract(?=$| over 100k$)/i, '$1, contract')
   );
 }
