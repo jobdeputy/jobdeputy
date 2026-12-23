@@ -7,12 +7,24 @@ const UNLISTED = [
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
+  // #937: "anywhere in the US" keeps its country.
+  /,? ?\b(?:anywhere|nation-?wide|country-?wide)\b/gi,
+  /,? ?\b(?:with )?(?:(?:easy|quick|one[- ]click) apply|(?:immediate|urgent) (?:start|hire|hiring|joiners?)|hiring immediately)\b/gi,
+  // A student visa's right to work.
+  /,? ?\b(?:(?:for|on|with) )?(?:f-?1 )?(?:(?:stem )?opt|cpt)\b(?: ?(?:\/|or|and) ?(?:(?:stem )?opt|cpt)\b)?(?: (?:students?|visas?|candidates?|friendly|holders?)\b)?(?![ -](?:cod\w*|out)\b)(?!-in\b| in$)/gi,
+  /,? ?\b(?:with )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s) degree\b(?: (?:required|needed|preferred)\b)?/gi,
+  /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
+  /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
 ];
+/** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
+const POSTED =
+  // "Posted today", "in the last 24 hours"; not "USA Today".
+  /,? ?\b(?:(?:posted|added|listed) )?(?:(?<!\busa )today|yesterday|(?:in |within )?(?:the )?(?:this|last|past) (?:\d{1,3} |few )?(?:hours?|days?|weeks?|months?))\b/gi;
 const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
-  '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
+  '(?:(?:new|recent|fresh|college|university|boot ?camp) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
 const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
@@ -62,7 +74,7 @@ const NO_FIELD =
   /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|on[- ]?site|(?:part|full)[- ]?time|mid(?:dle)?[- ]?level|intern(?:ship)?|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
-  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|cpt|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
 /** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
 const UK_VISA =
   /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
@@ -121,6 +133,7 @@ export function widened(query: string): string | undefined {
     );
     return isAsked;
   };
+  take(POSTED);
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   // Before "temporary" goes: a "temporary placement" is no internship.
