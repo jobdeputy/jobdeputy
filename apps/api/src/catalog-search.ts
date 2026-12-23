@@ -36,7 +36,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
-import { askedSkills } from './asked-skills.js';
+import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 
 const logger = createLogger('api-catalog-search');
 
@@ -183,7 +183,7 @@ export interface CatalogSearchAnswer {
 interface Kept {
   job: FoundJob;
   adapter: string;
-  /** #909: as the catalog names them; never given out. */
+  /** #909: as the catalog names them, clearances too (#918); never given out. */
   skills: readonly string[];
   title: string[];
   text: string[];
@@ -521,6 +521,9 @@ function kept(line: SnapshotLine): Kept | undefined {
   const sponsorship = jobSponsorship(line.facets?.sponsorship as TextSponsorship, line.sponsor);
   const posted = Date.parse(line.postedAt ?? '');
   const seen = Date.parse(line.firstSeenAt);
+  const named = (facet: unknown) => (Array.isArray(facet) ? (facet as string[]) : []);
+  const skills = named(line.facets?.skills);
+  const clearances = named(line.facets?.clearances);
   const title = titleWords(line.title);
   const plain = plainWords(line.title);
   const company = titleWords(companyName);
@@ -544,7 +547,7 @@ function kept(line: SnapshotLine): Kept | undefined {
       ...(line.source.credit ? { credit: line.source.credit } : {}),
     },
     adapter: line.source.adapter,
-    skills: Array.isArray(line.facets?.skills) ? (line.facets.skills as string[]) : [],
+    skills: [...skills, ...clearances, ...(clearances.length > 0 ? [ANY_CLEARANCE] : [])],
     title,
     text: [...title, ...company],
     ...(plain.join(' ') === title.join(' ') && sameCompany

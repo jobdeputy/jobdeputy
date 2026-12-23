@@ -1,4 +1,4 @@
-import { IT_SKILLS } from '@jobdeputy/catalog/classify';
+import { IT_CLEARANCES, IT_SKILLS, type SkillWord } from '@jobdeputy/catalog/classify';
 
 /**
  * #909: skills that are a kind of job themselves: a "machine learning engineer" is not every engineer
@@ -13,7 +13,7 @@ const KINDS_OF_JOB = new Set([
   'SAP',
   'ServiceNow',
 ]);
-const KNOWING = new Set(['experience', 'skills', 'knowledge']);
+const KNOWING = new Set(['experience', 'skills', 'knowledge', 'required', 'needed']);
 const JOINING = new Set(['and', 'with', 'in', 'using']);
 const JOBS = new Set(
   'job jobs role roles position positions opening openings vacancy vacancies career careers work'.split(
@@ -21,7 +21,12 @@ const JOBS = new Set(
   ),
 );
 /** How each other skill is written, the longest first: "react native" is no "react". */
-const WAYS = Object.entries(IT_SKILLS)
+const WAYS = Object.entries<readonly SkillWord[]>({
+  ...IT_SKILLS,
+  ...IT_CLEARANCES,
+  // A person typing "top secret" means the clearance; a description may not.
+  'Top Secret': [...(IT_CLEARANCES['Top Secret'] ?? []), 'top secret'],
+})
   .filter(([name]) => !KINDS_OF_JOB.has(name))
   .flatMap(([name, words]) =>
     words.map((word) => ({
@@ -38,6 +43,13 @@ const WAYS = Object.entries(IT_SKILLS)
     ),
   }));
 
+/** #918: a job that asks for any security clearance has this one too. */
+export const ANY_CLEARANCE = 'Any clearance';
+/** Not "customs clearance specialist". */
+const SOME_CLEARANCE =
+  /\bsecurity clearances?\b|\bclearance (?=jobs?\b|required\b|needed\b)|(?<=\bwith (?:a |an )?)clearances?$|^cleared\b/i;
+const NODE = /\bnode\b(?![ .]?js)/i;
+
 /**
  * #909: the skills a search names, as the catalog's jobs list them, and its other words: "senior
  * python developer" is Python and "senior developer". Undefined when it names none.
@@ -45,6 +57,8 @@ const WAYS = Object.entries(IT_SKILLS)
 export function askedSkills(query: string): { skills: string[]; rest: string } | undefined {
   // One of two is not both: "PHP or Python developer".
   if (/\bor\b/i.test(query)) return undefined;
+  // Most jobs that need no clearance don't say so.
+  if (/\b(?:no|not|non|without)\b.*\bclearance/i.test(query)) return undefined;
   // After "at" comes an employer, whatever else its name is: "engineer at Databricks".
   const [work = '', ...employer] = query.split(/ at /i);
   const skills = new Set<string>();
@@ -52,12 +66,26 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   let rest = work
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
-    .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js');
+    .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js')
+    .replace(/\b(?:active|current) (?=(?:ts|top secret|secret|security)\b)/i, '');
+  // #918: "react and node developer"; a node alone may be a network's.
+  if (
+    /\bnode (?:developer|engineer|programmer)s?\b/i.test(rest) ||
+    (NODE.test(rest) && WAYS.some(({ pattern }) => pattern.test(rest)))
+  )
+    rest = rest.replace(NODE, 'nodejs');
   for (const { name, pattern } of WAYS) {
     if (!pattern.test(rest)) continue;
     skills.add(name);
     // Each time it is said: "Python developer with Python experience".
     rest = rest.split(pattern).join(' ');
+  }
+  // "TS/SCI cleared engineer", "TS/SCI clearance": which one is said.
+  if ([...skills].some((name) => name in IT_CLEARANCES))
+    rest = rest.replace(/\b(?:security )?(?:cleared|clearances?)\b/gi, ' ');
+  else if (SOME_CLEARANCE.test(rest)) {
+    skills.add(ANY_CLEARANCE);
+    rest = rest.replace(SOME_CLEARANCE, ' ');
   }
   if (skills.size === 0) return undefined;
   // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.

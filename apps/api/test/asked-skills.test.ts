@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askedSkills } from '../src/asked-skills.js';
+import { ANY_CLEARANCE, askedSkills } from '../src/asked-skills.js';
 
 describe('askedSkills (#909)', () => {
   it.each([
@@ -19,6 +19,18 @@ describe('askedSkills (#909)', () => {
     ['jobs with python and sql', ['Python', 'SQL'], ''],
     ['developer with python experience', ['Python'], 'developer'],
     ['react js developer', ['React'], 'developer'],
+    ['react and node developer', ['React', 'Node.js'], 'developer'],
+    ['full stack developer react node', ['React', 'Node.js'], 'full stack developer'],
+    ['node engineer', ['Node.js'], 'engineer'],
+    ['ts/sci', ['TS/SCI'], ''],
+    ['TS/SCI cleared software engineer', ['TS/SCI'], 'software engineer'],
+    ['software engineer with TS/SCI clearance', ['TS/SCI'], 'software engineer'],
+    ['software engineer top secret', ['Top Secret'], 'software engineer'],
+    ['active secret clearance python developer', ['Secret', 'Python'], 'developer'],
+    ['security clearance software engineer', [ANY_CLEARANCE], 'software engineer'],
+    ['software engineer, security clearance required', [ANY_CLEARANCE], 'software engineer'],
+    ['cleared data engineer', [ANY_CLEARANCE], 'data engineer'],
+    ['clearance jobs', [ANY_CLEARANCE], ''],
     ['angular.js developer', ['Angular'], 'developer'],
     ['python developer with python experience', ['Python'], 'developer'],
     ['developer with experience in python', ['Python'], 'developer'],
@@ -45,6 +57,10 @@ describe('askedSkills (#909)', () => {
     'go to market manager',
     'php or python developer',
     'pythonista',
+    'network node',
+    'customs clearance specialist',
+    'software engineer no clearance',
+    'software engineer no security clearance required',
     'engineer at Databricks',
     'javascripting',
   ])('names no skill in "%s"', (query) => {
