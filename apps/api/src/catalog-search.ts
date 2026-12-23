@@ -213,7 +213,12 @@ const plainWords = (text: string): string[] =>
     text
       .replace(/\b(front|back)[ -]end\b/gi, '$1end')
       .replace(/\bdev[ -]ops\b/gi, 'devops')
-      .replace(/\bquality assurance\b/gi, 'qa'),
+      .replace(/\bquality assurance\b/gi, 'qa')
+      .replace(/\bmlops\b/gi, 'ml ops')
+      .replace(/\bux\b/gi, 'user experience')
+      .replace(/\binfosec\b/gi, 'information security')
+      .replace(/\bappsec\b/gi, 'application security')
+      .replace(/\bvp\b/gi, 'vice president'),
   ).map((word) => ONE_WAY.get(word) ?? word);
 
 /** What people end a search with: "data engineer jobs". Only there: a "Job Coach" is a job. */
@@ -230,6 +235,33 @@ const queryWithoutFillers = (query: string): string => {
   const { length } = withoutFillers(typed.map((word) => word.toLowerCase()));
   return length === 0 ? query : typed.slice(0, length).join(' ');
 };
+/** #813: words that only link the others: "engineer at Databricks". */
+const LINKS = new Set('a an the at of in for with'.split(' '));
+/**
+ * The search without them, and without "jobs" at its end or before one of them: "job openings at
+ * Databricks". Not split at "&": "AT&T" is a name.
+ */
+function withoutLinks(query: string): string {
+  const typed = query.split(/[\s,;/|()]+/).filter((word) => word !== '');
+  const kept: string[] = [];
+  let next = '';
+  for (const word of typed.reverse()) {
+    const [low = '', ...rest] = searchWords(word);
+    if (low === '') continue;
+    if (rest.length > 0) {
+      kept.push(word);
+      next = word;
+      continue;
+    }
+    // `next` stays '' at the end and after a linking word, as long as only fillers come before it.
+    if (LINKS.has(low)) next = '';
+    else if (next !== '' || !FILLERS.has(low)) {
+      kept.push(word);
+      next = low;
+    }
+  }
+  return kept.reverse().join(' ');
+}
 /** Beside "developer" these name no field: a "senior developer" is not every senior engineer. */
 const NO_FIELD = new Set(
   [
@@ -258,13 +290,14 @@ interface PlainAsked {
 /** #809: the words asked for in that second reading; none when it would ask for nothing. */
 function plainAsked(query: string): PlainAsked {
   // Its short forms written out: "snr" is a level too.
-  const typed = withoutFillers(titleWords(query));
+  const phrase = withoutLinks(query);
+  const typed = titleWords(phrase);
   const field = typed.filter((word) => !NO_FIELD.has(word));
   const alone =
     field.length > 0 &&
     field.every((word) => ['engineers', 'developers'].some((role) => role.startsWith(word)));
   return {
-    words: alone ? typed : withoutFillers(plainWords(query)),
+    words: alone ? typed : plainWords(phrase),
     alone,
   };
 }
@@ -317,6 +350,9 @@ function kept(line: SnapshotLine): Kept | undefined {
   const seen = Date.parse(line.firstSeenAt);
   const title = titleWords(line.title);
   const plain = plainWords(line.title);
+  const company = titleWords(companyName);
+  const plainCompany = plainWords(companyName);
+  const sameCompany = plainCompany.join(' ') === company.join(' ');
   return {
     job: {
       title: line.title,
@@ -336,10 +372,15 @@ function kept(line: SnapshotLine): Kept | undefined {
     },
     adapter: line.source.adapter,
     title,
-    text: [...title, ...titleWords(companyName)],
-    ...(plain.join(' ') === title.join(' ')
+    text: [...title, ...company],
+    ...(plain.join(' ') === title.join(' ') && sameCompany
       ? {}
-      : { plain: { title: plain, text: [...plain, ...titleWords(companyName)] } }),
+      : {
+          plain: {
+            title: plain,
+            text: [...plain, ...company, ...(sameCompany ? [] : plainCompany)],
+          },
+        }),
     spelled: SPELLINGS.map((spell, at) =>
       spell(line.title) === line.title && !title.includes('and')
         ? undefined
