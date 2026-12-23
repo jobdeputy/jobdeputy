@@ -15,7 +15,6 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ChoicesField, Field, SelectField } from '@/components/auth/fields.tsx';
 import { ClipboardIcon } from '@/components/icons.tsx';
-import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -26,8 +25,9 @@ import {
   useVoluntary,
   VOLUNTARY_KEY,
 } from '@/lib/api/answers.ts';
-import { type Done, type FactRow, Facts, Group, GroupForm } from './group.tsx';
+import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FieldSpec, FormSpec, Resource, SaveBody } from './profile-form.tsx';
+import { ProfileSection, stateOf } from './profile-section.tsx';
 import { QuestionsGroup } from './questions-group.tsx';
 
 /**
@@ -44,68 +44,61 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
     id: string;
     title: string;
     query: UseQueryResult<SavedAnswers, unknown>;
-    facts: (saved: SavedAnswers) => ReactNode;
+    /** The rows of an everyday answer; the voluntary ones are shown in words of their own. */
+    rows?: (saved: SavedAnswers) => FactRow[];
     form: (saved: SavedAnswers, done: Done) => ReactNode;
   }[] = [
     {
       id: 'answers-work',
       title: text.work.title,
       query: applicant,
-      facts: (saved) => (
-        <Facts empty={copy.profilePage.answers.notAnswered} facts={workFacts(saved)} />
-      ),
+      rows: workFacts,
       form: (saved, done) => <WorkForm saved={saved} {...done} />,
     },
     {
       id: 'answers-availability',
       title: text.availability.title,
       query: applicant,
-      facts: (saved) => (
-        <Facts empty={copy.profilePage.answers.notAnswered} facts={availabilityFacts(saved)} />
-      ),
+      rows: availabilityFacts,
       form: (saved, done) => <AvailabilityForm saved={saved} {...done} />,
     },
     {
       id: 'answers-pay',
       title: text.pay.title,
       query: applicant,
-      facts: (saved) => (
-        <Facts empty={copy.profilePage.answers.notAnswered} facts={payFacts(saved)} />
-      ),
+      rows: payFacts,
       form: (saved, done) => <PayForm saved={saved} {...done} />,
     },
     {
       id: 'answers-setup',
       title: text.setup.title,
       query: applicant,
-      facts: (saved) => (
-        <Facts empty={copy.profilePage.answers.notAnswered} facts={setupFacts(saved)} />
-      ),
+      rows: setupFacts,
       form: (saved, done) => <SetupForm saved={saved} {...done} />,
     },
     {
       id: 'answers-other',
       title: text.other.title,
       query: applicant,
-      facts: (saved) => (
-        <Facts empty={copy.profilePage.answers.notAnswered} facts={otherFacts(saved)} />
-      ),
+      rows: otherFacts,
       form: (saved, done) => <OtherForm saved={saved} {...done} />,
     },
     {
       id: 'answers-voluntary',
       title: text.voluntary.title,
       query: voluntary,
-      facts: (saved) => <VoluntaryFacts saved={saved} />,
       form: (saved, done) => <VoluntaryForm saved={saved} {...done} />,
     },
   ];
+  // The voluntary answers are not counted: the heading never says whether any is given.
+  const saved = applicant.data;
   return (
-    <Section
+    <ProfileSection
       id="answers"
       icon={<ClipboardIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
+      {...(saved ? stateOf(...groups.map(({ rows }) => rows?.(saved) ?? [])) : {})}
     >
       {groups.map((group, at) => (
         <Group
@@ -115,6 +108,11 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
           say={say}
           // Edited once read (each form starts from what is saved).
           editable={group.query.data !== undefined}
+          empty={
+            group.query.data !== undefined &&
+            group.rows !== undefined &&
+            isEmpty(group.rows(group.query.data))
+          }
           view={
             // The applicant groups share one read: only the first says it is loading or failed
             // (one alert, one Try again); the others wait quietly for it.
@@ -134,7 +132,13 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
                   />
                 }
               >
-                {(saved) => group.facts(saved)}
+                {(saved) =>
+                  group.rows ? (
+                    <Facts empty={text.notAnswered} facts={group.rows(saved)} />
+                  ) : (
+                    <VoluntaryFacts saved={saved} />
+                  )
+                }
               </QueryRegion>
             )
           }
@@ -145,7 +149,7 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
       <p className="mt-[34px] mb-0 border-t border-line pt-[21px] text-sm text-muted-foreground">
         {text.neverGuessed}
       </p>
-    </Section>
+    </ProfileSection>
   );
 }
 
@@ -216,14 +220,14 @@ function workList(saved: SavedAnswers): UsAuthorization[] {
     : [];
 }
 const US = 'US';
-const usOf = (saved: SavedAnswers) => workList(saved).find((w) => w.country === US);
+export const usOf = (saved: SavedAnswers) => workList(saved).find((w) => w.country === US);
 
 type Salary = { min?: number; max?: number; currency?: string; period?: string };
 const salaryOf = (saved: SavedAnswers) => (saved.expectedSalary ?? {}) as Salary;
 /** The pay's currency: as saved, or US dollars. */
 const currencyOf = (saved: SavedAnswers) => salaryOf(saved).currency ?? 'USD';
 
-const yesNoOptions = () => {
+export const yesNoOptions = () => {
   const text = copy.profilePage.answers;
   return [
     { value: '', label: text.notAnswered },
@@ -245,7 +249,7 @@ const voluntaryOptions = (values: readonly string[], names: Record<string, strin
 
 // ---- Work authorization -------------------------------------------------------------------
 
-const workSpec = applicantSpec(
+export const workSpec = applicantSpec(
   {
     authorized: {
       read: (saved) => yesNoOf(usOf(saved)?.authorized),
@@ -301,7 +305,7 @@ function WorkForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
 
 // ---- Availability -------------------------------------------------------------------------
 
-const availabilitySpec = applicantSpec(
+export const availabilitySpec = applicantSpec(
   {
     notice: {
       read: (saved) =>

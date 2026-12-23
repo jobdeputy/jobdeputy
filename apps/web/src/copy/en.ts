@@ -3668,18 +3668,97 @@ export const en = {
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
     intro: 'Everything your deputy uses to apply. Nothing reaches an employer without you.',
-    /** #692: the links at the top, one per section (keyed by the section's id), in page order. */
-    jump: {
-      label: 'Sections of your profile',
-      links: {
-        about: 'About you',
-        'resume-read': 'Your résumé',
-        skills: 'Skills',
-        preferences: 'Job preferences',
-        search: 'Your search',
-        answers: 'Application answers',
-        'delete-account': 'Delete account',
+    /**
+     * #856: the person in a sentence or two, at the top. The words of its fixed patterns
+     * (`components/profile/summary.ts`); `{at}` is `inPlaces`, or nothing.
+     */
+    summary: {
+      label: 'In short',
+      year: '1 year',
+      years: '{years} years',
+      experience: '{time} of experience',
+      basedIn: 'Based in {place}',
+      roles: 'Looking for {roles} roles {at}',
+      levelsAndTitles: 'Looking for {level} roles {at}, as {title}',
+      anyRoles: 'Looking for roles {at}',
+      notLooking: 'Not looking for a job right now',
+      inPlaces: 'in {places}',
+      more: '{count} more',
+      levels: {
+        intern: 'intern',
+        junior: 'junior',
+        mid: 'mid-level',
+        senior: 'senior',
+        lead: 'lead',
+        principal: 'principal',
+        manager: 'manager',
+        director: 'director',
+        executive: 'executive',
       } as Record<string, string>,
+      countries: { US: 'the US', GB: 'the UK' } as Record<string, string>,
+      nothing:
+        'Your deputy doesn’t know much about you yet. Add your résumé, and it fills in most of this for you.',
+      resume: 'Default résumé: {name}.',
+      seeResumes: 'See your résumés',
+      addResume: 'Add your résumé',
+    },
+    /** #856: what the deputy doesn't know yet, one question at a time. */
+    help: {
+      title: 'A few things that would help your deputy',
+      count: '{at} of {total}',
+      save: 'Save answer',
+      skip: 'Skip',
+      required: 'Answer this, or press Skip.',
+      /** Said before the next question. */
+      saved: 'Saved.',
+      skipped: 'Skipped.',
+      doneTitle: 'That’s all for now.',
+      doneLine: 'You can add or change anything in the sections below.',
+      questions: {
+        roles: {
+          title: 'Which job titles should your deputy look for?',
+          why: 'It finds jobs by these first.',
+        },
+        levels: {
+          title: 'What level of job do you want?',
+          why: 'So your deputy skips jobs that are too junior or too senior.',
+        },
+        work: {
+          title: 'Can you work in the United States?',
+          why: 'Nearly every form asks, and if you need a visa your deputy leaves out jobs that say they won’t sponsor one.',
+        },
+        headline: {
+          title: 'How would you sum up your work in one line?',
+          why: 'Your deputy uses it to judge how well a job fits you.',
+        },
+        phone: {
+          title: 'What’s your phone number?',
+          why: 'Nearly every form asks for it.',
+        },
+        city: {
+          title: 'Which city do you live in?',
+          why: 'Nearly every form asks for it.',
+        },
+        linkedin: {
+          title: 'What’s your LinkedIn address?',
+          why: 'Most forms have a place for it.',
+        },
+        start: {
+          title: 'When could you start a new job?',
+          why: 'Many forms ask for a date.',
+        },
+        years: {
+          title: 'How many years have you worked in your field?',
+          why: 'Many forms ask for it.',
+        },
+      },
+    },
+    /** #856: a closed section's heading, and the line that brings out what isn't filled in. */
+    section: {
+      filled: '{filled} of {total} filled',
+      unsaved: 'Not saved yet',
+      more: '{count} more you can add',
+      allEmpty: '{count} you can add',
     },
     /** A fact with nothing saved yet. */
     notAdded: 'Not added',
@@ -3760,6 +3839,10 @@ export const en = {
         line: 'Left out when a job asks for them. Remove one to be asked again.',
         none: 'None.',
       },
+      /** The closed section's heading (#856): how many skills they have. */
+      noneState: 'No skills yet',
+      state: '{count} skills',
+      oneState: '1 skill',
       haveNow: 'I have it now',
       haveNowName: 'I have it now: {skill}',
       haveSaid: '{skill} was added to the skills you have.',
@@ -3784,6 +3867,8 @@ export const en = {
         'From {name}, your default résumé. Edit changes its sections, which every draft starts from.',
       noResume:
         'No résumé yet. Add one under You, then Résumés, and what your deputy reads in it shows here.',
+      /** The closed section's heading (#856), with no résumé. */
+      noneState: 'No résumé yet',
       reading: 'Your deputy is still reading your résumé.',
       loading: 'Loading what your deputy read in your résumé',
       loadFailed: 'What your deputy read in your résumé couldn’t load.',
@@ -3882,6 +3967,9 @@ export const en = {
       roles: {
         title: 'Target roles',
         none: 'None yet. Add the job titles your deputy should look for.',
+        /** The closed section's heading (#856). */
+        noneState: 'No target roles yet',
+        moreState: '{title} and {more} more',
         tooMany: 'Up to {max} roles fit, and {count} are chosen. Remove {extra} to save.',
         changedElsewhere:
           'Your roles changed somewhere else. They show here now: check them, then save.',

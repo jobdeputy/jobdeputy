@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Field } from '@/components/auth/fields.tsx';
 import { DocumentIcon } from '@/components/icons.tsx';
 import { BaseResumeEditButton } from '@/components/resumes/base-resume-editor.tsx';
-import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion, type QueryState } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -11,8 +10,9 @@ import { type Document, getStructured, structuredKey, useDocuments } from '@/lib
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { type ResumeSuggestions, useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
-import { type Done, Facts, Group, GroupForm } from './group.tsx';
+import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FormSpec } from './profile-form.tsx';
+import { ProfileSection, stateOf } from './profile-section.tsx';
 import { SourceNote } from './source-note.tsx';
 
 const text = copy.profilePage.resume;
@@ -35,26 +35,40 @@ export interface HistoryLine {
  */
 export function ResumeSection({ profile, say }: { profile: Profile; say: (w: string) => void }) {
   const history = useResumeHistory();
+  const years: FactRow[] = [
+    [
+      text.years.label,
+      typeof profile.yearsExperience === 'number'
+        ? fill(text.years.value, { years: String(profile.yearsExperience) })
+        : undefined,
+    ],
+  ];
   return (
-    <Section
+    <ProfileSection
       id="resume-read"
       icon={<DocumentIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
-      aside={
-        history.document && (
+      state={
+        history.document
+          ? history.document.title
+          : history.query.data?.none === text.noResume
+            ? text.noneState
+            : ''
+      }
+      {...stateOf(years)}
+    >
+      {history.document && (
+        <div className="mt-[13px] grid justify-items-start gap-[13px]">
+          <p className="m-0 text-sm text-muted-foreground">
+            {fill(text.readFrom, { name: history.document.title })}
+          </p>
           <BaseResumeEditButton
             document={history.document}
             named={<span className="sr-only"> {history.document.title}</span>}
             onSaved={say}
           />
-        )
-      }
-    >
-      {history.document && (
-        <p className="m-0 mt-[13px] text-sm text-muted-foreground">
-          {fill(text.readFrom, { name: history.document.title })}
-        </p>
+        </div>
       )}
       <QueryRegion
         query={history.query}
@@ -97,21 +111,11 @@ export function ResumeSection({ profile, say }: { profile: Profile; say: (w: str
         title={text.years.title}
         say={say}
         note={typeof profile.yearsExperience === 'number' && <SourceNote from="resume" />}
-        view={
-          <Facts
-            facts={[
-              [
-                text.years.label,
-                typeof profile.yearsExperience === 'number'
-                  ? fill(text.years.value, { years: String(profile.yearsExperience) })
-                  : undefined,
-              ],
-            ]}
-          />
-        }
+        empty={isEmpty(years)}
+        view={<Facts facts={years} />}
         editor={(done) => <YearsForm profile={profile} {...done} />}
       />
-    </Section>
+    </ProfileSection>
   );
 }
 
@@ -233,7 +237,7 @@ function fromReading(read: ResumeSuggestions) {
   };
 }
 
-const yearsSpec: FormSpec<'years'> = {
+export const yearsSpec: FormSpec<'years'> = {
   fields: {
     years: {
       read: (profile) =>

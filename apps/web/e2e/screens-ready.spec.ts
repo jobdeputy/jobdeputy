@@ -83,9 +83,8 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     expect(await reading.count()).toBe(0);
     // The résumé's roles and schools too: they once said "None found." until they were read.
     expect(await page.getByText('None found.').count()).toBe(0);
-    expect(await page.getByRole('heading', { level: 3, name: 'Skills you’ll learn' }).count()).toBe(
-      1,
-    );
+    // In its section, closed until it is opened (#856): on the page, whether or not it shows.
+    expect(await page.locator('#skills h3', { hasText: 'Skills you’ll learn' }).count()).toBe(1);
   });
 
   test('Search: More places to look with its large US employers', async ({ page }) => {

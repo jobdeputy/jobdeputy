@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { EditIcon } from '@/components/icons.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -6,10 +6,14 @@ import { copy, fill } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { cn } from '@/lib/utils.ts';
 import { type FormSpec, useProfileForm } from './profile-form.tsx';
+import { EditingIn, ShowsEmpty } from './section-context.ts';
 
 // The Profile page's groups (#33), shared by its sections (#53: Application answers too).
 
 export type FactRow = readonly [label: string, value: string | readonly string[] | undefined];
+
+/** Whether none of a group's facts has anything saved. */
+export const isEmpty = (facts: readonly FactRow[]) => facts.every(([, value]) => !value?.length);
 
 /** How a group's form ends: saved, or cancelled (not marked Saved). Both go back to what is saved. */
 export type Done = { labelledBy: string; onSaved: () => void; onCancel: () => void };
@@ -17,7 +21,9 @@ export type Done = { labelledBy: string; onSaved: () => void; onCancel: () => vo
 /**
  * One group under its heading (the prototype's `.profile-group`), with Edit: the form replaces
  * what is saved and takes focus at its first field; Save or Cancel brings the facts back and
- * focus to Edit, and a save marks the group Saved (and says so) until it is edited again.
+ * focus to Edit, and a save marks the group Saved (and says so) until it is edited again. In a
+ * Profile section that shows only what is filled in (#856), an `empty` group is out of sight,
+ * unless it is being edited or has just been.
  */
 export function Group({
   id,
@@ -26,6 +32,7 @@ export function Group({
   say,
   editor,
   editable = true,
+  empty = false,
   note,
 }: {
   id: string;
@@ -38,11 +45,22 @@ export function Group({
   editor: (done: Done) => ReactNode;
   /** Whether Edit is offered yet. */
   editable?: boolean;
+  /** #856: nothing in it is saved. */
+  empty?: boolean;
 }) {
   const text = copy.profilePage;
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const edit = useRef<HTMLButtonElement>(null);
+  const showsEmpty = useContext(ShowsEmpty);
+  // Edited since the page opened: it stays, so focus has its Edit to go back to.
+  const [edited, setEdited] = useState(false);
+  const editingIn = useContext(EditingIn);
+  useEffect(() => {
+    if (!editing) return;
+    editingIn(id, true);
+    return () => editingIn(id, false);
+  }, [editing, editingIn, id]);
   function close(didSave: boolean) {
     // Rendered first, so focus lands on the Edit button that comes back.
     flushSync(() => {
@@ -53,7 +71,11 @@ export function Group({
     if (didSave) say(fill(text.savedSaid, { group: title }));
   }
   return (
-    <div className="mt-[34px] grid min-w-0 gap-[13px] border-t border-line pt-[34px]">
+    <div
+      id={id}
+      hidden={empty && !showsEmpty && !edited}
+      className="mt-[34px] grid min-w-0 scroll-mt-6 gap-[13px] border-t border-line pt-[34px]"
+    >
       {/* Saved and Edit stay together: where the row is too narrow for them beside the title,
           they move under it as one, so the title never breaks inside a word. */}
       <div className="flex min-h-11 flex-wrap items-center gap-x-[13px] gap-y-2">
@@ -76,6 +98,7 @@ export function Group({
                 variant="outline"
                 onClick={() => {
                   setSaved(false);
+                  setEdited(true);
                   setEditing(true);
                 }}
               >
@@ -147,7 +170,11 @@ export function useOpenAtFirstField(ref: RefObject<HTMLElement | null>) {
 export const EDITOR_BOX =
   'grid min-w-0 gap-[21px] rounded-[22px] border border-line bg-paper p-[21px]';
 
-/** A group's saved facts (the prototype's `.profile-facts`): label, then value or Not added. */
+/**
+ * A group's saved facts (the prototype's `.profile-facts`): label, then value or Not added. In a
+ * Profile section that shows only what is filled in (#856), the rows with nothing saved are left
+ * out.
+ */
 export function Facts({
   facts,
   empty = copy.profilePage.notAdded,
@@ -156,9 +183,12 @@ export function Facts({
   /** What a fact with nothing saved says (#53's questions: Not answered). */
   empty?: string;
 }) {
+  const showsEmpty = useContext(ShowsEmpty);
+  const shown = showsEmpty ? facts : facts.filter(([, value]) => value?.length);
+  if (shown.length === 0) return null;
   return (
     <dl className="m-0 grid">
-      {facts.map(([label, value]) => (
+      {shown.map(([label, value]) => (
         <div
           key={label}
           className="grid gap-x-[21px] gap-y-1 border-b border-line-soft py-[13px] last:border-b-0 @[560px]:grid-cols-[178px_minmax(0,1fr)] @[560px]:items-baseline"

@@ -143,3 +143,14 @@ test('a job kept from Find jobs’ open jobs is at its first step in Jobs for yo
   await expect(page).toHaveURL(/\/matches\/[^/]+$/);
   await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
 });
+
+test('answers to a job’s skill questions are in the Profile’s Skills, each in its list (#856)', async ({
+  page,
+}) => {
+  // Its walk answers in the pane (I’ll learn it: Kafka, Not for me: Terraform), then opens Skills.
+  await open(page, 'profile-skills');
+  const list = (name: string) => page.locator('#skills').getByRole('list', { name });
+  await expect(list('Skills you’ll learn').getByText('Kafka', { exact: true })).toBeVisible();
+  await expect(list('Not for you').getByText('Terraform', { exact: true })).toBeVisible();
+  await expect(list('Skills you have').getByText(/^(Kafka|Terraform)$/)).toHaveCount(0);
+});
