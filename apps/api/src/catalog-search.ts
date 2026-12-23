@@ -456,7 +456,7 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
 const SEASONS = ['summer', 'fall', 'autumn', 'spring', 'winter'];
 const YEAR = /^20[2-4]\d$/;
 const FOR_STUDENTS =
-  /\b(?:intern(?:s|ships?)?|co-?ops?|new[ -]?grads?|graduates?|grads?|early career|apprentice(?:s|ships?)?)\b/i;
+  /\b(?:intern(?:s|ships?)?|co[- ]?ops?|new[ -]?grads?|graduates?|grads?|early career|apprentice(?:s|ships?)?)\b/i;
 /**
  * #976: "new grad 2027" or "summer internship 2027" without its year and season, and which titles
  * may answer that: one that states no other year or season. Most state none. Undefined when the
@@ -476,14 +476,23 @@ function undated(asked: string):
   const isSeason = (word: string) => SEASONS.includes(word);
   const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map(plain);
   const isWhen = (word = '') => isYear(word) || isSeason(word);
-  // "Java Spring intern 2027" and "intern at Spring Health 2027" name no season: it stands beside
-  // the year or another season, or before the student's word ("summer internship 2027").
-  const counts = words.map((word, at) => {
+  // "Java Spring intern 2027" and "intern at Spring Health 2027" name no season, nor does "fall
+  // protection": those two count beside the year or another season, or right before the student's
+  // word ("fall co-op 2027"); "spring" there only when it opens the search.
+  const isDate = words.map((word, at) => {
     if (!isSeason(word)) return isYear(word);
-    if (isWhen(words[at - 1]) || isWhen(words[at + 1])) return true;
-    return (word !== 'spring' || at === 0) && FOR_STUDENTS.test(words[at + 1] ?? '');
+    if (word === 'summer' || word === 'winter') return true;
+    // "Fall of 2027" too.
+    const after = words[at + 1] === 'of' ? words[at + 2] : words[at + 1];
+    if (isWhen(words[at - 1]) || isWhen(after)) return true;
+    const next = words.slice(at + 1, at + 3).join(' ');
+    return (word !== 'spring' || at === 0) && FOR_STUDENTS.exec(next)?.index === 0;
   });
-  const when = words.filter((_, at) => counts[at]);
+  const when = words.filter((_, at) => isDate[at]);
+  // With the words that led to it: "at Google for the summer 2027".
+  const goes = [...isDate];
+  for (let at = words.length - 2; at >= 0; at--)
+    if (goes[at + 1] && /^(?:for|in|of|from|starting|the)$/.test(words[at] ?? '')) goes[at] = true;
   if (!when.some(isYear)) return undefined;
   /** Whether the title states one of those typed; undefined when it states none at all. */
   const states = (title: readonly string[], is: (word: string) => boolean) => {
@@ -494,7 +503,7 @@ function undated(asked: string):
   let at = 0;
   return {
     text: query
-      .replace(/[\p{L}\p{N}]+/gu, (word) => (counts[at++] ? ' ' : word))
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (goes[at++] ? ' ' : word))
       .split(/\s+/)
       // What stood between them: "2026-2027", "(2027)".
       .filter((word) => /[\p{L}\p{N}]/u.test(word))

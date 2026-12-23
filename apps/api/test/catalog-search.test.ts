@@ -1364,6 +1364,28 @@ describe('the catalog search (#608)', () => {
     expect(spring).toHaveLength(4);
   });
 
+  it('finds the season wherever it stands, and drops the words that lead to it (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer Intern', companyName: 'Google' }),
+          line('2', { title: 'Software Engineer Intern, Google Cloud', companyName: 'Acme' }),
+          line('3', { title: 'Software Engineer Co-op', companyName: 'Acme' }),
+          line('4', { title: 'Software Engineer Co-op, Fall 2027', companyName: 'Acme' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('summer co-op 2027')).toEqual(['3']);
+    expect(await found('fall co-op 2027')).toEqual(['4', '3']);
+    expect((await found('summer software engineer intern 2027')).sort()).toEqual(['1', '2']);
+    for (const query of [
+      'intern at Google for summer 2027',
+      'intern at Google in the fall of 2027',
+    ])
+      expect((await found(query))[0], query).toBe('1');
+  });
+
   it('reads a search with a year as the one without it: its order and its skills (#976)', async () => {
     const { search } = searcher(
       published({
