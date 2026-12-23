@@ -6,6 +6,7 @@ import {
   createLogger,
 } from '@jobdeputy/shared';
 import { LIMITS_CACHE_MS } from './crawl-limits.js';
+import { withSecondRead } from './second-read.js';
 
 const logger = createLogger('catalog-switches');
 
@@ -19,7 +20,8 @@ export const SWITCHES_READ_TIMEOUT_MS = 3000;
  * within 5 minutes). Fails closed: a missing, non-JSON or invalid setting reads as all off and is
  * logged as an error. A failed read keeps the last setting read for at most twice the cache time
  * (all off before the first read and after that), so switching the catalog off holds even while
- * SSM cannot be read; the next read waits 30 seconds, and calls at the same moment share one.
+ * SSM cannot be read; the next read waits 30 seconds, and calls at the same moment share one. A
+ * read with no answer after a second gets another beside it (#947).
  */
 export function cachedCatalogSwitches(
   read: () => Promise<string | undefined>,
@@ -34,12 +36,13 @@ export function cachedCatalogSwitches(
   let pending: Promise<CatalogSwitches> | undefined;
   const fallback = () =>
     cached && now() - cached.at < 2 * LIMITS_CACHE_MS ? cached.value : CATALOG_OFF;
+  const readTwice = withSecondRead(read);
   const load = async (): Promise<CatalogSwitches> => {
     let raw: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       raw = await Promise.race([
-        read(),
+        readTwice(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Timed out reading the catalog switches')),

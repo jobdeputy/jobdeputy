@@ -9,6 +9,7 @@ import {
   limitsForTier,
   type Tier,
 } from '@jobdeputy/shared';
+import { withSecondRead } from './second-read.js';
 
 const logger = createLogger('crawl-limits');
 
@@ -25,11 +26,12 @@ export function cachedCrawlLimits(
   now: () => number = Date.now,
 ): () => Promise<CrawlLimitsConfig> {
   let cached: { value: CrawlLimitsConfig; at: number } | undefined;
+  const readTwice = withSecondRead(read);
   return async () => {
     if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
     let raw: string | undefined;
     try {
-      raw = await read();
+      raw = await readTwice();
     } catch (error) {
       logger.error('Could not read the crawl limits; using the last ones read, else the defaults', {
         error: error as Error,
@@ -107,12 +109,13 @@ export function strictCostMode(
    */
   onReadFailure: (why: 'unread' | 'unusable') => void = () => {},
 ): () => Promise<CrawlLimitsConfig['costMode']> {
+  const readTwice = withSecondRead(read);
   return async () => {
     let raw: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       raw = await Promise.race([
-        read(),
+        readTwice(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Timed out reading the crawl limits')),
