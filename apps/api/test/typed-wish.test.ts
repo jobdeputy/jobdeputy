@@ -648,6 +648,7 @@ describe('two places (#940)', () => {
       'Portland or Seattle',
       ['Portland, OR', 'Seattle, WA'],
     ],
+    ['software engineer in NY, NJ or CT', 'NY or NJ or CT', ['NY', 'NJ', 'CT']],
     ['software engineer Dallas/Austin', 'Dallas or Austin', ['Dallas', 'Austin']],
   ])('reads both in "%s"', (typed, name, places) => {
     const { call, understood } = readWish(typed, ['US']);
@@ -670,6 +671,8 @@ describe('two places (#940)', () => {
     'software engineer London or New York',
     'software engineer remote or Boston',
     'java or Boston',
+    'software engineer in Charleston, WV or Pittsburgh',
+    'software engineer in Columbia, MD or Baltimore',
     'software engineer US or Canada',
     'Bank of Boston or Seattle',
   ])('reads no two places in "%s"', (typed) => {

@@ -402,6 +402,9 @@ function endingPlaces(
     const last = endingPlace(['x', lead, right].filter(Boolean).join(' '), home);
     if (last?.rest !== 'x' || last.place.region === undefined) continue;
     if (last.place.country !== first.place.country) continue;
+    // "Charleston, WV": a state after a comma is its city's, though we don't know the city there.
+    const isComma = split !== splits[0];
+    if (isComma && last.place.whole && !first.place.whole) return undefined;
     return {
       rest: first.rest,
       place: {
@@ -409,6 +412,7 @@ function endingPlaces(
         sure: true,
         name: `${first.place.name} or ${last.place.name}`,
         region: '',
+        ...(first.place.whole && last.place.whole ? { whole: true as const } : {}),
         asked: [...new Set([...first.place.asked, ...last.place.asked])],
       },
     };
