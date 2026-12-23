@@ -254,6 +254,39 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   return undefined;
 }
 
+/** #928: regions of the United States, by the states in them: a
+ * state whose code is a word too ("in USA", "Austin or Dallas") by its name. */
+const REGIONS: readonly (readonly [RegExp, string, string])[] = [
+  [/^new england$/i, 'New England', 'CT Maine MA NH RI VT'],
+  [
+    /^(?:us )?east(?:ern)? coast$/i,
+    'East Coast',
+    'Maine NH VT MA RI CT NY NJ PA DE MD DC VA NC SC GA FL',
+  ],
+  [/^(?:us )?west(?:ern)? coast$/i, 'West Coast', 'CA Oregon WA'],
+  [/^(?:us )?mid-?west$/i, 'Midwest', 'IL Indiana IA KS MI MN MO NE ND OH SD WI'],
+  [/^(?:pacific northwest|pnw)$/i, 'Pacific Northwest', 'WA Oregon'],
+  [/^dmv(?: area)?$/i, 'DMV', 'DC MD VA'],
+  [/^tri[- ]?state(?: area)?$/i, 'Tri-State Area', 'NY NJ CT'],
+  [
+    /^(?:dfw|dallas[-/ ]?(?:fort|ft\.?) ?worth)(?: (?:area|metroplex))?$/i,
+    'Dallas-Fort Worth',
+    'Dallas|near Dallas|Fort Worth|near Fort Worth',
+  ],
+];
+
+function regionOf(said: string): NamedAs | undefined {
+  const [, name, states] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
+  if (!name || !states) return undefined;
+  return {
+    country: 'US',
+    sure: true,
+    name,
+    region: '',
+    asked: states.split(states.includes('|') ? '|' : ' '),
+  };
+}
+
 /**
  * A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. A code two
  * countries have ("TN") is the person's own country's.
@@ -301,6 +334,14 @@ function endingPlace(
     if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
     const isIn = IN.test(before.at(-1) ?? '');
     around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
+    const area = regionOf(said);
+    if (area) {
+      if (/^the$/i.test(before.at(-1) ?? '')) before.pop();
+      if (isIn || /^on$/i.test(before.at(-1) ?? '')) before.pop();
+      if (/^not$/i.test(before.at(-1) ?? '')) return undefined;
+      const rest = spaced(before.join(' '));
+      return rest === '' || isUnread(rest, isIn, home) ? undefined : { rest, place: area };
+    }
     const place =
       (isIn || /^sf$/i.test(said) ? shortPlace(said, home) : undefined) ?? placeNamed(said, home);
     if (!place) continue;

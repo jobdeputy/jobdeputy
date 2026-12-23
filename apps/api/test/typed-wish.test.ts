@@ -254,6 +254,35 @@ describe('readWish (#890)', () => {
     expect(readWish(typed, ['US']).call).toEqual({ query: typed });
   });
 
+  it.each([
+    ['software engineer new england', 'New England', ['CT', 'Maine', 'MA', 'NH', 'RI', 'VT']],
+    ['software engineer in New England', 'New England', ['CT', 'Maine', 'MA', 'NH', 'RI', 'VT']],
+    ['software engineer on the west coast', 'West Coast', ['CA', 'Oregon', 'WA']],
+    ['software engineer in the pacific northwest', 'Pacific Northwest', ['WA', 'Oregon']],
+    ['software engineer dmv', 'DMV', ['DC', 'MD', 'VA']],
+    ['software engineer tri state area', 'Tri-State Area', ['NY', 'NJ', 'CT']],
+  ])('reads the region in "%s" (#928)', (typed, name, place) => {
+    expect(readWish(typed, ['US'])).toEqual({
+      call: { query: 'software engineer', ignoreSaved: ['places'], country: 'US', place },
+      understood: { place: name },
+    });
+  });
+
+  it('reads a region beside other filters, and DFW (#928)', () => {
+    const { call, understood } = readWish('remote data analyst midwest $100k', ['US']);
+    expect(call).toMatchObject({ query: 'data analyst', remote: true, minPay: yearly(100_000) });
+    expect(understood?.place).toBe('Midwest');
+    expect(readWish('software engineer dfw', ['US']).understood?.place).toBe('Dallas-Fort Worth');
+    expect(readWish('jobs on the east coast', ['US']).call).not.toHaveProperty('query');
+  });
+
+  it.each(['software engineer not on the east coast', 'dmv', 'west coast swing instructor'])(
+    'reads no region in "%s" (#928)',
+    (typed) => {
+      expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+    },
+  );
+
   const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
   it.each([
     ['software engineer $150k', 'US', yearly(150_000)],
