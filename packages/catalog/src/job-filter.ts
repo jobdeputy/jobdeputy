@@ -48,8 +48,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #867: 27 reads British spellings as American ones ("Programme Manager").
  * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
  * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
+ * #884: 30 reads "New Grad" as "Graduate", and first and second line support as help desk work.
  */
-export const FILTER_VERSION = 29;
+export const FILTER_VERSION = 30;
 
 export type Seniority =
   | 'intern'
@@ -498,6 +499,11 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'generative artificial intelligence',
   },
   { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
+  // #884: the UK's "Graduate Software Engineer" is a "Software Engineer, New Grad".
+  // Not an internship's "Grad Year: 2027".
+  { short: /\b(?:new[\s-])?grad(?:uate)?s?\b(?![\s-](?:year|date))/gi, long: 'graduate' },
+  { short: /\b1st[\s-]line\b/gi, long: 'first line' },
+  { short: /\b2nd[\s-]line\b/gi, long: 'second line' },
   // The whole phrase as one word: "member" and "technical" apart are other jobs.
   { short: /\bmembers? of (?:the )?technical staff\b/gi, long: 'mts' },
   { short: /\bgrc\b/gi, long: 'governance risk and compliance' },
@@ -1599,6 +1605,12 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
   // Not the others' name: a grade is read only after the role's words ("… Technician I").
   ['Desktop Support', IT_SUPPORT],
+  // #884: what the UK calls it.
+  ...['First Line', 'Second Line'].flatMap((line) =>
+    ['Support', 'Support Engineer', 'Support Analyst', 'Support Technician', 'Engineer'].map(
+      (work) => [`${line} ${work}`, IT_SUPPORT] as const,
+    ),
+  ),
   // #872
   ['Embedded Software Engineer', ['Firmware Engineer']],
   ['Embedded Engineer', ['Firmware Engineer']],
