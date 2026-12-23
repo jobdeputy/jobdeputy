@@ -1009,10 +1009,19 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
             2 * asTyped.rank(have),
             doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
           );
+    // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
+    const [, employer = ''] = /^.* at (.+)$/i.exec(typed) ?? [];
+    const atWords = searchWords(queryWithoutFillers(employer));
+    const elsewhere = ({ job }: Kept): number => {
+      if (atWords.length === 0) return 0;
+      const name = searchWords(job.companyName);
+      return atWords.every((word, at) => name[at] === word) ? 0 : 1;
+    };
     const inOrder = found
       .map((entry) => ({
         entry,
         pay: pay(entry),
+        elsewhere: elsewhere(entry),
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
@@ -1021,6 +1030,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .sort(
         (a, b) =>
           a.pay - b.pay ||
+          a.elsewhere - b.elsewhere ||
           a.inTitle - b.inTitle ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
@@ -1028,7 +1038,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       );
     const ranked = spread(
       inOrder,
-      (a, b) => a.pay === b.pay && a.inTitle === b.inTitle && a.named === b.named,
+      (a, b) =>
+        a.pay === b.pay &&
+        a.elsewhere === b.elsewhere &&
+        a.inTitle === b.inTitle &&
+        a.named === b.named,
       ({ entry: { job } }) =>
         job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
     );

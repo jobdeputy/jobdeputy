@@ -1223,6 +1223,32 @@ describe('the catalog search (#608)', () => {
     expect(await found('developer advocate')).toEqual(['6']);
   });
 
+  it('shows the employer named after "at" first (#970)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Databricks Engineer', companyName: 'Credence' }),
+          line('2', { title: 'Software Engineer', companyName: 'Databricks' }),
+          line('3', { title: 'Product Manager', companyName: 'Databricks' }),
+          line('4', { title: 'Engineer, Databricks', companyName: 'Other' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of [
+      'jobs at Databricks',
+      'openings at databricks',
+      'jobs at Databricks Inc',
+    ]) {
+      const all = await found(query);
+      expect(all.slice(0, 2).sort(), query).toEqual(['2', '3']);
+      expect(all, query).toHaveLength(4);
+    }
+    expect((await found('engineer at Databricks'))[0]).toBe('2');
+    // Without "at" it may be the skill: the titles that say it first, as before.
+    expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
+  });
+
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {
     const { search } = searcher(
       published({
