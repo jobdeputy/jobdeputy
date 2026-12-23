@@ -447,6 +447,38 @@ describe('the catalog search (#608)', () => {
     await expect(search({ country: 'US' })).rejects.toBeInstanceOf(CatalogUnavailableError);
   });
 
+  it('counts a "Backend Dev" as a developer beside a skill, and no "Dev Manager" (#961)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Dev', facets: { skills: ['Python'] } }),
+          line('2', { title: 'Backend Engineer', facets: { skills: ['Python'] } }),
+          line('3', { title: 'Dev Manager', facets: { skills: ['Python'] } }),
+          line('5', { title: 'Business Development Intern', facets: { skills: ['Python'] } }),
+          line('6', { title: 'DevRel Manager', facets: { skills: ['Python'] } }),
+          line('8', { title: 'Research and Dev Engineer', facets: { skills: ['Java'] } }),
+          line('9', { title: 'Research & Dev Technician', facets: { skills: ['Python'] } }),
+          line('10', { title: 'Market Dev Rep', facets: { skills: ['Python'] } }),
+          line('7', { title: 'Software Development Intern', facets: { skills: ['Go'] } }),
+          line('4', { title: 'Backend Dev', facets: { skills: ['Java'] } }),
+        ],
+      }),
+    );
+    for (const query of ['python dev', 'python developer'])
+      expect(
+        (await search({ country: 'US', query, skillsInText: true })).jobs
+          .map((job) => job.jobUrl.split('/').pop())
+          .sort(),
+      ).toEqual(['1', '2']);
+    // As typed, "dev" starts "development".
+    const { jobs } = await search({
+      country: 'US',
+      query: 'golang software dev intern',
+      skillsInText: true,
+    });
+    expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['7']);
+  });
+
   it('reads short forms as the words they stand for, asked for or written in a title', async () => {
     const { search } = searcher(
       published({
@@ -466,6 +498,42 @@ describe('the catalog search (#608)', () => {
     expect(await ids('Sr. SWE')).toEqual(['1', '2']);
     expect(await ids('software engineer')).toEqual(['1', '2', '3']);
     expect(await ids('sr')).toEqual(['1', '2', '4']);
+  });
+
+  it('finds by "dev", "SDE2" and "AIML" what their full words find (#961)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Developer' }),
+          line('2', { title: 'Senior Java Engineer' }),
+          line('3', { title: 'Java Dev' }),
+          line('4', { title: 'SDE II' }),
+          line('5', { title: 'Software Engineer 2' }),
+          line('6', { title: 'AI/ML Engineer' }),
+          line('7', { title: 'DevOps Engineer' }),
+          line('8', { title: 'Business Development Manager' }),
+          line('9', { title: 'Developer Tools Manager' }),
+          line('10', { title: 'Web Development Intern' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('java dev')).toEqual(['1', '2', '3']);
+    expect(await ids('java devs')).toEqual(['1', '2', '3']);
+    expect(await ids('java developer')).toEqual(['1', '2', '3']);
+    expect(await ids('sde2')).toEqual(['4', '5']);
+    expect(await ids('aiml engineer')).toEqual(['6']);
+    expect(await ids('machine learning dev')).toEqual(await ids('machine learning developer'));
+    expect(await ids('machine learning dev')).toEqual(['6']);
+    // Other work, and other words.
+    expect(await ids('dev ops')).toEqual(['7']);
+    expect(await ids('business dev')).toEqual(['8']);
+    expect(await ids('dev tools')).toEqual(['9']);
+    // As typed, it starts "development".
+    expect(await ids('web dev intern')).toEqual(['10']);
   });
 
   it('puts titles that name the saved role before newer ones that only have its words', async () => {

@@ -265,9 +265,18 @@ const ONE_WAY: ReadonlyMap<string, string> = new Map([
   ['2', 'ii'],
   ['3', 'iii'],
 ]);
+/** "Java Dev" is a developer. Not "Business Dev", "Dev Ops" or a "Dev Manager". */
+const DEV =
+  /(?<=[\p{L}\p{N}+#)][ /-])(?<!\b(?:biz|business|corp|corporate|sales|product|people|r&d|research|market|talent|training|partner|leadership|career|curriculum|community|economic|and|&)[ -]?)\bdev(s?)\b(?![ -]?(?:ops|sec|rel|lead|manager|director|center|centre|tools?|kit|test|qa|environment|experience|infrastructure|platform|productivity|rep|representative|partner|officer|associate|specialist|coordinator|technician)\b)/giu;
+/** #961: short words whose search finds few jobs, as most titles write them: "SDE2", "AIML". */
+const spelledOut = (text: string): string =>
+  text
+    .replace(DEV, 'developer$1')
+    .replace(/\b(swe|sde|sdet|sre|mle)([1-3])\b/gi, '$1 $2')
+    .replace(/\baiml\b/gi, 'ai ml');
 const plainWords = (text: string): string[] =>
   titleWords(
-    text
+    spelledOut(text)
       .replace(/\b(front|back)[ -]end\b/gi, '$1end')
       .replace(/\bdev[ -]ops\b/gi, 'devops')
       .replace(/\bquality assurance\b/gi, 'qa')
@@ -760,8 +769,19 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
       return { hasWords, rank };
     };
-    const typed = (search.query ?? '').replace(SEVERAL, '$1');
-    const asTyped = reader(typed);
+    const said = (search.query ?? '').replace(SEVERAL, '$1');
+    const typed = spelledOut(said).replace(SEVERAL, '$1');
+    const inFull = reader(typed);
+    // As typed too: a "software dev intern" may be a "Software Development Intern".
+    const short = said === typed ? undefined : reader(said);
+    const asTyped: typeof inFull = {
+      hasWords: (have) => inFull.hasWords(have) || short?.hasWords(have) === true,
+      rank: (have) => {
+        const rank = inFull.rank(have);
+        const other = rank === 0 ? undefined : short?.rank(have);
+        return other !== undefined && other < rank ? other : rank;
+      },
+    };
     // #840: "data science" is a data scientist's too: that search is read as well.
     const doer = whoDoes(typed);
     const doing = doer === undefined ? undefined : reader(doer);
@@ -770,6 +790,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
     const beside = bySkill?.rest ?? '';
+    const besideAsTyped = bySkill && short ? askedSkills(said)?.rest : undefined;
     const asksDoer = /\b(?:developer|engineer)\b/i.test(beside);
     // Read in every way a search is. Beside a skill, a developer is any engineer.
     const besideSkill = [
@@ -777,6 +798,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
         : [beside]),
       whoDoes(beside) ?? [],
+      // As typed too, but a "dev" alone: that starts "development".
+      besideAsTyped?.includes(' ') ? besideAsTyped : [],
     ]
       .flat()
       .map(reader);
@@ -786,11 +809,21 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       title.some((word) =>
         /^(?:engineer|developer|programmer)s?$|^intern(?:s|ships?)?$/.test(word),
       );
-    const hasSkills = (have: Kept) =>
-      bySkill !== undefined &&
-      (!asksDoer || isDoer(have)) &&
-      bySkill.skills.every((skill) => have.skills.includes(skill)) &&
-      (besideSkill.some((reading) => reading.hasWords(have)) || isBesideCalled?.(have) === true);
+    // A "Backend Dev" is a developer here too; a "Dev Manager" is not.
+    const titleInFull = (have: Kept): Kept => {
+      const full = spelledOut(have.job.title);
+      if (full === have.job.title) return have;
+      const title = titleWords(full);
+      return { ...have, title, text: [...title, ...have.text.slice(have.title.length)] };
+    };
+    const hasSkills = (kept: Kept) => {
+      if (!bySkill?.skills.every((skill) => kept.skills.includes(skill))) return false;
+      const have = titleInFull(kept);
+      return (
+        (!asksDoer || isDoer(have)) &&
+        (besideSkill.some((reading) => reading.hasWords(have)) || isBesideCalled?.(have) === true)
+      );
+    };
     const isNamed = (have: Kept) =>
       asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
     const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);

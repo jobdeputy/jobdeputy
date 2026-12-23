@@ -909,3 +909,30 @@ describe("a state's code in small letters, last (#959)", () => {
     expect(readWish('auditor ca', ['IN']).understood).toBeUndefined();
   });
 });
+
+it.each([
+  ['seattle java dev', 'java dev', 'Seattle'],
+  ['software dev ny', 'software dev', 'NY'],
+  ['seattle sde2', 'sde2', 'Seattle'],
+  ['mle2 austin', 'mle2', 'Austin'],
+])('reads the place beside a short word: "%s" (#961)', (typed, query, place) => {
+  const wish = readWish(typed, ['US']);
+  expect(wish.call.query).toBe(query);
+  expect(wish.understood).toEqual({ place });
+});
+
+it('reads no developer in "business dev" (#961)', () => {
+  for (const typed of ['business dev or product manager', 'product dev or data analyst'])
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  // Said once for both, in full: a "product dev" may be in development.
+  expect(readWish('product or frontend dev', ['US']).call.titles).toEqual([
+    'product developer',
+    'frontend dev',
+  ]);
+  // A grade is kept.
+  expect(readWish('SDE1 or data engineer', ['US']).call.titles).toEqual(['SDE1', 'data engineer']);
+  expect(readWish('java dev or data analyst', ['US']).call.titles).toEqual([
+    'java dev',
+    'data analyst',
+  ]);
+});
