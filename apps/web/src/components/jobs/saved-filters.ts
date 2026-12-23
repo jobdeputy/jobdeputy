@@ -1,7 +1,7 @@
-import { copy, fill, plural } from '@/copy/index.ts';
+import { copy, fill, perPeriod, plural } from '@/copy/index.ts';
 import type { MinPay, SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
 
-const { filters: text, sponsorNames } = copy.searchPage.role;
+const { filters: text, moreRoles, sponsorNames } = copy.searchPage.role;
 const names = copy.profilePage.search;
 
 /** How many roles, places, or words left out, are named before the rest are only counted. */
@@ -29,7 +29,7 @@ function payText({ amount, currency, period }: MinPay): string {
   return fill(text.pay, {
     amount: new Intl.NumberFormat(copy.locale).format(amount),
     currency,
-    period: names.periods[period] ?? period,
+    period: perPeriod(period),
   });
 }
 
@@ -58,15 +58,25 @@ function placeNames(places: readonly string[], countries: readonly string[]): st
 }
 
 /**
+ * #919: the saved target roles a search was for, by title: the first three, and how many more
+ * ("Nurse, Midwife, Carer and 2 more"); undefined when it was for none.
+ */
+export function savedRolesText(saved: SavedFilters | undefined): string | undefined {
+  const titles = [...new Set((saved?.roles ?? []).map((role) => role.title).filter(Boolean))];
+  if (titles.length === 0) return undefined;
+  const list = titles.slice(0, NAMED).join(', ');
+  const rest = titles.length - NAMED;
+  return rest > 0 ? fill(moreRoles, { list, count: String(rest) }) : list;
+}
+
+/**
  * #875: the saved filters a search by typed words used, in one line's words ("Remote, United
- * States, senior"), the saved target roles first (#919); undefined when it used none.
+ * States, senior"), without the target roles (`savedRolesText`); undefined when it used none.
  */
 export function savedFiltersText(saved: SavedFilters | undefined): string | undefined {
   if (!saved) return undefined;
   const { minPay } = saved;
-  const titles = (saved.roles ?? []).map((role) => role.title).filter(Boolean);
   const parts = [
-    ...few([...new Set(titles)], text.moreRoles),
     ...(saved.workplace ?? []).map((each) => names.workplaceNames[each] ?? each),
     ...few(placeNames(saved.places ?? [], saved.countries ?? []), text.morePlaces),
     ...(saved.employmentTypes ?? []).map((each) => lower(names.typeNames[each] ?? each)),

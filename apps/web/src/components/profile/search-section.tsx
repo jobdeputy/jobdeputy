@@ -3,7 +3,7 @@ import { ChoicesField, Field, TextAreaField } from '@/components/auth/fields.tsx
 import { SearchIcon } from '@/components/icons.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
-import { copy, fill } from '@/copy/index.ts';
+import { copy, fill, perPeriod } from '@/copy/index.ts';
 import { type SavedAnswers, SEARCH_KEY, useSearchPreferences } from '@/lib/api/answers.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
@@ -129,7 +129,7 @@ export function whereFacts(saved: SavedAnswers): FactRow[] {
         ? fill(text.where.payValue, {
             amount: new Intl.NumberFormat(copy.locale).format(pay.amount),
             currency: pay.currency,
-            period: text.periods[pay.period] ?? pay.period,
+            period: perPeriod(pay.period),
           })
         : undefined,
     ],
@@ -247,7 +247,7 @@ function WhereForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
           <Field
             label={fill(text.where.payLabel, {
               currency: pay?.currency ?? text.where.defaultCurrency,
-              period: text.periods[pay?.period ?? 'year'] ?? '',
+              period: perPeriod(pay?.period ?? 'year'),
             })}
             inputMode="numeric"
             hint={text.where.payHint}

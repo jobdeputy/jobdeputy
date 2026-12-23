@@ -1,7 +1,11 @@
 import { Fragment, useLayoutEffect, useRef } from 'react';
 import { searchRefusal } from '@/components/jobs/find-errors.ts';
 import { JobItem, KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
-import { savedFiltersText, understoodParts } from '@/components/jobs/saved-filters.ts';
+import {
+  savedFiltersText,
+  savedRolesText,
+  understoodParts,
+} from '@/components/jobs/saved-filters.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import type { Crawl } from '@/lib/api/crawls.ts';
@@ -38,7 +42,7 @@ function same(job: FirstJob, other: JobSummary): boolean {
 
 /**
  * #875: what a search by the words typed found, in the box's live region: how many, what was read
- * out of the words (#890), the saved filters it used and where they are changed, and whether some
+ * out of the words (#890), the target roles (#919) and saved filters it used and where they are changed, and whether some
  * jobs couldn't be read. With the spelling put right (#919), the count names the words searched and
  * a line says so; the box keeps the words typed.
  */
@@ -47,6 +51,7 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
   const last = pages?.at(-1);
   if (search.isLoading) return <p className="sr-only">{text.searching}</p>;
   if (!pages || !last) return null;
+  const roles = savedRolesText(pages[0]?.savedFilters);
   const filters = savedFiltersText(pages[0]?.savedFilters);
   const understood = understoodParts(pages[0]?.understood);
   const corrected = pages[0]?.understood?.query;
@@ -71,22 +76,38 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
         </p>
       )}
       {understood.length > 0 && <ReadAs parts={understood} />}
+      {roles && (
+        <p className="m-0 text-sm text-muted-foreground">
+          {fill(text.roles, { list: roles })}
+          {!filters && <ChangeThem />}
+        </p>
+      )}
       {filters && (
         <p className="m-0 text-sm text-muted-foreground">
-          {fill(text.filters.line, { list: filters })}{' '}
-          <a
-            href={PREFERENCES}
-            onClick={(event) => followLink(event, PREFERENCES)}
-            className="inline-block font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
-          >
-            {text.filters.change}
-          </a>
+          {fill(text.filters.line, { list: filters })}
+          <ChangeThem />
         </p>
       )}
       {pages.some((page) => page.partial) && (
         <p className="m-0 text-sm text-muted-foreground">{text.partial}</p>
       )}
     </div>
+  );
+}
+
+/** After what the person saved: where it is changed. */
+function ChangeThem() {
+  return (
+    <>
+      {' '}
+      <a
+        href={PREFERENCES}
+        onClick={(event) => followLink(event, PREFERENCES)}
+        className="inline-block font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
+      >
+        {text.filters.change}
+      </a>
+    </>
   );
 }
 

@@ -2327,9 +2327,16 @@ function readWish(words: string): {
   if (take(/\bcontract\b/i)) understood.employmentType = 'contract';
   else if (take(/\bpart[ -]time\b/i)) understood.employmentType = 'part_time';
   else if (take(/\bfull[ -]time\b/i)) understood.employmentType = 'full_time';
-  // #921: "$150k", a year.
-  const pay = take(/\$(\d+)k\b/i)?.[1];
-  if (pay) understood.minPay = { amount: Number(pay) * 1000, currency: 'USD', period: 'year' };
+  // #921: "$150k", a year, or "$45 an hour".
+  const pay = take(/\$(\d+)(k| an hour)\b/i);
+  if (pay) {
+    const yearly = pay[2]?.toLowerCase() === 'k';
+    understood.minPay = {
+      amount: Number(pay[1]) * (yearly ? 1000 : 1),
+      currency: 'USD',
+      period: yearly ? 'year' : 'hour',
+    };
+  }
   const place = take(/ in ([\p{L} ,]+)$/iu)?.[1];
   if (place) understood.place = place.split(',', 1)[0] ?? place;
   if (Object.keys(understood).length === 0) return { rest: words };

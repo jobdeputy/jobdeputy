@@ -114,7 +114,7 @@ test('a whole wish in one line: what was read out of it, and the saved filters l
   // The words stay as typed; every saved filter's kind was typed, so none is named.
   await expect(
     page.getByRole('heading', {
-      name: /for “hybrid mid level contract data analyst in Seattle visa/,
+      name: /for “hybrid mid level contract data analyst in Seattle with visa/,
     }),
   ).toBeVisible();
   await expect(page.getByText(/^Using your saved filters/)).toHaveCount(0);
@@ -130,14 +130,14 @@ test('says when the spelling was put right, names the saved roles, and no line s
   page,
 }) => {
   await show(page, 'search-role-saved-roles');
-  await expect(
-    page.getByText(/^Using your saved filters: .*, and \d+ more roles?, /),
-  ).toBeVisible();
+  await expect(page.getByText(/^Searched for your target roles: .* and \d+ more\.$/)).toBeVisible();
+  await expect(page.getByText(/^Using your saved filters: United States/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Change them' })).toHaveCount(1);
 
   await findBox(page).fill(
     'hybrid mid level contract sofware enginer in Seattle with visa sponsorship',
   );
-  await page.getByRole('button', { name: 'Show open jobs', exact: true }).click();
+  await pressNamed(page, 'Show open jobs');
   await expect(
     page.getByRole('heading', { name: '23 open jobs for “software engineer”' }),
   ).toBeVisible();
@@ -147,7 +147,7 @@ test('says when the spelling was put right, names the saved roles, and no line s
     ),
   ).toBeVisible();
   await expect(findBox(page)).toHaveValue(/sofware enginer/);
-  await expect(page.getByText(/^Using your saved filters/)).toHaveCount(0);
+  await expect(page.getByText(/^(Using your saved filters|Searched for)/)).toHaveCount(0);
 
   // Every part is whole on one line, its dot with it.
   const line = page.getByText('Read as: Hybrid · Mid-level · Contract · Seattle · Sponsors visas');

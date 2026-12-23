@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { savedFiltersText, understoodParts } from '../src/components/jobs/saved-filters.ts';
+import {
+  savedFiltersText,
+  savedRolesText,
+  understoodParts,
+} from '../src/components/jobs/saved-filters.ts';
+import { perPeriod } from '../src/copy/index.ts';
 import type { SavedFilters, Understood } from '../src/lib/api/open-jobs.ts';
 
 describe('the saved filters a search used, in words (#875)', () => {
@@ -11,28 +16,11 @@ describe('the saved filters a search used, in words (#875)', () => {
       { countries: ['US'], workplace: ['remote'], levels: ['senior'] },
       'Remote, United States, senior',
     ],
-    ['one saved role (#919)', { roles: [{ title: 'Data Engineer' }] }, 'Data Engineer'],
     [
-      'the saved roles come first',
-      {
-        countries: ['US'],
-        workplace: ['remote'],
-        roles: [{ title: 'Nurse' }, { title: 'Midwife' }],
-      },
-      'Nurse, Midwife, Remote, United States',
+      'target roles, which have a line of their own (#919)',
+      { roles: [{ title: 'Nurse' }] },
+      undefined,
     ],
-    [
-      'four roles: the first three, the rest counted',
-      { roles: ['A', 'B', 'C', 'D'].map((title) => ({ title })), levels: ['senior'] },
-      'A, B, C, and 1 more role, senior',
-    ],
-    [
-      'five roles',
-      { roles: ['A', 'B', 'C', 'D', 'E'].map((title) => ({ title })) },
-      'A, B, C, and 2 more roles',
-    ],
-    ['one title saved twice, once', { roles: [{ title: 'A' }, { title: 'A' }] }, 'A'],
-    ['no role in the list', { roles: [], levels: ['senior'] }, 'senior'],
     ['a country saved as a place, once', { countries: ['US'], places: ['US'] }, 'United States'],
     [
       'cities, without the country they narrow',
@@ -77,10 +65,31 @@ describe('the saved filters a search used, in words (#875)', () => {
   });
 
   it('a field newer than this page changes nothing', () => {
-    const role = { title: 'Nurse', altTitles: ['RN'], levels: ['senior'], shift: 'night' };
-    const newer = { roles: [role], postedWithin: 'week' };
-    expect(savedFiltersText(newer)).toBe('Nurse');
+    const newer = { levels: ['senior'], postedWithin: 'week' };
+    expect(savedFiltersText(newer)).toBe('senior');
     expect(savedFiltersText({ postedWithin: 'week' } as SavedFilters)).toBeUndefined();
+  });
+});
+
+describe('the target roles a search was for, in words (#919)', () => {
+  const titled = (...titles: string[]) => ({ roles: titles.map((title) => ({ title })) });
+
+  it.each<[string, SavedFilters | undefined, string | undefined]>([
+    ['none given', undefined, undefined],
+    ['other filters alone', { levels: ['senior'] }, undefined],
+    ['an empty list', { roles: [] }, undefined],
+    ['one', titled('Data Engineer'), 'Data Engineer'],
+    ['three', titled('A', 'B', 'C'), 'A, B, C'],
+    ['four: the first three, the rest counted', titled('A', 'B', 'C', 'D'), 'A, B, C and 1 more'],
+    ['five', titled('A', 'B', 'C', 'D', 'E'), 'A, B, C and 2 more'],
+    ['one title saved twice, once', titled('A', 'A'), 'A'],
+  ])('%s', (_, saved, words) => {
+    expect(savedRolesText(saved)).toBe(words);
+  });
+
+  it('reads the title alone; a field newer than this page changes nothing', () => {
+    const role = { title: 'Nurse', altTitles: ['RN'], levels: ['senior'], shift: 'night' };
+    expect(savedRolesText({ roles: [role] })).toBe('Nurse');
   });
 });
 
@@ -108,7 +117,7 @@ describe('what was read out of the words typed, in words (#890)', () => {
         employmentType: 'contract',
         minPay: { amount: 45.5, currency: 'GBP', period: 'hour' },
       },
-      'Contract · pay from 45.5 GBP a hour · Leeds',
+      'Contract · pay from 45.5 GBP an hour · Leeds',
     ],
     [
       'the lowest pay a month',
@@ -154,5 +163,19 @@ describe('what was read out of the words typed, in words (#890)', () => {
       'Seattle',
     ]);
     expect(understoodParts(newer as Understood)).toEqual([]);
+  });
+});
+
+describe('what a pay is for, in words (#919)', () => {
+  it.each([
+    ['year', 'a year'],
+    ['month', 'a month'],
+    ['hour', 'an hour'],
+    ['week', 'a week'],
+  ])('%s: %s', (period, words) => {
+    expect(perPeriod(period)).toBe(words);
+    expect(savedFiltersText({ minPay: { amount: 45, currency: 'USD', period } })).toBe(
+      `pay from 45 USD ${words}`,
+    );
   });
 });

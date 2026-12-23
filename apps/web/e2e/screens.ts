@@ -1964,7 +1964,7 @@ async function toRoleNone(page: Page) {
 async function toRoleUnderstood(page: Page) {
   await searchRole(
     page,
-    'hybrid mid level contract data analyst in Seattle visa sponsorship $150k',
+    'hybrid mid level contract data analyst in Seattle with visa sponsorship $150k',
   );
   await page
     .getByText(
@@ -1987,15 +1987,15 @@ async function toRoleSavedRoles(page: Page) {
   const card = page.getByRole('region', { name: 'What you are looking for' });
   for (const title of ['Data engineer', 'Platform engineer', 'Site reliability engineer']) {
     await card.getByRole('combobox', { name: 'Job title' }).fill(title);
-    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await press(card.getByRole('button', { name: 'Add', exact: true }));
   }
-  await card.getByRole('button', { name: 'Save' }).click();
+  await press(card.getByRole('button', { name: 'Save' }));
   await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
   await openTab(page, 'Find jobs');
   await searchShown(page);
   await findBox(page).fill('remote jobs');
-  await page.getByRole('button', { name: 'Show open jobs' }).click();
-  await page.getByText(/^Using your saved filters: .* more roles?/).waitFor();
+  await press(page.getByRole('button', { name: 'Show open jobs' }));
+  await page.getByText(/^Searched for your target roles: .* and \d+ more\./).waitFor();
   await page.getByText('20 of 23 shown').waitFor();
 }
 

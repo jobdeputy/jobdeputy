@@ -15,7 +15,13 @@ export interface MinPay {
 /** The saved filters a search used (apps/api/src/saved-search.ts `SavedFilters`). */
 export interface SavedFilters {
   /** #916: the saved target roles, when the words typed name no kind of work ("remote jobs"). */
-  roles?: { title: string }[];
+  roles?: {
+    title: string;
+    altTitles?: string[];
+    places?: string[];
+    levels?: string[];
+    excludeWords?: string[];
+  }[];
   countries?: string[];
   /** As the API writes them: "Austin, TX, US", or a country's code alone. */
   places?: string[];
