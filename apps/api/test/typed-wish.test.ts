@@ -185,6 +185,114 @@ describe('readWish (#890)', () => {
     });
   });
 
+  it.each([
+    ['companies that sponsor visas', undefined],
+    ['jobs at companies that sponsor visas', undefined],
+    ['software engineer at companies that sponsor visas', 'software engineer'],
+    ['software engineer visa sponsorship United States', 'software engineer'],
+    ['software engineer that sponsor Austin, TX', 'software engineer'],
+    ['engineer not remote visa sponsorship', 'engineer not remote'],
+    ['engineer degree not required visa sponsorship', 'engineer degree not required'],
+    ['jobs sponsoring visas', undefined],
+    ['employers who sponsor', undefined],
+    ['companies that will sponsor H1B visas', undefined],
+    ['software engineer sponsorship', 'software engineer'],
+    ['software engineer with sponsorship', 'software engineer'],
+    ['software engineer sponsorship required', 'software engineer'],
+    ['software engineer jobs that sponsor', 'software engineer jobs'],
+    ['software engineer that sponsors visas in Seattle', 'software engineer'],
+    ['software engineer sponsorship in Seattle', 'software engineer'],
+    ['software engineer with sponsorship remote', 'software engineer'],
+    ['software engineer with visa sponsorship available', 'software engineer'],
+    ['data analyst sponsorship Austin TX', 'data analyst'],
+    ['software engineer jobs that sponsor full time', 'software engineer jobs'],
+    ['software engineer companies that sponsor visas', 'software engineer'],
+    ['software engineer companies sponsoring h1b', 'software engineer'],
+    ['software engineer will sponsor h1b visa', 'software engineer'],
+    ['software engineer will sponsor', 'software engineer'],
+    ['software engineer remote sponsorship', 'software engineer'],
+    ['software engineer full time sponsorship', 'software engineer'],
+    ['software engineer in Austin TX sponsorship', 'software engineer'],
+    ['software engineer in Austin, TX sponsorship', 'software engineer'],
+    ['non-profit accountant with sponsorship', 'non-profit accountant'],
+  ])('reads "%s" as employers known to sponsor (#927)', (typed, query) => {
+    const { call } = readWish(typed, ['US']);
+    expect(call.sponsor).toBe('sponsors');
+    expect(call.query).toBe(query);
+  });
+
+  it.each([
+    'software engineer no sponsorship',
+    'companies that do not sponsor visas',
+    'sponsorship manager',
+    'corporate sponsorship',
+    'director of sponsorship',
+    'manager in charge of sponsorship',
+    'marketing, VP sponsorship',
+    'software engineer no visa sponsorship required',
+    "software engineer don't need sponsorship",
+    'software engineer sponsorship not available',
+    'software engineer does not sponsor h1b',
+    'companies unable to sponsor visas',
+    'software engineer no future sponsorship required',
+    'software engineer without any sponsorship needed',
+    'software engineer companies not willing to sponsor visas',
+    'companies unwilling to sponsor visas',
+    'companies that refuse to sponsor h1b',
+    "companies that don't usually offer visa sponsorship",
+    "companies that aren't offering sponsorship",
+    'companies no longer sponsoring h1b',
+    "software engineer sponsorship isn't required",
+    'software engineer sponsorship no longer needed',
+    'marketing manager with sponsorship experience',
+    'companies that sponsor events',
+    "software engineer won't sponsor h1b visa",
+    'director of sponsorship sales',
+    'sponsor relations analyst',
+    'software engineer visa',
+  ])('reads no sponsor in "%s" (#927)', (typed) => {
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  });
+
+  it.each([
+    ['software engineer new england', 'New England', ['CT', 'Maine', 'MA', 'NH', 'RI', 'VT']],
+    ['software engineer in New England', 'New England', ['CT', 'Maine', 'MA', 'NH', 'RI', 'VT']],
+    ['software engineer on the west coast', 'West Coast', ['CA', 'Oregon', 'WA']],
+    ['software engineer in the pacific northwest', 'Pacific Northwest', ['WA', 'Oregon']],
+    ['software engineer dmv', 'DMV', ['DC', 'MD', 'VA']],
+    ['software engineer dmv area, USA', 'DMV', ['DC', 'MD', 'VA']],
+    ['software engineer west coast USA', 'West Coast', ['CA', 'Oregon', 'WA']],
+    ['software engineer pnw, United States', 'Pacific Northwest', ['WA', 'Oregon']],
+    ['software engineer tri state area', 'Tri-State Area', ['NY', 'NJ', 'CT']],
+  ])('reads the region in "%s" (#928)', (typed, name, place) => {
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', country: 'US' });
+    expect(call.place?.slice(0, place.length)).toEqual(place);
+    // Some jobs give the region itself as their place.
+    expect(call.place).toContain(name);
+    expect(understood).toEqual({ place: name });
+  });
+
+  it('reads a region beside other filters, and DFW (#928)', () => {
+    const { call, understood } = readWish('remote data analyst midwest $100k', ['US']);
+    expect(call).toMatchObject({ query: 'data analyst', remote: true, minPay: yearly(100_000) });
+    expect(understood?.place).toBe('Midwest');
+    const dfw = readWish('software engineer dfw', ['US']);
+    expect(dfw.understood?.place).toBe('Dallas-Fort Worth');
+    expect(dfw.call.place).toEqual(expect.arrayContaining(['Dallas', 'Fort Worth', 'dfw']));
+    expect(readWish('jobs on the east coast', ['US']).call).not.toHaveProperty('query');
+  });
+
+  it.each([
+    'software engineer not on the east coast',
+    'clerk at the DMV',
+    'teller Bank of New England',
+    'dmv',
+    'west coast swing instructor',
+  ])('reads no region in "%s" (#928)', (typed) => {
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  });
+
   const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
   it.each([
     ['software engineer $150k', 'US', yearly(150_000)],

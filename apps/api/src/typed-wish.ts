@@ -116,6 +116,31 @@ const SAID =
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
   /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
+/**
+ * #927: "companies that sponsor visas", "who sponsor", "offering sponsorship", "engineer sponsorship".
+ * "Sponsorship" alone may be the work: "corporate sponsorship", "sponsorship manager".
+ */
+const SPONSORS_SAID = new RegExp(
+  [
+    // Not "don't need sponsorship", "no visa sponsorship required".
+    String.raw`(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t|won['’]?t|cannot|can['’]?t|never)[ -](?:(?:visa|h-?1b|work|employer|need|offer\w*|requir\w*|provid\w*) ){0,2})\b(?:`,
+    '(?:(?:(?:at|from|for|by) )?(?:companies|company|employers?) )?(?:(?:that|who|which|can|will|do|does|may) ){0,3}(?:',
+    'sponsor(?:s|ing)? (?:for )?(?:(?:work|us|my|an?) )?(?:h-?1bs?(?: visas?)?|visas?)',
+    String.raw`|(?<=\b(?:that|who|which|will|can) (?:(?:can|will|do|does|may) )?)sponsors?(?=$|,| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\b)`,
+    '|(?:with|offers?|offering|provides?|providing|needs?|needing|requires?|requiring) (?:(?:employer|work|visa|h-?1b) )?sponsorship(?: (?:required|needed|available|provided|offered|included))?',
+    ')|(?:(?:employer|work|visa|h-?1b) )?sponsorship (?:required|needed|available|provided|offered)',
+    String.raw`|(?<=\b(?:engineer|developer|programmer|analyst|scientist|designer|architect|administrator|tester|job|role)s? )sponsorship`,
+    String.raw`)\b(?! (?:is )?(?:not|unavailable)\b)(?! (?:managers?|sales|specialists?|coordinators?|directors?|teams?|programs?|partnerships?|marketing|experience|background|skills|deals|packages|events|strategy|research)\b)`,
+  ].join(''),
+  'i',
+);
+/** "Does not sponsor H1B", "unable to offer sponsorship", "sponsorship isn't required". */
+const NEGATIVE =
+  "(?:not|never|cannot|unable to|unwilling to|refus(?:es?|ing) to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)";
+const SPONSORS_NOT = new RegExp(
+  String.raw`\b(?:no|without|${NEGATIVE}) (?:(?:able|willing|going|planning|open|usually|always|currently|to|be|offer(?:s|ing)?|provid(?:es?|ing)|need(?:s|ing)?|requir(?:es?|ing)|any|future|current|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
+  'i',
+);
 /** The most words of a place: "in Salt Lake City, UT, United States". */
 const PLACE_WORDS = 6;
 const COUNTRY_WORDS = 3;
@@ -229,6 +254,42 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   return undefined;
 }
 
+/** #928: regions of the United States, by the states in them: a
+ * state whose code is a word too ("in USA", "Austin or Dallas") by its name. */
+const REGIONS: readonly (readonly [RegExp, string, string])[] = [
+  [/^new england$/i, 'New England', 'CT Maine MA NH RI VT'],
+  [
+    /^(?:us )?east(?:ern)? coast$/i,
+    'East Coast',
+    'Maine NH VT MA RI CT NY NJ PA DE MD DC VA NC SC GA FL',
+  ],
+  [/^(?:us )?west(?:ern)? coast$/i, 'West Coast', 'CA Oregon WA'],
+  [/^(?:us )?mid-?west$/i, 'Midwest', 'IL Indiana IA KS MI MN MO NE ND OH SD WI'],
+  [/^(?:pacific northwest|pnw)$/i, 'Pacific Northwest', 'WA Oregon'],
+  [/^dmv(?: area)?$/i, 'DMV', 'DC MD VA'],
+  [/^tri[- ]?state(?: area)?$/i, 'Tri-State Area', 'NY NJ CT'],
+  [
+    /^(?:dfw|dallas[-/ ]?(?:fort|ft\.?) ?worth)(?: (?:area|metroplex))?$/i,
+    'Dallas-Fort Worth',
+    'Dallas|near Dallas|Fort Worth|near Fort Worth',
+  ],
+];
+
+function regionOf(typed: string): NamedAs | undefined {
+  // "Midwest USA", "New England, United States".
+  const said = typed.replace(/,? (?:us|usa|united states)$/i, '');
+  const [, name, states] = REGIONS.find(([ways]) => ways.test(said)) ?? [];
+  if (!name || !states) return undefined;
+  return {
+    country: 'US',
+    sure: true,
+    name,
+    region: '',
+    // Some jobs give the region itself as their place: "Midwest", "DFW".
+    asked: [...states.split(states.includes('|') ? '|' : ' '), name, said],
+  };
+}
+
 /**
  * A place typed in short after "in": "WA" as a state's code is written, "LA" for the city. A code two
  * countries have ("TN") is the person's own country's.
@@ -276,6 +337,15 @@ function endingPlace(
     if (/^the$/i.test(before.at(-1) ?? '') && IN.test(before.at(-2) ?? '')) before.pop();
     const isIn = IN.test(before.at(-1) ?? '');
     around ||= isIn && !/^in$/i.test(before.at(-1) ?? '');
+    const area = regionOf(said);
+    if (area) {
+      if (/^the$/i.test(before.at(-1) ?? '')) before.pop();
+      if (isIn || /^on$/i.test(before.at(-1) ?? '')) before.pop();
+      // Not "Bank of New England", nor "clerk at the DMV".
+      if (/^(?:not|of|at)$/i.test(before.at(-1) ?? '')) return undefined;
+      const rest = spaced(before.join(' '));
+      return rest === '' || isUnread(rest, isIn, home) ? undefined : { rest, place: area };
+    }
     const place =
       (isIn || /^sf$/i.test(said) ? shortPlace(said, home) : undefined) ?? placeNamed(said, home);
     if (!place) continue;
@@ -285,7 +355,10 @@ function endingPlace(
     }
     // Without "in" it may be the end of a name: "Bank of America", "The Hartford", "Air India".
     else if (/^(?:of|at|the)$/i.test(before.at(-1) ?? '')) return undefined;
-    else if (!place.sure && !/^(?:uk|UK|usa|USA|US)$/.test(said)) {
+    else if (
+      !place.sure &&
+      !/^(?:uk|UK|usa|USA|US|[Uu]nited (?:[Ss]tates|[Kk]ingdom))$/.test(said)
+    ) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
     const rest = spaced(before.join(' '));
@@ -356,7 +429,10 @@ export function readWish(
     take(words);
     return true;
   };
-  if (take(SPONSORS)) understood.sponsor = 'sponsors';
+  // Before "H1B" alone is taken: "that sponsor H1B".
+  const maySponsor = !SPONSORS_NOT.test(rest);
+  if (maySponsor && [take(SPONSORS_SAID), take(SPONSORS)].includes(true))
+    understood.sponsor = 'sponsors';
   // Every such word is taken out, or it would have to be in a title. Of two, the last here is
   // meant: "hybrid remote" and "hybrid, onsite" are hybrid.
   if (take(ONSITE)) understood.workplace = 'onsite';
@@ -370,10 +446,20 @@ export function readWish(
     understood.employmentType = 'full_time';
   if (take(PART_TIME)) understood.employmentType = 'part_time';
   if (take(CONTRACT)) understood.employmentType = 'contract';
+  // "Engineer remote sponsorship": beside the job once the others are out.
+  if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
+  // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
+  const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
+  if (maySponsor && placed && endingPlace(placed, home)) {
+    rest = placed;
+    understood.sponsor = 'sponsors';
+  }
   const at = endingPlace(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;
+    // "Engineer that sponsor Austin, TX".
+    if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   }
   if (pay) {
     const minPay = pay.minPay(at?.place.country ?? home[0]);
