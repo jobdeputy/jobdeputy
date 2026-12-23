@@ -34,10 +34,17 @@ function pdf(name = 'Alex_Morgan_Resume.pdf', size = 184_320): File {
   return file;
 }
 
-/** Puts a file in the step's picker, as choosing it in the browser's dialog does. */
-function pick(file: File) {
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error('No file picker on screen');
+/**
+ * Puts a file in the step's picker, as choosing it in the browser's dialog does. The picker is there
+ * once the résumés are read: until then an unseen placeholder without one holds its place (#496),
+ * with the title and the terms already on screen.
+ */
+async function pick(file: File) {
+  const input = await waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!found) throw new Error('No file picker on screen');
+    return found;
+  });
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   fireEvent.change(input);
 }
@@ -110,7 +117,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     expect(screen.getByText('Step 1 of 2')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByRole('button', { name: 'Choose a file' });
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() => expect(item().getByText('Ready')).toBeTruthy());
     // Pleased with it, beside the step.
     expect((await screen.findAllByText('Got it. That’s a strong start.')).length).toBeGreaterThan(
@@ -132,7 +139,8 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
 
   it('ticks the terms from their words, with the links apart from the box (#692)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
-    await renderApp(auth, {}, createFakeApi({ delay: 0, checkMs: 0 }));
+    // The terms are on screen before the résumés are read, and the file picker with them.
+    await renderApp(auth, {}, createFakeApi({ delay: 50, checkMs: 0 }));
     const box = await screen.findByRole('checkbox', { name: /I agree to the/ });
     const ticked = () => (box as HTMLInputElement).checked;
     const words = screen.getByText('I agree to the Terms of Service and the Privacy Policy.');
@@ -152,7 +160,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
       expect(link.className).toContain('min-h-11');
     }
     // Continue without the tick: the error says why, and the box is described by it.
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() => expect(item().getByText('Ready')).toBeTruthy());
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
     const error = await screen.findByText(
@@ -171,7 +179,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
 
   it('shows each stage while the server checks the file, and the deputy at work', async () => {
     const { onMood } = await renderStep(createFakeApi({ delay: 0, checkMs: 60_000 }));
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() =>
       expect(item().getByText('Checking it for malware · step 2 of 3')).toBeTruthy(),
     );
@@ -188,7 +196,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
 
   it('moves focus to the file’s line when the focused control goes, never to Remove', async () => {
     await renderStep(createFakeApi({ delay: 30, checkMs: 60_000 }));
-    pick(pdf());
+    await pick(pdf());
     const cancel = await item().findByRole('button', { name: 'Cancel Alex_Morgan_Resume.pdf' });
     cancel.focus();
     await item().findByRole(
@@ -207,7 +215,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('shows the upload’s progress, and Cancel stops it and forgets the file', async () => {
     const api = createFakeApi({ delay: 30, checkMs: 0 });
     const { onMood } = await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     const progress = await screen.findByRole('progressbar', { name: 'Uploading résumé' });
     expect(progress).toBeTruthy();
     expect(item().getByText('Uploading · step 1 of 3')).toBeTruthy();
@@ -234,7 +242,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   ])('refuses a file before sending anything (%#)', async (file, reason) => {
     const { api } = await renderStep();
     const request = vi.spyOn(api, 'request');
-    pick(file);
+    await pick(file);
     await waitFor(() => expect(alertText()).toContain(reason));
     expect(request).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeTruthy();
@@ -242,7 +250,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
 
   it('says why the server could not use a file, and Remove starts over', async () => {
     const { api, onMood } = await renderStep();
-    pick(pdf('malware.pdf'));
+    await pick(pdf('malware.pdf'));
     await waitFor(() =>
       expect(alertText()).toContain('This file failed the malware scan and was deleted.'),
     );
@@ -274,7 +282,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'upload').mockRejectedValueOnce(new ApiError('offline'));
     await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() =>
       expect(alertText()).toContain(
         'The upload didn’t finish. Check your connection, then try again.',
@@ -290,7 +298,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'upload').mockRejectedValueOnce(new ApiError('invalid', { status: 403 }));
     await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() => expect(alertText()).toContain('The upload was refused. Try again.'));
   });
 
@@ -301,7 +309,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     fireEvent.click(item().getByRole('button', { name: 'Remove Resume 0.pdf' }));
     await screen.findByRole('button', { name: 'Choose a file' });
     await upload(api, pdf('Elsewhere.pdf'));
-    pick(pdf());
+    await pick(pdf());
     await waitFor(() => expect(alertText()).toContain('You’ve reached the limit of 10 résumés.'));
   });
 
@@ -329,7 +337,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('starts over when the résumé it follows is removed elsewhere', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 60_000 });
     await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Checking it for malware · step 2 of 3');
     const [only] = await documents(api);
     await api.request('DELETE', `/me/documents/${only?.documentId}`);
@@ -357,7 +365,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('clears an earlier failure once the résumé turns out to be gone', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 60_000 });
     await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Checking it for malware · step 2 of 3');
     // The removal goes through, but its answer is lost.
     const real = api.request.bind(api);
@@ -378,7 +386,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     const { queries, view } = await renderStep(api, [pdf('First.pdf'), pdf('Second.pdf')]);
     fireEvent.click(item().getByRole('button', { name: 'Remove First.pdf' }));
     await screen.findByRole('button', { name: 'Choose a file' });
-    pick(pdf('still-checking.pdf'));
+    await pick(pdf('still-checking.pdf'));
     await item().findByText('Checking it for malware · step 2 of 3');
     view.unmount();
     // Closed for real: what it kept is let go before it opens again (as Back, then Continue).
@@ -404,7 +412,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('opens again on a résumé that got ready meanwhile, without saying it again', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 150 });
     const { queries, view } = await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Checking it for malware · step 2 of 3');
     view.unmount();
     // Ready on the server while the step was closed.
@@ -454,7 +462,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('opens again on its own upload still being checked (Back, then Continue on step 2)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 60_000 });
     const { queries, view } = await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Checking it for malware · step 2 of 3');
     view.unmount();
     // Closed for real: what it kept is let go before it opens again (as Back, then Continue).
@@ -482,7 +490,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     const { queries, view } = await renderStep(api, [pdf('First.pdf'), pdf('Second.pdf')]);
     fireEvent.click(item().getByRole('button', { name: 'Remove First.pdf' }));
     await screen.findByRole('button', { name: 'Choose a file' });
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Ready');
     expect(item().getByRole('listitem').textContent).toContain('Alex_Morgan_Resume.pdf');
     view.unmount();
@@ -523,7 +531,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
   it('stops following a résumé once the session has ended, and says so', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 60_000 });
     const { queries, onMood } = await renderStep(api);
-    pick(pdf());
+    await pick(pdf());
     await item().findByText('Checking it for malware · step 2 of 3');
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('signed-out'));
     await waitFor(() => expect(alertText()).toContain('Your session has ended.'), {
@@ -560,7 +568,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     await renderStep(createFakeApi({ delay: 0, checkMs: 0 }), [pdf('Earlier.pdf')]);
     fireEvent.click(item().getByRole('button', { name: 'Remove Earlier.pdf' }));
     await waitFor(() => expect(statusText()).toContain('Earlier.pdf removed.'));
-    pick(pdf('notes.txt'));
+    await pick(pdf('notes.txt'));
     await waitFor(() => expect(alertText()).toContain('notes.txt isn’t a PDF or DOCX file.'));
     expect(statusText()).not.toContain('removed');
   });

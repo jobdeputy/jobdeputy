@@ -82,7 +82,8 @@ function nameThem(first: string, last: string) {
 }
 
 async function showJobs() {
-  press('Show me jobs');
+  // Found, not got: after a failed save the button says Saving… for its least time first.
+  fireEvent.click(await screen.findByRole('button', { name: 'Show me jobs' }));
   await screen.findByRole('heading', { level: 1, name: TODAY_TITLE }, { timeout: 5_000 });
 }
 
@@ -193,6 +194,9 @@ describe('the set-up: from the résumé to the jobs in two screens (#852)', () =
     fireEvent.click(screen.getByRole('checkbox', { name: /job-search tips/ }));
     await showJobs();
     expect(await screen.findByRole('region', { name: 'New jobs that fit' })).toBeTruthy();
+    // Nothing of theirs waits yet, once Today has read everything (#855, #889).
+    await waitFor(() => expect(screen.queryByText('Checking what needs you…')).toBeNull());
+    expect(screen.queryByRole('region', { name: 'For you to review' })).toBeNull();
     expect(await titlesOf(api)).toEqual([
       'Staff software engineer',
       'Senior software engineer',

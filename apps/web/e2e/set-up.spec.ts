@@ -62,6 +62,9 @@ test.describe('set-up @set-up', () => {
     await expect(page.getByRole('checkbox', { name: 'Staff software engineer' })).toBeChecked();
     await confirmProfile(page);
     await expect(page.getByRole('region', { name: 'New jobs that fit' })).toBeVisible();
+    // Nothing of theirs waits yet, once Today has read everything (#855, #889).
+    await expect(page.getByText('Checking what needs you…')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'For you to review' })).toHaveCount(0);
   });
 
   test('with a résumé it can’t read it asks, then shows jobs (#852)', async ({ page }) => {
