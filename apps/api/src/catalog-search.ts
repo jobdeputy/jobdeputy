@@ -236,12 +236,20 @@ const plainWords = (text: string): string[] =>
 const SEVERAL =
   /\b(administrator|analyst|architect|consultant|designer|developer|director|engineer|manager|programmer|recruiter|researcher|scientist|specialist|technician|tester)s\b/gi;
 
-/** What people end a search with: "data engineer jobs". Only there: a "Job Coach" is a job. */
+/**
+ * What people end a search with: "data engineer jobs", and after an employer's name (#835) "careers"
+ * or "Inc". Only there: a "Job Coach" is a job.
+ */
 const FILLERS = new Set(
-  'job jobs role roles position positions opening openings vacancy vacancies'.split(' '),
+  'job jobs role roles position positions opening openings vacancy vacancies careers inc llc ltd corp gmbh'.split(
+    ' ',
+  ),
 );
+/** "Head of Careers" is no "head". */
+const isFiller = (word: string, before: string | undefined): boolean =>
+  FILLERS.has(word) && before?.toLowerCase() !== 'of';
 function withoutFillers(words: readonly string[]): string[] {
-  const end = words.findLastIndex((word) => !FILLERS.has(word));
+  const end = words.findLastIndex((word, at) => !isFiller(word, words[at - 1]));
   return words.slice(0, end + 1);
 }
 /** The search as typed, without those words at its end; as it is when nothing else is asked for. */
@@ -260,7 +268,7 @@ function withoutLinks(query: string): string {
   const typed = query.split(/[\s,;/|()]+/).filter((word) => word !== '');
   const kept: string[] = [];
   let next = '';
-  for (const word of typed.reverse()) {
+  for (const [at, word] of [...typed.entries()].reverse()) {
     const [low = '', ...rest] = searchWords(word);
     if (low === '') continue;
     if (rest.length > 0) {
@@ -270,7 +278,7 @@ function withoutLinks(query: string): string {
     }
     // `next` stays '' at the end and after a linking word, as long as only fillers come before it.
     if (LINKS.has(low)) next = '';
-    else if (next !== '' || !FILLERS.has(low)) {
+    else if (next !== '' || !isFiller(low, typed[at - 1])) {
       kept.push(word);
       next = low;
     }
@@ -332,6 +340,43 @@ const holdsPlain = (text: readonly string[], asked: readonly string[]) =>
     const one = word === 'intern' ? 'interns' : singular(word, at === asked.length - 1);
     return one === undefined ? holds(text, [word]) : text.includes(one) || text.includes(word);
   });
+
+/**
+ * #835: the words asked for beside an employer's name typed apart ("Core Weave engineer") or as one
+ * ("oscarhealth"); undefined when they do not name it so.
+ */
+const COMPANY_FORMS = new Set('inc llc ltd corp gmbh'.split(' '));
+/** Words of a name that begin a role as often: "checkpoint software engineer". */
+const FIELD_WORDS = new Set(
+  'ai cloud data design digital engineering network product robotics security software systems web'.split(
+    ' ',
+  ),
+);
+function besideName(asked: readonly string[], company: readonly string[]): string[] | undefined {
+  // "Door Dash USA analyst": the name's next words are no title's.
+  const rest = (at: number, end: number, first: number, next: number): string[] => {
+    const after = asked.slice(end);
+    const isName = after.every((word, i) => company[next + i] === word);
+    const role = after.findIndex(
+      (word, i) =>
+        !COMPANY_FORMS.has(word) && (company[next + i] !== word || FIELD_WORDS.has(word)),
+    );
+    // "AST Space Mobile": so are the name's words before.
+    const start = at - first;
+    const from = start >= 0 && company.slice(0, first).every((w, i) => asked[start + i] === w);
+    return [...asked.slice(0, from ? start : at), ...(isName || role < 0 ? [] : after.slice(role))];
+  };
+  for (const [at, word] of asked.entries()) {
+    for (const long of [2, 3]) {
+      const apart = at + long <= asked.length ? asked.slice(at, at + long).join('') : '';
+      const named = company.indexOf(apart);
+      if (named >= 0) return rest(at, at + long, named, named + 1);
+      if (company.length >= long && company.slice(0, long).join('') === word)
+        return rest(at, at + 1, 0, long);
+    }
+  }
+  return undefined;
+}
 
 /** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
 const holds = (text: readonly string[], asked: readonly string[]) =>
@@ -550,10 +595,28 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const inTitle = (have: Kept) =>
       holds(have.title, words) || inOther(have, false, ({ asTyped }) => asTyped);
     // #809: last, the same words written another way.
+    const readsPlain = (have: Kept, where: 'title' | 'text', asked: PlainAsked) =>
+      holdsPlain(have[where], asked.words) ||
+      (!asked.alone && holdsPlain(have.plain?.[where] ?? [], asked.words));
     const isPlain = (have: Kept, where: 'title' | 'text') =>
-      plain.words.length > 0 &&
-      (holdsPlain(have[where], plain.words) ||
-        (!plain.alone && holdsPlain(have.plain?.[where] ?? [], plain.words)));
+      plain.words.length > 0 && readsPlain(have, where, plain);
+    // #835: each employer's name is compared once a search; the other words are the title's.
+    const typedWords = searchWords(withoutLinks(typed));
+    const besideNames = new Map<string, PlainAsked | undefined>();
+    const isAtEmployer = (have: Kept): boolean => {
+      const { companyName } = have.job;
+      if (!besideNames.has(companyName)) {
+        const name = searchWords(companyName);
+        // "homedepot" is The Home Depot too.
+        const rest =
+          besideName(typedWords, name) ??
+          (name[0] === 'the' ? besideName(typedWords, name.slice(1)) : undefined);
+        // A field is named, by the employer: "Core Weave developer" is its engineers too.
+        besideNames.set(companyName, rest && { words: plainWords(rest.join(' ')), alone: false });
+      }
+      const rest = besideNames.get(companyName);
+      return rest !== undefined && readsPlain(have, 'title', rest);
+    };
     const isRole = (have: Kept) =>
       words.length === 0 ||
       inARow(have.title, words) ||
@@ -603,6 +666,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const hasWords = (have: Kept) =>
       holds(have.text, words) ||
       isPlain(have, 'text') ||
+      isAtEmployer(have) ||
       inOther(have, true, ({ at }) => {
         const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
         return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';

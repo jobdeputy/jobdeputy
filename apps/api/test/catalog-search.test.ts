@@ -603,6 +603,58 @@ describe('the catalog search (#608)', () => {
       expect(await found(query), query).toEqual(['3', '4']);
   });
 
+  it('finds an employer however its name is typed (#835)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', companyName: 'CoreWeave' }),
+          line('2', { title: 'Product Manager', companyName: 'CoreWeave' }),
+          line('3', { title: 'Data Engineer', companyName: 'Oscar Health' }),
+          line('4', { title: 'Core Engineer, Weave', companyName: 'Acme' }),
+          line('5', { title: 'Head of Data', companyName: 'OpenAI' }),
+          line('6', { title: 'Software Engineer', companyName: 'Oscar' }),
+          line('7', { title: 'Data Analyst', companyName: 'DoorDash USA' }),
+          line('8', { title: 'Software Engineer', companyName: 'Check Point Software' }),
+          line('9', { title: 'Sales Engineer', companyName: 'Check Point Software' }),
+          line('10', { title: 'PLC Technician', companyName: 'Acme' }),
+          line('11', { title: 'Platform Engineer', companyName: 'AST SpaceMobile' }),
+          line('12', { title: 'Data Analyst', companyName: 'The Home Depot' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    expect(await found('core weave')).toEqual(['1', '2', '4']);
+    for (const query of ['CoreWeave', 'coreweave careers', 'CoreWeave Inc', 'CoreWeave, Inc.'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['software developer at Core Weave', 'Core Weave software engineers'])
+      expect(await found(query), query).toEqual(['1']);
+    expect(await found('oscarhealth')).toEqual(['3']);
+    // "Core Engineer, Weave" has all three words itself.
+    expect(await found('Core Weave developer')).toEqual(['1', '4']);
+    for (const query of ['AST Space Mobile', 'platform engineer at AST Space Mobile'])
+      expect(await found(query), query).toEqual(['11']);
+    expect(await found('checkpoint software engineer')).toEqual(['8']);
+    expect(await found('checkpoint software')).toEqual(['8', '9']);
+    expect(await found('plc jobs')).toEqual(['10']);
+    expect(await found('oscarhealth data engineer')).toEqual(['3']);
+    for (const query of ['homedepot', 'thehomedepot careers', 'homedepot data analyst'])
+      expect(await found(query), query).toEqual(['12']);
+    expect(await found('Core Weave, Inc.')).toEqual(['1', '2', '4']);
+    for (const query of [
+      'Door Dash USA jobs',
+      'Door Dash USA data analyst',
+      'Door Dash Inc analyst',
+    ])
+      expect(await found(query), query).toEqual(['7']);
+    // Not every "Head of ...".
+    for (const query of ['head of careers', 'Head of Careers jobs'])
+      expect(await found(query), query).toEqual([]);
+    for (const query of ['door dash usa', 'Data Analyst, Door Dash USA'])
+      expect(await found(query), query).toEqual(['7']);
+    expect(await found('open ai')).toEqual(['5']);
+    expect(await found('open ai engineer')).toEqual([]);
+  });
+
   it('finds a technology, a tester and a grade however they are written (#827)', async () => {
     const { search } = searcher(
       published({
