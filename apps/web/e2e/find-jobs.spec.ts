@@ -114,7 +114,7 @@ test('a whole wish in one line: what was read out of it, and the saved filters l
   // The words stay as typed; every saved filter's kind was typed, so none is named.
   await expect(
     page.getByRole('heading', {
-      name: /for “hybrid mid level contract data analyst in Seattle with visa/,
+      name: /for “hybrid mid level contract data analyst in Seattle visa/,
     }),
   ).toBeVisible();
   await expect(page.getByText(/^Using your saved filters/)).toHaveCount(0);

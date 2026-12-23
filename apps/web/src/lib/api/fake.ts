@@ -2327,6 +2327,9 @@ function readWish(words: string): {
   if (take(/\bcontract\b/i)) understood.employmentType = 'contract';
   else if (take(/\bpart[ -]time\b/i)) understood.employmentType = 'part_time';
   else if (take(/\bfull[ -]time\b/i)) understood.employmentType = 'full_time';
+  // #921: "$150k", a year.
+  const pay = take(/\$(\d+)k\b/i)?.[1];
+  if (pay) understood.minPay = { amount: Number(pay) * 1000, currency: 'USD', period: 'year' };
   const place = take(/ in ([\p{L} ,]+)$/iu)?.[1];
   if (place) understood.place = place.split(',', 1)[0] ?? place;
   if (Object.keys(understood).length === 0) return { rest: words };
@@ -2357,7 +2360,7 @@ function openJobsFilters(
     ],
     workplace: typed.remote || typed.workplace ? undefined : saved.workplace,
     employmentTypes: typed.employmentType ? undefined : saved.employmentTypes,
-    minPay: saved.minSalary,
+    minPay: typed.minPay ? undefined : saved.minSalary,
     levels: typed.level ? undefined : saved.seniority,
     excludeWords: saved.excludeKeywords,
     sponsorsOnly: (!typed.sponsor && saved.sponsorsOnly) || undefined,

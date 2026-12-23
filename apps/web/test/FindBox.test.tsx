@@ -370,6 +370,26 @@ describe('Find jobs’ one box (#851)', () => {
     expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
   });
 
+  it('names pay once: the pay typed takes the place of the saved one (#921)', async () => {
+    const api = await open();
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      locations: [],
+      workplace: [],
+      employmentTypes: [],
+      seniority: ['senior'],
+      excludeKeywords: [],
+      minSalary: { amount: 120000, currency: 'USD', period: 'year' },
+    });
+    type('data analyst');
+    press('Show open jobs');
+    await screen.findByText(/^Using your saved filters: senior, pay from 120,000 USD a year\./);
+    type('data analyst $150k in Seattle');
+    press('Show open jobs');
+    await screen.findByText(/^Using your saved filters: senior\./);
+    expect(readAs('Read as: pay from 150,000 USD a year\u00a0· Seattle')).toBeTruthy();
+  });
+
   it('no line about filters when none was used', async () => {
     await answering(() => ({ jobs: [JOB], total: 1 }));
     await screen.findByRole('heading', { name: '1 open job for “nurse”' });

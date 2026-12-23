@@ -1,5 +1,5 @@
 import { copy, fill, plural } from '@/copy/index.ts';
-import type { SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
+import type { MinPay, SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
 
 const { filters: text, sponsorNames } = copy.searchPage.role;
 const names = copy.profilePage.search;
@@ -22,6 +22,15 @@ function countryName(code: string): string {
 function few(items: string[], more: { one: string; other: string }): string[] {
   const rest = items.length - NAMED;
   return rest > 0 ? [...items.slice(0, NAMED), plural(more, rest)] : items;
+}
+
+/** The lowest pay wanted: "pay from 120,000 USD a year". */
+function payText({ amount, currency, period }: MinPay): string {
+  return fill(text.pay, {
+    amount: new Intl.NumberFormat(copy.locale).format(amount),
+    currency,
+    period: names.periods[period] ?? period,
+  });
 }
 
 /**
@@ -62,15 +71,7 @@ export function savedFiltersText(saved: SavedFilters | undefined): string | unde
     ...few(placeNames(saved.places ?? [], saved.countries ?? []), text.morePlaces),
     ...(saved.employmentTypes ?? []).map((each) => lower(names.typeNames[each] ?? each)),
     ...(saved.levels ?? []).map((each) => lower(names.levelNames[each] ?? each)),
-    ...(minPay
-      ? [
-          fill(text.pay, {
-            amount: new Intl.NumberFormat(copy.locale).format(minPay.amount),
-            currency: minPay.currency,
-            period: names.periods[minPay.period] ?? minPay.period,
-          }),
-        ]
-      : []),
+    ...(minPay ? [payText(minPay)] : []),
     ...(saved.sponsorsOnly ? [lower(sponsorNames.sponsors ?? '')] : []),
     ...few(
       (saved.excludeWords ?? []).map((word) => fill(text.without, { word })),
@@ -91,6 +92,7 @@ export function understoodParts(read: Understood | undefined): string[] {
     workplace && names.workplaceNames[workplace],
     read?.level && names.levelNames[read.level],
     read?.employmentType && names.typeNames[read.employmentType],
+    read?.minPay && payText(read.minPay),
     read?.place,
     read?.sponsor && sponsorNames[read.sponsor],
   ].flatMap((part) => part || []);

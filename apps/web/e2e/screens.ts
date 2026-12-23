@@ -1962,9 +1962,14 @@ async function toRoleNone(page: Page) {
 
 /** #890: a whole wish typed in one line, each kind of thing read out of it. */
 async function toRoleUnderstood(page: Page) {
-  await searchRole(page, 'hybrid mid level contract data analyst in Seattle with visa sponsorship');
+  await searchRole(
+    page,
+    'hybrid mid level contract data analyst in Seattle visa sponsorship $150k',
+  );
   await page
-    .getByText('Read as: Hybrid · Mid-level · Contract · Seattle · Sponsors visas')
+    .getByText(
+      'Read as: Hybrid · Mid-level · Contract · pay from 150,000 USD a year · Seattle · Sponsors visas',
+    )
     .waitFor();
   await page.getByText('20 of 23 shown').waitFor();
 }

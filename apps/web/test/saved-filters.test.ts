@@ -96,6 +96,30 @@ describe('what was read out of the words typed, in words (#890)', () => {
     ['full time', { employmentType: 'full_time' }, 'Full-time'],
     ['part time', { employmentType: 'part_time' }, 'Part-time'],
     ['a contract', { employmentType: 'contract' }, 'Contract'],
+    [
+      'the lowest pay a year (#921)',
+      { minPay: { amount: 150000, currency: 'USD', period: 'year' } },
+      'pay from 150,000 USD a year',
+    ],
+    [
+      'the lowest pay an hour, between the kind of job and the place',
+      {
+        place: 'Leeds',
+        employmentType: 'contract',
+        minPay: { amount: 45.5, currency: 'GBP', period: 'hour' },
+      },
+      'Contract · pay from 45.5 GBP a hour · Leeds',
+    ],
+    [
+      'the lowest pay a month',
+      { minPay: { amount: 80000, currency: 'INR', period: 'month' } },
+      'pay from 80,000 INR a month',
+    ],
+    [
+      'a period newer than this page, as it is',
+      { minPay: { amount: 900, currency: 'USD', period: 'week' } },
+      'pay from 900 USD a week',
+    ],
     ['a place, as given', { place: 'Bay Area' }, 'Bay Area'],
     ['sponsorship', { sponsor: 'sponsors' }, 'Sponsors visas'],
     [
