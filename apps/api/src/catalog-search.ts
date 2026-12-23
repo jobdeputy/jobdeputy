@@ -221,6 +221,13 @@ const plainWords = (text: string): string[] =>
       .replace(/\bvp\b/gi, 'vice president'),
   ).map((word) => ONE_WAY.get(word) ?? word);
 
+/**
+ * #823: who does a job, asked for as several: "solutions architects" finds what "solutions
+ * architect" does, in every reading below. Only these words: no company's name is changed here.
+ */
+const SEVERAL =
+  /\b(administrator|analyst|architect|consultant|designer|developer|director|engineer|manager|programmer|recruiter|researcher|scientist|specialist|technician|tester)s\b/gi;
+
 /** What people end a search with: "data engineer jobs". Only there: a "Job Coach" is a job. */
 const FILLERS = new Set(
   'job jobs role roles position positions opening openings vacancy vacancies'.split(' '),
@@ -484,8 +491,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     );
     if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
-    const words = titleWords(search.query ?? '');
-    const query = queryWithoutFillers(search.query ?? '');
+    const typed = (search.query ?? '').replace(SEVERAL, '$1');
+    const words = titleWords(typed);
+    const query = queryWithoutFillers(typed);
     const spelledQueries = SPELLINGS.map((_, at) => {
       const asked = spelledWords(query, at);
       // What a spelling writes as two words stays together in the title: "sysadmin" is no
@@ -522,7 +530,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // As written first: the other spellings only add jobs.
     const inTitle = (have: Kept) => holds(have.title, words) || inOther(have, false);
     // #809: last, the same words written another way.
-    const plain = plainAsked(search.query ?? '');
+    const plain = plainAsked(typed);
     const isPlain = (have: Kept, where: 'title' | 'text') =>
       plain.words.length > 0 &&
       (holdsPlain(have[where], plain.words) ||
