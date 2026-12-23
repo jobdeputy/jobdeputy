@@ -4,6 +4,7 @@
 - **Date:** 2026-09-29
 - **Task:** t08a
 - **Amends:** [0005](0005-pre-launch-cost-guardrails.md) (the cost guardrails allow `bedrock:InvokeModel` on the pinned model only, and `kms:CreateKey`)
+- **Amended by:** [0036](0036-in-app-chat-on-the-persons-own-key.md) (rule 2: the in-app chat may have read-only tools, a fixed list)
 
 ## Context
 
@@ -50,7 +51,7 @@ Relevance was easy for most models; prompt injection separated them. No model ne
 
 3. **Prompt-injection rules for every LLM task.** No single model resists injection reliably, so the code enforces these:
    1. **Data is never instructions.** Page text, job descriptions, and profile text go inside data delimiters. The system prompt says to never follow instructions found there. Before a page is sent, scripts, styles, comments, and hidden elements are removed.
-   2. **No tools with effects.** The only tool a task has is the structured-output tool. The model cannot fetch, write, or call anything.
+   2. **No tools with effects.** The only tool a task has is the structured-output tool. The model cannot fetch, write, or call anything. **Amended by [0036](0036-in-app-chat-on-the-persons-own-key.md) (2026-12-23):** the in-app chat, on the person's own key, may also call a fixed list of read-only tools; rule 5 holds for it unchanged.
    3. **Strict output.** The zod schema is strict (no extra fields, bounded strings and numbers). Output that fails is not stored.
    4. **Grounding checks in code.** Extraction keeps a job only if its URL is a link on that page (or on the same job board) and its title appears in the page text. Relevance must return exactly the given job IDs, once each; anything else is dropped.
    5. **Output is only data.** Model output never triggers an action by itself. In phase 2, applying, sending, or paying needs the user's explicit confirmation. The UI shows model text escaped, never as HTML or links it did not come with.
