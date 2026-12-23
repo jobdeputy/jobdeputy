@@ -499,6 +499,7 @@ export function CoverLetterPage({
               <Choice
                 legend={text.designLabel}
                 name={`${form}-design`}
+                compact
                 value={design}
                 onChange={setDesign}
                 options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
@@ -546,7 +547,14 @@ export function CoverLetterPage({
               </div>
               <p className="m-0 text-xs text-muted-foreground">{text.printHint}</p>
             </div>
-            <LetterSheet letter={letter} design={design} label={text.previewLabel} />
+            <div className="order-first grid justify-items-center self-start lg:sticky lg:top-28 lg:order-none">
+              <LetterSheet
+                letter={letter}
+                design={design}
+                label={text.previewLabel}
+                className="print-sheet preview-sheet"
+              />
+            </div>
           </section>
         ) : (
           <TemplateGallery

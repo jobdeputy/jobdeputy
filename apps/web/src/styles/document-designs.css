@@ -100,11 +100,57 @@
 }
 /* generated:end */
 
-/* The template gallery's small copies (tool-page.tsx): the full page, shrunk to fit its card. */
+/* The template gallery's small copies (tool-page.tsx): the whole page, shrunk to its card's
+   width; two cards a row at every size, the row at most 42rem wide. */
 .thumb-sheet {
   width: 8.5in;
   max-width: none;
-  transform: scale(0.4);
-  transform-origin: top left;
+  min-height: 11in;
   box-shadow: none;
+  zoom: 0.16;
+}
+@media (min-width: 24rem) {
+  .thumb-sheet {
+    zoom: 0.2;
+  }
+}
+@media (min-width: 30rem) {
+  .thumb-sheet {
+    zoom: 0.26;
+  }
+}
+@media (min-width: 40rem) {
+  .thumb-sheet {
+    zoom: 0.34;
+  }
+}
+@media (min-width: 48rem) {
+  .thumb-sheet {
+    zoom: 0.38;
+  }
+}
+
+/* The page's own preview (the résumé and letter pages): a whole US Letter page, shrunk to fit its
+   column (zoom, so the layout around it shrinks too), at full size when printed. */
+.preview-sheet {
+  width: 8.5in;
+  max-width: none;
+  min-height: 11in;
+  zoom: 0.42;
+}
+@media (min-width: 40rem) {
+  .preview-sheet {
+    zoom: 0.62;
+  }
+}
+@media (min-width: 64rem) {
+  .preview-sheet {
+    zoom: 0.6;
+  }
+}
+@media print {
+  .preview-sheet {
+    zoom: 1;
+    min-height: 0;
+  }
 }

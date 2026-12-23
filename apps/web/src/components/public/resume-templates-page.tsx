@@ -372,6 +372,7 @@ export function ResumeTemplatesPage({
               <Choice
                 legend={text.designLabel}
                 name={`${form}-design-again`}
+                compact
                 value={design}
                 onChange={setDesign}
                 options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
@@ -380,7 +381,7 @@ export function ResumeTemplatesPage({
                 {text.editLabel}
                 <textarea
                   value={body}
-                  rows={18}
+                  rows={10}
                   maxLength={MAX_ATS_TEXT}
                   onChange={(event) => setBody(event.target.value)}
                   className="rounded-[14px] border border-line bg-surface px-[15px] py-3 font-mono text-[0.8125rem] leading-relaxed font-normal outline-none focus:border-green focus:bg-white"
@@ -406,12 +407,14 @@ export function ResumeTemplatesPage({
               </div>
               <p className="m-0 text-xs text-muted-foreground">{text.printHint}</p>
             </div>
-            <ResumeSheet
-              blocks={ordered}
-              design={design}
-              label={text.previewLabel}
-              className="print-sheet order-first mx-auto lg:order-none"
-            />
+            <div className="order-first grid justify-items-center self-start lg:sticky lg:top-28 lg:order-none">
+              <ResumeSheet
+                blocks={ordered}
+                design={design}
+                label={text.previewLabel}
+                className="print-sheet preview-sheet"
+              />
+            </div>
           </section>
         ) : (
           <TemplateGallery

@@ -121,8 +121,11 @@ export function Choice<T extends string>({
   onChange,
   name,
   quietLegend = false,
+  compact = false,
 }: {
   legend: string;
+  /** Names only, in one row of small buttons (a result's picker, its words already seen). */
+  compact?: boolean;
   /** The step's title already says it: the legend is for screen readers only. */
   quietLegend?: boolean;
   options: readonly { id: T; name: string; line: string }[];
@@ -135,12 +138,13 @@ export function Choice<T extends string>({
       <legend className={cn('mb-2 text-sm font-semibold', quietLegend && 'sr-only')}>
         {legend}
       </legend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className={cn('grid gap-2', compact ? 'grid-cols-3' : 'sm:grid-cols-3')}>
         {options.map((option) => (
           <label
             key={option.id}
             className={cn(
-              'grid cursor-pointer gap-0.5 rounded-2xl border px-3.5 py-2.5 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
+              'grid cursor-pointer gap-0.5 rounded-2xl border transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
+              compact ? 'place-items-center px-2 py-1.5' : 'px-3.5 py-2.5',
               value === option.id
                 ? 'border-green bg-green-wash'
                 : 'border-line-soft bg-white hover:border-line-strong',
@@ -155,7 +159,11 @@ export function Choice<T extends string>({
               className="sr-only"
             />
             <span className="text-sm font-semibold">{option.name}</span>
-            <span className="text-xs text-muted-foreground">{option.line}</span>
+            {compact ? (
+              <span className="sr-only">{option.line}</span>
+            ) : (
+              <span className="text-xs text-muted-foreground">{option.line}</span>
+            )}
           </label>
         ))}
       </div>
@@ -487,6 +495,8 @@ export function TemplateGallery<T extends string>({
     galleryLabel: string;
     galleryLine: string;
     galleryUse: string;
+    /** The Use button's short word; its full name (galleryUse) names the template. */
+    galleryUseShort: string;
     galleryFile: string;
     galleryWord: string;
     galleryPdf: string;
@@ -503,9 +513,9 @@ export function TemplateGallery<T extends string>({
         <h2 id={id} className="m-0 text-sm font-[680] tracking-[0.08em] uppercase">
           {text.galleryLabel}
         </h2>
-        <p className="m-0 text-sm text-muted-foreground">{text.galleryLine}</p>
+        <p className="m-0 max-w-[60ch] text-sm text-muted-foreground">{text.galleryLine}</p>
       </div>
-      <ul className="m-0 grid list-none gap-5 p-0 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mx-auto m-0 grid w-full max-w-2xl list-none grid-cols-2 gap-x-4 gap-y-6 p-0 sm:gap-x-6">
         {ids.map((template) => {
           const name = names[template].name;
           const file = (format: 'docx' | 'pdf', label: string) => (
@@ -513,7 +523,7 @@ export function TemplateGallery<T extends string>({
               href={`/templates/${kind}-${template}.${format}`}
               download
               aria-label={fill(text.galleryFile, { design: name, format: label })}
-              className="rounded-full border border-line px-3 py-1.5 text-sm font-semibold hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="text-xs font-semibold text-ink-soft underline underline-offset-2 hover:text-green-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {label}
             </a>
@@ -522,37 +532,37 @@ export function TemplateGallery<T extends string>({
             <li
               key={template}
               data-template={template}
-              className="grid min-w-0 content-start gap-3"
+              className="grid min-w-0 content-start gap-2"
             >
-              <div className="relative">
-                <div
-                  aria-hidden="true"
-                  inert
-                  className="h-[300px] overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
-                >
-                  {sheet(template)}
-                </div>
+              <div
+                aria-hidden="true"
+                inert
+                className="grid aspect-[17/22] justify-items-center overflow-hidden rounded-xl [contain:size] border border-line-soft bg-white shadow-[0_8px_24px_rgba(55,48,36,0.08)]"
+              >
+                {sheet(template)}
+              </div>
+              <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm font-[680] sm:text-base">
+                {name}
+                <span className="sr-only">: {names[template].line}</span>
                 {scores && text.galleryScore && (
-                  <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-xs font-bold text-paper shadow-sm">
-                    <span aria-hidden="true" className="text-green-soft">
-                      ✓
-                    </span>
+                  <span className="text-xs font-semibold whitespace-nowrap text-green-ink">
+                    <span aria-hidden="true">✓ </span>
                     {fill(text.galleryScore, { score: String(scores[template]) })}
                   </span>
                 )}
-              </div>
-              <div className="grid gap-2">
-                <span className="grid">
-                  <span className="font-[680]">{name}</span>
-                  <span className="text-sm text-muted-foreground">{names[template].line}</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" onClick={() => onUse(template)}>
-                    {fill(text.galleryUse, { design: name })}
-                  </Button>
-                  {file('docx', text.galleryWord)}
-                  {file('pdf', text.galleryPdf)}
-                </div>
+              </p>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 sm:gap-x-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-8 px-3 py-1 text-xs"
+                  onClick={() => onUse(template)}
+                  aria-label={fill(text.galleryUse, { design: name })}
+                >
+                  {text.galleryUseShort}
+                </Button>
+                {file('docx', text.galleryWord)}
+                {file('pdf', text.galleryPdf)}
               </div>
             </li>
           );

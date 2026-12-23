@@ -4809,11 +4809,12 @@ export const en = {
     galleryLine:
       'Use one with your own résumé, or download its sample to edit in Word. Each scores 100 in our own ATS checker, read from its PDF.',
     galleryUse: 'Use {design}',
+    galleryUseShort: 'Use',
     galleryFile: 'Download the {design} sample as {format}',
     galleryWord: 'Word',
     galleryPdf: 'PDF',
     /** Each template's score from our own ATS checker, read back from its stored PDF. */
-    galleryScore: 'ATS check {score}/100',
+    galleryScore: 'ATS {score}',
     word: 'Download Word',
     previewLabel: 'Your résumé',
     editLabel: 'Edit the text',
@@ -5306,6 +5307,7 @@ export const en = {
     galleryLabel: 'The templates',
     galleryLine: 'Pick one for your letter, or download its sample to edit in Word.',
     galleryUse: 'Use {design}',
+    galleryUseShort: 'Use',
     galleryFile: 'Download the {design} sample as {format}',
     galleryWord: 'Word',
     galleryPdf: 'PDF',
