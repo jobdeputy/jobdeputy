@@ -1440,7 +1440,7 @@ export function isOpenRemotely(
 // --- Job type ---
 
 /** After "part-time" or "full-time" these are what is taught or run, not the job's hours. */
-const PROGRAMS: ReadonlySet<string> = new Set(
+export const PROGRAMS: ReadonlySet<string> = new Set(
   'mba program programs students studies degree'.split(' '),
 );
 const NONE: ReadonlySet<string> = new Set();
@@ -1493,6 +1493,12 @@ function jobTypes({ title, employmentType }: FilterJob): string[] {
   const types = [...(employmentType ? [employmentType] : []), ...typesSaid(title, HOURS)];
   return types.length > 0 ? [...types, ...typesSaid(title, KINDS)] : types;
 }
+
+/** #900: every type a title says, whatever the job's field says. */
+export const typesInTitle = (title: string): string[] => [
+  ...typesSaid(title, HOURS),
+  ...typesSaid(title, KINDS),
+];
 
 // --- The filter ---
 

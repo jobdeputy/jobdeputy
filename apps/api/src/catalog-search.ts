@@ -21,6 +21,7 @@ import {
   payMeets,
   SPELLINGS,
   statesPay,
+  typesInTitle,
   WRITTEN_PAIRS,
 } from '@jobdeputy/catalog/filter';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
@@ -143,10 +144,9 @@ export interface FoundJob {
  * or "contract-to-hire". Read in a title and in what a person types.
  */
 export const CONTRACT = new RegExp(
-  `(?<!\\b(?:not|no|non|smart|government|data)[ -])\\bcontract\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
+  `(?<!\\b(?:not|no|non|smart|government|data)[ -])\\bcontract\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|administration\\b|negotiations?\\b|procurement\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
   'i',
 );
-export const PART_TIME = /(?<!\b(?:not|no|non)[ -])\bpart[ -]?time\b/i;
 
 /** As its field or its title says. */
 function isOfType(
@@ -157,9 +157,11 @@ function isOfType(
   // The field often gives only the hours: "Data Engineer (Contract)" is typed full time.
   const isContract = employmentType === 'contract' || CONTRACT.test(title);
   if (asked === 'contract') return isContract;
-  if (asked === 'part_time') return employmentType === asked || PART_TIME.test(title);
-  if (employmentType === undefined) return !isContract && !PART_TIME.test(title);
-  return employmentType === asked && !isContract;
+  const said = typesInTitle(title);
+  if (asked === 'part_time') return employmentType === asked || said.includes(asked);
+  // An internship is often typed full time too.
+  const isOther = said.some((type) => type === 'part_time' || type === 'internship');
+  return (employmentType ?? asked) === asked && !isContract && (said.includes(asked) || !isOther);
 }
 
 export interface CatalogSearchAnswer {

@@ -6,7 +6,8 @@ import {
   placeKey,
   regionNamed,
 } from '@jobdeputy/catalog/classify';
-import { CONTRACT, PART_TIME } from './catalog-search.js';
+import { PROGRAMS } from '@jobdeputy/catalog/filter';
+import { CONTRACT } from './catalog-search.js';
 import type { SearchCall } from './saved-search.js';
 
 /**
@@ -32,14 +33,21 @@ const REMOTE =
 const JUNIOR =
   /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?:[ -]level\b)?(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
 const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
-/** Not the work itself: "Hybrid Cloud Engineer", "Onsite Support Technician". */
+/** Not the work itself: "Hybrid Cloud", "Onsite Support", "jobs in office administration". */
 const HYBRID = new RegExp(
   `(?<!\\b(?:not|no|non)[ -])\\bhybrid\\b(?![ -](?:mobile|apps?|applications?|it|infrastructure|identity|systems?|${[...HYBRID_OF_THE_ROLE].join('|')})\\b)`,
   'i',
 );
 const ONSITE =
-  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in[ -]office|in[ -]person)\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
-const FULL_TIME = /(?<!\b(?:not|no|non)[ -])\bfull[ -]?time\b/i;
+  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in-(?:office|person)|(?<=^|% )in (?:office|person)|in (?:office|person)(?=$|,| [-–|]| (?:in|near) ))\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
+/** Not "Part-Time MBA Program Manager". */
+const hours = (part: 'full' | 'part') =>
+  new RegExp(
+    `(?<!\\b(?:not|no|non)[ -])\\b${part}[ -]?time\\b(?! (?:${[...PROGRAMS].join('|')})\\b)`,
+    'i',
+  );
+const FULL_TIME = hours('full');
+const PART_TIME = hours('part');
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
