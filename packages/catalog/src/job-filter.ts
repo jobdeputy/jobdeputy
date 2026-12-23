@@ -49,8 +49,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #872: 28 reads "MTS", and embedded and firmware engineers as each other.
  * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
  * #884: 30 reads "New Grad" as "Graduate", and first and second line support as help desk work.
+ * #886: 31 reads "SW Engineer", "Tech Support" and more titles as they are usually written.
  */
-export const FILTER_VERSION = 30;
+export const FILTER_VERSION = 31;
 
 export type Seniority =
   | 'intern'
@@ -508,6 +509,14 @@ const SHORT_FORMS: readonly ShortForm[] = [
     long: 'generative artificial intelligence',
   },
   { short: /\bfdes?\b/gi, long: 'forward deployed engineer' },
+  // #886: "SW" only before the work it is of: a "SW Region Manager" works in the south-west.
+  {
+    short:
+      /\bs\/?w(?=[\s-](?:engineer(?:s|ing)?|engg|developers?|development|dev|architects?|qa|test(?:er|ing)?|quality)\b)/gi,
+    long: 'software',
+  },
+  { short: /\bengg\b/gi, long: 'engineer' },
+  { short: /\btech[\s-]support\b/gi, long: 'technical support' },
   // #884: the UK's "Graduate Software Engineer" is a "Software Engineer, New Grad".
   // Not an internship's "Grad Year: 2027".
   { short: /\b(?:new[\s-])?grad(?:uate)?s?\b(?![\s-](?:year|date))/gi, long: 'graduate' },
@@ -1644,6 +1653,15 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
     'MLOps Engineer',
     ['Machine Learning Infrastructure Engineer', 'Machine Learning Platform Engineer'],
   ],
+  // #886: only this way: a "Security Engineer" may do more than information security.
+  ['Information Security Engineer', ['Security Engineer']],
+  ['Networking Engineer', ['Network Engineer']],
+  ['Software Development Manager', ['Software Engineering Manager']],
+  ['Customer Support Engineer', ['Technical Support Engineer']],
+  ['Product Support Engineer', ['Technical Support Engineer']],
+  ...['SQA Engineer', 'Software QA Engineer', 'Software Quality Assurance Engineer'].map(
+    (title) => [title, ['QA Engineer', 'Software Test Engineer']] as const,
+  ),
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
