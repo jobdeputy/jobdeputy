@@ -71,21 +71,21 @@
   }
 }
 
-/* Download PDF is the browser's print: only the letter, on a plain US Letter page. The design's
-   own padding is the page's margin, and the gaps' highlight prints so none is sent unseen. */
+/* Download PDF is the browser's print: only the sheet (a letter or a résumé, `.print-sheet`), on
+   a plain US Letter page. The design's own padding is the page's margin, and the gaps' highlight
+   prints so none is sent unseen. */
 @media print {
   @page {
     size: letter;
     margin: 0;
   }
-  /* Everything that is neither the letter nor a box around it is gone (not just hidden, so it
+  /* Everything that is neither the sheet nor a box around it is gone (not just hidden, so it
      takes no pages), and the boxes around it lose their spacing. */
-  body:has(.cover-letter-sheet)
-  *:not(:has(.cover-letter-sheet), .cover-letter-sheet, .cover-letter-sheet *) {
+  body:has(.print-sheet) *:not(:has(.print-sheet), .print-sheet, .print-sheet *) {
     display: none;
   }
-  body:has(.cover-letter-sheet),
-  body *:has(.cover-letter-sheet) {
+  body:has(.print-sheet),
+  body *:has(.print-sheet) {
     display: block;
     margin: 0;
     padding: 0;
@@ -93,7 +93,7 @@
     background: #fff;
     box-shadow: none;
   }
-  body .cover-letter-sheet {
+  body .print-sheet {
     width: 8.5in;
     max-width: none;
     margin: 0;

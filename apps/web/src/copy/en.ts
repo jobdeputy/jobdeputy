@@ -122,14 +122,14 @@ export const en = {
       },
       templates: {
         name: 'Résumé templates',
-        line: 'Clean, ATS-friendly layouts. Pick one and your details drop straight in.',
+        line: 'Clean, ATS-friendly layouts. Drop your résumé and it drops straight in.',
         steps: [
-          'Opening your profile',
-          'Matching a layout to your field',
-          'Dropping your details in',
-          'Ready to download as PDF or Word',
+          'Reading your résumé',
+          'Finding its sections',
+          'Laying it out in your design',
+          'Ready to download as PDF',
         ],
-        soon: 'Coming soon',
+        cta: 'Pick a template',
       },
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
@@ -3946,10 +3946,8 @@ export const en = {
     },
     /** The landing's Free tools column: the ATS checker (a link), then the tools on the way. */
     tools: { title: 'Free tools', label: 'Free tools' },
-    soon: {
-      items: ['Résumé templates'],
-      tag: 'Soon',
-    },
+    /** #602: the free résumé templates, third in the Free tools column. */
+    resumeTemplates: 'Résumé templates',
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
@@ -4750,6 +4748,157 @@ export const en = {
    * and the job post (lib/cover-letter-draft.ts). Each tone's sentences have `{slots}`; a sentence
    * whose fact the résumé or post lacks is left out, and what only the person knows is a `[gap]`.
    */
+  /** #602: the free résumé templates page (`/resume-templates`), no AI, in the ATS checker's look. */
+  resumeTemplatesPage: {
+    tabTitle: 'Free ATS résumé templates',
+    metaDescription:
+      'Free ATS-friendly résumé templates. Drop your résumé or start from a sample, pick Classic, Modern or Compact, and download a PDF. Nothing is uploaded.',
+    eyebrow: 'Free résumé templates',
+    titleLines: ['A clean résumé in a minute.', 'Built for an ATS.'],
+    subline:
+      'Drop your résumé and your deputy lays it out in a template an ATS reads well. Or start from a sample and make it yours.',
+    trust: ['Free', 'No signup', 'Stays on your device'],
+    deputy: {
+      idle: ['Drop your résumé, or try a sample.', 'Ready'],
+      reading: ['Reading the file…', 'Reading'],
+      ready: ['Got it. Now pick a design.', 'Résumé in'],
+      done: ['Here it is. Edit anything.', 'Laid out'],
+      problem: ['I couldn’t read that one.', 'Stuck'],
+    },
+    stepResume: 'Your résumé (optional)',
+    drop: 'Drop your résumé here or',
+    browse: 'browse',
+    dropHint: 'PDF or DOCX, up to 5 MB. Or skip it and start from a sample.',
+    reading: 'Reading your résumé…',
+    remove: 'Remove {file}',
+    onDevice: 'Read on your device. Never uploaded or stored.',
+    stepDesign: 'Pick a design',
+    designLabel: 'Design',
+    designs: {
+      classic: { name: 'Classic', line: 'Plain and timeless.' },
+      modern: { name: 'Modern', line: 'A green name and a thin rule.' },
+      compact: { name: 'Compact', line: 'More on one page.' },
+    },
+    makeMine: 'Use my résumé',
+    makeSample: 'Start from a sample',
+    note: 'Free, no sign-up. Nothing leaves your device.',
+    /** Under the tool, until a template is open: the three designs, each with the sample. */
+    galleryLabel: 'The templates',
+    galleryUse: 'Use {design}',
+    previewLabel: 'Your résumé',
+    editLabel: 'Edit the text',
+    editHint:
+      'A line in capitals starts a section. A line starting with • is a bullet. Skills read best as “Group: items”.',
+    fromSample: 'This is a sample. Replace it with your own details before you send it.',
+    print: 'Download PDF',
+    printHint: 'In the print window, choose “Save as PDF”.',
+    startAgain: 'Start again',
+    letterLink: 'Write a matching cover letter',
+    /** A made-up person (synthetic data only), the sample every design shows. */
+    sample: [
+      'Sam Example',
+      'Backend Engineer',
+      'sam@example.com | +1 555 0100 | Austin, TX | linkedin.com/in/sam-example',
+      'SUMMARY',
+      'Backend engineer with 6 years building APIs and data pipelines in TypeScript and Python.',
+      'EXPERIENCE',
+      'Senior Backend Engineer, Example Logistics',
+      'Austin, TX | Mar 2021 – Present',
+      '• Built the shipment tracking API in TypeScript, serving 2 million requests a day.',
+      '• Cut report times from 40 to 6 minutes by moving batch jobs to PostgreSQL.',
+      'Software Engineer, Sample Health',
+      'Remote | Jun 2018 – Feb 2021',
+      '• Wrote the claims service in Python and AWS Lambda.',
+      '• Added tests that caught 30 regressions before release.',
+      'SKILLS',
+      'Languages: TypeScript, Python, SQL',
+      'Cloud: AWS Lambda, DynamoDB, S3',
+      'EDUCATION',
+      'B.S. Computer Science, State University',
+      '2014 – 2018',
+    ],
+    featuresEyebrow: 'Why they work',
+    featuresTitle: 'Made for an ATS, and for people',
+    featuresLine: 'The same rules the ATS checker checks, built into every design.',
+    features: [
+      { title: 'One column', line: 'Read top to bottom, the way every ATS reads.' },
+      { title: 'Standard headings', line: 'Experience, Education, Skills: words an ATS knows.' },
+      { title: 'Real text', line: 'No tables, text boxes or images to scramble.' },
+      { title: 'Common fonts', line: 'Arial, Calibri or Georgia, on any computer.' },
+    ],
+    featureGlyphs: ['▤', '§', 'T', 'Aa'],
+    howEyebrow: 'How it works',
+    howTitle: 'From your résumé to a clean PDF',
+    howLine: 'Three steps, start to finish.',
+    how3: [
+      {
+        label: 'Step 1',
+        title: 'Drop your résumé',
+        line: 'A PDF or Word file, up to 5 MB, read on your device. Or start from a sample.',
+        chips: ['PDF or DOCX', 'Never uploaded'],
+      },
+      {
+        label: 'Step 2',
+        title: 'Pick a design',
+        line: 'Classic, Modern or Compact. Switch any time; your words stay.',
+        chips: ['3 designs', 'ATS-safe'],
+      },
+      {
+        label: 'Step 3',
+        title: 'Edit, then download',
+        line: 'Change any line and see it at once. Then save it as a PDF.',
+        chips: ['Live preview', 'One-page PDF'],
+      },
+    ],
+    howScenes: {
+      file: 'resume.pdf',
+      read: 'Text pulled out',
+      name: 'Sam Example',
+      heading: 'EXPERIENCE',
+    },
+    moreEyebrow: 'After the template',
+    moreTitle: 'Your deputy can do more',
+    moreLine:
+      'This template is one small job. Sign up free and your deputy does the rest of the hunt.',
+    more: [
+      {
+        title: 'Finds jobs that fit',
+        line: 'Reads the careers pages you give it and keeps the best roles at each company.',
+      },
+      {
+        title: 'Tailors your résumé',
+        line: 'A version for each job, with its ATS score. Only skills you really have.',
+      },
+      {
+        title: 'Fills in applications',
+        line: 'Your deputy fills the form. You check it and click Submit.',
+      },
+    ],
+    moreScenes: { top: 'Top 3 roles', tailored: 'Tailored', submit: 'Submit' },
+    moreLink: 'See all features',
+    getStarted: 'Get started free',
+    faqTitle: 'Questions',
+    faq: [
+      [
+        'Are these templates ATS-friendly?',
+        'Yes. One column, standard headings, real text and common fonts: what an ATS reads best. Check the result with our free ATS checker.',
+      ],
+      [
+        'Is my résumé uploaded or stored?',
+        'No. The file is read in your browser and the template is made there. Nothing is sent to us or kept after you close the page.',
+      ],
+      [
+        'Does it use AI or change my words?',
+        'No. Your deputy only lays out the words your résumé already has. You can edit any line yourself.',
+      ],
+      [
+        'Which design should I pick?',
+        'Classic suits any field. Modern adds a touch of colour. Compact fits more on one page if you have a long history.',
+      ],
+      ['How do I get a PDF?', 'Click Download PDF, then choose “Save as PDF” in the print window.'],
+      ['Is it free?', 'Yes, with no limit and no account.'],
+    ],
+  },
   coverLetterPage: {
     /** The tab's title (App adds " · JobDeputy"). */
     tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',

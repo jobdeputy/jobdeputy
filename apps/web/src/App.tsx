@@ -40,8 +40,10 @@ import {
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
+  RESUME_TEMPLATES_PATH,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
+import { ResumeTemplatesPage } from '@/components/public/resume-templates-page.tsx';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -88,6 +90,9 @@ import { cn } from '@/lib/utils.ts';
 const RELINK_KEY = 'jobdeputy.google-relink';
 /** A relink is taken as under way for this long (a trip to Google and back). */
 const RELINK_MS = 2 * 60_000;
+
+/** The free tool pages: the colour fields and the wide column (#561, #773, #602). */
+const TOOL_PAGES = new Set<string>([ATS_PATH, COVER_LETTER_PATH, RESUME_TEMPLATES_PATH]);
 
 /** Whether a relink is under way; storage that can't be read says no (as `last-mode.ts`). */
 function relinking(now = Date.now()): boolean {
@@ -544,6 +549,12 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
         signedIn={who === 'in'}
         {...(who === 'out' ? { control: auth } : {})}
       />
+    ) : page === RESUME_TEMPLATES_PATH ? (
+      <ResumeTemplatesPage
+        key="resume-templates"
+        signedIn={who === 'in'}
+        {...(who === 'out' ? { control: auth } : {})}
+      />
     ) : page === CREDITS_PATH ? (
       <CreditsPage key="credits" />
     ) : page === GUIDE_CLAUDE_PATH ? (
@@ -560,8 +571,8 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <PublicLayout
         head={head}
         header={header}
-        colourFields={page === ATS_PATH || page === COVER_LETTER_PATH}
-        wide={page === ATS_PATH || page === COVER_LETTER_PATH}
+        colourFields={TOOL_PAGES.has(page)}
+        wide={TOOL_PAGES.has(page)}
       >
         {body}
       </PublicLayout>

@@ -8,6 +8,7 @@
 @import "./intro.css";
 @import "./journey.css";
 @import "./cover-letter.css";
+@import "./resume-template.css";
 
 @layer base {
   :root {
@@ -36,7 +37,7 @@
     input:not([type="checkbox"], [type="radio"], [type="range"]),
     select,
     textarea {
-      font-size: max(16px, 1em) !important;
+      font-size: max(16px, 1em);
     }
   }
 
@@ -50,10 +51,10 @@
      its scrollbar was. Radix's own <style> for this is blocked by the site's CSP, so lib/scroll-lock.ts
      measures the scrollbar and marks the lock (data-scroll-gap) for this rule. */
   body[data-scroll-locked][data-scroll-gap] {
-    overflow: hidden !important;
+    overflow: hidden;
     overscroll-behavior: contain;
     /* As Radix's own: the body holds its absolutely placed children, and keeps the gap. */
-    position: relative !important;
-    margin-right: var(--scroll-gap) !important;
+    position: relative;
+    margin-right: var(--scroll-gap);
   }
 }

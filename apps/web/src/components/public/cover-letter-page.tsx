@@ -6,11 +6,11 @@ import {
   designFor,
 } from '@jobdeputy/shared/document-designs';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.tsx';
-import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
+import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
+  Choice,
   DeputyMore,
   FeatureCards,
   FileGlyph,
@@ -19,6 +19,7 @@ import {
   ResumeDrop,
   StepTitle,
   ToolFaq,
+  ToolHero,
 } from '@/components/public/tool-page.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
@@ -97,7 +98,7 @@ function LetterSheet({ letter, design }: { letter: CoverLetter; design: DesignId
     <article
       aria-label={text.previewLabel}
       data-design={d.id}
-      className="cover-letter-sheet mx-auto w-full max-w-[8.5in] rounded-md shadow-panel"
+      className="cover-letter-sheet print-sheet mx-auto w-full max-w-[8.5in] rounded-md shadow-panel"
     >
       {letterBlocks(letter).map((block, i) => {
         const key = `${block.kind}-${i}`;
@@ -142,55 +143,6 @@ function LetterSheet({ letter, design }: { letter: CoverLetter; design: DesignId
         return null;
       })}
     </article>
-  );
-}
-
-function Choice<T extends string>({
-  legend,
-  options,
-  value,
-  onChange,
-  name,
-  quietLegend = false,
-}: {
-  legend: string;
-  /** The step's title already says it: the legend is for screen readers only. */
-  quietLegend?: boolean;
-  options: readonly { id: T; name: string; line: string }[];
-  value: T;
-  onChange: (next: T) => void;
-  name: string;
-}) {
-  return (
-    <fieldset className="m-0 grid gap-2 border-0 p-0">
-      <legend className={cn('mb-2 text-sm font-semibold', quietLegend && 'sr-only')}>
-        {legend}
-      </legend>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {options.map((option) => (
-          <label
-            key={option.id}
-            className={cn(
-              'grid cursor-pointer gap-0.5 rounded-2xl border px-3.5 py-2.5 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
-              value === option.id
-                ? 'border-green bg-green-wash'
-                : 'border-line-soft bg-white hover:border-line-strong',
-            )}
-          >
-            <input
-              type="radio"
-              name={name}
-              value={option.id}
-              checked={value === option.id}
-              onChange={() => onChange(option.id)}
-              className="sr-only"
-            />
-            <span className="text-sm font-semibold">{option.name}</span>
-            <span className="text-xs text-muted-foreground">{option.line}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 
@@ -449,128 +401,79 @@ export function CoverLetterPage({
 
   return (
     <>
-      <div className="grid items-center gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-        <div className="grid content-start gap-5">
-          <p className="m-0 inline-flex items-center gap-2 justify-self-start rounded-full border border-line-soft bg-white/70 px-3.5 py-1.5 text-sm font-[650]">
-            <span aria-hidden="true" className="size-2 rounded-full bg-green" />
-            {text.eyebrow}
-          </p>
-          <h1
-            id="cover-letter-title"
-            tabIndex={-1}
-            className="m-0 font-display text-[clamp(2.4rem,5vw,4rem)] leading-[1.04] font-normal tracking-[-0.02em] text-balance outline-none"
-          >
-            <span className="block">{text.titleLines[0]}</span>
-            <span className="block bg-linear-to-r from-blue via-orange to-green-ink box-decoration-clone bg-clip-text text-transparent">
-              {text.titleLines[1]}
-            </span>
-          </h1>
-          <p className="m-0 max-w-[40ch] text-lg text-muted-foreground">{text.subline}</p>
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {text.trust.map((chip, i) => (
-              <li
-                key={chip}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line-soft bg-white/70 px-3 py-1 text-sm font-[620]"
-              >
-                <span aria-hidden="true" className="text-green-ink">
-                  {i === 2 ? '🛡' : '✓'}
-                </span>
-                {chip}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="relative pt-[118px]">
-          <div
-            aria-hidden="true"
-            data-testid="cover-letter-deputy"
-            data-moment={moment}
-            className="pointer-events-none absolute top-0 right-2 left-4 z-0 flex items-start gap-1"
-          >
-            <div className="order-2 mt-1 grid justify-items-start gap-1.5 motion-safe:animate-[fade-in_400ms_ease_1000ms_both]">
-              <DeputyStatus>{text.deputy[moment][1]}</DeputyStatus>
-              <DeputySpeech
-                key={moment}
-                className="motion-safe:animate-fade-in max-w-[230px] px-3.5 py-2 text-sm"
-              >
-                {text.deputy[moment][0]}
-              </DeputySpeech>
-            </div>
-            <div className="order-1 w-[170px] shrink-0 motion-safe:animate-ats-pop">
-              <div className={cn(moment !== 'reading' && 'motion-safe:animate-ats-bob')}>
-                <Panda className="w-full" pose={POSE[moment]} alive />
-              </div>
-            </div>
-          </div>
-          <p className="sr-only" aria-live="polite">
-            {text.deputy[moment][1]}: {text.deputy[moment][0]}
-          </p>
-          <form
+      <ToolHero
+        id="cover-letter-title"
+        text={text}
+        moment={moment}
+        say={text.deputy[moment]}
+        pose={POSE[moment]}
+        testId="cover-letter-deputy"
+      >
+        <form
+          id={form}
+          onSubmit={make}
+          noValidate
+          className="relative z-10 grid gap-5 rounded-[28px] border border-line-soft bg-white p-5 shadow-panel sm:p-7"
+        >
+          <ResumeDrop
             id={form}
-            onSubmit={make}
-            noValidate
-            className="relative z-10 grid gap-5 rounded-[28px] border border-line-soft bg-white p-5 shadow-panel sm:p-7"
-          >
-            <ResumeDrop
-              id={form}
-              text={text}
-              resume={resume}
-              reading={reading}
-              error={error && !resume ? error : null}
-              inputRef={fileInput}
-              onChoose={(file) => void choose(file)}
-              onRemove={remove}
+            text={text}
+            resume={resume}
+            reading={reading}
+            error={error && !resume ? error : null}
+            inputRef={fileInput}
+            onChoose={(file) => void choose(file)}
+            onRemove={remove}
+          />
+          <div className="grid gap-1.5">
+            <StepTitle n={2} done={job.trim().length > 0} htmlFor={`${form}-job`}>
+              {text.stepJob}
+            </StepTitle>
+            <textarea
+              id={`${form}-job`}
+              name="job"
+              rows={4}
+              maxLength={MAX_ATS_TEXT}
+              value={job}
+              onChange={(e) => setJob(e.target.value)}
+              placeholder={text.jobPlaceholder}
+              className="min-h-24 w-full rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] outline-none placeholder:text-muted-foreground focus:border-green focus:bg-white focus:shadow-[0_0_0_4px_var(--color-green-wash)]"
             />
-            <div className="grid gap-1.5">
-              <StepTitle n={2} done={job.trim().length > 0} htmlFor={`${form}-job`}>
-                {text.stepJob}
-              </StepTitle>
-              <textarea
-                id={`${form}-job`}
-                name="job"
-                rows={4}
-                maxLength={MAX_ATS_TEXT}
-                value={job}
-                onChange={(e) => setJob(e.target.value)}
-                placeholder={text.jobPlaceholder}
-                className="min-h-24 w-full rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] outline-none placeholder:text-muted-foreground focus:border-green focus:bg-white focus:shadow-[0_0_0_4px_var(--color-green-wash)]"
-              />
-              {error && resume && (
-                <p role="alert" className="m-0 text-sm font-[620] text-danger-ink">
-                  {error}
-                </p>
-              )}
-            </div>
-            <div className="grid gap-1.5">
-              <StepTitle n={3} done={!!draft}>
-                {text.stepTone}
-              </StepTitle>
-              <Choice
-                legend={text.toneLabel}
-                quietLegend
-                name={`${form}-tone`}
-                value={tone}
-                onChange={retone}
-                options={TONES.map((id) => ({
-                  id,
-                  name: text.tones[id].name,
-                  line: text.tones[id].line,
-                }))}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Button type="submit" size="lg" className="w-full" disabled={!resume || reading}>
-                {text.make}
-              </Button>
-              {!signedIn && (
-                <span className="text-center text-sm text-muted-foreground">
-                  {used === 0 ? text.freeNote : plural(text.left, left)}
-                </span>
-              )}
-            </div>
-          </form>
-        </div>
-      </div>
+            {error && resume && (
+              <p role="alert" className="m-0 text-sm font-[620] text-danger-ink">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="grid gap-1.5">
+            <StepTitle n={3} done={!!draft}>
+              {text.stepTone}
+            </StepTitle>
+            <Choice
+              legend={text.toneLabel}
+              quietLegend
+              name={`${form}-tone`}
+              value={tone}
+              onChange={retone}
+              options={TONES.map((id) => ({
+                id,
+                name: text.tones[id].name,
+                line: text.tones[id].line,
+              }))}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Button type="submit" size="lg" className="w-full" disabled={!resume || reading}>
+              {text.make}
+            </Button>
+            {!signedIn && (
+              <span className="text-center text-sm text-muted-foreground">
+                {used === 0 ? text.freeNote : plural(text.left, left)}
+              </span>
+            )}
+          </div>
+        </form>
+      </ToolHero>
 
       <div ref={result} aria-live="polite">
         {limit ? (

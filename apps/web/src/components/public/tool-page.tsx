@@ -7,7 +7,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Panda } from '@/components/deputy/panda.tsx';
+import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.tsx';
+import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthMode } from '@/components/landing/auth-button.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { fill } from '@/copy/index.ts';
@@ -19,6 +20,147 @@ import { cn } from '@/lib/utils.ts';
  * the sections under the tool (feature cards, how it works, the bridge to the app, questions).
  * Each page passes its own words.
  */
+
+/**
+ * A tool page's top: the eyebrow, the two-line title (the second in the brand's gradient), the
+ * line under it and the trust chips; beside them the tool card (`children`), the deputy sitting
+ * on its top edge and saying what is going on.
+ */
+export function ToolHero({
+  id,
+  text,
+  moment,
+  say,
+  pose,
+  testId,
+  children,
+}: {
+  id: string;
+  text: {
+    eyebrow: string;
+    titleLines: readonly [string, string] | readonly string[];
+    subline: string;
+    trust: readonly string[];
+  };
+  /** What the deputy is doing, for the tests (`data-moment`) and his bob. */
+  moment: string;
+  /** His words, then his status. */
+  say: readonly [string, string] | readonly string[];
+  pose: PandaPose;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid items-center gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="grid content-start gap-5">
+        <p className="m-0 inline-flex items-center gap-2 justify-self-start rounded-full border border-line-soft bg-white/70 px-3.5 py-1.5 text-sm font-[650]">
+          <span aria-hidden="true" className="size-2 rounded-full bg-green" />
+          {text.eyebrow}
+        </p>
+        <h1
+          id={id}
+          tabIndex={-1}
+          className="m-0 font-display text-[clamp(2.4rem,5vw,4rem)] leading-[1.04] font-normal tracking-[-0.02em] text-balance outline-none"
+        >
+          <span className="block">{text.titleLines[0]}</span>
+          <span className="block bg-linear-to-r from-blue via-orange to-green-ink box-decoration-clone bg-clip-text text-transparent">
+            {text.titleLines[1]}
+          </span>
+        </h1>
+        <p className="m-0 max-w-[40ch] text-lg text-muted-foreground">{text.subline}</p>
+        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {text.trust.map((chip, i) => (
+            <li
+              key={chip}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line-soft bg-white/70 px-3 py-1 text-sm font-[620]"
+            >
+              <span aria-hidden="true" className="text-green-ink">
+                {i === 2 ? '🛡' : '✓'}
+              </span>
+              {chip}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="relative pt-[118px]">
+        <div
+          aria-hidden="true"
+          data-testid={testId}
+          data-moment={moment}
+          className="pointer-events-none absolute top-0 right-2 left-4 z-0 flex items-start gap-1"
+        >
+          <div className="order-2 mt-1 grid justify-items-start gap-1.5 motion-safe:animate-[fade-in_400ms_ease_1000ms_both]">
+            <DeputyStatus>{say[1]}</DeputyStatus>
+            <DeputySpeech
+              key={moment}
+              className="motion-safe:animate-fade-in max-w-[230px] px-3.5 py-2 text-sm"
+            >
+              {say[0]}
+            </DeputySpeech>
+          </div>
+          <div className="order-1 w-[170px] shrink-0 motion-safe:animate-ats-pop">
+            <div className={cn(moment !== 'reading' && 'motion-safe:animate-ats-bob')}>
+              <Panda className="w-full" pose={pose} alive />
+            </div>
+          </div>
+        </div>
+        <p className="sr-only" aria-live="polite">
+          {say[1]}: {say[0]}
+        </p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Choice<T extends string>({
+  legend,
+  options,
+  value,
+  onChange,
+  name,
+  quietLegend = false,
+}: {
+  legend: string;
+  /** The step's title already says it: the legend is for screen readers only. */
+  quietLegend?: boolean;
+  options: readonly { id: T; name: string; line: string }[];
+  value: T;
+  onChange: (next: T) => void;
+  name: string;
+}) {
+  return (
+    <fieldset className="m-0 grid gap-2 border-0 p-0">
+      <legend className={cn('mb-2 text-sm font-semibold', quietLegend && 'sr-only')}>
+        {legend}
+      </legend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {options.map((option) => (
+          <label
+            key={option.id}
+            className={cn(
+              'grid cursor-pointer gap-0.5 rounded-2xl border px-3.5 py-2.5 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
+              value === option.id
+                ? 'border-green bg-green-wash'
+                : 'border-line-soft bg-white hover:border-line-strong',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.id}
+              checked={value === option.id}
+              onChange={() => onChange(option.id)}
+              className="sr-only"
+            />
+            <span className="text-sm font-semibold">{option.name}</span>
+            <span className="text-xs text-muted-foreground">{option.line}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 /** A step's title, its number in a circle that turns into a green tick once the step is done. */
 export function StepTitle({

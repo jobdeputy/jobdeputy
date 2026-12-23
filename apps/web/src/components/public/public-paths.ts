@@ -23,6 +23,8 @@ export const CREDITS_PATH = '/credits';
 export const ATS_PATH = '/ats-checker';
 /** #773: the free cover letter maker. */
 export const COVER_LETTER_PATH = '/cover-letter';
+/** #602: the free résumé templates. */
+export const RESUME_TEMPLATES_PATH = '/resume-templates';
 /** #788: the guide to using JobDeputy from Claude. */
 export const GUIDE_CLAUDE_PATH = '/job-search-with-claude';
 /** #788: the guide to using JobDeputy from Cursor, VS Code, Codex and other MCP apps. */
@@ -61,6 +63,7 @@ export const PUBLIC_PATHS = [
   CREDITS_PATH,
   ATS_PATH,
   COVER_LETTER_PATH,
+  RESUME_TEMPLATES_PATH,
   ...GUIDE_PATHS,
 ] as const;
 export type PublicPath = (typeof PUBLIC_PATHS)[number];

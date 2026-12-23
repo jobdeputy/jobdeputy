@@ -10,6 +10,7 @@ import {
   GUIDE_PATHS,
   HELP_PATH,
   PRIVACY_PATH,
+  RESUME_TEMPLATES_PATH,
   SOCIAL_PAGES,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
@@ -100,19 +101,9 @@ export function SiteFooter({
               <FooterLink href={COVER_LETTER_PATH} compact>
                 {text.coverLetter}
               </FooterLink>
-              <ul className="grid">
-                {text.soon.items.map((name) => (
-                  <li
-                    key={name}
-                    className="flex min-h-8 items-center gap-2 text-[0.8125rem] font-[620] text-white/80"
-                  >
-                    {name}
-                    <span className="rounded-full border border-white/20 px-1.5 py-px text-[0.625rem] font-bold tracking-[0.04em] text-on-ink-muted uppercase">
-                      {text.soon.tag}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <FooterLink href={RESUME_TEMPLATES_PATH} compact>
+                {text.resumeTemplates}
+              </FooterLink>
             </FooterColumn>
           ) : null}
         </div>

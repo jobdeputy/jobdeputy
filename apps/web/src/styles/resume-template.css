@@ -1,0 +1,95 @@
+/* #602: a résumé in each shared design (packages/shared document-designs.ts, the same values as
+   the cover letter's sheet, so a letter and a résumé look like a set; a test keeps them in step).
+   A stylesheet, not inline styles: the site's CSP refuses style="" attributes. Paper colours stay
+   fixed, in day and night: it is a sheet of paper. Printing is cover-letter.css's `.print-sheet`. */
+.resume-sheet {
+  background: #fff;
+  color: #1b1a18;
+  & .resume-name {
+    line-height: 1.15;
+  }
+  & .resume-line {
+    color: #2d2b27;
+  }
+  & .resume-heading {
+    margin-top: 12pt;
+    margin-bottom: 4pt;
+    font-size: 1em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  & .resume-entry {
+    margin-top: 6pt;
+  }
+  & .resume-meta {
+    color: #4a4740;
+  }
+  & .resume-bullet {
+    position: relative;
+    padding-left: 12pt;
+    margin-top: 2pt;
+    &::before {
+      content: "•";
+      position: absolute;
+      left: 2pt;
+    }
+  }
+  & .resume-para {
+    margin-top: 2pt;
+  }
+}
+.resume-sheet[data-design="classic"] {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  line-height: 1.3;
+  padding: 54pt;
+  & .resume-name {
+    font-size: 18pt;
+    color: #1b1a18;
+  }
+  & .resume-heading {
+    color: #1b1a18;
+  }
+}
+.resume-sheet[data-design="modern"] {
+  font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  padding: 54pt;
+  & .resume-name {
+    font-size: 22pt;
+    color: #23795b;
+  }
+  & .resume-heading {
+    color: #23795b;
+    border-bottom: 1px solid #23795b;
+    padding-bottom: 2pt;
+  }
+}
+.resume-sheet[data-design="compact"] {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 10.5pt;
+  line-height: 1.25;
+  padding: 46pt;
+  & .resume-name {
+    font-size: 16pt;
+    color: #2d2b27;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  & .resume-heading {
+    color: #2d2b27;
+    border-bottom: 1px solid #2d2b27;
+    padding-bottom: 2pt;
+    margin-top: 9pt;
+  }
+}
+
+/* The gallery's small copies: the full page, shrunk to fit its card. */
+.resume-thumb-sheet {
+  width: 8.5in;
+  max-width: none;
+  transform: scale(0.42);
+  transform-origin: top left;
+  box-shadow: none;
+}
