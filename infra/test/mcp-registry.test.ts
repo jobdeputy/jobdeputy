@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MCP_PATH } from '@jobdeputy/shared/mcp';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { apiDomainName, WEB_SITES } from '../config/web.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 
@@ -67,9 +68,15 @@ describe('the MCP Registry entry (server.json)', () => {
 
 describe('the workflow that publishes it (mcp-registry.yml)', () => {
   it('starts by hand only, and checks without publishing unless asked', () => {
-    expect(workflow).toMatch(/\non:\n {2}workflow_dispatch:\n/);
-    expect(workflow).not.toMatch(/\n {2}(push|pull_request|schedule|workflow_run):/);
-    expect(workflow).toMatch(/publish:\n(.*\n)*? {8}default: false\n/);
+    // Read as GitHub reads it: its first version had a description with ": " in it, unquoted,
+    // which is not YAML, so GitHub found no way to start it.
+    const read = parse(workflow) as {
+      on: Record<string, { inputs?: Record<string, { type: string; default: unknown }> }>;
+    };
+    expect(Object.keys(read.on)).toEqual(['workflow_dispatch']);
+    expect(read.on.workflow_dispatch?.inputs).toMatchObject({
+      publish: { type: 'boolean', default: false },
+    });
   });
 
   it('publishes from main only, with GitHub’s token and no secret', () => {
@@ -91,4 +98,13 @@ describe('the workflow that publishes it (mcp-registry.yml)', () => {
       expect(use, use).toMatch(/@[0-9a-f]{40} # v\d/);
     }
   });
+});
+
+it('every workflow is YAML GitHub can read, with a trigger and jobs', () => {
+  const folder = join(REPO_ROOT, '.github', 'workflows');
+  for (const name of readdirSync(folder)) {
+    const read = parse(readFileSync(join(folder, name), 'utf8')) as Record<string, unknown>;
+    expect(read.on, name).toBeTruthy();
+    expect(Object.keys((read.jobs ?? {}) as object).length, name).toBeGreaterThan(0);
+  }
 });

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish server.json to the Registry (off: only check the file)
+        description: 'Publish server.json to the Registry (off: only check the file)'
         type: boolean
         default: false
 
