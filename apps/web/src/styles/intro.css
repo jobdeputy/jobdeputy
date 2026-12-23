@@ -206,3 +206,158 @@
     animation: none;
   }
 }
+
+/* #602: the deputy's spell (intro.tsx). Where his wand's tip is on the stage: the mess spins into
+   it, the swirl opens at it, and his card springs out of it. */
+.intro-stage {
+  --wand-x: 72%;
+  --wand-y: 86%;
+}
+@media (min-width: 64rem) {
+  .intro-stage {
+    --wand-x: 74%;
+    --wand-y: 50%;
+  }
+}
+
+/* Each thing in the mess lands tilted, then floats and jitters where it is. */
+.intro-item {
+  animation: intro-pop 0.35s var(--ease-spring) both;
+  transition:
+    left 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
+    top 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
+    scale 0.9s ease-in var(--d, 0ms),
+    rotate 0.9s ease-in var(--d, 0ms),
+    opacity 0.5s ease-in calc(var(--d, 0ms) + 0.45s);
+}
+.intro-tilt {
+  rotate: var(--tilt, 0deg);
+}
+@keyframes intro-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -5px;
+  }
+}
+.intro-float {
+  animation: intro-float 2.6s ease-in-out var(--float, 0s) infinite;
+}
+@keyframes intro-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  20% {
+    translate: -3px 0;
+  }
+  40% {
+    translate: 3px 0;
+  }
+  60% {
+    translate: -2px 0;
+  }
+  80% {
+    translate: 2px 0;
+  }
+}
+.intro-shake {
+  animation: intro-shake 0.5s ease-in-out 1.2s 3;
+}
+
+/* The spell: everything spins into the wand's tip and is gone. */
+.intro-stage[data-phase="cast"] .intro-item {
+  left: var(--wand-x);
+  top: var(--wand-y);
+  scale: 0.1;
+  rotate: 540deg;
+  opacity: 0;
+}
+
+/* The swirl at the wand's tip: two rings turning opposite ways, glowing. */
+.intro-vortex {
+  left: var(--wand-x);
+  top: var(--wand-y);
+  width: 120px;
+  height: 120px;
+  translate: -50% -50%;
+  animation: intro-pop 0.4s var(--ease-spring) both;
+}
+@keyframes intro-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+.intro-vortex-ring {
+  border: 3px dashed var(--color-sun);
+  background: radial-gradient(circle, var(--color-sun-soft), transparent 70%);
+  animation: intro-turn 0.9s linear infinite;
+}
+.intro-vortex-ring-2 {
+  border-color: var(--color-green);
+  background: none;
+  animation-direction: reverse;
+  animation-duration: 0.6s;
+}
+
+/* He lifts the wand for the spell. */
+@keyframes intro-cast {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  30% {
+    translate: 0 -10px;
+    rotate: -4deg;
+  }
+  60% {
+    translate: 0 -6px;
+    rotate: 3deg;
+  }
+}
+.intro-cast {
+  animation: intro-cast 1.2s ease-in-out both;
+}
+
+/* His card springs out of the wand's tip. */
+@keyframes intro-spring {
+  from {
+    opacity: 0;
+    scale: 0.2;
+    translate: 40% 30%;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+.intro-spring {
+  transform-origin: 100% 100%;
+  animation: intro-spring 0.6s var(--ease-spring) both;
+}
+
+/* The tab count lands last, bigger, with a thump, on top of the mess. */
+@keyframes intro-thump {
+  0% {
+    opacity: 0;
+    scale: 2.2;
+  }
+  60% {
+    opacity: 1;
+    scale: 0.92;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.intro-count {
+  animation: intro-thump 0.5s var(--ease-spring) both;
+}

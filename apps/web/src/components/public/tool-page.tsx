@@ -903,7 +903,7 @@ function MoreScene({ index, scenes }: { index: number; scenes: MoreText['moreSce
   if (index === 0) {
     return (
       <div className="grid w-full gap-1.5">
-        {['Backend Engineer', 'Platform Engineer', 'Data Engineer'].map((role, i) => (
+        {['AI Engineer', 'Platform Engineer', 'Data Engineer'].map((role, i) => (
           <span
             key={role}
             className={cn(

@@ -53,7 +53,7 @@ export const en = {
       ],
       finds: {
         cards: [
-          { title: 'Backend Eng.', where: 'Hybrid · NY' },
+          { title: 'AI Engineer', where: 'Hybrid · NY' },
           { title: 'Sales Lead', where: 'Remote' },
           { title: 'Platform Eng.', where: 'Remote, US' },
           { title: 'Data Engineer', where: 'Remote' },
@@ -142,7 +142,7 @@ export const en = {
        * app the chat demo shows asks exactly what its chat asks (demo.chats, a test keeps them equal).
        */
       asks: [
-        { app: 'ChatGPT', ask: 'Find me backend jobs in London and tailor my résumé.' },
+        { app: 'ChatGPT', ask: 'Find me AI engineer jobs in London and tailor my résumé.' },
         { app: 'Gemini', ask: 'Which of my saved jobs fit me best this week?' },
         { app: 'Claude', ask: 'Write a cover letter for the data engineer role.' },
         { app: 'Claude Code', ask: 'jobdeputy crawl https://careers.example.com' },
@@ -175,13 +175,13 @@ export const en = {
         /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
         chats: [
           {
-            ask: 'Find me backend jobs in London and tailor my résumé.',
+            ask: 'Find me AI engineer jobs in London and tailor my résumé.',
             steps: ['Searched 3 job sites', 'Kept the best 3 of 12', 'Tailored your résumé'],
             reply: '3 roles are ready, each with a tailored résumé.',
             result: {
               title: 'Top 3 for you',
               rows: [
-                ['Backend Engineer', 'Northwind · London', '92%'],
+                ['AI Engineer', 'Northwind · London', '92%'],
                 ['Platform Engineer', 'Globex · Hybrid', '87%'],
                 ['Senior API Engineer', 'Acme · Remote', '81%'],
               ],
@@ -267,7 +267,7 @@ export const en = {
           },
         ],
         summary:
-          'Example: you ask your AI to find backend jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
+          'Example: you ask your AI to find AI engineer jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
       },
     },
     /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
@@ -283,21 +283,60 @@ export const en = {
       tabsOpen: 'Tabs open:',
       tabCounts: ['23', '31', '47'],
       clock: ['23:58', '00:04', '00:12'],
+      /**
+       * The tabs of the mess (intro.tsx): a site, the job page open in it, its details, and what
+       * makes it a worry (still loading, unread, an Easy Apply, "did I apply?"). Companies made up.
+       */
       tabs: [
-        'LinkedIn Jobs',
-        'Indeed',
-        'Naukri',
-        'Careers · Northwind',
-        'Glassdoor',
-        'Wellfound',
-        'Careers · Acme',
-        'Google Jobs',
+        {
+          site: 'LinkedIn',
+          title: 'AI Engineer · Northwind',
+          meta: 'Remote · 214 applicants',
+          flag: 'Easy Apply',
+        },
+        {
+          site: 'Indeed',
+          title: 'ML Engineer jobs in London',
+          meta: '1,284 results',
+          flag: 'loading',
+        },
+        { site: 'Naukri', title: 'Full Stack Developer · Pune', meta: '₹18–24 LPA', flag: '3 new' },
+        {
+          site: 'Northwind',
+          title: 'Careers · Apply · step 2 of 5',
+          meta: 'careers.northwind.com',
+          flag: 'Applied?',
+        },
+        {
+          site: 'Glassdoor',
+          title: 'Acme reviews · Interviews',
+          meta: '3.9 ★ · 412 reviews',
+          flag: '',
+        },
+        {
+          site: 'Wellfound',
+          title: 'Founding AI Engineer',
+          meta: 'Seed · $160k + equity',
+          flag: 'Applied?',
+        },
+        {
+          site: 'Acme',
+          title: 'Machine Learning Engineer',
+          meta: 'Hybrid · closes Fri',
+          flag: 'loading',
+        },
+        {
+          site: 'Google',
+          title: 'ai engineer jobs near me',
+          meta: 'About 2,140,000 results',
+          flag: '',
+        },
       ],
       tabCalm: 'Applications · JobDeputy',
       url: 'careers.northwind.com/apply',
       urlCalm: 'jobdeputy.com/applications',
       form: {
-        title: 'Apply · Backend Engineer',
+        title: 'Apply · AI Engineer',
         fields: [
           { label: 'Full name', value: 'Alex Morgan' },
           { label: 'Email', value: 'alex@example.com' },
@@ -320,9 +359,27 @@ export const en = {
         title: '3 roles that fit',
         line: '47 tabs read',
         rows: [
-          { role: 'Backend Engineer', company: 'Northwind', fit: '92%' },
-          { role: 'Platform Engineer', company: 'Acme', fit: '88%' },
-          { role: 'API Developer', company: 'Globex', fit: '85%' },
+          {
+            role: 'AI Engineer',
+            company: 'Northwind',
+            fit: '92%',
+            resume: 'resume_northwind.pdf',
+            sent: 'Sent Mon',
+          },
+          {
+            role: 'Machine Learning Engineer',
+            company: 'Acme',
+            fit: '88%',
+            resume: 'resume_acme.pdf',
+            sent: 'Sent Tue',
+          },
+          {
+            role: 'Full Stack Engineer',
+            company: 'Globex',
+            fit: '85%',
+            resume: 'resume_globex.pdf',
+            sent: 'Sent Wed',
+          },
         ],
       },
       resume: {
@@ -334,7 +391,7 @@ export const en = {
       },
       tracker: {
         columns: ['Applied', 'Shortlisted', 'Interview'],
-        card: 'Backend Engineer · Northwind',
+        card: 'AI Engineer · Northwind',
       },
       invite: {
         from: 'Northwind',
@@ -352,6 +409,18 @@ export const en = {
         'Only the 3 that fit. Tailored and sent.',
       ],
       statuses: ['Sent', 'Viewed', 'Interview Thu'],
+      /** #602: his card, ticking through the work after the spell ({tabs}: the tab count). */
+      agentTitle: 'Your deputy',
+      steps: [
+        'Read {tabs} tabs',
+        'Kept the 3 that fit',
+        'Tailored your résumé',
+        'Filled the forms',
+        'Tracking every application',
+      ],
+      /** Under the roles: each one's résumé, when it went, and where it stands. */
+      tracking: 'Each role’s résumé, when it went, and where it stands.',
+      approve: 'Approve & send',
       resumes: [
         'resume_v1.pdf',
         'resume_v2_final.pdf',
@@ -372,7 +441,7 @@ export const en = {
         line: 'Every role your deputy applied to, with your OK.',
         rows: [
           {
-            title: 'Software Engineer, Backend',
+            title: 'Software Engineer, AI',
             company: 'Google',
             when: 'Applied today',
             status: 'Sent',
@@ -396,7 +465,7 @@ export const en = {
         line: 'The 3 roles that fit you best at each company.',
         rows: [
           {
-            title: 'Software Engineer, Backend',
+            title: 'Software Engineer, AI',
             company: 'Google',
             where: 'London · Hybrid',
             fit: 'Strong fit',
@@ -462,7 +531,7 @@ export const en = {
           { company: 'Apple', role: 'iOS Engineer', next: 'Interview Thu' },
           { company: 'Meta', role: 'Production Engineer', next: 'Interview Mon' },
           { company: 'Amazon', role: 'SDE II, Payments', next: 'Call Fri' },
-          { company: 'Google', role: 'Software Engineer, Backend', next: 'Phone screen' },
+          { company: 'Google', role: 'Software Engineer, AI', next: 'Phone screen' },
           { company: 'Microsoft', role: 'Senior Software Engineer', next: 'Shortlisted' },
         ],
       },
@@ -477,7 +546,7 @@ export const en = {
         Apple: 'iOS Engineer',
         Meta: 'Production Engineer',
         Netflix: 'Senior UI Engineer',
-        Stripe: 'Backend Engineer',
+        Stripe: 'Full Stack Engineer',
         Airbnb: 'Data Scientist',
         Spotify: 'Machine Learning Engineer',
       } as Record<string, string>,
@@ -557,7 +626,7 @@ export const en = {
       ],
       /** The words inside the steps' little scenes (decorative). */
       scenes: {
-        jobs: ['Backend Engineer', 'Data Engineer', 'Product Designer'],
+        jobs: ['AI Engineer', 'Data Engineer', 'Product Designer'],
         top3: 'Top 3',
         counter: '48 read → 3 kept',
         keywords: ['+ Go', '+ Postgres'],
@@ -574,7 +643,7 @@ export const en = {
         ],
         followUp: 'Follow up Tue',
         stages: ['Applied', 'Shortlisted', 'Interview'],
-        board: ['Data Engineer', 'Backend Engineer', 'Platform Engineer'],
+        board: ['Data Engineer', 'AI Engineer', 'Platform Engineer'],
       },
     },
     faq: {
@@ -4677,7 +4746,7 @@ export const en = {
     howScenes: {
       file: 'resume.pdf',
       read: 'Text pulled out',
-      job: 'Backend Engineer',
+      job: 'AI Engineer',
       sees: 'As an ATS reads it',
       lines: ['Sam Example', 'Experience', 'Expertise', 'Education'],
       unusual: 'Unusual heading',
@@ -5677,7 +5746,7 @@ export const en = {
     howScenes: {
       file: 'resume.pdf',
       read: 'Text pulled out',
-      job: 'Backend Engineer',
+      job: 'AI Engineer',
       letter: 'Dear Hiring Manager,',
       gap: '[Your line here]',
     },
@@ -5703,7 +5772,7 @@ export const en = {
         label: 'Reads',
         title: 'The post and your résumé',
         items: [
-          '“Acme is hiring a Backend Engineer”',
+          '“Acme is hiring an AI Engineer”',
           'Required: TypeScript, AWS, Kubernetes',
           '“Built the tracking API in TypeScript…”',
           '“Moved batch jobs to AWS Lambda…”',
@@ -5713,7 +5782,7 @@ export const en = {
         label: 'Picks out',
         title: 'What matters for this job',
         items: [
-          'Role: Backend Engineer',
+          'Role: AI Engineer',
           'Company: Acme',
           'Proven: TypeScript, AWS',
           'Not on your résumé: Kubernetes',
