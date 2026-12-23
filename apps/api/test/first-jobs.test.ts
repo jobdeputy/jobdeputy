@@ -1,3 +1,4 @@
+import type { CallCount } from '@jobdeputy/db';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -33,6 +34,7 @@ function person({
   country = 'US',
   needsSponsorship = [] as string[],
   jobs = [found('1')],
+  count = { ok: true } as CallCount,
 } = {}) {
   const search = vi.fn(
     async (_: CatalogSearch): Promise<CatalogSearchAnswer> => ({
@@ -41,6 +43,7 @@ function person({
       countries: ['US'],
     }),
   );
+  const countSearch = vi.fn(async () => count);
   const deps = {
     preferences: { getSearch: async () => settings, listRoles: async () => roles },
     profiles: { get: async () => (country ? { location: { country } } : undefined) },
@@ -50,8 +53,9 @@ function person({
       }),
     },
     search,
+    countSearch,
   } as unknown as FirstJobsDeps;
-  return { deps, search };
+  return { deps, search, countSearch };
 }
 
 const event = (routeKey = 'GET /me/first-jobs', sub: string | undefined = 'user-1') =>
@@ -150,6 +154,12 @@ describe('GET /me/first-jobs (#548)', () => {
     expect(search.mock.calls[0]?.[0].link?.(link)).toBe(offered);
   });
 
+  it('counts no search: nothing was typed', async () => {
+    const { deps, countSearch } = person();
+    await route(event(), deps);
+    expect(countSearch).not.toHaveBeenCalled();
+  });
+
   it('answers with a few jobs, from different companies first', async () => {
     const jobs = [
       ...['1', '2', '3'].map((id) => found(id, 'Acme')),
@@ -185,5 +195,138 @@ describe('GET /me/first-jobs (#548)', () => {
     const nobody = { ...event(), requestContext: { requestId: 'r' } } as never;
     expect((await route(nobody, deps)).statusCode).toBe(401);
     expect((await route(event('GET /me/jobs'), deps)).statusCode).toBe(404);
+  });
+});
+
+describe('GET /me/open-jobs (#875)', () => {
+  const typed = (query?: Record<string, string>, groups?: string) => {
+    const base = event('GET /me/open-jobs');
+    if (groups)
+      Object.assign(base.requestContext.authorizer.jwt.claims, { 'cognito:groups': groups });
+    return Object.assign(base, query ? { queryStringParameters: query } : {});
+  };
+  const body = (res: { body?: string | undefined }) => JSON.parse(res.body ?? '{}');
+
+  it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
+    const { deps, search } = person({
+      settings: {
+        locations: [{ city: 'London', country: 'GB' }],
+        workplace: ['remote'],
+        employmentTypes: [],
+        seniority: [],
+        excludeKeywords: ['crypto'],
+      },
+      needsSponsorship: ['GB'],
+    });
+    const res = await route(typed({ query: ' site reliability engineer ', offset: '20' }), deps);
+    expect(res.statusCode).toBe(200);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({
+      query: 'site reliability engineer',
+      offset: 20,
+      limit: 20,
+      country: 'GB',
+      needsSponsorshipIn: ['GB'],
+      wanted: {
+        roles: [],
+        search: { locations: [{ city: 'London', country: 'GB' }], workplace: ['remote'] },
+      },
+    });
+    // The items of the first jobs, how many there are, and the saved filters the page names.
+    expect(body(res)).toEqual({
+      jobs: [found('1')],
+      total: 1,
+      countries: ['US'],
+      savedFilters: {
+        countries: ['GB'],
+        places: ['London, GB'],
+        workplace: ['remote'],
+        excludeWords: ['crypto'],
+      },
+    });
+  });
+
+  it('needs no saved role, and searches the profile’s country when no place is saved', async () => {
+    const { deps, search } = person({ roles: [] });
+    expect(jobsOf(await route(typed({ query: 'data engineer' }), deps))).toHaveLength(1);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US', query: 'data engineer' });
+  });
+
+  it('offers only jobs that Keep this job can bring in', async () => {
+    const { deps, search } = person();
+    await route(typed({ query: 'data engineer' }), deps);
+    const link = search.mock.calls[0]?.[0].link;
+    expect(link?.('https://boards.greenhouse.io/acme/jobs/4001002')).toBe(true);
+    expect(link?.('https://boards.greenhouse.io/acme')).toBe(false);
+  });
+
+  it('passes on that there are more jobs', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValueOnce({ jobs: [found('1')], total: 45, nextOffset: 20, countries: [] });
+    const res = await route(typed({ query: 'engineer' }), deps);
+    expect(body(res)).toMatchObject({ total: 45, nextOffset: 20 });
+  });
+
+  it('gives an empty list, not an error, when nothing matches or no country is known', async () => {
+    const none = person({ jobs: [] });
+    const res = await route(typed({ query: 'nurse' }), none.deps);
+    expect([res.statusCode, body(res).jobs, body(res).total]).toEqual([200, [], 0]);
+    const nowhere = person({ country: '' });
+    const empty = await route(typed({ query: 'data engineer' }), nowhere.deps);
+    expect([empty.statusCode, body(empty)]).toEqual([200, { jobs: [], total: 0, countries: [] }]);
+    expect(nowhere.search).not.toHaveBeenCalled();
+  });
+
+  it('finds nothing for signs alone, rather than every job', async () => {
+    const { deps, search, countSearch } = person();
+    const res = await route(typed({ query: '?!' }), deps);
+    expect([res.statusCode, jobsOf(res)]).toEqual([200, []]);
+    expect(search).not.toHaveBeenCalled();
+    expect(countSearch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no words', undefined],
+    ['only spaces', { query: '  ' }],
+    ['too many words', { query: 'a'.repeat(201) }],
+    ['a wrong offset', { query: 'engineer', offset: '-1' }],
+  ])('refuses %s, uncounted', async (_, query) => {
+    const { deps, search, countSearch } = person();
+    expect((await route(typed(query), deps)).statusCode).toBe(400);
+    expect(countSearch).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('counts each search once, by the person’s tier', async () => {
+    const { deps, countSearch } = person();
+    await route(typed({ query: 'engineer' }), deps);
+    await route(typed({ query: 'engineer' }, '[premium]'), deps);
+    expect(countSearch.mock.calls).toEqual([
+      ['user-1', 'free'],
+      ['user-1', 'premium'],
+    ]);
+  });
+
+  it('says when to try again past a limit, and searches nothing', async () => {
+    const minute = person({ count: { ok: false, limit: 'calls_per_minute', retryAfter: 12 } });
+    const res = await route(typed({ query: 'engineer' }), minute.deps);
+    expect(res.statusCode).toBe(429);
+    expect(res.headers).toMatchObject({ 'retry-after': '12' });
+    expect(body(res)).toMatchObject({ code: 'too-many-searches' });
+    expect(minute.search).not.toHaveBeenCalled();
+
+    const resetAt = new Date(Date.now() + 3_600_000).toISOString();
+    const day = person({ count: { ok: false, limit: 'calls_per_day', resetAt } });
+    const later = await route(typed({ query: 'engineer' }), day.deps);
+    expect(body(later)).toMatchObject({ code: 'daily-search-limit-reached' });
+    const wait = Number(later.headers?.['retry-after']);
+    expect(wait).toBeGreaterThan(3_590);
+    expect(wait).toBeLessThanOrEqual(3_600);
+    expect(day.search).not.toHaveBeenCalled();
+  });
+
+  it('says to try again while the catalog can’t be read', async () => {
+    const { deps, search } = person();
+    search.mockRejectedValueOnce(new CatalogUnavailableError('unread'));
+    expect((await route(typed({ query: 'engineer' }), deps)).statusCode).toBe(503);
   });
 });

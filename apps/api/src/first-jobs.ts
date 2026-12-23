@@ -2,11 +2,15 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { isCatalogOnly, linkTarget, pasteHeld } from '@jobdeputy/catalog';
 import {
   ApplicantRepository,
+  type CallCount,
   CatalogSnapshotStore,
+  countAgentCall,
   documentClient,
   PreferencesRepository,
   ProfileRepository,
   ssmCatalogSwitchesOrThrow,
+  ssmCrawlLimits,
+  tieredLimits,
 } from '@jobdeputy/db';
 import {
   callerFromEvent,
@@ -15,8 +19,11 @@ import {
   json,
   problem,
   setRequestKeys,
+  type Tier,
+  validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
+import { z } from 'zod';
 import {
   type CatalogSearch,
   type CatalogSearchAnswer,
@@ -24,9 +31,11 @@ import {
   catalogSearcher,
   countryOf,
   type FoundJob,
+  SEARCH_PAGE,
   SEARCH_PAGE_MAX,
+  searchWords,
 } from './catalog-search.js';
-import { type SavedWants, searchWith } from './saved-search.js';
+import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -45,7 +54,21 @@ export interface FirstJobsDeps {
   /** The right-to-work answers: where the person needs sponsorship (#417). */
   applicants: Pick<ApplicantRepository, 'get'>;
   search: (search: CatalogSearch) => Promise<CatalogSearchAnswer>;
+  /** #875: counts one typed search, unless the person is at a limit. */
+  countSearch: (userId: string, tier: Tier) => Promise<CallCount>;
 }
+
+/**
+ * #875: what a person's typed searches are counted under in `usage`, where an assistant's calls
+ * have its grant's id: the limits are one assistant's, and no assistant's calls use them up.
+ */
+const WEB_SEARCHES = 'web-search';
+
+/** #875: `GET /me/open-jobs`: the words typed, as `search_jobs`' `query`. */
+const openJobsQuery = z.object({
+  query: z.string().trim().min(1).max(200),
+  offset: z.coerce.number().int().min(0).max(100_000).optional(),
+});
 
 function defaultDeps(): FirstJobsDeps {
   const {
@@ -53,18 +76,23 @@ function defaultDeps(): FirstJobsDeps {
     USERS_TABLE_NAME,
     CATALOG_SWITCHES_PARAMETER,
     DOCUMENTS_BUCKET_NAME,
+    USAGE_TABLE_NAME,
+    CRAWL_LIMITS_PARAMETER,
   } = process.env;
   if (
     !PREFERENCES_TABLE_NAME ||
     !USERS_TABLE_NAME ||
     !CATALOG_SWITCHES_PARAMETER ||
-    !DOCUMENTS_BUCKET_NAME
+    !DOCUMENTS_BUCKET_NAME ||
+    !USAGE_TABLE_NAME ||
+    !CRAWL_LIMITS_PARAMETER
   ) {
     throw new Error(
-      'PREFERENCES_TABLE_NAME, USERS_TABLE_NAME, CATALOG_SWITCHES_PARAMETER and DOCUMENTS_BUCKET_NAME must be set',
+      'PREFERENCES_TABLE_NAME, USERS_TABLE_NAME, CATALOG_SWITCHES_PARAMETER, DOCUMENTS_BUCKET_NAME, USAGE_TABLE_NAME and CRAWL_LIMITS_PARAMETER must be set',
     );
   }
   const client = documentClient();
+  const limits = ssmCrawlLimits(CRAWL_LIMITS_PARAMETER);
   return {
     preferences: new PreferencesRepository(client, PREFERENCES_TABLE_NAME),
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
@@ -74,6 +102,15 @@ function defaultDeps(): FirstJobsDeps {
       store: new CatalogSnapshotStore(new S3Client({}), DOCUMENTS_BUCKET_NAME),
       now: () => Date.now(),
     }),
+    countSearch: async (userId, tier) => {
+      const { agentCallsPerMinute, agentCallsPerDay } = await tieredLimits(limits, tier)();
+      return countAgentCall(client, USAGE_TABLE_NAME, {
+        userId,
+        grantId: WEB_SEARCHES,
+        at: new Date(),
+        limits: { perMinute: agentCallsPerMinute, perDay: agentCallsPerDay },
+      });
+    },
   };
 }
 
@@ -98,6 +135,16 @@ export function firstSearch(
 ): CatalogSearch | undefined {
   // With no role every IT job would "fit".
   if (saved.roles.length === 0) return undefined;
+  return savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn).search;
+}
+
+/** A search with what the person saved, and the saved filters in it; none without a country. */
+function savedSearch(
+  call: SearchCall,
+  saved: SavedWants,
+  country: string | undefined,
+  needsSponsorshipIn: readonly string[],
+): { search?: CatalogSearch; savedFilters?: SavedFilters } {
   // The set-up asks for a country, not for places: with none saved, the whole country.
   const locations =
     saved.search.locations.length > 0
@@ -105,18 +152,18 @@ export function firstSearch(
       : country
         ? [{ country: countryOf(country) }]
         : [];
-  const { search } = searchWith(
-    { limit: SEARCH_PAGE_MAX },
-    {
-      // A role with an empty list of places is open to any, as Matches reads it: the person's own.
-      roles: saved.roles.map((role) =>
-        role.locations?.length === 0 ? { ...role, locations: undefined } : role,
-      ),
-      search: { ...saved.search, locations },
-    },
-  );
-  if (!search) return undefined;
-  return { ...search, needsSponsorshipIn, link: addable };
+  const { search, savedFilters } = searchWith(call, {
+    // A role with an empty list of places is open to any, as Matches reads it: the person's own.
+    roles: saved.roles.map((role) =>
+      role.locations?.length === 0 ? { ...role, locations: undefined } : role,
+    ),
+    search: { ...saved.search, locations },
+  });
+  if (!search) return {};
+  return {
+    search: { ...search, needsSponsorshipIn, link: addable },
+    ...(savedFilters ? { savedFilters } : {}),
+  };
 }
 
 /**
@@ -142,39 +189,89 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
   const requestId = event.requestContext.requestId;
   const caller = callerFromEvent(event);
   if (!caller) return problem(401, 'Unauthorized', { requestId });
-  if (event.routeKey !== 'GET /me/first-jobs') return problem(404, 'Not found', { requestId });
+  const { userId, tier } = caller;
+  try {
+    switch (event.routeKey) {
+      case 'GET /me/first-jobs': {
+        const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
+        const search = firstSearch(saved, country, needsSponsorshipIn);
+        if (!search) return json(200, { jobs: [] });
+        const { jobs } = await deps.search(search);
+        return json(200, { jobs: spread(jobs, FIRST_JOBS) });
+      }
+      case 'GET /me/open-jobs': {
+        const asked = openJobsQuery.safeParse(event.queryStringParameters ?? {});
+        if (!asked.success) return validationProblem(asked.error, requestId);
+        // Only signs: no word to look for, where the search would answer with every job.
+        if (searchWords(asked.data.query).length === 0) return json(200, NO_JOBS);
+        const count = await deps.countSearch(userId, tier);
+        if (!count.ok) return tooManySearches(count, requestId);
+        const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
+        const { search, savedFilters } = savedSearch(
+          { ...asked.data, limit: SEARCH_PAGE },
+          saved,
+          country,
+          needsSponsorshipIn,
+        );
+        if (!search) return json(200, NO_JOBS);
+        const found = await deps.search(search);
+        return json(200, savedFilters ? { savedFilters, ...found } : found);
+      }
+      default:
+        return problem(404, 'Not found', { requestId });
+    }
+  } catch (error) {
+    if (!(error instanceof CatalogUnavailableError)) throw error;
+    logger.warn('Catalog search unavailable', { error });
+    return problem(503, 'Try again in a moment', { code: 'catalog-unavailable', requestId });
+  }
+}
 
-  const { userId } = caller;
+/** #875: the answer where there is nothing to search for, or no country to search in. */
+const NO_JOBS: CatalogSearchAnswer = { jobs: [], total: 0, countries: [] };
+
+/** What a search reads of the person: what they saved, their country, their right to work. */
+async function readPerson(userId: string, deps: FirstJobsDeps) {
   const [settings, roles, profile, applicant] = await Promise.all([
     deps.preferences.getSearch(userId),
     deps.preferences.listRoles(userId),
     deps.profiles.get(userId),
     deps.applicants.get(userId),
   ]);
-  const search = firstSearch(
-    {
-      search: {
-        ...settings,
-        locations: settings?.locations ?? [],
-        workplace: settings?.workplace ?? [],
-        employmentTypes: settings?.employmentTypes ?? [],
-        seniority: settings?.seniority ?? [],
-        excludeKeywords: settings?.excludeKeywords ?? [],
-      },
-      roles: roles.filter((role) => role.active),
+  const saved: SavedWants = {
+    search: {
+      ...settings,
+      locations: settings?.locations ?? [],
+      workplace: settings?.workplace ?? [],
+      employmentTypes: settings?.employmentTypes ?? [],
+      seniority: settings?.seniority ?? [],
+      excludeKeywords: settings?.excludeKeywords ?? [],
     },
-    profile?.location?.country,
-    (applicant?.workAuthorization ?? []).filter((w) => w.needsSponsorship).map((w) => w.country),
-  );
-  if (!search) return json(200, { jobs: [] });
-  try {
-    const { jobs } = await deps.search(search);
-    return json(200, { jobs: spread(jobs, FIRST_JOBS) });
-  } catch (error) {
-    if (!(error instanceof CatalogUnavailableError)) throw error;
-    logger.warn('Catalog search unavailable', { error });
-    return problem(503, 'Try again in a moment', { code: 'catalog-unavailable', requestId });
-  }
+    roles: roles.filter((role) => role.active),
+  };
+  return {
+    saved,
+    country: profile?.location?.country,
+    needsSponsorshipIn: (applicant?.workAuthorization ?? [])
+      .filter((w) => w.needsSponsorship)
+      .map((w) => w.country),
+  };
+}
+
+/** #875: 429 with when to try again: the next minute, or the next UTC day. */
+function tooManySearches(count: Extract<CallCount, { ok: false }>, requestId: string) {
+  const day = count.limit === 'calls_per_day';
+  const seconds = day
+    ? Math.max(1, Math.ceil((Date.parse(count.resetAt) - Date.now()) / 1000))
+    : count.retryAfter;
+  const res = problem(429, day ? 'Daily search limit reached' : 'Too many searches', {
+    detail: day
+      ? 'You have reached today’s limit of searches by words. Try again tomorrow.'
+      : 'You have searched many times in a minute. Try again in a moment.',
+    code: day ? 'daily-search-limit-reached' : 'too-many-searches',
+    requestId,
+  });
+  return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
 }
 
 let deps: FirstJobsDeps | undefined;
