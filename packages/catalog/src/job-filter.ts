@@ -43,8 +43,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #829: 22 reads "Database Admin" and "Dot Net Developer" as employers write them (`WRITTEN_AS`).
  * #831: 23 reads more saved areas as their cities or states.
  * #833: 24 reads a saved part of a city ("Central London") as the city.
+ * #843: 25 reads more kinds of work as who does them ("Software Development").
  */
-export const FILTER_VERSION = 24;
+export const FILTER_VERSION = 25;
 
 export type Seniority =
   | 'intern'
@@ -1516,6 +1517,23 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['Data Science', ['Data Scientist']],
   ['Product Management', ['Product Manager']],
   ['Program Management', ['Program Manager']],
+  // #843: more kinds of work, as who does them.
+  ['Project Management', ['Project Manager']],
+  ['Software Development', ['Software Developer']],
+  ['Web Development', ['Web Developer']],
+  ['Frontend Development', ['Frontend Developer']],
+  ['Backend Development', ['Backend Developer']],
+  ['Full Stack Development', ['Full Stack Developer']],
+  ['Mobile Development', ['Mobile Developer', 'iOS Engineer', 'Android Engineer']],
+  ['Product Design', ['Product Designer']],
+  ['UX Design', ['UX Designer', 'Product Designer', 'UI Designer']],
+  ['UI/UX Design', ['UX Designer', 'UI Designer', 'Product Designer']],
+  ['Data Analysis', ['Data Analyst', 'BI Analyst']],
+  ['Business Analysis', ['Business Analyst']],
+  ['System Administration', ['System Administrator']],
+  ['Systems Administration', ['System Administrator']],
+  ['Database Administration', ['Database Administrator']],
+  ['Network Administration', ['Network Administrator']],
 ];
 const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
