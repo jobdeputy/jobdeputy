@@ -10,8 +10,19 @@ import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.ts
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
+import {
+  DeputyMore,
+  FeatureCards,
+  FileGlyph,
+  HowSteps,
+  LimitCard,
+  ResumeDrop,
+  StepTitle,
+  ToolFaq,
+} from '@/components/public/tool-page.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
+import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
 import {
@@ -140,8 +151,11 @@ function Choice<T extends string>({
   value,
   onChange,
   name,
+  quietLegend = false,
 }: {
   legend: string;
+  /** The step's title already says it: the legend is for screen readers only. */
+  quietLegend?: boolean;
   options: readonly { id: T; name: string; line: string }[];
   value: T;
   onChange: (next: T) => void;
@@ -149,7 +163,9 @@ function Choice<T extends string>({
 }) {
   return (
     <fieldset className="m-0 grid gap-2 border-0 p-0">
-      <legend className="mb-2 text-sm font-semibold">{legend}</legend>
+      <legend className={cn('mb-2 text-sm font-semibold', quietLegend && 'sr-only')}>
+        {legend}
+      </legend>
       <div className="grid gap-2 sm:grid-cols-3">
         {options.map((option) => (
           <label
@@ -178,11 +194,103 @@ function Choice<T extends string>({
   );
 }
 
+/** Step 1's scene: the résumé, read on the device. */
+function FileScene() {
+  return (
+    <div className="grid w-[80%] max-w-[260px] justify-items-center gap-3">
+      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-white px-3 py-2.5 shadow-sm motion-safe:animate-ats-bob">
+        <FileGlyph />
+        <span className="grid text-xs font-semibold">
+          {text.howScenes.file}
+          <span className="font-normal text-muted-foreground">54 KB</span>
+        </span>
+      </div>
+      <div className="grid w-full place-items-center rounded-xl border-2 border-dashed border-green/50 bg-white/60 py-3 text-xs font-semibold text-green-ink">
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true">🛡</span>
+          {text.howScenes.read}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Step 2's scene: a job post, the skills the résumé shows picked out. */
+function PostScene() {
+  return (
+    <div className="grid w-[82%] max-w-[270px] gap-2 rounded-xl border border-line-soft bg-white p-3.5 shadow-sm">
+      <span className="text-xs font-bold">{text.howScenes.job}</span>
+      <span className="h-1.5 w-full rounded-full bg-ink/10" />
+      <span className="h-1.5 w-4/5 rounded-full bg-ink/10" />
+      <span className="mt-1 flex flex-wrap gap-1.5">
+        {['TypeScript', 'AWS', 'PostgreSQL'].map((k) => (
+          <span
+            key={k}
+            className="rounded-full bg-green-wash px-2 py-0.5 text-[0.6875rem] font-semibold text-green-ink"
+          >
+            ✓ {k}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** Step 3's scene: the letter, one gap still to fill. */
+function LetterScene() {
+  return (
+    <div className="grid w-[78%] max-w-[250px] gap-1.5 rounded-xl border border-line-soft bg-white p-3.5 shadow-sm">
+      <span className="text-[0.6875rem] font-semibold">{text.howScenes.letter}</span>
+      <span className="h-1.5 w-full rounded-full bg-ink/10" />
+      <span className="h-1.5 w-5/6 rounded-full bg-ink/10" />
+      <span className="justify-self-start rounded-sm bg-sun-soft px-1 text-[0.6875rem] font-semibold">
+        {text.howScenes.gap}
+      </span>
+      <span className="h-1.5 w-2/3 rounded-full bg-ink/10" />
+    </div>
+  );
+}
+
+/** Under the tool before a letter is written: a faded example, so the visitor sees what comes. */
+function Sample() {
+  return (
+    <section aria-labelledby="cover-letter-sample" className="grid gap-3">
+      <h2
+        id="cover-letter-sample"
+        className="m-0 text-center text-sm font-[680] tracking-[0.08em] uppercase"
+      >
+        {text.sampleLabel}
+      </h2>
+      <div className="relative overflow-hidden rounded-[28px]">
+        <div
+          aria-hidden="true"
+          inert
+          className="grid gap-3 border border-line-soft bg-white/90 p-6 blur-[2px] select-none sm:p-10"
+        >
+          <div className="h-5 w-48 rounded-full bg-green/40" />
+          <div className="h-3 w-80 max-w-full rounded-full bg-ink/10" />
+          <div className="mt-3 h-3 w-40 rounded-full bg-ink/15" />
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="grid gap-2 pt-2">
+              <div className="h-3 w-full rounded-full bg-ink/10" />
+              <div className="h-3 w-11/12 rounded-full bg-ink/10" />
+              <div
+                className={cn('h-3 rounded-full', n === 1 ? 'w-1/2 bg-sun' : 'w-3/4 bg-ink/10')}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /**
- * #773: the free cover letter (`/cover-letter`), in the ATS checker's look. The résumé is read on
- * the device (lib/ats-file.ts) and the letter written there (lib/cover-letter-draft.ts): no AI,
- * nothing sent. 3 letters signed out, then the existing sign-up; a letter stopped by the limit is
- * written by itself on coming back signed in. The tone and the design change the letter at once.
+ * #773: the free cover letter (`/cover-letter`), in the ATS checker's look and from its parts
+ * (tool-page.tsx). The résumé is read on the device (lib/ats-file.ts) and the letter written
+ * there (lib/cover-letter-draft.ts): no AI, nothing sent. 3 letters signed out, then the existing
+ * sign-up; a letter stopped by the limit is written by itself on coming back signed in. The tone
+ * and the design change the letter at once.
  */
 export function CoverLetterPage({
   signedIn,
@@ -192,7 +300,7 @@ export function CoverLetterPage({
   control?: AuthControl;
 }) {
   const [used, setUsed] = useState(() => usedCoverLetters());
-  const [resume, setResume] = useState<{ text: string; name: string } | null>(null);
+  const [resume, setResume] = useState<{ text: string; name: string; size?: number } | null>(null);
   const [job, setJob] = useState('');
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -206,7 +314,7 @@ export function CoverLetterPage({
   const [copied, setCopied] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLDivElement>(null);
-  const ids = useId();
+  const form = useId();
 
   const write = (resumeText: string, post: string, nextTone: Tone, edits = { company, role }) => {
     const next = draftLetter(resumeText, post, nextTone, text.tones[nextTone], text.gaps, edits);
@@ -226,11 +334,12 @@ export function CoverLetterPage({
     if (signedIn) write(pending.resume, pending.job, tone, { company: '', role: '' });
   }, [signedIn]);
 
+  // Once shown, the letter (or the limit) comes into view and takes the focus.
   useEffect(() => {
     if (!draft && !limit) return;
     const heading = result.current?.querySelector<HTMLElement>('h2');
-    heading?.focus({ preventScroll: true });
     heading?.scrollIntoView?.({ block: 'start' });
+    heading?.focus({ preventScroll: true });
   }, [draft, limit]);
 
   const choose = async (file: File | undefined) => {
@@ -246,7 +355,14 @@ export function CoverLetterPage({
       setError(copy.atsPage.fileProblems[read as AtsFileProblem]);
       return;
     }
-    setResume({ text: read.text, name: file.name });
+    setResume({ text: read.text, name: file.name, size: file.size });
+  };
+  const remove = () => {
+    setResume(null);
+    setDraft(null);
+    setLimit(false);
+    setError(null);
+    if (fileInput.current) fileInput.current.value = '';
   };
 
   const make = (event: FormEvent<HTMLFormElement>) => {
@@ -312,13 +428,13 @@ export function CoverLetterPage({
     if (resume && draft) write(resume.text, job, next);
   };
   const again = () => {
-    setDraft(null);
-    setResume(null);
+    remove();
     setJob('');
     setCompany('');
     setRole('');
-    if (fileInput.current) fileInput.current.value = '';
-    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() =>
+      fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' }),
+    );
   };
   const copyText = async () => {
     if (!letter) return;
@@ -333,7 +449,7 @@ export function CoverLetterPage({
 
   return (
     <>
-      <div className="cover-letter-intro grid items-center gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="grid items-center gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
         <div className="grid content-start gap-5">
           <p className="m-0 inline-flex items-center gap-2 justify-self-start rounded-full border border-line-soft bg-white/70 px-3.5 py-1.5 text-sm font-[650]">
             <span aria-hidden="true" className="size-2 rounded-full bg-green" />
@@ -371,117 +487,104 @@ export function CoverLetterPage({
             data-moment={moment}
             className="pointer-events-none absolute top-0 right-2 left-4 z-0 flex items-start gap-1"
           >
-            <div className="order-2 mt-1 grid justify-items-start gap-1.5">
+            <div className="order-2 mt-1 grid justify-items-start gap-1.5 motion-safe:animate-[fade-in_400ms_ease_1000ms_both]">
               <DeputyStatus>{text.deputy[moment][1]}</DeputyStatus>
               <DeputySpeech
                 key={moment}
-                className="max-w-[230px] px-3.5 py-2 text-sm motion-safe:animate-fade-in"
+                className="motion-safe:animate-fade-in max-w-[230px] px-3.5 py-2 text-sm"
               >
                 {text.deputy[moment][0]}
               </DeputySpeech>
             </div>
-            <div className="order-1 w-[170px] shrink-0">
-              <Panda className="w-full" pose={POSE[moment]} alive />
+            <div className="order-1 w-[170px] shrink-0 motion-safe:animate-ats-pop">
+              <div className={cn(moment !== 'reading' && 'motion-safe:animate-ats-bob')}>
+                <Panda className="w-full" pose={POSE[moment]} alive />
+              </div>
             </div>
           </div>
           <p className="sr-only" aria-live="polite">
             {text.deputy[moment][1]}: {text.deputy[moment][0]}
           </p>
           <form
+            id={form}
             onSubmit={make}
             noValidate
             className="relative z-10 grid gap-5 rounded-[28px] border border-line-soft bg-white p-5 shadow-panel sm:p-7"
           >
-            <div className="grid gap-2">
-              <label htmlFor={`${ids}-file`} className="text-sm font-semibold">
-                {text.stepResume}
-              </label>
-              <input
-                ref={fileInput}
-                id={`${ids}-file`}
-                type="file"
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(event) => void choose(event.target.files?.[0])}
-                className="block w-full rounded-2xl border border-dashed border-line-strong bg-paper p-3 text-sm file:me-3 file:rounded-full file:border-0 file:bg-ink file:px-4 file:py-1.5 file:font-semibold file:text-paper"
-              />
-              <p className="m-0 text-xs text-muted-foreground">
-                {reading ? copy.atsPage.reading : resume ? resume.name : copy.atsPage.dropHint}
-              </p>
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor={`${ids}-job`} className="text-sm font-semibold">
-                {text.jobLabel}
-              </label>
-              <textarea
-                id={`${ids}-job`}
-                value={job}
-                onChange={(event) => setJob(event.target.value)}
-                placeholder={text.jobPlaceholder}
-                rows={6}
-                className="w-full rounded-2xl border border-line-soft bg-paper p-3 text-sm"
-              />
-            </div>
-            <Choice
-              legend={text.toneLabel}
-              name={`${ids}-tone`}
-              value={tone}
-              onChange={retone}
-              options={TONES.map((id) => ({
-                id,
-                name: text.tones[id].name,
-                line: text.tones[id].line,
-              }))}
+            <ResumeDrop
+              id={form}
+              text={text}
+              resume={resume}
+              reading={reading}
+              error={error && !resume ? error : null}
+              inputRef={fileInput}
+              onChoose={(file) => void choose(file)}
+              onRemove={remove}
             />
-            {error && (
-              <p role="alert" className="m-0 text-sm font-semibold text-danger-ink">
-                {error}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={!resume || reading}>
+            <div className="grid gap-1.5">
+              <StepTitle n={2} done={job.trim().length > 0} htmlFor={`${form}-job`}>
+                {text.stepJob}
+              </StepTitle>
+              <textarea
+                id={`${form}-job`}
+                name="job"
+                rows={4}
+                maxLength={MAX_ATS_TEXT}
+                value={job}
+                onChange={(e) => setJob(e.target.value)}
+                placeholder={text.jobPlaceholder}
+                className="min-h-24 w-full rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] outline-none placeholder:text-muted-foreground focus:border-green focus:bg-white focus:shadow-[0_0_0_4px_var(--color-green-wash)]"
+              />
+              {error && resume && (
+                <p role="alert" className="m-0 text-sm font-[620] text-danger-ink">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="grid gap-1.5">
+              <StepTitle n={3} done={!!draft}>
+                {text.stepTone}
+              </StepTitle>
+              <Choice
+                legend={text.toneLabel}
+                quietLegend
+                name={`${form}-tone`}
+                value={tone}
+                onChange={retone}
+                options={TONES.map((id) => ({
+                  id,
+                  name: text.tones[id].name,
+                  line: text.tones[id].line,
+                }))}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Button type="submit" size="lg" className="w-full" disabled={!resume || reading}>
                 {text.make}
               </Button>
               {!signedIn && (
-                <span className="text-sm text-muted-foreground">{plural(text.left, left)}</span>
+                <span className="text-center text-sm text-muted-foreground">
+                  {used === 0 ? text.freeNote : plural(text.left, left)}
+                </span>
               )}
             </div>
           </form>
         </div>
       </div>
 
-      <div ref={result} className="mt-12 grid gap-6 empty:hidden">
-        {limit && (
-          <section className="grid gap-3 rounded-[28px] bg-ink p-6 text-paper sm:p-8">
-            <h2 tabIndex={-1} className="m-0 font-display text-2xl font-normal outline-none">
-              {text.limitTitle}
-            </h2>
-            <p className="m-0 text-paper/80">{text.limitLine}</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={() => signUp('sign-up')}>{text.getStarted}</Button>
-              <span className="text-sm text-paper/70">
-                {text.haveAccount}{' '}
-                <button
-                  type="button"
-                  onClick={() => signUp('sign-in')}
-                  className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-paper underline"
-                >
-                  {text.signIn}
-                </button>
-              </span>
-            </div>
-            <p className="m-0 text-sm text-paper/70">{text.signupSmall}</p>
-          </section>
-        )}
-        {draft && letter && (
+      <div ref={result} aria-live="polite">
+        {limit ? (
+          <LimitCard id="cover-letter-limit" text={text} onSignUp={signUp} />
+        ) : draft && letter ? (
           <section
-            aria-labelledby={`${ids}-result`}
+            aria-labelledby={`${form}-result`}
             className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
           >
-            <div className="cover-letter-editor grid content-start gap-5">
+            <div className="grid content-start gap-5">
               <h2
-                id={`${ids}-result`}
+                id={`${form}-result`}
                 tabIndex={-1}
-                className="m-0 font-display text-3xl font-normal outline-none"
+                className="m-0 scroll-mt-36 font-display text-3xl font-normal outline-none"
               >
                 {text.previewLabel}
               </h2>
@@ -493,7 +596,7 @@ export function CoverLetterPage({
                     value={company}
                     onChange={(event) => setCompany(event.target.value)}
                     onBlur={() => resume && write(resume.text, job, tone)}
-                    className="rounded-xl border border-line-soft bg-white px-3 py-2 font-normal"
+                    className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
                 <label className="grid gap-1 text-sm font-semibold">
@@ -502,13 +605,13 @@ export function CoverLetterPage({
                     value={role}
                     onChange={(event) => setRole(event.target.value)}
                     onBlur={() => resume && write(resume.text, job, tone)}
-                    className="rounded-xl border border-line-soft bg-white px-3 py-2 font-normal"
+                    className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
               </div>
               <Choice
                 legend={text.designLabel}
-                name={`${ids}-design`}
+                name={`${form}-design`}
                 value={design}
                 onChange={setDesign}
                 options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
@@ -526,7 +629,7 @@ export function CoverLetterPage({
                     onChange={(event) =>
                       setParagraphs((all) => all.map((p, j) => (j === i ? event.target.value : p)))
                     }
-                    className="rounded-xl border border-line-soft bg-white p-3 text-sm font-normal"
+                    className="rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
               ))}
@@ -540,11 +643,13 @@ export function CoverLetterPage({
                 {gaps.length > 0 ? plural(text.gapsLeft, gaps.length) : text.gapsNone}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <Button onClick={() => window.print()}>{text.print}</Button>
-                <Button variant="outline" onClick={() => void copyText()}>
+                <Button size="lg" onClick={() => window.print()}>
+                  {text.print}
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => void copyText()}>
                   {copied ? text.copied : text.copyText}
                 </Button>
-                <Button variant="outline" onClick={again}>
+                <Button size="lg" variant="outline" onClick={again}>
                   {text.startAgain}
                 </Button>
               </div>
@@ -552,8 +657,21 @@ export function CoverLetterPage({
             </div>
             <LetterSheet letter={letter} design={design} />
           </section>
+        ) : (
+          <Sample />
         )}
       </div>
+      <FeatureCards
+        id="cover-letter-features"
+        eyebrow={text.featuresEyebrow}
+        title={text.featuresTitle}
+        line={text.featuresLine}
+        items={text.features}
+        glyphs={text.featureGlyphs}
+      />
+      <HowSteps id="cover-letter-how" text={text} scenes={[FileScene, PostScene, LetterScene]} />
+      <DeputyMore id="cover-letter-more" text={text} signedIn={signedIn} onSignUp={signUp} />
+      <ToolFaq id="cover-letter-faq" title={text.faqTitle} faq={text.faq} />
     </>
   );
 }

@@ -1,18 +1,19 @@
 import type { JobKeyword } from '@jobdeputy/shared/match-score';
 import { fill } from '@jobdeputy/shared/text';
-import {
-  type DragEvent,
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
-import { Panda } from '@/components/deputy/panda.tsx';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { AtsDeputy, type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
 import { atsFaqData } from '@/components/public/page-head.ts';
+import {
+  DeputyMore,
+  FeatureCards,
+  FileGlyph,
+  HowSteps,
+  LimitCard,
+  ResumeDrop,
+  StepTitle,
+  ToolFaq,
+} from '@/components/public/tool-page.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import {
@@ -61,11 +62,6 @@ export const ATS_PAGE_PATH = '/ats-checker';
 
 type Resume = ReadResume & { name: string; size: number; pdf: boolean; bytes?: Uint8Array };
 type Pending = { resume: Omit<Resume, 'bytes'>; job: string };
-
-const kb = (bytes: number) =>
-  bytes < 1024 * 1024
-    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 function keepPending(pending: Pending) {
   try {
@@ -689,9 +685,6 @@ function Sample() {
 }
 
 /** The steps' colours, as the landing's journey: number dots (large text, 3:1) and scene panels. */
-const HOW_DOTS = ['bg-green text-ink', 'bg-blue text-white', 'bg-orange text-ink'] as const;
-const HOW_TINTS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
-const HOW_PANELS = ['bg-green-soft/50', 'bg-blue-soft/60', 'bg-orange-soft/50'] as const;
 
 /** Step 1's scene: a résumé dropping into the zone, read on the device. */
 function DropScene() {
@@ -763,309 +756,19 @@ function SeesScene() {
 const HOW_SCENES = [DropScene, JobScene, SeesScene];
 
 /** How it works: three blocks in the landing journey's look, each a little scene above its words. */
-function HowItWorks() {
-  return (
-    <section
-      id="how-it-works"
-      aria-labelledby="ats-how"
-      className="scroll-mt-28 grid gap-10 rounded-[36px] bg-paper-deep px-5 py-12 sm:px-10"
-    >
-      <div className="grid justify-items-center gap-3 text-center">
-        <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-ink uppercase">
-          {text.howEyebrow}
-        </p>
-        <h2 id="ats-how" className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
-          {text.howTitle}
-        </h2>
-        <p className="m-0 text-lg text-ink/70">{text.howLine}</p>
-      </div>
-      <ol className="m-0 grid list-none gap-6 p-0 md:grid-cols-3">
-        {text.how3.map((step, index) => {
-          const Scene = HOW_SCENES[index] ?? DropScene;
-          return (
-            <li
-              key={step.title}
-              className="flex flex-col overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
-            >
-              <div
-                aria-hidden="true"
-                className={cn('grid h-[180px] place-items-center', HOW_PANELS[index])}
-              >
-                <Scene />
-              </div>
-              <div className="flex flex-1 flex-col gap-2.5 p-5 sm:p-6">
-                <p className="m-0 flex items-center gap-2 text-xs font-bold">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'grid size-7 place-items-center rounded-full text-[1.1875rem] leading-none',
-                      HOW_DOTS[index],
-                    )}
-                  >
-                    {index + 1}
-                  </span>
-                  <span className={cn('rounded-full px-2.5 py-1 text-ink', HOW_TINTS[index])}>
-                    {step.label}
-                  </span>
-                </p>
-                <h3 className="m-0 font-display text-[1.375rem] leading-tight font-normal tracking-[-0.02em]">
-                  {step.title}
-                </h3>
-                <p className="m-0 text-[0.9375rem] text-ink/70">{step.line}</p>
-                <ul className="m-0 mt-auto flex list-none flex-wrap gap-1.5 p-0 pt-1">
-                  {step.chips.map((chip) => (
-                    <li
-                      key={chip}
-                      className="flex items-center gap-1 rounded-full bg-paper px-2.5 py-1 text-xs font-semibold"
-                    >
-                      <span aria-hidden="true" className="text-green-ink">
-                        ✓
-                      </span>
-                      {chip}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-/** Each of the deputy's other jobs, as a little scene (decorative). */
-function MoreScene({ index }: { index: number }) {
-  const scenes = text.moreScenes;
-  if (index === 0) {
-    return (
-      <div className="grid w-full gap-1.5">
-        {['Backend Engineer', 'Platform Engineer', 'Data Engineer'].map((role, i) => (
-          <span
-            key={role}
-            className={cn(
-              'flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[0.6875rem] font-semibold text-ink shadow-sm',
-              i > 0 && 'opacity-80',
-            )}
-          >
-            {role}
-            {i === 0 && (
-              <span className="rounded-full bg-green-wash px-1.5 whitespace-nowrap text-green-ink">
-                {scenes.top}
-              </span>
-            )}
-          </span>
-        ))}
-      </div>
-    );
-  }
-  if (index === 1) {
-    return (
-      <div className="flex w-full items-center gap-2.5 rounded-lg bg-white p-2.5 shadow-sm">
-        <div className="grid size-11 shrink-0 place-content-center rounded-full border-[5px] border-green text-xs font-bold text-green-ink">
-          91
-        </div>
-        <div className="grid flex-1 gap-1">
-          <span className="text-[0.6875rem] font-bold text-ink">{scenes.tailored}</span>
-          <span className="h-1.5 rounded-full bg-ink/10" />
-          <span className="h-1.5 w-3/4 rounded-full bg-green/40" />
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="grid w-full gap-1.5 rounded-lg bg-white p-2.5 shadow-sm">
-      <span className="h-2 rounded bg-ink/10" />
-      <span className="h-2 w-4/5 rounded bg-ink/10" />
-      <span className="mt-1 justify-self-end rounded-full bg-ink px-3 py-1 text-[0.6875rem] font-bold text-paper">
-        {scenes.submit}
-      </span>
-    </div>
-  );
-}
-
-/** The bridge to the app: the deputy and the rest of what he does, on the landing's ink. */
-function DeputyMore({
-  signedIn,
-  onSignUp,
-}: {
-  signedIn: boolean;
-  onSignUp: (mode: AuthMode) => void;
-}) {
-  // The three cards pop up one by one, the first time the section scrolls into view.
-  const list = useRef<HTMLOListElement>(null);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const el = list.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setShown(true);
-      return;
-    }
-    const seen = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setShown(true);
-          seen.disconnect();
-        }
-      },
-      { threshold: 0.3 },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-  return (
-    <section
-      aria-labelledby="ats-more"
-      className="relative isolate grid gap-8 overflow-hidden rounded-[36px] bg-ink px-6 py-10 text-paper sm:px-10 sm:py-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:items-center"
-    >
-      <div
-        aria-hidden="true"
-        className="absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-green/25 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="absolute -bottom-28 -left-20 -z-10 size-72 rounded-full bg-blue/25 blur-3xl"
-      />
-      <div className="grid content-start gap-4">
-        <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-soft uppercase">
-          {text.moreEyebrow}
-        </p>
-        <h2 id="ats-more" className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
-          {text.moreTitle}
-        </h2>
-        <p className="m-0 text-paper/75">{text.moreLine}</p>
-        <div aria-hidden="true" className="w-[150px] motion-safe:animate-ats-bob">
-          <Panda className="w-full" pose="magic" alive />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          {!signedIn && (
-            <Button
-              type="button"
-              size="lg"
-              className="bg-paper text-ink"
-              onClick={() => onSignUp('sign-up')}
-            >
-              {text.getStarted}
-            </Button>
-          )}
-          <a href="/#features" className="text-sm font-[650] text-paper underline">
-            {text.moreLink}
-          </a>
-        </div>
-      </div>
-      <ol ref={list} className="m-0 grid list-none gap-4 p-0 sm:grid-cols-3">
-        {text.more.map((item, index) => (
-          <li
-            key={item.title}
-            className={cn(
-              'grid content-start gap-3 rounded-3xl border border-white/10 bg-white/6 p-4 backdrop-blur-[13px]',
-              'motion-safe:transition-[opacity,translate,scale] motion-safe:duration-600 motion-safe:ease-[cubic-bezier(0.34,1.56,0.64,1)]',
-              ['delay-0', 'delay-300', 'delay-600'][index],
-              shown
-                ? 'translate-y-0 scale-100 opacity-100'
-                : 'motion-safe:translate-y-8 motion-safe:scale-90 motion-safe:opacity-0',
-            )}
-          >
-            <div
-              aria-hidden="true"
-              className={cn(
-                'grid min-h-[104px] place-items-center rounded-2xl p-3',
-                HOW_PANELS_DARK[index],
-              )}
-            >
-              <MoreScene index={index} />
-            </div>
-            <span
-              aria-hidden="true"
-              className={cn(
-                'grid size-7 place-items-center rounded-full text-[1.1875rem] leading-none font-bold',
-                HOW_DOTS[index],
-              )}
-            >
-              {index + 1}
-            </span>
-            <h3 className="m-0 font-display text-xl font-normal">{item.title}</h3>
-            <p className="m-0 text-sm text-paper/75">{item.line}</p>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-const HOW_PANELS_DARK = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
-
-/** The checks' glyphs and tints, in order: keywords, layout, sections, contact, dates. */
-const CHECK_LOOK = [
-  ['bg-green-soft', '#'],
-  ['bg-blue-soft', '▦'],
-  ['bg-orange-soft', '§'],
-  ['bg-green-soft', '@'],
-  ['bg-blue-soft', '◷'],
-] as const;
-
 function Below({ onSignUp, signedIn }: { onSignUp: (mode: AuthMode) => void; signedIn: boolean }) {
   return (
     <>
-      <section aria-labelledby="ats-checks" className="grid gap-8">
-        <div className="grid justify-items-center gap-3 text-center">
-          <p className="m-0 text-sm font-[680] tracking-[0.08em] text-green-ink uppercase">
-            {text.checksEyebrow}
-          </p>
-          <h2 id="ats-checks" className="m-0 font-display text-4xl font-normal tracking-[-0.02em]">
-            {text.checksTitle}
-          </h2>
-          <p className="m-0 max-w-[60ch] text-lg text-ink/70">{text.checksLine}</p>
-        </div>
-        <ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-5">
-          {text.checks.map((check, i) => (
-            <li
-              key={check.title}
-              className="grid content-start gap-2.5 rounded-3xl border border-line-soft bg-white p-5 shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'grid size-11 place-items-center rounded-2xl text-lg font-bold text-ink',
-                  CHECK_LOOK[i]?.[0],
-                )}
-              >
-                {CHECK_LOOK[i]?.[1]}
-              </span>
-              <h3 className="m-0 text-lg font-[680]">{check.title}</h3>
-              <p className="m-0 text-sm text-ink/70">{check.line}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <HowItWorks />
-      <DeputyMore signedIn={signedIn} onSignUp={onSignUp} />
-      <section
-        id="faq"
-        aria-labelledby="ats-faq"
-        className="scroll-mt-28 mx-auto grid w-full max-w-[860px] gap-3"
-      >
-        <h2 id="ats-faq" className="m-0 mb-3 text-center font-display text-4xl font-normal">
-          {text.faqTitle}
-        </h2>
-        {text.faq.map(([question, answer]) => (
-          <details
-            key={question}
-            className="group rounded-2xl border border-line-soft bg-white px-6 py-5 open:border-l-4 open:border-l-green open:bg-green-soft/30"
-          >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring focus-visible:outline-solid [&::-webkit-details-marker]:hidden">
-              {question}
-              <span
-                aria-hidden="true"
-                className="text-2xl leading-none text-green group-open:rotate-45 motion-safe:transition-transform"
-              >
-                +
-              </span>
-            </summary>
-            <p className="mt-3 mb-0 text-[0.9375rem] leading-normal text-ink/65">{answer}</p>
-          </details>
-        ))}
-      </section>
+      <FeatureCards
+        id="ats-checks"
+        eyebrow={text.checksEyebrow}
+        title={text.checksTitle}
+        line={text.checksLine}
+        items={text.checks}
+      />
+      <HowSteps id="ats-how" text={text} scenes={HOW_SCENES} />
+      <DeputyMore id="ats-more" text={text} signedIn={signedIn} onSignUp={onSignUp} />
+      <ToolFaq id="ats-faq" title={text.faqTitle} faq={text.faq} />
     </>
   );
 }
@@ -1083,46 +786,6 @@ function useFaqData() {
     document.head.append(data);
     return () => data.remove();
   }, []);
-}
-
-/** A step's title, its number in a circle that turns into a green tick once the step is done. */
-function StepTitle({
-  n,
-  done,
-  htmlFor,
-  children,
-}: {
-  n: number;
-  done: boolean;
-  htmlFor?: string;
-  children: ReactNode;
-}) {
-  const Tag = htmlFor ? 'label' : 'span';
-  return (
-    <Tag {...(htmlFor ? { htmlFor } : {})} className="flex items-center gap-2.5 text-sm font-[680]">
-      <span
-        aria-hidden="true"
-        className={cn(
-          'grid size-7 shrink-0 place-items-center rounded-full text-xs font-[750] transition-colors duration-300 motion-reduce:transition-none',
-          done ? 'bg-green text-white' : 'bg-ink text-paper',
-        )}
-      >
-        {done ? '✓' : n}
-      </span>
-      {children}
-    </Tag>
-  );
-}
-
-/** A small page with folded corner: the chosen file. */
-function FileGlyph() {
-  return (
-    <svg viewBox="0 0 24 30" aria-hidden="true" className="h-9 w-7 shrink-0">
-      <path d="M2 2h13l7 7v19H2z" className="fill-white stroke-green-ink" strokeWidth="1.5" />
-      <path d="M15 2v7h7" className="fill-none stroke-green-ink" strokeWidth="1.5" />
-      <path d="M6 15h12M6 19h12M6 23h8" className="stroke-green/60" strokeWidth="1.5" />
-    </svg>
-  );
 }
 
 /** The deputy's log for this check: what he reads, with this résumé's own numbers. */
@@ -1205,7 +868,6 @@ export function AtsCheckerPage({
   const [report, setReport] = useState<AtsReport | null>(null);
   const [limit, setLimit] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const still = useReducedMotion();
   const form = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1270,11 +932,6 @@ export function AtsCheckerPage({
     setLimit(false);
     setError(null);
     if (fileInput.current) fileInput.current.value = '';
-  };
-  const drop = (event: DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    void choose(event.dataTransfer.files[0]);
   };
   const check = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1393,88 +1050,17 @@ export function AtsCheckerPage({
             noValidate
             className="relative z-10 grid gap-5 rounded-[28px] border border-line-soft bg-white p-5 shadow-panel sm:p-7"
           >
-            <div className="grid gap-2">
-              <StepTitle n={1} done={!!resume}>
-                {text.stepResume}
-              </StepTitle>
-              {resume ? (
-                <div className="relative flex min-h-16 items-center gap-3 overflow-hidden rounded-[18px] border border-green-line bg-green-wash px-4">
-                  {checking && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-0 w-1/4 bg-linear-to-r from-transparent via-green/35 to-transparent motion-safe:animate-ats-scan"
-                    />
-                  )}
-                  <FileGlyph />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate font-[650]">{resume.name}</span>
-                    <span className="text-xs text-muted-foreground">{kb(resume.size)}</span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={remove}
-                    aria-label={fill(text.remove, { file: resume.name })}
-                  >
-                    ✕
-                  </Button>
-                </div>
-              ) : (
-                // The input is the control (the keyboard and screen readers reach it); the zone is
-                // its label, and takes a dropped file.
-                <label
-                  htmlFor={`${form}-file`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={drop}
-                  className={cn(
-                    'grid min-h-32 cursor-pointer place-content-center gap-1 rounded-[18px] border-2 border-dashed p-5 text-center focus-within:border-green focus-within:outline-2 focus-within:outline-ring hover:border-green',
-                    dragging ? 'border-green bg-green-wash' : 'border-line bg-ink/[0.02]',
-                  )}
-                >
-                  <span className="font-[650]">
-                    {reading ? (
-                      text.reading
-                    ) : (
-                      <>
-                        {text.drop} <span className="text-green-ink underline">{text.browse}</span>
-                      </>
-                    )}
-                  </span>
-                  <span className="text-sm text-muted-foreground">{text.dropHint}</span>
-                </label>
-              )}
-              <input
-                ref={fileInput}
-                id={`${form}-file`}
-                type="file"
-                // Its own name too: once a file is chosen, the drop zone (its label) is gone.
-                aria-label={text.stepResume}
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                className="sr-only"
-                onChange={(e) => void choose(e.target.files?.[0])}
-              />
-              <p className="m-0 inline-flex items-center gap-2 text-xs font-[620] text-muted-foreground">
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  className="size-4 shrink-0 fill-none stroke-green stroke-2"
-                >
-                  <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />
-                  <path d="m9 12 2 2 4-4" />
-                </svg>
-                {text.onDevice}
-              </p>
-              {error && (
-                <p role="alert" className="m-0 text-sm font-[620] text-danger-ink">
-                  {error}
-                </p>
-              )}
-            </div>
+            <ResumeDrop
+              id={form}
+              text={text}
+              resume={resume}
+              reading={reading}
+              scanning={checking}
+              error={error}
+              inputRef={fileInput}
+              onChoose={(file) => void choose(file)}
+              onRemove={remove}
+            />
             <div className="grid gap-1.5">
               <StepTitle n={2} done={job.trim().length > 0} htmlFor={`${form}-job`}>
                 {text.stepJob}
@@ -1516,39 +1102,7 @@ export function AtsCheckerPage({
       </div>
       <div ref={result} aria-live="polite">
         {limit ? (
-          <section
-            aria-labelledby="ats-limit"
-            className="motion-safe:animate-fade-in grid gap-4 rounded-[28px] bg-ink p-6 text-paper sm:p-10"
-          >
-            <h2
-              id="ats-limit"
-              tabIndex={-1}
-              className="m-0 scroll-mt-36 font-display text-3xl font-normal outline-none"
-            >
-              {text.limitTitle}
-            </h2>
-            <p className="m-0 max-w-[60ch] text-paper/80">{text.limitLine}</p>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-              <Button
-                type="button"
-                size="lg"
-                className="bg-paper text-ink"
-                onClick={() => signUp('sign-up')}
-              >
-                {text.getStarted}
-              </Button>
-              <span className="text-sm text-paper/80">
-                {text.haveAccount}{' '}
-                <button
-                  type="button"
-                  onClick={() => signUp('sign-in')}
-                  className="cursor-pointer font-[650] text-paper underline"
-                >
-                  {text.signIn}
-                </button>
-              </span>
-            </div>
-          </section>
+          <LimitCard id="ats-limit" text={text} onSignUp={signUp} />
         ) : report && resume ? (
           <Report
             report={report}

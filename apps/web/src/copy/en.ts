@@ -4769,11 +4769,18 @@ export const en = {
       problem: ['I couldn’t read that one.', 'Stuck'],
     },
     stepResume: 'Your résumé',
+    drop: 'Drop your résumé here or',
+    browse: 'browse',
+    dropHint: 'PDF or DOCX, up to 5 MB',
+    reading: 'Reading your résumé…',
+    remove: 'Remove {file}',
+    onDevice: 'Read on your device. Never uploaded or stored.',
     stepJob: 'The job post',
-    jobLabel: 'Paste the job post',
     jobPlaceholder: 'Paste the whole post: the title, the company and what they ask for.',
     jobNeeded: 'Paste the job post, so the letter can name the role and its skills.',
+    stepTone: 'Pick a tone',
     make: 'Write my letter',
+    freeNote: '3 free letters. Then sign up free to keep going.',
     left: { one: '1 free letter left', other: '{count} free letters left' },
     /** Fixes for what was read, kept when the tone changes. */
     companyLabel: 'Company',
@@ -4853,6 +4860,98 @@ export const en = {
     signupSmall: 'Free to start · No card needed',
     /** From the ATS checker's report (#773: the same résumé and post carried across). */
     fromAts: 'Write a cover letter for this job',
+    /** Under the tool, until a letter is written: a faded example of one. */
+    sampleLabel: 'What you’ll get',
+    featuresEyebrow: 'What goes in',
+    featuresTitle: 'What your deputy writes',
+    featuresLine: 'A letter a recruiter reads in a minute, built only from what is true.',
+    features: [
+      { title: 'The role and company', line: 'Named in the first line, read from the job post.' },
+      {
+        title: 'Skills they ask for',
+        line: 'The ones your résumé has, each with your own line that proves it.',
+      },
+      {
+        title: 'Honest gaps',
+        line: 'A skill they want that your résumé doesn’t show is left for you to write.',
+      },
+      { title: 'Your design', line: 'Classic, Modern or Compact, to match your résumé.' },
+    ],
+    featureGlyphs: ['✉', '✓', '?', 'Aa'],
+    howEyebrow: 'How it works',
+    howTitle: 'From your résumé to your letter',
+    howLine: 'Three steps, start to finish.',
+    how3: [
+      {
+        label: 'Step 1',
+        title: 'Drop your résumé',
+        line: 'A PDF or Word file, up to 5 MB. Your deputy reads it on your device.',
+        chips: ['PDF or DOCX', 'Never uploaded'],
+      },
+      {
+        label: 'Step 2',
+        title: 'Paste the job post',
+        line: 'Your deputy finds the role, the company and the skills they ask for.',
+        chips: ['Role and company', 'Their skills'],
+      },
+      {
+        label: 'Step 3',
+        title: 'Finish it, then send it',
+        line: 'Pick a tone and a design, fill the gaps, and download your PDF.',
+        chips: ['3 tones', '3 designs'],
+      },
+    ],
+    howScenes: {
+      file: 'resume.pdf',
+      read: 'Text pulled out',
+      job: 'Backend Engineer',
+      letter: 'Dear Hiring Manager,',
+      gap: '[Your line here]',
+    },
+    moreEyebrow: 'After the letter',
+    moreTitle: 'Your deputy can do more',
+    moreLine:
+      'This letter is one small job. Sign up free and your deputy does the rest of the hunt.',
+    more: [
+      {
+        title: 'Finds jobs that fit',
+        line: 'Reads the careers pages you give it and keeps the best roles at each company.',
+      },
+      {
+        title: 'Tailors your résumé',
+        line: 'A version for each job, with its ATS score. Only skills you really have.',
+      },
+      {
+        title: 'Fills in applications',
+        line: 'Your deputy fills the form. You check it and click Submit.',
+      },
+    ],
+    moreScenes: { top: 'Top 3 roles', tailored: 'Tailored', submit: 'Submit' },
+    moreLink: 'See all features',
+    faqTitle: 'Questions',
+    faq: [
+      [
+        'Does it use AI?',
+        'No. Your deputy follows fixed rules on your device: it reads the job post and your résumé and fills our sentences with what it finds. Signed in, the app can also write a letter with AI on your own key.',
+      ],
+      [
+        'Is my résumé uploaded or stored?',
+        'No. The file is read in your browser and the letter is made there. Nothing is sent to us or kept after you close the page.',
+      ],
+      [
+        'Will it make up experience?',
+        'Never. It writes about a skill only when your résumé shows it, using your own line. A skill the job asks for that your résumé doesn’t show is left as a gap for you.',
+      ],
+      [
+        'Which tone should I pick?',
+        'Formal suits most companies. Warm reads friendlier for startups and smaller teams. Short is for forms with a tight limit.',
+      ],
+      [
+        'How do I get a PDF?',
+        'Click Download PDF, then choose “Save as PDF” in the print window. You get one page in the design you picked.',
+      ],
+      ['Is it free?', 'Yes. 3 letters without an account; sign up free to keep going.'],
+    ],
   },
   /**
    * #376: the credits page (`/credits`), linked from the footer: the credits the job-title lists
