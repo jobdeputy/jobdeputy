@@ -35,7 +35,7 @@ export type AiKeyStatus = (typeof AI_KEY_STATUSES)[number];
 export const AI_KEY_ERRORS = {
   rejected: 'The provider rejected this key. Check it, or create a new one.',
   'model-not-found':
-    'This key cannot use that model: its name is wrong, or the provider has retired it.',
+    'This key cannot use that model: the key has no access to it, its name is wrong, or the provider has retired it.',
   'no-credit': 'This key has no credit or quota left with the provider.',
   'model-refused': 'The provider refused a test request with this model.',
   'check-failed': 'We could not reach the provider to check this key. Check it again later.',
