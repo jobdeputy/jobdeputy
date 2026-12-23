@@ -48,7 +48,8 @@ const SPOTS: readonly (readonly [number, number, number])[] = [
   [10, 71, -3],
   [44, 76, 3],
   [70, 71, 6],
-  /* The tab count lands last, in the middle of it all. */
+  /* "+23 more tabs", then the tab count last, in the middle of it all. */
+  [30, 92, 3],
   [36, 43, -2],
 ];
 
@@ -104,6 +105,7 @@ export function Intro() {
     tab(6),
     file(4),
     tab(7),
+    { kind: 'more' as const, title: intro.moreTabs, index: 0 },
     { kind: 'count' as const, title: intro.tabsOpen, index: 0 },
   ];
 
@@ -382,7 +384,7 @@ function MessItem({
   tabs,
 }: {
   item: {
-    kind: 'tab' | 'file' | 'expired' | 'count';
+    kind: 'tab' | 'file' | 'expired' | 'more' | 'count';
     title: string;
     index: number;
     tab?: (typeof copy.landing.intro.tabs)[number];
@@ -393,45 +395,50 @@ function MessItem({
     const { site, meta, flag } = item.tab;
     // A real browser tab with the page open under it: the site's icon, the job, its details.
     return (
-      <span className="intro-tilt block w-[140px] overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)] sm:w-[172px]">
-        <span className="flex items-center gap-1.5 bg-paper-deep px-2 py-1 text-[0.5625rem] font-semibold text-ink-soft sm:text-[0.625rem]">
-          {flag === 'loading' ? (
-            <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-blue" />
-          ) : (
-            <span
-              className={cn(
-                'grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-bold text-white',
-                ICONS[item.index % ICONS.length],
-              )}
-            >
-              {site.charAt(0)}
-            </span>
-          )}
-          <span className="truncate">{site}</span>
-          <span className="ms-auto text-ink/30">×</span>
-        </span>
-        <span className="grid gap-0.5 px-2 py-1.5">
-          <span className="truncate text-[0.6875rem] font-semibold text-ink sm:text-xs">
-            {item.title}
-          </span>
-          <span className="flex items-center justify-between gap-1 text-[0.5625rem] text-ink-soft sm:text-[0.625rem]">
-            <span className="truncate">{meta}</span>
-            {flag && flag !== 'loading' && (
+      // Two faded copies peek out behind each page: the 8 readable ones stand for all 47.
+      <span className="intro-tilt relative isolate block w-[140px] sm:w-[172px]">
+        <span className="absolute inset-0 -z-10 translate-x-2.5 translate-y-2.5 rounded-lg border border-line-soft bg-white/60" />
+        <span className="absolute inset-0 -z-10 translate-x-1.5 translate-y-1.5 rounded-lg border border-line-soft bg-white/85" />
+        <span className="block overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)]">
+          <span className="flex items-center gap-1.5 bg-paper-deep px-2 py-1 text-[0.5625rem] font-semibold text-ink-soft sm:text-[0.625rem]">
+            {flag === 'loading' ? (
+              <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-blue" />
+            ) : (
               <span
                 className={cn(
-                  'shrink-0 rounded-full px-1.5 py-px font-bold',
-                  flag === 'Applied?'
-                    ? 'bg-orange-soft text-danger-ink'
-                    : flag === 'Easy Apply'
-                      ? 'bg-blue/15 text-ink'
-                      : flag === 'Saved'
-                        ? 'bg-paper-deep text-ink'
-                        : 'bg-danger-ink text-white',
+                  'grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-bold text-white',
+                  ICONS[item.index % ICONS.length],
                 )}
               >
-                {flag}
+                {site.charAt(0)}
               </span>
             )}
+            <span className="truncate">{site}</span>
+            <span className="ms-auto text-ink/30">×</span>
+          </span>
+          <span className="grid gap-0.5 px-2 py-1.5">
+            <span className="truncate text-[0.6875rem] font-semibold text-ink sm:text-xs">
+              {item.title}
+            </span>
+            <span className="flex items-center justify-between gap-1 text-[0.5625rem] text-ink-soft sm:text-[0.625rem]">
+              <span className="truncate">{meta}</span>
+              {flag && flag !== 'loading' && (
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-1.5 py-px font-bold',
+                    flag === 'Applied?'
+                      ? 'bg-orange-soft text-danger-ink'
+                      : flag === 'Easy Apply'
+                        ? 'bg-blue/15 text-ink'
+                        : flag === 'Saved'
+                          ? 'bg-paper-deep text-ink'
+                          : 'bg-danger-ink text-white',
+                  )}
+                >
+                  {flag}
+                </span>
+              )}
+            </span>
           </span>
         </span>
       </span>
@@ -443,6 +450,12 @@ function MessItem({
         <span className="grid h-4 w-3 place-items-center rounded-[2px] bg-danger-ink/80 text-[0.4375rem] font-bold text-white">
           PDF
         </span>
+        {item.title}
+      </span>
+    );
+  if (item.kind === 'more')
+    return (
+      <span className="intro-tilt block rounded-full border border-line-soft bg-white px-3 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-ink-soft shadow-[0_6px_16px_rgba(55,48,36,0.10)] sm:text-xs">
         {item.title}
       </span>
     );

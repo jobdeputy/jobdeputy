@@ -48,6 +48,19 @@
     overscroll-behavior-y: none;
   }
 
+  /* #602: a page that ends with the site's footer (the landing and every public page) doesn't
+     bounce past its ends either: pulled past the dark footer, the cream page showed under it like
+     one more section. */
+  html:has(footer[data-keep-day]) {
+    overscroll-behavior-y: none;
+  }
+
+  /* And at night the page's own background is the night's, so no cream edge ever shows. */
+  html:has([data-mode="night"]),
+  html:has([data-mode="night"]) body {
+    background-color: var(--color-paper-night);
+  }
+
   /* While a drawer or dialog is open, the page behind it does not scroll, and does not shift where
      its scrollbar was. Radix's own <style> for this is blocked by the site's CSP, so lib/scroll-lock.ts
      measures the scrollbar and marks the lock (data-scroll-gap) for this rule. */

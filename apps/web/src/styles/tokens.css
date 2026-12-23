@@ -37,6 +37,10 @@
   /* #563: the hero's night, a deep navy (the panda's black parts stay visible on it), and the
      header's dark glass over it. */
   --color-night: #1b1a18;
+  /* #602: the brand's cream on dark grounds: the light mark's JD, the wordmark and tagline. */
+  --color-cream: #efe4cc;
+  /* #602: the night page's background, for the page edge outside the night wrapper. */
+  --color-paper-night: #121110;
   --color-night-glass: rgba(27, 26, 24, 0.75);
   /* #563: the headline's rainbow line by night: lighter stops, each well over 4.5:1 on the navy. */
   --color-headline-night-from: #9aa6ff;

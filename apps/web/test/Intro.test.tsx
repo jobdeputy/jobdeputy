@@ -106,9 +106,12 @@ describe('Intro (the deputy’s spell)', () => {
     vi.spyOn(performance, 'now').mockReturnValue(start + 10_000);
     act(() => frames.shift()?.(0));
     expect(stage().querySelectorAll('.intro-item').length).toBe(
-      intro.tabs.length + intro.resumes.length + 2,
+      intro.tabs.length + intro.resumes.length + 3,
     );
     expect(stage().textContent).toContain(`${intro.tabsOpen} 47`);
+    // The 8 pages each stand on a stack of 2 more, with the rest in a chip: 8 + 16 + 23 = 47.
+    expect(intro.tabs.length * 3 + Number(intro.moreTabs.match(/\d+/)?.[0])).toBe(47);
+    expect(stage().textContent).toContain(intro.moreTabs);
     act(() => vi.advanceTimersByTime(1000));
     expect(stage().dataset.phase).toBe('cast');
     expect(stage().querySelector('.intro-vortex')).not.toBeNull();
