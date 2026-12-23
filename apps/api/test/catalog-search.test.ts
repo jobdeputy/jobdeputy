@@ -479,6 +479,37 @@ describe('the catalog search (#608)', () => {
     expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['7']);
   });
 
+  it('leaves out words that only start like the one asked for (#966)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Sales Engineer' }),
+          line('2', { title: 'Salesforce Engineer' }),
+          line('3', { title: 'Product Engineer' }),
+          line('4', { title: 'Production Engineer' }),
+          line('5', { title: 'Software Engineer, Developer Productivity' }),
+          line('6', { title: 'Java Engineer' }),
+          line('7', { title: 'JavaScript Engineer' }),
+          line('8', { title: 'Accountant', companyName: 'Salesforce' }),
+          line('9', { title: 'Software Engineer, Products' }),
+        ],
+      }),
+    );
+    const ids = async (query: string) =>
+      (await search({ country: 'US', query })).jobs
+        .map((job) => job.jobUrl.split('/').pop())
+        .sort();
+    expect(await ids('sales engineer')).toEqual(['1']);
+    expect(await ids('product engineer')).toEqual(['3', '9']);
+    expect(await ids('java engineer')).toEqual(['6']);
+    // Asked for themselves, or begun: each is found.
+    expect(await ids('salesforce')).toEqual(['2', '8']);
+    expect(await ids('salesf')).toEqual(['2', '8']);
+    expect(await ids('production engineer')).toEqual(['4']);
+    expect(await ids('javascript')).toEqual(['7']);
+    expect(await ids('eng')).toEqual(['1', '2', '3', '4', '5', '6', '7', '9']);
+  });
+
   it('reads short forms as the words they stand for, asked for or written in a title', async () => {
     const { search } = searcher(
       published({

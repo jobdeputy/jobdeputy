@@ -484,9 +484,19 @@ function besideName(asked: readonly string[], company: readonly string[]): strin
 
 /** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
 const holds = (text: readonly string[], asked: readonly string[]) =>
-  asked.every((word) =>
-    text.some((have) => (word.length <= 2 ? have === word : have.startsWith(word))),
-  );
+  asked.every((word) => text.some((have) => startsAs(have, word)));
+
+/** #966: words that only start like the one asked for: a "sales engineer" is no Salesforce engineer. */
+const ONLY_STARTS_LIKE: ReadonlyMap<string, RegExp> = new Map([
+  ['sales', /^salesforce/],
+  ['product', /^producti/],
+  ['java', /^javascript/],
+]);
+/** Whether a word is the one asked for, or starts with it; one of two letters is only itself. */
+const startsAs = (have: string, word: string): boolean =>
+  word.length <= 2
+    ? have === word
+    : have.startsWith(word) && ONLY_STARTS_LIKE.get(word)?.test(have) !== true;
 
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
