@@ -126,6 +126,50 @@ test('a whole wish in one line: what was read out of it, and the saved filters l
   await expect(page.getByText(/^Using your saved filters: United States/)).toBeVisible();
 });
 
+test('says when the spelling was put right, names the saved roles, and no line starts with a dot', async ({
+  page,
+}) => {
+  await show(page, 'search-role-saved-roles');
+  await expect(
+    page.getByText(/^Using your saved filters: .*, and \d+ more roles?, /),
+  ).toBeVisible();
+
+  await findBox(page).fill(
+    'hybrid mid level contract sofware enginer in Seattle with visa sponsorship',
+  );
+  await page.getByRole('button', { name: 'Show open jobs', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: '23 open jobs for “software engineer”' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      /^Showing jobs for “software engineer”\. You typed “hybrid mid level contract sofware/,
+    ),
+  ).toBeVisible();
+  await expect(findBox(page)).toHaveValue(/sofware enginer/);
+  await expect(page.getByText(/^Using your saved filters/)).toHaveCount(0);
+
+  // Every part is whole on one line, its dot with it.
+  const line = page.getByText('Read as: Hybrid · Mid-level · Contract · Seattle · Sponsors visas');
+  await expect(line).toBeVisible();
+  const parts = await line.locator('span').evaluateAll((all) =>
+    all.map((each) => {
+      const words = document.createRange();
+      words.selectNodeContents(each);
+      const tops = [...words.getClientRects()].map((rect) => Math.round(rect.top));
+      return { text: each.textContent ?? '', lines: new Set(tops).size };
+    }),
+  );
+  expect(parts.map((part) => part.text.replace(/\s/g, ' '))).toEqual([
+    'Hybrid ·',
+    'Mid-level ·',
+    'Contract ·',
+    'Seattle ·',
+    'Sponsors visas',
+  ]);
+  expect(parts.filter((part) => part.lines > 1)).toEqual([]);
+});
+
 test('Change them opens Profile at the Job preferences', async ({ page }) => {
   await show(page, 'search-role-jobs');
   await press(page.getByRole('link', { name: 'Change them' }));
@@ -196,6 +240,8 @@ for (const name of [
   'search-role-jobs',
   'search-role-none',
   'search-role-understood',
+  'search-role-corrected',
+  'search-role-saved-roles',
   'search-role-limit',
 ]) {
   test(`${name}: accessible, and never wider than the screen, at 200% too`, async ({ page }) => {

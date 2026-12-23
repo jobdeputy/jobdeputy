@@ -1396,16 +1396,22 @@ export const en = {
       none: 'No open jobs for “{words}” right now. Try other words, or paste a company’s careers page.',
       /** Some of the jobs held couldn't be read. */
       partial: 'Some jobs couldn’t be read just now, so there may be more.',
+      /** #919: the words typed found nothing, and these, with the spelling put right, did. */
+      corrected: 'Showing jobs for “{corrected}”. You typed “{words}”.',
       /** #890: what was read out of the words typed; {list}: "Remote · Junior · Seattle". */
       understood: 'Read as: {list}',
       /** Jobs whose text or employer's record says so, by the API's name for the filter. */
       sponsorNames: { sponsors: 'Sponsors visas' } as Record<string, string>,
-      /** What the person saved that the search used; {list}: "Remote, United States, senior". */
+      /**
+       * What the person saved that the search used; {list}: "Remote, United States, senior", after
+       * their target roles when the words named no kind of work (#919).
+       */
       filters: {
         line: 'Using your saved filters: {list}.',
         change: 'Change them',
         pay: 'pay from {amount} {currency} a {period}',
         without: 'without “{word}”',
+        moreRoles: { one: 'and {count} more role', other: 'and {count} more roles' },
         morePlaces: { one: '{count} more place', other: '{count} more places' },
         moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
       },

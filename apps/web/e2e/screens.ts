@@ -319,6 +319,21 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toRoleUnderstood,
   },
+  // #919: a misspelled role put right, and words that name no work searched for the saved roles.
+  {
+    name: 'search-role-corrected',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toRoleCorrected,
+  },
+  {
+    name: 'search-role-saved-roles',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toRoleSavedRoles,
+  },
   {
     name: 'search-role-limit',
     path: '/',
@@ -1951,6 +1966,31 @@ async function toRoleUnderstood(page: Page) {
   await page
     .getByText('Read as: Hybrid · Mid-level · Contract · Seattle · Sponsors visas')
     .waitFor();
+  await page.getByText('20 of 23 shown').waitFor();
+}
+
+/** #919: a role misspelled, the jobs for the words put right. */
+async function toRoleCorrected(page: Page) {
+  await searchRole(page, 'sofware enginer');
+  await page.getByText(/^Showing jobs for “software engineer”/).waitFor();
+  await page.getByText('20 of 23 shown').waitFor();
+}
+
+/** #919: words that name no kind of work, with more target roles saved than the line names. */
+async function toRoleSavedRoles(page: Page) {
+  await toLookingForEdit(page);
+  const card = page.getByRole('region', { name: 'What you are looking for' });
+  for (const title of ['Data engineer', 'Platform engineer', 'Site reliability engineer']) {
+    await card.getByRole('combobox', { name: 'Job title' }).fill(title);
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  await card.getByRole('button', { name: 'Save' }).click();
+  await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
+  await openTab(page, 'Find jobs');
+  await searchShown(page);
+  await findBox(page).fill('remote jobs');
+  await page.getByRole('button', { name: 'Show open jobs' }).click();
+  await page.getByText(/^Using your saved filters: .* more roles?/).waitFor();
   await page.getByText('20 of 23 shown').waitFor();
 }
 

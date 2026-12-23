@@ -5,11 +5,10 @@ import { useApi } from './index.ts';
 /** The most the API takes (`GET /me/open-jobs`' `query`). */
 export const OPEN_JOBS_MAX_CHARS = 200;
 
-/**
- * The saved filters a search used (apps/api/src/saved-search.ts `SavedFilters`; never the saved
- * roles, whose place the words take).
- */
+/** The saved filters a search used (apps/api/src/saved-search.ts `SavedFilters`). */
 export interface SavedFilters {
+  /** #916: the saved target roles, when the words typed name no kind of work ("remote jobs"). */
+  roles?: { title: string }[];
   countries?: string[];
   /** As the API writes them: "Austin, TX, US", or a country's code alone. */
   places?: string[];
@@ -31,6 +30,8 @@ export interface Understood {
   sponsor?: string;
   /** Ready to show: "Seattle", "Bay Area", "WA". Searched in place of the saved places. */
   place?: string;
+  /** #902: the words searched, when those typed found nothing and a misspelled one was put right. */
+  query?: string;
 }
 
 export interface OpenJobs {

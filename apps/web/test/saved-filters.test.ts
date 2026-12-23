@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { savedFiltersText, understoodText } from '../src/components/jobs/saved-filters.ts';
+import { savedFiltersText, understoodParts } from '../src/components/jobs/saved-filters.ts';
 import type { SavedFilters, Understood } from '../src/lib/api/open-jobs.ts';
 
 describe('the saved filters a search used, in words (#875)', () => {
@@ -11,6 +11,28 @@ describe('the saved filters a search used, in words (#875)', () => {
       { countries: ['US'], workplace: ['remote'], levels: ['senior'] },
       'Remote, United States, senior',
     ],
+    ['one saved role (#919)', { roles: [{ title: 'Data Engineer' }] }, 'Data Engineer'],
+    [
+      'the saved roles come first',
+      {
+        countries: ['US'],
+        workplace: ['remote'],
+        roles: [{ title: 'Nurse' }, { title: 'Midwife' }],
+      },
+      'Nurse, Midwife, Remote, United States',
+    ],
+    [
+      'four roles: the first three, the rest counted',
+      { roles: ['A', 'B', 'C', 'D'].map((title) => ({ title })), levels: ['senior'] },
+      'A, B, C, and 1 more role, senior',
+    ],
+    [
+      'five roles',
+      { roles: ['A', 'B', 'C', 'D', 'E'].map((title) => ({ title })) },
+      'A, B, C, and 2 more roles',
+    ],
+    ['one title saved twice, once', { roles: [{ title: 'A' }, { title: 'A' }] }, 'A'],
+    ['no role in the list', { roles: [], levels: ['senior'] }, 'senior'],
     ['a country saved as a place, once', { countries: ['US'], places: ['US'] }, 'United States'],
     [
       'cities, without the country they narrow',
@@ -53,6 +75,13 @@ describe('the saved filters a search used, in words (#875)', () => {
   ])('%s', (_, saved, words) => {
     expect(savedFiltersText(saved)).toBe(words);
   });
+
+  it('a field newer than this page changes nothing', () => {
+    const role = { title: 'Nurse', altTitles: ['RN'], levels: ['senior'], shift: 'night' };
+    const newer = { roles: [role], postedWithin: 'week' };
+    expect(savedFiltersText(newer)).toBe('Nurse');
+    expect(savedFiltersText({ postedWithin: 'week' } as SavedFilters)).toBeUndefined();
+  });
 });
 
 describe('what was read out of the words typed, in words (#890)', () => {
@@ -91,14 +120,15 @@ describe('what was read out of the words typed, in words (#890)', () => {
       undefined,
     ],
   ])('%s', (_, read, words) => {
-    expect(understoodText(read)).toBe(words);
+    expect(understoodParts(read).join(' · ') || undefined).toBe(words);
   });
 
   it('a field newer than this page changes nothing', () => {
     const newer = { query: 'data analyst', posted: 'week' };
-    expect(understoodText({ ...newer, level: 'mid', place: 'Seattle' })).toBe(
-      'Mid-level · Seattle',
-    );
-    expect(understoodText(newer as Understood)).toBeUndefined();
+    expect(understoodParts({ ...newer, level: 'mid', place: 'Seattle' })).toEqual([
+      'Mid-level',
+      'Seattle',
+    ]);
+    expect(understoodParts(newer as Understood)).toEqual([]);
   });
 });

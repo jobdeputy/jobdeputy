@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 import { searchRefusal } from '@/components/jobs/find-errors.ts';
 import { JobItem, KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
-import { savedFiltersText, understoodText } from '@/components/jobs/saved-filters.ts';
+import { savedFiltersText, understoodParts } from '@/components/jobs/saved-filters.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import type { Crawl } from '@/lib/api/crawls.ts';
@@ -38,7 +38,9 @@ function same(job: FirstJob, other: JobSummary): boolean {
 
 /**
  * #875: what a search by the words typed found, in the box's live region: how many, what was read
- * out of the words (#890), the saved filters it used and where they are changed, and whether some jobs couldn't be read.
+ * out of the words (#890), the saved filters it used and where they are changed, and whether some
+ * jobs couldn't be read. With the spelling put right (#919), the count names the words searched and
+ * a line says so; the box keeps the words typed.
  */
 export function RoleAnswer({ words, search }: { words: string; search: Search }) {
   const pages = search.data?.pages;
@@ -46,26 +48,29 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
   if (search.isLoading) return <p className="sr-only">{text.searching}</p>;
   if (!pages || !last) return null;
   const filters = savedFiltersText(pages[0]?.savedFilters);
-  const understood = understoodText(pages[0]?.understood);
+  const understood = understoodParts(pages[0]?.understood);
+  const corrected = pages[0]?.understood?.query;
+  const searched = corrected || words;
   const none = pages.every((page) => page.jobs.length === 0);
   return (
     <div className="grid gap-1 [overflow-wrap:anywhere]">
       {none ? (
-        <p className="m-0 text-sm text-ink">{fill(text.none, { words })}</p>
+        <p className="m-0 text-sm text-ink">{fill(text.none, { words: searched })}</p>
       ) : (
         <h2
           id={TITLE_ID}
           tabIndex={-1}
           className="m-0 text-base font-[700] tracking-[-0.01em] outline-none"
         >
-          {fill(plural(text.count, last.total), { words })}
+          {fill(plural(text.count, last.total), { words: searched })}
         </h2>
       )}
-      {understood && (
+      {corrected && (
         <p className="m-0 text-sm text-muted-foreground">
-          {fill(text.understood, { list: understood })}
+          {fill(text.corrected, { corrected, words })}
         </p>
       )}
+      {understood.length > 0 && <ReadAs parts={understood} />}
       {filters && (
         <p className="m-0 text-sm text-muted-foreground">
           {fill(text.filters.line, { list: filters })}{' '}
@@ -82,6 +87,29 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
         <p className="m-0 text-sm text-muted-foreground">{text.partial}</p>
       )}
     </div>
+  );
+}
+
+/**
+ * "Read as: Hybrid · Mid-level · Seattle". Each part wraps whole and keeps the dot after it, so no
+ * line starts with one (#919); it is one sentence of plain text to a screen reader.
+ */
+function ReadAs({ parts }: { parts: string[] }) {
+  const [before, after] = text.understood.split('{list}');
+  return (
+    <p className="m-0 text-sm text-muted-foreground">
+      {before}
+      {parts.map((part, at) => (
+        <Fragment key={part}>
+          {at > 0 && ' '}
+          <span className="inline-block">
+            {part}
+            {at < parts.length - 1 && '\u00a0·'}
+          </span>
+        </Fragment>
+      ))}
+      {after}
+    </p>
   );
 }
 
