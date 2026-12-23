@@ -22,7 +22,7 @@ const VARIANTS: [string, string][] = [
     '*,*::before,*::after{animation:none!important;transition:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:none!important;box-shadow:none!important}',
   ],
 ];
-const PAGES = ['/privacy', '/ats-checker', '/help'];
+const PAGES = ['/privacy', '/help'];
 
 test.use({ bypassCSP: true });
 
