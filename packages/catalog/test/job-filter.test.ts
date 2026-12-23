@@ -992,6 +992,7 @@ describe('a saved area (#819)', () => {
     [{ city: 'LA', region: 'CA' }, 'Los Angeles', 'CA'],
     [{ city: 'Northern Virginia', region: 'VA' }, 'Herndon', 'VA'],
     [{ city: 'New England' }, 'Boston', 'MA'],
+    [{ city: 'Downtown Seattle', region: 'WA' }, 'Seattle', 'WA'],
   ])('%j keeps a job in %s, %s', (place, city, region) => {
     expect(state(place, city, region)).toBe('candidate');
     expect(state(place, city, region, true)).toBe('candidate');
@@ -1051,6 +1052,10 @@ describe('askedPlaces (#811)', () => {
     ['Seattle, Washington area', 'Bellevue', 'WA'],
     ['Boston, Massachusetts metro area', 'Cambridge', 'MA'],
     ['Austin, Texas area', 'Austin', 'TX'],
+    ['Downtown Seattle', 'Seattle', 'WA'],
+    ['downtown Austin, TX', 'Austin', 'TX'],
+    ['in downtown LA, CA', 'Los Angeles', 'CA'],
+    ['downtown LA', 'Los Angeles', 'CA'],
     ['Northern Virginia', 'Herndon', 'VA'],
     ['NoVA', 'Reston', 'VA'],
     ['DMV', 'Washington', 'DC'],
@@ -1099,6 +1104,9 @@ describe('askedPlaces (#811)', () => {
     ['near me', 'Portland', 'ME'],
     ['around me', 'Portland', 'ME'],
     ['Near Me', 'Portland', 'ME'],
+    ['Downtown Seattle', 'Bellevue', 'WA'],
+    ['downtown LA', 'New Orleans', 'LA'],
+    ['Central Texas', 'Dallas', 'TX'],
     ['Northern Virginia', 'Richmond', 'VA'],
     ['DMV', 'Baltimore', 'MD'],
     ['Orange County, FL', 'Irvine', 'CA'],
@@ -1134,6 +1142,14 @@ describe('askedPlaces (#811)', () => {
       expect(askedPlaces(text, 'US')).toEqual([askedPlace(text, 'US')]);
     expect(askedPlaces('SF', 'GB')).toEqual([askedPlace('SF', 'GB')]);
     expect(askedPlaces('Greater London', 'GB')).toContainEqual({ country: 'GB', city: 'London' });
+    // #833
+    for (const part of [
+      'Central London',
+      'City of London',
+      'the City of London',
+      'East London, UK',
+    ])
+      expect(askedPlaces(part, 'GB'), part).toContainEqual({ country: 'GB', city: 'London' });
   });
 });
 
