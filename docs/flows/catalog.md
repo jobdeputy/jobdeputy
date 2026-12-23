@@ -389,7 +389,16 @@ sequenceDiagram
 - **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
 - **Also on Find jobs (#851):** a role typed in its box shows the same list, less the jobs in Matches or on the first page of applications (so a person who has applied sees it there). It is for the job titles saved: the words typed are not sent, since no route the web app may call searches by them.
 - **It saves nothing.** Keep this job starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.
-- **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above and the catalog's switches. No write.
+- **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above, the catalog's switches and the limits. Its only write is the count of a typed search (below).
+
+#### Open jobs by typed words (#875)
+
+`GET /me/open-jobs?query=…&offset=…` is the same search for words a person types in the web app, in the same function:
+
+- **What it searches:** the words in place of the saved roles, with the rest of what the person saved, as `search_jobs` does. With no place in the settings, the active roles' own places, and the profile's country for a role without any. Only `addable` jobs, 20 at a time.
+- **The answer:** `jobs` (the items of `GET /me/first-jobs`), `total`, `nextOffset` when there are more, `savedFilters` (the saved ones used), `countries`, and `partial` when some files could not be read. Nothing found, or no country known: an empty list.
+- **Limits:** one connected assistant's calls a minute and a day, by tier and cost mode, counted under `web-search` in `usage`, apart from any assistant's. It doesn't count as one of the day's searches: no employer's site is asked and no model is called. Past a limit: 429 with `Retry-After` (`too-many-searches`, `daily-search-limit-reached`).
+- **Where the words go:** to this search and nowhere else. They are neither stored nor logged.
 
 ## Jobs people bring themselves
 
