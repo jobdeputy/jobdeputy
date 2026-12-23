@@ -8,6 +8,7 @@ import {
   shardNames,
   textRefusesSponsorship,
 } from '@jobdeputy/catalog';
+import { CONTRACT_ROLES } from '@jobdeputy/catalog/classify';
 import {
   askedPlaces,
   type FilterJob,
@@ -141,20 +142,24 @@ export interface FoundJob {
  * #900: a contract job, not the work of contracts: not "Smart Contract Engineer", "Contract Manager"
  * or "contract-to-hire". Read in a title and in what a person types.
  */
-export const CONTRACT =
-  /(?<!\b(?:not|no|non|smart|government|data)[ -])\bcontract\b(?![ -](?:to|managers?|management|specialists?|administrators?|administration|analysts?|negotiators?|coordinators?|officers?|associates?|assistants?|attorneys?|counsel|lawyers?|lifecycle|compliance|orchestration)\b)/i;
+export const CONTRACT = new RegExp(
+  `(?<!\\b(?:not|no|non|smart|government|data)[ -])\\bcontract\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
+  'i',
+);
 export const PART_TIME = /(?<!\b(?:not|no|non)[ -])\bpart[ -]?time\b/i;
 
-/** #900: as its field says; where that says nothing, its title: "Data Engineer (Contract)". */
+/** As its field or its title says. */
 function isOfType(
   { title, employmentType }: FoundJob,
   asked: CatalogSearch['employmentType'],
 ): boolean {
   if (asked === undefined) return true;
-  if (employmentType !== undefined) return employmentType === asked;
-  if (asked === 'contract') return CONTRACT.test(title);
-  if (asked === 'part_time') return PART_TIME.test(title);
-  return !CONTRACT.test(title) && !PART_TIME.test(title);
+  // The field often gives only the hours: "Data Engineer (Contract)" is typed full time.
+  const isContract = employmentType === 'contract' || CONTRACT.test(title);
+  if (asked === 'contract') return isContract;
+  if (asked === 'part_time') return employmentType === asked || PART_TIME.test(title);
+  if (employmentType === undefined) return !isContract && !PART_TIME.test(title);
+  return employmentType === asked && !isContract;
 }
 
 export interface CatalogSearchAnswer {

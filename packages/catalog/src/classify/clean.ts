@@ -110,7 +110,7 @@ const WORKPLACES: readonly (readonly [Workplace, Words[]])[] = [
 /** "Remote Sensing Scientist" is not a remote job. */
 const REMOTE_OF_THE_ROLE = new Set(['sensing', 'pilot', 'control', 'controlled', 'operated']);
 /** "Hybrid Cloud Architect" works on hybrid clouds, wherever from. */
-const HYBRID_OF_THE_ROLE = new Set(
+export const HYBRID_OF_THE_ROLE: ReadonlySet<string> = new Set(
   'cloud clouds vehicle vehicles electric engine battery powertrain event events learning'.split(
     ' ',
   ),

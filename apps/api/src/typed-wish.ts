@@ -1,6 +1,7 @@
 import {
   COUNTRY_PACKS,
   cityRows,
+  HYBRID_OF_THE_ROLE,
   isCountryPlace,
   placeKey,
   regionNamed,
@@ -32,8 +33,10 @@ const JUNIOR =
   /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?:[ -]level\b)?(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
 const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
 /** Not the work itself: "Hybrid Cloud Engineer", "Onsite Support Technician". */
-const HYBRID =
-  /(?<!\b(?:not|no|non)[ -])\bhybrid\b(?![ -](?:cloud|mobile|apps?|applications?|it|infrastructure|identity|systems?|vehicles?|electric)\b)/i;
+const HYBRID = new RegExp(
+  `(?<!\\b(?:not|no|non)[ -])\\bhybrid\\b(?![ -](?:mobile|apps?|applications?|it|infrastructure|identity|systems?|${[...HYBRID_OF_THE_ROLE].join('|')})\\b)`,
+  'i',
+);
 const ONSITE =
   /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in[ -]office|in[ -]person)\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
 const FULL_TIME = /(?<!\b(?:not|no|non)[ -])\bfull[ -]?time\b/i;
