@@ -87,17 +87,55 @@ describe('the workflow that publishes it (mcp-registry.yml)', () => {
     expect(publish).toContain('if: inputs.publish');
   });
 
-  it('runs a pinned mcp-publisher, verified against its release’s signature', () => {
+  it('runs a pinned mcp-publisher, checked against its SHA-256 before it is unpacked', () => {
     expect(workflow).toMatch(/MCP_PUBLISHER_VERSION: v\d+\.\d+\.\d+\n/);
+    expect(workflow).toMatch(/MCP_PUBLISHER_SHA256: [0-9a-f]{64}\n/);
     expect(workflow).not.toContain('releases/latest');
-    expect(workflow.indexOf('cosign verify-blob')).toBeLessThan(
-      workflow.indexOf('tar xzf "$archive"'),
-    );
+    const check = workflow.indexOf('sha256sum --check --strict');
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(workflow.indexOf('tar xzf "$archive"'));
     // Every action is pinned to a commit.
     for (const use of workflow.match(/uses: [^\n]+/g) ?? []) {
       expect(use, use).toMatch(/@[0-9a-f]{40} # v\d/);
     }
   });
+});
+
+/**
+ * The repository's Actions settings (Settings, Actions, General) allow GitHub's own actions and
+ * these others only. A workflow that uses any other action never starts ("startup failure"),
+ * which no check on a pull request shows: the MCP Registry workflow's first version did. A new
+ * action is added to the settings first, then here.
+ */
+const ALLOWED_ACTIONS = [
+  /^actions\//,
+  /^github\//,
+  /^pnpm\/action-setup$/,
+  /^aws-actions\/configure-aws-credentials$/,
+  /^grafana\/setup-k6-action$/,
+  /^DavidAnson\/markdownlint-cli2-action$/,
+  // The repository's own.
+  /^\.\//,
+];
+
+it('every workflow and local action uses only actions the repository allows', () => {
+  const files = [
+    ...readdirSync(join(REPO_ROOT, '.github', 'workflows')).map((name) =>
+      join(REPO_ROOT, '.github', 'workflows', name),
+    ),
+    ...readdirSync(join(REPO_ROOT, '.github', 'actions')).map((name) =>
+      join(REPO_ROOT, '.github', 'actions', name, 'action.yml'),
+    ),
+  ];
+  for (const file of files) {
+    for (const use of readFileSync(file, 'utf8').match(/uses: [^\s#]+/g) ?? []) {
+      const action = use.slice('uses: '.length).split('@')[0] ?? '';
+      expect(
+        ALLOWED_ACTIONS.some((allowed) => allowed.test(action)),
+        `${file}: ${action}`,
+      ).toBe(true);
+    }
+  }
 });
 
 it('every workflow is YAML GitHub can read, with a trigger and jobs', () => {
