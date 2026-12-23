@@ -210,6 +210,10 @@ describe('readWish (#890)', () => {
     ['software engineer and $150k', 'US', yearly(150_000)],
     ['software engineer starting at $150k', 'US', yearly(150_000)],
     ['software engineer around $150k', 'US', yearly(150_000)],
+    ['software engineer $150k minimum', 'US', yearly(150_000)],
+    ['software engineer 150k annual salary', 'US', yearly(150_000)],
+    ['software engineer 80k euros', 'US', yearly(80_000, 'EUR')],
+    ['software engineer 90k pounds', 'US', yearly(90_000, 'GBP')],
     ['software engineer $150k USD', 'US', yearly(150_000)],
     ['software engineer 100k USD', 'GB', yearly(100_000)],
     ['software engineer USD 150,000 per year', 'GB', yearly(150_000)],
@@ -220,6 +224,12 @@ describe('readWish (#890)', () => {
       call: { query: 'software engineer', minPay },
       understood: { minPay },
     });
+  });
+
+  it('reads pay after Oregon’s code (#921)', () => {
+    const { call } = readWish('software engineer Portland, OR $150k', ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', minPay: yearly(150_000) });
+    expect(call.place).toBeDefined();
   });
 
   it('reads pay after another number (#921)', () => {
@@ -243,6 +253,11 @@ describe('readWish (#890)', () => {
   it.each([
     ['software engineer under 100k', 'US'],
     ['software engineer up to $150k', 'US'],
+    ['software engineer max salary $150k', 'US'],
+    ['software engineer maximum pay of 150k', 'US'],
+    ['software engineer no more than 150k', 'US'],
+    ['software engineer not over $150k', 'US'],
+    ['software engineer $150k max', 'US'],
     ['401k analyst', 'US'],
     ['software engineer $800 a day', 'US'],
     ['software engineer $3k per week', 'US'],

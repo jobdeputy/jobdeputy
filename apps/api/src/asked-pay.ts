@@ -16,7 +16,13 @@ const PAID_IN: Readonly<Record<string, string>> = {
 const SIGNS: Readonly<Record<string, string>> = { '£': 'GBP', '€': 'EUR', '₹': 'INR' };
 const LAKH = 100_000;
 
-const CODE = '(?:usd|gbp|eur|inr|cad|aud)';
+const NAMES: Readonly<Record<string, string>> = {
+  dollar: 'USD',
+  euro: 'EUR',
+  pound: 'GBP',
+  rupee: 'INR',
+};
+const CODE = '(?:usd|gbp|eur|inr|cad|aud|(?:dollar|euro|pound|rupee)s?)';
 const UNIT = 'k| ?lpa| ?lakhs?';
 const AMOUNT = new RegExp(
   [
@@ -30,7 +36,7 @@ const AMOUNT = new RegExp(
     String.raw`(?: ?(?<code>${CODE})\b)?`,
     String.raw`(?<per> ?(?:/ ?|per |an? )(?:year|yr|annum|month|mo|week|wk|day|hour|hr)\b| (?:annually|yearly|monthly|weekly|daily|hourly)\b)?`,
     String.raw`(?: (?<codeAfter>${CODE})\b)?`,
-    String.raw`(?<tail>(?: (?:salary|pay|base)\b){1,2})?`,
+    String.raw`(?<tail>(?: (?:salary|pay|base|min|minimum|annual)\b){1,3})?`,
     String.raw`(?![\p{L}\p{N}])`,
   ].join(''),
   'giu',
@@ -55,7 +61,8 @@ export function askedPay(line: string):
   | undefined {
   for (const found of line.matchAll(AMOUNT)) {
     const { sign, num = '', unit, highUnit, per = '', tail, ...codes } = found.groups ?? {};
-    const code = (codes.code ?? codes.codeAfter ?? codes.codeBefore)?.toUpperCase();
+    const typedCode = (codes.code ?? codes.codeAfter ?? codes.codeBefore)?.toLowerCase();
+    const code = typedCode && (NAMES[typedCode.replace(/s$/, '')] ?? typedCode.toUpperCase());
     const before = line.slice(0, found.index);
     const after = line.slice(found.index + found[0].length);
     const lead = LEAD.exec(`${before.trimEnd()} `)?.[0] ?? '';
@@ -69,10 +76,12 @@ export function askedPay(line: string):
     const isRupees = isLakhs || sign === '₹' || code === 'INR';
     const most = isRupees ? 100_000_000 : { hour: 1000, month: 200_000, year: 2_000_000 }[period];
     if (!isPay || amount < least || amount > most || (num === '401' && !sign)) continue;
-    if (AT_MOST.test(before) || /^ ?(?:or|max|maximum)\b/i.test(after)) return undefined;
+    const kept = before.trimEnd().slice(0, before.trimEnd().length - lead.trimEnd().length);
+    // "Max salary $150k", "no more than 150k"; but "Portland, OR $150k" is a place.
+    const isMost = [before, kept].some((said) => AT_MOST.test(said.replace(/, OR *$/, '')));
+    if (isMost || /^ ?(?:or|max|maximum)\b/i.test(after)) return undefined;
     // The search takes pay a year, a month or an hour.
     if (/w(?:ee)?k|da/i.test(per)) return undefined;
-    const kept = before.trimEnd().slice(0, before.trimEnd().length - lead.trimEnd().length);
     return {
       rest: `${kept} ${after}`.replace(/ {2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, ''),
       minPay: (country = '') => {
