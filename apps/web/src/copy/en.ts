@@ -345,6 +345,20 @@ export const en = {
       statusDone: 'Done',
       goodnight: 'Goodnight. I’ll keep watch.',
       ready: 'You’re ready for the interview.',
+      /** The deputy's thoughts as the story goes: the mess, just before the wand, and the end. */
+      thoughts: [
+        'So many tabs… which résumé went where?',
+        'Leave it to me.',
+        'Only the 3 that fit. Tailored and sent.',
+      ],
+      statuses: ['Sent', 'Viewed', 'Interview Thu'],
+      resumes: [
+        'resume_v1.pdf',
+        'resume_v2_final.pdf',
+        'resume_v3_FINAL.pdf',
+        'resume_v4_final_REAL.pdf',
+        'resume_v5_use_this.pdf',
+      ],
     },
     /** A still picture of the Matches page (product-sections.tsx); the jobs are made up. */
     matches: {

@@ -149,44 +149,104 @@ export function MatchesDemo() {
               : 'transition-[translate,opacity] duration-700 ease-(--ease-spring) motion-reduce:transition-none',
           )}
         >
-          <div className="flex items-center justify-between gap-3 bg-green-soft px-6 py-4">
-            <div>
-              <p className="font-display text-xl tracking-[-0.02em] text-ink">
-                {matches.shortlisted.title}
-              </p>
-              <p className="text-sm text-ink/70">{matches.shortlisted.line}</p>
-            </div>
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-green-ink text-lg font-bold text-paper">
-              ✓
-            </span>
-          </div>
-          <ul className="divide-y divide-line-soft">
-            {matches.shortlisted.rows.map((row, index) => (
-              <li
-                key={row.company}
-                className={cn(
-                  'flex items-center gap-3 px-6 py-2.5',
-                  step === SHORTLISTED &&
-                    'motion-safe:animate-[intro-pop_0.4s_var(--ease-spring)_both]',
-                )}
-                style={{ animationDelay: `${450 + index * 200}ms` }}
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line-soft bg-white">
-                  <Logo logo={logoFor(row.company)} className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-ink">{row.company}</span>
-                  <span className="block truncate text-sm text-ink/65">{row.role}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs font-semibold text-paper">
-                  {row.next}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ShortlistBody pop={step === SHORTLISTED} />
         </div>
       </div>
     </section>
+  );
+}
+
+/** The shortlist card's inside: its green head and the companies with what's next. */
+function ShortlistBody({ pop }: { pop: boolean }) {
+  const { matches } = copy.landing;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 bg-green-soft px-6 py-4">
+        <div>
+          <p className="font-display text-xl tracking-[-0.02em] text-ink">
+            {matches.shortlisted.title}
+          </p>
+          <p className="text-sm text-ink/70">{matches.shortlisted.line}</p>
+        </div>
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-green-ink text-lg font-bold text-paper">
+          ✓
+        </span>
+      </div>
+      <ul className="divide-y divide-line-soft">
+        {matches.shortlisted.rows.map((row, index) => (
+          <li
+            key={row.company}
+            className={cn(
+              'flex items-center gap-3 px-6 py-2.5',
+              pop && 'motion-safe:animate-[intro-pop_0.4s_var(--ease-spring)_both]',
+            )}
+            style={{ animationDelay: `${450 + index * 200}ms` }}
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line-soft bg-white">
+              <Logo logo={logoFor(row.company)} className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-ink">{row.company}</span>
+              <span className="block truncate text-sm text-ink/65">{row.role}</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs font-semibold text-paper">
+              {row.next}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export type TourScreenName = 'fit' | 'applications' | 'email' | 'shortlisted';
+
+/**
+ * One of the app tour's screens on its own, still and drawn at the tour's size then scaled down,
+ * for a "How it works" card (#778: the cards show the real app's screens).
+ */
+export function TourScreen({ name, play }: { name: TourScreenName; play: boolean }) {
+  const { matches } = copy.landing;
+  return (
+    <div className="pointer-events-none absolute top-4 left-1/2 h-[330px] w-[600px] origin-top -translate-x-1/2 scale-[0.56] sm:scale-[0.58]">
+      {name === 'applications' && (
+        <Screen
+          title={matches.applications.title}
+          line={matches.applications.line}
+          tab={0}
+          className=""
+        >
+          {matches.applications.rows.map((row, index) => (
+            <Row key={row.title} title={row.title} meta={`${row.company} · ${row.when}`}>
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-xs font-bold',
+                  STATUS_COLOURS[index % STATUS_COLOURS.length],
+                )}
+              >
+                {row.status}
+              </span>
+            </Row>
+          ))}
+        </Screen>
+      )}
+      {name === 'fit' && (
+        <Screen title={matches.fit.title} line={matches.fit.line} tab={1} className="">
+          {matches.fit.rows.map((row, index) => (
+            <Row key={row.title} title={row.title} meta={`${row.company} · ${row.where}`}>
+              <Pill tone={index}>{row.fit}</Pill>
+              <span className="w-10 text-right font-semibold text-green-ink">{row.match}</span>
+            </Row>
+          ))}
+        </Screen>
+      )}
+      {name === 'email' && <GmailScreen className="" />}
+      {name === 'shortlisted' && (
+        <div className="absolute inset-0 overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_20px_60px_rgba(55,48,36,0.12)]">
+          <ShortlistBody pop={play} />
+        </div>
+      )}
+    </div>
   );
 }
 

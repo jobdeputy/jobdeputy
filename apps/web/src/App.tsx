@@ -16,7 +16,6 @@ import { FreeTools } from '@/components/landing/free-tools.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
-import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
 import { heroEdgeClass, LookBackdrop, sectionsClass } from '@/components/landing/page-looks.tsx';
 import { SignInHandoff } from '@/components/landing/sign-in-handoff.tsx';
 import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
@@ -447,11 +446,10 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
             {/* The story: using it from any AI (the main point), the problem and the deputy, how it
                 works, the free tools to try now, where it looks, the app, questions, sign-up. */}
             <IntegrationsStrip />
+            <CompaniesStrip />
             <Intro />
             <Journey />
             <FreeTools />
-            <CompaniesStrip />
-            <MatchesDemo />
             <Faq />
             <ClosingCta auth={auth} />
           </div>

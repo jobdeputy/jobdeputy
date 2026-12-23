@@ -474,9 +474,11 @@ test.describe('with reduced motion', () => {
     await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');
   });
 
-  test('the app demo shows its shortlist still, never fading in (#466)', async ({ page }) => {
-    // Every transition the demo starts, counted from the first paint: it jumps to the shortlist
-    // as it mounts, so a fade would start before any check could look.
+  test('the How it works cards show the app’s screens still, never fading in (#466, #778)', async ({
+    page,
+  }) => {
+    // Every transition the cards start, counted from the first paint: under reduced motion they
+    // are simply there, so a fade would start before any check could look.
     await page.addInitScript(() => {
       const started: string[] = [];
       (window as unknown as { demoTransitions: string[] }).demoTransitions = started;
@@ -484,17 +486,16 @@ test.describe('with reduced motion', () => {
         'transitionrun',
         (event) => {
           const target = event.target as Element;
-          if (target.closest('[aria-labelledby="matches-demo-title"]'))
-            started.push((event as TransitionEvent).propertyName);
+          if (target.closest('#features')) started.push((event as TransitionEvent).propertyName);
         },
         true,
       );
     });
     await openHome(page);
-    const demo = page.getByRole('region', { name: 'Your whole search, in one place.' });
-    await demo.scrollIntoViewIfNeeded();
-    await expect(demo.getByText('Shortlisted at top companies')).toBeVisible();
-    // Mid-fade its heading was half see-through: axe's contrast check failed on it by chance.
+    const cards = page.locator('#features');
+    await cards.scrollIntoViewIfNeeded();
+    await expect(cards.getByText('Shortlisted at top companies')).toBeVisible();
+    // Mid-fade the words were half see-through: axe's contrast check failed on them by chance.
     expect(
       await page.evaluate(
         () => (window as unknown as { demoTransitions: string[] }).demoTransitions,
@@ -507,7 +508,6 @@ test.describe('with reduced motion', () => {
     // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
     for (const name of [
       '47 tabs open. 5 résumé versions. Which one did you send?',
-      'Your whole search, in one place.',
       'From search to interview, handled.',
     ]) {
       await page.getByRole('heading', { level: 2, name }).scrollIntoViewIfNeeded();

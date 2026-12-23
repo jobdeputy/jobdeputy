@@ -80,15 +80,14 @@
   }
 }
 
+/* Scale only, never opacity: mid-fade text fails axe's contrast check (#778). */
 @keyframes j-pop {
   0%,
   30% {
-    scale: 0.4;
-    opacity: 0;
+    scale: 0;
   }
   40% {
     scale: 1.15;
-    opacity: 1;
   }
   48%,
   100% {

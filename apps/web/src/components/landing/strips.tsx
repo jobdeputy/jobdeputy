@@ -67,8 +67,14 @@ export function IntegrationsStrip() {
 export function CompaniesStrip() {
   const { companies } = copy.landing;
   return (
+    // A strip under the AI section, not a section of its own: a quiet caption, not a big title.
     <section aria-labelledby="companies-title" className="bg-paper px-[21px] py-6 sm:px-6 sm:py-8">
-      <SectionHeading id="companies-title" title={companies.title} className="mb-4" />
+      <h2
+        id="companies-title"
+        className="mb-4 text-center text-sm font-semibold tracking-[0.02em] text-ink-soft sm:text-base"
+      >
+        {companies.title}
+      </h2>
       <LogoMarquee
         label={companies.label}
         className="max-w-[1100px] [--marquee-duration:72s] sm:[--marquee-duration:60s]"
