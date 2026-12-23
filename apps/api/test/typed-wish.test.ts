@@ -22,6 +22,20 @@ describe('readWish (#890)', () => {
     ['remote support engineer', 'support engineer', { remote: true }],
     ['remote infrastructure engineer', 'infrastructure engineer', { remote: true }],
     ['data analyst in Portland, OR (remote)', 'data analyst', { remote: true, place: 'Portland' }],
+    // #900
+    ['hybrid data analyst', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (on-site)', 'data analyst', { workplace: 'onsite' }],
+    ['data analyst 100% onsite', 'data analyst', { workplace: 'onsite' }],
+    ['100% remote data analyst', 'data analyst', { remote: true }],
+    ['contract data analyst', 'data analyst', { employmentType: 'contract' }],
+    ['Part-Time data analyst', 'data analyst', { employmentType: 'part_time' }],
+    ['full time data analyst', 'data analyst', { employmentType: 'full_time' }],
+    ['mid-level data analyst', 'data analyst', { level: 'mid' }],
+    [
+      "I'm looking for a full-time hybrid data analyst job in Seattle",
+      'data analyst job',
+      { workplace: 'hybrid', employmentType: 'full_time', place: 'Seattle' },
+    ],
     ['work from home data analyst', 'data analyst', { remote: true }],
     ['entry level software engineer', 'software engineer', { level: 'junior' }],
     ['Jr. developer', 'developer', { level: 'junior' }],
@@ -112,6 +126,24 @@ describe('readWish (#890)', () => {
     }
   });
 
+  it.each([
+    ['senior level software engineer', 'senior software engineer'],
+    ['software engineer level 2', 'software engineer 2'],
+    ['looking for software engineer', 'software engineer'],
+    ['i want a data analyst job', 'data analyst job'],
+    ['find me a product manager job', 'product manager job'],
+  ])('reads "%s" as "%s", with nothing to say about it (#900)', (typed, query) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { query } });
+  });
+
+  it('uses what is typed in place of the saved setting of its kind', () => {
+    expect(readWish('hybrid contract data analyst in Seattle', ['US']).call.ignoreSaved).toEqual([
+      'places',
+      'workplace',
+      'employmentTypes',
+    ]);
+  });
+
   it('takes a name two countries have as the person’s own, and guesses none', () => {
     expect(readWish('nurse in Cambridge', ['GB']).call.country).toBe('GB');
     expect(readWish('nurse in Cambridge', ['US']).call.country).toBe('US');
@@ -140,6 +172,15 @@ describe('readWish (#890)', () => {
     'engineer at Remote',
     'remote site manager',
     'remote desktop engineer',
+    'hybrid cloud engineer',
+    'onsite support technician',
+    'smart contract engineer',
+    'contract manager',
+    'contract-to-hire data analyst',
+    'not hybrid data analyst',
+    'hybrid or remote data analyst',
+    'need for speed',
+    'looking for engineers',
     'visa sponsorship manager',
     'software engineer no visa sponsorship',
     'software engineer no H1B visa sponsorship',

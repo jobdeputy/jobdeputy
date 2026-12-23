@@ -16,17 +16,33 @@ import type { SearchCall } from './saved-search.js';
 /** What was read out of the words, as the answer names it. */
 export interface Understood {
   remote?: true;
-  level?: 'junior';
+  workplace?: 'hybrid' | 'onsite';
+  employmentType?: 'full_time' | 'part_time' | 'contract';
+  level?: 'junior' | 'mid';
   sponsor?: 'sponsors';
   place?: string;
 }
 
 /** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
 const REMOTE =
-  /(?<!\b(?:at|not|no|non)[ -](?:fully[ -])?)\b(?:(?:fully[ -])?remote(?:[ -]only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|pilots?|operators?|hands|control\w*|sites?(?! reliability)|patient|proctor\w*)\b)/i;
+  /(?<!\b(?:at|not|no|non)[ -](?:fully[ -])?)\b(?:(?:fully[ -]|100% )?remote(?:[ -]only)?|work from home|wfh)\b(?![ -](?:sensing|sensors?|access|desktop|monitoring|pilots?|operators?|hands|control\w*|sites?(?! reliability)|patient|proctor\w*)\b)/i;
 /** Not a school or a name: "Junior High Teacher", "Junior Achievement". */
 const JUNIOR =
   /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|(?:junior|jr)\b(?:[ -]level\b)?(?!\.? (?:high|college|school|league|achievement|varsity|kindergarten)\b))\b\.?/i;
+const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
+/** Not the work itself: "Hybrid Cloud Engineer", "Onsite Support Technician". */
+const HYBRID =
+  /(?<!\b(?:not|no|non)[ -])\bhybrid\b(?! (?:cloud|mobile|apps?|applications?|it|infrastructure|identity|systems?|vehicles?|electric)\b)/i;
+const ONSITE =
+  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in[ -]office|in[ -]person)\b(?! (?:support|managers?|coordinators?|services?)\b)/i;
+const FULL_TIME = /(?<!\b(?:not|no|non)[ -])\bfull[ -]?time\b/i;
+const PART_TIME = /(?<!\b(?:not|no|non)[ -])\bpart[ -]?time\b/i;
+/** Not "Smart Contract Engineer", "Contract Manager" or "contract-to-hire". */
+const CONTRACT =
+  /(?<!\b(?:not|no|non|smart|government|data)[ -])\bcontract\b(?![ -](?:to|managers?|management|specialists?|administrators?|administration|analysts?|negotiators?|lifecycle|compliance)\b)/i;
+/** How a wish starts when it is said, not searched: "I'm looking for a …". */
+const SAID =
+  /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
   /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
@@ -223,13 +239,23 @@ export function readWish(
 ): {
   call: Pick<
     SearchCall,
-    'query' | 'country' | 'place' | 'level' | 'remote' | 'sponsor' | 'ignoreSaved'
+    | 'query'
+    | 'country'
+    | 'place'
+    | 'level'
+    | 'remote'
+    | 'workplace'
+    | 'employmentType'
+    | 'sponsor'
+    | 'ignoreSaved'
   >;
   understood?: Understood;
 } {
   const understood: Understood = {};
   // "Software Engineer (Remote, US)": the search reads no brackets either.
-  let rest = spaced(typed.replace(/[()[\]]/g, ' '));
+  let rest = spaced(typed.replace(/[()[\]]/g, ' '))
+    .replace(SAID, '')
+    .replace(/\b(senior|staff|principal|lead)[ -]level\b/i, '$1');
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);
     if (!found) return false;
@@ -248,24 +274,40 @@ export function readWish(
   };
   if (take(SPONSORS)) understood.sponsor = 'sponsors';
   if (take(REMOTE)) understood.remote = true;
+  else if (take(HYBRID)) understood.workplace = 'hybrid';
+  else if (take(ONSITE)) understood.workplace = 'onsite';
   if (take(JUNIOR)) understood.level = 'junior';
+  else if (take(MID)) understood.level = 'mid';
+  if (take(FULL_TIME)) understood.employmentType = 'full_time';
+  else if (take(PART_TIME)) understood.employmentType = 'part_time';
+  else if (take(CONTRACT)) understood.employmentType = 'contract';
   const at = endingPlace(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;
   }
+  // "Software engineer level 2" is a "Software Engineer 2".
+  rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');
   // "Remote jobs" names no work: its words are searched as typed.
   const names = rest.replace(/\b(?:jobs?|roles?|positions?|work|openings?)\b/gi, '');
-  if (Object.keys(understood).length === 0 || !/[\p{L}\p{N}]/u.test(names)) {
-    return { call: { query: typed } };
+  if (!/[\p{L}\p{N}]/u.test(names)) return { call: { query: typed } };
+  if (Object.keys(understood).length === 0) {
+    const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
+    return { call: { query: isAsTyped ? typed : rest } };
   }
   const { place: _, ...filters } = understood;
+  const ignoreSaved: SearchCall['ignoreSaved'] = [
+    // The country typed, whole: not the saved places in it.
+    ...(at ? (['places'] as const) : []),
+    ...(filters.workplace ? (['workplace'] as const) : []),
+    ...(filters.employmentType ? (['employmentTypes'] as const) : []),
+  ];
   return {
     call: {
       query: rest,
       ...filters,
-      // The country typed, whole: not the saved places in it.
-      ...(at ? { country: at.place.country, ignoreSaved: ['places' as const] } : {}),
+      ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
+      ...(at ? { country: at.place.country } : {}),
       // A country alone is the search's own input, not a place in it.
       ...(at?.place.region !== undefined ? { place: at.place.asked } : {}),
     },

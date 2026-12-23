@@ -104,6 +104,10 @@ export interface CatalogSearch {
    */
   wanted?: FilterProfile | undefined;
   remote?: boolean | undefined;
+  /** #900: only jobs known to be worked this way; a saved setting keeps those that don't say. */
+  workplace?: 'hybrid' | 'onsite' | undefined;
+  /** #900: only jobs known to be this; for full time, none known to be something else. */
+  employmentType?: 'full_time' | 'part_time' | 'contract' | undefined;
   sponsor?: SponsorFilter | undefined;
   /** #548: countries where the person needs sponsorship: no job there whose text refuses it. */
   needsSponsorshipIn?: readonly string[] | undefined;
@@ -131,6 +135,16 @@ export interface FoundJob {
   payNotStated?: true;
   /** A credit the job's source requires shown. */
   credit?: string;
+}
+
+/** #900: as its field says, or its title: "Data Engineer (Contract)". */
+function isOfType(
+  { title, employmentType }: FoundJob,
+  asked: CatalogSearch['employmentType'],
+): boolean {
+  if (asked === undefined || employmentType === asked) return true;
+  if (asked === 'full_time') return employmentType === undefined;
+  return (asked === 'contract' ? /\bcontract(?:or)?\b/i : /\bpart[ -]time\b/i).test(title);
 }
 
 export interface CatalogSearchAnswer {
@@ -757,6 +771,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
         (search.remote !== true || isOpenRemotely({ ...job, ...facts }, wantedCountries)) &&
+        (search.workplace === undefined || job.workplace === search.workplace) &&
+        isOfType(job, search.employmentType) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
         hasWords(have) &&
         inPlace(have) &&
