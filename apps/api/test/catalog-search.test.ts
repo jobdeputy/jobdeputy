@@ -515,7 +515,7 @@ describe('the catalog search (#608)', () => {
   });
 
   it('fills the places of the repeats it moves, one group of equal matches at a time (#967)', () => {
-    type One = { key?: string; group: number; id: number };
+    type One = { key: string | undefined; group: number; id: number };
     const inOrder = (ones: readonly One[]) =>
       spread(
         ones,
