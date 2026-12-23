@@ -308,7 +308,7 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
           upload: { ...upload, maxBytes: MAX_UPLOAD_BYTES, expiresInSeconds: UPLOAD_URL_SECONDS },
         });
       }
-      // #479: what the résumé says, for the set-up's last screen. Read from the newest uploaded
+      // #479: what the résumé says, for the set-up's second screen. Read from the newest uploaded
       // résumé (the default first); `reading` while it is still being scanned or read.
       case 'GET /me/profile/suggestions': {
         const now = deps.now ?? (() => new Date());

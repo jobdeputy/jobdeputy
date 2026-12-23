@@ -81,7 +81,7 @@ test('asks one question at a time, by keyboard too: answered or skipped, the nex
   await expect(page.locator('#answers').getByText('Allowed to work in the US')).toBeVisible();
   // Skipped to the end: that's all, with the focus.
   const done = question('That’s all for now.');
-  for (let left = 0; left < 9 && !(await done.isVisible()); left++) {
+  for (let left = 0; left < 10 && !(await done.isVisible()); left++) {
     await help(page).getByRole('button', { name: 'Skip' }).click();
   }
   await expect(done).toBeFocused();

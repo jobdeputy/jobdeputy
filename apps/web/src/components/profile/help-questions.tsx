@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ChoicesField, Field, SelectField } from '@/components/auth/fields.tsx';
+import { ChoiceChips } from '@/components/setup/flow-fields.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import type { SavedAnswers } from '@/lib/api/answers.ts';
@@ -12,6 +13,7 @@ import { type FormSpec, only, useProfileForm } from './profile-form.tsx';
 import { yearsSpec } from './resume-section.tsx';
 import { RolesForm } from './roles-form.tsx';
 import { kindSpec, LEVEL_OPTIONS } from './search-section.tsx';
+import { STATUS_OPTIONS, statusSpec } from './search-status-group.tsx';
 
 /** What the questions read; a part that couldn't be read is left out, and not asked about. */
 export interface Saved {
@@ -46,6 +48,7 @@ const citySpec = only(contactSpec, ['city'], required);
 const linkedinSpec = only(linksSpec, ['linkedin'], required);
 const startSpec = only(availabilitySpec, ['start'], required);
 const yearsAsked = only(yearsSpec, ['years'], required);
+const statusAsked = only(statusSpec, ['searchStatus'], required);
 
 const none = (value: unknown) => !Array.isArray(value) || value.length === 0;
 const partOf = (value: unknown) => (value ?? {}) as Record<string, unknown>;
@@ -59,6 +62,8 @@ const partOf = (value: unknown) => (value ?? {}) as Record<string, unknown>;
  * 2. What it scores jobs by: the headline, in the words the AI is given of the person.
  * 3. What nearly every form asks: phone, city, LinkedIn; then what many do: a start date, years
  *    (`extension/src/greenhouse/answers.ts`).
+ * 4. #852, asked by the set-up before: how actively they look, which only stops the daily picks
+ *    (`worker/src/daily-picks.ts`).
  *
  * Never the voluntary self-identification: those answers are asked for only in their own group,
  * under their own words. Nothing here reads or saves them.
@@ -205,6 +210,21 @@ export const QUESTIONS: readonly Question[] = [
             inputMode="numeric"
             hint={text.resume.years.hint}
             {...bind('years')}
+          />
+        )}
+      </Ask>
+    ),
+  },
+  {
+    id: 'status',
+    missing: ({ profile }) => !profile.searchStatus,
+    form: ({ profile }, asked) => (
+      <Ask spec={statusAsked} saved={profile} {...asked}>
+        {(bind) => (
+          <ChoiceChips
+            label={text.search.status.label}
+            options={STATUS_OPTIONS}
+            {...bind('searchStatus')}
           />
         )}
       </Ask>

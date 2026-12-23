@@ -1,14 +1,17 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import type { Locator, Page } from '@playwright/test';
 import {
+  ASK_STEP,
   confirmProfile,
   FIRST_STEP,
   hasOwnClock,
   moveToStep,
   passResumeStep,
   serverWork,
+  setTitle,
   skipToReview,
   TODAY_TITLE,
+  tickTerms,
 } from './checks.ts';
 import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
@@ -81,13 +84,6 @@ export const SCREENS: Screen[] = [
   { name: 'guide-tailoring', path: '/tailor-resume-with-ai', ready: '#guide-title' },
   // #561: the free ATS checker, before a file is chosen.
   { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
-  // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
-  // account in the US), then the set-up: the search status, the right to work there, when they
-  // can start, and the profile check. Sign in goes straight to sign-in.
-  { name: 'get-started', path: '/', open: 'Get started free', still: true, steps: toStatus },
-  { name: 'get-started-start', path: '/', open: 'Get started free', still: true, steps: toStart },
-  { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
-  { name: 'get-started-final', path: '/', open: 'Get started free', still: true, steps: toFinal },
   {
     name: 'sign-in-failed',
     path: '/auth/callback?error=access_denied',
@@ -105,8 +101,29 @@ export const SCREENS: Screen[] = [
   },
   // The set-up's first screen, the résumé (#473), where a new account lands.
   { name: 'set-up', path: '/', open: 'Get started free', still: true },
-  // The job titles with a typed title and a picked one chosen.
-  { name: 'set-up-roles', path: '/', open: 'Get started free', still: true, steps: toStepRoles },
+  // #852: the second screen: the résumé being read; what was read, to confirm; and changed in place
+  // (a title typed, the level and the country open, the right to work answered).
+  {
+    name: 'set-up-reading',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toReading,
+  },
+  {
+    name: 'set-up-read',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toStatus,
+  },
+  {
+    name: 'set-up-roles',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toStepRoles,
+  },
   // #436: the titles offered for a short form being typed.
   {
     name: 'set-up-roles-suggested',
@@ -114,6 +131,36 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toSuggestedRoles,
+  },
+  // #852: with nothing read it asks: the résumé left for later, one that couldn't be read, one not
+  // waited for; and what is missing, said beside it.
+  {
+    name: 'set-up-skipped',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toSkipped,
+  },
+  {
+    name: 'set-up-unread',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toUnread,
+  },
+  {
+    name: 'set-up-not-waited',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toNotWaited,
+  },
+  {
+    name: 'set-up-missing',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMissing,
   },
   // The résumé: the drop zone; a file being checked (the deputy at work); a ready résumé.
   { name: 'set-up-resume', path: '/', open: 'Get started free', still: true, steps: toStepResume },
@@ -655,6 +702,13 @@ export const SCREENS: Screen[] = [
   },
   // #856: every question skipped.
   {
+    name: 'profile-help-status',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileHelpStatus,
+  },
+  {
     name: 'profile-help-done',
     path: '/',
     open: 'Get started free',
@@ -1137,49 +1191,58 @@ async function toHandoff(page: Page) {
   await handoff.locator('img').evaluate((img: HTMLImageElement) => img.decode());
 }
 
-/** #473: the set-up's résumé given, then its second screen, the search status. */
+/** #852: the set-up's résumé given and read, then its second screen. */
 async function toStatus(page: Page) {
   await passResumeStep(page);
-  // #650: what the résumé says (its level and titles) is read behind this screen. A walk that
-  // reached the roles before it had arrived showed other titles, in another order.
   await readsDone(page);
 }
 
-/** Skips the set-up screen open now, then waits for the next one, `next`. */
-async function skipTo(page: Page, next: string | RegExp) {
-  // #429, #439: clicks again if the card redraws under the click.
-  await moveToStep(page, 'Skip', next);
+/** #852: the second screen while the résumé is being read (the test build holds this one there). */
+async function toReading(page: Page) {
+  await passResumeStep(page, { file: 'still-reading.pdf', next: 'Reading your résumé…' });
 }
 
 async function toSuggestedRoles(page: Page) {
   await toStatus(page);
-  await skipTo(page, /kind of roles/);
-  await page.getByRole('combobox', { name: 'Job title' }).fill('SDE');
+  await page.getByRole('combobox', { name: 'Add a job title' }).fill('SDE');
   await page.getByRole('option', { name: 'Software engineer in test' }).waitFor();
 }
 
+/** #852: what was read, changed: a title added and one dropped, the level, the right to work. */
 async function toStepRoles(page: Page) {
   await toStatus(page);
-  await skipTo(page, /kind of roles/);
-  await page.getByRole('combobox', { name: 'Job title' }).fill('Staff engineer');
+  await page.getByRole('combobox', { name: 'Add a job title' }).fill('Staff engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByText('Senior software engineer', { exact: true }).click();
-  await page
-    .locator('input[name="role"][value="Senior software engineer"]:checked')
-    .waitFor({ state: 'attached' });
-}
-
-async function toRight(page: Page) {
-  await toStepRoles(page);
-  await moveToStep(page, 'Continue', 'Can you work in the US?');
+  await setTitle(page, 'Software engineer', false);
+  await page.getByRole('button', { name: 'Lead. Change level' }).click();
+  await page.getByText('Principal', { exact: true }).click();
+  await page.getByRole('button', { name: 'United States. Change country' }).click();
   await page.getByRole('button', { name: 'Green card holder' }).click();
 }
 
-/** #473: when they can start, with an answer chosen. */
-async function toStart(page: Page) {
-  await toRight(page);
-  await moveToStep(page, 'Continue', 'When can you start?');
-  await page.getByRole('button', { name: 'Immediately' }).click();
+/** #852: the résumé left for later. */
+async function toSkipped(page: Page) {
+  await tickTerms(page);
+  await moveToStep(page, 'Add it later', ASK_STEP);
+  await readsDone(page);
+}
+
+async function toUnread(page: Page) {
+  await passResumeStep(page, { file: 'photo.pdf', next: ASK_STEP });
+  await readsDone(page);
+}
+
+async function toNotWaited(page: Page) {
+  await toReading(page);
+  await moveToStep(page, 'Don’t wait, I’ll type it in', ASK_STEP);
+}
+
+/** #852: a title chosen, but no name: said beside the first field, which takes the focus. */
+async function toMissing(page: Page) {
+  await toSkipped(page);
+  await setTitle(page, 'Software engineer', true);
+  await page.getByRole('button', { name: 'Show me jobs' }).click();
+  await page.getByText('Enter your first name.').waitFor();
 }
 
 /** #473: the résumé screen, the set-up's first, its drop zone showing. */
@@ -1187,7 +1250,7 @@ async function toStepResume(page: Page) {
   await page.getByRole('button', { name: 'Choose a file' }).waitFor();
 }
 
-/** #473: the last screen, the profile check, every question skipped. */
+/** #852: the set-up's second screen, ready to go on. */
 async function toFinal(page: Page) {
   await toStatus(page);
   await skipToReview(page);
@@ -1371,10 +1434,22 @@ async function toProfileHelpDone(page: Page) {
   const help = page.getByRole('region', { name: 'A few things that would help your deputy' });
   const done = help.getByRole('heading', { name: 'That’s all for now.' });
   // At most as many as there are (help-questions.tsx).
-  for (let asked = 0; asked < 9 && !(await done.isVisible()); asked++) {
+  for (let asked = 0; asked < 10 && !(await done.isVisible()); asked++) {
     await help.getByRole('button', { name: 'Skip' }).click();
   }
   await done.waitFor();
+}
+
+/** #852: how actively they look, which the set-up asked before: the last question. */
+async function toProfileHelpStatus(page: Page) {
+  await toSignedIn(page);
+  const help = page.getByRole('region', { name: 'A few things that would help your deputy' });
+  const status = help.getByRole('heading', { name: 'How actively are you looking?' });
+  for (let asked = 0; asked < 10 && !(await status.isVisible()); asked++) {
+    await help.getByRole('button', { name: 'Skip' }).click();
+  }
+  await help.getByText('Actively looking', { exact: true }).click();
+  await settled(page);
 }
 
 /** #856: a section open, with the rows that have nothing saved brought out. */

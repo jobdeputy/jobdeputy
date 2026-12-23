@@ -66,6 +66,7 @@ const ANSWERED = {
   profile: {
     headline: 'Data engineer',
     yearsExperience: 5,
+    searchStatus: 'open',
     phone: { countryCode: '+1', number: '5125550100' },
     location: { city: 'Austin', country: 'US' },
     links: { linkedin: 'https://www.linkedin.com/in/sam', other: [] },
@@ -134,6 +135,7 @@ describe('the questions (#856)', () => {
           'linkedin',
           'start',
           'years',
+          'status',
         ] as const
       ).map(title),
     );
@@ -264,6 +266,20 @@ describe('the questions (#856)', () => {
     });
   });
 
+  it('saves how actively they look, which the set-up asked before (#852)', async () => {
+    const api = await show(without('searchStatus'));
+    expect(asked()).toBe('How actively are you looking?');
+    press('Save answer');
+    expect(block().getByText('Answer this, or press Skip.')).toBeTruthy();
+    fireEvent.click(block().getByRole('radio', { name: 'Just exploring' }));
+    press('Save answer');
+    await waitFor(() => expect(asked()).toBe('That’s all for now.'));
+    expect(await api.request('GET', '/me/profile')).toMatchObject({
+      searchStatus: 'exploring',
+      headline: 'Data engineer',
+    });
+  });
+
   it('goes on without saving on Skip', async () => {
     const api = await show({ ...without('phone'), roles: [] });
     const sent = vi.spyOn(api, 'request');
@@ -342,7 +358,7 @@ describe('the sections (#856)', () => {
       'No résumé yet',
       'No skills yet',
       'Data engineer',
-      '2 of 7 filled',
+      '3 of 7 filled',
       '3 of 11 filled',
       undefined,
     ]);

@@ -9,13 +9,13 @@ import type { FormSpec } from './profile-form.tsx';
 
 const text = copy.profilePage.search.status;
 
-/** Each answer in words: the set-up's, and Not looking right now, chosen only here. */
+/** Each answer in words. */
 export const STATUS_WORDS: Record<SearchStatus, string> = {
   ...copy.getStarted.status.options,
   not_looking: text.notLooking,
 };
 
-const statusSpec: FormSpec<'searchStatus'> = {
+export const statusSpec: FormSpec<'searchStatus'> = {
   fields: {
     searchStatus: {
       read: (saved) => (typeof saved.searchStatus === 'string' ? saved.searchStatus : ''),
@@ -28,10 +28,11 @@ const statusSpec: FormSpec<'searchStatus'> = {
   changedElsewhere: text.changedElsewhere,
 };
 
-const OPTIONS = [
-  { value: '', label: copy.profilePage.answers.notAnswered },
-  ...SEARCH_STATUSES.map((value) => ({ value, label: STATUS_WORDS[value] })),
-];
+export const STATUS_OPTIONS = SEARCH_STATUSES.map((value) => ({
+  value,
+  label: STATUS_WORDS[value],
+}));
+const OPTIONS = [{ value: '', label: copy.profilePage.answers.notAnswered }, ...STATUS_OPTIONS];
 
 export function statusFacts(profile: Profile): FactRow[] {
   const saved = profile.searchStatus;
@@ -41,8 +42,9 @@ export function statusFacts(profile: Profile): FactRow[] {
 }
 
 /**
- * #549: Your search → Search status (#674's `SearchSection`): the set-up's "How actively are you looking?" answer
- * (`searchStatus` on the profile, `PUT /me/profile`), shown and changed. Not looking right now
+ * #549: Your search → Search status (#674's `SearchSection`): the answer to "How actively are you
+ * looking?" (`searchStatus` on the profile, `PUT /me/profile`), shown and changed; asked by the
+ * page's questions (#852, `help-questions.tsx`), which the set-up did before. Not looking right now
  * pauses the daily top 3 (docs/flows/daily-picks.md). #551: the picks are premium only, so only the
  * premium tier is told so. #700: and that they pause after 30 days away (the worker's `inactive`).
  */

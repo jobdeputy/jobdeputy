@@ -107,7 +107,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await renderApp(auth, {}, api);
     const title = await screen.findByRole('heading', { level: 1, name: /begin with your résumé/ });
-    expect(screen.getByText('Step 1 of 6')).toBeTruthy();
+    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByRole('button', { name: 'Choose a file' });
     pick(pdf());
@@ -125,7 +125,7 @@ describe('Set it up, step 1: résumé', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'How actively are you looking?' }),
+      await screen.findByRole('heading', { level: 1, name: 'Here is what I read' }),
     ).toBeTruthy();
     expect((await documents(api)).map((each) => each.status)).toEqual(['ready']);
   });
