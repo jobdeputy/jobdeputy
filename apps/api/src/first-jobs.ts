@@ -255,12 +255,15 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
         const home = savedPlaces(saved, country, true).map((place) => place.country);
+        // #963: an empty line asks for any job, by what they saved.
+        const readLine = (line: string): ReturnType<typeof readWish> =>
+          line === '' ? { call: {} } : readWish(line, home);
         const answer = async (
           typed: string,
         ): Promise<
           CatalogSearchAnswer & { understood?: Understood; savedFilters?: SavedFilters }
         > => {
-          const { call, understood } = readWish(typed, home);
+          const { call, understood } = readLine(typed);
           const { search, savedFilters } = savedSearch(
             { offset: asked.data.offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
             saved,
@@ -279,13 +282,13 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const instead = async (line: string) => {
           const again = await answer(line);
           if (again.total === 0) return undefined;
-          const { call } = readWish(line, home);
+          const { call } = readLine(line);
           const query = call.query ?? call.titles?.join(' or ');
-          return { ...again, understood: { ...again.understood, ...(query ? { query } : {}) } };
+          return query ? { ...again, understood: { ...again.understood, query } } : again;
         };
         // #963: "stem opt" alone, before "opt" finds what is optical.
-        const alone = aloneWords(asked.data.query, home);
-        const byAlone = alone && (await instead(alone));
+        const alone = aloneWords(asked.data.query);
+        const byAlone = alone === undefined ? undefined : await instead(alone);
         if (byAlone) return json(200, byAlone);
         const found = await answer(asked.data.query);
         if (found.total > 0) return json(200, found);

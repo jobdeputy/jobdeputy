@@ -193,7 +193,7 @@ const HIRES_ABROAD =
 const ALONE: readonly (readonly [RegExp, string])[] = [
   // As for students from abroad (#956).
   [
-    /^(?:(?:jobs?|roles?|internships?) (?:for|on|with) (?:an? )?)?(?:(?:(?:f-?1|student) )?(?:stem )?(?:opt|cpt)(?: ?(?:\/|or|and) ?(?:stem )?(?:opt|cpt))?(?: (?:students?|visas?|candidates?|friendly|holders?))?|(?:f-?1|student)(?: student)? visas?)(?: sponsor(?:ship|s)?)?$/i,
+    /^(?:(?:jobs?|roles?|(?<interns>internships?)) (?:for|on|with) (?:an? )?)?(?:(?:(?:f-?1|student) )?(?:stem )?(?:opt|cpt)(?: ?(?:\/|or|and) ?(?:stem )?(?:opt|cpt))?(?: (?:students?|visas?|candidates?|friendly|holders?))?|(?:f-?1|student)(?: student)? visas?)(?: sponsor(?:ship|s)?)?$/i,
     'visa sponsorship jobs',
   ],
   [
@@ -207,25 +207,24 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
 ];
 /**
  * #963: "stem opt", "programming jobs" or "latest jobs", with or without a place after them: read
- * before anything is searched, as "opt" starts "optical". Undefined for every other line.
+ * before anything is searched, as "opt" starts "optical". Empty when any job will do; undefined for
+ * every other line.
  */
-export function aloneWords(typed: string, home: readonly string[] = []): string | undefined {
+export function aloneWords(typed: string): string | undefined {
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
       typed.trim().split(/\s+/).join(' '),
     ) ?? [];
-  const asked = ALONE.find(([said]) => said.test(words))?.[1];
-  if (asked !== 'jobs') return asked && `${asked}${where}`;
-  // "New" or "top" without "jobs" may be anything. Jobs of every kind are asked for by their place.
-  if (!jobs && !/^w/i.test(words)) return undefined;
-  const country = COUNTRY[home[0] ?? ''];
-  return where ? `jobs${where}` : country && `jobs in ${country}`;
+  for (const [said, asked] of ALONE) {
+    const found = said.exec(words);
+    if (!found) continue;
+    if (found.groups?.interns) return `visa sponsorship internships${where}`;
+    if (asked !== 'jobs') return `${asked}${where}`;
+    // "New" or "top" without "jobs" may be anything. With no place, the ones they saved count.
+    if (jobs || /^w/i.test(words)) return where && `jobs${where}`;
+  }
+  return undefined;
 }
-const COUNTRY: Record<string, string> = {
-  US: 'United States',
-  IN: 'India',
-  GB: 'United Kingdom',
-};
 
 /** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
 const LINE_OF_SUPPORT =

@@ -497,12 +497,13 @@ describe('words that name no work, alone (#963)', () => {
     ['programming jobs', 'software developer'],
     ['coder jobs in Seattle', 'software developer in Seattle'],
     ['computer science', 'software developer'],
-    ['latest jobs', 'jobs in United States'],
-    ['the best new jobs', 'jobs in United States'],
+    ['internships for OPT students', 'visa sponsorship internships'],
+    ['latest jobs', ''],
+    ['the best new jobs', ''],
     ['top jobs in Austin', 'jobs in Austin'],
-    ['W2 only', 'jobs in United States'],
+    ['W2 only', ''],
   ])('reads "%s" as "%s"', (typed, read) => {
-    expect(aloneWords(typed, ['US'])).toBe(read);
+    expect(aloneWords(typed)).toBe(read);
   });
 
   it.each([
@@ -521,12 +522,7 @@ describe('words that name no work, alone (#963)', () => {
     'software engineer opt',
     'computer science teacher',
   ])('leaves "%s" to the search', (typed) => {
-    expect(aloneWords(typed, ['US'])).toBeUndefined();
-  });
-
-  it('asks for no country it does not know', () => {
-    expect(aloneWords('latest jobs', ['IN'])).toBe('jobs in India');
-    expect(aloneWords('latest jobs')).toBeUndefined();
+    expect(aloneWords(typed)).toBeUndefined();
   });
 
   it('leaves "best" out before a job, and keeps an employer\'s', () => {

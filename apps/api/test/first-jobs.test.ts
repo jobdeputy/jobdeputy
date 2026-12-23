@@ -360,6 +360,30 @@ describe('GET /me/open-jobs (#875)', () => {
     ]);
   });
 
+  it('answers "latest jobs" by the places they saved (#963)', async () => {
+    const settings = {
+      locations: [
+        { city: 'Seattle', country: 'US' },
+        { city: 'London', country: 'GB' },
+      ],
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+    };
+    const { deps, search } = person({ settings });
+    search.mockResolvedValue({ jobs: [found('1')], total: 1, countries: ['US'] });
+    const res = await route(typed({ query: 'latest jobs' }), deps);
+    expect(search).toHaveBeenCalledTimes(1);
+    const [asked] = search.mock.calls[0] ?? [];
+    expect(asked?.query).toBeUndefined();
+    expect(asked?.place).toBeUndefined();
+    expect(asked?.country).toEqual(['US', 'GB']);
+    expect(asked?.wanted?.search?.locations).toEqual(settings.locations);
+    expect(body(res).total).toBe(1);
+    expect(body(res).understood).toBeUndefined();
+  });
+
   it('looks for "L2 support" as typed before "second line support" (#958)', async () => {
     const { deps, search } = person();
     search.mockResolvedValue({ jobs: [], total: 0, countries: ['US'] });
