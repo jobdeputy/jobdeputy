@@ -291,6 +291,9 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['permanent DMV', 'jobs DMV'],
     // #954
     ['seattle data science', 'data science in seattle'],
+    ['in seattle data science', 'data science in seattle'],
+    ['near seattle data science', 'data science near seattle'],
+    ['seattle quality assurance engineer', 'quality assurance engineer in seattle'],
     ['read only memory startup', 'read only memory'],
     ['Austin, TX engineering manager', 'engineering manager in Austin, TX'],
     ['remote seattle data science', 'remote data science in seattle'],
@@ -372,6 +375,13 @@ it("writes a state's code so that it is read again (#954)", () => {
 });
 
 it("leaves an employer's name, with the person's country known (#954)", () => {
-  for (const typed of ['georgia power', 'boston scientific', 'new york power', 'virginia tech'])
+  for (const typed of [
+    'georgia power',
+    'georgia power jobs',
+    'georgia power engineer',
+    'boston scientific',
+    'new york power',
+    'virginia tech',
+  ])
     expect(widened(typed, ['US'])).toBeUndefined();
 });
