@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Intro } from '../src/components/landing/intro.tsx';
@@ -106,24 +108,43 @@ describe('Intro (the deputy’s spell)', () => {
     vi.spyOn(performance, 'now').mockReturnValue(start + 10_000);
     act(() => frames.shift()?.(0));
     expect(stage().querySelectorAll('.intro-item').length).toBe(
-      intro.tabs.length + intro.resumes.length + 3,
+      intro.tabs.length + intro.resumes.length + 3 + 10,
     );
     expect(stage().textContent).toContain(`${intro.tabsOpen} 47`);
-    // The 8 pages each stand on a stack of 2 more, with the rest in a chip: 8 + 16 + 23 = 47.
-    expect(intro.tabs.length * 3 + Number(intro.moreTabs.match(/\d+/)?.[0])).toBe(47);
+    // The 8 readable pages, the faded tabs filling the gaps and the chip make 47.
+    const ghosts = stage().querySelectorAll('.intro-ghost').length;
+    expect(ghosts).toBeGreaterThan(0);
+    expect(intro.tabs.length + ghosts + Number(intro.moreTabs.match(/\d+/)?.[0])).toBe(47);
     expect(stage().textContent).toContain(intro.moreTabs);
     act(() => vi.advanceTimersByTime(1000));
     expect(stage().dataset.phase).toBe('cast');
     expect(stage().querySelector('.intro-vortex')).not.toBeNull();
     // His card springs out and ticks through the work, then the roles pop in.
-    act(() => vi.advanceTimersByTime(1400));
+    act(() => vi.advanceTimersByTime(1800));
     expect(stage().dataset.phase).toBe('work');
     expect(stage().querySelectorAll('.intro-item')).toHaveLength(0);
+    // The swirl lingers, fading, as the card grows out of it: nothing pops.
+    expect(stage().querySelector('.intro-vortex.intro-vortex-out')).not.toBeNull();
     act(() => vi.advanceTimersByTime(10_000));
     expect(stage().dataset.phase).toBe('done');
     expect(stage().querySelectorAll('.intro-pop')).toHaveLength(intro.shortlist.rows.length);
     // Then it plays again from the mess.
     act(() => vi.advanceTimersByTime(5000));
     expect(stage().dataset.phase).toBe('mess');
+  });
+
+  it('lets every piece shrink and fade into the wand: its pop-in never holds its end state', () => {
+    const css = readFileSync(join(import.meta.dirname, '../src/styles/intro.css'), 'utf8');
+    // "both" kept scale and opacity at 1, so the pieces reached the wand full size and were cut off.
+    expect(css).toMatch(/\.intro-item \{[^}]*animation: intro-pop [^;]* backwards;/);
+    expect(css).toMatch(/\.intro-count \{[^}]*animation: intro-thump [^;]* backwards;/);
+    // Each piece's middle goes into the star, and all of it sets off within half a second.
+    expect(css).toMatch(/data-phase="cast"\] \.intro-item \{[^}]*translate: -50% -50%;/);
+    const source = readFileSync(
+      join(import.meta.dirname, '../src/components/landing/intro.tsx'),
+      'utf8',
+    );
+    const step = Number(source.match(/'--d': `\$\{index \* (\d+)\}ms`/)?.[1]);
+    expect(step * 26).toBeLessThanOrEqual(500);
   });
 });

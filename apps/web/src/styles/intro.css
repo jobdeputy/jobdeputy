@@ -222,13 +222,16 @@
 
 /* Each thing in the mess lands tilted, then floats and jitters where it is. */
 .intro-item {
-  animation: intro-pop 0.35s var(--ease-spring) both;
+  /* Backwards, not both: a held end state would pin its scale and opacity, and it could never
+     shrink and fade into the wand. */
+  animation: intro-pop 0.35s var(--ease-spring) backwards;
   transition:
-    left 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
-    top 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
-    scale 0.9s ease-in var(--d, 0ms),
-    rotate 0.9s ease-in var(--d, 0ms),
-    opacity 0.5s ease-in calc(var(--d, 0ms) + 0.45s);
+    left 0.85s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
+    top 0.85s cubic-bezier(0.55, 0, 0.75, 0.2) var(--d, 0ms),
+    translate 0.85s ease-in var(--d, 0ms),
+    scale 0.85s ease-in var(--d, 0ms),
+    rotate 0.85s ease-in var(--d, 0ms),
+    opacity 0.3s ease-in calc(var(--d, 0ms) + 0.6s);
 }
 .intro-tilt {
   rotate: var(--tilt, 0deg);
@@ -270,24 +273,26 @@
 /* The spell: everything spins into the wand's tip and is gone. */
 /* The wand's tip as seen from the clutter's own box (the card's footprint), so it flies there. */
 .intro-mess {
-  --to-x: 72%;
-  --to-y: 135%;
+  --to-x: 56%;
+  --to-y: 146%;
 }
 @media (min-width: 40rem) {
   .intro-mess {
-    --to-x: 72%;
-    --to-y: 165%;
+    --to-x: 76%;
+    --to-y: 179%;
   }
 }
 @media (min-width: 64rem) {
   .intro-mess {
-    --to-x: 112%;
+    --to-x: 122%;
     --to-y: 56%;
   }
 }
 .intro-stage[data-phase="cast"] .intro-item {
   left: var(--to-x);
   top: var(--to-y);
+  /* Its middle, not its corner, goes into the star. */
+  translate: -50% -50%;
   scale: 0.1;
   rotate: 540deg;
   opacity: 0;
@@ -340,13 +345,14 @@
 }
 
 /* His card springs out of the wand's tip. */
+/* His card grows out of the wand's tip: from a speck at the star to its place, easing in. */
 @keyframes intro-spring {
   from {
     opacity: 0;
-    scale: 0.2;
-    translate: 40% 30%;
+    scale: 0.04;
+    translate: var(--spring-x) var(--spring-y);
   }
-  60% {
+  35% {
     opacity: 1;
   }
   to {
@@ -356,8 +362,26 @@
   }
 }
 .intro-spring {
-  transform-origin: 100% 100%;
-  animation: intro-spring 0.6s var(--ease-spring) both;
+  --spring-x: 22%;
+  --spring-y: 80%;
+  animation: intro-spring 1s cubic-bezier(0.2, 0.85, 0.25, 1.04) both;
+}
+@media (min-width: 64rem) {
+  .intro-spring {
+    --spring-x: 62%;
+    --spring-y: 4%;
+  }
+}
+
+/* The swirl fades and opens out as the card leaves it. */
+@keyframes intro-vortex-out {
+  to {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+.intro-vortex-out {
+  animation: intro-vortex-out 0.8s ease-out both;
 }
 
 /* The tab count lands last, bigger, with a thump, on top of the mess. */
@@ -376,5 +400,5 @@
   }
 }
 .intro-count {
-  animation: intro-thump 0.5s var(--ease-spring) both;
+  animation: intro-thump 0.5s var(--ease-spring) backwards;
 }

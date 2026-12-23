@@ -20,13 +20,15 @@ type Phase = 'mess' | 'cast' | 'work' | 'done';
 /** How long the mess builds, sits, and how long the swirl takes. */
 const BUILD_MS = 2400;
 const SIT_MS = 900;
-const CAST_MS = 1300;
+const CAST_MS = 1700;
 /** The card's steps tick one after another, then the roles pop in. */
 const STEP_MS = 560;
 const ROW_MS = 360;
 /** How long the finished card holds before the story plays again. */
 const HOLD_MS = 4800;
 const FIRST_TABS = 6;
+/** Faded tabs filling the gaps around the 8 readable ones (with the chip, they make 47). */
+const GHOSTS = 10;
 const MAX_TABS = 47;
 
 /**
@@ -48,7 +50,18 @@ const SPOTS: readonly (readonly [number, number, number])[] = [
   [10, 71, -3],
   [44, 76, 3],
   [70, 71, 6],
-  /* "+23 more tabs", then the tab count last, in the middle of it all. */
+  /* Faded tabs filling the gaps, the rest of the 47 piling up. */
+  [33, 21, 3],
+  [80, 19, -4],
+  [80, 48, 5],
+  [82, 58, -3],
+  [2, 49, -5],
+  [24, 58, 4],
+  [33, 67, -2],
+  [0, 90, 3],
+  [60, 90, -4],
+  [78, 90, 2],
+  /* "+29 more tabs", then the tab count last, in the middle of it all. */
   [30, 92, 3],
   [36, 43, -2],
 ];
@@ -62,7 +75,8 @@ function spot(index: number): CSSProperties {
     '--mx': `${x * 0.78}%`,
     '--my': `${y}%`,
     '--tilt': `${tilt}deg`,
-    '--d': `${index * 45}ms`,
+    // All of it sets off within half a second, so every piece reaches the wand before the card.
+    '--d': `${index * 18}ms`,
     '--float': `${(index % 5) * -0.7}s`,
   } as CSSProperties;
 }
@@ -105,6 +119,11 @@ export function Intro() {
     tab(6),
     file(4),
     tab(7),
+    ...Array.from({ length: GHOSTS }, (_, index) => ({
+      kind: 'ghost' as const,
+      title: '',
+      index,
+    })),
     { kind: 'more' as const, title: intro.moreTabs, index: 0 },
     { kind: 'count' as const, title: intro.tabsOpen, index: 0 },
   ];
@@ -223,8 +242,15 @@ export function Intro() {
         )}
 
         {/* The swirl at the wand's tip while the mess goes in. */}
-        {phase === 'cast' && (
-          <span aria-hidden="true" className="intro-vortex pointer-events-none absolute">
+        {/* It lingers and fades as his card grows out of it, so nothing pops. */}
+        {(phase === 'cast' || (phase === 'work' && steps < 2)) && !still && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'intro-vortex pointer-events-none absolute',
+              phase === 'work' && 'intro-vortex-out',
+            )}
+          >
             <span className="intro-vortex-ring absolute inset-0 rounded-full" />
             <span className="intro-vortex-ring intro-vortex-ring-2 absolute inset-[18%] rounded-full" />
           </span>
@@ -384,7 +410,7 @@ function MessItem({
   tabs,
 }: {
   item: {
-    kind: 'tab' | 'file' | 'expired' | 'more' | 'count';
+    kind: 'tab' | 'file' | 'expired' | 'ghost' | 'more' | 'count';
     title: string;
     index: number;
     tab?: (typeof copy.landing.intro.tabs)[number];
@@ -395,50 +421,45 @@ function MessItem({
     const { site, meta, flag } = item.tab;
     // A real browser tab with the page open under it: the site's icon, the job, its details.
     return (
-      // Two faded copies peek out behind each page: the 8 readable ones stand for all 47.
-      <span className="intro-tilt relative isolate block w-[140px] sm:w-[172px]">
-        <span className="absolute inset-0 -z-10 translate-x-2.5 translate-y-2.5 rounded-lg border border-line-soft bg-white/60" />
-        <span className="absolute inset-0 -z-10 translate-x-1.5 translate-y-1.5 rounded-lg border border-line-soft bg-white/85" />
-        <span className="block overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)]">
-          <span className="flex items-center gap-1.5 bg-paper-deep px-2 py-1 text-[0.5625rem] font-semibold text-ink-soft sm:text-[0.625rem]">
-            {flag === 'loading' ? (
-              <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-blue" />
-            ) : (
+      <span className="intro-tilt block w-[140px] overflow-hidden rounded-lg border border-line-soft bg-white shadow-[0_8px_20px_rgba(55,48,36,0.12)] sm:w-[172px]">
+        <span className="flex items-center gap-1.5 bg-paper-deep px-2 py-1 text-[0.5625rem] font-semibold text-ink-soft sm:text-[0.625rem]">
+          {flag === 'loading' ? (
+            <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-blue" />
+          ) : (
+            <span
+              className={cn(
+                'grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-bold text-white',
+                ICONS[item.index % ICONS.length],
+              )}
+            >
+              {site.charAt(0)}
+            </span>
+          )}
+          <span className="truncate">{site}</span>
+          <span className="ms-auto text-ink/30">×</span>
+        </span>
+        <span className="grid gap-0.5 px-2 py-1.5">
+          <span className="truncate text-[0.6875rem] font-semibold text-ink sm:text-xs">
+            {item.title}
+          </span>
+          <span className="flex items-center justify-between gap-1 text-[0.5625rem] text-ink-soft sm:text-[0.625rem]">
+            <span className="truncate">{meta}</span>
+            {flag && flag !== 'loading' && (
               <span
                 className={cn(
-                  'grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-bold text-white',
-                  ICONS[item.index % ICONS.length],
+                  'shrink-0 rounded-full px-1.5 py-px font-bold',
+                  flag === 'Applied?'
+                    ? 'bg-orange-soft text-danger-ink'
+                    : flag === 'Easy Apply'
+                      ? 'bg-blue/15 text-ink'
+                      : flag === 'Saved'
+                        ? 'bg-paper-deep text-ink'
+                        : 'bg-danger-ink text-white',
                 )}
               >
-                {site.charAt(0)}
+                {flag}
               </span>
             )}
-            <span className="truncate">{site}</span>
-            <span className="ms-auto text-ink/30">×</span>
-          </span>
-          <span className="grid gap-0.5 px-2 py-1.5">
-            <span className="truncate text-[0.6875rem] font-semibold text-ink sm:text-xs">
-              {item.title}
-            </span>
-            <span className="flex items-center justify-between gap-1 text-[0.5625rem] text-ink-soft sm:text-[0.625rem]">
-              <span className="truncate">{meta}</span>
-              {flag && flag !== 'loading' && (
-                <span
-                  className={cn(
-                    'shrink-0 rounded-full px-1.5 py-px font-bold',
-                    flag === 'Applied?'
-                      ? 'bg-orange-soft text-danger-ink'
-                      : flag === 'Easy Apply'
-                        ? 'bg-blue/15 text-ink'
-                        : flag === 'Saved'
-                          ? 'bg-paper-deep text-ink'
-                          : 'bg-danger-ink text-white',
-                  )}
-                >
-                  {flag}
-                </span>
-              )}
-            </span>
           </span>
         </span>
       </span>
@@ -451,6 +472,15 @@ function MessItem({
           PDF
         </span>
         {item.title}
+      </span>
+    );
+  if (item.kind === 'ghost')
+    // A tab too many to read: just its site's icon and a faded title, filling the gaps.
+    return (
+      <span className="intro-tilt intro-ghost flex h-[30px] w-[104px] items-center gap-1.5 rounded-md border border-line-soft bg-white/75 px-2 opacity-80 shadow-[0_4px_10px_rgba(55,48,36,0.08)] sm:w-[110px]">
+        <span className={cn('size-3 shrink-0 rounded-[3px]', ICONS[item.index % ICONS.length])} />
+        <span className="h-1.5 flex-1 rounded-full bg-ink/15" />
+        <span className="text-[0.5625rem] text-ink/30">×</span>
       </span>
     );
   if (item.kind === 'more')

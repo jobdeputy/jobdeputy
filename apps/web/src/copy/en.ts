@@ -283,8 +283,8 @@ export const en = {
        * titles, the way people have them open; the companies in forms and mail are made up.
        */
       tabsOpen: 'Tabs open:',
-      /** Beside the 8 pages and their stacks (2 each): the rest of the 47. */
-      moreTabs: '+23 more tabs',
+      /** Beside the 8 pages and the 10 faded tabs: the rest of the 47. */
+      moreTabs: '+29 more tabs',
       tabCounts: ['23', '31', '47'],
       clock: ['23:58', '00:04', '00:12'],
       /**
