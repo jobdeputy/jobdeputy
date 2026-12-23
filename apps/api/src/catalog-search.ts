@@ -324,6 +324,48 @@ function plainAsked(query: string): PlainAsked {
     alone,
   };
 }
+/** #840: a kind of work, after its field, and who does it. "Risk management" is no such work. */
+const WORK: readonly (readonly [RegExp, string])[] = [
+  [
+    /^(?:software|data|network|security|cloud|platform|infrastructure|systems?|quality|site reliability|reliability|machine learning|ml|ai|devops|test|automation|embedded|firmware|hardware|robotics|front ?end|back ?end) engineering$/,
+    'engineer',
+  ],
+  [
+    /^(?:software|web|mobile|ios|android|game|application|app|front ?end|back ?end|full ?stack) development$/,
+    'developer',
+  ],
+  [/^(?:product|program|project) management$/, 'manager'],
+  [/^data science$/, 'scientist'],
+  [/^(?:data|business|systems?|security) (?:analysis|analytics)$/, 'analyst'],
+  [/^(?:product|ux|ui|web|graphic|user experience|user interface) design$/, 'designer'],
+  [/^(?:systems?|network|database|linux) administration$/, 'administrator'],
+];
+const isNoField = (word: string): boolean => titleWords(word).every((w) => NO_FIELD.has(w));
+/**
+ * The search for who does that work: the level around it and the employer after "at" stay asked for
+ * ("senior data science jobs at Databricks"). Undefined when no such work is asked for, or more is:
+ * "software engineering manager", "head of data science".
+ */
+function whoDoes(query: string): string | undefined {
+  const [role = '', ...employer] = query.split(/ at /i);
+  if (/ of /i.test(role)) return undefined;
+  // "Full-stack" is "full stack".
+  const words = withoutLinks(role)
+    .toLowerCase()
+    .split(/[\s-]+/);
+  const last = words.findLastIndex((word) => !isNoField(word));
+  // "Full" is no field in "full time", and is one in "full stack".
+  for (let from = 0; from < last; from += 1) {
+    const work = words.slice(from, last + 1).join(' ');
+    const as = WORK.find(([names]) => names.test(work))?.[1];
+    if (as !== undefined) {
+      const asked = [...words.slice(0, last), as, ...words.slice(last + 1)].join(' ');
+      return [asked, ...employer].join(' at ');
+    }
+    if (!isNoField(words[from] ?? '')) return undefined;
+  }
+  return undefined;
+}
 const unlinked = (words: readonly string[]): string[] => words.filter((word) => !LINKS.has(word));
 /** One word, give or take its ending: "engineer" and "engineering", but not "data" and "datacenter". */
 const sameWord = (have: string, asked: string): boolean => {
@@ -544,87 +586,107 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     );
     if (wantedCountries.length === 0) return { jobs: [], total: 0, countries };
 
-    const typed = (search.query ?? '').replace(SEVERAL, '$1');
-    const words = titleWords(typed);
-    const query = queryWithoutFillers(typed);
-    const plain = plainAsked(typed);
-    // #827: a developer is an engineer in the spellings too: "golang developer" finds "Engineer (Go)".
-    const swapped = plain.alone
-      ? query
-      : query.replace(/\b(?:developer|engineer)\b/gi, (word) =>
-          word.toLowerCase() === 'developer' ? 'engineer' : 'developer',
-        );
-    const readings = [query, ...(swapped === query ? [] : [swapped])].flatMap((text) =>
-      SPELLINGS.map((_, at) => ({ text, at })),
-    );
-    const spelledQueries = readings.map(({ text, at }) => {
-      const asked = spelledWords(text, at);
-      // What a spelling writes as two words stays together in the title: "sysadmin" is no
-      // "Office Administrator" at "Cisco Systems".
-      const pairs = asked.flatMap((word, i) => {
-        const next = asked[i + 1];
-        if (!next || !together(`${word} ${next}`, at)) return [];
-        // Both written out by the person: a title that has both itself may have them apart.
-        const own = words.includes(word) && words.includes(next);
-        return [{ word, next, own: own && !/^(?:systems|cyber)$/.test(word) }];
+    /** Which jobs have the words of a search, and how well their titles do. */
+    const reader = (typed: string) => {
+      const words = titleWords(typed);
+      const query = queryWithoutFillers(typed);
+      const plain = plainAsked(typed);
+      // #827: a developer is an engineer in the spellings too: "golang developer" finds "Engineer (Go)".
+      const swapped = plain.alone
+        ? query
+        : query.replace(/\b(?:developer|engineer)\b/gi, (word) =>
+            word.toLowerCase() === 'developer' ? 'engineer' : 'developer',
+          );
+      const readings = [query, ...(swapped === query ? [] : [swapped])].flatMap((text) =>
+        SPELLINGS.map((_, at) => ({ text, at })),
+      );
+      const spelledQueries = readings.map(({ text, at }) => {
+        const asked = spelledWords(text, at);
+        // What a spelling writes as two words stays together in the title: "sysadmin" is no
+        // "Office Administrator" at "Cisco Systems".
+        const pairs = asked.flatMap((word, i) => {
+          const next = asked[i + 1];
+          if (!next || !together(`${word} ${next}`, at)) return [];
+          // Both written out by the person: a title that has both itself may have them apart.
+          const own = words.includes(word) && words.includes(next);
+          return [{ word, next, own: own && !/^(?:systems|cyber)$/.test(word) }];
+        });
+        return { asked, pairs, at, asTyped: text === query };
       });
-      return { asked, pairs, at, asTyped: text === query };
-    });
-    /** Whether the title has the words in a spelling that `allowed` lets it be read in. */
-    const inOther = (
-      { title, spelled, text }: Kept,
-      company: boolean,
-      allowed: (reading: (typeof spelledQueries)[number]) => boolean = () => true,
-    ) =>
-      spelledQueries.some((reading) => {
-        const { asked, pairs, at } = reading;
-        const other = spelled[at] ?? title;
-        return (
-          // "and" alone asks for a word this reading leaves out.
-          (asked.length > 0 || words.length === 0) &&
-          pairs.every(
-            ({ word, next, own }) =>
-              (own && holds(title, [word, next])) ||
-              other.some((w, i) => w === word && other[i + 1]?.startsWith(next)),
-          ) &&
-          holds(company ? [...other, ...text.slice(title.length)] : other, asked) &&
-          allowed(reading)
-        );
-      });
-    // As written first: the other spellings only add jobs.
-    const inTitle = (have: Kept) =>
-      holds(have.title, words) || inOther(have, false, ({ asTyped }) => asTyped);
-    // #809: last, the same words written another way.
-    const readsPlain = (have: Kept, where: 'title' | 'text', asked: PlainAsked) =>
-      holdsPlain(have[where], asked.words) ||
-      (!asked.alone && holdsPlain(have.plain?.[where] ?? [], asked.words));
-    const isPlain = (have: Kept, where: 'title' | 'text') =>
-      plain.words.length > 0 && readsPlain(have, where, plain);
-    // #835: each employer's name is compared once a search; the other words are the title's.
-    const typedWords = searchWords(withoutLinks(typed));
-    const besideNames = new Map<string, PlainAsked | undefined>();
-    const isAtEmployer = (have: Kept): boolean => {
-      const { companyName } = have.job;
-      if (!besideNames.has(companyName)) {
-        const name = searchWords(companyName);
-        // "homedepot" is The Home Depot too.
-        const rest =
-          besideName(typedWords, name) ??
-          (name[0] === 'the' ? besideName(typedWords, name.slice(1)) : undefined);
-        // A field is named, by the employer: "Core Weave developer" is its engineers too.
-        besideNames.set(companyName, rest && { words: plainWords(rest.join(' ')), alone: false });
-      }
-      const rest = besideNames.get(companyName);
-      return rest !== undefined && readsPlain(have, 'title', rest);
+      /** Whether the title has the words in a spelling that `allowed` lets it be read in. */
+      const inOther = (
+        { title, spelled, text }: Kept,
+        company: boolean,
+        allowed: (reading: (typeof spelledQueries)[number]) => boolean = () => true,
+      ) =>
+        spelledQueries.some((reading) => {
+          const { asked, pairs, at } = reading;
+          const other = spelled[at] ?? title;
+          return (
+            // "and" alone asks for a word this reading leaves out.
+            (asked.length > 0 || words.length === 0) &&
+            pairs.every(
+              ({ word, next, own }) =>
+                (own && holds(title, [word, next])) ||
+                other.some((w, i) => w === word && other[i + 1]?.startsWith(next)),
+            ) &&
+            holds(company ? [...other, ...text.slice(title.length)] : other, asked) &&
+            allowed(reading)
+          );
+        });
+      // As written first: the other spellings only add jobs.
+      const inTitle = (have: Kept) =>
+        holds(have.title, words) || inOther(have, false, ({ asTyped }) => asTyped);
+      // #809: last, the same words written another way.
+      const readsPlain = (have: Kept, where: 'title' | 'text', asked: PlainAsked) =>
+        holdsPlain(have[where], asked.words) ||
+        (!asked.alone && holdsPlain(have.plain?.[where] ?? [], asked.words));
+      const isPlain = (have: Kept, where: 'title' | 'text') =>
+        plain.words.length > 0 && readsPlain(have, where, plain);
+      // #835: each employer's name is compared once a search; the other words are the title's.
+      const typedWords = searchWords(withoutLinks(typed));
+      const besideNames = new Map<string, PlainAsked | undefined>();
+      const isAtEmployer = (have: Kept): boolean => {
+        const { companyName } = have.job;
+        if (!besideNames.has(companyName)) {
+          const name = searchWords(companyName);
+          // "homedepot" is The Home Depot too.
+          const rest =
+            besideName(typedWords, name) ??
+            (name[0] === 'the' ? besideName(typedWords, name.slice(1)) : undefined);
+          // A field is named, by the employer: "Core Weave developer" is its engineers too.
+          besideNames.set(companyName, rest && { words: plainWords(rest.join(' ')), alone: false });
+        }
+        const rest = besideNames.get(companyName);
+        return rest !== undefined && readsPlain(have, 'title', rest);
+      };
+      const isRole = (have: Kept) =>
+        words.length === 0 ||
+        inARow(have.title, words) ||
+        // Without linking words on either side: "VP of Engineering" for "vp engineering".
+        inARow(unlinked(have.title), plain.words) ||
+        (!plain.alone && inARow(unlinked(have.plain?.title ?? []), plain.words)) ||
+        // "Hospice RN" for "registered nurse".
+        inOther(have, false, ({ at, asked }) => inARow(have.spelled[at] ?? have.title, asked));
+      const hasWords = (have: Kept) =>
+        holds(have.text, words) ||
+        isPlain(have, 'text') ||
+        isAtEmployer(have) ||
+        inOther(have, true, ({ at }) => {
+          const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
+          return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
+        });
+      /** The words side by side, in either wording; apart, as asked for; written another way; no title. */
+      const rank = (have: Kept): 0 | 1 | 2 | 3 =>
+        isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
+      return { hasWords, rank };
     };
-    const isRole = (have: Kept) =>
-      words.length === 0 ||
-      inARow(have.title, words) ||
-      // Without linking words on either side: "VP of Engineering" for "vp engineering".
-      inARow(unlinked(have.title), plain.words) ||
-      (!plain.alone && inARow(unlinked(have.plain?.title ?? []), plain.words)) ||
-      // "Hospice RN" for "registered nurse".
-      inOther(have, false, ({ at, asked }) => inARow(have.spelled[at] ?? have.title, asked));
+    const typed = (search.query ?? '').replace(SEVERAL, '$1');
+    const asTyped = reader(typed);
+    // #840: "data science" is a data scientist's too: that search is read as well.
+    const doer = whoDoes(typed);
+    const doing = doer === undefined ? undefined : reader(doer);
+    const hasWords = (have: Kept) => asTyped.hasWords(have) || doing?.hasWords(have) === true;
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
@@ -663,14 +725,6 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
           })
         : undefined,
     );
-    const hasWords = (have: Kept) =>
-      holds(have.text, words) ||
-      isPlain(have, 'text') ||
-      isAtEmployer(have) ||
-      inOther(have, true, ({ at }) => {
-        const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
-        return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
-      });
     const matches = (have: Kept) => {
       const { job, facts } = have;
       return (
@@ -733,13 +787,15 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const named = ({ job, facts }: Kept) => (byTitle?.({ ...job, ...facts }).wordsOnly ? 1 : 0);
     // The role's words side by side, then every word in the title, then the titles that name the role, then the newest; the link
     // settles a tie, so pages hold still.
+    const inTitle = (have: Kept): number =>
+      Math.min(2 * asTyped.rank(have), doing === undefined ? Infinity : 2 * doing.rank(have) + 1);
     const ranked = found
       .map((entry) => ({
         entry,
         pay: pay(entry),
-        // The words side by side, in either wording: "Data Engineer" before "Network Engineer, Data
-        // Center". Then apart, as asked for and written another way; then only with the company's name.
-        inTitle: isRole(entry) ? 0 : inTitle(entry) ? 1 : isPlain(entry, 'title') ? 2 : 3,
+        // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
+        // then only with the company's name. Who does the work (#840) comes right after its name.
+        inTitle: inTitle(entry),
         named: named(entry),
       }))
       .sort(
