@@ -732,6 +732,7 @@ describe('a place first (#950)', () => {
   });
 
   it('reads "seattle jobs" as any job there, with the other filters', () => {
+    expect(readWish('seattle careers', ['US'])).toEqual(readWish('seattle jobs', ['US']));
     const { call, understood } = readWish('remote seattle jobs', ['US']);
     expect(call.query).toBeUndefined();
     expect(understood).toEqual({ remote: true, place: 'Seattle' });

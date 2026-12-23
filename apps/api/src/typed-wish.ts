@@ -106,7 +106,7 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
 
 /** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
 const NO_WORK = new Set(
-  'job jobs role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+  'job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
     ' ',
   ),
 );
