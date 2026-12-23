@@ -13,7 +13,7 @@ const NO_EXPERIENCE =
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?)\\b)';
 const CONTRACTS =
-  '(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
+  '(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
 /** Every one said: "C2C or 1099", "fresher graduate". */
 const all = (words: string) =>
   new RegExp(`,? ?\\b${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`, 'gi');
@@ -22,6 +22,11 @@ const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
 /** "W2" says nothing of the job itself. */
 const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b(?: only\\b)?)`);
 const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
+/** "No C2C or 1099", "no freshers": left out, and not asked for. */
+const RULED_OUT = new RegExp(
+  `,? ?\\b(?:no|not|without) (?:${CONTRACTS}|w-?2\\b|${STARTERS})(?: ?(?:or |/|, ?|and )(?:no )?(?:${CONTRACTS}|w-?2\\b|${STARTERS})){0,3}`,
+  'gi',
+);
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
   /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
@@ -38,7 +43,13 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  * or nothing else.
  */
 export function widened(query: string): string | undefined {
-  let line = query;
+  // The search reads no brackets either: "engineer (no C2C)".
+  const typed = query
+    .replace(/[()[\]]/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  let line = typed;
   /** Takes the words out, and says whether there were any. */
   const take = (words: RegExp): boolean => {
     const left = line.replace(words, ' ');
@@ -48,6 +59,7 @@ export function widened(query: string): string | undefined {
   };
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
+  take(RULED_OUT);
   const isNew = [take(NO_EXPERIENCE), take(STARTER)].includes(true);
   const isContract = ON_CONTRACT.test(line);
   take(HIRED_AS);
@@ -76,7 +88,7 @@ export function widened(query: string): string | undefined {
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
-  if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
+  if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
   return [line, isNew && 'entry level', isContract && 'contract'].filter(Boolean).join(' ');
 }
