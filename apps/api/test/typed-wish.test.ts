@@ -745,6 +745,8 @@ describe('a place first (#950)', () => {
     'texas instruments software engineer',
     'washington post data engineer',
     'phoenix developer',
+    'georgia tech jobs',
+    'Virginia Tech careers',
     'mobile developer',
     'it jobs',
     'qa engineer',

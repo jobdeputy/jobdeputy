@@ -443,6 +443,9 @@ function placePair(
 
 /** Read at the start without "in", before a job: not "IT", "QA", "ML" or "PR", the work itself. */
 const LEAD_CODE = /^(?:ny|nj|ca|tx|wa|fl|il|va|nc|mi|oh|dc|ma|az|ga|la|sf|us)$/i;
+/** Universities, which hire too: "Georgia Tech jobs". */
+const IS_SCHOOL =
+  /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
 /** Places that are a field of work too: "mobile developer" is not in Alabama. */
 const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
 /** What may follow a place at the start: "staff software engineer intern", "tech jobs". */
@@ -466,6 +469,7 @@ function leadingPlace(
   home: readonly string[],
 ): { rest: string; place: NamedAs } | undefined {
   const levels = new RegExp(`^(?:${LEVEL} )+`, 'i').exec(text)?.[0] ?? '';
+  if (IS_SCHOOL.test(text)) return undefined;
   const words = text.slice(levels.length).replace(/^in /i, '').split(' ');
   // The longest first: "New York City" before "New York".
   for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
