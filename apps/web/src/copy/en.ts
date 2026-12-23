@@ -4764,6 +4764,7 @@ export const en = {
       ready: ['Got it. Now pick a design.', 'Résumé in'],
       done: ['Here it is. Edit anything.', 'Laid out'],
       problem: ['I couldn’t read that one.', 'Stuck'],
+      working: ['Laying it out…', 'Working'],
     },
     stepResume: 'Your résumé (optional)',
     drop: 'Drop your résumé here or',
@@ -4856,25 +4857,78 @@ export const en = {
       name: 'Sam Example',
       heading: 'EXPERIENCE',
     },
+    /** The deputy's log while he lays the résumé out, with its own findings. */
+    log: {
+      label: 'What your deputy is doing',
+      read: 'Read {lines} lines from your résumé',
+      sample: 'Opened the sample résumé',
+      name: 'Found the name: {name}',
+      contact: 'Found {count} contact details',
+      sections: 'Found {count} sections: {names}',
+      entries: 'Found {entries} entries and {bullets} bullets',
+      layout: 'Laid it out in {design}',
+    },
+    thinkEyebrow: 'Inside your deputy',
+    thinkTitle: 'How your deputy builds your résumé',
+    thinkLine:
+      'He finds the parts of your résumé and puts each where an ATS looks. Here’s an example.',
+    think: [
+      {
+        label: 'Reads',
+        title: 'Your résumé’s text',
+        items: [
+          'SAM EXAMPLE',
+          'sam@example.com · Austin, TX',
+          'WORK HISTORY',
+          '- Built the tracking API…',
+        ],
+      },
+      {
+        label: 'Picks out',
+        title: 'Its parts',
+        items: [
+          'Name: Sam Example',
+          'Contact: email and city',
+          'Section: Work history, 2 roles',
+          '4 bullets, 2 date ranges',
+        ],
+      },
+      {
+        label: 'Lays out',
+        title: 'A clean template',
+        items: [
+          'The name in your design',
+          'Standard headings an ATS knows',
+          'Dates on their own line',
+          'One column of real text',
+        ],
+      },
+    ],
+    thinkNote: 'Your words, rearranged on your device. Nothing added, nothing sent.',
     moreEyebrow: 'After the template',
     moreTitle: 'Your deputy can do more',
     moreLine:
-      'This template is one small job. Sign up free and your deputy does the rest of the hunt.',
+      'A clean résumé is the base. Sign up free and your deputy tailors it to every job it finds.',
     more: [
       {
-        title: 'Finds jobs that fit',
+        title: 'Tailored to each job',
+        line: 'One version per job, led by the skills it asks for. Never a skill you don’t have.',
+      },
+      {
+        title: 'Scored before you send',
+        line: 'Each version gets its ATS match score, so you know where you stand.',
+      },
+      {
+        title: 'Jobs to send it to',
         line: 'Reads the careers pages you give it and keeps the best roles at each company.',
       },
-      {
-        title: 'Tailors your résumé',
-        line: 'A version for each job, with its ATS score. Only skills you really have.',
-      },
-      {
-        title: 'Fills in applications',
-        line: 'Your deputy fills the form. You check it and click Submit.',
-      },
     ],
-    moreScenes: { top: 'Top 3 roles', tailored: 'Tailored', submit: 'Submit' },
+    moreScenes: {
+      top: 'Top 3 roles',
+      tailored: 'Tailored',
+      submit: 'Submit',
+      versions: ['Acme', 'Globex', 'Initech'],
+    },
     moreLink: 'See all features',
     getStarted: 'Get started free',
     faqTitle: 'Questions',
@@ -4916,6 +4970,7 @@ export const en = {
       done: ['Here’s your draft. Fill the gaps.', 'Draft ready'],
       limit: ['Sign up free and I’ll keep writing.', 'Free letters used'],
       problem: ['I couldn’t read that one.', 'Stuck'],
+      working: ['Writing your letter…', 'Working'],
     },
     stepResume: 'Your résumé',
     drop: 'Drop your résumé here or',
@@ -5057,25 +5112,82 @@ export const en = {
       letter: 'Dear Hiring Manager,',
       gap: '[Your line here]',
     },
+    /** The deputy's log while he writes, with this résumé's and post's own findings. */
+    log: {
+      label: 'What your deputy is doing',
+      read: 'Read {words} words from your résumé',
+      role: 'Found the role: {role}',
+      roleNone: 'No job title in the post: left a gap',
+      company: 'Found the company: {company}',
+      companyNone: 'No company in the post: left a gap',
+      matched: 'Matched {matched} of {asked} skills the job asks for',
+      quoted: 'Backed {count} of them with your own lines',
+      gap: 'Left a gap for {skill}: it isn’t on your résumé',
+      noGap: 'Every required skill is on your résumé',
+      tone: 'Wrote it in the {tone} tone',
+    },
+    thinkEyebrow: 'Inside your deputy',
+    thinkTitle: 'How your deputy writes your letter',
+    thinkLine: 'Every sentence comes from the job post or your résumé. Here’s an example.',
+    think: [
+      {
+        label: 'Reads',
+        title: 'The post and your résumé',
+        items: [
+          '“Acme is hiring a Backend Engineer”',
+          'Required: TypeScript, AWS, Kubernetes',
+          '“Built the tracking API in TypeScript…”',
+          '“Moved batch jobs to AWS Lambda…”',
+        ],
+      },
+      {
+        label: 'Picks out',
+        title: 'What matters for this job',
+        items: [
+          'Role: Backend Engineer',
+          'Company: Acme',
+          'Proven: TypeScript, AWS',
+          'Not on your résumé: Kubernetes',
+        ],
+      },
+      {
+        label: 'Writes',
+        title: 'A letter that proves it',
+        items: [
+          'Names the role and Acme first',
+          'Quotes your TypeScript line',
+          'Leaves [Kubernetes] for you',
+          'Signs with your name',
+        ],
+      },
+    ],
+    thinkNote:
+      'Fixed rules on your device, no AI. Your deputy never claims a skill your résumé doesn’t show.',
     moreEyebrow: 'After the letter',
     moreTitle: 'Your deputy can do more',
     moreLine:
-      'This letter is one small job. Sign up free and your deputy does the rest of the hunt.',
+      'One letter is a start. Sign up free and your deputy writes one for every job it finds, with a résumé to match.',
     more: [
       {
-        title: 'Finds jobs that fit',
-        line: 'Reads the careers pages you give it and keeps the best roles at each company.',
+        title: 'A letter for every job',
+        line: 'With AI on your own key, written for each role it finds. Still only what’s true.',
       },
       {
-        title: 'Tailors your résumé',
-        line: 'A version for each job, with its ATS score. Only skills you really have.',
+        title: 'A résumé to match',
+        line: 'The same job gets a tailored résumé, with its ATS score.',
       },
       {
-        title: 'Fills in applications',
-        line: 'Your deputy fills the form. You check it and click Submit.',
+        title: 'Both sent together',
+        line: 'The extension attaches the letter and résumé. You click Submit.',
       },
     ],
-    moreScenes: { top: 'Top 3 roles', tailored: 'Tailored', submit: 'Submit' },
+    moreScenes: {
+      top: 'Top 3 roles',
+      tailored: 'Tailored',
+      submit: 'Submit',
+      letter: 'Dear Acme team,',
+      written: 'Written for you',
+    },
     moreLink: 'See all features',
     faqTitle: 'Questions',
     faq: [

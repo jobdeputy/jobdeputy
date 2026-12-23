@@ -86,6 +86,11 @@ export interface DraftFacts {
   matched: string[];
   /** The first required skill the résumé doesn't name. */
   missing: string | null;
+  /** For the deputy's log: how many skills the post asks for, and the résumé's words. */
+  asked: number;
+  words: number;
+  /** The skills the letter backs with the résumé's own line. */
+  quoted: string[];
 }
 
 export interface Draft {
@@ -142,12 +147,48 @@ const COMPANY_PATTERNS: RegExp[] = [
   /^(?:company|employer|organi[sz]ation)\s*[:：]\s*(.{2,60})$/im,
   /^about\s+(?!the role|the job|you|us\b|this)([\p{Lu}][\p{L}\d&.'’ -]{1,50}?)\s*[:：]?$/imu,
   /^([\p{Lu}][\p{L}\d&.'’-]*(?: [\p{Lu}][\p{L}\d&.'’-]*){0,3}) is (?:a|an|the|hiring|building|on a mission)\b/mu,
-  /\b(?:join|at)\s+([\p{Lu}][\p{L}\d&.'’-]*(?: [\p{Lu}][\p{L}\d&.'’-]*){0,3})(?=[,.!]|\s(?:as|and|we|to|in|where|is)\b)/u,
+  /\b(?:[Jj]oin|at)\s+([\p{Lu}][\p{L}\d&.'’-]*(?: [\p{Lu}][\p{L}\d&.'’-]*){0,3})(?=[,.!]|\s(?:as|and|we|to|in|where|is)\b)/u,
 ];
 const NOT_COMPANY = /^(the|our|a|an|we|you|this|team|remote|london|new york|home)$/i;
 
+/**
+ * The role as the post states it: "Job title: …", "hiring a …", "join us as a …", or a short
+ * title-case first line. Only when the keyword list (`jobKeywords`) knows no title.
+ */
+const ROLE_PATTERNS: RegExp[] = [
+  /^(?:job title|title|role|position)\s*[:：]\s*(.{2,80})$/im,
+  /\b(?:hiring|looking for|seeking)\s+(?:an?|our next|a new)\s+([\p{Lu}][\p{L}\d/&+.'’ -]{2,60}?)(?=\s+(?:to|who|with|in|at|for|on)\b|[,.!\n]|$)/mu,
+  /\b(?:join (?:us|our team|the team) as)\s+(?:an?\s+)?([\p{Lu}][\p{L}\d/&+.'’ -]{2,60}?)(?=[,.!\n]|\s(?:and|to|in|at)\b|$)/mu,
+];
+const FIRST_LINE_ROLE =
+  /^(?:senior |junior |lead |staff |principal )?[\p{Lu}][\p{L}/&+.'’-]*(?: [\p{Lu}][\p{L}/&+.'’-]*){0,4}$/u;
+
+function roleIn(post: string): string | null {
+  const [labelled, ...others] = ROLE_PATTERNS;
+  const stated = labelled
+    ?.exec(post)?.[1]
+    ?.trim()
+    .replace(/[.,:;]+$/, '');
+  if (stated) return stated;
+  const known = jobKeywords(post).find((k) => k.kind === 'title')?.term;
+  if (known) return known;
+  for (const re of others) {
+    const found = re
+      .exec(post)?.[1]
+      ?.trim()
+      .replace(/[.,:;]+$/, '');
+    if (found) return found;
+  }
+  const first =
+    post
+      .split(/\r?\n/)
+      .find((l) => l.trim())
+      ?.trim() ?? '';
+  return first.length <= 50 && FIRST_LINE_ROLE.test(first) ? first : null;
+}
+
 function postFacts(post: string) {
-  const role = jobKeywords(post).find((k) => k.kind === 'title')?.term ?? null;
+  const role = roleIn(post.slice(0, MAX_ATS_TEXT));
   let company: string | null = null;
   for (const re of COMPANY_PATTERNS) {
     const found = re
@@ -198,19 +239,31 @@ export function draftLetter(
   const ordered = [...asked.filter((k) => k.required), ...asked.filter((k) => !k.required)];
   const matched = ordered.filter((k) => index.has(k.term)).map((k) => k.term);
   const missing = ordered.find((k) => k.required && !index.has(k.term))?.term ?? null;
-  const facts: DraftFacts = { ...person, role, company, matched, missing };
 
   const slot = { role: role ?? gaps.role, company: company ?? gaps.company };
   const resumeLines = bullets(resume);
   const quoted: string[] = [];
+  const proven: string[] = [];
   const listed: string[] = [];
   const shape = TONE_SHAPES[toneId];
   for (const skill of matched.slice(0, shape.skills)) {
     const evidence = evidenceFor(skill, resumeLines);
-    if (evidence) quoted.push(fillSlots(tone.skill, { skill, evidence }));
-    else listed.push(skill);
+    if (evidence) {
+      quoted.push(fillSlots(tone.skill, { skill, evidence }));
+      proven.push(skill);
+    } else listed.push(skill);
   }
   if (listed.length > 0) quoted.push(fillSlots(tone.skillsListed, { skills: listed.join(', ') }));
+  const facts: DraftFacts = {
+    ...person,
+    role,
+    company,
+    matched,
+    missing,
+    asked: ordered.length,
+    words: resume.split(/\s+/).filter(Boolean).length,
+    quoted: proven,
+  };
 
   const sentences: Record<Part, string[]> = {
     opening: [fillSlots(tone.opening, slot)],

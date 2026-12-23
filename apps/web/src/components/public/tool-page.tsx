@@ -337,6 +337,131 @@ export function ResumeDrop({
   );
 }
 
+/** One line of the deputy's log while he works (all at once under reduced motion). */
+export const LOG_STEP_MS = 650;
+
+/**
+ * The deputy's live log while he works (#561; #773, #602 too): each line comes in with a
+ * spinner, then ticks as the next starts. The lines carry this résumé's own numbers, so the
+ * visitor sees what he really found, not a canned animation.
+ */
+export function AgentLog({
+  label,
+  lines,
+  still,
+}: {
+  label: string;
+  lines: readonly string[];
+  still: boolean;
+}) {
+  const [shown, setShown] = useState(still ? lines.length : 1);
+  useEffect(() => {
+    if (still || shown >= lines.length) return;
+    const t = window.setTimeout(() => setShown((n) => n + 1), LOG_STEP_MS);
+    return () => window.clearTimeout(t);
+  }, [shown, lines.length, still]);
+  return (
+    <ol
+      aria-label={label}
+      className="m-0 grid list-none gap-2 rounded-[18px] bg-ink p-4 font-mono text-[0.8125rem] text-paper/90"
+    >
+      {lines.slice(0, shown).map((line, i) => {
+        const doing = i === shown - 1 && !still;
+        return (
+          <li key={line} className="motion-safe:animate-fade-in flex items-center gap-2.5">
+            {doing ? (
+              <span
+                aria-hidden="true"
+                className="size-3.5 shrink-0 animate-spinner rounded-full border-2 border-paper/25 border-t-green"
+              />
+            ) : (
+              <span aria-hidden="true" className="w-3.5 shrink-0 text-center text-green">
+                ✓
+              </span>
+            )}
+            {line}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/**
+ * The page's own "how the deputy thinks" (#773, #602): what he reads, what he picks out, and
+ * what he makes of it, as three linked cards with a real example. Each tool fills it with its
+ * own job, so the pages share a look but not their words.
+ */
+export function DeputyThinks({
+  id,
+  text,
+}: {
+  id: string;
+  text: {
+    thinkEyebrow: string;
+    thinkTitle: string;
+    thinkLine: string;
+    think: readonly { label: string; title: string; items: readonly string[] }[];
+    thinkNote: string;
+  };
+}) {
+  return (
+    <section aria-labelledby={id} className="grid gap-8">
+      <SectionHead
+        id={id}
+        eyebrow={text.thinkEyebrow}
+        title={text.thinkTitle}
+        line={text.thinkLine}
+      />
+      <ol className="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
+        {text.think.map((column, index) => (
+          <li
+            key={column.title}
+            className="relative grid content-start gap-3 rounded-3xl border border-line-soft bg-white p-5 shadow-[0_12px_40px_rgba(55,48,36,0.08)]"
+          >
+            <p className="m-0 flex items-center gap-2 text-xs font-bold">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'grid size-7 place-items-center rounded-full text-[1.1875rem] leading-none',
+                  HOW_DOTS[index],
+                )}
+              >
+                {index + 1}
+              </span>
+              <span className={cn('rounded-full px-2.5 py-1 text-ink', HOW_TINTS[index])}>
+                {column.label}
+              </span>
+            </p>
+            <h3 className="m-0 font-display text-[1.375rem] leading-tight font-normal tracking-[-0.02em]">
+              {column.title}
+            </h3>
+            <ul className="m-0 grid list-none gap-1.5 rounded-2xl bg-paper p-3 font-mono text-[0.75rem] text-ink/80">
+              {column.items.map((item) => (
+                <li key={item} className="flex gap-2">
+                  <span aria-hidden="true" className="text-green-ink">
+                    {index === 2 ? '✎' : '›'}
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+            {index < 2 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1/2 -right-4 z-10 hidden size-7 -translate-y-1/2 place-items-center rounded-full bg-ink text-sm text-paper md:grid"
+              >
+                →
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="m-0 text-center text-sm text-muted-foreground">{text.thinkNote}</p>
+    </section>
+  );
+}
+
 /** The card a tool shows when its free uses are spent: the existing sign-up, on the ink. */
 export function LimitCard({
   id,
@@ -626,11 +751,14 @@ export function DeputyMore({
   text,
   signedIn,
   onSignUp,
+  scenes,
 }: {
   id: string;
   text: MoreText;
   signedIn: boolean;
   onSignUp: (mode: AuthMode) => void;
+  /** Each card's scene: a page's own, or a shared one by its number (jobs, score, submit). */
+  scenes?: readonly (ComponentType | 0 | 1 | 2)[];
 }) {
   // The three cards pop up one by one, the first time the section scrolls into view.
   const list = useRef<HTMLOListElement>(null);
@@ -713,7 +841,14 @@ export function DeputyMore({
                 HOW_PANELS_DARK[index],
               )}
             >
-              <MoreScene index={index} scenes={text.moreScenes} />
+              {(() => {
+                const scene = scenes?.[index] ?? index;
+                if (typeof scene === 'number') {
+                  return <MoreScene index={scene} scenes={text.moreScenes} />;
+                }
+                const Scene = scene;
+                return <Scene />;
+              })()}
             </div>
             <span
               aria-hidden="true"

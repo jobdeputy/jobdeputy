@@ -5,11 +5,13 @@ import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx
 import { AtsDeputy, type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
 import { atsFaqData } from '@/components/public/page-head.ts';
 import {
+  AgentLog,
   DeputyMore,
   FeatureCards,
   FileGlyph,
   HowSteps,
   LimitCard,
+  LOG_STEP_MS,
   ResumeDrop,
   StepTitle,
   ToolFaq,
@@ -54,8 +56,7 @@ import { cn } from '@/lib/utils.ts';
 const text = copy.atsPage;
 
 /** How long the deputy reads before the result shows (at once under reduced motion). */
-/** One line of the deputy's log while he checks (all at once under reduced motion). */
-const LOG_STEP_MS = 650;
+
 /** The check waiting for a sign-up: kept in this tab only, then run once back, signed in. */
 const PENDING = 'jobdeputy.ats-pending';
 export const ATS_PAGE_PATH = '/ats-checker';
@@ -810,41 +811,6 @@ function logOf(resume: Resume, report: AtsReport): string[] {
   return lines;
 }
 
-/** The log as it runs: each line comes in with a spinner, then ticks as the next starts. */
-function AgentLog({ lines, still }: { lines: string[]; still: boolean }) {
-  const [shown, setShown] = useState(still ? lines.length : 1);
-  useEffect(() => {
-    if (still || shown >= lines.length) return;
-    const t = window.setTimeout(() => setShown((n) => n + 1), LOG_STEP_MS);
-    return () => window.clearTimeout(t);
-  }, [shown, lines.length, still]);
-  return (
-    <ol
-      aria-label={text.log.label}
-      className="m-0 grid list-none gap-2 rounded-[18px] bg-ink p-4 font-mono text-[0.8125rem] text-paper/90"
-    >
-      {lines.slice(0, shown).map((line, i) => {
-        const doing = i === shown - 1 && !still;
-        return (
-          <li key={line} className="motion-safe:animate-fade-in flex items-center gap-2.5">
-            {doing ? (
-              <span
-                aria-hidden="true"
-                className="size-3.5 shrink-0 animate-spinner rounded-full border-2 border-paper/25 border-t-green"
-              />
-            ) : (
-              <span aria-hidden="true" className="w-3.5 shrink-0 text-center text-green">
-                ✓
-              </span>
-            )}
-            {line}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 /**
  * #561: the free ATS checker (`/ats-checker`), tool first. The résumé is read on the device
  * (lib/ats-file.ts) and checked there (lib/ats-check.ts, lib/ats-view.ts): nothing in it is sent.
@@ -1076,7 +1042,7 @@ export function AtsCheckerPage({
                 className="min-h-24 w-full rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] outline-none placeholder:text-muted-foreground focus:border-green focus:bg-white focus:shadow-[0_0_0_4px_var(--color-green-wash)]"
               />
             </div>
-            {checking && <AgentLog lines={log} still={still} />}
+            {checking && <AgentLog label={text.log.label} lines={log} still={still} />}
             <div className="grid gap-2">
               <Button
                 type="submit"

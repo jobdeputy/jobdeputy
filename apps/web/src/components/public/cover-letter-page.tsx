@@ -10,12 +10,15 @@ import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
+  AgentLog,
   Choice,
   DeputyMore,
+  DeputyThinks,
   FeatureCards,
   FileGlyph,
   HowSteps,
   LimitCard,
+  LOG_STEP_MS,
   ResumeDrop,
   StepTitle,
   ToolFaq,
@@ -36,6 +39,7 @@ import {
   type Tone,
   usedCoverLetters,
 } from '@/lib/cover-letter-draft.ts';
+import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.coverLetterPage;
@@ -50,6 +54,7 @@ const POSE: Record<Moment, PandaPose> = {
   done: 'magic',
   limit: 'apply',
   problem: 'pending',
+  working: 'search',
 };
 type Pending = { resume: string; resumeName: string; job: string };
 
@@ -203,6 +208,38 @@ function LetterScene() {
   );
 }
 
+/** The deputy's log for this letter: what he really found in this résumé and post. */
+function logOf(draft: Draft, toneName: string): string[] {
+  const f = draft.facts;
+  const log = text.log;
+  return [
+    fill(log.read, { words: String(f.words) }),
+    f.role ? fill(log.role, { role: f.role }) : log.roleNone,
+    f.company ? fill(log.company, { company: f.company }) : log.companyNone,
+    fill(log.matched, { matched: String(f.matched.length), asked: String(f.asked) }),
+    ...(f.quoted.length > 0 ? [fill(log.quoted, { count: String(f.quoted.length) })] : []),
+    f.missing ? fill(log.gap, { skill: f.missing }) : log.noGap,
+    fill(log.tone, { tone: toneName }),
+  ];
+}
+
+/** The band's first scene: a letter written for one job (decorative). */
+function WrittenScene() {
+  return (
+    <div className="grid w-full gap-1.5 rounded-lg bg-white p-2.5 shadow-sm">
+      <span className="flex items-center justify-between gap-2 text-[0.6875rem] font-semibold text-ink">
+        {text.moreScenes.letter}
+        <span className="rounded-full bg-green-wash px-1.5 whitespace-nowrap text-green-ink">
+          {text.moreScenes.written}
+        </span>
+      </span>
+      <span className="h-1.5 rounded-full bg-ink/10" />
+      <span className="h-1.5 w-4/5 rounded-full bg-ink/10" />
+      <span className="h-1.5 w-3/5 rounded-full bg-green/40" />
+    </div>
+  );
+}
+
 /** Under the tool before a letter is written: a faded example, so the visitor sees what comes. */
 function Sample() {
   return (
@@ -268,12 +305,36 @@ export function CoverLetterPage({
   const result = useRef<HTMLDivElement>(null);
   const form = useId();
 
-  const write = (resumeText: string, post: string, nextTone: Tone, edits = { company, role }) => {
-    const next = draftLetter(resumeText, post, nextTone, text.tones[nextTone], text.gaps, edits);
+  const [working, setWorking] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const timer = useRef<number | undefined>(undefined);
+  const still = useReducedMotion();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const show = (next: Draft, edits: { company: string; role: string }) => {
     setDraft(next);
     setParagraphs(next.paragraphs);
     setCompany(edits.company || next.facts.company || '');
     setRole(edits.role || next.facts.role || '');
+  };
+  const write = (resumeText: string, post: string, nextTone: Tone, edits = { company, role }) =>
+    show(draftLetter(resumeText, post, nextTone, text.tones[nextTone], text.gaps, edits), edits);
+  /** A new letter: the deputy works through his log first, then the letter shows. */
+  const compose = (resumeText: string, post: string) => {
+    const edits = { company: '', role: '' };
+    const next = draftLetter(resumeText, post, tone, text.tones[tone], text.gaps, edits);
+    const lines = logOf(next, text.tones[tone].name);
+    setDraft(null);
+    setLog(lines);
+    setWorking(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => {
+        setWorking(false);
+        show(next, edits);
+      },
+      still ? 0 : LOG_STEP_MS * (lines.length + 0.6),
+    );
   };
 
   // From the ATS checker, or back from a sign-up the limit asked for: the same résumé and post.
@@ -283,7 +344,7 @@ export function CoverLetterPage({
     if (!pending) return;
     setResume({ text: pending.resume, name: pending.resumeName });
     setJob(pending.job);
-    if (signedIn) write(pending.resume, pending.job, tone, { company: '', role: '' });
+    if (signedIn) compose(pending.resume, pending.job);
   }, [signedIn]);
 
   // Once shown, the letter (or the limit) comes into view and takes the focus.
@@ -334,7 +395,7 @@ export function CoverLetterPage({
       setUsed(countCoverLetter());
     }
     setLimit(false);
-    write(resume.text, job, tone, { company: '', role: '' });
+    compose(resume.text, job);
   };
 
   const signUp = (mode: AuthMode) => {
@@ -365,15 +426,17 @@ export function CoverLetterPage({
   const left = Math.max(0, FREE_COVER_LETTERS - used);
   const moment: Moment = limit
     ? 'limit'
-    : draft
-      ? 'done'
-      : reading
-        ? 'reading'
-        : error && !resume
-          ? 'problem'
-          : resume
-            ? 'ready'
-            : 'idle';
+    : working
+      ? 'working'
+      : draft
+        ? 'done'
+        : reading
+          ? 'reading'
+          : error && !resume
+            ? 'problem'
+            : resume
+              ? 'ready'
+              : 'idle';
 
   const retone = (next: Tone) => {
     setTone(next);
@@ -462,8 +525,15 @@ export function CoverLetterPage({
               }))}
             />
           </div>
+          {working && <AgentLog label={text.log.label} lines={log} still={still} />}
           <div className="grid gap-2">
-            <Button type="submit" size="lg" className="w-full" disabled={!resume || reading}>
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={!resume || reading}
+              pending={working}
+            >
               {text.make}
             </Button>
             {!signedIn && (
@@ -564,6 +634,7 @@ export function CoverLetterPage({
           <Sample />
         )}
       </div>
+      <DeputyThinks id="cover-letter-think" text={text} />
       <FeatureCards
         id="cover-letter-features"
         eyebrow={text.featuresEyebrow}
@@ -573,7 +644,13 @@ export function CoverLetterPage({
         glyphs={text.featureGlyphs}
       />
       <HowSteps id="cover-letter-how" text={text} scenes={[FileScene, PostScene, LetterScene]} />
-      <DeputyMore id="cover-letter-more" text={text} signedIn={signedIn} onSignUp={signUp} />
+      <DeputyMore
+        id="cover-letter-more"
+        text={text}
+        signedIn={signedIn}
+        onSignUp={signUp}
+        scenes={[WrittenScene, 1, 2]}
+      />
       <ToolFaq id="cover-letter-faq" title={text.faqTitle} faq={text.faq} />
     </>
   );

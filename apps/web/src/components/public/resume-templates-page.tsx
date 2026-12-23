@@ -5,11 +5,14 @@ import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
+  AgentLog,
   Choice,
   DeputyMore,
+  DeputyThinks,
   FeatureCards,
   FileGlyph,
   HowSteps,
+  LOG_STEP_MS,
   ResumeDrop,
   StepTitle,
   ToolFaq,
@@ -20,6 +23,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
 import { templateBlocks, templateText } from '@/lib/resume-template.ts';
+import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumeTemplatesPage;
@@ -32,6 +36,7 @@ const POSE: Record<Moment, PandaPose> = {
   ready: 'apply',
   done: 'magic',
   problem: 'pending',
+  working: 'search',
 };
 
 /**
@@ -112,6 +117,55 @@ export function ResumeSheet({
         return null;
       })}
     </article>
+  );
+}
+
+/** The deputy's log for this résumé: what he really found in it. */
+function logOf(
+  blocks: readonly ResumeBlock[],
+  sample: boolean,
+  source: string,
+  design: DesignId,
+): string[] {
+  const log = text.log;
+  const count = (kind: ResumeBlock['kind']) => blocks.filter((b) => b.kind === kind).length;
+  const name = blocks.find((b) => b.kind === 'name');
+  const headings = blocks.flatMap((b) => (b.kind === 'heading' ? [b.text] : []));
+  const contact = blocks
+    .filter((b) => b.kind === 'line')
+    .flatMap((b) => b.text.split(' | '))
+    .filter((part) => /@|\d{3}|\.com|\//.test(part)).length;
+  return [
+    sample
+      ? log.sample
+      : fill(log.read, { lines: String(source.split(/\n/).filter((l) => l.trim()).length) }),
+    ...(name ? [fill(log.name, { name: name.text })] : []),
+    ...(contact > 0 ? [fill(log.contact, { count: String(contact) })] : []),
+    fill(log.sections, { count: String(headings.length), names: headings.join(', ') }),
+    fill(log.entries, { entries: String(count('entry')), bullets: String(count('bullet')) }),
+    fill(log.layout, { design: text.designs[design].name }),
+  ];
+}
+
+/** The band's first scene: one résumé, a version per company (decorative). */
+function VersionsScene() {
+  return (
+    <div className="grid w-full gap-1.5">
+      {text.moreScenes.versions.map((company, i) => (
+        <span
+          key={company}
+          className={cn(
+            'flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[0.6875rem] font-semibold text-ink shadow-sm',
+            i > 0 && 'opacity-80',
+          )}
+        >
+          {company}
+          <span className="rounded-full bg-green-wash px-1.5 whitespace-nowrap text-green-ink">
+            {text.moreScenes.tailored}
+          </span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -234,6 +288,11 @@ export function ResumeTemplatesPage({
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
   const [body, setBody] = useState<string | null>(null);
   const [sample, setSample] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const timer = useRef<number | undefined>(undefined);
+  const still = useReducedMotion();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const fileInput = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const form = useId();
@@ -268,15 +327,30 @@ export function ResumeTemplatesPage({
     if (fileInput.current) fileInput.current.value = '';
   };
 
-  const open = (event?: FormEvent<HTMLFormElement>) => {
+  /** The deputy works through his log on this résumé first, then the template shows. */
+  const open = (event?: FormEvent<HTMLFormElement>, nextDesign: DesignId = design) => {
     event?.preventDefault();
     const fromFile = resume ? templateText(templateBlocks(resume.text)) : null;
-    setSample(!fromFile);
-    setBody(fromFile ?? SAMPLE);
+    const next = fromFile ?? SAMPLE;
+    const lines = logOf(templateBlocks(next), !fromFile, resume?.text ?? '', nextDesign);
+    setLog(lines);
+    setWorking(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => {
+        setWorking(false);
+        setSample(!fromFile);
+        setBody(next);
+      },
+      still ? 0 : LOG_STEP_MS * (lines.length + 0.6),
+    );
   };
   const pick = (next: DesignId) => {
     setDesign(next);
-    if (body === null) open();
+    if (body === null) {
+      fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' });
+      open(undefined, next);
+    }
   };
   const again = () => {
     remove();
@@ -288,8 +362,9 @@ export function ResumeTemplatesPage({
   };
   const signUp = (mode: AuthMode) => control?.openAuth(mode);
 
-  const moment: Moment =
-    body !== null
+  const moment: Moment = working
+    ? 'working'
+    : body !== null
       ? 'done'
       : reading
         ? 'reading'
@@ -338,8 +413,9 @@ export function ResumeTemplatesPage({
               options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
             />
           </div>
+          {working && <AgentLog label={text.log.label} lines={log} still={still} />}
           <div className="grid gap-2">
-            <Button type="submit" size="lg" className="w-full" disabled={reading}>
+            <Button type="submit" size="lg" className="w-full" disabled={reading} pending={working}>
               {resume ? text.makeMine : text.makeSample}
             </Button>
             <span className="text-center text-sm text-muted-foreground">{text.note}</span>
@@ -411,6 +487,7 @@ export function ResumeTemplatesPage({
           <Gallery onPick={pick} />
         )}
       </div>
+      <DeputyThinks id="resume-templates-think" text={text} />
       <FeatureCards
         id="resume-templates-features"
         eyebrow={text.featuresEyebrow}
@@ -424,7 +501,13 @@ export function ResumeTemplatesPage({
         text={text}
         scenes={[FileScene, DesignScene, EditScene]}
       />
-      <DeputyMore id="resume-templates-more" text={text} signedIn={signedIn} onSignUp={signUp} />
+      <DeputyMore
+        id="resume-templates-more"
+        text={text}
+        signedIn={signedIn}
+        onSignUp={signUp}
+        scenes={[VersionsScene, 1, 0]}
+      />
       <ToolFaq id="resume-templates-faq" title={text.faqTitle} faq={text.faq} />
     </>
   );
