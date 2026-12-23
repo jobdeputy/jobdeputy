@@ -1386,7 +1386,11 @@ describe('a role’s other names (#794)', () => {
 
   it('reads the grade after another name of the role (#860)', () => {
     const senior = asked('IT Support Specialist', { seniority: ['senior'] });
-    for (const title of ['IT Support Technician I', 'Desktop Support Technician I'])
+    for (const title of [
+      'IT Support Technician I',
+      'Desktop Support Technician I',
+      'Desktop Support Analyst I',
+    ])
       expect(filterJob(job(title), senior).reasons, title).toEqual(['seniority']);
     expect(filterJob(job('Senior Desktop Support Technician'), senior).state).toBe('candidate');
   });

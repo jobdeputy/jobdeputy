@@ -1517,8 +1517,7 @@ const IT_SUPPORT = [
   'Desktop Support Technician',
   'Desktop Support Specialist',
   'Desktop Support Engineer',
-  // Last: the first that matches is read for a grade, as in "Desktop Support Technician I".
-  'Desktop Support',
+  'Desktop Support Analyst',
 ];
 
 /**
@@ -1560,6 +1559,8 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['Network Administration', ['Network Administrator']],
   // #860: IT support, testing and security work goes by many names.
   ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
+  // Not the others' name: a grade is read only after the role's words ("… Technician I").
+  ['Desktop Support', IT_SUPPORT],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
