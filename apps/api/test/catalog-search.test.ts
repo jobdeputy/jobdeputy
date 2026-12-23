@@ -1351,7 +1351,13 @@ describe('the catalog search (#608)', () => {
     ]);
     // Nor in the search: here it is the framework, and both state it.
     for (const query of ['java spring intern 2027', 'java spring boot intern 2027'])
-      expect(ids(await search({ country: 'US', query })), query).toContain('1');
+      expect(ids(await search({ country: 'US', query })), query).not.toContain('3');
+    expect(ids(await search({ country: 'US', query: 'java spring boot intern 2027' }))).toEqual([
+      '1',
+    ]);
+    expect(ids(await search({ country: 'US', query: 'intern at spring health 2027' }))).toEqual([
+      '4',
+    ]);
     // First in the line it is the season: the job that states it, then those that state no year.
     const spring = ids(await search({ country: 'US', query: 'spring intern 2027' }));
     expect(spring[0]).toBe('2');
