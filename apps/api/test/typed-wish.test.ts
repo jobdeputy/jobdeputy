@@ -196,6 +196,15 @@ describe('readWish (#890)', () => {
     ['software engineer jobs that sponsor', 'software engineer jobs'],
     ['software engineer that sponsors visas in Seattle', 'software engineer'],
     ['software engineer sponsorship in Seattle', 'software engineer'],
+    ['software engineer with sponsorship remote', 'software engineer'],
+    ['data analyst sponsorship Austin TX', 'data analyst'],
+    ['software engineer jobs that sponsor full time', 'software engineer jobs'],
+    ['software engineer companies that sponsor visas', 'software engineer'],
+    ['software engineer companies sponsoring h1b', 'software engineer'],
+    ['software engineer will sponsor h1b visa', 'software engineer'],
+    ['software engineer will sponsor', 'software engineer'],
+    ['software engineer in Austin, TX sponsorship', 'software engineer'],
+    ['non-profit accountant with sponsorship', 'non-profit accountant'],
   ])('reads "%s" as employers known to sponsor (#927)', (typed, query) => {
     const { call } = readWish(typed, ['US']);
     expect(call.sponsor).toBe('sponsors');
@@ -206,6 +215,11 @@ describe('readWish (#890)', () => {
     'software engineer no sponsorship',
     'companies that do not sponsor visas',
     'sponsorship manager',
+    'corporate sponsorship',
+    'director of sponsorship',
+    'software engineer no visa sponsorship required',
+    "software engineer don't need sponsorship",
+    'software engineer sponsorship not available',
     'director of sponsorship sales',
     'sponsor relations analyst',
     'software engineer visa',
