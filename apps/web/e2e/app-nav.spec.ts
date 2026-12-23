@@ -50,8 +50,8 @@ for (const premium of [false, true]) {
     const width = page.viewportSize()?.width ?? 0;
     const brand = await header.locator('img').boundingBox();
     if (!brand) throw new Error('The header has no logo.');
-    // The lock-up is whole: the logo at its full size.
-    expect(brand.width).toBe(62);
+    // The lock-up is whole: the logo at its full size (Firefox says 61.999996).
+    expect(brand.width).toBeCloseTo(62, 2);
     const middle = brand.y + brand.height / 2;
     let end = brand.x + brand.width;
     for (const part of parts) {
