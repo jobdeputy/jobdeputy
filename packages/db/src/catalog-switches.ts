@@ -6,6 +6,7 @@ import {
   createLogger,
 } from '@jobdeputy/shared';
 import { LIMITS_CACHE_MS } from './crawl-limits.js';
+import { withSecondRead } from './second-read.js';
 
 const logger = createLogger('catalog-switches');
 
@@ -13,27 +14,6 @@ const logger = createLogger('catalog-switches');
 export const SWITCHES_RETRY_MS = 30 * 1000;
 /** A read that takes longer has failed: no caller waits on a stuck one. */
 export const SWITCHES_READ_TIMEOUT_MS = 3000;
-/** #947: a read this slow is most likely stuck: a second one starts beside it. */
-export const SWITCHES_SECOND_READ_MS = 1000;
-
-/** The first of up to two reads to answer. A read that fails before the second starts has failed. */
-function firstAnswer(read: () => Promise<string | undefined>): Promise<string | undefined> {
-  return new Promise((resolve, reject) => {
-    let open = 1;
-    const settle = (reading: Promise<string | undefined>) =>
-      reading
-        .then(resolve, (error) => {
-          open -= 1;
-          if (open === 0) reject(error);
-        })
-        .finally(() => clearTimeout(second));
-    const second = setTimeout(() => {
-      open += 1;
-      settle(read());
-    }, SWITCHES_SECOND_READ_MS);
-    settle(read());
-  });
-}
 
 /**
  * #370: the catalog's switches from SSM, cached like the crawl limits (a change takes effect
@@ -56,12 +36,13 @@ export function cachedCatalogSwitches(
   let pending: Promise<CatalogSwitches> | undefined;
   const fallback = () =>
     cached && now() - cached.at < 2 * LIMITS_CACHE_MS ? cached.value : CATALOG_OFF;
+  const readTwice = withSecondRead(read);
   const load = async (): Promise<CatalogSwitches> => {
     let raw: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       raw = await Promise.race([
-        firstAnswer(read),
+        readTwice(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Timed out reading the catalog switches')),

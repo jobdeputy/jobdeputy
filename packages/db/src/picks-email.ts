@@ -8,6 +8,7 @@ import {
   picksEmailSwitch,
 } from '@jobdeputy/shared';
 import { LIMITS_CACHE_MS } from './crawl-limits.js';
+import { withSecondRead } from './second-read.js';
 
 const logger = createLogger('picks-email');
 
@@ -20,9 +21,10 @@ export function cachedPicksEmailSwitch(
   now: () => number = Date.now,
 ): () => Promise<PicksEmailSwitch> {
   let cached: { value: PicksEmailSwitch; at: number } | undefined;
+  const readTwice = withSecondRead(read);
   return async () => {
     if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
-    const raw = await read();
+    const raw = await readTwice();
     let value = PICKS_EMAIL_OFF;
     try {
       const parsed = picksEmailSwitch.safeParse(JSON.parse(raw ?? ''));
@@ -66,9 +68,10 @@ export function cachedSigningKey(
   now: () => number = Date.now,
 ): () => Promise<string | undefined> {
   let cached: { value: string | undefined; at: number } | undefined;
+  const readTwice = withSecondRead(read);
   return async () => {
     if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
-    const raw = (await read())?.trim();
+    const raw = (await readTwice())?.trim();
     const value = raw && raw.length >= 32 ? raw : undefined;
     if (!value) logger.warn('The picks email signing key is missing or too short');
     cached = { value, at: now() };

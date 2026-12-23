@@ -6,6 +6,7 @@ import {
   dailyPicksSwitch,
 } from '@jobdeputy/shared';
 import { LIMITS_CACHE_MS } from './crawl-limits.js';
+import { withSecondRead } from './second-read.js';
 
 const logger = createLogger('daily-picks-switch');
 
@@ -19,9 +20,10 @@ export function cachedDailyPicksSwitch(
   now: () => number = Date.now,
 ): () => Promise<DailyPicksSwitch> {
   let cached: { value: DailyPicksSwitch; at: number } | undefined;
+  const readTwice = withSecondRead(read);
   return async () => {
     if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
-    const raw = await read();
+    const raw = await readTwice();
     let value = DAILY_PICKS_OFF;
     try {
       const parsed = dailyPicksSwitch.safeParse(JSON.parse(raw ?? ''));

@@ -40,6 +40,7 @@ export * from './preferences-repository.js';
 export * from './profile-repository.js';
 export * from './relevance-repository.js';
 export * from './report-repository.js';
+export * from './second-read.js';
 export * from './skill-answers-repository.js';
 export * from './tailoring-repository.js';
 export * from './transact.js';

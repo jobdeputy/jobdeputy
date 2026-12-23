@@ -10,10 +10,10 @@ import {
   ROBOTS_TTL_SECONDS,
   SWITCHES_READ_TIMEOUT_MS,
   SWITCHES_RETRY_MS,
-  SWITCHES_SECOND_READ_MS,
   strictCostMode,
   throwWhileUnreadable,
 } from '../src/index.js';
+import { SECOND_READ_MS } from '../src/second-read.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
 const NOW_S = NOW.getTime() / 1000;
@@ -153,7 +153,7 @@ describe('cachedCatalogSwitches (#370)', () => {
         .mockReturnValueOnce(new Promise(() => {}))
         .mockResolvedValueOnce(ON);
       const result = cachedCatalogSwitches(read, () => 0, failed)();
-      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS - 1);
+      await vi.advanceTimersByTimeAsync(SECOND_READ_MS - 1);
       expect(read).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect((await result).enabled).toBe(true);
@@ -175,7 +175,7 @@ describe('cachedCatalogSwitches (#370)', () => {
         .fn<() => Promise<string | undefined>>(throttled)
         .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
       const result = cachedCatalogSwitches(slow, () => 0)();
-      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS);
+      await vi.advanceTimersByTimeAsync(SECOND_READ_MS);
       answer(ON);
       expect((await result).enabled).toBe(true);
 
@@ -184,7 +184,7 @@ describe('cachedCatalogSwitches (#370)', () => {
         .fn<() => Promise<string | undefined>>(throttled)
         .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
       const off = cachedCatalogSwitches(both, () => 0)();
-      await vi.advanceTimersByTimeAsync(SWITCHES_SECOND_READ_MS);
+      await vi.advanceTimersByTimeAsync(SECOND_READ_MS);
       fail(new Error('reset'));
       await expect(off).resolves.toEqual(CATALOG_OFF);
     } finally {
