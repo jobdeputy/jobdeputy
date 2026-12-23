@@ -331,8 +331,6 @@ export function tokens(text: string): string[] {
     .toLowerCase()
     // #693: "Dev Ops" is DevOps; in "Software Dev, Ops Tools" the two stay apart.
     .replace(/\bdev\s+ops\b/g, 'devops')
-    // #881: the phrase is a word too, which a role asks for (`titleWords`).
-    .replace(/\bdeveloper[\s-]relations\b/g, 'developer relations devrel')
     // Keep what names technologies: c++, c#, .net, node.js.
     .replace(/[^a-z0-9+#.\-\s]/g, ' ')
     .split(/\s+/)
@@ -370,19 +368,23 @@ function titleWords(title: string): string[] {
       (w, i, words) =>
         w !== 'development' || words[i - 1] !== 'software' || words[i + 1] !== 'engineer',
     )
-    // #881: "Developer Relations" is "devrel": "Employee Relations, Engineering" has both its words.
-    .filter(
-      (w, i, words) =>
-        words[i + (w === 'engineer' ? 2 : 1)] !== 'devrel' ||
-        (w === 'engineer' ? words[i + 1] : w) !== 'relations',
-    )
     .filter((w) => !STOP_WORDS.has(w));
   // #881: "Data Entry" asks for both its words: alone, "data" is every data job.
   const core = all.filter(
     (w, i) => !LEVEL_WORDS.has(w) || (w === 'entry' && !isEntryLevel(all[i - 1], all[i + 1])),
   );
-  return core.length > 0 ? core : all;
+  return core.length > 0 ? [...core, ...phraseOf(core)] : all;
 }
+
+/**
+ * #881: "Developer Relations" side by side, as one more word a role asks for and a job's title has:
+ * "Employee Relations Partner, Engineering" has both its words. Never among the title's own words,
+ * where excluded phrases are read.
+ */
+const phraseOf = (words: string[]): string[] =>
+  words.some((w, i) => w === 'relations' && words[i - 1] === 'engineer')
+    ? ['developer relations']
+    : [];
 
 function containsAll(haystack: Set<string>, needles: string[]): boolean {
   return needles.length > 0 && needles.every((w) => haystack.has(w));
@@ -634,7 +636,7 @@ function jobTitle(title: string): JobTitle {
     let found = known.get(text);
     if (!found) {
       const words = tokens(text);
-      found = { words, set: new Set(words) };
+      found = { words, set: new Set([...words, ...phraseOf(words)]) };
       known.set(text, found);
     }
     return found;

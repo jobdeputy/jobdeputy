@@ -1413,7 +1413,8 @@ describe('a role’s other names (#794)', () => {
     ['Developer Advocate', 'Employee Relations Partner, Engineering', false],
     ['Developer Relations', 'Employee Relations Partner, Engineering', false],
     ['Developer Relations Engineer', 'Investor Relations Engineer', false],
-    ['Developer Advocate', 'DevRel Engineer', true],
+    ['Developer Relations', 'Dev Relations Manager', true],
+    ['Developer Relations Manager', 'Manager, Developer Relations - Open Source', true],
     ['DevRel', 'Head of Developer Relations', true],
     ['Engineering Manager', 'DevRel Manager', false],
     ['MLOps Engineer', 'Senior Machine Learning Platform Engineer', true],
@@ -1572,6 +1573,26 @@ describe('a role’s other names (#794)', () => {
       if (at(title) === 'unclassified undefined') continue;
       expect(others.map(at), title).toEqual(others.map(() => at(title)));
     }
+  });
+});
+
+describe('phrases left out beside developer relations (#881)', () => {
+  it.each([
+    ['relations manager', 'Developer Relations Manager'],
+    ['senior developer', 'Senior Developer Relations Lead'],
+    ['developer relations', 'Dev Relations Manager'],
+  ])('%j leaves out %j', (words, title) => {
+    const wanted = profile({ roles: [role({ title: 'Developer Relations', exclude: [words] })] });
+    expect(filterJob(job(title), wanted).state).not.toBe('candidate');
+    const other = profile({ roles: [role({ title: 'Developer Relations' })] });
+    expect(filterJob(job(title), other).state).toBe('candidate');
+  });
+
+  it('reads a grade after them', () => {
+    const junior = profile({
+      roles: [role({ title: 'Developer Relations', seniority: ['senior'] })],
+    });
+    expect(filterJob(job('Developer Relations I'), junior).reasons).toEqual(['seniority']);
   });
 });
 
