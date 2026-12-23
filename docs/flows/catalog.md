@@ -394,7 +394,7 @@ sequenceDiagram
 
 `GET /me/open-jobs?query=…&offset=…` is the same search for words a person types in the web app, in the same function:
 
-- **What it searches:** the words in place of the saved roles, with the rest of what the person saved, as `search_jobs` does. With no saved place, the profile's country. Only `addable` jobs, 20 at a time.
+- **What it searches:** the words in place of the saved roles, with the rest of what the person saved, as `search_jobs` does. With no place in the settings, the active roles' own places, else the profile's country. Only `addable` jobs, 20 at a time.
 - **The answer:** `jobs` (the items of `GET /me/first-jobs`), `total`, `nextOffset` when there are more, `savedFilters` (the saved ones used), `countries`, and `partial` when some files could not be read. Nothing found, or no country known: an empty list.
 - **Limits:** one connected assistant's calls a minute and a day, by tier and cost mode, counted under `web-search` in `usage`, apart from any assistant's. It doesn't count as one of the day's searches: no employer's site is asked and no model is called. Past a limit: 429 with `Retry-After` (`too-many-searches`, `daily-search-limit-reached`).
 - **Where the words go:** to this search and nowhere else. They are neither stored nor logged.

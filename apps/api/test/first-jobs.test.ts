@@ -251,6 +251,24 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US', query: 'data engineer' });
   });
 
+  it('searches the places of the saved roles when the settings have none', async () => {
+    const london = { city: 'London', country: 'GB' };
+    const { deps, search } = person({
+      country: 'IN',
+      roles: [
+        { ...ROLE, locations: [london] },
+        { ...ROLE, roleId: 'r2', locations: [london, { country: 'US' }] },
+        { ...ROLE, roleId: 'r3', locations: [{ country: 'CA' }], active: false },
+      ],
+    });
+    const res = await route(typed({ query: 'data engineer' }), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({
+      country: ['GB', 'US'],
+      wanted: { search: { locations: [london, { country: 'US' }] } },
+    });
+    expect(body(res).savedFilters).toMatchObject({ places: ['London, GB', 'US'] });
+  });
+
   it('offers only jobs that Keep this job can bring in', async () => {
     const { deps, search } = person();
     await route(typed({ query: 'data engineer' }), deps);

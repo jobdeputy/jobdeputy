@@ -1,5 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { isCatalogOnly, linkTarget, pasteHeld } from '@jobdeputy/catalog';
+import type { FilterPlace } from '@jobdeputy/catalog/filter';
 import {
   ApplicantRepository,
   type CallCount,
@@ -138,6 +139,13 @@ export function firstSearch(
   return savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn).search;
 }
 
+/** The places, each once: two roles often have the same. */
+const distinct = (places: FilterPlace[]): FilterPlace[] => [
+  ...new Map(
+    places.map((p) => [JSON.stringify([p.city, p.region, p.country]).toLowerCase(), p]),
+  ).values(),
+];
+
 /** A search with what the person saved, and the saved filters in it; none without a country. */
 function savedSearch(
   call: SearchCall,
@@ -145,13 +153,12 @@ function savedSearch(
   country: string | undefined,
   needsSponsorshipIn: readonly string[],
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
+  // #875: typed words take the saved roles' place, but not their places: where the settings have
+  // none, those say where the person looks.
+  const ofRoles = call.query ? saved.roles.flatMap((role) => role.locations ?? []) : [];
+  const places = saved.search.locations.length > 0 ? saved.search.locations : distinct(ofRoles);
   // The set-up asks for a country, not for places: with none saved, the whole country.
-  const locations =
-    saved.search.locations.length > 0
-      ? saved.search.locations
-      : country
-        ? [{ country: countryOf(country) }]
-        : [];
+  const locations = places.length > 0 ? places : country ? [{ country: countryOf(country) }] : [];
   const { search, savedFilters } = searchWith(call, {
     // A role with an empty list of places is open to any, as Matches reads it: the person's own.
     roles: saved.roles.map((role) =>
