@@ -1,0 +1,72 @@
+name: MCP Registry
+
+# #789: lists JobDeputy's MCP server in the official MCP Registry (registry.modelcontextprotocol.io),
+# from `server.json` at the repository's root. Started by hand only. It checks the file, and
+# publishes only when asked to and only from main. GitHub's OIDC token proves the `io.github.jobdeputy`
+# namespace, so there is no secret to keep. A published version stays in the Registry for good:
+# every change to `server.json` needs a new `version` (docs/runbooks/search-engines.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish server.json to the Registry (off: only check the file)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    name: ${{ inputs.publish && 'Publish to' || 'Check for' }} the MCP Registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> the Registry, no stored keys
+    concurrency:
+      group: mcp-registry
+      cancel-in-progress: false
+    env:
+      # Pinned, and verified below against the release's own signature. Never the moving "latest" address.
+      MCP_PUBLISHER_VERSION: v1.8.41
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Check server.json
+        run: ./mcp-publisher validate
+
+      - name: Publish only from main
+        if: inputs.publish && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Publishing runs from main only; this run is on $GITHUB_REF."
+          exit 1
+
+      - name: Sign in to the Registry
+        if: inputs.publish
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish
+        if: inputs.publish
+        run: ./mcp-publisher publish

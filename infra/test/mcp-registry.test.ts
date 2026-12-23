@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { MCP_PATH } from '@jobdeputy/shared/mcp';
+import { describe, expect, it } from 'vitest';
+import { apiDomainName, WEB_SITES } from '../config/web.js';
+import { REPO_ROOT } from '../lib/constructs/node-function.js';
+
+/**
+ * #789: `server.json` is JobDeputy's entry in the official MCP Registry. A published version
+ * stays there for good, so the file must name prod's one address and keep to the Registry's
+ * limits before anyone starts the workflow.
+ */
+const entry = JSON.parse(readFileSync(join(REPO_ROOT, 'server.json'), 'utf8')) as {
+  $schema: string;
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  websiteUrl: string;
+  repository: { url: string; source: string };
+  icons: { src: string }[];
+  remotes: { type: string; url: string }[];
+  packages?: unknown;
+};
+const workflow = readFileSync(join(REPO_ROOT, '.github', 'workflows', 'mcp-registry.yml'), 'utf8');
+
+describe('the MCP Registry entry (server.json)', () => {
+  const prod = WEB_SITES.prod;
+  if (!prod) throw new Error('WEB_SITES has no prod site');
+
+  it("lists prod's MCP server alone, as a remote server", () => {
+    expect(entry.remotes).toEqual([
+      { type: 'streamable-http', url: `https://${apiDomainName(prod)}${MCP_PATH}` },
+    ]);
+    // Nothing to install: the server is remote only.
+    expect(entry.packages).toBeUndefined();
+  });
+
+  it('is named in the namespace the workflow’s GitHub token proves', () => {
+    expect(entry.name).toBe('io.github.jobdeputy/jobdeputy');
+    expect(entry.repository).toEqual({
+      url: 'https://github.com/jobdeputy/jobdeputy',
+      source: 'github',
+    });
+  });
+
+  it('keeps to the Registry’s limits', () => {
+    expect(entry.$schema).toBe(
+      'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
+    );
+    expect(entry.description.length).toBeLessThanOrEqual(100);
+    expect(entry.title.length).toBeLessThanOrEqual(100);
+    // One exact version, never a range.
+    expect(entry.version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+  });
+
+  it('says accounts are by invitation, and links the site and its icon', () => {
+    expect(entry.description).toContain('by invitation');
+    expect(entry.websiteUrl).toBe(`https://${prod.domain}`);
+    for (const icon of entry.icons) {
+      expect(icon.src.startsWith(`https://${prod.domain}/icons/`), icon.src).toBe(true);
+      const file = icon.src.slice(`https://${prod.domain}`.length);
+      expect(() => readFileSync(join(REPO_ROOT, 'apps', 'web', 'public', file))).not.toThrow();
+    }
+  });
+});
+
+describe('the workflow that publishes it (mcp-registry.yml)', () => {
+  it('starts by hand only, and checks without publishing unless asked', () => {
+    expect(workflow).toMatch(/\non:\n {2}workflow_dispatch:\n/);
+    expect(workflow).not.toMatch(/\n {2}(push|pull_request|schedule|workflow_run):/);
+    expect(workflow).toMatch(/publish:\n(.*\n)*? {8}default: false\n/);
+  });
+
+  it('publishes from main only, with GitHub’s token and no secret', () => {
+    expect(workflow).toContain("if: inputs.publish && github.ref != 'refs/heads/main'");
+    expect(workflow).toContain('./mcp-publisher login github-oidc');
+    expect(workflow).not.toContain('secrets.');
+    const publish = workflow.slice(workflow.indexOf('- name: Publish\n'));
+    expect(publish).toContain('if: inputs.publish');
+  });
+
+  it('runs a pinned mcp-publisher, verified against its release’s signature', () => {
+    expect(workflow).toMatch(/MCP_PUBLISHER_VERSION: v\d+\.\d+\.\d+\n/);
+    expect(workflow).not.toContain('releases/latest');
+    expect(workflow.indexOf('cosign verify-blob')).toBeLessThan(
+      workflow.indexOf('tar xzf "$archive"'),
+    );
+    // Every action is pinned to a commit.
+    for (const use of workflow.match(/uses: [^\n]+/g) ?? []) {
+      expect(use, use).toMatch(/@[0-9a-f]{40} # v\d/);
+    }
+  });
+});
