@@ -159,9 +159,11 @@ function isOfType(
   if (asked === 'contract') return isContract;
   const said = typesInTitle(title);
   if (asked === 'part_time') return employmentType === asked || said.includes(asked);
+  if (isContract) return false;
+  if (said.includes(asked)) return true;
   // An internship is often typed full time too.
   const isOther = said.some((type) => type === 'part_time' || type === 'internship');
-  return (employmentType ?? asked) === asked && !isContract && (said.includes(asked) || !isOther);
+  return (employmentType ?? asked) === asked && !isOther;
 }
 
 export interface CatalogSearchAnswer {

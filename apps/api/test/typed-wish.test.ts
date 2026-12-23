@@ -27,6 +27,9 @@ describe('readWish (#890)', () => {
     ['data analyst (on-site)', 'data analyst', { workplace: 'onsite' }],
     ['hybrid remote data analyst', 'data analyst', { workplace: 'hybrid' }],
     ['data analyst (Remote, Hybrid)', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (Hybrid, Onsite)', 'data analyst', { workplace: 'hybrid' }],
+    ['entry level mid level data analyst', 'data analyst', { level: 'junior' }],
+    ['remote data analyst, work from home', 'data analyst', { remote: true }],
     ['fixed-term data analyst', 'data analyst', { employmentType: 'contract' }],
     ['in office data analyst', 'data analyst', { workplace: 'onsite' }],
     ['data analyst in person', 'data analyst', { workplace: 'onsite' }],
@@ -141,6 +144,7 @@ describe('readWish (#890)', () => {
     ['senior level software engineer', 'senior software engineer'],
     ['software engineer level 2', 'software engineer 2'],
     ['looking for software engineer', 'software engineer'],
+    ['full time software internship', 'software internship'],
     ['i want a data analyst job', 'data analyst job'],
     ['find me a product manager job', 'product manager job'],
   ])('reads "%s" as "%s", with nothing to say about it (#900)', (typed, query) => {

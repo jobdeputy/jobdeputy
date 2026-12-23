@@ -278,17 +278,22 @@ export function readWish(
     )
       return false;
     rest = spaced(`${before} ${after}`);
+    // Said twice: "remote, work from home".
+    take(words);
     return true;
   };
   if (take(SPONSORS)) understood.sponsor = 'sponsors';
+  // Every such word is taken out, or it would have to be in a title. Of two, the last here is
+  // meant: "hybrid remote" and "hybrid, onsite" are hybrid.
+  if (take(ONSITE)) understood.workplace = 'onsite';
   if (take(HYBRID)) understood.workplace = 'hybrid';
-  else if (take(ONSITE)) understood.workplace = 'onsite';
-  // "Hybrid remote" is hybrid.
   if (take(REMOTE) && !understood.workplace) understood.remote = true;
+  if (take(MID)) understood.level = 'mid';
   if (take(JUNIOR)) understood.level = 'junior';
-  else if (take(MID)) understood.level = 'mid';
   // "Full time contract" is a contract: of several, the rarest says the most.
-  if (take(FULL_TIME)) understood.employmentType = 'full_time';
+  // An internship is rarely typed full time: there the words say only its hours.
+  if (take(FULL_TIME) && !/\bintern(?:ship)?s?\b/i.test(rest))
+    understood.employmentType = 'full_time';
   if (take(PART_TIME)) understood.employmentType = 'part_time';
   if (take(CONTRACT)) understood.employmentType = 'contract';
   const at = endingPlace(rest, home);
