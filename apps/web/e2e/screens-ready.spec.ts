@@ -115,7 +115,7 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     expect(await large.locator('li a').count()).toBeGreaterThan(0);
   });
 
-  test('the set-up’s second screen: what the résumé says', async ({ page }) => {
+  test('the set-up’s roles: what the résumé says of them', async ({ page }) => {
     const roles = SCREENS.find((screen) => screen.name === 'set-up-roles');
     if (!roles?.steps) throw new Error('No set-up-roles screen');
     const { steps } = roles;
@@ -126,7 +126,7 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
         await steps(walked);
       },
     });
-    expect(await page.getByRole('radio', { name: 'Principal', checked: true }).count()).toBe(1);
+    expect(await page.getByLabel('Your level, from your résumé').count()).toBe(1);
   });
 
   test('the Profile page: no click while a section still grows (#597)', async ({ page }) => {

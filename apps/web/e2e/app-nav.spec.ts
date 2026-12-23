@@ -28,7 +28,7 @@ async function boxOf(part: Locator) {
 }
 
 test('the page list’s mark of the current page stays green under the pointer', async ({ page }) => {
-  // The walk is the set-up's two screens.
+  // The walk is the set-up's six screens.
   test.setTimeout(120_000);
   await showScreen(page, {
     name: 'nav-hover',

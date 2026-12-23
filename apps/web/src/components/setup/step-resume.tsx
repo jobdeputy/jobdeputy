@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertIcon, DocumentIcon, UploadIcon } from '@/components/icons.tsx';
 import { stageLine, statusLine } from '@/components/resumes/document-status.ts';
@@ -27,7 +27,6 @@ import {
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { useLongWait } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
-import { Heading } from './flow-fields.tsx';
 import { FLOW_FOOTER, FLOW_NEXT, LoadFailed, refusalText, StepIntro, useSaying } from './parts.tsx';
 
 /** What the deputy beside the step shows: at rest, at work on the file, or pleased with it. */
@@ -46,16 +45,16 @@ export function StepResume({
   onBack,
   onMood,
   checkEvery,
-  flow,
+  intro = true,
+  required = false,
   beforeFooter,
 }: {
   /** #473: under the upload, above the set-up's footer (the terms tick). */
   beforeFooter?: ReactNode;
-  /**
-   * #408, #852: in the set-up: its own title, and Continue, which asks for a résumé until one is
-   * in (#473: the résumé is required there).
-   */
-  flow?: { titleRef: Ref<HTMLHeadingElement> };
+  /** #473: no Skip for now: Continue, which asks for a résumé until one is in. */
+  required?: boolean;
+  /** #408: false where the screen shows its own title (the set-up flow). */
+  intro?: boolean;
   onDone: () => void;
   onBack: () => void;
   onMood: (mood: ResumeMood) => void;
@@ -78,15 +77,7 @@ export function StepResume({
   }, [canContinue]);
   return (
     <>
-      {flow ? (
-        <Heading
-          titleRef={flow.titleRef}
-          title={copy.getStarted.resume.title}
-          line={copy.getStarted.resume.line}
-        />
-      ) : (
-        <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
-      )}
+      {intro && <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />}
       {/* #496: while the résumés are first read, an unseen empty upload area holds the place, so
           nothing moves when they arrive (a new account has none: the same area, then shown). A
           placeholder of another height made the set-up jump just after sign-up. */}
@@ -111,7 +102,7 @@ export function StepResume({
       >
         {(saved) => <ResumeForm saved={saved} onState={setForm} checkEvery={checkEvery} />}
       </QueryRegion>
-      {!flow ? (
+      {intro ? (
         <div className="flex flex-wrap items-center gap-3">
           {/* Waiting while busy (aria-disabled: presses are ignored, focus stays). */}
           <Button size="lg" onClick={onDone} aria-disabled={form?.busy || undefined}>
@@ -127,7 +118,8 @@ export function StepResume({
           </Button>
         </div>
       ) : (
-        // #408, #852: the set-up's footer: one button.
+        // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
+        // résumé is in, on the right.
         <>
           {/* #473: the terms, right under the upload. */}
           {beforeFooter}
@@ -140,7 +132,7 @@ export function StepResume({
             <Button
               className={FLOW_NEXT}
               onClick={() => {
-                if (!canContinue) {
+                if (required && !canContinue) {
                   setMissing(true);
                   return;
                 }
@@ -149,7 +141,7 @@ export function StepResume({
               // Not disabled for a missing résumé: the press says what is needed (#479).
               aria-disabled={form?.busy || undefined}
             >
-              {copy.setUp.continue}
+              {canContinue || required ? copy.setUp.continue : text.skip}
             </Button>
           </div>
         </>
