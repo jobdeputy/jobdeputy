@@ -1352,11 +1352,47 @@ describe('a role’s other names (#794)', () => {
     ['Systems Administration', 'System Administrator', true],
     ['Database Administration', 'Database Administrator', true],
     ['Network Administration', 'Network Administrator', true],
+    // #860
+    ['Help Desk Technician', 'IT Support Specialist II', true],
+    ['IT Support Specialist', 'Helpdesk Technician', true],
+    ['Helpdesk Technician', 'IT Support Specialist', true],
+    ['IT Helpdesk Technician', 'IT Support Specialist', true],
+    ['Business Intelligence Developer', 'BI Analyst', true],
+    ['Service Desk Analyst', 'IT Support Technician', true],
+    ['Desktop Support', 'IT Support Engineer', true],
+    ['Desktop Support Technician', 'Help Desk Analyst', true],
+    ['Help Desk Technician', 'Network Technician', false],
+    ['IT Support Engineer', 'Customer Support Engineer', false],
+    ['QA Tester', 'Senior QA Engineer', true],
+    ['QA Analyst', 'QA Engineer', true],
+    ['Software Tester', 'QA Engineer', true],
+    ['QA Tester', 'Software Engineer, Test Platforms', false],
+    ['Manual Tester', 'QA Tester', true],
+    ['Manual Tester', 'Test Automation Engineer', false],
+    ['Automation Tester', 'Test Automation Engineer', true],
+    ['QA Automation Engineer', 'Senior Test Automation Engineer', true],
+    ['Information Security Analyst', 'Security Analyst', true],
+    ['Penetration Tester', 'Offensive Security Engineer', true],
+    ['Pentester', 'Offensive Security Engineer', true],
+    ['Front End Web Developer', 'Senior Frontend Engineer', true],
+    ['BI Developer', 'Business Intelligence Analyst', true],
+    ['Power BI Developer', 'BI Engineer', true],
     ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
   ])('%j finds %j: %s', (title, posted, found) => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
+  });
+
+  it('reads the grade after another name of the role (#860)', () => {
+    const senior = asked('IT Support Specialist', { seniority: ['senior'] });
+    for (const title of [
+      'IT Support Technician I',
+      'Desktop Support Technician I',
+      'Desktop Support Analyst I',
+    ])
+      expect(filterJob(job(title), senior).reasons, title).toEqual(['seniority']);
+    expect(filterJob(job('Senior Desktop Support Technician'), senior).state).toBe('candidate');
   });
 
   it('finds a role as employers write it (#829)', () => {
