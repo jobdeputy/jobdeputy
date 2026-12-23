@@ -1588,6 +1588,13 @@ describe('phrases left out beside developer relations (#881)', () => {
     expect(filterJob(job(title), other).state).toBe('candidate');
   });
 
+  it('ranks a title that names the role with those that do', () => {
+    const wanted = profile({ roles: [role({ title: 'Developer Relations' })] });
+    const found = filterJob(job('Developer Relations Specialist'), wanted);
+    expect(found.state).toBe('candidate');
+    expect(found.wordsOnly).toBeUndefined();
+  });
+
   it('reads a grade after them', () => {
     const junior = profile({
       roles: [role({ title: 'Developer Relations', seniority: ['senior'] })],

@@ -373,18 +373,8 @@ function titleWords(title: string): string[] {
   const core = all.filter(
     (w, i) => !LEVEL_WORDS.has(w) || (w === 'entry' && !isEntryLevel(all[i - 1], all[i + 1])),
   );
-  return core.length > 0 ? [...core, ...phraseOf(core)] : all;
+  return core.length > 0 ? core : all;
 }
-
-/**
- * #881: "Developer Relations" side by side, as one more word a role asks for and a job's title has:
- * "Employee Relations Partner, Engineering" has both its words. Never among the title's own words,
- * where excluded phrases are read.
- */
-const phraseOf = (words: string[]): string[] =>
-  words.some((w, i) => w === 'relations' && words[i - 1] === 'engineer')
-    ? ['developer relations']
-    : [];
 
 function containsAll(haystack: Set<string>, needles: string[]): boolean {
   return needles.length > 0 && needles.every((w) => haystack.has(w));
@@ -636,7 +626,7 @@ function jobTitle(title: string): JobTitle {
     let found = known.get(text);
     if (!found) {
       const words = tokens(text);
-      found = { words, set: new Set([...words, ...phraseOf(words)]) };
+      found = { words, set: new Set(words) };
       known.set(text, found);
     }
     return found;
@@ -653,6 +643,15 @@ function jobTitle(title: string): JobTitle {
   };
 }
 
+const DEVELOPER_RELATIONS = ['engineer', 'relations'];
+/**
+ * Whether a title has a role's words. #881: "Developer Relations" side by side: "Employee Relations
+ * Partner, Engineering" has both.
+ */
+const hasRole = ({ words, set }: TitleWords, role: string[]): boolean =>
+  containsAll(set, role) &&
+  (!containsPhrase(role, DEVELOPER_RELATIONS) || containsPhrase(words, DEVELOPER_RELATIONS));
+
 /**
  * The role's title a job has, with the job's words it was found in: as written, else both in the
  * first of `SPELLINGS` that finds it (`at`), where the excluded words are then read so too.
@@ -661,16 +660,16 @@ function titleFound(
   c: Pick<Candidate, 'titles' | 'spelled'>,
   job: JobTitle,
 ): { hit: string[]; words: string[]; at?: number } | undefined {
-  const written = c.titles.find((words) => containsAll(job.set, words));
+  const written = c.titles.find((words) => hasRole(job, words));
   if (written) return { hit: written, words: job.words };
   for (const [at, titles] of c.spelled.entries()) {
-    const { words, set } = job.spelled(at);
+    const read = job.spelled(at);
     const hit = titles.find(
       (title, i) =>
-        containsAll(set, title) &&
+        hasRole(read, title) &&
         (at === 0 || pairsTogether(job, at, title, c.spelled[0]?.[i] ?? [])),
     );
-    if (hit) return { hit, words, at };
+    if (hit) return { hit, words: read.words, at };
   }
   return undefined;
 }
