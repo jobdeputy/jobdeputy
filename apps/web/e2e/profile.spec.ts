@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
 import { openProfileSection, toSignedIn } from './screens.ts';
+import { openFold, press } from './still.ts';
 
 // #856: the Profile page: a summary, one question at a time, and closed sections.
 
@@ -82,7 +83,7 @@ test('asks one question at a time, by keyboard too: answered or skipped, the nex
   // Skipped to the end: that's all, with the focus.
   const done = question('That’s all for now.');
   for (let left = 0; left < 10 && !(await done.isVisible()); left++) {
-    await help(page).getByRole('button', { name: 'Skip' }).click();
+    await press(help(page).getByRole('button', { name: 'Skip' }));
   }
   await expect(done).toBeFocused();
 });
@@ -125,11 +126,11 @@ test('a form closed with its section keeps what was typed, and the heading says 
 }) => {
   await openProfileSection(page, 'about');
   const about = page.locator('#about');
-  await about.getByRole('button', { name: 'Edit Contact and location' }).click();
+  await press(about.getByRole('button', { name: 'Edit Contact and location' }));
   await about.getByLabel('City').fill('Dallas');
-  await about.locator('summary').click();
+  await press(about.locator('summary'));
   await expect(about.getByLabel('City')).toBeHidden();
   await expect(about.locator('summary')).toContainText('Not saved yet');
-  await about.locator('summary').click();
+  await openFold(about.locator('details'));
   await expect(about.getByLabel('City')).toHaveValue('Dallas');
 });

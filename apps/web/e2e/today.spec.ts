@@ -17,6 +17,7 @@ import {
   toTodayNew,
   toTodayNothing,
 } from './screens.ts';
+import { press } from './still.ts';
 
 /** #855: Today, where the app opens. */
 
@@ -76,13 +77,13 @@ test('right after the set-up: open jobs that fit, and one clear next step', asyn
   await expectNoAccessibilityViolations(page);
 
   // Kept: its search runs, then it is a job of theirs, with the next step as its button.
-  await page.getByRole('button', { name: /^Keep this job: .* at Fabrikam$/ }).click();
+  await press(page.getByRole('button', { name: /^Keep this job: .* at Fabrikam$/ }));
   await expect(page.getByText(/^Your deputy is reading /)).toBeVisible();
   await expect(
     page.getByRole('button', { name: /^Get my application ready: / }).first(),
   ).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/today$/);
-  await page.getByRole('link', { name: 'See all in Jobs for you' }).click();
+  await press(page.getByRole('link', { name: 'See all in Jobs for you' }));
   await expect(page).toHaveURL(/\/matches$/);
   await page.goBack();
   await expect(title(page)).toBeFocused();
@@ -172,7 +173,7 @@ test('jobs kept come first, and open ones wait while a search runs', async ({ pa
   await expect(buttons.last()).toHaveAttribute('aria-disabled', 'true');
   await expect(section(page, 'Waiting').getByRole('listitem')).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
-  await buttons.first().click();
+  await press(buttons.first());
   await expect(page.getByRole('dialog', { name: BACKEND })).toBeVisible();
   // Only opened: the run is started there.
   await expect(page.getByRole('button', { name: 'Get my application ready' })).toBeVisible();
