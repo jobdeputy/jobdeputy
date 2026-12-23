@@ -1,3 +1,4 @@
+import { APPLIED_INDEX } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type { IUserPool } from 'aws-cdk-lib/aws-cognito';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
@@ -116,6 +117,13 @@ export class DailyPicks extends Construct {
     tables.users.grant(worker.fn, 'dynamodb:GetItem');
     // Which jobs they have; a new job is put, never one changed or deleted.
     tables.jobs.grant(worker.fn, 'dynamodb:BatchGetItem', 'dynamodb:PutItem');
+    // #555: the email's follow-ups: the person's applications, by the index that holds only those.
+    worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [`${tables.jobs.tableArn}/index/${APPLIED_INDEX}`],
+      }),
+    );
     // The day's record (`PICKS#`) and the companies' shown jobs (`COMPANY#`); reads `APPLIED#`.
     tables.usage.grant(worker.fn, 'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:PutItem');
     tables.audit.grant(worker.fn, 'dynamodb:PutItem');

@@ -32,6 +32,7 @@ import { ulid } from 'ulid';
 import { z } from 'zod';
 import { type DailyPicksDeps, type PicksReport, pickForPerson } from './daily-picks.js';
 import { emailPicks, type PicksEmailDeps } from './daily-picks-email.js';
+import { followUpsOn } from './daily-picks-follow-ups.js';
 import { type PicksPlanDeps, planPicks } from './daily-picks-plan.js';
 import { poolReader, roleFamilies } from './daily-picks-pool.js';
 import { premiumMembers } from './premium-members.js';
@@ -141,7 +142,7 @@ function defaultDeps(): PicksWorkerDeps {
       if (res.Failed?.length) throw new Error(`${res.Failed.length} people were not queued`);
     },
     now: () => new Date(),
-    email: (userId, picks) => emailPicks(userId, picks, emailDeps(users)),
+    email: (userId, picks) => emailPicks(userId, picks, emailDeps(users, jobs)),
   };
 }
 
@@ -153,10 +154,11 @@ export const PICKS_EMAIL_REPLY_TO = 'support@jobdeputy.com';
  * #546: the email's parts. Sent as the management account's jobdeputy.com identity, which lets
  * this account send as admin@ (infra/bootstrap/09-invite-sender.sh, the invites' own).
  */
-function emailDeps(users: string): PicksEmailDeps {
+function emailDeps(users: string, jobsTable: string): PicksEmailDeps {
   const { PICKS_EMAIL_PARAMETER, PICKS_EMAIL_KEY_PARAMETER, PICKS_EMAIL_SENDER_PARAMETER } =
     process.env;
   const profiles = new ProfileRepository(documentClient(), users);
+  const jobs = new JobRepository(documentClient(), jobsTable);
   const ses = new SESv2Client({});
   const sender = PICKS_EMAIL_SENDER_PARAMETER ? ssmValue(PICKS_EMAIL_SENDER_PARAMETER) : undefined;
   return {
@@ -167,6 +169,7 @@ function emailDeps(users: string): PicksEmailDeps {
       ? cachedSigningKey(ssmValue(PICKS_EMAIL_KEY_PARAMETER, { decrypt: true }))
       : async () => undefined,
     recipient: (userId) => profiles.get(userId),
+    followUps: (userId, day) => followUpsOn(jobs, userId, day),
     token: unsubscribeToken,
     send: async (message) => {
       const identityArn = sender ? await sender() : undefined;

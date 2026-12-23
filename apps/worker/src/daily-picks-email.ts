@@ -5,6 +5,7 @@ import {
   type PicksEmailSwitch,
 } from '@jobdeputy/shared';
 import { picksEmailCopy as copy } from './daily-picks-email-copy.js';
+import type { FollowUpToday } from './daily-picks-follow-ups.js';
 
 const logger = createLogger('daily-picks-email');
 
@@ -33,6 +34,8 @@ export interface PicksEmailDeps {
   signingKey: () => Promise<string | undefined>;
   /** The person's profile, as saved (undefined when there is none). */
   recipient: (userId: string) => Promise<PicksEmailRecipient | undefined>;
+  /** #555: the person's applications to follow up on that day (yyyy-mm-dd); absent: none. */
+  followUps?: (userId: string, day: string) => Promise<FollowUpToday[]>;
   /** Signs an unsubscribe token for the person (`unsubscribeToken`). */
   token: (key: string, userId: string, now: Date) => string;
   /** Sends one email; false when sending is not set up here. Throws when SES refuses. */
@@ -82,6 +85,7 @@ export async function emailPicks(
       to: person.email,
       name: person.preferredName ?? person.firstName,
       picks,
+      followUps: await followUpsToday(userId, deps),
       siteUrl: deps.siteUrl,
       unsubscribeUrl,
     });
@@ -94,6 +98,21 @@ export async function emailPicks(
     return 'failed';
   }
 }
+
+/** The picks go out all the same when the applications cannot be read. */
+async function followUpsToday(userId: string, deps: PicksEmailDeps): Promise<FollowUpToday[]> {
+  try {
+    return (await deps.followUps?.(userId, deps.now().toISOString().slice(0, 10))) ?? [];
+  } catch (error) {
+    logger.warn('Follow-ups left out of the daily picks email', {
+      error: (error as { name?: string }).name ?? 'unknown',
+    });
+    return [];
+  }
+}
+
+/** How many applications the email names; the rest are a count. */
+const FOLLOW_UPS_SHOWN = 3;
 
 const escapeHtml = (value: string): string =>
   value
@@ -111,6 +130,8 @@ export function picksEmail(input: {
   to: string;
   name?: string | undefined;
   picks: readonly PickToSave[];
+  /** #555: applications whose follow-up day it is. */
+  followUps?: readonly FollowUpToday[] | undefined;
   siteUrl: string;
   unsubscribeUrl: string;
 }): PicksEmailMessage {
@@ -122,7 +143,15 @@ export function picksEmail(input: {
     where: posting.locations.map((place) => oneLine(place.text)).find(Boolean),
     url: `${siteUrl}/matches/${encodeURIComponent(posting.jobId)}`,
   }));
-  const label = (job: (typeof jobs)[number]): string =>
+  const allFollowUps = input.followUps ?? [];
+  const followUps = allFollowUps.slice(0, FOLLOW_UPS_SHOWN).map((job) => ({
+    title: oneLine(job.title),
+    company: job.companyName ? oneLine(job.companyName) : undefined,
+    // The job at its follow-up, as Today's own link (FOLLOW_UP_HASH in apps/web).
+    url: `${siteUrl}/applications/${encodeURIComponent(job.jobId)}#follow-up`,
+  }));
+  const more = allFollowUps.length - followUps.length;
+  const label = (job: { title: string; company?: string | undefined }): string =>
     [job.title, job.company ? `${copy.at} ${job.company}` : undefined].filter(Boolean).join(' ');
   const text = [
     copy.greeting(name),
@@ -136,12 +165,28 @@ export function picksEmail(input: {
     ]),
     `${copy.allMatches}: ${siteUrl}/matches`,
     '',
+    ...(followUps.length > 0
+      ? [
+          copy.followUps(allFollowUps.length),
+          '',
+          ...followUps.flatMap((job) => [`- ${label(job)}`, `  ${job.url}`, '']),
+          ...(more > 0 ? [`${copy.moreFollowUps(more)}: ${siteUrl}/applications`, ''] : []),
+        ]
+      : []),
     copy.signOff,
     '',
     '--',
     copy.why,
     `${copy.stop}: ${unsubscribeUrl}`,
   ].join('\n');
+  const followUpsHtml =
+    followUps.length === 0
+      ? ''
+      : `
+<p>${escapeHtml(copy.followUps(allFollowUps.length))}</p>
+<ul>
+${followUps.map((job) => `<li><a href="${escapeHtml(job.url)}">${escapeHtml(label(job))}</a></li>`).join('\n')}
+</ul>${more > 0 ? `\n<p><a href="${escapeHtml(`${siteUrl}/applications`)}">${escapeHtml(copy.moreFollowUps(more))}</a></p>` : ''}`;
   const html = `<p>${escapeHtml(copy.greeting(name))}</p>
 <p>${escapeHtml(copy.intro(jobs.length))}</p>
 <ol>
@@ -152,7 +197,7 @@ ${jobs
   )
   .join('\n')}
 </ol>
-<p><a href="${escapeHtml(`${siteUrl}/matches`)}">${escapeHtml(copy.allMatches)}</a></p>
+<p><a href="${escapeHtml(`${siteUrl}/matches`)}">${escapeHtml(copy.allMatches)}</a></p>${followUpsHtml}
 <p>${escapeHtml(copy.signOff)}</p>
 <hr>
 <p><small>${escapeHtml(copy.why)} <a href="${escapeHtml(unsubscribeUrl)}">${escapeHtml(copy.stop)}</a></small></p>`;

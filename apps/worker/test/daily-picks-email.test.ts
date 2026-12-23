@@ -151,3 +151,58 @@ describe('the daily picks email (#546)', () => {
     expect(message.text).toContain('1. <b>Boss</b> Bcc: x@example.com at A & B (Austin, TX)');
   });
 });
+
+describe('the follow-ups in it (#555)', () => {
+  const due = (jobId: string) => ({ jobId, title: 'QA Engineer', companyName: 'Initech' });
+
+  it('names the applications to follow up on that day, each linking to its follow-up', async () => {
+    const followUps = vi.fn(async () => [due('a1'), { jobId: 'a2', title: '<i>Dev</i>\nBcc: x' }]);
+    const { d, sent } = deps(undefined, { followUps });
+    expect(await emailPicks(USER, PICKS, d)).toBe('sent');
+    expect(followUps).toHaveBeenCalledWith(USER, '2026-12-20');
+    const [message] = sent as [PicksEmailMessage];
+    expect(message.subject).toBe('Your 3 JobDeputy picks for today');
+    expect(message.text).toContain('to follow up on these applications:');
+    expect(message.text).toContain(
+      '- QA Engineer at Initech\n  https://jobdeputy.example/applications/a1#follow-up',
+    );
+    expect(message.text).toContain('- <i>Dev</i> Bcc: x\n');
+    expect(message.html).toContain('href="https://jobdeputy.example/applications/a1#follow-up"');
+    expect(message.html).toContain('&lt;i&gt;Dev&lt;/i&gt; Bcc: x');
+    expect(message.text).not.toContain('more in Applications');
+  });
+
+  it('names three and counts the rest', async () => {
+    const followUps = async () => ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => due(id));
+    const { d, sent } = deps(undefined, { followUps });
+    await emailPicks(USER, PICKS, d);
+    const [message] = sent as [PicksEmailMessage];
+    expect(message.text).not.toContain('/applications/a4');
+    expect(message.text).toContain(
+      'And 2 more in Applications: https://jobdeputy.example/applications\n',
+    );
+    expect(message.html).toContain('>And 2 more in Applications</a>');
+  });
+
+  it('says nothing of them when none is due, or when they cannot be read', async () => {
+    const none = deps(undefined, { followUps: async () => [] });
+    await emailPicks(USER, PICKS, none.d);
+    const unreadable = deps(undefined, {
+      followUps: async () => {
+        throw new Error('throttled');
+      },
+    });
+    expect(await emailPicks(USER, PICKS, unreadable.d)).toBe('sent');
+    for (const [message] of [none.sent, unreadable.sent] as [PicksEmailMessage][]) {
+      expect(message.text).not.toMatch(/follow up|applications/i);
+      expect(message.html).not.toMatch(/follow up|applications/i);
+    }
+  });
+
+  it('reads no application of a person who did not choose the email', async () => {
+    const followUps = vi.fn(async () => []);
+    const { d } = deps({ email: 'pat@example.com' }, { followUps });
+    expect(await emailPicks(USER, PICKS, d)).toBe('not_chosen');
+    expect(followUps).not.toHaveBeenCalled();
+  });
+});
