@@ -652,6 +652,7 @@ const RUNS_PROGRAMS = new Set(
 const COOPERATIVE = new Set(
   'store stores shop grocery food foods bank housing credit market retail'.split(' '),
 );
+const PROGRAM = /^program(?:me)?s?$/;
 /** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
 const ENTRY_OF = new Set('data order field re'.split(' '));
 
@@ -667,12 +668,21 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
   const ofTheRole = LEVEL_OF_THE_ROLE[/^grads?$/.test(word) ? 'graduate' : word];
   // "Software Engineer, Graduate Program" is a graduate's job; its "Manager" runs it.
   const program = (after: string) =>
-    /^program(?:me)?s?$/.test(after) && !words.some((w) => RUNS_PROGRAMS.has(w));
+    PROGRAM.test(after) && !words.some((w) => RUNS_PROGRAMS.has(w));
   if (Object.hasOwn(LEVEL_OF, word) && ofTheRole?.has(next) && !program(next)) return undefined;
   switch (word) {
+    // Who runs intern programs, several of them, is no intern. A "Product Manager Internship
+    // Program" is one.
+    case 'intern':
+    case 'interns':
+    case 'internship':
+    case 'internships':
+      return /^program(?:me)?s$/.test(next) && words.slice(0, at).some((w) => RUNS_PROGRAMS.has(w))
+        ? undefined
+        : entryOf(LEVEL_OF, word);
     case 'early':
       if (next !== 'career') return undefined;
-      return /^program/.test(words[at + 2] ?? '') && !program(words[at + 2] ?? '')
+      return PROGRAM.test(words[at + 2] ?? '') && !program(words[at + 2] ?? '')
         ? undefined
         : ['junior'];
     // `tokens` gives "Co-op" as "coop", "co" and "op".
