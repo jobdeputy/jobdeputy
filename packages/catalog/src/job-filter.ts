@@ -1579,6 +1579,11 @@ const titleOf = (title: string): string =>
     .sort()
     .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
+/** #864: whether employers call this very role something else too. */
+export const hasOtherNames = (title: string): boolean =>
+  withSingular(title)
+    .flatMap(withOtherForms)
+    .some((form) => NAMED_TOO.has(titleOf(form)));
 const alsoCalled = (titles: string[]): string[] => [
   ...new Set([...titles, ...titles.flatMap((title) => NAMED_TOO.get(titleOf(title)) ?? [])]),
 ];
