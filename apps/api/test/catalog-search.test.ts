@@ -261,6 +261,23 @@ describe('the catalog search (#608)', () => {
     expect(JSON.stringify(jobs)).not.toContain('AWS');
   });
 
+  it('finds the clearance a job’s text asks for, or any of them (#918)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { facets: { clearances: ['TS/SCI', 'Polygraph'] } }),
+          line('2', { facets: { clearances: ['Secret'], skills: ['Python'] } }),
+          line('3', { facets: { skills: ['Python'] } }),
+        ],
+      }),
+    );
+    const found = async (query: string) =>
+      ids(await search({ country: 'US', query, skillsInText: true })).sort();
+    expect(await found('ts/sci')).toEqual(['1']);
+    expect(await found('security clearance backend engineer')).toEqual(['1', '2']);
+    expect(await found('secret clearance python developer')).toEqual(['2']);
+  });
+
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {
     const { search } = searcher(
       published({
