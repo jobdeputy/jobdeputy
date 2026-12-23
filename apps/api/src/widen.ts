@@ -123,7 +123,7 @@ const PERMANENT = new RegExp(
   [
     '(?:,? ?\\b(?:(?:looking|searching) for|must be|on|as|for|in)(?: an?)? | ?/ ?|,? (?:or|and|-|–) |,? ?)\\b(?:permanent|perm)\\b',
     // "Or full time" goes on below: a full-time job.
-    `(?: (?:jobs?|roles?|positions?|basis|employ(?:ees?|ment)|staff|contract(?! ${CONTRACT_WORK}))\\b)?`,
+    `(?: (?:jobs?|roles?|positions?|basis|(?:employ(?:ees?|ment)|staff)(?=$|,| (?:in|at|near|only|jobs?|roles?|positions?)\\b)|contract(?! ${CONTRACT_WORK}))\\b)?`,
     `(?:,? (?:not?|non)[ -](?:contract(?:s|ors?|ing)?|temp(?:orary)?)\\b(?! ${CONTRACT_WORK}))?(?: only\\b)?`,
     '(?:(?: ?/ ?| or )(?=full[- ]time))?',
     '(?! ?/| or\\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\\w*)\\b)',
@@ -140,7 +140,7 @@ const FOR_MONTHS = new RegExp(
 );
 /** Either will do: "permanent or contract", "FTC / perm". */
 const PERMANENT_OR = new RegExp(
-  `,? ?\\b(?:(?:permanent|perm)${OR}${TERM}|${TERM}${OR}(?:permanent|perm))(?:${OR}(?:permanent|perm|${TERM})){0,2}\\b(?! (?:managers?|administrators?|way|recruit\\w*)\\b)`,
+  `,? ?\\b(?<!\\bto[- ])(?:(?:permanent|perm)${OR}${TERM}|${TERM}${OR}(?:permanent|perm))(?:${OR}(?:permanent|perm|${TERM})){0,2}\\b(?![- ]to\\b)(?! (?:managers?|administrators?|way|recruit\\w*)\\b)`,
   'gi',
 );
 /** Frameworks the catalog does not list, by the language they are written in. */
@@ -226,8 +226,8 @@ export function widened(query: string, home: readonly string[] = []): string | u
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
   // "Permanent jobs in London" keeps its jobs: a place alone is no search.
-  line = line.replace(PERMANENT, (said, at: number) =>
-    at === 0 && / (?:job|role|position)/i.test(said) ? ' jobs' : ' ',
+  line = line.replace(PERMANENT, (said, at: number, whole: string) =>
+    NO_FIELD.test(whole.slice(0, at)) && / (?:job|role|position)/i.test(said) ? ' jobs' : ' ',
   );
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
