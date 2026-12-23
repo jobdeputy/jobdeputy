@@ -527,10 +527,20 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         : listed(search.place).flatMap((place) =>
             wantedCountries.flatMap((country) => askedPlaces(place, country)),
           );
+    // Many jobs share a place: each is compared once a search. An area is dozens of cities.
+    const compared = new Map<string, boolean>();
+    const isAsked = (at: Kept['facts']['locations'][number]): boolean => {
+      const key = JSON.stringify(at);
+      const known = compared.get(key);
+      if (known !== undefined) return known;
+      const is = readPlaces.some((place) => isInPlace(at, place));
+      compared.set(key, is);
+      return is;
+    };
     const inPlace = (have: Kept) =>
       places.length === 0 ||
       places.some((place) => have.places.some((said) => holds(said, place))) ||
-      readPlaces.some((place) => have.facts.locations.some((at) => isInPlace(at, place)));
+      (readPlaces.length > 0 && have.facts.locations.some(isAsked));
     const levels = listed(search.level);
     const { wanted, levelIfKnown = [] } = search;
     const judge = wanted ? jobFilter(wanted) : undefined;
