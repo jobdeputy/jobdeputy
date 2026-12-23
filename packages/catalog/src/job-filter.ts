@@ -38,7 +38,7 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
  * #807: 17 finds a phrase however its hyphens are written.
  */
-export const FILTER_VERSION = 18;
+export const FILTER_VERSION = 19;
 
 export type Seniority =
   | 'intern'
@@ -1086,6 +1086,14 @@ const US_AREAS: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['research triangle', TRIANGLE],
   ['research triangle park', TRIANGLE],
   ['rtp', TRIANGLE],
+  [
+    'washington dc baltimore',
+    [
+      ...cities('DC', 'Washington'),
+      ...cities('MD', 'Baltimore|Bethesda|Rockville|Silver Spring|Columbia|Gaithersburg'),
+      ...cities('VA', 'Arlington|Alexandria|McLean|Reston|Herndon|Tysons|Fairfax|Chantilly'),
+    ],
+  ],
   ['twin cities', cities('MN', 'Minneapolis|St. Paul|Bloomington|Eden Prairie')],
   ['chicagoland', cities('IL', 'Chicago')],
   ['philly', cities('PA', 'Philadelphia')],
@@ -1106,7 +1114,7 @@ const US_AROUND_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
 ]);
 const NEAR = /^(?:in|near|around|greater|the) /i;
 /** At the end, or before the state: "Seattle area, WA". */
-const AREA = / (?:(?:metro|metropolitan) area|metro|area)(?=,|$)/i;
+const AREA = / (?:(?:metro|metropolitan) area|metroplex|metro|area)(?=,|$)/i;
 
 /** #811: `askedPlace`, and for an area ("Bay Area", "Greater Seattle, WA") the cities in it. */
 export function askedPlaces(text: string, country: string): FilterPlace[] {
@@ -1120,12 +1128,14 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
     // "LA" alone is Louisiana; "LA area" and "LA, CA" are the city.
     const code = around || state !== undefined ? US_AROUND_CODE.get(key) : undefined;
     const area = code ?? (around ? US_AROUND.get(key) : undefined) ?? US_AREAS.get(key) ?? [];
-    const found = area.filter(
-      ({ region = '' }) =>
-        country === 'US' &&
-        (state === undefined || readRegion('US', region) === readRegion('US', state)),
-    );
-    if (found.length > 0) return [asIs, ...found];
+    // The state says which area is meant, not which part: "Washington DC-Baltimore Area, DC".
+    const isMeant =
+      country === 'US' &&
+      area.some(
+        ({ region = '' }) =>
+          state === undefined || readRegion('US', region) === readRegion('US', state),
+      );
+    if (isMeant) return [asIs, ...area];
     // One word at a time: "the Bay Area" is the Bay Area.
     const shorter = NEAR.test(typed) ? typed.replace(NEAR, '') : typed.replace(AREA, '');
     // "Near me" is not Maine; "near ME" is.
@@ -1137,6 +1147,15 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
   }
 }
 
+/** #819: saved places, and for an area saved as a city ("Bay Area, CA") the cities in it. */
+const withAreas = (places: FilterPlace[]): FilterPlace[] =>
+  places.flatMap((place) => {
+    if (place.city === undefined) return [place];
+    const text = [place.city, ...(place.region ? [place.region] : [])].join(', ');
+    // The first is the text as it is: the saved place itself.
+    return [place, ...askedPlaces(text, place.country).slice(1)];
+  });
+
 /** #772: whether a job's place is surely in the place asked for; unclear is no, unlike a setting. */
 export function isInPlace(location: FilterJob['locations'][number], place: FilterPlace): boolean {
   if (placeMatch(location, place, false) !== 'yes') return false;
@@ -1144,6 +1163,33 @@ export function isInPlace(location: FilterJob['locations'][number], place: Filte
   const region = regionMatch(location, place.country, place.region);
   // One city in two states: the state asked for is the one meant.
   return IN_TWO_STATES.has(placeKey(place.city)) ? region === 'yes' : region !== 'unknown';
+}
+
+/**
+ * Whether a job's place is in any of the places wanted. Many jobs share a place, and an area is
+ * dozens of cities, so each is compared once per list of places. A list is made once for each
+ * filter (`jobFilter`) and never changed; what is kept goes with it, and is emptied when full.
+ */
+const compared = new WeakMap<FilterPlace[], Map<string, Tri>>();
+const COMPARED_KEPT = 5_000;
+function inAnyPlace(
+  location: FilterJob['locations'][number],
+  places: FilterPlace[],
+  remote: boolean,
+): Tri {
+  let known = compared.get(places);
+  if (!known) {
+    known = new Map();
+    compared.set(places, known);
+  }
+  const key = `${remote}${JSON.stringify(location)}`;
+  const before = known.get(key);
+  if (before !== undefined) return before;
+  const all = places.map((place) => placeMatch(location, place, remote));
+  const result = all.includes('yes') ? 'yes' : all.includes('unknown') ? 'unknown' : 'no';
+  if (known.size >= COMPARED_KEPT) known.clear();
+  known.set(key, result);
+  return result;
 }
 
 /** `no` only when every place the job names is known to be outside every place the user wants. */
@@ -1155,11 +1201,9 @@ function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
   if (remote && places.some((place) => isOpenRemotely(where, [place.country]))) return 'yes';
   let unknown = false;
   for (const location of job.locations) {
-    for (const place of places) {
-      const result = placeMatch(location, place, remote);
-      if (result === 'yes') return 'yes';
-      if (result === 'unknown') unknown = true;
-    }
+    const result = inAnyPlace(location, places, remote);
+    if (result === 'yes') return 'yes';
+    if (result === 'unknown') unknown = true;
   }
   return unknown ? 'unknown' : 'no';
 }
@@ -1442,7 +1486,16 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
 }
 
 /** #619: the filter for one person, their words read once: for many jobs in one call. */
-export function jobFilter(profile: FilterProfile): (job: FilterJob) => JobFilter {
+export function jobFilter(saved: FilterProfile): (job: FilterJob) => JobFilter {
+  const profile: FilterProfile = {
+    ...saved,
+    roles: saved.roles.map((role) =>
+      role.locations ? { ...role, locations: withAreas(role.locations) } : role,
+    ),
+    ...(saved.search
+      ? { search: { ...saved.search, locations: withAreas(saved.search.locations) } }
+      : {}),
+  };
   const words: ProfileWords = {
     candidates: candidatesFrom(profile),
     excluded: phrases(profile.search?.excludeKeywords ?? []),

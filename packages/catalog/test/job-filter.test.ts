@@ -10,6 +10,7 @@ import {
   type FilterSearch,
   filterJob,
   isInPlace,
+  jobFilter,
   levelFit,
   OTHER_NAMES,
   payMeets,
@@ -952,6 +953,56 @@ describe('code filter: a saved city (#770)', () => {
         'candidate title_match',
       );
     }
+  });
+});
+
+describe('a saved area (#819)', () => {
+  const state = (place: object, city: string, region: string, asRole = false) => {
+    const locations = [{ country: 'US', ...place }];
+    const search = {
+      locations: asRole ? [{ country: 'US', city: 'Miami', region: 'FL' }] : locations,
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+    };
+    const role = {
+      roleId: 'r',
+      title: 'Data Engineer',
+      altTitles: [],
+      seniority: [],
+      exclude: [],
+      priority: 50,
+      ...(asRole ? { locations } : {}),
+    };
+    return jobFilter({ roles: [role], skills: [], search })({
+      title: 'Data Engineer',
+      locations: [{ text: `${city}, ${region}`, city, region, country: 'US' }],
+    }).state;
+  };
+  it.each([
+    [{ city: 'Bay Area', region: 'CA' }, 'San Francisco', 'CA'],
+    [{ city: 'San Francisco Bay Area' }, 'Mountain View', 'CA'],
+    [{ city: 'Greater Seattle Area' }, 'Bellevue', 'WA'],
+    [{ city: 'New York City Metropolitan Area' }, 'New York', 'NY'],
+    [{ city: 'Dallas-Fort Worth Metroplex', region: 'TX' }, 'Plano', 'TX'],
+    [{ city: 'Washington DC-Baltimore Area' }, 'Arlington', 'VA'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'DC' }, 'Baltimore', 'MD'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'MD' }, 'Arlington', 'VA'],
+    [{ city: 'LA', region: 'CA' }, 'Los Angeles', 'CA'],
+  ])('%j keeps a job in %s, %s', (place, city, region) => {
+    expect(state(place, city, region)).toBe('candidate');
+    expect(state(place, city, region, true)).toBe('candidate');
+  });
+  it.each([
+    [{ city: 'Bay Area', region: 'CA' }, 'Los Angeles', 'CA'],
+    [{ city: 'Greater Seattle', region: 'WA' }, 'Spokane', 'WA'],
+    [{ city: 'Seattle', region: 'WA' }, 'Bellevue', 'WA'],
+    [{ city: 'Washington DC-Baltimore Area' }, 'Seattle', 'WA'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'WA' }, 'Baltimore', 'MD'],
+  ])('%j drops a job in %s, %s', (place, city, region) => {
+    expect(state(place, city, region)).toBe('not_relevant');
+    expect(state(place, city, region, true)).toBe('not_relevant');
   });
 });
 
