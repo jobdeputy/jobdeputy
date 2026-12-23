@@ -150,6 +150,8 @@ interface Kept {
   text: string[];
   /** Its title's words in each of the filter's `SPELLINGS`, where they are others. */
   spelled: (string[] | undefined)[];
+  /** Its title's and company's words as `plainWords` reads them, where they are others. */
+  plain?: { title: string[]; text: string[] };
   /** The words of each place, apart: one place must hold all the words asked for. */
   places: string[][];
   /** #619: what the relevance filter reads that the answer's job lacks. */
@@ -192,6 +194,75 @@ export const SHORT_FORMS: ReadonlyMap<string, readonly string[]> = new Map([
 export const titleWords = (text: string): string[] =>
   searchWords(text).flatMap((word) => SHORT_FORMS.get(word) ?? [word]);
 
+/**
+ * #809: words written several ways, in one of them, for a second reading of a title and of the words
+ * asked for: "front end" is "frontend", and a "Software Developer" is a software engineer, as the
+ * relevance filter reads them.
+ */
+const ONE_WAY: ReadonlyMap<string, string> = new Map([
+  ['developer', 'engineer'],
+  ['developers', 'engineers'],
+  ['cpp', 'c++'],
+  ['csharp', 'c#'],
+  ['dotnet', '.net'],
+  ['internship', 'intern'],
+  ['internships', 'intern'],
+]);
+const plainWords = (text: string): string[] =>
+  titleWords(
+    text
+      .replace(/\b(front|back)[ -]end\b/gi, '$1end')
+      .replace(/\bdev[ -]ops\b/gi, 'devops')
+      .replace(/\bquality assurance\b/gi, 'qa'),
+  ).map((word) => ONE_WAY.get(word) ?? word);
+
+/** What people end a search with: "data engineer jobs". Only there: a "Job Coach" is a job. */
+const FILLERS = new Set(
+  'job jobs role roles position positions opening openings vacancy vacancies'.split(' '),
+);
+function withoutFillers(words: readonly string[]): string[] {
+  const end = words.findLastIndex((word) => !FILLERS.has(word));
+  return words.slice(0, end + 1);
+}
+/** Beside "developer" these say no field: a "senior developer" is not every senior engineer. */
+const LEVELS_ASKED = new Set(
+  'senior sr junior jr lead staff principal mid entry level intern internship graduate'.split(' '),
+);
+/**
+ * A plural's singular: of the last word, or of who does a job ("engineers"). Not of "systems" in
+ * "systems engineer", which is no "Software Engineer, Payment System".
+ */
+const singular = (word: string, last: boolean): string | undefined =>
+  /^\p{L}{4,}s$/u.test(word) &&
+  !word.endsWith('ss') &&
+  (last || /(?:er|or|ist|yst|ect)s$/.test(word))
+    ? word.slice(0, -1)
+    : undefined;
+
+interface PlainAsked {
+  words: string[];
+  /** Only the role's own word, or its start: a "developer" is then not every engineer. */
+  alone: boolean;
+}
+/** #809: the words asked for in that second reading; none when it would ask for nothing. */
+function plainAsked(query: string): PlainAsked {
+  const typed = withoutFillers(searchWords(query));
+  const field = typed.filter((word) => !LEVELS_ASKED.has(word));
+  const alone = field.every((word) =>
+    ['engineers', 'developers'].some((role) => role.startsWith(word)),
+  );
+  return {
+    words: alone ? withoutFillers(titleWords(query)) : withoutFillers(plainWords(query)),
+    alone,
+  };
+}
+/** As `holds`, but a plural finds its singular too, and "intern" is no start of "Internal". */
+const holdsPlain = (text: readonly string[], asked: readonly string[]) =>
+  asked.every((word, at) => {
+    const one = word === 'intern' ? 'interns' : singular(word, at === asked.length - 1);
+    return one === undefined ? holds(text, [word]) : text.includes(one) || text.includes(word);
+  });
+
 /** Each word asked for starts a word of the text; a word of one or two letters is one whole. */
 const holds = (text: readonly string[], asked: readonly string[]) =>
   asked.every((word) =>
@@ -233,6 +304,7 @@ function kept(line: SnapshotLine): Kept | undefined {
   const posted = Date.parse(line.postedAt ?? '');
   const seen = Date.parse(line.firstSeenAt);
   const title = titleWords(line.title);
+  const plain = plainWords(line.title);
   return {
     job: {
       title: line.title,
@@ -253,6 +325,9 @@ function kept(line: SnapshotLine): Kept | undefined {
     adapter: line.source.adapter,
     title,
     text: [...title, ...titleWords(companyName)],
+    ...(plain.join(' ') === title.join(' ')
+      ? {}
+      : { plain: { title: plain, text: [...plain, ...titleWords(companyName)] } }),
     spelled: SPELLINGS.map((spell, at) =>
       spell(line.title) === line.title && !title.includes('and')
         ? undefined
@@ -382,6 +457,12 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       });
     // As written first: the other spellings only add jobs.
     const inTitle = (have: Kept) => holds(have.title, words) || inOther(have, false);
+    // #809: last, the same words written another way.
+    const plain = plainAsked(search.query ?? '');
+    const isPlain = (have: Kept, where: 'title' | 'text') =>
+      plain.words.length > 0 &&
+      (holdsPlain(have[where], plain.words) ||
+        (!plain.alone && holdsPlain(have.plain?.[where] ?? [], plain.words)));
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
@@ -415,7 +496,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       inOther(have, true, (at) => {
         const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
         return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
-      });
+      }) ||
+      isPlain(have, 'text');
     const matches = (have: Kept) => {
       const { job, facts } = have;
       return (
@@ -482,7 +564,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .map((entry) => ({
         entry,
         pay: pay(entry),
-        inTitle: inTitle(entry) ? 0 : 1,
+        // The words as asked for, then written another way, then only with the company's name.
+        inTitle: inTitle(entry) ? 0 : isPlain(entry, 'title') ? 1 : 2,
         named: named(entry),
       }))
       .sort(
