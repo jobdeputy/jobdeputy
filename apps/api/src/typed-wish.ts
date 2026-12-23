@@ -102,8 +102,10 @@ function ofOneCountry(places: Named[], home: readonly string[]): Named[] {
 /** The place some words name, with its state or country after it or not. */
 function placeNamed(said: string, home: readonly string[]): NamedAs | undefined {
   const words = said.split(' ');
+  // "Salem, IN" is Indiana's to a person in the US, not India's.
+  const isState = home.some((country) => regionNamed(country, words.at(-1) ?? '') !== undefined);
   // "Austin, TX, United States": the country first.
-  for (let n = Math.min(COUNTRY_WORDS, words.length - 1); n > 0; n--) {
+  for (let n = Math.min(COUNTRY_WORDS, words.length - 1); n > (isState ? 1 : 0); n--) {
     const country = countryCalled(words.slice(-n).join(' '));
     const place = country && placeNamed(spaced(words.slice(0, -n).join(' ')), [country]);
     if (place && place.country === country && place.region !== undefined) {
@@ -114,20 +116,22 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   if (first) {
     // "Bangalore" is "Bengaluru" in some jobs: either will do. But "Washington" is a state besides
     // "Washington DC", which the search reads as the city.
-    const isState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
-    const asked = first.whole || isState ? [said] : [...new Set([said, first.name])];
+    const isAlsoState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
+    const asked = first.whole || isAlsoState ? [said] : [...new Set([said, first.name])];
     return { ...first, sure: false, asked };
   }
   const state = words.pop() ?? '';
-  const city = placeKey(words.join(' '));
-  const cities = (PLACES.get(city) ?? []).filter(
+  const city = spaced(words.join(' '));
+  const cities = (PLACES.get(placeKey(city)) ?? []).filter(
     ({ country, region, whole }) =>
       !whole && region !== undefined && regionNamed(country, state) === region,
   );
   const [one] = ofOneCountry(cities, home);
   if (!one) return undefined;
-  const asked = one.country === 'US' ? `${one.name}, ${one.region}` : one.name;
-  return { ...one, sure: true, asked: [asked] };
+  const asked = [...new Set([city, one.name])].map((name) =>
+    one.country === 'US' ? `${name}, ${one.region}` : name,
+  );
+  return { ...one, sure: true, asked };
 }
 
 /**

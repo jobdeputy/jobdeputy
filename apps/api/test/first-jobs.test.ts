@@ -261,10 +261,11 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(search.mock.calls[0]?.[0]).toMatchObject({
       query: 'data engineer',
       country: 'US',
-      place: ['Seattle'],
       remote: true,
+      // As a saved place, not `place`: a job open to the whole country fits too.
+      wanted: { search: { locations: [{ city: 'Seattle', country: 'US' }], workplace: [] } },
     });
-    expect(search.mock.calls[0]?.[0].wanted).toBeUndefined();
+    expect(search.mock.calls[0]?.[0].place).toBeUndefined();
     expect(body(res).understood).toEqual({ remote: true, place: 'Seattle' });
     expect(body(res).savedFilters).toBeUndefined();
 

@@ -43,6 +43,7 @@ describe('readWish (#890)', () => {
     ],
     ['software engineer in Bengaluru, Karnataka, India', 'IN', ['Bengaluru'], 'Bengaluru'],
     // Virginia's too: no one state is picked.
+    ['software engineer in Bangalore, Karnataka', 'IN', ['Bangalore', 'Bengaluru'], 'Bengaluru'],
     ['software engineer in Arlington USA', 'US', ['Arlington'], 'Arlington'],
     ['software engineer in LA', 'US', ['Los Angeles'], 'Los Angeles'],
     ['software engineer near DC', 'US', ['near DC'], 'DC'],
@@ -73,6 +74,9 @@ describe('readWish (#890)', () => {
     expect(readWish('engineer in TN', ['IN']).call).toMatchObject({ country: 'IN', place: ['TN'] });
     expect(readWish('engineer in TN', ['US']).call).toMatchObject({ country: 'US', place: ['TN'] });
     expect(readWish('engineer in TN', ['GB']).understood).toBeUndefined();
+    // Indiana's Salem, which we don't know, is not India's.
+    expect(readWish('nurse in Salem, IN', ['US']).call.country).not.toBe('IN');
+    expect(readWish('nurse in Salem, IN', ['IN']).call.country).toBe('IN');
     expect(readWish('engineer in IN', ['IN']).call).toEqual({
       query: 'engineer',
       country: 'IN',

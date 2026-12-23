@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { isCatalogOnly, linkTarget, pasteHeld } from '@jobdeputy/catalog';
-import type { FilterPlace } from '@jobdeputy/catalog/filter';
+import { askedPlaces, type FilterPlace } from '@jobdeputy/catalog/filter';
 import {
   ApplicantRepository,
   type CallCount,
@@ -140,6 +140,31 @@ export function firstSearch(
   return savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn).search;
 }
 
+/**
+ * "Remote … in Seattle": the place says where the person is, so a remote job open to the whole
+ * country fits too, as it does for a saved place.
+ */
+function openFrom({ place, ...search }: CatalogSearch): CatalogSearch {
+  const country = [search.country].flat()[0] ?? '';
+  const locations = [place ?? []].flat().flatMap((one) => askedPlaces(one, country));
+  const { roles = [], skills = [], search: settings } = search.wanted ?? {};
+  return {
+    ...search,
+    wanted: {
+      roles,
+      skills,
+      search: {
+        workplace: [],
+        employmentTypes: [],
+        seniority: [],
+        excludeKeywords: [],
+        ...settings,
+        locations,
+      },
+    },
+  };
+}
+
 /** The places, each once: two roles often have the same. */
 const distinct = (places: FilterPlace[]): FilterPlace[] => [
   ...new Map(
@@ -236,7 +261,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           needsSponsorshipIn,
         );
         if (!search) return json(200, NO_JOBS);
-        const found = await deps.search(search);
+        const found = await deps.search(call.remote && call.place ? openFrom(search) : search);
         return json(200, {
           ...(understood ? { understood } : {}),
           ...(savedFilters ? { savedFilters } : {}),
