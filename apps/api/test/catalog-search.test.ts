@@ -479,6 +479,40 @@ describe('the catalog search (#608)', () => {
     expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['7']);
   });
 
+  it('puts one title of an employer in several cities a page apart (#967)', async () => {
+    const two = (n: number) => String(n).padStart(2, '0');
+    const { search } = searcher(
+      published({
+        software: [
+          ...[1, 2, 3].map((n) =>
+            line(`0${n}`, { title: 'Support Engineer', companyName: 'Many Cities' }),
+          ),
+          ...Array.from({ length: 45 }, (_, i) =>
+            line(two(i + 4), { title: 'Support Engineer', companyName: `Employer ${i}` }),
+          ),
+          // A weaker match: never before a repeat that matches better.
+          line('90', { title: 'Engineer, Customer Support', companyName: 'Many Cities' }),
+        ],
+      }),
+    );
+    const found: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const page = await search({ country: 'US', query: 'support engineer', offset });
+      expect(page.total).toBe(49);
+      found.push(...page.jobs.map((job) => job.jobUrl.split('/').pop() ?? ''));
+      offset = page.nextOffset;
+    }
+    // Each is found once, and the weaker match is last.
+    expect(new Set(found).size).toBe(49);
+    expect(found).toHaveLength(49);
+    expect(found.at(-1)).toBe('90');
+    const [first = -1, second = -1, third = -1] = ['01', '02', '03'].map((id) => found.indexOf(id));
+    expect(first).toBe(0);
+    expect(second).toBeGreaterThanOrEqual(18);
+    expect(third - second).toBeGreaterThanOrEqual(18);
+  });
+
   it('leaves out words that only start like the one asked for (#966)', async () => {
     const { search } = searcher(
       published({

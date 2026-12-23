@@ -499,6 +499,30 @@ const startsAs = (have: string, word: string): boolean =>
     ? have === word
     : have.startsWith(word) && ONLY_STARTS_LIKE.get(word)?.test(have) !== true;
 
+/**
+ * #967: one title an employer posts in several cities, a page apart, so it does not fill the first
+ * one. Only among neighbours that match equally well; each stays a result.
+ */
+function spread<T>(
+  ranked: readonly T[],
+  equal: (a: T, b: T) => boolean,
+  keyOf: (one: T) => string | undefined,
+): readonly T[] {
+  const next = new Map<string, number>();
+  let group = 0;
+  return ranked
+    .map((one, at) => {
+      const before = ranked[at - 1];
+      if (before !== undefined && !equal(before, one)) group += 1;
+      const key = keyOf(one);
+      const place = Math.max(at, (key && next.get(key)) || 0);
+      if (key) next.set(key, place + SEARCH_PAGE);
+      return { one, group, place };
+    })
+    .sort((a, b) => a.group - b.group || a.place - b.place)
+    .map(({ one }) => one);
+}
+
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
@@ -948,7 +972,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
             2 * asTyped.rank(have),
             doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
           );
-    const ranked = found
+    const inOrder = found
       .map((entry) => ({
         entry,
         pay: pay(entry),
@@ -965,6 +989,12 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
       );
+    const ranked = spread(
+      inOrder,
+      (a, b) => a.pay === b.pay && a.inTitle === b.inTitle && a.named === b.named,
+      ({ entry: { job } }) =>
+        job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
+    );
     const offset = search.offset ?? 0;
     const end = offset + Math.min(search.limit ?? SEARCH_PAGE, SEARCH_PAGE_MAX);
     return {
