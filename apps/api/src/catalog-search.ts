@@ -158,7 +158,9 @@ function isOfType(
 ): boolean {
   if (asked === undefined) return true;
   // The field often gives only the hours: "Data Engineer (Contract)" is typed full time.
-  const isContract = employmentType === 'contract' || CONTRACT.test(title);
+  // Temporary work is on a contract too (#929).
+  const isContract =
+    employmentType === 'contract' || employmentType === 'temporary' || CONTRACT.test(title);
   if (asked === 'contract') return isContract;
   const said = typesInTitle(title);
   if (asked === 'part_time') return employmentType === asked || said.includes(asked);

@@ -11,13 +11,16 @@ const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
-  '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?)\\b)';
+  '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
 const CONTRACTS =
   '(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
-/** Every one said: "C2C or 1099", "fresher graduate". */
+/**
+ * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
+ * thing asked for: "part time or freelance".
+ */
 const all = (words: string) =>
   new RegExp(
-    `,? ?\\b(?:(?<!\\b(?:looking|searching|hunting) )(?:for|on|as)(?: an?)? )?${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`,
+    `(,? ?\\b(?:or|and) |,? ?/ ?)?,? ?\\b(?:(?<!\\b(?:looking|searching|hunting) )(?:for|on|as)(?: an?)? )?${words}(?: only\\b)?(?: ?(?:or |/|, ?|and )?${words}(?: only\\b)?){0,3}( ?/ ?| (?:or|and)\\b)?`,
     'gi',
   );
 const OR = '(?: ?/ ?|, ?| (?:or|and) )';
@@ -33,11 +36,11 @@ const SAID_TWICE = [
 const STARTER = all(STARTERS);
 const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
 /** "W2" says nothing of the job itself. */
-const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b(?: only\\b)?)`);
+const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b)`);
 const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
 /** "No C2C or 1099", "no freshers": left out, and not asked for. */
 const RULED_OUT = new RegExp(
-  `,? ?\\b(?:no|not|without) (?:${CONTRACTS}|w-?2\\b|${STARTERS})(?: ?(?:or |/|, ?|and )(?:no )?(?:${CONTRACTS}|w-?2\\b|${STARTERS})){0,3}`,
+  `,? ?\\b(?:no|not|without) (?:${CONTRACTS}|w-?2\\b|${STARTERS})(?: ?(?:or |/|, ?|and )(?:no )?(?:${CONTRACTS}|w-?2\\b|${STARTERS})(?! only\\b)){0,3}`,
   'gi',
 );
 /** Words before "programmer" that name no field: "senior programmer" is a software developer. */
@@ -73,13 +76,25 @@ export function widened(query: string): string | undefined {
     line = left;
     return isThere;
   };
+  /** The same, and whether they are asked for: "part time or freelance" leaves the choice open. */
+  const takeAsked = (words: RegExp, asked: RegExp): boolean => {
+    let isAsked = false;
+    line = line.replace(words, (said: string, before = '', after = '') => {
+      // "Portland OR c2c" is in Oregon.
+      const isOregon = before.trim() === 'OR';
+      const isChoice = (!isOregon && /or|\//i.test(before)) || /or|\//i.test(after);
+      if (asked.test(said) && !isChoice) isAsked = true;
+      if (isOregon) return before;
+      return before && after ? after : ' ';
+    });
+    return isAsked;
+  };
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   take(RULED_OUT);
-  const isNew = [take(NO_EXPERIENCE), take(STARTER)].includes(true);
-  const isContract = ON_CONTRACT.test(line);
-  take(HIRED_AS);
+  const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
+  const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
       PROGRAMMER,
