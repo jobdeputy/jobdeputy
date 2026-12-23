@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { press } from './still.ts';
 
 /**
  * Text at 200%: the root's own font size, set from script. The site's policy, which the test build
@@ -160,7 +161,7 @@ export async function setTitle(page: Page, title: string, chosen: boolean) {
   const box = page.getByRole('checkbox', { name: title, exact: true });
   await box.waitFor({ state: 'attached' });
   if ((await box.isChecked()) !== chosen) {
-    await page.locator('label').filter({ has: box }).click();
+    await press(page.locator('label').filter({ has: box }));
   }
   await expect(box).toBeChecked({ checked: chosen });
 }
@@ -181,7 +182,7 @@ export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
 
 /** #852: Show me jobs, on the set-up's second screen: all is saved; the app opens on Today (#855). */
 export async function confirmProfile(page: Page) {
-  await page.getByRole('button', { name: 'Show me jobs' }).click();
+  await press(page.getByRole('button', { name: 'Show me jobs' }));
   await serverWork(page, page.getByRole('heading', { level: 1, name: TODAY_TITLE }));
 }
 

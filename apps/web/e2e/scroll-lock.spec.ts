@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { confirmProfile, passResumeStep, skipToReview } from './checks.ts';
+import { press } from './still.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -32,7 +33,7 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
   const width = await bodyWidth(page);
   await beforeOpen?.();
-  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await press(page.getByRole('button', { name: 'Report a problem' }));
   await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
   return width;
 }

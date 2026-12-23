@@ -5,7 +5,8 @@ import {
   expectNoHorizontalScroll,
   serverWork,
 } from './checks.ts';
-import { findBox, SCREENS, showScreen } from './screens.ts';
+import { findBox, openSection, SCREENS, showScreen } from './screens.ts';
+import { press } from './still.ts';
 
 /** #851: Find jobs' one box: each of the three things the page does, from the same box. */
 
@@ -17,7 +18,8 @@ async function show(page: Page, name: string) {
   await showScreen(page, screen);
 }
 
-const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const pressNamed = (page: Page, name: string) =>
+  press(page.getByRole('button', { name, exact: true }));
 
 /** Its lower edge, from the top of the page. */
 async function bottomOf(page: Page, selector: string) {
@@ -60,7 +62,7 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
   // A careers page: said first, then read.
   await findBox(page).fill('boards.greenhouse.io/acme');
   await expect(page.getByText(/^Looks like a careers page or a job link/)).toBeVisible();
-  await press(page, 'Find jobs');
+  await pressNamed(page, 'Find jobs');
   await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
 
   // A job's text: only what is missing is asked for.
@@ -71,11 +73,11 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
   await expect(page.getByLabel('Link to the job (optional)')).toHaveValue(
     'https://www.linkedin.com/jobs/view/1',
   );
-  await press(page, 'Add the job');
+  await pressNamed(page, 'Add the job');
   await expect(page.getByText('Add the company’s name.')).toBeVisible();
   await expect(page.getByLabel('Company', { exact: true })).toBeFocused();
   await page.getByLabel('Company', { exact: true }).fill('Globex');
-  await press(page, 'Add the job');
+  await pressNamed(page, 'Add the job');
   await serverWork(page, page.getByText('Saved “Data Engineer”. It’s in Jobs for you.'));
 
   // A role: the open jobs for the words typed, a page at a time, one kept.
@@ -87,7 +89,7 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
   const jobs = page.getByRole('region', { name: '23 open jobs for “data engineer”' });
   await expect(jobs.getByRole('listitem')).toHaveCount(20);
   await expect(page.getByText(/^Using your saved filters: /)).toBeVisible();
-  await jobs.getByRole('button', { name: 'More open jobs' }).click();
+  await press(jobs.getByRole('button', { name: 'More open jobs' }));
   await expect(jobs.getByText('23 of 23 shown')).toBeVisible();
   await expect(jobs.getByRole('listitem')).toHaveCount(23);
   // The focus goes on to the first new job, in view and above a phone's menu bar.
@@ -97,11 +99,11 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
     const box = await next.boundingBox();
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((await viewEnd(page)) + 1);
   }).toPass({ timeout: 10_000 });
-  await jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }).click();
+  await press(jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }));
   await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
 
   // Each link read is in Earlier searches (the test build's history leaves out an added job).
-  await page.locator('#runs summary').click();
+  await openSection(page, 'runs');
   await expect(page.locator('#runs tbody tr')).toHaveCount(2);
 });
 
@@ -119,14 +121,14 @@ test('a whole wish in one line: what was read out of it, and the saved filters l
   await expect(page.getByRole('link', { name: 'Change them' })).toHaveCount(0);
 
   await findBox(page).fill('remote data analyst');
-  await press(page, 'Show open jobs');
+  await pressNamed(page, 'Show open jobs');
   await expect(page.getByText('Read as: Remote', { exact: true })).toBeVisible();
   await expect(page.getByText(/^Using your saved filters: United States/)).toBeVisible();
 });
 
 test('Change them opens Profile at the Job preferences', async ({ page }) => {
   await show(page, 'search-role-jobs');
-  await page.getByRole('link', { name: 'Change them' }).click();
+  await press(page.getByRole('link', { name: 'Change them' }));
   await expect(page).toHaveURL(/\/profile#preferences$/);
   const titles = page.getByRole('button', { name: 'Edit Target roles' });
   await expect(titles).toBeInViewport({ ratio: 1 });
@@ -179,11 +181,11 @@ test('a wrong guess costs one tap', async ({ page }) => {
     'aria-pressed',
     'false',
   );
-  await press(page, 'a job’s text');
+  await pressNamed(page, 'a job’s text');
   await expect(page.getByLabel('Company', { exact: true })).toBeVisible();
-  await press(page, 'a careers page');
+  await pressNamed(page, 'a careers page');
   await expect(page.getByLabel('Company', { exact: true })).toBeHidden();
-  await press(page, 'Find jobs');
+  await pressNamed(page, 'Find jobs');
   await serverWork(page, page.getByText(/^Done with acme\.com/));
 });
 

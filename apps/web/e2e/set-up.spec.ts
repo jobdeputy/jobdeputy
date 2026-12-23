@@ -9,6 +9,7 @@ import {
   passResumeStep,
   setTitle,
 } from './checks.ts';
+import { openFold, press } from './still.ts';
 
 /**
  * #408, #852: the set-up after sign-up, as a person sees it: two screens, then the jobs. Tagged
@@ -94,9 +95,13 @@ test.describe('set-up @set-up', () => {
     await openSetUp(page);
     await expectNoHorizontalScroll(page);
     await passResumeStep(page);
-    await page.getByRole('button', { name: 'Lead. Change level' }).click();
-    await page.getByRole('button', { name: 'United States. Change country' }).click();
-    await page.getByText('Everything else I read', { exact: true }).click();
+    await press(page.getByRole('button', { name: 'Lead. Change level' }));
+    await press(page.getByRole('button', { name: 'United States. Change country' }));
+    await openFold(
+      page
+        .locator('details')
+        .filter({ has: page.getByText('Everything else I read', { exact: true }) }),
+    );
     await expect(page.getByText('https://linkedin.com/in/alexmorgan')).toBeVisible();
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);

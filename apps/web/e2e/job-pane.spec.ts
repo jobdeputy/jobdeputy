@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { serverWork } from './checks.ts';
 import { openTab, SCREENS, showScreen } from './screens.ts';
+import { press } from './still.ts';
 
 /**
  * #854 with the app's menu (#853): the job's pane on a phone, whose menu is a bar fixed at the
@@ -54,9 +55,7 @@ test('on a phone, the menu bar hides nothing of the job’s pane', async ({ page
     });
   }
   await marked(page, 'Jobs');
-  await pane(page)
-    .getByRole('button', { name: /Back to Jobs for you/ })
-    .click();
+  await press(pane(page).getByRole('button', { name: /Back to Jobs for you/ }));
   await expect(pane(page)).toBeHidden();
   await expect(page).toHaveURL(/\/matches$/);
   await marked(page, 'Jobs');
@@ -67,9 +66,7 @@ test('the pane opened from an application goes back to Applications', async ({ p
   await expect(page).toHaveURL(/\/applications\/[^/]+$/);
   await marked(page, 'Applications');
   await page.setViewportSize({ width: 390, height: 640 });
-  await pane(page)
-    .getByRole('button', { name: /Back to Applications/ })
-    .click();
+  await press(pane(page).getByRole('button', { name: /Back to Applications/ }));
   await expect(pane(page)).toBeHidden();
   await expect(page).toHaveURL(/\/applications$/);
   await marked(page, 'Applications');
@@ -77,7 +74,7 @@ test('the pane opened from an application goes back to Applications', async ({ p
 
 test('Use your own AI key opens that page, in Settings', async ({ page }) => {
   await open(page, 'matches-none-left');
-  await pane(page).getByRole('link', { name: 'Use your own AI key' }).click();
+  await press(pane(page).getByRole('link', { name: 'Use your own AI key' }));
   await expect(page.getByRole('heading', { level: 1, name: 'Your own AI key' })).toBeVisible();
   await expect(pane(page)).toBeHidden();
   await expect(page).toHaveURL(/\/settings\/ai$/);
@@ -85,7 +82,7 @@ test('Use your own AI key opens that page, in Settings', async ({ page }) => {
 
 test('See your other jobs, on a closed job, lands on Jobs for you', async ({ page }) => {
   await open(page, 'matches-job-closed');
-  await pane(page).getByRole('button', { name: 'See your other jobs' }).click();
+  await press(pane(page).getByRole('button', { name: 'See your other jobs' }));
   await expect(pane(page)).toBeHidden();
   await expect(page).toHaveURL(/\/matches$/);
   await marked(page, 'Jobs');
@@ -109,7 +106,7 @@ test('a job added in Find jobs opens at its first step, and Back returns to Find
   await open(page, 'search-brought');
   await expect(page).toHaveURL(/\/search$/);
   const openJob = page.getByRole('link', { name: 'Open the job' });
-  await openJob.click();
+  await press(openJob);
   await expect(page).toHaveURL(/\/matches\/[^/]+$/);
   await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
   await page.goBack();
@@ -119,9 +116,7 @@ test('a job added in Find jobs opens at its first step, and Back returns to Find
   // Opened from its address again, the pane's own button goes where it says.
   await page.goForward();
   await expectStep(page, 'Fits you: a strong fit', 'Get my application ready');
-  await pane(page)
-    .getByRole('button', { name: /Back to Jobs for you|^Close$/ })
-    .click();
+  await press(pane(page).getByRole('button', { name: /Back to Jobs for you|^Close$/ }));
   await expect(pane(page)).toBeHidden();
   await expect(page).toHaveURL(/\/matches$/);
 });
@@ -131,7 +126,7 @@ test('a job kept from Find jobs’ open jobs is at its first step in Jobs for yo
 }) => {
   await open(page, 'search-role-jobs');
   const jobs = page.getByRole('region', { name: /^23 open jobs for/ });
-  await jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }).click();
+  await press(jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }));
   await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
   await openTab(page, 'Jobs for you');
   await page
