@@ -706,6 +706,11 @@ describe('a place first (#950)', () => {
     ['bay area senior software engineer', 'senior software engineer', 'Bay Area'],
     ['staff seattle software engineer', 'staff software engineer', 'Seattle'],
     ['seattle tech jobs', 'tech jobs', 'Seattle'],
+    ['ny or nj software engineer', 'software engineer', 'NY or NJ'],
+    ['seattle/new york software engineer', 'software engineer', 'Seattle or New York'],
+    ['software engineer seattle/new york', 'software engineer', 'Seattle or New York'],
+    ['in NYC or NJ data analyst', 'data analyst', 'New York or NJ'],
+    ['seattle software engineer level 2', 'software engineer 2', 'Seattle'],
     ['boston or seattle software engineer', 'software engineer', 'Boston or Seattle'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);

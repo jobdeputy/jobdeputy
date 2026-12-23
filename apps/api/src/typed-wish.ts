@@ -387,7 +387,11 @@ function endingPlaces(
   home: readonly string[],
   most = MOST_PLACES,
 ): { rest: string; place: NamedAs } | undefined {
-  const one = endingPlace(text, home);
+  // "Seattle/New York": apart, or its last word would be read alone, as York.
+  const slash = /^(.*[^\s/]) ?\/ ?([^/]+)$/.exec(text);
+  const after = slash?.[2] && endingPlace(`x ${slash[2]}`, home);
+  const isPair = after && after.rest === 'x' && after.place.region !== undefined;
+  const one = isPair ? undefined : endingPlace(text, home);
   if (one || most < 2) return one;
   // At the last joining word: the "OR" of "Portland, OR or Seattle" is Oregon.
   const splits = [/^(.*[^\s,])(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i];
@@ -436,7 +440,7 @@ const JUST_JOBS = new RegExp(
   'i',
 );
 const AROUND_JOB = new RegExp(
-  `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|[1-5]|i{1,3}|iv|v))?(?: ${JOBS})?$`,
+  `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|(?:level )?(?:[1-5]|i{1,3}|iv|v)))?(?: ${JOBS})?$`,
   'gi',
 );
 /**
@@ -453,12 +457,21 @@ function leadingPlace(
   // The longest first: "New York City" before "New York".
   for (let n = Math.min(2 * PLACE_WORDS, words.length - 1); n > 0; n--) {
     const typed = spaced(words.slice(0, n).join(' '));
-    const said = LEAD_CODE.test(typed) ? typed.toUpperCase() : typed;
+    // Each of "ny or nj", as a code is written.
+    let isCode = false;
+    const said = typed
+      .split(/( (?:or|and|&) | ?\/ ?|, )/)
+      .map((one) => {
+        if (!LEAD_CODE.test(one)) return one;
+        isCode = true;
+        return one.toUpperCase();
+      })
+      .join('');
     const rest = `${levels}${words.slice(n).join(' ')}`;
     const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
     if (IS_FIELD.test(said)) continue;
-    const place = endingPlaces(LEAD_CODE.test(said) ? `x in ${said}` : `x ${said}`, home);
+    const place = endingPlaces(isCode ? `x in ${said}` : `x ${said}`, home);
     if (place?.rest === 'x') return { rest, place: place.place };
   }
   return undefined;
