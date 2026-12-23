@@ -124,7 +124,7 @@ const SPONSORS_SAID = new RegExp(
   [
     // Not "don't need sponsorship", "no visa sponsorship required".
     String.raw`(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t|won['’]?t|cannot|can['’]?t|never)[ -](?:(?:visa|h-?1b|work|employer|need|offer\w*|requir\w*|provid\w*) ){0,2})\b(?:`,
-    '(?:(?:companies|company|employers?) )?(?:(?:that|who|which|can|will|do|does|may) ){0,3}(?:',
+    '(?:(?:(?:at|from|for|by) )?(?:companies|company|employers?) )?(?:(?:that|who|which|can|will|do|does|may) ){0,3}(?:',
     'sponsor(?:s|ing)? (?:for )?(?:(?:work|us|my|an?) )?(?:h-?1bs?(?: visas?)?|visas?)',
     String.raw`|(?<=\b(?:that|who|which|will|can) (?:(?:can|will|do|does|may) )?)sponsors?(?=$|,| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\b)`,
     '|(?:with|offers?|offering|provides?|providing|needs?|needing|requires?|requiring) (?:(?:employer|work|visa|h-?1b) )?sponsorship',
@@ -135,9 +135,9 @@ const SPONSORS_SAID = new RegExp(
   'i',
 );
 /** "Does not sponsor H1B", "unable to offer sponsorship", "sponsorship isn't required". */
-const NEGATIVE = String.raw`(?:not|never|cannot|unable to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)`;
+const NEGATIVE = "(?:not|never|cannot|unable to|no longer|(?:do|does|wo|ca|is|are)n['’]?t)";
 const SPONSORS_NOT = new RegExp(
-  String.raw`\b${NEGATIVE} (?:[\w-]+ ){0,3}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|un\w+)\b`,
+  String.raw`\b${NEGATIVE} (?:(?:able|to|currently|be|offer\w*|provid\w*|need\w*|requir\w*|any|for|employer|work) ){0,4}(?:sponsor|visa|h-?1b)|\bsponsorship (?:is )?(?:${NEGATIVE}|unavailable|unnecessary|unneeded)\b`,
   'i',
 );
 /** The most words of a place: "in Salt Lake City, UT, United States". */
@@ -309,7 +309,10 @@ function endingPlace(
     }
     // Without "in" it may be the end of a name: "Bank of America", "The Hartford", "Air India".
     else if (/^(?:of|at|the)$/i.test(before.at(-1) ?? '')) return undefined;
-    else if (!place.sure && !/^(?:uk|UK|usa|USA|US)$/.test(said)) {
+    else if (
+      !place.sure &&
+      !/^(?:uk|UK|usa|USA|US|[Uu]nited (?:[Ss]tates|[Kk]ingdom))$/.test(said)
+    ) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
     const rest = spaced(before.join(' '));
@@ -403,6 +406,8 @@ export function readWish(
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;
+    // "Engineer that sponsor Austin, TX".
+    if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   }
   if (pay) {
     const minPay = pay.minPay(at?.place.country ?? home[0]);

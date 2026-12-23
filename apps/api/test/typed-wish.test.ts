@@ -187,6 +187,11 @@ describe('readWish (#890)', () => {
 
   it.each([
     ['companies that sponsor visas', undefined],
+    ['jobs at companies that sponsor visas', undefined],
+    ['software engineer at companies that sponsor visas', 'software engineer'],
+    ['software engineer visa sponsorship United States', 'software engineer'],
+    ['software engineer that sponsor Austin, TX', 'software engineer'],
+    ['engineer not remote visa sponsorship', 'engineer not remote'],
     ['jobs sponsoring visas', undefined],
     ['employers who sponsor', undefined],
     ['companies that will sponsor H1B visas', undefined],
