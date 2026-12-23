@@ -37,6 +37,7 @@ import {
   searchWords,
 } from './catalog-search.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
+import { readWish } from './typed-wish.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -221,15 +222,24 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const count = await deps.countSearch(userId, tier);
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
+        const home = [
+          ...saved.search.locations.map((place) => place.country),
+          ...(country ? [countryOf(country)] : []),
+        ];
+        const { call, understood } = readWish(asked.data.query, home);
         const { search, savedFilters } = savedSearch(
-          { ...asked.data, limit: SEARCH_PAGE },
+          { ...asked.data, ...call, limit: SEARCH_PAGE },
           saved,
           country,
           needsSponsorshipIn,
         );
         if (!search) return json(200, NO_JOBS);
         const found = await deps.search(search);
-        return json(200, savedFilters ? { savedFilters, ...found } : found);
+        return json(200, {
+          ...(understood ? { understood } : {}),
+          ...(savedFilters ? { savedFilters } : {}),
+          ...found,
+        });
       }
       default:
         return problem(404, 'Not found', { requestId });
