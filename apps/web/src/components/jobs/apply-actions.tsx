@@ -309,8 +309,8 @@ export function FillForm({ apply, className }: { apply: ApplyState; className: s
 }
 
 /**
- * #121: the two actions' notes: small, and shown only when they say why one is off, that it's
- * still checking, or what to do first; otherwise they only describe them (read with them). With
+ * #121: the two actions' notes: small, and shown only when they say why one is off, or what
+ * to do first; otherwise they only describe them (read with them). With
  * none shown, the box goes (`contents`), so it adds no gap.
  */
 export function ApplyNotes({ apply }: { apply: ApplyState }) {
@@ -412,7 +412,7 @@ const siteOff = (site: FormSite) => fill(text.autoSiteOff, { site: text.autoSite
 
 /**
  * Auto apply: available, its words, whether it says Soon (#54 PR D), and whether its words are
- * shown (#121: when they say why it is off, still checking, or to sign in first).
+ * shown (#121: when they say why it is off, or to sign in first).
  */
 function autoState(
   extension: ExtensionState | undefined,
@@ -423,12 +423,20 @@ function autoState(
   jobRead: 'loading' | 'failed' | 'read' | 'other',
 ): { available: boolean; hint: string; soon: boolean; shown: boolean } {
   const off = (hint: string) => ({ available: false, hint, soon: false, shown: true });
-  if (!extension) return off(text.autoChecking);
+  // #905: still checking is only read with the button, not shown: a line that goes again a moment
+  // later moved everything under it.
+  const checking = { available: false, hint: text.autoChecking, soon: false, shown: false };
+  if (!extension) return checking;
   if (extension.state === 'unsupported')
     return { available: false, hint: text.autoHint, soon: true, shown: false };
   if (cooling) return off(text.autoCooling);
   if (!formUrl) {
-    if (jobRead === 'loading') return off(text.autoChecking);
+    if (jobRead === 'loading') {
+      // What is known already is said at once.
+      if (extension.state === 'missing') return off(text.autoMissing);
+      if (extension.state === 'other-browser') return off(text.autoOtherBrowser);
+      return checking;
+    }
     return off(
       jobRead === 'failed'
         ? text.autoJobFailed

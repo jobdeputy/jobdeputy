@@ -133,6 +133,29 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('shows no line that goes again while it checks, and says at once what it knows (#905)', async () => {
+    const reading = (state: ExtensionState) => {
+      const api = createFakeApi({ delay: 0, crawlMs: 0 });
+      const request = api.request.bind(api);
+      // The job's posting never comes.
+      vi.spyOn(api, 'request').mockImplementation((method, path, body) =>
+        method === 'GET' && /^\/me\/jobs\/[0-9a-f]{32}$/.test(String(path))
+          ? new Promise<never>(() => {})
+          : request(method, path, body),
+      );
+      return renderWith(fakeLink(state), 'https://boards.greenhouse.io/acme', api);
+    };
+    const { pane } = await reading(READY);
+    const checking = await pane.findByText('Checking for the JobDeputy extension…');
+    expect(checking.classList.contains('sr-only')).toBe(true);
+    expect(hintOf(autoButton(pane))).toBe(checking.textContent);
+    cleanup();
+    window.history.replaceState(null, '', '/matches');
+    const { pane: without } = await reading({ state: 'missing' });
+    const add = await without.findByText(/^Add the JobDeputy browser extension/);
+    expect(add.classList.contains('sr-only')).toBe(false);
+  });
+
   it('signed out of the extension, it can still be pressed, and says to sign in first', async () => {
     const { pane } = await renderWith(fakeLink({ ...READY, signedIn: false }));
     const hint = await pane.findByText(

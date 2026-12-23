@@ -2101,12 +2101,13 @@ export const en = {
         cooling: 'Ready, but you can’t apply here yet',
         'no-link': 'Ready to apply',
         draft: '{name} drafted your résumé',
-        'no-allowance': 'No free tailored résumés left this month',
+        'no-allowance': 'No free résumés left this month',
         failed: 'This tailoring didn’t finish.',
         closed: 'This job has closed',
         applied: 'Applied',
       },
       lines: {
+        loading: 'Your deputy is looking for a résumé made for this company.',
         new: 'Your deputy tailors your résumé to this job. You check it before you apply.',
         review: 'Read it first: only you know it’s all true.',
         /** Read already, and short of the 80% line. */
@@ -2116,11 +2117,12 @@ export const en = {
         noLink: 'You added this job without a link. Apply where you found it, then say so here.',
         draft: 'JobDeputy checked it, but only you know it’s all true: read it before you use it.',
         draftRead: 'If it’s all true, make it your résumé for {company}.',
-        noAllowance:
-          'More from {date}. Until then, use your own AI key or apply without tailoring.',
+        noAllowance: 'More from {date}, or use your own AI key.',
         closed: 'The employer isn’t taking applications for it any more.',
         unread: 'Check your connection, then try again.',
       },
+      /** #905: in the main button's place while the résumés are read. */
+      loading: 'Loading…',
       start: 'Get my application ready',
       review: 'Review your résumé',
       reviewDraft: 'Review the draft',

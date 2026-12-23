@@ -2,7 +2,9 @@ import type { SkillAnswers } from '@jobdeputy/shared/skill-answers';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MatchPane } from '../src/components/jobs/match-pane.tsx';
 import { MatchesList } from '../src/components/jobs/matches-list.tsx';
+import { Sheet } from '../src/components/ui/sheet.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { type ApiClient, ApiContext, type ApiMethod } from '../src/lib/api/index.ts';
@@ -127,7 +129,7 @@ const STAGES: {
   {
     stage: 'tailoring',
     says: 'Getting your résumé ready…',
-    main: null,
+    main: 'Tailoring…',
     options: { crawlMs: 60_000 },
     steps: getReady,
   },
@@ -203,7 +205,7 @@ const STAGES: {
   },
   {
     stage: 'no-allowance',
-    says: 'No free tailored résumés left this month',
+    says: 'No free résumés left this month',
     main: 'Use your own AI key',
     options: { board: 'none-left' },
   },
@@ -284,6 +286,135 @@ describe('one next step for each stage (#854)', () => {
         pane.getByRole('link', { name: /^Apply on the employer’s site/ }),
       ),
     );
+  });
+});
+
+describe('the next step keeps its place (#905)', () => {
+  const next = () => document.querySelector('[data-stage]') as HTMLElement;
+  /** The words in the main button's place while there is none, unread: the heading says it. */
+  const waiting = (words: string) => {
+    const said = within(next()).getByText(words);
+    expect(said.closest('[aria-hidden="true"]')).toBeTruthy();
+    expect(said.closest('[role="status"]')).toBeNull();
+    // The button's own box, so as tall as the button.
+    expect(said.classList.contains('min-h-12')).toBe(true);
+    expect(mainButtons()).toEqual([]);
+  };
+
+  it('says it is reading, then making the résumé, where the main button is', async () => {
+    let answer = () => {};
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { clock, sent } = await setUp({
+      crawlMs: 60_000,
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          if (m === 'GET' && p.startsWith('/me/tailorings?companyKey')) await read;
+          return api.request<T>(m, p, body);
+        },
+      }),
+    });
+    const pane = await openJob();
+    await at('loading');
+    waiting('Loading…');
+    answer();
+    await at('new');
+    const start = pane.getByRole('button', { name: 'Get my application ready' });
+    start.focus();
+    fireEvent.click(start);
+    await at('tailoring');
+    // The same button, at work: it keeps the focus and takes no press.
+    expect(start.isConnected).toBe(true);
+    expect(mainButtons()).toEqual(['Tailoring…']);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(start);
+    fireEvent.click(start);
+    expect(sent).toEqual(['POST /me/tailorings']);
+    // Its name is outside the status region, which says the stage once.
+    expect(start.closest('[role="status"]')).toBeNull();
+    expect(within(next()).getByRole('status').textContent).toBe(
+      'Getting your résumé ready…This takes a minute or two. You can keep browsing.',
+    );
+    // Made: still that button, still with the focus, now to review it.
+    clock.now += 1_000_000;
+    await waitFor(() => expect(start.textContent).toBe('Review your résumé'), { timeout: 10_000 });
+    expect(start.isConnected).toBe(true);
+    expect(document.activeElement).toBe(start);
+    expect(start.getAttribute('aria-disabled')).toBeNull();
+    // The run is asked about every 5 s.
+  }, 20_000);
+
+  /** A pane whose company's résumés are `tailorings`. */
+  const withRuns = (tailorings: unknown[]) =>
+    setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          if (m === 'GET' && p.startsWith('/me/tailorings?companyKey')) {
+            const allowance = { used: 1, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' };
+            return { tailorings, allowance } as T;
+          }
+          return api.request<T>(m, p, body);
+        },
+      }),
+    });
+
+  it('says an edit is being saved in the same button', async () => {
+    const run = { documentId: 'd2', status: 'queued', editedFrom: 'd1', jobs: [] };
+    await withRuns([{ ...run, createdAt: '2026-11-25T15:00:00.000Z' }]);
+    await openJob();
+    await at('tailoring');
+    expect(mainButtons()).toEqual(['Saving…']);
+  });
+
+  it('keeps no place for a button on a job applied to, which has none', async () => {
+    const job = {
+      jobId: 'j1',
+      title: BACKEND,
+      companyKey: 'acme',
+      locations: [],
+      firstSeenAt: '2026-11-25T15:00:00.000Z',
+      status: 'applied' as const,
+      hasDescription: false,
+    };
+    const nothing = () => {};
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
+          <Sheet open>
+            <MatchPane
+              job={job}
+              onClose={nothing}
+              onWorking={nothing}
+              onWritingLetter={nothing}
+              onApplied={nothing}
+              onGone={nothing}
+              onFailed={nothing}
+            />
+          </Sheet>
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    await at('applied');
+    expect(mainButtons()).toEqual([]);
+    expect(within(next()).queryByText(/^(Tailoring|Loading)…$/)).toBeNull();
+    expect(next().querySelector('[data-label]')?.parentElement?.className).toMatch(/\bhidden\b/);
+  });
+
+  it('keeps the place with words no one finds or hears twice', async () => {
+    await setUp();
+    const pane = await openJob();
+    await at('new');
+    expect(pane.getAllByText(/^Your deputy tailors your résumé/)).toHaveLength(1);
+    expect(within(next()).queryByText('Résumé ready to review')).toBeNull();
+    const holds = next().querySelectorAll('[data-line], [data-label]');
+    expect(holds.length).toBeGreaterThan(0);
+    for (const hold of holds) {
+      expect(hold.getAttribute('aria-hidden')).toBe('true');
+      expect(hold.closest('[role="status"]')).toBeNull();
+    }
   });
 });
 

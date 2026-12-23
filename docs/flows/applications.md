@@ -54,8 +54,8 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 | Applied to (any later stage; shown in Applications) | none: the date, the stage and the follow-up |
 | The employer's site was opened from here: "Did you apply?" | **I applied** (and a quiet Not yet) |
 | The posting has closed | **See your other jobs** |
-| The company's résumés are being read; or didn't load | none; or **Try again** |
-| A résumé is being made | none |
+| The company's résumés are being read; or didn't load | none (*Loading…* in its place); or **Try again** |
+| A résumé is being made | the same button, at work: *Tailoring…* (*Saving…* for an edit) |
 | A tailored résumé not looked at yet, or below 80% for this job | **Review your résumé** |
 | Looked at, but the company is cooling down | **Apply on the employer’s site**, unavailable, saying until when |
 | Looked at, for a job added without a link | **I applied** |
@@ -65,6 +65,7 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 | The last tailoring didn't finish | **Try again** |
 | Nothing made yet | **Get my application ready** |
 
+- The next step is as tall at every stage (#905), so the sections under it stay in place while a person reads or taps. The words and the main button each keep a place for the tallest stage, measured from the stages' own words, not a fixed number of pixels. What only a failure, an edit or a draft just used says is added under it. The résumé's score, in the fit box, still comes when a first run ends.
 - "Looked at" and "opened the employer's site" are known only while the app is open (the résumé read into the query cache by its Preview; the pane's own state). A résumé the person edited or approved counts as looked at.
 - Below 80% applying is still allowed (0015): Apply on the employer’s site stays beside the main button, as it does at every stage before (Apply without tailoring when there is no résumé).
 - The person's AI setting (`GET /me/ai-keys` and `GET /me/ai-settings`) is read only when the free runs are used up and there is no résumé or draft.
