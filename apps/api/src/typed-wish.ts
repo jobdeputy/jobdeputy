@@ -578,10 +578,18 @@ const ENDS_IN_CODES =
  * "software engineer ny or nj" too. Not "join us", which is no country.
  */
 function codesLast(line: string, home: readonly string[]): string {
-  const [, before = '', near, last = ''] = ENDS_IN_CODES.exec(line) ?? [];
+  const [, before = '', near, typed = ''] = ENDS_IN_CODES.exec(line) ?? [];
+  // "SF, CA" and "NYC, US" are one place, not two to choose from.
+  const last = typed
+    .replace(/, us$/i, '')
+    .replace(/\b(nyc), ny\b/gi, '$1')
+    .replace(/\b(sf|la), ca\b/gi, '$1');
   // The country is read for a person anywhere; the states' codes are other words elsewhere.
   const parts = last.split(/ or | and | ?\/ ?|, /i);
-  const isClear = (one: string) => LEAD_CODE.test(one) || LAST_CODE.test(one) || /^nyc$/i.test(one);
+  const isClear = (one: string) =>
+    (LEAD_CODE.test(one) && (parts.length === 1 || !/^us$/i.test(one))) ||
+    LAST_CODE.test(one) ||
+    /^nyc$/i.test(one);
   // "GA or TN": beside a clear one each is a state. "CA or QA" is not two of them.
   const isAny = near !== undefined || parts.some(isClear);
   const isCode = (one: string) => isClear(one) || (isAny && CODE_IN.test(one));
