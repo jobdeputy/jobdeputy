@@ -233,6 +233,36 @@ export const LEVEL_CASES: readonly TitleCase[] = [
   { title: 'Staff Software Engineer', field: 'it', family: 'software', level: 'lead' },
   { title: 'Staff Data Scientist', field: 'it', family: 'data', level: 'lead' },
   { title: 'Staff SRE', field: 'it', family: 'cloud', level: 'lead' },
+  // #799.
+  { title: 'Staff DevOps Engineer', field: 'it', family: 'cloud', level: 'lead' },
+  {
+    title: 'Staff+ Software Engineer, Observability',
+    field: 'it',
+    family: 'software',
+    level: 'lead',
+  },
+  {
+    title: 'Staff+ Software Engineer, Account Abuse',
+    field: 'it',
+    family: 'software',
+    level: 'lead',
+  },
+  { title: 'Senior Staff+ Software Engineer', field: 'it', family: 'software', level: 'principal' },
+  { title: 'Staff Technical Program Manager, OTA', field: 'it', family: 'tpm', level: 'lead' },
+  { title: 'Staff Firmware Engineer', field: 'it', family: 'software', level: 'lead' },
+  { title: 'Staff AI Engineer', field: 'it', family: 'data', level: 'lead' },
+  {
+    title: 'Senior Staff Application Security Engineer',
+    field: 'it',
+    family: 'security',
+    level: 'principal',
+  },
+  {
+    title: 'Senior Staff Technical Program Manager',
+    field: 'it',
+    family: 'tpm',
+    level: 'principal',
+  },
   { title: 'Staff Machine Learning Engineer', field: 'it', family: 'data', level: 'lead' },
   // "Staff" only right before the role: these are the IT team's staff, at no level.
   { title: 'IT Support Staff', field: 'it', family: 'it-support', level: null },
