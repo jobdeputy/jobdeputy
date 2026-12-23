@@ -406,6 +406,27 @@ describe('the catalog search (#608)', () => {
     ]);
   });
 
+  it('finds the jobs of an area by its name (#811)', async () => {
+    const at = (id: string, city: string, region: string) =>
+      line(id, { locations: [{ text: `${city}, ${region}`, city, region, country: 'US' }] });
+    const { search } = searcher(
+      published({
+        software: [
+          at('1', 'San Francisco', 'CA'),
+          at('2', 'Palo Alto', 'CA'),
+          at('3', 'Bellevue', 'WA'),
+          at('4', 'Seattle', 'WA'),
+          line('5', { locations: [{ text: 'SF Bay Area', region: 'CA', country: 'US' }] }),
+        ],
+      }),
+    );
+    const found = async (place: string) => ids(await search({ country: 'US', place })).sort();
+    expect(await found('Bay Area')).toEqual(['1', '2', '5']);
+    expect(await found('SF')).toEqual(['1', '5']);
+    expect(await found('Greater Seattle')).toEqual(['3', '4']);
+    expect(await found('Seattle')).toEqual(['4']);
+  });
+
   it('finds a job by its words written another way (#809)', async () => {
     const { search } = searcher(
       published({

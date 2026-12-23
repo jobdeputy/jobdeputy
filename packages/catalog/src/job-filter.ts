@@ -1053,6 +1053,87 @@ export function askedPlace(text: string, country: string): FilterPlace {
     : { country, region, city: parts.slice(0, -1).join(' ') };
 }
 
+const cities = (region: string, names: string): FilterPlace[] =>
+  names.split('|').map((city) => ({ country: 'US', region, city }));
+const SILICON_VALLEY = cities(
+  'CA',
+  'San Jose|Santa Clara|Sunnyvale|Mountain View|Palo Alto|Cupertino|Menlo Park|Milpitas|Los Gatos|Los Altos|Campbell|Redwood City',
+);
+const BAY_AREA = [
+  ...cities(
+    'CA',
+    'San Francisco|Bay Area|South San Francisco|Oakland|Berkeley|Emeryville|San Mateo|Foster City|Burlingame|San Bruno|San Carlos|Belmont|Fremont|Newark|Hayward|Pleasanton|Livermore|Dublin|San Ramon|Walnut Creek',
+  ),
+  ...SILICON_VALLEY,
+];
+const DALLAS = cities(
+  'TX',
+  'Dallas|Fort Worth|Plano|Irving|Frisco|Arlington|Richardson|Addison|Carrollton|Lewisville|Coppell|Grapevine|Southlake|Westlake|McKinney|Allen|Farmers Branch',
+);
+const TRIANGLE = cities('NC', 'Raleigh|Durham|Cary|Chapel Hill|Morrisville|Research Triangle Park');
+/** #811: US areas and short names people type, as the cities they mean. "LA" stays Louisiana. */
+const US_AREAS: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['sf', cities('CA', 'San Francisco')],
+  ['bay area', BAY_AREA],
+  ['sf bay area', BAY_AREA],
+  ['san francisco bay area', BAY_AREA],
+  ['silicon valley', SILICON_VALLEY],
+  ['dfw', DALLAS],
+  ['dallas fort worth', DALLAS],
+  ['research triangle', TRIANGLE],
+  ['research triangle park', TRIANGLE],
+  ['rtp', TRIANGLE],
+  ['twin cities', cities('MN', 'Minneapolis|St. Paul|Bloomington|Eden Prairie')],
+  ['chicagoland', cities('IL', 'Chicago')],
+  ['philly', cities('PA', 'Philadelphia')],
+  ['vegas', cities('NV', 'Las Vegas')],
+]);
+/** The cities around these, for "Greater Seattle" and "Boston area". */
+const US_AROUND: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['seattle', cities('WA', 'Seattle|Bellevue|Redmond|Kirkland|Bothell|Renton')],
+  ['boston', cities('MA', 'Boston|Cambridge|Somerville|Waltham|Burlington|Newton|Watertown')],
+  ['san francisco', BAY_AREA],
+  ['sf', BAY_AREA],
+  ['dallas', DALLAS],
+]);
+/** With "greater", "near" or "area" these codes are the city: "LA area", "NY metro". */
+const US_AROUND_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['la', cities('CA', 'Los Angeles')],
+  ['ny', cities('NY', 'New York')],
+]);
+const NEAR = /^(?:in|near|around|greater|the) /i;
+/** At the end, or before the state: "Seattle area, WA". */
+const AREA = / (?:(?:metro|metropolitan) area|metro|area)(?=,|$)/i;
+
+/** #811: `askedPlace`, and for an area ("Bay Area", "Greater Seattle, WA") the cities in it. */
+export function askedPlaces(text: string, country: string): FilterPlace[] {
+  const asIs = askedPlace(text, country);
+  let typed = oneSpaced(text);
+  let around = false;
+  for (;;) {
+    const read = askedPlace(typed, country);
+    const key = placeKey(read.city ?? typed);
+    const state = read.city === undefined ? undefined : read.region;
+    // "LA" alone is Louisiana; "LA area" and "LA, CA" are the city.
+    const code = around || state !== undefined ? US_AROUND_CODE.get(key) : undefined;
+    const area = code ?? (around ? US_AROUND.get(key) : undefined) ?? US_AREAS.get(key) ?? [];
+    const found = area.filter(
+      ({ region = '' }) =>
+        country === 'US' &&
+        (state === undefined || readRegion('US', region) === readRegion('US', state)),
+    );
+    if (found.length > 0) return [asIs, ...found];
+    // One word at a time: "the Bay Area" is the Bay Area.
+    const shorter = NEAR.test(typed) ? typed.replace(NEAR, '') : typed.replace(AREA, '');
+    // "Near me" is not Maine; "near ME" is.
+    if (/^me$/i.test(shorter) && shorter !== 'ME') return [asIs];
+    if (shorter === typed) return typed === oneSpaced(text) ? [asIs] : [asIs, read];
+    // "In Seattle" is the city; "near Seattle" and "Seattle area" are around it.
+    around ||= !/^(?:in|the) /i.test(typed);
+    typed = shorter;
+  }
+}
+
 /** #772: whether a job's place is surely in the place asked for; unclear is no, unlike a setting. */
 export function isInPlace(location: FilterJob['locations'][number], place: FilterPlace): boolean {
   if (placeMatch(location, place, false) !== 'yes') return false;
