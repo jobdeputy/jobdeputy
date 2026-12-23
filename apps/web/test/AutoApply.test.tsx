@@ -73,7 +73,7 @@ async function renderWith(
 }
 
 const autoButton = (pane: ReturnType<typeof within>) =>
-  pane.getByRole('button', { name: /^Autofill/ });
+  pane.getByRole('button', { name: /^Fill the form for me/ });
 const hintOf = (button: HTMLElement) =>
   document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
 
@@ -129,7 +129,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
       return request(method, path, body);
     });
     const { pane } = await renderWith(link, 'https://boards.greenhouse.io/acme', api);
-    await pane.findByText(/Couldn’t check this job for Autofill/);
+    await pane.findByText(/Couldn’t check whether your deputy can fill in this form/);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -208,7 +208,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
   it('for a job on a site it can’t open, it is unavailable and says so', async () => {
     const link = fakeLink(READY);
     const { pane } = await renderWith(link, 'https://careers.acme.com/acme');
-    await pane.findByText(/Autofill opens Greenhouse, Lever and Ashby applications for now/);
+    await pane.findByText(/Your deputy fills in Greenhouse, Lever and Ashby applications for now/);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 

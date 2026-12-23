@@ -93,14 +93,14 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       pane.getByRole('heading', { level: 2, name: 'Senior Backend Engineer' }),
     );
     expect(pane.getByText('Acme · New York, NY · Hybrid · Posted Nov 20, 2026')).toBeTruthy();
-    expect(pane.getByText('Strong fit')).toBeTruthy();
-    expect(pane.getByText('Out of 100, against your roles.')).toBeTruthy();
-    // #121: how to apply comes first, in the header, before its Job fit and the résumé.
-    const apply = pane.getByRole('link', { name: /^Manual apply/ });
-    const fitBox = pane.getByRole('region', { name: 'Job fit' });
+    expect(pane.getByRole('heading', { level: 3, name: 'Fit: strong' })).toBeTruthy();
+    expect(pane.getByText('How well this job fits what you are looking for.')).toBeTruthy();
+    // #121: how to apply comes first, in the header, before its fit and the résumé.
+    const apply = pane.getByRole('link', { name: /^Apply on the employer’s site/ });
+    const fitBox = pane.getByRole('region', { name: 'Fit: strong' });
     expect(apply.closest('header')).toBeTruthy();
     expect(apply.compareDocumentPosition(fitBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(fitBox).getByText('Strong fit')).toBeTruthy();
+    expect(within(fitBox).getByText(/^\d+ of 100$/)).toBeTruthy();
     expect(
       within(pane.getByRole('list'))
         .getAllByRole('listitem')
@@ -127,8 +127,8 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     openJob('Senior Backend Engineer');
     // The table waits behind it, hidden from the reader.
     expect(screen.queryByRole('table')).toBeNull();
-    fireEvent.click(preview().getByRole('button', { name: /Back to Matches/ }));
-    expect(await screen.findByRole('table', { name: 'Your matches' })).toBeTruthy();
+    fireEvent.click(preview().getByRole('button', { name: /Back to Jobs for you/ }));
+    expect(await screen.findByRole('table', { name: 'Jobs for you' })).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('button', { name: 'Senior Backend Engineer' }),
@@ -145,7 +145,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
         'The job board didn’t share this posting’s text. Open it on their site.',
       ),
     ).toBeTruthy();
-    expect(pane.getByText('Not scored yet')).toBeTruthy();
+    expect(pane.getByText('Fit: not scored yet')).toBeTruthy();
     expect(
       pane.getByText('Your deputy ranked this one by keywords only: it has no AI reasons yet.'),
     ).toBeTruthy();
@@ -205,7 +205,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     });
     openJob('Senior Backend Engineer');
     expect(await preview().findByText(/Design and run TypeScript services on AWS/)).toBeTruthy();
-    expect(preview().getByText('Out of 100, against your roles.')).toBeTruthy();
+    expect(preview().getByText('How well this job fits what you are looking for.')).toBeTruthy();
     expect(preview().queryByText('An older score')).toBeNull();
   });
 
@@ -275,7 +275,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       screen.getByRole('region', { name: 'Platform Engineer, Developer Experience' }),
     );
     expect(document.activeElement).toBe(pane.getByRole('heading', { level: 2 }));
-    expect(pane.getByText('Good fit')).toBeTruthy();
+    expect(pane.getByText('Fit: good')).toBeTruthy();
   });
 
   it('goes Back once however many times it is closed before Back lands (#121 review)', async () => {
@@ -295,11 +295,11 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
     const path = `/matches/${row.getAttribute('data-job-id')}`;
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
     await waitFor(() => expect(window.location.pathname).toBe('/matches'));
-    // Forward to the job's address: it is no longer in Matches.
+    // Forward to the job's address: it is no longer in Jobs for you.
     act(() => {
       window.history.pushState(null, '', path);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -308,7 +308,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
-    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+    expect(screen.queryByText(/is no longer in Jobs for you/)).toBeNull();
   });
 
   it('says a job left even after its Undo, once reopened by Forward (#121 review round 3)', async () => {
@@ -316,18 +316,18 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
     const jobId = row.getAttribute('data-job-id');
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await screen.findByText(/is back in Matches\.$/);
+    await screen.findByText(/is back in Jobs for you\.$/);
     // Forward to it: open again, and the line about it put away.
     act(() => {
       window.history.pushState(null, '', `/matches/${jobId}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     await screen.findByRole('dialog', { name: 'Senior Backend Engineer' });
-    expect(screen.queryByText(/is back in Matches\.$/)).toBeNull();
+    expect(screen.queryByText(/is back in Jobs for you\.$/)).toBeNull();
     // Applied in another tab; this tab's I applied fails (500), so Matches is read again
     // without it: it leaves, saying why.
     await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage: 'applied', from: 'new' });
@@ -336,9 +336,9 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       if (method === 'PUT') throw new ApiError('server', { status: 500 });
       return request(method, path, body);
     });
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
-    expect(await screen.findByText(/is no longer in Matches/)).toBeTruthy();
+    expect(await screen.findByText(/is no longer in Jobs for you/)).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -360,14 +360,14 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/matches'));
     expect(screen.queryByRole('dialog')).toBeNull();
     // Nothing to say: it never was open here.
-    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+    expect(screen.queryByText(/is no longer in Jobs for you/)).toBeNull();
   });
 });
 
 describe('Matches’ table (#52 PR C)', () => {
   /** The rows' cells, top to bottom, as text. */
   const rowTexts = () =>
-    within(screen.getByRole('table', { name: 'Your matches' }))
+    within(screen.getByRole('table', { name: 'Jobs for you' }))
       .getAllByRole('row')
       .slice(1)
       .map((row) =>
@@ -392,7 +392,7 @@ describe('Matches’ table (#52 PR C)', () => {
         'Acme',
         'New York, NY · Hybrid',
         'Strong fit',
-        'Not tailored',
+        'Résumé not tailored yet',
         'Nov 20, 2026',
       ],
       [
@@ -400,7 +400,7 @@ describe('Matches’ table (#52 PR C)', () => {
         'Acme',
         'Remote, United States · Remote',
         'Good fit',
-        'Not tailored',
+        'Résumé not tailored yet',
         'Nov 12, 2026',
       ],
       [
@@ -408,11 +408,11 @@ describe('Matches’ table (#52 PR C)', () => {
         'Acme',
         'San Francisco, CA · On-site',
         'Stretch',
-        'Not tailored',
+        'Résumé not tailored yet',
         'Not given',
       ],
     ]);
-    const fit = screen.getByRole('columnheader', { name: /Job fit/ });
+    const fit = screen.getByRole('columnheader', { name: /^Fit/ });
     expect(fit.getAttribute('aria-sort')).toBe('descending');
   });
 
@@ -447,11 +447,11 @@ describe('Matches’ table (#52 PR C)', () => {
       'Acme',
       `Cooling down until ${momentHere(soon)}`,
       'New York, NY · Hybrid',
-      '86% résumé match',
+      'Résumé covers 86%',
       'Posted Nov 20, 2026',
     ]);
-    expect(line('Platform Engineer, Developer Experience')).toContain('Résumé match not scored');
-    expect(line('Staff Software Engineer, Payments')).toContain('Not tailored');
+    expect(line('Platform Engineer, Developer Experience')).toContain('Résumé not scored');
+    expect(line('Staff Software Engineer, Payments')).toContain('Résumé not tailored yet');
   });
 
   it('marks a daily pick with its day, in the table and on a phone’s line (#551)', async () => {
@@ -500,8 +500,10 @@ describe('Matches’ table (#52 PR C)', () => {
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('No matches yet')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Search' }).getAttribute('href')).toBe('/search');
+    expect(await screen.findByText('No jobs yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Find jobs' }).getAttribute('href')).toBe(
+      '/search',
+    );
   });
 
   it('says a job is not scored yet when the AI has not scored it', async () => {
@@ -522,10 +524,10 @@ describe('Matches’ table (#52 PR C)', () => {
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Your matches didn’t load.')).toBeTruthy();
+    expect(await screen.findByText('Your jobs didn’t load.')).toBeTruthy();
     spy.mockImplementation(request);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No matches yet')).toBeTruthy();
+    expect(await screen.findByText('No jobs yet')).toBeTruthy();
   });
 
   it('reads the fit from the score: Strong 70+, Good 50–69, Stretch below', () => {
@@ -577,7 +579,7 @@ describe('Matches’ table (#52 PR C)', () => {
       ) as never;
     });
     await renderList(api);
-    expect(screen.getByText('Showing your best 3 matches.')).toBeTruthy();
+    expect(screen.getByText('Showing your best 3 jobs.')).toBeTruthy();
   });
 });
 
@@ -588,7 +590,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   it('opens the apply page, asks if you applied, and Not yet puts the question away', async () => {
     await renderList();
     openJob('Senior Backend Engineer');
-    const manual = preview().getByRole('link', { name: /^Manual apply/ });
+    const manual = preview().getByRole('link', { name: /^Apply on the employer’s site/ });
     // The board's own application page, when it has one, in a new tab.
     expect(manual.getAttribute('href')).toBe('https://boards.greenhouse.io/acme/jobs/1/apply');
     expect(manual.getAttribute('target')).toBe('_blank');
@@ -611,9 +613,9 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     const pane = within(
       screen.getByRole('region', { name: 'Platform Engineer, Developer Experience' }),
     );
-    expect(pane.getByRole('link', { name: /^Manual apply/ }).getAttribute('href')).toBe(
-      'https://boards.greenhouse.io/acme/jobs/2',
-    );
+    expect(
+      pane.getByRole('link', { name: /^Apply on the employer’s site/ }).getAttribute('href'),
+    ).toBe('https://boards.greenhouse.io/acme/jobs/2');
   });
 
   it('shows Auto apply as unavailable for now, saying why', async () => {
@@ -621,7 +623,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     openJob('Senior Backend Engineer');
     // This site has no extension to hand jobs to (the unit tests' default).
     await preview().findByText('Soon');
-    const auto = preview().getByRole('button', { name: /^Autofill/ });
+    const auto = preview().getByRole('button', { name: /^Fill the form for me/ });
     expect(auto.getAttribute('aria-disabled')).toBe('true');
     expect(auto.textContent).toContain('Soon');
     const hint = document.getElementById(auto.getAttribute('aria-describedby') ?? '');
@@ -635,10 +637,10 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     const api = await renderList();
     const request = vi.spyOn(api, 'request');
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     const said = await screen.findByText(
-      'Marked as applied: Senior Backend Engineer at Acme. It left Matches.',
+      'Marked as applied: Senior Backend Engineer at Acme. It’s in Applications now.',
     );
     expect(stageCalls(request)).toEqual([
       ['PUT', '/me/jobs/00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/stage', { stage: 'applied', from: 'new' }],
@@ -654,7 +656,9 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     );
     expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    const back = await screen.findByText('Senior Backend Engineer at Acme is back in Matches.');
+    const back = await screen.findByText(
+      'Senior Backend Engineer at Acme is back in Jobs for you.',
+    );
     expect(stageCalls(request)[1]?.[2]).toEqual({ stage: 'new', from: 'applied' });
     expect(screen.getByRole('button', { name: 'Senior Backend Engineer' })).toBeTruthy();
     expect(document.activeElement).toBe(back);
@@ -672,7 +676,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return answer;
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await screen.findByText(/^Marked as applied/);
     expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull();
@@ -689,7 +693,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await waitFor(() =>
       expect(applyAlert().textContent).toBe(
@@ -710,7 +714,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   it('closes, saying why, when the job was applied to elsewhere meanwhile', async () => {
     const api = await renderList();
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     // Another tab marks it applied first: this one is refused (409), and the list is read again.
     await api.request('PUT', '/me/jobs/00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/stage', {
       stage: 'applied',
@@ -718,7 +722,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     });
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     const said = await screen.findByText(
-      'Senior Backend Engineer at Acme is no longer in Matches: it was marked as applied elsewhere, or its posting closed.',
+      'Senior Backend Engineer at Acme is no longer in Jobs for you: it was marked as applied elsewhere, or its posting closed.',
     );
     expect(screen.queryByRole('region', { name: 'Senior Backend Engineer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
@@ -728,7 +732,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   it('says when Undo did not work, keeping it to try again', async () => {
     const api = await renderList();
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await screen.findByText(/^Marked as applied/);
     const request = api.request.bind(api);
@@ -743,11 +747,11 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   });
 
-  it('asks too when Manual apply is middle-clicked (a tab behind)', async () => {
+  it('asks too when Apply on the employer’s site is middle-clicked (a tab behind)', async () => {
     await renderList();
     openJob('Senior Backend Engineer');
     fireEvent(
-      preview().getByRole('link', { name: /^Manual apply/ }),
+      preview().getByRole('link', { name: /^Apply on the employer’s site/ }),
       new MouseEvent('auxclick', { bubbles: true, button: 1 }),
     );
     expect(
@@ -764,7 +768,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     // Another job opened while the save is on its way.
     await closeJob();
@@ -784,7 +788,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   it('drops Undo when the job was changed elsewhere meanwhile, saying so', async () => {
     const api = await renderList();
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     const said = await screen.findByText(/^Marked as applied/);
     // Another tab moves it on (as Applications will): Undo here is refused (409).
@@ -804,7 +808,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
 
   it('names its section by its own heading', async () => {
     await renderList();
-    expect(screen.getByRole('region', { name: 'Your matches' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Jobs for you' })).toBeTruthy();
   });
 
   it('keeps the job and the question after a write that collided (409 try-again)', async () => {
@@ -815,10 +819,10 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await waitFor(() => expect(applyAlert().textContent).toBe('That didn’t save. Try again.'));
-    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+    expect(screen.queryByText(/is no longer in Jobs for you/)).toBeNull();
   });
 
   it('leaves the focus where it went when the pane was closed before the save ended', async () => {
@@ -830,7 +834,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await closeJob();
     const elsewhere = screen.getByRole('button', { name: /^Posted/ });
@@ -849,7 +853,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await closeJob();
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
@@ -862,7 +866,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   it('puts the job back at once on Undo, before the list is read again', async () => {
     const api = await renderList();
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await screen.findByText(/^Marked as applied/);
     const request = api.request.bind(api);
@@ -871,7 +875,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
       path === '/me/matches' ? new Promise(() => {}) : request(method, path, body),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await screen.findByText('Senior Backend Engineer at Acme is back in Matches.');
+    await screen.findByText('Senior Backend Engineer at Acme is back in Jobs for you.');
     expect(screen.getByRole('button', { name: 'Senior Backend Engineer' })).toBeTruthy();
   });
 });
@@ -918,7 +922,7 @@ describe('the company cooldown (#52 PR E)', () => {
     };
   }
 
-  it('says under the company until when, and Manual apply is unavailable, saying why', async () => {
+  it('says under the company until when, and Apply on the employer’s site is unavailable, saying why', async () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     const shown = shownUntil(api);
     await renderList(api, COOLING);
@@ -930,7 +934,7 @@ describe('the company cooldown (#52 PR E)', () => {
     expect(said).toHaveLength(6);
     openJob('Senior Backend Engineer');
     // Unavailable: nothing to open (no address), and no "opens in a new tab".
-    const manual = preview().getByRole('link', { name: 'Manual apply' });
+    const manual = preview().getByRole('link', { name: 'Apply on the employer’s site' });
     expect(manual.getAttribute('aria-disabled')).toBe('true');
     expect(manual.getAttribute('href')).toBeNull();
     expect(manual.getAttribute('tabindex')).toBe('0');
@@ -955,7 +959,7 @@ describe('the company cooldown (#52 PR E)', () => {
     // The Company column says it as for the limit.
     expect(screen.getAllByText(`Cooling down until ${day}`).length).toBeGreaterThan(0);
     openJob('Senior Backend Engineer');
-    const manual = preview().getByRole('link', { name: 'Manual apply' });
+    const manual = preview().getByRole('link', { name: 'Apply on the employer’s site' });
     expect(manual.getAttribute('aria-disabled')).toBe('true');
     expect(
       document.getElementById(manual.getAttribute('aria-describedby') ?? '')?.textContent,
@@ -981,7 +985,7 @@ describe('the company cooldown (#52 PR E)', () => {
     });
     await renderList(api);
     openJob('Senior Backend Engineer');
-    const manual = preview().getByRole('link', { name: 'Manual apply' });
+    const manual = preview().getByRole('link', { name: 'Apply on the employer’s site' });
     expect(
       document.getElementById(manual.getAttribute('aria-describedby') ?? '')?.textContent,
     ).toBe(
@@ -994,10 +998,10 @@ describe('the company cooldown (#52 PR E)', () => {
     await renderList();
     expect(screen.queryByText(/^Cooling down until/)).toBeNull();
     openJob('Senior Backend Engineer');
-    expect(preview().getByRole('link', { name: /^Manual apply/ })).toBeTruthy();
+    expect(preview().getByRole('link', { name: /^Apply on the employer’s site/ })).toBeTruthy();
   });
 
-  it('I applied refused (the list was out of date): says why, and Manual apply turns off', async () => {
+  it('I applied refused (the list was out of date): says why, and Apply on the employer’s site turns off', async () => {
     const api = await renderList();
     const request = api.request.bind(api);
     let cooling = false;
@@ -1019,10 +1023,12 @@ describe('the company cooldown (#52 PR E)', () => {
         : answer;
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
-    // The question goes; the focus it had moves to Manual apply, which says until when.
-    const manual = await waitFor(() => preview().getByRole('link', { name: 'Manual apply' }));
+    // The question goes; the focus it had moves to Apply on the employer’s site, which says until when.
+    const manual = await waitFor(() =>
+      preview().getByRole('link', { name: 'Apply on the employer’s site' }),
+    );
     await waitFor(() => expect(document.activeElement).toBe(manual));
     expect(preview().queryByRole('group')).toBeNull();
     expect(
@@ -1032,7 +1038,7 @@ describe('the company cooldown (#52 PR E)', () => {
     expect(applyAlert().textContent).toBe(
       'That wasn’t saved: you reached the limit of applications to this company for now.',
     );
-    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+    expect(screen.queryByText(/is no longer in Jobs for you/)).toBeNull();
   });
 
   it('#531: keeps the question while the person is away, even if a cooldown starts meanwhile', async () => {
@@ -1053,7 +1059,7 @@ describe('the company cooldown (#52 PR E)', () => {
         : answer;
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     expect(preview().getByRole('group')).toBeTruthy();
     // Matches read again while the person is on the employer's site (a crawl or a run ended):
     // it now says Acme cools down.
@@ -1061,7 +1067,9 @@ describe('the company cooldown (#52 PR E)', () => {
     await act(() => lastQueries?.invalidateQueries());
     await waitFor(() =>
       expect(
-        preview().getByRole('link', { name: 'Manual apply' }).getAttribute('aria-disabled'),
+        preview()
+          .getByRole('link', { name: 'Apply on the employer’s site' })
+          .getAttribute('aria-disabled'),
       ).toBe('true'),
     );
     // The question is still there, and I applied still records it.
@@ -1078,7 +1086,7 @@ describe('the company cooldown (#52 PR E)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await waitFor(() =>
       expect(applyAlert().textContent).toBe(
@@ -1093,7 +1101,7 @@ describe('the company cooldown (#52 PR E)', () => {
     await renderList(api);
     expect(screen.queryByText(/^Cooling down until/)).toBeNull();
     openJob('Senior Backend Engineer');
-    expect(preview().getByRole('link', { name: /^Manual apply/ })).toBeTruthy();
+    expect(preview().getByRole('link', { name: /^Apply on the employer’s site/ })).toBeTruthy();
   });
 
   it('turns applying back on when the cooldown ends, the focus staying on it', async () => {
@@ -1105,7 +1113,7 @@ describe('the company cooldown (#52 PR E)', () => {
       coolingAll(api, () => new Date(ends).toISOString());
       await renderList(api);
       openJob('Senior Backend Engineer');
-      const manual = preview().getByRole('link', { name: 'Manual apply' });
+      const manual = preview().getByRole('link', { name: 'Apply on the employer’s site' });
       expect(manual.getAttribute('aria-disabled')).toBe('true');
       manual.focus();
       // Nothing is read again: the cooldown's own time turns it back on.
@@ -1122,7 +1130,7 @@ describe('the company cooldown (#52 PR E)', () => {
     }
   });
 
-  it('a failure stays said until Manual apply is pressed again', async () => {
+  it('a failure stays said until Apply on the employer’s site is pressed again', async () => {
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -1130,10 +1138,10 @@ describe('the company cooldown (#52 PR E)', () => {
       return request(method, path, body);
     });
     openJob('Senior Backend Engineer');
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     await waitFor(() => expect(applyAlert().textContent).not.toBe(''));
-    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
     expect(applyAlert().textContent).toBe('');
   });
 
@@ -1160,11 +1168,13 @@ describe('the company cooldown (#52 PR E)', () => {
           : answer;
       });
       openJob('Senior Backend Engineer');
-      fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+      fireEvent.click(preview().getByRole('link', { name: /^Apply on the employer’s site/ }));
       fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
       await waitFor(() =>
         expect(
-          preview().getByRole('link', { name: 'Manual apply' }).getAttribute('aria-disabled'),
+          preview()
+            .getByRole('link', { name: 'Apply on the employer’s site' })
+            .getAttribute('aria-disabled'),
         ).toBe('true'),
       );
       expect(applyAlert().textContent).not.toBe('');
@@ -1203,7 +1213,7 @@ describe('visa sponsorship on Matches (#554)', () => {
 
   it('says it under the company, and in full in the pane, for a person who needs it', async () => {
     await renderSponsors(true);
-    const table = within(screen.getByRole('table', { name: 'Your matches' }));
+    const table = within(screen.getByRole('table', { name: 'Jobs for you' }));
     expect(table.getAllByText('H-1B: 24 approvals, FY2025').length).toBeGreaterThan(0);
     expect(table.getAllByText('Posting offers sponsorship').length).toBeGreaterThan(0);
     openJob('Senior Backend Engineer');

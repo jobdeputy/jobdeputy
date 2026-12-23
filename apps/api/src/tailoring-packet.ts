@@ -185,7 +185,7 @@ export async function tailoringPacket(
       detail: `The default résumé hasn't been read into sections yet. The person tailors a résumé once in JobDeputy${
         matches
           ? ` (${matches}: open a job, then Tailor résumé)`
-          : ' (open a job in Matches, then Tailor résumé)'
+          : ' (open a job in Jobs for you, then Tailor résumé)'
       }; after that, ask again.`,
       code: 'not_structured',
       requestId,

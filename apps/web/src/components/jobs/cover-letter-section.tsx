@@ -219,7 +219,7 @@ export function CoverLetterSection({
   }
   // #121: one line until a letter is written: its name, that it's optional, and Write.
   const write = (
-    // Outline either way: Manual apply stays the pane's one main action.
+    // Outline either way: Apply on the employer’s site stays the pane's one main action.
     <Button
       ref={writeButton}
       variant="outline"

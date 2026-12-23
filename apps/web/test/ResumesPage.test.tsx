@@ -699,7 +699,7 @@ describe('the Résumés page in the app', () => {
       'Résumés',
       'Profile',
       'AI model',
-      'Assistants',
+      'AI assistants',
     ]);
     fireEvent.click(nav.getByRole('link', { name: 'Résumés' }));
     const title = await screen.findByRole('heading', {

@@ -173,7 +173,7 @@ describe('Job matches: Find jobs (#49)', () => {
     );
     expect(done.closest('[role="status"]')).toBeTruthy();
     // #52: its jobs are in Matches, a link away.
-    expect(screen.getByRole('link', { name: 'See your matches' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'See your jobs' }).getAttribute('href')).toBe(
       '/matches',
     );
   });
@@ -192,7 +192,7 @@ describe('Job matches: Find jobs (#49)', () => {
     ).toBeTruthy();
     expect(screen.getByText('Check the link, or try another page.')).toBeTruthy();
     // Nothing found: no way to Matches.
-    expect(screen.queryByRole('link', { name: 'See your matches' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'See your jobs' })).toBeNull();
   });
 
   it('leaves links at work to the API: one it turns away is said under the buttons', async () => {
@@ -346,7 +346,7 @@ describe('Matches follows the links given (#49, #52 PR C)', () => {
     const api = heldApi();
     const reads = companyReads(api);
     await renderPage(api);
-    expect(await screen.findByText('No matches yet')).toBeTruthy();
+    expect(await screen.findByText('No jobs yet')).toBeTruthy();
     expect(reads()).toHaveLength(1);
     type('boards.greenhouse.io/acme');
     findJobs();
@@ -387,7 +387,7 @@ describe('Matches follows the links given (#49, #52 PR C)', () => {
     const api = heldApi();
     const reads = companyReads(api);
     await renderPage(api);
-    await screen.findByText('No matches yet');
+    await screen.findByText('No jobs yet');
     type('unreachable.example.com/careers');
     findJobs();
     await waitFor(() => expect(input().value).toBe(''));
@@ -823,14 +823,14 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
     // The tab already names Matches.
     expect(eyebrowOf('The best jobs at each company.')).toBeUndefined();
     // Search, with no run yet: the large welcome, once a fresh read says so.
-    await waitFor(() => expect(eyebrowOf('Point your deputy at a company.')).toBe('Search'));
+    await waitFor(() => expect(eyebrowOf('Find jobs at a company.')).toBe('Find jobs'));
     // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
     expect(screen.queryByText(/careers page or job board/)).toBeNull();
     // A first search: no jump under the pointer; it stays until the next visit.
     type('https://boards.greenhouse.io/acme');
     findJobs();
     await waitFor(() => expect(input().value).toBe(''));
-    expect(eyebrowOf('Point your deputy at a company.')).toBe('Search');
+    expect(eyebrowOf('Find jobs at a company.')).toBe('Find jobs');
   });
 
   it('Search is compact on a visit with runs, from the first draw (and never waits)', async () => {
@@ -855,10 +855,10 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
       </QueryClientProvider>,
     );
     // Before any answer: the header and Find jobs are there at once, compact.
-    expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
+    expect(eyebrowOf('Find jobs at a company.')).toBeUndefined();
     expect(input()).toBeTruthy();
     answer?.();
     await screen.findByRole('table', { name: 'Your searches' });
-    expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
+    expect(eyebrowOf('Find jobs at a company.')).toBeUndefined();
   });
 });

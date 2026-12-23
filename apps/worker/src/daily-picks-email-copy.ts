@@ -8,10 +8,10 @@ export const picksEmailCopy = {
   greeting: (name: string | undefined) => (name ? `Hi ${name},` : 'Hi,'),
   intro: (count: number) =>
     count === 1
-      ? 'Here is today’s job pick for you, saved to your Matches:'
-      : `Here are today’s ${count} job picks for you, saved to your Matches:`,
+      ? 'Here is today’s job pick for you, saved to Jobs for you:'
+      : `Here are today’s ${count} job picks for you, saved to Jobs for you:`,
   at: 'at',
-  allMatches: 'See all your matches',
+  allMatches: 'See all your jobs',
   why: 'You get this email because you asked for your daily picks by email in JobDeputy (Profile, Your search).',
   stop: 'Stop these emails',
   signOff: 'JobDeputy',

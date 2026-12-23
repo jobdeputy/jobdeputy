@@ -105,11 +105,11 @@ describe('the AI model page (#197)', () => {
     const api = await renderPage();
     // Another tab picks no AI meanwhile.
     await api.request('PUT', '/me/ai-settings', { defaultSource: 'none', version: 0 });
-    fireEvent.click(option(/Keyword filtering/));
+    fireEvent.click(option(/Without AI/));
     // This tab's own pick is the same one; then the free model, from the stale version.
     fireEvent.click(option(/JobDeputy’s free model/));
     expect(await screen.findByText(/changed elsewhere/)).toBeTruthy();
-    await waitFor(() => expect(option(/Keyword filtering/)).toHaveProperty('checked', true));
+    await waitFor(() => expect(option(/Without AI/)).toHaveProperty('checked', true));
   });
 
   it('says when the day’s key checks are used up', async () => {
@@ -177,11 +177,11 @@ describe('the AI model page (#197)', () => {
 
   it('saves only the newest of picks made while one saves (arrow keys through the group)', async () => {
     const api = await renderPage(createFakeApi({ delay: 30, checkMs: 0 }));
-    fireEvent.click(option(/Keyword filtering/));
+    fireEvent.click(option(/Without AI/));
     // Moved on before that one is saved: to the free model, then back to keyword filtering.
     fireEvent.click(option(/JobDeputy’s free model/));
-    fireEvent.click(option(/Keyword filtering/));
-    expect(await screen.findByText(/now uses keyword filtering/)).toBeTruthy();
+    fireEvent.click(option(/Without AI/));
+    expect(await screen.findByText(/now uses keywords, without AI/)).toBeTruthy();
     expect(await api.request('GET', '/me/ai-settings')).toEqual({
       defaultSource: 'none',
       version: 1,

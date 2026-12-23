@@ -13,7 +13,7 @@ export const unsubscribeCopy = {
   title: 'JobDeputy email',
   ask: 'Stop the daily email of your job picks?',
   button: 'Stop these emails',
-  done: 'Done. You won’t get the daily email of your job picks any more. Your picks still appear in Matches.',
+  done: 'Done. You won’t get the daily email of your job picks any more. Your picks still appear in Jobs for you.',
   again: 'You can turn the email back on in JobDeputy, on your Profile page, under Your search.',
   invalid:
     'This link is out of date or not right. Sign in to JobDeputy and turn the email off on your Profile page, under Your search.',

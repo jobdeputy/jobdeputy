@@ -20,8 +20,8 @@ import { useApplications } from '@/lib/api/jobs.ts';
 const text = copy.matchesPage.firstJobs;
 
 /**
- * #548: under "Your deputy is looking for", on an empty Matches tab: a few open jobs JobDeputy
- * already holds that fit the job titles, each a link to the employer's posting. Add to Matches
+ * #548: under "What you are looking for", on an empty Matches tab: a few open jobs JobDeputy
+ * already holds that fit the job titles, each a link to the employer's posting. Keep this job
  * starts Search's own search for that one job (one of the day's searches), followed as `latest`,
  * and Matches takes this section's place once it has the job. Nothing shows while there is none:
  * no job titles, a country the catalog doesn't cover, or a read that failed. Nor to someone with

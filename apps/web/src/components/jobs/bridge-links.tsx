@@ -87,7 +87,7 @@ export function useBridges(
 const shownHost = (host: string) => host.replace(/^www\./, '');
 
 /**
- * #498: Search's Also search here: job sites JobDeputy may not read, each a link to the site's own
+ * #498: Search's More places to look: job sites JobDeputy may not read, each a link to the site's own
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
  * career sites JobDeputy may not read yet, from the person's own jobs, then (#580) from their
  * latest GitHub list; then (#634) large
