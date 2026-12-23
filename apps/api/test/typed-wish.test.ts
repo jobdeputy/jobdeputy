@@ -225,6 +225,8 @@ describe('readWish (#890)', () => {
     ['software engineer USD 150,000 per year', 'GB', yearly(150_000)],
     ['software engineer 60k', 'GB', yearly(60_000, 'GBP')],
     ['software engineer 20 lpa', 'IN', yearly(2_000_000, 'INR')],
+    ['software engineer salary 2500000', 'IN', yearly(2_500_000, 'INR')],
+    ['software engineer salary 25,00,000', 'IN', yearly(2_500_000, 'INR')],
   ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
     expect(readWish(typed, [country])).toEqual({
       call: { query: 'software engineer', minPay },
@@ -232,10 +234,21 @@ describe('readWish (#890)', () => {
     });
   });
 
-  it('reads pay after Oregon’s code (#921)', () => {
-    const { call } = readWish('software engineer Portland, OR $150k', ['US']);
-    expect(call).toMatchObject({ query: 'software engineer', minPay: yearly(150_000) });
-    expect(call.place).toBeDefined();
+  it.each(['Portland, OR', 'Portland OR', 'portland, or'])(
+    'reads pay after "%s" (#921)',
+    (place) => {
+      const { call } = readWish(`software engineer ${place} $150k`, ['US']);
+      expect(call).toMatchObject({ query: 'software engineer', minPay: yearly(150_000) });
+      expect(call.place).toBeDefined();
+    },
+  );
+
+  it('reads what is joined to the pay (#921)', () => {
+    expect(readWish('software engineer $150k and remote', ['US']).call).toEqual({
+      query: 'software engineer',
+      remote: true,
+      minPay: yearly(150_000),
+    });
   });
 
   it('reads pay after another number (#921)', () => {
@@ -269,6 +282,7 @@ describe('readWish (#890)', () => {
     ['software engineer $150k or less', 'US'],
     ['software engineer < $150k', 'US'],
     ['401k analyst', 'US'],
+    ['software engineer salary 2500000', 'US'],
     ['software engineer $800 a day', 'US'],
     ['software engineer $3k per week', 'US'],
     ['4k video engineer', 'US'],

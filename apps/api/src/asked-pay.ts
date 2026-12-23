@@ -89,21 +89,34 @@ export function askedPay(line: string):
     // "401k" is a pension, "4k" a screen, "$60" alone no year's pay.
     const least = { hour: 5, month: 500, year: sign || typedCode ? 10_000 : 20_000 }[period];
     const isRupees = isLakhs || sign === '₹' || code === 'INR';
-    const most = isRupees ? 100_000_000 : { hour: 1000, month: 200_000, year: 2_000_000 }[period];
-    if (!isPay || amount < least || amount > most || (num === '401' && !sign)) continue;
+    const most = { hour: 1000, month: 200_000, year: 2_000_000 }[period];
+    // "Salary 2500000" is pay in India alone, which `minPay` is told.
+    const mayBeRupees = isRupees || !(sign || typedCode || said);
+    if (
+      !isPay ||
+      amount < least ||
+      amount > (mayBeRupees ? 100_000_000 : most) ||
+      (num === '401' && !sign)
+    )
+      continue;
     const kept = before.trimEnd().slice(0, before.trimEnd().length - lead.trimEnd().length);
     // "Max salary $150k", "no more than 150k"; but "Portland, OR $150k" is a place.
-    const isMost = [before, kept].some((said) => AT_MOST.test(said.replace(/, OR *$/, '')));
+    const isMost = [before, kept].some((said) =>
+      AT_MOST.test(said.replace(/(?:, ?or|\bOR) *$/, '')),
+    );
     if (isMost || AT_MOST_AFTER.test(after)) return undefined;
     // The search takes pay a year, a month or an hour.
     if (/w(?:ee)?k|da/i.test(per)) return undefined;
     return {
-      rest: `${kept} ${after}`.replace(/ {2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, ''),
+      rest: `${kept} ${after.replace(/^ ?(?:,|&|and\b|with\b)(?= )/i, '')}`
+        .replace(/ {2,}/g, ' ')
+        .replace(/^[ ,]+|[ ,]+$/g, ''),
       minPay: (country = '') => {
         const own = PAID_IN[country];
         // "100k" is no sure pay in India.
         if (own === 'INR' && !isRupees && !sign && !typedCode && said === 'k') return undefined;
         const dollars = own?.endsWith('D') ? own : 'USD';
+        if (amount > most && !isRupees && own !== 'INR') return undefined;
         const currency = code ?? (isLakhs ? 'INR' : isDollars ? dollars : sign ? SIGNS[sign] : own);
         return currency ? { amount, currency, period } : undefined;
       },
