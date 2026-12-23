@@ -14,11 +14,12 @@ import { refuseDtd, startOf, wholeBlocks, withoutComments, xmlText } from './xml
  * Nothing else: the category and the place are only words inside the description, so the feed
  * gives no place, workplace, pay or employment type (nothing is read out of a description).
  *
- * **For the first dev read after it is registered** (#397 review, carried as notes by the
- * maintainer's decision, 2026-12-11): read one career site of more than about 50 jobs, to learn
- * whether the feed lists every job or stops at some number (read as the whole list, a cut feed
- * would close every job past the cut); and confirm that `<guid>` equals the ID in the job's link.
- * Meanwhile an item whose `<guid>` names another job than its link is skipped alone.
+ * **Checked on a real feed** (#397 review, carried as notes by the maintainer's decision,
+ * 2026-12-11; read once by hand on 2026-12-22): a career site of 68 jobs gave a feed of 66 items,
+ * so the feed does not stop at 50 (read as the whole list, a cut feed would close every job past
+ * the cut; a cut well above that is not ruled out), and every item's `<guid>` equalled the ID in
+ * its link (66 of 66). An item whose `<guid>` names another job than its link is still skipped
+ * alone.
  *
  * **Registered, off until switched on:** the maintainer reviewed Zoho's terms on 2026-12-11 and
  * reads their "content from other users" clause as binding account holders only. Zoho's
