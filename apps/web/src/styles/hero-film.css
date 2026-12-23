@@ -16,6 +16,19 @@
 .hero-film[data-ch="4"] .night {
   opacity: 1;
 }
+
+/* The night chapter (#778, "dusk and stars"): the hero stays light under an evening blue
+   (hero.tsx), and the film's stars and moon turn golden so they show on it. */
+[data-night-style="mix"] .hero-film .night .star {
+  fill: var(--color-sun);
+  r: 2.8px;
+}
+[data-night-style="mix"] .hero-film .night > circle[mask] {
+  fill: var(--color-sun);
+}
+[data-night-style="mix"] .hero-film .z {
+  fill: var(--color-ink-soft);
+}
 .hero-film .day-halo {
   transition: opacity 0.9s;
 }

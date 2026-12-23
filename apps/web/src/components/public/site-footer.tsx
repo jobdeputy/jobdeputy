@@ -18,7 +18,7 @@ import { followLink, usePath } from '@/lib/router.ts';
 /**
  * #304: the footer under every public page (the signed-in ones have one quiet line, #846), on
  * ink: the header's brand and the support address on the left, the landing's
- * Product, #788 Guides and Coming soon columns on the right (`sections`),
+ * Product, #788 Guides and Free tools columns on the right (`sections`),
  * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
  * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
@@ -44,15 +44,15 @@ export function SiteFooter({
     <footer className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted">
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-10 px-[17px] sm:px-[clamp(21px,4vw,55px)] md:flex-row md:justify-between md:gap-12">
         <div className="grid max-w-[320px] gap-3">
-          {/* The header's brand and link, as they are there, on the header's light surface so the ink
-              mark shows (there is no logo for dark backgrounds). On the landing it scrolls back to
-              the top, as the header's does; elsewhere it opens the home page. */}
+          {/* The brand straight on the ink: the light mark (a paper JD, the same panda) and light words.
+              On the landing it scrolls back to the top, as the header's does; elsewhere it opens the
+              home page. */}
           <a
             href="/"
             onClick={sections === true ? backToTop : (event) => followLink(event, '/')}
-            className="group inline-flex min-h-11 items-center gap-2 justify-self-start rounded-[15px] bg-paper py-1 ps-1 pe-3 text-ink transition-colors duration-180 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+            className="group inline-flex min-h-11 items-center gap-2 justify-self-start rounded-[15px] py-1 pe-3 text-paper focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
           >
-            <BrandMark />
+            <BrandMark onDark />
           </a>
           <span className="grid gap-0.5">
             <span>{text.writeToUs}</span>
@@ -80,9 +80,6 @@ export function SiteFooter({
                   {link.name}
                 </FooterLink>
               ))}
-              <FooterLink href={ATS_PATH} compact>
-                {text.atsChecker}
-              </FooterLink>
             </FooterColumn>
           ) : null}
           {sections ? (
@@ -95,11 +92,20 @@ export function SiteFooter({
             </FooterColumn>
           ) : null}
           {sections ? (
-            <FooterColumn title={text.soon.title} label={text.soon.label}>
+            <FooterColumn title={text.tools.title} label={text.tools.label}>
+              <FooterLink href={ATS_PATH} compact>
+                {text.atsChecker}
+              </FooterLink>
               <ul className="grid">
                 {text.soon.items.map((name) => (
-                  <li key={name} className="flex min-h-8 items-center text-[0.8125rem] font-[620]">
+                  <li
+                    key={name}
+                    className="flex min-h-8 items-center gap-2 text-[0.8125rem] font-[620] text-white/80"
+                  >
                     {name}
+                    <span className="rounded-full border border-white/20 px-1.5 py-px text-[0.625rem] font-bold tracking-[0.04em] text-on-ink-muted uppercase">
+                      {text.soon.tag}
+                    </span>
                   </li>
                 ))}
               </ul>

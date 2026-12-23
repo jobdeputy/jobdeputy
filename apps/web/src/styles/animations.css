@@ -254,3 +254,60 @@
     }
   }
 }
+
+/* The landing's colour washes (page-looks.tsx): drifting slowly and breathing, so the colours
+   keep mixing behind the sections. Still under reduced motion. */
+@keyframes wash-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(8vw, -4rem, 0) scale(1.12) rotate(8deg);
+  }
+  66% {
+    transform: translate3d(-4vw, 3rem, 0) scale(0.94) rotate(-6deg);
+  }
+}
+@keyframes wash-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-9vw, 5rem, 0) scale(1.16) rotate(-10deg);
+  }
+}
+@keyframes wash-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+/* The landing's sections in one flow (page-looks.tsx): each rises in as it scrolls into view,
+   where the browser can tie an animation to scrolling; elsewhere, and under reduced motion,
+   they simply stand. Phones too: a section still rising under a button the page has just scrolled
+   to keeps that button moving, so a tap (and Playwright's click) waits for it to settle (#778). */
+/* A rise only, never a fade: half see-through text fails contrast checks while it fades. */
+@keyframes flow-rise {
+  from {
+    translate: 0 28px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@utility flow-rise {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) and (min-width: 40rem) {
+      animation: flow-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
+}

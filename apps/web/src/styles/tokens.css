@@ -36,8 +36,8 @@
   --color-on-ink-muted: rgba(255, 255, 255, 0.68);
   /* #563: the hero's night, a deep navy (the panda's black parts stay visible on it), and the
      header's dark glass over it. */
-  --color-night: #1c2240;
-  --color-night-glass: rgba(28, 34, 64, 0.75);
+  --color-night: #1b1a18;
+  --color-night-glass: rgba(27, 26, 24, 0.75);
   /* #563: the headline's rainbow line by night: lighter stops, each well over 4.5:1 on the navy. */
   --color-headline-night-from: #9aa6ff;
   --color-headline-night-via: #ffb37a;
@@ -77,3 +77,57 @@
   --color-popover-foreground: var(--color-ink);
 }
 /* There is no black: when a shadcn component brings bg-black (dialog overlays), change it to ink. */
+
+/*
+ * Night mode for the landing (the header's day/night toggle, day-night.tsx). Paper and ink swap, so
+ * every pair the page already uses (ink on paper, paper on ink) stays readable; cards (white) turn
+ * to a lifted dark surface; the soft colours turn to deep tints of the same hues; text accents
+ * lighten. The hero's own night chapter and the header over it keep the day values (data-lit), so
+ * they look exactly as they do by day, and so do the panda and the morning sun wherever they are
+ * (data-keep-day).
+ */
+[data-mode="night"] {
+  --color-paper: #121110;
+  --color-paper-deep: #1a1916;
+  --color-ink: #f3efe6;
+  --color-ink-soft: #ddd8cd;
+  --color-white: #22201d;
+  --color-quiet: #8d887e;
+  --color-surface: rgba(34, 32, 29, 0.82);
+  --color-surface-strong: rgba(34, 32, 29, 0.92);
+  --color-header-surface: rgba(18, 17, 16, 0.8);
+  --color-line: rgba(255, 255, 255, 0.12);
+  --color-line-soft: rgba(255, 255, 255, 0.08);
+  --color-line-strong: rgba(255, 255, 255, 0.24);
+  --color-green-soft: #1d3a2e;
+  --color-green-wash: rgba(47, 158, 119, 0.2);
+  --color-green-line: rgba(111, 211, 168, 0.4);
+  --color-green-ink: #74d8ac;
+  --color-orange-soft: #3e2220;
+  --color-danger-ink: #ff9f80;
+  --color-sun-soft: #3a311c;
+  --color-blue-soft: #232a4a;
+  --color-muted-foreground: #aaa59a;
+  color-scheme: dark;
+}
+[data-mode="night"] [data-lit="night"],
+[data-mode="night"] [data-keep-day] {
+  --color-paper: #faf8f3;
+  --color-paper-deep: #f0ece3;
+  --color-ink: #1b1a18;
+  --color-ink-soft: #2d2b27;
+  --color-white: #fff;
+  --color-quiet: #98948b;
+  --color-line: rgba(27, 26, 24, 0.12);
+  --color-line-soft: rgba(27, 26, 24, 0.08);
+  --color-green-soft: #ccebdc;
+  --color-green-wash: rgba(204, 235, 220, 0.55);
+  --color-green-line: rgba(47, 158, 119, 0.36);
+  --color-green-ink: #23795b;
+  --color-orange-soft: #ffd5c6;
+  --color-danger-ink: #9c4028;
+  --color-sun-soft: #fff1c2;
+  --color-blue-soft: #d9def8;
+  --color-muted-foreground: #706d66;
+  color-scheme: light;
+}

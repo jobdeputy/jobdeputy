@@ -78,7 +78,7 @@ const TOOLS: readonly (readonly (readonly [tool: string, seconds: string])[])[] 
  * the next rises in its place. It plays while on screen; under reduced motion it shows the first
  * screen finished. Decorative: screen readers get one sentence instead.
  */
-export function ChatDemo() {
+export function ChatDemo({ onAssistant }: { onAssistant?: (name: string) => void } = {}) {
   const { demo } = copy.landing.integrations;
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -118,9 +118,14 @@ export function ChatDemo() {
   /** The screen before, still flying off the page for a moment after this one starts. */
   const leaving = !still && round > 0 && t < SWAP_MS ? (active - 1 + count) % count : undefined;
   const [leave, enter] = SWAPS[(round - 1 + SWAPS.length) % SWAPS.length] ?? ['', ''];
+  /** Tells the strip under it which app is on screen, so that app's chip lights up. */
+  const assistant = ASSISTANT_THEMES[active]?.name;
+  useEffect(() => {
+    if (assistant) onAssistant?.(assistant);
+  }, [assistant, onAssistant]);
 
   return (
-    <div ref={ref} className="mx-auto mb-6 w-full max-w-[600px]">
+    <div ref={ref} className="mx-auto mb-2 w-full max-w-[600px]">
       <p className="sr-only">{demo.summary}</p>
       {/* The screens share one spot; the stage is as tall as the screen in it. */}
       <div aria-hidden="true" className="grid">
@@ -183,7 +188,9 @@ function ChatScreen({
           )}
         </span>
       </div>
-      <div className="flex min-h-[334px] flex-col gap-1.5 p-3 text-left text-[0.8125rem] sm:p-4">
+      {/* A fixed height, the tallest chat's at each width, so the card never grows and shrinks as a
+          chat fills and the next one starts. */}
+      <div className="flex h-[490px] flex-col gap-1.5 overflow-hidden p-3 text-left text-[0.8125rem] min-[380px]:h-[425px] sm:h-[345px] sm:p-4">
         <p
           className={
             cli ? 'self-start text-xs' : 'max-w-[85%] self-end rounded-2xl rounded-br-md px-4 py-2'

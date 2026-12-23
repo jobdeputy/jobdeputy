@@ -3,6 +3,7 @@ import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { AI_PROVIDER_LOGOS } from './brand-logos.ts';
 import { LogoMark } from './logo-marquee.tsx';
+import { TourScreen, type TourScreenName } from './matches-demo.tsx';
 import { SectionHeading } from './section-heading.tsx';
 
 /** The brand tints the steps' labels take in turn. */
@@ -64,7 +65,7 @@ export function Journey() {
     <section
       id="features"
       aria-labelledby="journey-title"
-      className="isolate bg-paper-deep px-[21px] py-12 sm:py-16 sm:px-6"
+      className="isolate bg-paper px-[21px] py-6 sm:py-8 sm:px-6"
     >
       {/* The footer's "How it works" link lands here too. */}
       <span id="how-it-works" className="block scroll-mt-24" />
@@ -78,7 +79,7 @@ export function Journey() {
       {/* Six blocks: three a row on desktops, two on tablets, one on phones. */}
       <ol
         ref={grid}
-        className="mx-auto mt-12 grid max-w-[1200px] gap-6 sm:mt-16 md:grid-cols-2 lg:grid-cols-3"
+        className="mx-auto mt-6 grid max-w-[1200px] gap-6 sm:mt-8 md:grid-cols-2 lg:grid-cols-3"
       >
         {journey.steps.map((step, index) => {
           const on = index < reached;
@@ -88,10 +89,12 @@ export function Journey() {
               data-on={on || undefined}
               className={cn(
                 'flex flex-col overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]',
-                !still && 'transition-[opacity,translate] duration-700 ease-(--ease-settle)',
+                !still && 'transition-[translate] duration-700 ease-(--ease-settle)',
                 // Each block in a row a little after the one before it.
                 !still && ['delay-0', 'delay-100', 'delay-200'][index % 3],
-                on ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
+                // A rise only, never a fade: half see-through words fail axe's contrast check
+                // while they fade (#778).
+                on ? 'translate-y-0' : 'translate-y-6',
               )}
             >
               <Scene index={index} on={on} still={still} className="rounded-none" />
@@ -111,7 +114,7 @@ export function Journey() {
                   </span>
                   <span className="text-sm text-green-ink">{step.name}</span>
                   {'soon' in step && (
-                    <span className="rounded-full bg-orange-soft px-2.5 py-1 text-danger-ink">
+                    <span className="rounded-full bg-orange-soft px-2.5 py-1 text-ink">
                       {step.soon}
                     </span>
                   )}
@@ -139,7 +142,7 @@ export function Journey() {
         })}
       </ol>
 
-      <div className="mx-auto mt-14 flex max-w-[1100px] flex-wrap items-center justify-center gap-3.5">
+      <div className="mx-auto mt-6 flex max-w-[1100px] flex-wrap items-center justify-center gap-3.5">
         <p className="text-[0.9375rem] font-bold text-ink/70">{journey.ownKey}</p>
         <ul className="flex flex-wrap justify-center gap-3">
           {AI_PROVIDER_LOGOS.map((logo) => (
@@ -171,6 +174,8 @@ function Scene({
 }) {
   const scenes = [FindScene, ResumeScene, LetterScene, FillScene, InboxScene, TrackScene];
   const Body = scenes[index] ?? FindScene;
+  // #778: steps 1, 4, 5 and 6 show the app's own screens (the tour's), the rest their drawings.
+  const screen = TOUR[index];
   return (
     <div
       aria-hidden="true"
@@ -181,10 +186,19 @@ function Scene({
         className,
       )}
     >
-      <Body />
+      {screen ? <TourScreen name={screen} play={on || still} /> : <Body />}
     </div>
   );
 }
+
+const TOUR: readonly (TourScreenName | undefined)[] = [
+  'fit',
+  undefined,
+  undefined,
+  'applications',
+  'email',
+  'shortlisted',
+];
 
 function Card({
   className,
@@ -377,7 +391,7 @@ function InboxScene() {
         ))}
       </span>
       <span
-        className="j-pop justify-self-start rounded-full bg-orange-soft px-3 py-1 text-xs font-bold text-danger-ink"
+        className="j-pop justify-self-start rounded-full bg-orange-soft px-3 py-1 text-xs font-bold text-ink"
         style={{ animationDelay: '1.2s' }}
       >
         {scenes.followUp}

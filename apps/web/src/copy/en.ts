@@ -84,14 +84,78 @@ export const en = {
     /** The header's links to the page's sections (from laptops up). */
     nav: {
       label: 'Sections',
-      features: 'Features',
+      features: 'How it works',
       integrations: 'Integrations',
+      tools: 'Free tools',
+    },
+    /** The header's day and night switch (day-night.tsx). */
+    mode: { toNight: 'Switch to night mode', toDay: 'Switch to day mode' },
+    /** The free tools band (free-tools.tsx): what anyone can use without an account. */
+    freeTools: {
+      eyebrow: 'FREE · NO SIGN-UP',
+      title: 'Put your deputy to work. Free.',
+      body: 'Nothing to install, nothing kept. Your résumé is read in your browser.',
+      speech: 'Give me a résumé. I’ll show you.',
+      working: 'Working',
+      done: 'Done',
+      ats: {
+        name: 'ATS résumé checker',
+        line: 'What an applicant tracking system reads, your match score, and the keywords you miss.',
+        steps: [
+          'Reading résumé.pdf',
+          'Pulling 24 keywords from the job post',
+          '18 matched · 6 missing',
+          'Match score: 78%',
+        ],
+        cta: 'Check my résumé',
+      },
+      coverLetter: {
+        name: 'Cover letter',
+        line: 'A first draft from your résumé and the job post, in your voice.',
+        steps: [
+          'Reading the job post',
+          'Picking 3 wins from your résumé',
+          'Writing it in your voice',
+          'Draft ready for you to edit',
+        ],
+        soon: 'Coming soon',
+      },
+      templates: {
+        name: 'Résumé templates',
+        line: 'Clean, ATS-friendly layouts. Pick one and your details drop straight in.',
+        steps: [
+          'Opening your profile',
+          'Matching a layout to your field',
+          'Dropping your details in',
+          'Ready to download as PDF or Word',
+        ],
+        soon: 'Coming soon',
+      },
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
       title: 'Applying to 100 jobs manually?\nThose days are over.',
       body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
+      /**
+       * The strip over the chat (strips.tsx): things people ask their deputy, in the app they use. An
+       * app the chat demo shows asks exactly what its chat asks (demo.chats, a test keeps them equal).
+       */
+      asks: [
+        { app: 'ChatGPT', ask: 'Find me backend jobs in London and tailor my résumé.' },
+        { app: 'Gemini', ask: 'Which of my saved jobs fit me best this week?' },
+        { app: 'Claude', ask: 'Write a cover letter for the data engineer role.' },
+        { app: 'Claude Code', ask: 'jobdeputy crawl https://careers.example.com' },
+        { app: 'Cursor', ask: 'Which applications haven’t replied in two weeks?' },
+        { app: 'VS Code', ask: 'Only keep jobs I can get a visa for' },
+        { app: 'Gemini CLI', ask: 'Write a cover letter that doesn’t sound like AI' },
+        { app: 'Chrome extension', ask: 'Fill this Greenhouse form from my profile' },
+        { app: 'Perplexity', ask: 'Which of my applications need a follow-up?' },
+        { app: 'Grok', ask: 'Fill in this application for me.' },
+        { app: 'Meta AI', ask: 'Where do all my applications stand this week?' },
+        { app: 'Any MCP app', ask: 'What did you find while I was asleep?' },
+      ],
+      asksLabel: 'Things people ask their deputy',
       now: 'Available now',
       tags: {
         connector: 'Chat',
@@ -212,59 +276,94 @@ export const en = {
       line: 'JobDeputy handles all of it, so you don’t have to.',
       summary:
         'Without help, job hunting means dozens of tabs, résumé versions and forms. JobDeputy reads the pages, keeps the 3 roles that fit, tailors your résumé and fills the form, then waits for your approval.',
+      /**
+       * The story, in one browser window on one night (intro.tsx). The job sites are only tab
+       * titles, the way people have them open; the companies in forms and mail are made up.
+       */
       tabsOpen: 'Tabs open:',
       tabCounts: ['23', '31', '47'],
-      clock: ['23:58', '00:00', '00:12'],
-      /** Job searches open in browser tabs (the browser each is in is set in intro.tsx). */
+      clock: ['23:58', '00:04', '00:12'],
       tabs: [
-        { title: 'LinkedIn Jobs · Backend developer', url: 'linkedin.com/jobs/search' },
-        { title: 'Naukri · Software developer jobs', url: 'naukri.com/developer-jobs' },
-        { title: 'backend jobs near me - Google', url: 'google.com/search?q=jobs' },
-        { title: 'LinkedIn · Easy Apply', url: 'linkedin.com/jobs/view' },
-        { title: 'Naukri · Apply to job', url: 'naukri.com/job-listings' },
-        { title: 'remote jobs - Google Search', url: 'google.com/search?q=remote' },
-        { title: 'LinkedIn · Saved jobs', url: 'linkedin.com/my-items' },
+        'LinkedIn Jobs',
+        'Indeed',
+        'Naukri',
+        'Careers · Northwind',
+        'Glassdoor',
+        'Wellfound',
+        'Careers · Acme',
+        'Google Jobs',
       ],
+      tabCalm: 'Applications · JobDeputy',
+      url: 'careers.northwind.com/apply',
+      urlCalm: 'jobdeputy.com/applications',
       form: {
-        fields: ['Email', 'Work history'],
-        required: 'Required',
-        fixed: 'Filled from your answers',
-      },
-      files: ['resume_v3_FINAL.pdf', 'resume_v4_final_REAL.pdf', 'resume_new_edit.docx'],
-      notes: ['follow up Tue?', 'which version did I send?'],
-      /** The rest of the clutter (desktop): inbox, calendar, spreadsheet, sign-up wall, and more. */
-      extra: {
-        mail: {
-          label: 'Inbox',
-          unread: '12',
-          subjects: ['Re: Your application', 'Complete your profile', 'New jobs for you (25)'],
-        },
-        calendar: { day: 'Thu', date: '14', title: 'Interview at 3?' },
-        sheet: 'job_tracker.xlsx',
-        login: { title: 'Create an account to apply', button: 'Sign up' },
+        title: 'Apply · Backend Engineer',
+        fields: [
+          { label: 'Full name', value: 'Alex Morgan' },
+          { label: 'Email', value: 'alex@example.com' },
+          { label: 'Work history', value: 'Platform Engineer · 4 years' },
+          { label: 'Why this role?', value: 'I built the payments API your team runs on…' },
+        ],
         expired: 'Session expired. Start again.',
-        letter: 'cover_letter_v2.docx',
+        submit: 'Submit application',
+        sent: 'Sent',
+        yourClick: 'Your click',
+      },
+      files: ['resume_v3_FINAL.pdf', 'resume_v4_final_REAL.pdf', 'cover_letter_v2.docx'],
+      fileTailored: 'resume_northwind.pdf',
+      rejection: {
+        from: 'Hiring team',
+        subject: 'Update on your application',
+        line: 'We’ve decided to move forward with other candidates.',
+      },
+      shortlist: {
+        title: '3 roles that fit',
+        line: '47 tabs read',
+        rows: [
+          { role: 'Backend Engineer', company: 'Northwind', fit: '92%' },
+          { role: 'Platform Engineer', company: 'Acme', fit: '88%' },
+          { role: 'API Developer', company: 'Globex', fit: '85%' },
+        ],
+      },
+      resume: {
+        title: 'Tailoring your résumé',
+        label: 'ATS match',
+        score: '{n}%',
+        keywords: ['Go', 'Kubernetes', 'Payments APIs'],
+        lines: ['Platform Engineer · 4 years', 'Built and ran the payments API'],
+      },
+      tracker: {
+        columns: ['Applied', 'Shortlisted', 'Interview'],
+        card: 'Backend Engineer · Northwind',
+      },
+      invite: {
+        from: 'Northwind',
+        subject: 'Interview invitation',
+        line: 'Thu 14, 3 pm · video call',
       },
       status: 'On it',
       statusDone: 'Done',
-      handled: {
-        tabs: '48 openings read → 3 that fit',
-        resume: 'Résumé · tailored · 87% match',
-        tracker: ['Applied', 'Shortlisted', 'Follow-up Tue'],
-      },
-      feedTimes: ['00:01', '00:03', '00:05', '00:06'],
-      feed: [
-        'Read 48 careers pages',
-        'Kept 3 roles that fit',
-        'Tailored your résumé · 87% match',
-        'Filled the form · waiting for your OK',
-      ],
+      goodnight: 'Goodnight. I’ll keep watch.',
       ready: 'You’re ready for the interview.',
+      /** The deputy's thoughts as the story goes: the mess, just before the wand, and the end. */
+      thoughts: [
+        'So many tabs… which résumé went where?',
+        'Leave it to me.',
+        'Only the 3 that fit. Tailored and sent.',
+      ],
+      statuses: ['Sent', 'Viewed', 'Interview Thu'],
+      resumes: [
+        'resume_v1.pdf',
+        'resume_v2_final.pdf',
+        'resume_v3_FINAL.pdf',
+        'resume_v4_final_REAL.pdf',
+        'resume_v5_use_this.pdf',
+      ],
     },
     /** A still picture of the Jobs for you page (product-sections.tsx); the jobs are made up. */
     matches: {
-      title: 'Applied today. Shortlisted tomorrow.',
-      line: 'Your deputy applies, tracks every reply, and lines up the companies that want you.',
+      title: 'Your whole search, in one place.',
+      line: 'How well each job fits, every application, the replies in your inbox and who shortlisted you.',
       summary:
         'The app in turn: your applications, how well each job fits you, the replies in your Gmail, then the top companies that shortlisted you.',
       tabs: ['Applications', 'Jobs for you', 'Email', 'Shortlisted'],
@@ -369,7 +468,7 @@ export const en = {
       },
     },
     companies: {
-      title: 'Get hired by top companies',
+      title: 'Roles we find at companies like these',
       /** A role each company in the strip hires for, by the company's name in brand-logos.ts. */
       roles: {
         Google: 'Software Engineer',
@@ -383,6 +482,19 @@ export const en = {
         Spotify: 'Machine Learning Engineer',
       } as Record<string, string>,
       label: 'Companies whose roles you can apply to',
+      /** The finds strip (strips.tsx): example roles the deputy kept, and when (fits: FITS there). */
+      fit: '{fit}% fit',
+      finds: [
+        { company: 'Spotify', ago: 'found 2m ago' },
+        { company: 'Stripe', ago: 'found 9m ago' },
+        { company: 'Google', ago: 'found 14m ago' },
+        { company: 'Airbnb', ago: 'found 21m ago' },
+        { company: 'Microsoft', ago: 'found 33m ago' },
+        { company: 'Netflix', ago: 'found 1h ago' },
+        { company: 'Apple', ago: 'found 1h ago' },
+        { company: 'Meta', ago: 'found 2h ago' },
+        { company: 'Amazon', ago: 'found 3h ago' },
+      ],
     },
     journey: {
       eyebrow: 'How your deputy works',
@@ -1254,6 +1366,11 @@ export const en = {
   /** The signed-in app's menu (#853: beside the page; on phones, a bar at the bottom). */
   nav: {
     label: 'Primary',
+    /** Phones: the button that opens the menu, and the drawer's title. */
+    open: 'Menu',
+    menuTitle: 'Menu',
+    /** The sidebar's foot: who is signed in. */
+    signedInAs: 'Signed in as',
     jobs: 'Jobs',
     applications: 'Applications',
     you: 'You',
@@ -1310,6 +1427,38 @@ export const en = {
   },
   /** The Find jobs tab (#52, #851, at /search): one box, and the runs so far. */
   searchPage: {
+    /** The search hero: the title's two lines (the second in the rainbow), and its chips. */
+    hero: {
+      title: 'Find jobs at a company.',
+      lines: ['Find jobs', 'at a company.'],
+      chips: ['Careers pages', 'GitHub lists', 'Top 3 per company'],
+    },
+    /** The deputy over Find jobs: his line and his pill, for each moment. */
+    deputy: {
+      idle: ['Give me a link.', 'Ready'],
+      done: ['Found some that fit.', 'Done'],
+      empty: ['Nothing that fits there.', 'Done'],
+      failed: ['I couldn’t read that one.', 'Stuck'],
+    },
+    /** The live log's steps while he reads: done ones ticked, the current one spinning. */
+    log: {
+      label: 'What your deputy is doing',
+      waiting: 'Waiting for a free reader',
+      reading: 'Reading {host}',
+      readingList: 'Reading the list {host}',
+      companies: 'Reading the companies that fit you',
+      scoring: 'Scoring each job against your roles',
+      matches: 'Keeping the best 3 at each company',
+    },
+    /** The result card's numbers. */
+    stats: {
+      read: { one: 'job read', other: 'jobs read' },
+      kept: { one: 'kept for you', other: 'kept for you' },
+      companies: { one: 'company', other: 'companies' },
+    },
+    bringToggle: 'Found a job elsewhere? Bring it',
+    /** The header's secondary action: opens Add a job you found in a sheet. */
+    bringButton: 'Add a job you found',
     /**
      * #851: the one box: a careers page, a job link, a job's text or a role. It is told apart by
      * plain rules, and the page says what it will do before anything is sent.
@@ -1495,6 +1644,26 @@ export const en = {
       failed: '{title} couldn’t be read just now. You can still open its posting.',
     },
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */
+    /** The cards: filters, sort, each company's group, and a card's actions. */
+    cards: {
+      filtersLabel: 'Show',
+      filters: { all: 'All', strong: 'Strong fit', week: 'New this week', remote: 'Remote' },
+      sortLabel: 'Sort by',
+      sort: { fit: 'Best fit', newest: 'Newest' },
+      count: { one: '1 job', other: '{count} jobs' },
+      score: '{score} / 100',
+      posted: 'Posted {date}',
+      found: 'Found {date}',
+      tailor: 'Tailor résumé',
+      apply: 'Open & apply',
+      skip: 'Skip',
+      skipped: 'Skipped {title}.',
+      undo: 'Undo',
+      /** Read out after a card's buttons: which job. */
+      forJob: '{action}: {title} at {company}',
+      noneFiltered: 'No matches with this filter.',
+      showAll: 'Show all',
+    },
     list: {
       title: 'Jobs for you',
       loading: 'Loading your jobs',
@@ -1983,6 +2152,17 @@ export const en = {
   applicationsPage: {
     title: 'Every job you’ve applied to.',
     intro: 'Keep each one’s stage up to date as you hear back.',
+    /** The stage chips over the table (today's stages, agreed; Closed: rejected or withdrawn). */
+    chips: {
+      label: 'Show applications by stage',
+      stages: {
+        all: 'All',
+        applied: 'Applied',
+        interviewing: 'Interviewing',
+        offer: 'Offer',
+        closed: 'Closed',
+      },
+    },
     list: {
       title: 'Your applications',
       /** #121: a link to an application whose own read failed (not gone): Try again. */
@@ -2467,6 +2647,312 @@ export const en = {
     loading: 'Loading the invites',
     loadFailed: 'The invites didn’t load.',
     retry: 'Try again',
+  },
+  /** Today (/today): where the app opens. */
+  todayPage: {
+    /** Today's hero: the website's panda film, held on what the deputy is doing now. */
+    hero: {
+      new: {
+        speech: 'Hand me your résumé.',
+        status: 'Ready',
+        lead: 'Give me your résumé and a careers page. I find the jobs that fit, tailor your résumé for each company and fill in the forms. You click Submit.',
+      },
+      reading: {
+        speech: 'Reading {site}…',
+        status: 'Finding jobs',
+        lead: 'I’m reading every job on the page and keeping the best 3 at each company. They land in Matches as I go.',
+      },
+      found: {
+        speech: { one: 'Found a job that fits!', other: 'Found jobs that fit!' },
+        status: 'Found jobs',
+        lead: 'Next I tailor one résumé per company and score it the way an ATS would. 80 or more and it’s ready to send.',
+      },
+      tailored: {
+        speech: { one: 'Tailored your résumé.', other: 'Tailored your résumés.' },
+        status: 'Tailoring',
+        lead: 'Have a look before you apply: every change I made is marked, and nothing goes out without you.',
+      },
+      ready: {
+        speech: { one: 'One is ready to send.', other: 'Some are ready to send.' },
+        status: 'Ready to apply',
+        lead: 'Open each one and I fill in the form. You read it over and click Submit yourself.',
+      },
+      calm: {
+        speech: 'All caught up.',
+        status: 'On duty',
+        lead: 'Everything I found is handled. Give me another careers page and I’ll keep going.',
+      },
+      actions: {
+        matches: 'See matches',
+        review: 'Review résumés',
+        apply: 'Apply now',
+        search: 'Find more jobs',
+        applications: 'Your applications',
+      },
+      steps: {
+        label: 'The hunt',
+        find: 'Find',
+        tailor: 'Tailor',
+        apply: 'Apply',
+        track: 'Track',
+        done: 'done',
+        now: 'now',
+      },
+    },
+    /** The dashboard's results: what the deputy has done, as a funnel, then each company's. */
+    results: {
+      title: 'What your deputy did',
+      sub: 'Every search so far, from pages read to applications sent.',
+      tiles: {
+        companies: { label: 'Companies read', hint: 'careers pages and lists' },
+        read: { label: 'Jobs read', hint: 'every job on those pages' },
+        kept: { label: 'Kept for you', hint: 'the best 3 at each company' },
+        tailored: { label: 'Résumés tailored', hint: 'one per company' },
+        ready: { label: 'Ready to send', hint: 'ATS score 80 or more' },
+        applied: { label: 'Applied', hint: 'you clicked Submit' },
+      },
+      board: {
+        title: 'Results by company',
+        sub: 'The jobs your deputy kept, and where each company’s résumé stands.',
+        jobs: { one: '1 job kept', other: '{count} jobs kept' },
+        notTailored: 'Résumé not tailored yet',
+        tailor: 'Tailor résumé',
+        ats: 'ATS {score}',
+        readyTag: 'Ready',
+        belowTag: 'Needs a fix',
+        applied: { one: '1 applied', other: '{count} applied' },
+        open: 'Open in Matches',
+        more: { one: '+1 more company', other: '+{count} more companies' },
+      },
+      log: { title: 'Your deputy’s log', sub: 'What he did, newest first.' },
+      sent: {
+        title: 'Applications sent',
+        week: { none: 'None this week', some: '+{count} this week' },
+        chart: 'Applications sent each week, last 8 weeks',
+        bar: 'Week of {date}: {count} sent',
+        weekCol: 'Week of',
+        sentCol: 'Sent',
+        empty: 'Nothing sent yet. When you apply, each week’s count shows here.',
+        stagesTitle: 'Where they stand',
+        stagesLabel: 'Applications by stage',
+        stages: {
+          applied: 'Waiting to hear',
+          interviewing: 'Interviewing',
+          offer: 'Offer',
+          closed: 'Closed',
+        },
+        replies: 'Heard back from {rate}%',
+        repliesNone: 'No replies yet',
+      },
+      progress: {
+        title: 'Hunt progress',
+        sub: 'How far each step of the hunt has got.',
+        steps: {
+          kept: { label: 'Jobs kept of jobs read', none: 'Run a search' },
+          tailored: { label: 'Companies with a tailored résumé', none: 'Nothing kept yet' },
+          sent: { label: 'Kept jobs you applied to', none: 'Nothing kept yet' },
+          replies: { label: 'Applications that got a reply', none: 'Nothing sent yet' },
+        },
+        of: '{part} of {whole}',
+      },
+      workspace: {
+        title: 'Your workspace',
+        sub: 'Everything your deputy works with, and how each part stands.',
+        cards: {
+          search: {
+            title: 'Search',
+            some: { one: '1 search run', other: '{count} searches run' },
+            none: 'No searches yet',
+          },
+          matches: {
+            title: 'Matches',
+            some: { one: '1 job kept', other: '{count} jobs kept' },
+            none: 'No matches yet',
+          },
+          applications: {
+            title: 'Applications',
+            some: { one: '1 sent', other: '{count} sent' },
+            none: 'None sent yet',
+          },
+          resumes: {
+            title: 'Résumés',
+            some: { one: '1 résumé', other: '{count} résumés' },
+            none: 'Add your résumé',
+          },
+          profile: { title: 'Profile', done: 'Complete', none: 'Name, phone and location needed' },
+          ai: { title: 'AI model', none: 'Not chosen yet' },
+          assistants: { title: 'Assistants', line: 'Use JobDeputy from ChatGPT or Claude' },
+          extension: { title: 'Browser extension', done: 'Installed', none: 'Not installed' },
+        },
+      },
+    },
+    /** The date over the greeting. */
+    dated: 'Today, {date}',
+    welcome: 'Welcome back, ',
+    /** The pipeline's stages, and "+n this week" when there are some. */
+    stats: {
+      applications: 'Applications',
+      awaiting: 'Awaiting response',
+      interviewing: 'Interviewing',
+      offer: 'Offers',
+      closed: 'Closed',
+      week: '+{count} this week',
+    },
+    /** A new person's Today: set-up first. */
+    fresh: {
+      welcome: 'Welcome, ',
+      lead: {
+        one: 'Let’s get your deputy ready. 1 quick step.',
+        other: 'Let’s get your deputy ready. {count} quick steps.',
+      },
+      note: 'Your matches and applications show here once you run your first search.',
+      panda: {
+        start: 'Let’s start with your résumé.',
+        going: 'Nice, keep going.',
+        done: 'All set. Give me a careers page.',
+      },
+    },
+    /** An active person's Today. */
+    active: {
+      caughtUp: 'All caught up. Your deputy is on it.',
+      joined: '{matches} · {needs}',
+      banner: { one: '1 setup step left', other: '{count} setup steps left' },
+      finish: 'Finish setup',
+      pipeline: 'Pipeline',
+      pipelineLabel: 'Your applications by stage',
+      applied: 'Applied',
+      week: 'This week',
+      needsNone: 'Nothing needs you right now.',
+      waiting: 'New match waiting {days} days',
+      seeAll: 'See all matches',
+      weekdays: {
+        long: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        short: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+      },
+    },
+    /** The design's panels. */
+    lead: 'Here’s your job search progress and what to focus on today.',
+    tour: 'Take a tour',
+    soon: 'Coming soon',
+    viewAll: 'View all',
+    todo: { title: 'To-do', empty: 'Nothing to do. Your deputy is on it.' },
+    chart: {
+      title: 'Application activity',
+      sub: 'Applied each day, this week',
+      label: 'Applications sent each day this week',
+      empty: 'No applications this week yet.',
+      found: 'Matches found',
+      tailored: 'Tailored résumés',
+      day: '{day}: {count}',
+    },
+    interviews: {
+      title: 'Upcoming interviews',
+      empty: 'No interviews yet. Move an application to Interviewing and it shows here.',
+      stage: 'Interviewing',
+    },
+    email: {
+      title: 'Email monitoring',
+      empty:
+        'Soon your deputy can watch your inbox for replies and interview invites. Nothing is read today.',
+    },
+    insight: {
+      title: 'Quick insight',
+      up: 'You applied to {pct}% more jobs than last week.',
+      down: 'You applied to {pct}% fewer jobs than last week.',
+      same: 'You applied to as many jobs as last week.',
+      first: 'Your first applications are this week.',
+      empty: 'Apply to a few jobs and your weekly trend shows here.',
+      label: 'Applications each day, the last 14 days',
+    },
+    /** Needs you, as a to-do list: each item's due chip. */
+    due: { today: 'Today', tomorrow: 'Tomorrow' },
+    activity: {
+      title: 'Recent activity',
+      empty: 'Nothing yet. Your deputy’s work shows here as it happens.',
+      read: 'Read {site}: {found} jobs, {kept} kept',
+      readList: 'Read a list from {site}',
+      failed: 'Couldn’t read {site}',
+      reading: 'Reading {site}',
+      applied: 'Marked applied: {title}',
+      moved: 'Moved to {stage}: {title}',
+      ago: {
+        now: 'Just now',
+        minutes: '{count} min ago',
+        hours: '{count} h ago',
+        days: '{count} d ago',
+      },
+    },
+    greeting: {
+      morning: 'Good morning, ',
+      afternoon: 'Good afternoon, ',
+      evening: 'Good evening, ',
+    },
+    /** When the profile has no name yet. */
+    anonymous: 'there',
+    summary: {
+      both: '{matches} and {needs}.',
+      matches: '{matches}.',
+      needs: '{needs}.',
+      none: 'Nothing new right now. Your deputy is on it.',
+      matchesOne: '1 new match',
+      matchesOther: '{count} new matches',
+      needsOne: '1 thing needs you',
+      needsOther: '{count} things need you',
+    },
+    needs: {
+      title: 'Needs you',
+      empty: 'Nothing needs you. Your deputy is on it.',
+      tailored: 'Tailored résumé ready',
+      review: 'Review',
+      /** Read out after the button: which job. */
+      reviewFor: 'Review the tailored résumé for {title} at {company}',
+    },
+    newMatches: {
+      title: 'New matches',
+      all: 'See all matches',
+      empty: 'No matches yet. Give your deputy a careers page in Search.',
+      search: 'Go to Search',
+    },
+    applications: {
+      title: 'Applications',
+      all: 'See all',
+      stages: {
+        applied: 'Applied',
+        interviewing: 'Interviewing',
+        offer: 'Offer',
+        closed: 'Closed',
+      },
+    },
+    setup: {
+      title: 'Get set up',
+      progress: '{done} of {total} ready',
+      resume: 'Add your résumé',
+      profile: 'Complete your profile',
+      ai: 'Choose your AI model',
+      search: 'Run your first search',
+      extension: 'Install the browser extension',
+      done: 'Done',
+    },
+  },
+  /** The browser extension's page (/settings/extension). */
+  extensionPage: {
+    eyebrow: 'Settings',
+    title: 'Fill in applications for you.',
+    intro: 'The extension fills in job forms from your JobDeputy data. You review every field.',
+    status: {
+      ready: 'Installed',
+      missing: 'Not installed',
+      unsupported: 'Coming soon',
+      checking: 'Checking…',
+    },
+    statusLabel: 'Extension',
+    add: 'Add to Chrome',
+    soon: 'The extension isn’t in the Chrome Web Store yet. It’s coming soon.',
+    readyLine:
+      'It’s installed and signed in. Open a job’s form on a supported site and ask it to fill in.',
+    sitesTitle: 'Works on',
+    sites: ['Greenhouse', 'Lever', 'Ashby'],
+    trust: 'You review every field. Nothing is sent without your click.',
   },
   connectPage: {
     eyebrow: 'Settings',
@@ -3454,24 +3940,23 @@ export const en = {
       label: 'Product',
       links: [
         { id: 'integrations', name: 'Integrations' },
-        { id: 'features', name: 'Features' },
         { id: 'how-it-works', name: 'How it works' },
         { id: 'faq', name: 'FAQ' },
       ],
     },
-    /** The landing's footer column of products on the way: plain text, not links. */
+    /** The landing's Free tools column: the ATS checker (a link), then the tools on the way. */
+    tools: { title: 'Free tools', label: 'Free tools' },
     soon: {
-      title: 'Coming soon',
-      label: 'Coming soon',
-      items: ['Résumé maker', 'Cover letter maker'],
+      items: ['Cover letter', 'Résumé templates'],
+      tag: 'Soon',
     },
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
     /** #376: the data credits page. */
     credits: 'Credits',
-    /** #561: the free ATS checker, in the Product column. */
-    atsChecker: 'Free ATS checker',
+    /** #561: the free ATS checker, first in the Free tools column. */
+    atsChecker: 'ATS checker',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /**

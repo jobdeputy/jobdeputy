@@ -25,7 +25,7 @@ export function BrandMark({ onDark = false }: { onDark?: boolean }) {
         <span
           className={cn(
             'block text-[0.53125rem] font-[680] tracking-[0.075em] uppercase',
-            onDark ? 'text-on-ink-muted' : 'text-muted-foreground',
+            onDark ? 'text-on-ink-muted' : 'text-ink-soft',
           )}
         >
           {copy.shell.tagline}
