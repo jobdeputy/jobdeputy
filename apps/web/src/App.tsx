@@ -10,10 +10,14 @@ import {
 } from '@/components/app-shell.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
+import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
+import { FlowThread } from '@/components/landing/flow-thread.tsx';
+import { FreeTools } from '@/components/landing/free-tools.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
 import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
+import { heroEdgeClass, LookBackdrop, sectionsClass } from '@/components/landing/page-looks.tsx';
 import { SignInHandoff } from '@/components/landing/sign-in-handoff.tsx';
 import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
@@ -413,29 +417,41 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   const main = useRef<HTMLElement>(null);
+  const [mode, toggleMode] = useDayNight();
   return (
     <>
       {/* The header takes its height; the main area (and the hero in it) fills the rest. Page
           content goes inside this wrapper: it bounds where the header sticks (the footer, #304,
           is the one exception, below).
           minmax(0,1fr) columns keep wide content from widening the page. */}
-      <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
-        <SiteHeader auth={auth} />
+      <div
+        data-mode={mode}
+        className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] bg-paper text-ink"
+      >
+        <SiteHeader auth={auth} toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />} />
         {/* #563: the hero is as tall as its content, so no empty band sits around it on large
             screens; the sections follow in a wrapper of their own (the hero stays main's only
             section). */}
         <main
           ref={main}
           tabIndex={-1}
-          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto] outline-none"
+          className={cn(
+            'grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto] outline-none',
+            heroEdgeClass,
+          )}
         >
           <Hero auth={auth} />
-          <div className="grid grid-cols-[minmax(0,1fr)]">
+          <div className={cn('grid grid-cols-[minmax(0,1fr)]', sectionsClass)}>
+            <LookBackdrop />
+            <FlowThread />
+            {/* The story: using it from any AI (the main point), the problem and the deputy, how it
+                works, the free tools to try now, where it looks, the app, questions, sign-up. */}
             <IntegrationsStrip />
             <Intro />
+            <Journey />
+            <FreeTools />
             <CompaniesStrip />
             <MatchesDemo />
-            <Journey />
             <Faq />
             <ClosingCta auth={auth} />
           </div>
@@ -445,7 +461,9 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Privacy, Terms and Help open here, without a reload
           (#408: a new tab flashed the browser's own blank page first). */}
-      <SiteFooter sections />
+      <div className="-mt-6 [&>footer]:relative [&>footer]:rounded-t-[48px] sm:-mt-8">
+        <SiteFooter sections />
+      </div>
       {bar}
     </>
   );

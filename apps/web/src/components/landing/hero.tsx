@@ -13,15 +13,29 @@ import { HeroFilm } from './hero-film.tsx';
  * top of the page, under the floating header, which lets its colours show through until the page
  * scrolls.
  */
-export function Hero({ auth }: { auth: AuthControl }) {
+export function Hero({
+  auth,
+  nightStyle = 'mix',
+}: {
+  auth: AuthControl;
+  /**
+   * How the film's night chapter shows: `mix` (#778: the hero stays light under an evening blue,
+   * with golden stars) or `black` (the earlier ink night, its words turning light).
+   */
+  nightStyle?: 'mix' | 'black';
+}) {
   const { landing } = copy;
   const [chapter, setChapter] = useState(1);
   /** The colour field lit for the film's chapter. */
   const lit: Lit = LIT[chapter - 1] ?? 'blue';
-  const night = lit === 'night';
+  /** The whole hero turns ink only in the black style; the others keep it light. */
+  const night = lit === 'night' && nightStyle === 'black';
+  const dusk = lit === 'night' && nightStyle === 'mix';
   /** The words fade with the hero's colour, light at night. */
   const fade = 'transition-colors duration-1000 motion-reduce:transition-none';
-  const muted = night ? 'text-on-ink-muted' : 'text-muted-foreground';
+  // Over dusk's evening blue the grey deepens, so it keeps its contrast.
+  // Darker than muted by day: the words sit on the hero's colour fields.
+  const muted = night ? 'text-on-ink-muted' : 'text-ink-soft';
   const section = useRef<HTMLElement>(null);
   const words = useRef<HTMLDivElement>(null);
   useNightHeader(section, night);
@@ -29,15 +43,25 @@ export function Hero({ auth }: { auth: AuthControl }) {
   return (
     <section
       ref={section}
+      data-lit={night ? 'night' : lit === 'night' ? 'blue' : lit}
+      data-night-style={nightStyle}
       aria-labelledby="hero-title"
       className="relative isolate flex flex-col items-center justify-center overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] -mt-(--hero-under-header) px-6 pt-[calc(var(--hero-under-header)+1.5rem)] pb-4 [--hero-under-header:calc(var(--header-offset,var(--header-height))+0.75rem)] lg:px-12 lg:pt-[calc(var(--hero-under-header)+4rem)] lg:pb-8"
     >
+      {/* Dusk and stars: a gentle evening blue instead of ink, the words staying dark. */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-0 -z-[5] bg-linear-to-b from-blue-soft via-blue-soft/60 to-transparent transition-opacity duration-1000 motion-reduce:transition-none',
+          dusk ? 'opacity-100' : 'opacity-0',
+        )}
+      />
       {/* Night (the film's fourth chapter): the whole hero turns a deep navy, over the colour fields. */}
       <div
         aria-hidden="true"
         className={cn(
           'absolute inset-0 -z-[5] bg-night transition-opacity duration-1000 motion-reduce:transition-none',
-          lit === 'night' ? 'opacity-100' : 'opacity-0',
+          night ? 'opacity-100' : 'opacity-0',
         )}
       >
         {/* Stars, twinkling (still under reduced motion), kept off the words: under them on
@@ -61,32 +85,35 @@ export function Hero({ auth }: { auth: AuthControl }) {
       </div>
       {/* The organic colour fields behind everything. While the film plays, the one for its
           chapter lights up (finds: blue, tailors: orange, applies: green) and the others fade
-          back; at night the hero is ink. */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          FIELD,
-          'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft sm:right-[-6%] sm:w-[min(42vw,610px)]',
-          fieldLook(lit, 'orange'),
-        )}
-      />
-      <div
-        aria-hidden="true"
-        className={cn(
-          FIELD,
-          'bottom-[-30%] left-[-50%] aspect-[1.42] w-[130vw] rotate-8 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-blue-soft sm:left-[-12%] sm:w-[min(52vw,760px)]',
-          // Blue stays light: the chapter labels sit over it, and deeper blue fails their contrast.
-          fieldLook(lit, 'blue', 'opacity-70', 'opacity-25'),
-        )}
-      />
-      <div
-        aria-hidden="true"
-        className={cn(
-          FIELD,
-          'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
-          fieldLook(lit, 'green'),
-        )}
-      />
+          back; at night the hero is ink. Placed in the frame the hero had before #563 (from under
+          the header, at least 600px tall on laptops), so they sit where they used to. */}
+      <div className="pointer-events-none absolute inset-x-0 top-(--hero-under-header) bottom-0 -z-10 lg:min-h-[600px]">
+        <div
+          aria-hidden="true"
+          className={cn(
+            FIELD,
+            'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft sm:right-[-6%] sm:w-[min(42vw,610px)]',
+            fieldLook(lit, 'orange'),
+          )}
+        />
+        <div
+          aria-hidden="true"
+          className={cn(
+            FIELD,
+            'bottom-[-30%] left-[-50%] aspect-[1.42] w-[130vw] rotate-8 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-blue-soft sm:left-[-12%] sm:w-[min(52vw,760px)]',
+            // Blue stays light: the chapter labels sit over it, and deeper blue fails their contrast.
+            fieldLook(lit, 'blue', 'opacity-70', 'opacity-25'),
+          )}
+        />
+        <div
+          aria-hidden="true"
+          className={cn(
+            FIELD,
+            'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
+            fieldLook(lit, 'green'),
+          )}
+        />
+      </div>
 
       {/* Centred: two equal columns from laptops up, the film beside the words and centred on
           them; on smaller screens the words first, the film under them. */}
@@ -194,7 +221,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
             </p>
           </div>
         </div>
-        <HeroFilm className="w-full" onChapter={setChapter} />
+        <HeroFilm className="w-full" onChapter={setChapter} inkNight={nightStyle === 'black'} />
       </div>
     </section>
   );

@@ -83,7 +83,7 @@ export function MatchesDemo() {
   return (
     <section
       aria-labelledby="matches-demo-title"
-      className="isolate overflow-x-clip bg-green-soft/60 px-[21px] pt-8 pb-12 sm:px-6 sm:pt-8 sm:pb-16"
+      className="isolate overflow-x-clip bg-paper-deep px-[21px] pt-6 pb-6 sm:px-6 sm:pt-8 sm:pb-8"
     >
       <h2
         id="matches-demo-title"
@@ -99,7 +99,7 @@ export function MatchesDemo() {
       <div
         ref={stage}
         aria-hidden="true"
-        className="relative mx-auto mt-8 mb-16 h-[337px] max-w-[820px] sm:mt-10 sm:h-[305px]"
+        className="relative mx-auto mt-6 mb-16 h-[337px] max-w-[820px] sm:mt-8 sm:mb-20 sm:h-[305px]"
       >
         <Screen
           title={matches.applications.title}

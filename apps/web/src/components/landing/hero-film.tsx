@@ -34,14 +34,28 @@ const SUN_Y = 286;
 export function HeroFilm({
   className,
   onChapter,
+  inkNight = true,
+  hold,
+  speech,
+  status,
 }: {
   className?: string;
   /** Told each chapter (1 to 4) as it starts, so the hero can colour itself to match. */
   onChapter?: (chapter: number) => void;
+  /** Whether the hero turns ink at night (the chapter buttons turn light with it). */
+  inkNight?: boolean;
+  /**
+   * Inside the app: the one chapter to show, held (no story bar, no moving on), so the panda acts
+   * out what the deputy is really doing. With it, `speech` and `status` replace that chapter's words.
+   */
+  hold?: number | undefined;
+  speech?: string | undefined;
+  status?: string | undefined;
 }) {
   const { film } = copy.landing;
   const reduced = useReducedMotion();
-  const [chapter, setChapter] = useState(1);
+  const [playingChapter, setChapter] = useState(1);
+  const chapter = hold ?? playingChapter;
   const playing = !reduced;
   const score = useCount(chapter === 2 && playing, 62, 97, 2800, 2200);
   const told = useRef(onChapter);
@@ -53,13 +67,13 @@ export function HeroFilm({
 
   // Moves on when the chapter's time is up; after the last chapter, starts over.
   useEffect(() => {
-    if (reduced) return;
+    if (reduced || hold !== undefined) return;
     const timer = window.setTimeout(
       () => setChapter((chapter % CHAPTERS) + 1),
       seconds(chapter) * 1000,
     );
     return () => window.clearTimeout(timer);
-  }, [reduced, chapter]);
+  }, [reduced, chapter, hold]);
 
   return (
     <figure className={cn('relative m-0 flex flex-col items-center', className)}>
@@ -85,74 +99,80 @@ export function HeroFilm({
             {chapter === MORNING && <Morning />}
           </g>
           <FilmPanda />
-          {film.chapters.map((item, index) => (
-            <g key={item.name} className={`chap c${index + 1}`}>
-              <Speech text={item.speech} dark={index === NIGHT - 1} />
-              <Status text={item.status} dark={index === NIGHT - 1} />
-            </g>
-          ))}
+          {film.chapters.map((item, index) => {
+            const held = hold === index + 1;
+            return (
+              <g key={item.name} className={`chap c${index + 1}`}>
+                <Speech text={held && speech ? speech : item.speech} dark={index === NIGHT - 1} />
+                <Status text={held && status ? status : item.status} dark={index === NIGHT - 1} />
+              </g>
+            );
+          })}
         </svg>
       </div>
       {/* The chapters, as a story bar: the current one is ink and semibold, with a green bar
           under it filling over its time (empty under reduced motion, where the film holds).
           Choosing one shows that chapter, and the film plays on from there. */}
-      <ol
-        aria-label={film.chaptersLabel}
-        // #563: two centred rows, never scrolled: the day's work (finds, tailors, applies) above,
-        // the night and the morning below.
-        className="mt-1 flex max-w-full flex-wrap justify-center gap-x-3 gap-y-1 sm:gap-x-6"
-      >
-        {film.chapters.map((item, index) => {
-          const current = chapter === index + 1;
-          const night = chapter === NIGHT;
-          return (
-            <Fragment key={item.name}>
-              {/* The break between the two rows (no list item of its own to a screen reader). */}
-              {index === ROW_BREAK && <li aria-hidden="true" className="basis-full" />}
-              <li>
-                <button
-                  type="button"
-                  aria-current={current ? 'step' : undefined}
-                  onClick={() => setChapter(index + 1)}
-                  className={cn(
-                    'grid min-h-10 content-center gap-1.5 rounded-md text-[0.8125rem] whitespace-nowrap transition-colors sm:text-[0.9375rem] duration-500 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
-                    current ? 'font-semibold' : 'font-medium',
-                    night
-                      ? current
-                        ? 'text-paper'
-                        : 'text-on-ink-muted'
-                      : current
-                        ? 'text-green-ink'
-                        : 'text-muted-foreground',
-                  )}
-                >
-                  <span className="flex items-center gap-1.5">
-                    <ChapterIcon index={index} />
-                    {item.name}
-                  </span>
-                  <span
-                    aria-hidden="true"
+      {hold === undefined && (
+        <ol
+          aria-label={film.chaptersLabel}
+          // #563: two centred rows, never scrolled: the day's work (finds, tailors, applies) above,
+          // the night and the morning below.
+          className="mt-1 flex max-w-full flex-wrap justify-center gap-x-3 gap-y-1 sm:gap-x-6"
+        >
+          {film.chapters.map((item, index) => {
+            const current = chapter === index + 1;
+            const night = inkNight && chapter === NIGHT;
+            return (
+              <Fragment key={item.name}>
+                {/* The break between the two rows (no list item of its own to a screen reader). */}
+                {index === ROW_BREAK && <li aria-hidden="true" className="basis-full" />}
+                <li>
+                  <button
+                    type="button"
+                    aria-current={current ? 'step' : undefined}
+                    onClick={() => setChapter(index + 1)}
                     className={cn(
-                      'h-0.5 overflow-hidden rounded-full',
-                      // #563: only the chapter playing has its track; the others are plain words.
-                      !current && 'invisible',
-                      night ? 'bg-white/15' : 'bg-line',
+                      'grid min-h-10 content-center gap-1.5 rounded-md text-[0.8125rem] whitespace-nowrap transition-colors sm:text-[0.9375rem] duration-500 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+                      current ? 'font-semibold' : 'font-medium',
+                      night
+                        ? current
+                          ? 'text-paper'
+                          : 'text-on-ink-muted'
+                        : current
+                          ? 'text-ink'
+                          : // Darker than muted: the labels sit on the hero's colour fields.
+                            'text-ink-soft',
                     )}
                   >
-                    {current && playing ? (
-                      <span
-                        key={chapter}
-                        className="block h-full origin-left animate-[film-progress_linear_forwards] bg-green"
-                        style={{ animationDuration: `${seconds(chapter)}s` }}
-                      />
-                    ) : null}
-                  </span>
-                </button>
-              </li>
-            </Fragment>
-          );
-        })}
-      </ol>
+                    <span className="flex items-center gap-1.5">
+                      <ChapterIcon index={index} />
+                      {item.name}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-0.5 overflow-hidden rounded-full',
+                        // #563: only the chapter playing has its track; the others are plain words.
+                        !current && 'invisible',
+                        night ? 'bg-white/15' : 'bg-line',
+                      )}
+                    >
+                      {current && playing ? (
+                        <span
+                          key={chapter}
+                          className="block h-full origin-left animate-[film-progress_linear_forwards] bg-green"
+                          style={{ animationDuration: `${seconds(chapter)}s` }}
+                        />
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              </Fragment>
+            );
+          })}
+        </ol>
+      )}
     </figure>
   );
 }
@@ -216,7 +236,7 @@ function useCount(on: boolean, from: number, to: number, delay: number, span: nu
 
 function Defs() {
   return (
-    <defs>
+    <defs data-keep-day="">
       {/* The morning sun: a hot white core through yellow to the glow's soft edge. */}
       <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
         <stop offset="0" stopColor="var(--color-white)" />
@@ -267,7 +287,6 @@ const STARS = [
 function Night() {
   return (
     <g className="night">
-      {/* No sky of its own: the hero turns ink for this chapter, so only the stars and moon. */}
       <g>
         {STARS.map(([x, y]) => (
           <circle key={`${x}-${y}`} className="star fill-paper" cx={x} cy={y} r="1.8" />
@@ -784,7 +803,7 @@ function Morning() {
     <g>
       {/* The sun rises from below the frame in one smooth movement to its spot just below the mug,
           a touch to the left (drawn at 556,236, shown at 75%). */}
-      <g className="sun" style={{ '--sun-dx': `${SUN_DRIFT}px` } as CSSProperties}>
+      <g data-keep-day="" className="sun" style={{ '--sun-dx': `${SUN_DRIFT}px` } as CSSProperties}>
         <g transform={`translate(${SUN_X - SUN_DRIFT} ${SUN_Y}) scale(0.75) translate(-556 -236)`}>
           {/* A warm yellow glow, slow-turning rays, and a glowing core. */}
           <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
@@ -1010,7 +1029,7 @@ function Props() {
 /** The brand panda (panda.tsx's drawing), centred, posed by the chapter. */
 function FilmPanda() {
   return (
-    <g transform="translate(178 34) scale(.74)">
+    <g data-keep-day="" transform="translate(178 34) scale(.74)">
       <ellipse cx="210" cy="386" rx="118" ry="14" className="fill-ink" opacity="0.12" />
       <Bamboo />
       <g className="p-body">

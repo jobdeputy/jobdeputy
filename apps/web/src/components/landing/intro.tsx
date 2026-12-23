@@ -1,104 +1,74 @@
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { fill } from '@jobdeputy/shared/text';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
- * "From chaos to handled": why JobDeputy exists, played on a loop while the section is on screen
- * (about 11 s, then the end holds 4 s before it starts again). The mess of job hunting piles up (tabs, half-filled forms, résumé
- * versions, sticky notes); the deputy steps in and handles it one group at a time, logging each
- * action; the stage ends calm, on the tracker's tabs and "You're ready for the interview." Under
- * reduced motion it shows the calm end with the whole log. The stage is decorative: screen readers get one sentence.
+ * "47 tabs open": one real night of job hunting, in one browser window, in four acts, played on a
+ * loop while the section is on screen.
+ * 1. The mess: the tab bar fills to 47 past midnight, a form's session expires, résumé versions pile
+ *    up in the downloads bar and a rejection arrives.
+ * 2. The deputy steps in: he slides in, raises his wand, and the 47 tabs collapse into the 3 roles
+ *    that fit; the downloads clear to one tailored file.
+ * 3. The work, on real screens: the résumé takes the job's keywords while its ATS match climbs, the
+ *    form fills field by field, and then your pointer clicks Submit (you always do).
+ * 4. The calm: the application moves to Interview, the invitation arrives, one tab is left, and he
+ *    says goodnight.
+ * Under reduced motion it shows the calm end. The stage is decorative: screen readers get one
+ * sentence (the summary).
  */
 
-/** The beats, in ms from the start. */
+/** The beats, in ms from the start of the loop. */
 const AT = {
-  /** The mess pops in, one item every MESS_GAP from here. */
-  mess: 200,
-  deputy: 3000,
-  tabs: 3300,
-  tabsCard: 3900,
-  resumes: 4500,
-  resumeChip: 4900,
-  forms: 5700,
-  notes: 6900,
-  /** The end: the stage clears, the tracker's tabs come one by one, then the card. */
-  tracker: 8200,
-  calm: 7600,
-  ready: 9900,
-  end: 11_200,
+  // Act 1: the mess.
+  expired: 1300,
+  files: [1700, 2300, 2900],
+  rejection: 3100,
+  // Act 2: the deputy.
+  deputy: 4300,
+  wand: 5300,
+  // Act 3: the work.
+  resume: 6600,
+  keywords: [7000, 7500, 8000],
+  scoreFrom: 7000,
+  scoreTo: 8400,
+  form: 9000,
+  fields: [9300, 9700, 10_100, 10_500],
+  pointer: 11_000,
+  click: 11_700,
+  // Act 4: the calm.
+  calm: 12_500,
+  /** The tracker's columns pop in one by one, each with its magic, then the card, then the line. */
+  columns: [12_900, 13_600, 14_300],
+  card: 15_000,
+  moved: 15_800,
+  ready: 16_500,
+  invite: 17_200,
+  goodnight: 17_900,
+  end: 18_700,
 } as const;
-const MESS_GAP = 130;
-/** The gap between the tracker's tabs popping up. */
-const TRACKER_GAP_MS = 500;
+/** The tab bar fills from 1 to 47 tabs over act 1. */
+const TABS_FROM = 200;
+const TABS_UNTIL = 3600;
+const MAX_TABS = 47;
+const TABS_AT = [TABS_FROM, TABS_FROM + 1400, TABS_FROM + 2800] as const;
+const CLOCK_AT = [0, 2400, AT.calm] as const;
+const SCORE = [62, 87] as const;
 const TICK_MS = 100;
-/** How long the end holds before the story starts again from the mess. */
-const HOLD_MS = 4000;
-/** When each activity line is logged, and when each form's error turns green. */
-const FEED_AT = [3500, 4000, 5000, 6200] as const;
-const FORM_FIXED_AT = [5700, 6000] as const;
-/** The tab counter's steps, and the clock's. */
-const TABS_AT = [0, 1200, 2400] as const;
-const CLOCK_AT = [0, 1100, 2200] as const;
-
-type Spot = {
-  /** Left and top, in % of the mess's area. */
-  x: number;
-  y: number;
-  /** Its tilt, in degrees. */
-  turn: number;
-  /** Its top on phones (% of the phone's mess area); shown on phones only when set. */
-  py?: number;
-};
-
-/** Where the mess lies: tabs, forms, résumé files and notes. */
-const TABS: readonly Spot[] = [
-  { x: 4, y: 6, turn: -4, py: 0 },
-  { x: 22, y: 12, turn: 3, py: 7 },
-  { x: 44, y: 4, turn: -2 },
-  { x: 8, y: 30, turn: 5, py: 22 },
-  { x: 34, y: 26, turn: -6 },
-  { x: 52, y: 20, turn: 2, py: 13 },
-  { x: 18, y: 46, turn: -3 },
-];
-const FORMS: readonly Spot[] = [
-  { x: 4, y: 42, turn: 3, py: 50 },
-  { x: 46, y: 44, turn: -4 },
-];
-const FILES: readonly Spot[] = [
-  { x: 40, y: 64, turn: -2, py: 66 },
-  { x: 34, y: 76, turn: 3, py: 86 },
-  { x: 26, y: 88, turn: -5 },
-];
-const NOTES: readonly Spot[] = [
-  { x: 60, y: 62, turn: 6, py: 44 },
-  { x: 2, y: 84, turn: -7 },
-];
-/** The tracker's three tabs, in the hero's three colours: applied, shortlisted, follow-up. */
-const TRACKER_COLOURS = ['bg-blue-soft', 'bg-orange-soft', 'bg-green-soft'] as const;
-
-/** The tracking spreadsheet's cells: 'x' are the half-filled, highlighted ones. */
-const SHEET = 'x..x.x...x..x.x.'.split('');
-
-/** Which browser each tab is open in, in turn. */
-const BROWSERS = ['chrome', 'safari', 'chrome', 'safari', 'chrome', 'safari', 'chrome'] as const;
-
-/**
- * The rest of real job-hunting clutter (from sm up): an inbox, a calendar guess, a tracking
- * spreadsheet, a sign-up wall, an expired session and a cover letter draft; each cleared with the
- * group it belongs to.
- */
-const EXTRAS = {
-  mail: { x: 60, y: 0, turn: 3 },
-  calendar: { x: 70, y: 32, turn: -5 },
-  sheet: { x: 62, y: 74, turn: 2 },
-  login: { x: 26, y: 30, turn: -2 },
-  expired: { x: 56, y: 50, turn: 4 },
-  letter: { x: 10, y: 72, turn: 5 },
-} satisfies Record<string, Spot>;
-
-/** Where handled tabs gather (towards the deputy). */
-const GATHER = { x: 70, y: 20 };
+/** The story's pace: story time runs at this share of real time, so each beat can be read. */
+const PACE = 0.6;
+/** When his magic lands: the tabs collapse, the résumé and the form start, then the calm. */
+const MAGIC_AT = [AT.wand, AT.resume, AT.form, ...AT.columns, AT.card, AT.ready] as const;
+/** In act 1 you start typing your name here, before the session expires. */
+const TYPING_FROM = 400;
+/** Typing speed: one character every CHAR_MS. */
+const CHAR_MS = 28;
+/** How many characters of `value` are typed `elapsed` ms after typing starts. */
+const typed = (value: string, elapsed: number) =>
+  Math.max(0, Math.min(value.length, Math.floor(elapsed / CHAR_MS)));
+/** How long the calm end holds before the night starts again. */
+const HOLD_MS = 7000;
 
 export function Intro() {
   const { intro } = copy.landing;
@@ -119,7 +89,7 @@ export function Intro() {
     const observer = new IntersectionObserver(
       // Plays while on screen, paused (where it was) while scrolled away.
       ([entry]) => setPlaying(Boolean(entry?.isIntersecting)),
-      { threshold: 0.4 },
+      { threshold: 0.35 },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -128,35 +98,30 @@ export function Intro() {
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => {
-      // Holds the end a moment, then starts again from the mess.
-      setT((now) => (now >= AT.end + HOLD_MS ? 0 : now + TICK_MS));
+      setT((now) => (now >= AT.end + HOLD_MS ? 0 : now + TICK_MS * PACE));
     }, TICK_MS);
     return () => window.clearInterval(timer);
   }, [playing]);
 
-  const calm = t >= AT.calm;
-  const stressed = t >= AT.mess && t < AT.deputy;
-  /** He works with his wand raised; each time he hands something back, it shines. */
-  const pose: PandaPose = 'magic';
-  /** When each of the tracker's tabs comes on, at the end. */
-  const tabAt = (index: number) => AT.tracker + index * TRACKER_GAP_MS;
-  const shines = [
-    AT.tabsCard,
-    AT.resumeChip,
-    FORM_FIXED_AT[1],
-    tabAt(0),
-    tabAt(1),
-    tabAt(2),
-    AT.ready,
-  ].filter((at) => t >= at).length;
-  const shine = shines === 0 ? undefined : shines % 2 === 1 ? 'a' : 'b';
   const step = (at: readonly number[]) => Math.max(0, at.filter((start) => t >= start).length - 1);
-  /** The mess's items in pop-in order: tabs, forms, files, notes. */
-  const popAt = (index: number) => AT.mess + MESS_GAP * index;
-  const formsFrom = TABS.length;
-  const filesFrom = formsFrom + FORMS.length;
-  const notesFrom = filesFrom + FILES.length;
-  const extrasFrom = notesFrom + NOTES.length;
+  const act = t < AT.deputy ? 1 : t < AT.resume ? 2 : t < AT.calm ? 3 : 4;
+  const collapsed = t >= AT.wand;
+  const tabCount = collapsed
+    ? 1
+    : Math.max(
+        1,
+        Math.min(MAX_TABS, Math.round(((t - TABS_FROM) / (TABS_UNTIL - TABS_FROM)) * MAX_TABS)),
+      );
+  const score = Math.round(
+    SCORE[0] +
+      (SCORE[1] - SCORE[0]) *
+        Math.min(1, Math.max(0, (t - AT.scoreFrom) / (AT.scoreTo - AT.scoreFrom))),
+  );
+  // He waits with the hourglass while the mess piles up, then works with his wand raised.
+  const pose: PandaPose = t < AT.deputy ? 'pending' : 'magic';
+  /** Each time his magic lands, the wand flicks at it and bursts (styles/intro.css: a, then b). */
+  const shines = MAGIC_AT.filter((at) => t >= at).length;
+  const shine = shines === 0 ? undefined : shines % 2 === 1 ? 'a' : 'b';
 
   return (
     <section
@@ -177,428 +142,477 @@ export function Intro() {
 
       <div
         aria-hidden="true"
-        className={cn(
-          // The whole story on one warm orange wash, from the mess to the end.
-          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft bg-orange-soft/40 sm:mt-10 sm:h-[440px]',
-        )}
+        className="relative mx-auto mt-4 grid max-w-[1040px] gap-3 p-2 pt-24 sm:mt-6 sm:grid-cols-[1fr_200px] sm:items-end sm:p-6"
       >
-        {/* The corner read-outs: tabs open, and the clock going past midnight. Gone (not faded)
-            once the deputy arrives: half-faded text fails contrast checks while it fades. */}
-        {t < AT.deputy && (
-          <div className="absolute top-3 left-3 z-30 flex gap-2 text-xs font-semibold sm:top-4 sm:right-[31%] sm:left-auto">
-            <span className="rounded-full bg-white px-3 py-1.5 text-danger-ink shadow-sm">
-              {intro.tabsOpen} {intro.tabCounts[step(TABS_AT)]}
+        {/* The browser window: one night's screen. */}
+        <div className="relative flex h-[440px] min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-[0_20px_50px_rgba(55,48,36,0.14)] sm:h-[460px]">
+          {/* The tab bar, filling until the tabs are too small to read. */}
+          <div className="flex items-center gap-2 border-b border-line-soft bg-paper-deep px-3 pt-2">
+            <span className="flex shrink-0 gap-1.5 pb-2">
+              <span className="size-2.5 rounded-full bg-orange" />
+              <span className="size-2.5 rounded-full bg-sun" />
+              <span className="size-2.5 rounded-full bg-green" />
             </span>
-            <span className="rounded-full bg-ink px-3 py-1.5 text-paper tabular-nums">
+            <div className="flex min-w-0 flex-1 items-end gap-px overflow-hidden">
+              {collapsed ? (
+                <Tab wide>{intro.tabCalm}</Tab>
+              ) : (
+                Array.from({ length: tabCount }, (_, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the tabs are a fixed, ordered row.
+                  <Tab key={index} squeeze={tabCount} index={index}>
+                    {intro.tabs[index % intro.tabs.length] ?? ''}
+                  </Tab>
+                ))
+              )}
+            </div>
+            <span
+              className={cn(
+                'mb-1.5 hidden shrink-0 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold whitespace-nowrap tabular-nums sm:inline',
+                collapsed ? 'bg-green-soft text-ink' : 'bg-white text-danger-ink',
+              )}
+            >
+              {intro.tabsOpen} {collapsed ? '1' : intro.tabCounts[step(TABS_AT)]}
+            </span>
+            <span className="mb-1.5 shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.6875rem] font-bold text-paper tabular-nums">
               {intro.clock[step(CLOCK_AT)]}
             </span>
           </div>
-        )}
+          {/* The address bar. */}
+          <div className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5">
+            <span className="h-5 flex-1 truncate rounded-full bg-paper-deep px-3 text-[0.6875rem] leading-5 text-ink-soft">
+              {act === 4 ? intro.urlCalm : intro.url}
+            </span>
+          </div>
 
-        {/* The mess: the whole stage on phones, the left of it from sm up. */}
-        <div className="absolute inset-x-3 top-12 bottom-[30%] sm:inset-y-6 sm:right-[30%] sm:left-6">
-          {TABS.map((spot, index) => (
-            <Piece
-              key={`tab-${spot.x}-${spot.y}`}
-              spot={spot}
-              on={t >= popAt(index)}
-              gone={t >= AT.tabs}
-              goneDelay={index * 40}
-              stressed={stressed}
-              className="w-[46%] sm:w-[34%]"
-            >
-              <BrowserTab
-                kind={BROWSERS[index % BROWSERS.length] ?? 'chrome'}
-                tab={intro.tabs[index % intro.tabs.length]}
-              />
-            </Piece>
-          ))}
-
-          {FORMS.map((spot, index) => {
-            const fixed = t >= (FORM_FIXED_AT[index] ?? AT.forms);
-            return (
-              <Piece
-                key={`form-${spot.x}`}
-                spot={spot}
-                on={t >= popAt(formsFrom + index)}
-                gone={calm}
-                stressed={stressed}
-                className="w-[52%] sm:w-[32%]"
-              >
-                <div className="relative grid gap-2 rounded-xl border border-line bg-white p-3 shadow-sm">
-                  {fixed && !calm && <Magic />}
-                  {intro.form.fields.map((field) => (
-                    <div key={field} className="grid gap-0.5">
-                      <span className="text-[0.6875rem] font-semibold text-ink">{field}</span>
-                      <span
-                        className={cn(
-                          'h-4 rounded-md border transition-colors duration-500',
-                          fixed ? 'border-green-ink/40 bg-green-soft' : 'border-danger-ink/50',
-                        )}
-                      />
-                    </div>
-                  ))}
-                  <span
-                    className={cn(
-                      'text-[0.6875rem] font-semibold transition-colors duration-500',
-                      fixed ? 'text-green-ink' : 'text-danger-ink',
-                    )}
-                  >
-                    {fixed ? `✓ ${intro.form.fixed}` : `! ${intro.form.required}`}
-                  </span>
+          {/* The page: a different scene per act. */}
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            {/* The mess stays until the wand: then the tabs become the shortlist. */}
+            <Scene on={t < AT.wand}>
+              <ApplyForm t={t} mess />
+            </Scene>
+            <Scene on={act === 2 && collapsed}>
+              <span className="relative isolate block">
+                <Magic />
+                <Shortlist />
+              </span>
+            </Scene>
+            <Scene on={act === 3}>
+              {/* Side by side from sm up; on phones the form takes over from the résumé. */}
+              <div className="grid h-full gap-3 sm:grid-cols-2">
+                <div className={cn(t >= AT.form && 'hidden sm:block')}>
+                  <Resume t={t} score={score} />
                 </div>
-              </Piece>
-            );
-          })}
-
-          {FILES.map((spot, index) => (
-            <Piece
-              key={`file-${spot.x}`}
-              spot={spot}
-              on={t >= popAt(filesFrom + index)}
-              gone={t >= AT.resumes}
-              goneDelay={index * 80}
-              goneTo={{ x: 36, y: 76 }}
-              stressed={stressed}
-            >
-              <span className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[0.6875rem] font-semibold whitespace-nowrap text-ink shadow-sm">
-                <FileIcon />
-                {intro.files[index]}
-              </span>
-            </Piece>
-          ))}
-
-          {NOTES.map((spot, index) => (
-            <Piece
-              key={`note-${spot.x}`}
-              spot={spot}
-              on={t >= popAt(notesFrom + index)}
-              gone={t >= AT.notes}
-              goneDelay={index * 80}
-              goneTo={{ x: 40, y: 92 }}
-              stressed={stressed}
-              className="w-[36%] sm:w-[20%]"
-            >
-              <p className="rounded-md bg-orange-soft p-3 font-display text-sm leading-tight text-ink shadow-sm">
-                {intro.notes[index]}
-              </p>
-            </Piece>
-          ))}
-
-          {/* The rest of the clutter, from sm up. */}
-          <Piece
-            spot={EXTRAS.mail}
-            on={t >= popAt(extrasFrom)}
-            gone={t >= AT.notes}
-            goneTo={{ x: 40, y: 92 }}
-            stressed={stressed}
-            className="w-[26%]"
-          >
-            <div className="grid gap-1.5 rounded-xl border border-line bg-white p-3 shadow-sm">
-              <span className="flex items-center justify-between text-[0.6875rem] font-semibold text-ink">
-                {intro.extra.mail.label}
-                <span className="rounded-full bg-danger-ink px-1.5 py-0.5 text-[0.625rem] text-paper">
-                  {intro.extra.mail.unread}
-                </span>
-              </span>
-              {intro.extra.mail.subjects.map((subject) => (
-                <span
-                  key={subject}
-                  className="truncate border-t border-line-soft pt-1 text-[0.6875rem] text-ink"
-                >
-                  {subject}
-                </span>
-              ))}
-            </div>
-          </Piece>
-          <Piece
-            spot={EXTRAS.calendar}
-            on={t >= popAt(extrasFrom + 1)}
-            gone={t >= AT.notes}
-            goneTo={{ x: 40, y: 92 }}
-            stressed={stressed}
-            className="w-[22%]"
-          >
-            <div className="overflow-hidden rounded-xl border border-line bg-white text-center shadow-sm">
-              <span className="block bg-danger-ink py-0.5 text-[0.625rem] font-semibold text-paper uppercase">
-                {intro.extra.calendar.day}
-              </span>
-              <span className="block px-2 pt-1 font-display text-lg leading-none text-ink">
-                {intro.extra.calendar.date}
-              </span>
-              <span className="block px-2 pb-2 text-[0.6875rem] font-semibold text-ink">
-                {intro.extra.calendar.title}
-              </span>
-            </div>
-          </Piece>
-          <Piece
-            spot={EXTRAS.sheet}
-            on={t >= popAt(extrasFrom + 2)}
-            gone={t >= AT.notes}
-            goneTo={{ x: 40, y: 92 }}
-            stressed={stressed}
-            className="w-[30%]"
-          >
-            <div className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-              <span className="flex items-center gap-1.5 bg-green-soft px-2.5 py-1 text-[0.6875rem] font-semibold text-green-ink">
-                <FileIcon />
-                {intro.extra.sheet}
-              </span>
-              <div className="grid grid-cols-4 gap-px bg-line-soft p-px">
-                {SHEET.map((cell, index) => (
-                  <span
-                    // biome-ignore lint/suspicious/noArrayIndexKey: fixed decorative cells.
-                    key={index}
-                    className={cn('h-2.5', cell === 'x' ? 'bg-orange-soft' : 'bg-white')}
-                  />
-                ))}
+                {t >= AT.form && <ApplyForm t={t} />}
               </div>
-            </div>
-          </Piece>
-          <Piece
-            spot={EXTRAS.login}
-            on={t >= popAt(extrasFrom + 3)}
-            gone={t >= AT.forms}
-            stressed={stressed}
-            className="w-[30%]"
-          >
-            <div className="grid justify-items-center gap-2 rounded-xl border border-line bg-white p-3 text-center shadow-md">
-              <span className="text-[0.75rem] font-semibold text-ink">
-                {intro.extra.login.title}
-              </span>
-              <span className="grid w-full gap-1">
-                <span className="h-3 rounded border border-line" />
-                <span className="h-3 rounded border border-line" />
-              </span>
-              <span className="rounded-full bg-ink px-3 py-1 text-[0.6875rem] font-semibold text-paper">
-                {intro.extra.login.button}
-              </span>
-            </div>
-          </Piece>
-          <Piece
-            spot={EXTRAS.expired}
-            on={t >= popAt(extrasFrom + 4)}
-            gone={t >= AT.forms}
-            stressed={stressed}
-          >
-            <span className="flex items-center gap-1.5 rounded-lg border border-danger-ink/30 bg-white px-2.5 py-1.5 text-[0.6875rem] font-semibold whitespace-nowrap text-danger-ink shadow-md">
-              <span className="grid size-3.5 place-items-center rounded-full bg-danger-ink text-[0.5625rem] text-paper">
-                !
-              </span>
-              {intro.extra.expired}
-            </span>
-          </Piece>
-          <Piece
-            spot={EXTRAS.letter}
-            on={t >= popAt(extrasFrom + 5)}
-            gone={t >= AT.resumes}
-            goneTo={{ x: 36, y: 76 }}
-            stressed={stressed}
-            className="w-[22%]"
-          >
-            <div className="grid gap-1 rounded-md border border-line bg-white p-2.5 shadow-sm">
-              <span className="flex items-center gap-1 text-[0.625rem] font-semibold text-ink">
-                <FileIcon />
-                <span className="truncate">{intro.extra.letter}</span>
-              </span>
-              <span className="h-1 w-full rounded-full bg-paper-deep" />
-              <span className="h-1 w-4/5 rounded-full bg-paper-deep" />
-              <span className="relative h-1 w-full rounded-full bg-paper-deep">
-                <span className="absolute inset-x-0 top-1/2 h-px bg-danger-ink" />
-              </span>
-              <span className="h-1 w-2/3 rounded-full bg-paper-deep" />
-            </div>
-          </Piece>
+            </Scene>
+            <Scene on={act === 4}>
+              <Tracker t={t} />
+            </Scene>
 
-          {/* What the deputy makes of it: one card, one résumé, one tracker row. */}
-          <Result
-            on={t >= AT.tabsCard}
-            gone={calm}
-            className="top-[12%] left-[2%] sm:top-[10%] sm:left-[30%]"
-          >
-            <span className="block rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap text-ink shadow-md">
-              {intro.handled.tabs}
-            </span>
-          </Result>
-          <Result
-            on={t >= AT.resumeChip}
-            gone={calm}
-            className="top-[31%] left-[2%] sm:top-[24%] sm:left-[32%]"
-          >
-            <span className="flex items-center gap-1.5 rounded-full bg-green-soft px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-green-ink shadow-sm">
-              <FileIcon />
-              {intro.handled.resume}
-            </span>
-          </Result>
-        </div>
-
-        {/* The end, on the cleared stage: the tracker's three tabs come one by one (two on top,
-            the third centred under them), then the line it all leads to; the wand shines for each. */}
-        <div className="absolute inset-x-4 top-[26%] z-20 mx-auto grid max-w-[420px] justify-items-center gap-2.5 sm:top-[24%] sm:gap-5 sm:right-[32%]">
-          <span className="grid w-max grid-cols-2 justify-items-center gap-3 text-base font-semibold whitespace-nowrap text-ink sm:text-lg">
-            {intro.handled.tracker.map((stage, index) => (
+            {/* Your pointer: the deputy fills, you click Submit. */}
+            {act === 3 && t >= AT.pointer && (
               <span
-                key={stage}
                 className={cn(
-                  'relative rounded-full px-5 py-2.5 shadow-sm sm:px-6 sm:py-3',
-                  TRACKER_COLOURS[index],
-                  index === 2 && 'col-span-2',
-                  t >= tabAt(index) ? 'intro-pop' : 'invisible',
+                  'absolute right-[12%] bottom-[8%] z-20 grid sm:right-[5%] sm:bottom-[3%] justify-items-start transition-transform duration-700 ease-(--ease-settle) motion-reduce:transition-none',
+                  t >= AT.pointer + 300 ? 'translate-0' : 'translate-x-16 translate-y-10',
                 )}
               >
-                {t >= tabAt(index) && <Magic />}
-                {stage}
+                <svg
+                  viewBox="0 0 16 22"
+                  aria-hidden="true"
+                  className={cn(
+                    'w-4 drop-shadow transition-transform',
+                    t >= AT.click && t < AT.click + 300 && 'scale-90',
+                  )}
+                >
+                  <path
+                    d="M1 1 L1 17 L5 13 L8 20 L11 19 L8 12 L14 12 Z"
+                    className="fill-ink stroke-white"
+                    strokeWidth="1.2"
+                  />
+                </svg>
+                <span className="mt-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-bold whitespace-nowrap text-paper">
+                  {intro.form.yourClick}
+                </span>
               </span>
-            ))}
-          </span>
-          {/* Then the line it all leads to, big. */}
-          <p
-            className={cn(
-              'relative w-full rounded-2xl border border-green-line bg-green-soft px-3 py-2 text-center font-display text-2xl leading-tight text-green-ink shadow-sm sm:px-6 sm:py-4 sm:text-3xl',
-              t >= AT.ready ? 'intro-pop' : 'invisible',
             )}
-          >
-            {t >= AT.ready && <Magic />}
-            {intro.ready}
-          </p>
+
+            {/* Mail, sliding in at the top right: a rejection in act 1, the invitation in act 4. */}
+            <Toast on={t < AT.wand && t >= AT.rejection} tone="danger">
+              <strong className="block text-ink">{intro.rejection.subject}</strong>
+              {intro.rejection.line}
+            </Toast>
+            <Toast on={act === 4 && t >= AT.invite} tone="green" bottom>
+              <strong className="block text-ink">
+                {intro.invite.subject} · {intro.invite.from}
+              </strong>
+              {intro.invite.line}
+            </Toast>
+          </div>
+
+          {/* The downloads bar: résumé versions pile up, then one tailored file. */}
+          <div className="flex min-h-9 items-center gap-2 overflow-hidden border-t border-line-soft bg-paper-deep px-3 py-1.5">
+            {collapsed ? (
+              <span className="relative isolate">
+                {t < AT.wand + 1400 && <Magic />}
+                <File good>{intro.fileTailored}</File>
+              </span>
+            ) : (
+              intro.files.map((name, index) =>
+                t >= (AT.files[index] ?? AT.end) ? <File key={name}>{name}</File> : null,
+              )
+            )}
+          </div>
+
+          {/* The wand: the tab bar collapses under a burst of light. */}
+          {t >= AT.wand && t < AT.wand + 700 && (
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-[radial-gradient(ellipse_at_50%_50%,color-mix(in_srgb,var(--color-sun)_60%,transparent),transparent_70%)]" />
+          )}
         </div>
 
-        {/* The deputy slides in from the right (the top corner on phones), and logs what he does
-            under him (along the bottom on phones). */}
+        {/* The deputy: slides in at act 2 (into the top corner on phones), and stays. */}
         <div
-          data-shine={shine}
           className={cn(
-            'absolute top-3 right-3 z-30 flex items-center gap-2 transition-[opacity,translate,visibility] duration-700 ease-(--ease-settle) sm:top-6 sm:right-6 sm:flex-col sm:items-end',
-            t >= AT.deputy
-              ? 'visible translate-x-0 opacity-100'
-              : 'invisible translate-x-[120%] opacity-0',
+            'absolute top-0 right-4 grid w-[78px] justify-items-center gap-1 transition-[translate,opacity] duration-700 ease-(--ease-settle) motion-reduce:transition-none sm:static sm:w-auto',
+            // There from the start, set back and waiting while the mess piles up; he steps forward at act 2.
+            t >= AT.deputy ? 'translate-y-0' : 'translate-y-3',
           )}
         >
-          <span className="flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper">
-            <span className="size-1.5 rounded-full bg-green" />
-            {calm ? intro.statusDone : intro.status}
+          <span
+            className={cn(
+              'hidden rounded-full bg-ink px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-paper transition-opacity duration-500 sm:inline',
+              t < AT.deputy && 'opacity-0',
+            )}
+          >
+            <span
+              className={cn(
+                'me-1 inline-block size-1.5 rounded-full align-middle',
+                act === 4 ? 'bg-green' : 'bg-sun motion-safe:animate-pulse',
+              )}
+            />
+            {act === 4 ? intro.statusDone : intro.status}
           </span>
-          {/* Turned to face the clutter, so his wand points at it. */}
-          <span className="relative shrink-0">
+          {/* Mirrored, as in the story before: the wand in his left paw (towards the screen), the
+              bamboo on his right. */}
+          <div data-shine={shine} className="-scale-x-100 motion-safe:animate-ats-bob">
             <Panda
               pose={pose}
               alive={playing}
-              className="size-[96px] -scale-x-100 sm:size-[220px]"
+              className={cn(
+                'w-full transition-transform duration-300 ease-(--ease-spring) sm:w-[170px]',
+                // A hop and a lean as he waves the wand.
+                t >= AT.wand - 200 && t < AT.wand + 400 && '-translate-y-3 rotate-6 scale-105',
+                t >= AT.click && t < AT.click + 500 && '-translate-y-2 -rotate-3',
+              )}
             />
-            <Grass />
-          </span>
+          </div>
+          <p
+            className={cn(
+              'm-0 hidden rounded-2xl border border-line-soft bg-white px-3 py-2 text-center font-display text-sm italic shadow-sm transition-opacity duration-500 sm:block',
+              t >= AT.goodnight ? 'opacity-100' : 'opacity-0',
+            )}
+          >
+            {intro.goodnight}
+          </p>
         </div>
-        <ol
-          className={cn(
-            'absolute inset-x-3 bottom-3 z-30 grid min-h-[96px] content-start gap-1 rounded-2xl bg-white p-3 font-text tabular-nums text-[0.6875rem] leading-snug text-ink shadow-sm transition-[opacity,translate,visibility] delay-150 duration-700 ease-(--ease-settle) motion-reduce:transition-none sm:top-[288px] sm:right-6 sm:bottom-auto sm:left-auto sm:w-[220px]',
-            t >= AT.deputy
-              ? 'visible translate-x-0 opacity-100'
-              : 'invisible translate-x-[120%] opacity-0',
-          )}
-        >
-          {intro.feed.map((line, index) =>
-            t >= (FEED_AT[index] ?? AT.end) ? (
-              <li key={line} className="intro-in flex gap-2">
-                <span className="shrink-0 text-muted-foreground">{intro.feedTimes[index]}</span>
-                {line}
-              </li>
-            ) : null,
-          )}
-        </ol>
       </div>
     </section>
   );
 }
 
-/** One piece of the mess: pops in, jitters while things pile up, and, once handled, flies off. */
-function Piece({
-  spot,
-  on,
-  gone,
-  goneDelay = 0,
-  goneTo = GATHER,
-  stressed,
-  className,
-  children,
-}: {
-  spot: Spot;
-  on: boolean;
-  gone: boolean;
-  goneDelay?: number;
-  goneTo?: { x: number; y: number };
-  stressed: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  const style: CSSProperties & Record<`--${string}`, string> = gone
-    ? {
-        '--x': `${goneTo.x}%`,
-        '--y': `${goneTo.y}%`,
-        '--py': `${goneTo.y}%`,
-        rotate: '0deg',
-        scale: '0.3',
-        opacity: 0,
-        transitionDelay: `${goneDelay}ms`,
-      }
-    : {
-        '--x': `${spot.x}%`,
-        '--y': `${spot.y}%`,
-        '--py': `${spot.py ?? spot.y}%`,
-        rotate: `${spot.turn}deg`,
-      };
+/** One scene of the page, faded in for its act. */
+function Scene({ on, children }: { on: boolean; children: ReactNode }) {
   return (
     <div
       className={cn(
-        'absolute top-(--py) left-(--x) transition-[left,top,rotate,scale,opacity,visibility] duration-700 ease-(--ease-settle) sm:top-(--y)',
-        spot.py === undefined && 'hidden sm:block',
-        // Hidden once handled, after it has faded (so nothing invisible is left to read).
-        on && !gone ? 'visible' : 'invisible',
-        className,
+        'absolute inset-3 transition-[opacity,translate] duration-500 ease-(--ease-settle) motion-reduce:transition-none sm:inset-5',
+        on ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
       )}
-      style={style}
     >
-      <div className={cn(on && 'intro-pop')}>
-        <div className={cn(stressed && 'intro-jitter')}>{children}</div>
-      </div>
+      {on && children}
     </div>
   );
 }
 
-/** Something the deputy made: pops in where the mess was, and clears for the calm end. */
-function Result({
+/** A browser tab, as browsers draw them: a site icon and a title; past a dozen, the icon alone. */
+function Tab({
+  children,
+  squeeze = 1,
+  wide = false,
+  index = 0,
+}: {
+  children: string;
+  squeeze?: number;
+  wide?: boolean;
+  /** Which site icon colour it gets. */
+  index?: number;
+}) {
+  const iconOnly = !wide && squeeze > 12;
+  return (
+    <span
+      className={cn(
+        'flex h-7 min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 border-line-soft bg-white text-[0.6875rem] text-ink',
+        wide ? 'max-w-[220px] flex-none px-2.5 font-semibold' : 'flex-1',
+        iconOnly ? 'justify-center px-0' : 'px-2',
+      )}
+      style={wide ? undefined : { maxWidth: `${Math.max(14, 160 - squeeze * 6)}px` }}
+    >
+      {wide ? (
+        // JobDeputy's own tab: its mark.
+        <img src="/jobdeputy-mark.svg" alt="" className="w-5 shrink-0" />
+      ) : (
+        <span
+          className={cn(
+            'grid size-3.5 shrink-0 place-items-center rounded-[4px] text-[0.5rem] font-bold text-white',
+            ICONS[index % ICONS.length],
+          )}
+        >
+          {children.charAt(0)}
+        </span>
+      )}
+      {!iconOnly && <span className="truncate">{children}</span>}
+    </span>
+  );
+}
+
+/** The tabs' site icon colours, from the brand's own. */
+const ICONS = [
+  'bg-blue',
+  'bg-orange',
+  'bg-green',
+  'bg-ink-soft',
+  'bg-green-ink',
+  'bg-danger-ink',
+] as const;
+
+/** A file in the downloads bar. */
+function File({ children, good = false }: { children: ReactNode; good?: boolean }) {
+  return (
+    <span
+      className={cn(
+        'flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[0.6875rem] font-semibold whitespace-nowrap',
+        good ? 'border-green/40 bg-green-soft text-ink' : 'border-line bg-white text-ink',
+      )}
+    >
+      <svg
+        viewBox="0 0 12 14"
+        aria-hidden="true"
+        className="w-2.5"
+        fill="none"
+        stroke="currentColor"
+      >
+        <path d="M2 1h5l3 3v9H2z" />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+/** Mail sliding in at the top right of the page. */
+function Toast({
   on,
-  gone,
-  className,
+  tone,
+  bottom = false,
   children,
 }: {
   on: boolean;
-  gone: boolean;
-  /** Where it sits (phones, then sm up). */
-  className: string;
+  tone: 'danger' | 'green';
+  /** At the bottom right instead (the invitation: clear of the tracker's columns). */
+  bottom?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        'absolute z-10 transition-[opacity,scale,visibility] duration-500 ease-(--ease-spring)',
-        on && !gone ? 'visible scale-100 opacity-100' : 'invisible scale-75 opacity-0',
-        className,
+        'absolute right-3 z-10 w-[230px] max-w-[calc(100%-1.5rem)] rounded-xl border-l-4 bg-white p-3 text-[0.75rem] leading-snug text-ink-soft shadow-lg transition-[opacity,translate] duration-500 ease-(--ease-settle) motion-reduce:transition-none',
+        tone === 'danger' ? 'border-l-danger-ink' : 'border-l-green',
+        bottom ? 'bottom-3' : 'top-3',
+        on ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-6 opacity-0',
       )}
     >
-      {on && !gone && <Magic />}
       {children}
     </div>
   );
 }
 
-/**
- * The deputy's magic landing on the clutter: a soft glow behind what he has just made, and a few
- * sparkles bursting out of it, played once as it appears (nothing under reduced motion).
- */
+/** The application form: empty and expired in the mess; filled field by field in act 3. */
+function ApplyForm({ t, mess = false }: { t: number; mess?: boolean }) {
+  const { form } = copy.landing.intro;
+  const sent = !mess && t >= AT.click;
+  return (
+    <div className="grid h-full content-start gap-2 rounded-xl border border-line-soft bg-white p-3 sm:p-4">
+      <span className="font-display text-lg leading-tight text-ink">{form.title}</span>
+      {mess && t >= AT.expired && (
+        <span className="rounded-lg bg-danger-ink/10 px-2.5 py-1.5 text-[0.75rem] font-semibold text-danger-ink">
+          {form.expired}
+        </span>
+      )}
+      {form.fields.map((field, index) => {
+        // Act 3: each field types itself in. Act 1: you start typing your name, then the
+        // session expires and wipes it.
+        const typedFrom = mess
+          ? index === 0
+            ? TYPING_FROM
+            : AT.end
+          : (AT.fields[index] ?? AT.end);
+        const shown = mess && t >= AT.expired ? 0 : typed(field.value, t - typedFrom);
+        const filled = !mess && shown === field.value.length;
+        return (
+          <span key={field.label} className="grid gap-0.5">
+            <span className="text-[0.6875rem] font-semibold text-ink">{field.label}</span>
+            <span
+              className={cn(
+                'h-6 truncate rounded-md border px-2 text-[0.6875rem] leading-6',
+                filled ? 'border-green/50 bg-green-soft/40 text-ink' : 'border-line text-ink',
+                mess && t >= AT.expired && 'border-danger-ink/40',
+              )}
+            >
+              {field.value.slice(0, shown)}
+              {shown > 0 && shown < field.value.length && (
+                <span className="ms-px inline-block h-3 w-px translate-y-0.5 bg-ink motion-safe:animate-pulse" />
+              )}
+            </span>
+          </span>
+        );
+      })}
+      <span
+        className={cn(
+          'mt-1 justify-self-end rounded-full px-3.5 py-1.5 text-[0.75rem] font-bold transition-colors',
+          // In the mess it can't be pressed: drawn disabled, still readable.
+          mess
+            ? 'bg-paper-deep text-ink-soft'
+            : sent
+              ? 'bg-green-ink text-white'
+              : 'bg-ink text-paper',
+          !mess && !sent && t >= AT.pointer && 'ring-4 ring-green-wash',
+        )}
+      >
+        {sent ? `✓ ${form.sent}` : form.submit}
+      </span>
+    </div>
+  );
+}
+
+/** Act 2: the 47 tabs, read and narrowed to 3 roles that fit. */
+function Shortlist() {
+  const { shortlist } = copy.landing.intro;
+  return (
+    <div className="mx-auto grid max-w-[460px] gap-2 rounded-xl border border-line-soft bg-white p-4 shadow-sm">
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="font-display text-xl text-ink">{shortlist.title}</span>
+        <span className="text-[0.75rem] text-ink-soft">{shortlist.line}</span>
+      </span>
+      {shortlist.rows.map((row, index) => (
+        <span
+          key={row.role}
+          className="flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-[0.8125rem] motion-safe:animate-fade-in"
+          style={{ animationDelay: `${index * 180}ms`, animationFillMode: 'both' }}
+        >
+          <span>
+            <strong className="block text-ink">{row.role}</strong>
+            <span className="text-ink-soft">{row.company}</span>
+          </span>
+          <span className="rounded-full bg-green-soft px-2 py-0.5 text-[0.75rem] font-bold text-ink">
+            {row.fit}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Act 3: the résumé takes the job's keywords while its ATS match climbs. */
+function Resume({ t, score }: { t: number; score: number }) {
+  const { resume } = copy.landing.intro;
+  return (
+    <div className="grid content-start gap-2 rounded-xl border border-line-soft bg-white p-3 sm:p-4">
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-display text-lg leading-tight text-ink">{resume.title}</span>
+        <span className="grid justify-items-end">
+          <span className="font-display text-2xl leading-none text-green-ink tabular-nums">
+            {fill(resume.score, { n: String(score) })}
+          </span>
+          <span className="text-[0.625rem] font-bold tracking-[0.06em] text-ink-soft uppercase">
+            {resume.label}
+          </span>
+        </span>
+      </span>
+      {resume.lines.map((line) => (
+        <span key={line} className="text-[0.75rem] text-ink-soft">
+          {line}
+        </span>
+      ))}
+      <span className="h-1.5 w-full rounded-full bg-paper-deep" />
+      <span className="h-1.5 w-4/5 rounded-full bg-paper-deep" />
+      <span className="flex flex-wrap gap-1.5">
+        {resume.keywords.map((word, index) => (
+          <span
+            key={word}
+            className={cn(
+              'rounded-full bg-sun-soft px-2 py-0.5 text-[0.6875rem] font-bold text-ink transition-opacity duration-300',
+              t >= (AT.keywords[index] ?? AT.end) ? 'opacity-100' : 'opacity-0',
+            )}
+          >
+            + {word}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** Act 4: the tracker. Its columns pop in one by one with magic, the application lands in
+ *  Shortlisted and moves to Interview, then the line it all leads to. */
+function Tracker({ t }: { t: number }) {
+  const { tracker, ready } = copy.landing.intro;
+  const moved = t >= AT.moved;
+  return (
+    <div className="grid h-full content-start gap-3">
+      <div className="grid grid-cols-3 gap-2">
+        {tracker.columns.map((column, index) => {
+          const from = AT.columns[index] ?? AT.end;
+          if (t < from) return <div key={column} />;
+          return (
+            <div
+              key={column}
+              className={cn(
+                'intro-pop relative isolate grid min-h-[130px] content-start gap-2 rounded-xl p-2',
+                index === 0
+                  ? 'bg-blue-soft/60'
+                  : index === 1
+                    ? 'bg-orange-soft/60'
+                    : 'bg-green-soft/60',
+              )}
+            >
+              {t < from + 1100 && <Magic />}
+              <span className="text-[0.625rem] font-bold tracking-[0.06em] text-ink uppercase sm:text-[0.6875rem]">
+                {column}
+              </span>
+              {t >= AT.card && index === (moved ? 2 : 1) && (
+                <span className="intro-pop relative isolate rounded-lg border border-line-soft bg-white px-2 py-2 text-[0.6875rem] font-semibold text-ink shadow-sm sm:text-[0.75rem]">
+                  <Magic />
+                  {tracker.card}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {t >= AT.ready && (
+        <p className="intro-pop relative isolate m-0 rounded-xl border border-green/40 bg-green-soft px-4 py-3 text-center font-display text-xl text-green-ink">
+          <Magic />
+          {ready}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The magic landing: a soft glow and five sparkles bursting around what it touched. */
 function Magic() {
   return (
-    <span aria-hidden="true" className="pointer-events-none absolute -inset-8 -z-10">
-      <span className="intro-magic absolute inset-0 rounded-full bg-[radial-gradient(circle,var(--color-orange-soft),transparent_70%)]" />
+    <span className="pointer-events-none absolute -inset-6 -z-10">
+      <span className="intro-magic absolute inset-0 rounded-full bg-[radial-gradient(circle,var(--color-sun-soft),transparent_70%)]" />
       {SPARKS.map(([x, y, colour], index) => (
         <svg
           key={`${x}-${y}`}
@@ -620,99 +634,5 @@ const SPARKS = [
   [92, 16, 'fill-green'],
   [14, 82, 'fill-blue'],
   [86, 80, 'fill-orange'],
-  [50, 2, 'fill-green'],
+  [50, 2, 'fill-sun'],
 ] as const;
-
-/** A job search open in a browser: Chrome (a tab over its address bar) or Safari (one bar). */
-function BrowserTab({
-  kind,
-  tab,
-}: {
-  kind: (typeof BROWSERS)[number];
-  tab: { title: string; url: string } | undefined;
-}) {
-  if (!tab) return null;
-  const lines = (
-    <div className="grid gap-1 px-2.5 pb-2.5">
-      <span className="h-1.5 w-4/5 rounded-full bg-paper-deep" />
-      <span className="h-1.5 w-3/5 rounded-full bg-paper-deep" />
-    </div>
-  );
-  if (kind === 'safari') {
-    return (
-      <div className="grid gap-2 overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-        <div className="flex items-center gap-2 border-b border-line-soft bg-paper px-2.5 py-1.5">
-          <span className="flex shrink-0 gap-1">
-            <span className="size-2 rounded-full bg-orange" />
-            <span className="size-2 rounded-full bg-orange-soft" />
-            <span className="size-2 rounded-full bg-green" />
-          </span>
-          <span className="min-w-0 flex-1 truncate rounded-md bg-paper-deep px-2 py-0.5 text-center text-[0.625rem] text-ink">
-            {tab.url}
-          </span>
-        </div>
-        <span className="truncate px-2.5 text-[0.6875rem] font-semibold text-ink">{tab.title}</span>
-        {lines}
-      </div>
-    );
-  }
-  return (
-    <div className="grid gap-2 overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-      <div className="bg-paper-deep px-2 pt-1.5">
-        <span className="flex w-4/5 items-center gap-1.5 rounded-t-lg bg-white px-2 py-1">
-          <span className="size-2 shrink-0 rounded-full bg-blue" />
-          <span className="truncate text-[0.6875rem] font-semibold text-ink">{tab.title}</span>
-        </span>
-      </div>
-      <span className="mx-2.5 truncate rounded-full bg-paper-deep px-2.5 py-0.5 text-[0.625rem] text-ink">
-        {tab.url}
-      </span>
-      {lines}
-    </div>
-  );
-}
-
-/**
- * A patch of grass under the deputy's feet: three layers of curved blades of different heights,
- * the lightest at the back and the darkest in front, on a soft mound.
- */
-function Grass() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 200 40"
-      preserveAspectRatio="none"
-      className="absolute inset-x-0 bottom-[3%] h-[15%] w-full"
-    >
-      <ellipse className="fill-green-soft" cx="100" cy="40" rx="104" ry="9" />
-      <path
-        className="fill-green-soft"
-        d="M-2.2 40Q0.0 28.6 1.2 19.3Q8.5 29.6 5.6 40ZM5.2 40Q6.9 28.4 8.2 19.0Q13.1 29.5 10.8 40ZM12.1 40Q12.8 27.1 11.9 16.5Q18.1 28.2 17.3 40ZM13.9 40Q14.1 27.0 11.0 16.3Q20.6 28.1 20.9 40ZM25.2 40Q27.8 25.9 30.3 14.4Q35.8 27.2 32.2 40ZM26.3 40Q26.4 32.2 23.4 25.8Q32.4 32.9 32.9 40ZM33.3 40Q34.6 30.7 35.3 23.1Q40.1 31.5 38.3 40ZM39.9 40Q42.5 26.7 45.2 15.9Q50.1 27.9 46.5 40ZM46.3 40Q47.3 27.9 46.4 18.1Q53.7 29.0 52.7 40ZM54.6 40Q57.8 25.7 61.3 14.1Q66.6 27.0 62.2 40ZM57.4 40Q57.3 30.8 54.3 23.2Q62.6 31.6 63.2 40ZM65.1 40Q66.9 29.7 67.3 21.2Q74.9 30.6 72.7 40ZM73.5 40Q73.8 26.7 71.9 15.8Q78.5 27.9 78.5 40ZM77.7 40Q79.7 29.2 80.3 20.4Q88.1 30.2 85.7 40ZM78.9 40Q80.2 28.1 79.4 18.4Q87.6 29.2 86.3 40ZM84.7 40Q88.1 30.1 92.2 22.0Q97.5 31.0 92.5 40ZM92.0 40Q91.8 30.7 88.5 23.0Q96.4 31.5 97.4 40ZM101.5 40Q103.2 31.1 104.1 23.9Q110.4 31.9 108.1 40ZM104.4 40Q106.6 27.5 109.1 17.2Q113.0 28.6 109.8 40ZM109.7 40Q110.4 29.5 109.3 21.0Q116.0 30.5 115.3 40ZM120.6 40Q124.0 27.0 129.0 16.4Q131.6 28.2 126.6 40ZM121.2 40Q124.1 29.7 127.0 21.3Q132.8 30.6 128.8 40ZM127.5 40Q128.2 25.8 126.9 14.1Q133.7 27.1 133.1 40ZM137.3 40Q137.2 30.1 134.2 22.1Q142.5 31.0 143.1 40ZM139.2 40Q141.4 28.5 143.5 19.0Q148.0 29.5 145.0 40ZM145.8 40Q148.1 29.3 149.5 20.6Q156.7 30.3 153.6 40ZM154.1 40Q154.3 26.6 152.1 15.6Q159.5 27.8 159.7 40ZM161.9 40Q162.3 26.9 160.5 16.2Q167.8 28.1 167.7 40ZM166.9 40Q170.5 26.1 176.0 14.7Q177.9 27.4 172.5 40ZM173.4 40Q173.6 28.3 171.0 18.8Q179.4 29.4 179.6 40ZM174.5 40Q177.1 25.9 180.3 14.4Q184.0 27.2 180.3 40ZM181.3 40Q182.5 26.9 181.8 16.1Q189.4 28.1 188.1 40ZM187.5 40Q187.9 27.5 186.3 17.4Q192.9 28.7 192.7 40ZM195.0 40Q196.1 26.7 195.3 15.8Q203.0 27.9 201.8 40Z"
-      />
-      <path
-        className="fill-green"
-        d="M2.5 40Q2.7 33.9 1.3 29.0Q6.5 34.5 6.5 40ZM4.2 40Q5.0 34.7 4.7 30.4Q9.7 35.2 8.8 40ZM9.5 40Q12.6 34.3 17.5 29.7Q19.3 34.8 14.5 40ZM16.2 40Q18.3 31.4 20.4 24.4Q25.3 32.2 22.2 40ZM17.0 40Q19.9 34.9 24.7 30.6Q25.5 35.3 21.0 40ZM25.1 40Q26.9 29.8 29.0 21.4Q31.7 30.7 29.1 40ZM28.1 40Q31.7 31.0 37.6 23.7Q38.6 31.8 33.1 40ZM29.8 40Q33.3 32.0 38.5 25.5Q41.3 32.8 36.0 40ZM38.5 40Q42.2 31.2 47.5 24.0Q50.3 32.0 44.9 40ZM40.7 40Q44.3 31.3 49.3 24.1Q52.7 32.1 47.5 40ZM46.0 40Q48.3 30.7 50.3 23.1Q55.7 31.5 52.6 40ZM52.4 40Q54.6 32.9 56.8 27.2Q61.2 33.6 58.2 40ZM53.3 40Q57.0 31.5 62.1 24.6Q65.7 32.3 60.3 40ZM62.4 40Q64.6 32.9 66.6 27.1Q71.7 33.6 68.6 40ZM66.5 40Q68.8 30.4 72.1 22.6Q74.2 31.3 70.7 40ZM68.2 40Q68.7 31.7 67.1 25.0Q73.9 32.5 73.6 40ZM76.8 40Q80.3 32.3 85.6 26.0Q87.9 33.0 82.6 40ZM79.3 40Q81.6 35.0 84.3 30.9Q87.5 35.4 84.3 40ZM82.9 40Q85.6 34.1 88.5 29.3Q93.5 34.7 89.7 40ZM90.0 40Q92.2 30.1 94.8 22.1Q98.1 31.0 95.0 40ZM92.6 40Q96.3 32.7 101.6 26.7Q104.5 33.3 99.0 40ZM101.8 40Q102.8 32.9 102.1 27.2Q108.6 33.6 107.6 40ZM101.7 40Q105.2 32.3 109.9 26.0Q113.3 33.0 108.3 40ZM110.8 40Q110.8 29.8 108.6 21.5Q115.2 30.7 115.6 40ZM114.1 40Q115.1 33.5 115.2 28.2Q120.0 34.1 118.7 40ZM119.8 40Q122.7 32.3 127.0 26.1Q129.1 33.0 124.8 40ZM127.1 40Q126.4 32.6 122.6 26.5Q129.7 33.2 131.3 40ZM130.2 40Q132.4 34.8 134.3 30.6Q139.3 35.3 136.4 40ZM132.7 40Q132.4 30.7 129.6 23.1Q135.8 31.5 136.7 40ZM137.2 40Q138.0 34.9 136.7 30.8Q144.4 35.4 143.6 40ZM140.4 40Q141.9 34.8 142.6 30.5Q148.2 35.3 146.2 40ZM147.8 40Q151.6 31.4 157.4 24.4Q160.0 32.2 154.2 40ZM153.4 40Q153.7 34.0 151.6 29.0Q158.7 34.5 158.8 40ZM153.7 40Q154.2 32.5 152.3 26.3Q160.1 33.1 159.9 40ZM160.2 40Q162.1 33.1 163.5 27.5Q168.8 33.8 166.2 40ZM167.4 40Q170.2 30.9 174.1 23.4Q176.7 31.7 172.6 40ZM173.1 40Q176.1 34.6 179.6 30.1Q184.2 35.1 179.9 40ZM173.8 40Q177.2 32.6 182.4 26.5Q184.9 33.2 179.6 40ZM179.6 40Q182.8 31.9 187.1 25.3Q191.0 32.7 186.2 40ZM188.1 40Q188.7 32.5 187.0 26.4Q194.4 33.2 194.1 40ZM191.6 40Q194.3 30.5 197.6 22.8Q201.5 31.4 197.6 40ZM192.8 40Q196.9 30.1 203.0 22.0Q205.9 31.0 199.8 40Z"
-      />
-      <path
-        className="fill-green-ink"
-        d="M0.4 40Q3.2 34.6 7.9 30.3Q8.3 35.1 4.0 40ZM9.3 40Q10.0 36.1 10.1 32.9Q13.3 36.5 12.5 40ZM13.8 40Q13.0 34.7 9.2 30.4Q16.1 35.2 17.8 40ZM21.8 40Q21.8 37.0 19.5 34.6Q26.0 37.3 26.4 40ZM26.4 40Q25.9 34.6 23.1 30.3Q28.5 35.1 29.6 40ZM33.6 40Q35.8 34.9 38.6 30.7Q41.4 35.3 38.2 40ZM42.8 40Q42.5 35.6 39.4 32.0Q46.7 36.0 47.6 40ZM45.8 40Q47.8 35.5 50.8 31.8Q52.4 35.9 49.4 40ZM54.6 40Q56.2 35.5 57.7 31.9Q61.5 35.9 59.2 40ZM59.4 40Q62.4 36.0 67.3 32.7Q68.7 36.4 64.0 40ZM65.3 40Q66.9 34.4 68.1 29.9Q72.4 34.9 70.3 40ZM74.8 40Q76.0 36.6 76.8 33.8Q80.5 36.9 78.8 40ZM81.2 40Q82.8 37.2 83.9 34.8Q88.3 37.4 86.2 40ZM87.2 40Q88.4 34.6 89.2 30.2Q93.0 35.1 91.4 40ZM95.8 40Q96.6 37.0 96.6 34.6Q100.9 37.3 99.8 40ZM104.3 40Q105.3 34.2 105.7 29.5Q109.1 34.7 107.9 40ZM105.6 40Q108.7 35.8 113.5 32.4Q114.9 36.2 110.2 40ZM115.1 40Q116.6 36.2 118.5 33.1Q120.7 36.5 118.5 40ZM123.9 40Q123.3 36.8 119.5 34.2Q127.0 37.1 128.5 40ZM126.4 40Q127.0 36.5 126.1 33.6Q131.3 36.8 130.8 40ZM134.7 40Q136.6 35.2 139.5 31.3Q140.8 35.6 137.9 40ZM139.9 40Q139.7 35.6 137.5 31.9Q142.7 36.0 143.5 40ZM149.0 40Q149.8 35.8 149.7 32.4Q153.7 36.2 152.8 40ZM155.9 40Q157.5 36.7 159.4 34.0Q161.6 37.0 159.3 40ZM162.6 40Q164.5 35.5 166.6 31.8Q170.0 35.9 167.4 40ZM170.9 40Q173.5 36.5 177.4 33.6Q179.3 36.8 175.3 40ZM178.3 40Q181.1 36.2 186.0 33.1Q186.3 36.6 181.9 40ZM180.4 40Q180.3 34.0 177.7 29.0Q184.5 34.5 185.2 40ZM187.9 40Q187.3 34.9 184.1 30.6Q190.0 35.3 191.5 40ZM197.7 40Q197.5 35.9 194.8 32.5Q201.5 36.2 202.3 40Z"
-      />
-    </svg>
-  );
-}
-
-function FileIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      className="size-3.5 shrink-0"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinejoin="round"
-    >
-      <path d="M4 1.5h5.5L12.5 4.5v10h-8.5z M9.5 1.5v3h3" />
-    </svg>
-  );
-}

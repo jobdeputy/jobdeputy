@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
+import { useNightMode } from '@/components/landing/day-night.tsx';
 import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -8,7 +9,7 @@ import { AuthButton, type AuthControl } from './auth-button.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
 /** In the page's order: the AI section comes first, then the features. */
-const SECTIONS = ['integrations', 'features'] as const;
+const SECTIONS = ['integrations', 'features', 'tools'] as const;
 
 /**
  * The floating top bar (rounded and frosted: content scrolling under it shows through, blurred),
@@ -20,7 +21,10 @@ export function SiteHeader({
   auth,
   away = false,
   actions = true,
+  toggle,
 }: {
+  /** The landing's day and night switch, before the buttons. */
+  toggle?: React.ReactNode;
   /** Sign in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
   auth?: AuthControl;
   /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
@@ -32,17 +36,23 @@ export function SiteHeader({
   useHeaderOffset(header);
   const scrolled = useScrolled();
   const night = useHeroNight();
+  // Night mode: the page is dark, so the logo turns light (the header's words follow the tokens).
+  const darkPage = useNightMode();
   const inView = useSectionInView();
   return (
     <header
       ref={header}
+      data-lit={night ? 'night' : undefined}
       className={cn(
         'sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border px-[17px] py-1.5 transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 motion-reduce:transition-none sm:mx-6 sm:px-6',
         // #563: at the top it melts into the page (the hero shows through); once the page
         // scrolls, its frosted surface, shadow and a faint green edge come in.
-        // Over the hero's night: dark glass and light words, so the brand and links stay clear.
+        // Over the hero's night: no outline, like the other chapters; light words, and once the page
+        // scrolls a dark glass behind them so the hero's words never show through.
         night
-          ? 'border-white/15 bg-night-glass text-paper backdrop-blur-[18px] backdrop-saturate-180'
+          ? scrolled
+            ? 'border-transparent bg-night-glass text-paper backdrop-blur-[18px] backdrop-saturate-180'
+            : 'border-transparent bg-transparent text-paper'
           : scrolled
             ? 'border-green-line bg-header-surface shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180'
             : 'border-transparent bg-transparent',
@@ -53,7 +63,7 @@ export function SiteHeader({
         onClick={away ? (event) => followLink(event, '/') : backToTop}
         className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-[15px] py-0.5 pe-2.5 transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
       >
-        <BrandMark onDark={night} />
+        <BrandMark onDark={night || darkPage} />
       </a>
       {/* #408: not on the public pages, which keep to the brand and signing in. */}
       {!away && (
@@ -86,6 +96,7 @@ export function SiteHeader({
         </>
       )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
+        {toggle}
         {!actions ? null : auth ? (
           <>
             <AuthButton

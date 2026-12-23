@@ -130,7 +130,14 @@ export function Panda({
     transform: `translate(${(lookAt ?? current.look)[0]}px, ${(lookAt ?? current.look)[1]}px)`,
   };
   return (
-    <svg ref={art} className={className} viewBox="0 0 420 420" aria-hidden="true" focusable="false">
+    <svg
+      ref={art}
+      data-keep-day=""
+      className={className}
+      viewBox="0 0 420 420"
+      aria-hidden="true"
+      focusable="false"
+    >
       <defs>
         <clipPath id={eyeLeft}>
           <ellipse cx="167" cy="162" rx="13.6" ry="14.4" />

@@ -17,11 +17,11 @@ describe('App (landing sections)', () => {
     scrollTo.mockRestore();
   });
 
-  it('links the header to the Features and Integrations sections', async () => {
+  it('links the header to the How it works and Integrations sections', async () => {
     await renderApp();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     for (const [name, id] of [
-      ['Features', 'features'],
+      ['How it works', 'features'],
       ['Integrations', 'integrations'],
     ] as const) {
       expect(within(nav).getByRole('link', { name }).getAttribute('href')).toBe(`#${id}`);
@@ -32,7 +32,7 @@ describe('App (landing sections)', () => {
   it('lists each strip once for assistive technology, with a hidden copy for the loop', async () => {
     await renderApp();
     for (const label of [
-      'Apps that work with JobDeputy',
+      'Things people ask their deputy',
       'Companies whose roles you can apply to',
     ]) {
       const list = screen.getByRole('list', { name: label });
@@ -41,7 +41,7 @@ describe('App (landing sections)', () => {
       expect(copyOfIt?.children.length).toBe(list.children.length);
     }
     expect(
-      within(screen.getByRole('list', { name: 'Apps that work with JobDeputy' })).getByText(
+      within(screen.getByRole('list', { name: 'Things people ask their deputy' })).getByText(
         'Claude Code',
       ),
     ).toBeTruthy();
@@ -60,8 +60,10 @@ describe('App (landing sections)', () => {
     expect(titles).toEqual([
       'Applying to 100 jobs manually? Those days are over.',
       '47 tabs open. 5 résumé versions. Which one did you send?',
-      'Applied today. Shortlisted tomorrow.',
       'From search to interview, handled.',
+      'Put your deputy to work. Free.',
+      'Roles we find at companies like these',
+      'Your whole search, in one place.',
       'Questions, answered.',
       'Your next job, with a deputy.',
     ]);

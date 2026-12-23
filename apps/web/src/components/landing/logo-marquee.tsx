@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils.ts';
 import type { BrandLogo } from './brand-logos.ts';
 
@@ -35,28 +35,96 @@ function nearBlack(color: string): boolean {
 }
 
 /**
- * A rounded, frosted bar (the header's shape) whose items scroll to the right without end. The
- * items are listed once for assistive technology; a second, hidden copy follows them so the loop
- * has no seam (the track moves by exactly half its width). It pauses while hovered or focused, and
- * stands still under reduced motion.
+ * A strip of chips that scrolls without end, its ends fading into the page (no box of its own, so
+ * the chips float on the page's colours). The items are listed once for assistive technology; a
+ * second, hidden copy follows them so the loop has no seam (the track moves by exactly half its
+ * width). `reverse` scrolls it left instead of right, so two strips read as a pair. It pauses while
+ * hovered or focused and while off screen, and stands still under reduced motion.
  */
 export function LogoMarquee({
   label,
   items,
   className,
+  reverse = false,
+  focusKey,
 }: {
   label: string;
   items: { key: string; content: ReactNode }[];
   className?: string;
+  reverse?: boolean;
+  /**
+   * The integrations strip: the item to bring to the middle. When it changes the strip glides that
+   * item to the centre, holds a moment, then drifts on (driven here, not by the CSS animation).
+   */
+  focusKey?: string | null;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const node = strip.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setOnScreen(Boolean(entry?.isIntersecting)),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const driven = focusKey !== undefined;
+  const track = useRef<HTMLDivElement>(null);
+  const motion = useRef({ x: 0, target: null as number | null, holdUntil: 0, hover: false });
+  // Glide the focused item to the middle.
+  useEffect(() => {
+    const node = strip.current;
+    const row = track.current?.firstElementChild as HTMLElement | null;
+    if (!focusKey || !node || !row) return;
+    const item = row.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`);
+    if (!item) return;
+    const width = row.offsetWidth;
+    let target = node.clientWidth / 2 - (item.offsetLeft + item.offsetWidth / 2);
+    while (target > 0) target -= width;
+    while (target <= -width) target += width;
+    motion.current.target = target;
+  }, [focusKey]);
+  // The drift and the glide, a frame at a time while on screen.
+  useEffect(() => {
+    if (!driven || !onScreen) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let frame = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(now - last, 64);
+      last = now;
+      const m = motion.current;
+      const row = track.current?.firstElementChild as HTMLElement | null;
+      const width = row?.offsetWidth ?? 0;
+      if (m.target !== null) {
+        m.x = still ? m.target : m.x + (m.target - m.x) * Math.min(1, dt / 160);
+        if (Math.abs(m.target - m.x) < 0.5) {
+          m.x = m.target;
+          m.target = null;
+          m.holdUntil = now + HOLD_MS;
+        }
+      } else if (!still && !m.hover && now > m.holdUntil && width > 0) {
+        m.x -= (width / DRIFT_MS) * dt;
+      }
+      if (width > 0) {
+        if (m.x <= -width) m.x += width;
+        if (m.x > 0) m.x -= width;
+      }
+      if (track.current) track.current.style.transform = `translate3d(${m.x}px, 0, 0)`;
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [driven, onScreen]);
   const row = (hidden: boolean) => (
     <ul
       aria-label={hidden ? undefined : label}
       aria-hidden={hidden || undefined}
-      className="flex shrink-0 items-center gap-10 pe-10 sm:gap-12 sm:pe-12"
+      className="flex shrink-0 items-center gap-3 pe-3 sm:gap-4 sm:pe-4"
     >
       {items.map((item) => (
-        <li key={item.key} className="flex shrink-0 items-center">
+        <li key={item.key} data-key={item.key} className="flex shrink-0 items-center">
           {item.content}
         </li>
       ))}
@@ -64,15 +132,35 @@ export function LogoMarquee({
   );
   return (
     <div
+      ref={strip}
       className={cn(
-        'group/marquee relative mx-auto w-full max-w-[1392px] overflow-hidden rounded-full border border-line-soft bg-header-surface py-4 shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px]',
+        'group/marquee relative mx-auto w-full max-w-[1392px] overflow-hidden py-2 [mask-image:linear-gradient(to_right,transparent,black_10%,black_90%,transparent)]',
         className,
       )}
     >
-      <div className="flex w-max animate-marquee group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused] motion-reduce:animate-none">
+      <div
+        ref={track}
+        onPointerEnter={() => {
+          motion.current.hover = true;
+        }}
+        onPointerLeave={() => {
+          motion.current.hover = false;
+        }}
+        className={cn(
+          'flex w-max',
+          !driven &&
+            'animate-marquee group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused] motion-reduce:animate-none',
+          !driven && reverse && '[animation-direction:reverse]',
+          !driven && !onScreen && '[animation-play-state:paused]',
+        )}
+      >
         {row(false)}
         {row(true)}
       </div>
     </div>
   );
 }
+
+/** How long the driven strip holds a focused item in the middle, and how long one lap takes. */
+const HOLD_MS = 2400;
+const DRIFT_MS = 60_000;

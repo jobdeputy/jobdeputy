@@ -110,18 +110,22 @@ test.describe('landing page', () => {
     await expect(header).toHaveCSS('background-color', 'rgba(250, 248, 243, 0.82)');
   });
 
-  test('over the hero at night the header turns to dark glass with the light logo (#563)', async ({
+  test('at night (dusk and stars) the hero stays light: evening blue, golden stars, the header and words unchanged', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await chapters(page).nth(3).click();
     await page.evaluate(() => window.scrollTo(0, 0));
+    const hero = page.locator('main > section');
+    await expect(hero).toHaveAttribute('data-night-style', 'mix');
+    // The words keep their day colour and the header keeps the dark logo: nothing flips to ink.
     const header = page.locator('header');
-    await expect(header).toHaveCSS('background-color', 'rgba(28, 34, 64, 0.75)');
-    await expect(header.locator('img').first()).toHaveAttribute('src', '/jobdeputy-mark-light.svg');
-    // Back to day: the light logo goes.
-    await chapters(page).nth(0).click();
     await expect(header.locator('img').first()).toHaveAttribute('src', '/jobdeputy-mark.svg');
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // The stars and moon turn golden, so they show on the light evening blue.
+    const star = page.locator('.hero-film .night .star').first();
+    await expect(star).toHaveCSS('fill', 'rgb(255, 194, 51)');
+    await expectNoAccessibilityViolations(page);
   });
 
   test('keeps the header usable with text at 200%', async ({ page }) => {
@@ -253,6 +257,74 @@ test.describe('landing page', () => {
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
+  test('motion load: only what is on screen moves (washes, strips, tool runs)', async ({
+    page,
+  }) => {
+    // A slow phone can't afford the whole page animating at once: each moving part pauses while
+    // off screen. Checked by state, not by timing, so it never fails on a busy machine.
+    const washes = page.locator('[style*="wash-drift"]');
+    await expect(washes.first()).toBeAttached();
+    const states = () =>
+      washes.evaluateAll((els) =>
+        els
+          .filter((el) => getComputedStyle(el).display !== 'none')
+          .map((el) => {
+            const box = el.getBoundingClientRect();
+            const onScreen = box.bottom > 0 && box.top < window.innerHeight;
+            return { onScreen, state: (el as HTMLElement).style.animationPlayState };
+          }),
+      );
+    await expect
+      .poll(async () => (await states()).some((w) => !w.onScreen && w.state === 'paused'))
+      .toBe(true);
+    for (const wash of await states()) {
+      if (!wash.onScreen) expect(wash.state).toBe('paused');
+    }
+    // The companies strip, far below the first screen, stands still until it is scrolled to.
+    const strip = page.getByRole('list', { name: 'Companies whose roles you can apply to' });
+    const track = strip.locator('xpath=..');
+    await expect(track).toHaveCSS('animation-play-state', 'paused');
+    await strip.scrollIntoViewIfNeeded();
+    await expect(track).toHaveCSS('animation-play-state', 'running');
+    // The free tools runs move on only while the band is on screen.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const lines = page.locator('#tools ol').first().locator('li');
+    const before = await lines.count();
+    await page.waitForTimeout(3000);
+    expect(await lines.count()).toBe(before);
+  });
+
+  test('the free tools band comes right after how it works, shows the deputy at work, and opens the checker', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const tools = page.locator('#tools');
+    // After the journey, before the companies strip.
+    expect(
+      await page.evaluate(() => document.querySelector('#features')?.nextElementSibling?.id),
+    ).toBe('tools');
+    await tools.scrollIntoViewIfNeeded();
+    await expect(
+      tools.getByRole('heading', { level: 2, name: 'Put your deputy to work. Free.' }),
+    ).toBeVisible();
+    // Under reduced motion the runs show finished, never animating.
+    await expect(tools.getByText('Match score: 78%')).toBeVisible();
+    await expect(tools.getByText('Draft ready for you to edit')).toBeVisible();
+    await expect(tools.getByText('Coming soon').first()).toBeVisible();
+    // A light panel, not a dark band.
+    await expect(tools).not.toHaveCSS('background-color', 'rgb(27, 26, 24)');
+    await expectNoAccessibilityViolations(page);
+    await tools.getByRole('link', { name: 'Check my résumé' }).click();
+    await expect(page).toHaveURL(/\/ats-checker$/);
+  });
+
+  test('the header names the journey "How it works" and lands on it', async ({ page }) => {
+    const link = page.getByRole('navigation', { name: 'Sections' }).getByRole('link', {
+      name: 'How it works',
+    });
+    if (!(await link.isVisible())) return; // phones keep the bar to the brand and sign-in
+    await expect(link).toHaveAttribute('href', '#features');
+  });
 });
 
 /** The film's chapter buttons, in order. */
@@ -289,9 +361,9 @@ test.describe('the film', () => {
     // #563: on phones the film sits under the words, so the click scrolled the page; back at the top
     // the floating header is over the page, not over the night hero (axe checks the hero here).
     await page.evaluate(() => window.scrollTo(0, 0));
-    // Night turns the hero ink: axe runs once every colour has finished fading (the header's links
-    // and the chapter buttons fade under reduced motion too), not on colours halfway there.
-    await expect(page.locator('#hero-title')).toHaveCSS('color', 'rgb(250, 248, 243)');
+    // Night (dusk and stars, #778) fades the evening blue in over a second: axe runs once it has
+    // settled, not on the colours halfway through the fade.
+    await expect(page.locator('main > section')).toHaveAttribute('data-night-style', 'mix');
     await transitionsDone(page);
     await expectNoAccessibilityViolations(page);
   });
@@ -419,7 +491,7 @@ test.describe('with reduced motion', () => {
       );
     });
     await openHome(page);
-    const demo = page.getByRole('region', { name: 'Applied today. Shortlisted tomorrow.' });
+    const demo = page.getByRole('region', { name: 'Your whole search, in one place.' });
     await demo.scrollIntoViewIfNeeded();
     await expect(demo.getByText('Shortlisted at top companies')).toBeVisible();
     // Mid-fade its heading was half see-through: axe's contrast check failed on it by chance.
@@ -435,7 +507,7 @@ test.describe('with reduced motion', () => {
     // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
     for (const name of [
       '47 tabs open. 5 résumé versions. Which one did you send?',
-      'Applied today. Shortlisted tomorrow.',
+      'Your whole search, in one place.',
       'From search to interview, handled.',
     ]) {
       await page.getByRole('heading', { level: 2, name }).scrollIntoViewIfNeeded();

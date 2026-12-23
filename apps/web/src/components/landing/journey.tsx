@@ -64,7 +64,7 @@ export function Journey() {
     <section
       id="features"
       aria-labelledby="journey-title"
-      className="isolate bg-paper-deep px-[21px] py-12 sm:py-16 sm:px-6"
+      className="isolate bg-paper px-[21px] py-6 sm:py-8 sm:px-6"
     >
       {/* The footer's "How it works" link lands here too. */}
       <span id="how-it-works" className="block scroll-mt-24" />
@@ -78,7 +78,7 @@ export function Journey() {
       {/* Six blocks: three a row on desktops, two on tablets, one on phones. */}
       <ol
         ref={grid}
-        className="mx-auto mt-12 grid max-w-[1200px] gap-6 sm:mt-16 md:grid-cols-2 lg:grid-cols-3"
+        className="mx-auto mt-6 grid max-w-[1200px] gap-6 sm:mt-8 md:grid-cols-2 lg:grid-cols-3"
       >
         {journey.steps.map((step, index) => {
           const on = index < reached;
@@ -139,7 +139,7 @@ export function Journey() {
         })}
       </ol>
 
-      <div className="mx-auto mt-14 flex max-w-[1100px] flex-wrap items-center justify-center gap-3.5">
+      <div className="mx-auto mt-6 flex max-w-[1100px] flex-wrap items-center justify-center gap-3.5">
         <p className="text-[0.9375rem] font-bold text-ink/70">{journey.ownKey}</p>
         <ul className="flex flex-wrap justify-center gap-3">
           {AI_PROVIDER_LOGOS.map((logo) => (
