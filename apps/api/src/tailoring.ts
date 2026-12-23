@@ -48,6 +48,8 @@ import {
   tailoringKeys,
   tailoringsQuery,
   validationProblem,
+  WAITING_TAILORINGS_PAGE,
+  waitingTailoringsQuery,
   withTitle,
 } from '@jobdeputy/shared';
 import { AUTO_APPLY_ERRORS } from '@jobdeputy/shared/auto-apply';
@@ -191,6 +193,41 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
+}
+
+/**
+ * #889: the résumé versions waiting for the person's review, across companies, newest first
+ * (Today's *For you to review*). Only ready versions, and of them:
+ * - an assistant's draft the person hasn't chosen (`isUnusedDraft`), and
+ * - per company, the newest of the person's own versions (an unused draft isn't theirs), when
+ *   it is a tailored résumé they haven't taken further: not their own edit, not edited into a
+ *   newer version, not approved and not applied with.
+ * A version still being made, failed (or stopped), or being pruned is never listed.
+ */
+export function waitingForReview(versions: GeneratedDocument[], now: Date): GeneratedDocument[] {
+  const ready = (v: GeneratedDocument) => tailoringView(v, now).status === 'ready';
+  const editedFrom = new Set(
+    versions.flatMap((v) => (v.tailoring.edit ? [v.tailoring.edit.fromDocumentId] : [])),
+  );
+  const newestOwn = new Map<string, GeneratedDocument>();
+  for (const v of versions) {
+    if (isUnusedDraft(v) || !ready(v)) continue;
+    const seen = newestOwn.get(v.companyKey);
+    if (!seen || v.documentId > seen.documentId) newestOwn.set(v.companyKey, v);
+  }
+  const untouched = (v: GeneratedDocument) =>
+    v.tailoring.agent === undefined &&
+    v.tailoring.edit === undefined &&
+    v.approvedAt === undefined &&
+    (v.appliedJobIds?.size ?? 0) === 0 &&
+    !editedFrom.has(v.documentId);
+  return versions
+    .filter((v) =>
+      isUnusedDraft(v)
+        ? ready(v)
+        : newestOwn.get(v.companyKey)?.documentId === v.documentId && untouched(v),
+    )
+    .sort((a, b) => b.documentId.localeCompare(a.documentId));
 }
 
 /**
@@ -416,7 +453,25 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       return request(userId, body, 'web', deps, requestId);
     }
     case 'GET /me/tailorings': {
-      const query = tailoringsQuery.safeParse(event.queryStringParameters ?? {});
+      const params = event.queryStringParameters ?? {};
+      if ('waiting' in params) {
+        // #889: across companies, one query of the person's own documents (no scan).
+        const waiting = waitingTailoringsQuery.safeParse(params);
+        if (!waiting.success) return validationProblem(waiting.error, requestId);
+        const [versions, base] = await Promise.all([
+          deps.runs.list(userId),
+          defaultResume(userId, deps),
+        ]);
+        const now = deps.now();
+        const shown = waitingForReview(versions, now);
+        return json(200, {
+          tailorings: shown
+            .slice(0, WAITING_TAILORINGS_PAGE)
+            .map((v) => ({ ...tailoringView(v, now), ...draftUsable(v, base) })),
+          total: shown.length,
+        });
+      }
+      const query = tailoringsQuery.safeParse(params);
       if (!query.success) return validationProblem(query.error, requestId);
       const now = deps.now();
       const drafts = query.data.drafts === 'include';
