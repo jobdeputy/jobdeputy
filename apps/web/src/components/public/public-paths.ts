@@ -23,8 +23,16 @@ export const CREDITS_PATH = '/credits';
 export const ATS_PATH = '/ats-checker';
 /** #788: the guide to using JobDeputy from Claude. */
 export const GUIDE_CLAUDE_PATH = '/job-search-with-claude';
+/** #788: the guide to using JobDeputy from Cursor, VS Code, Codex and other MCP apps. */
+export const GUIDE_CODING_APPS_PATH = '/job-search-with-cursor-vscode-codex';
+/** #788: the guide to tailoring a résumé with AI, and how JobDeputy keeps it true. */
+export const GUIDE_TAILORING_PATH = '/tailor-resume-with-ai';
 /** #788: every guide page, in the order the footer lists them. */
-export const GUIDE_PATHS = [GUIDE_CLAUDE_PATH] as const;
+export const GUIDE_PATHS = [
+  GUIDE_CLAUDE_PATH,
+  GUIDE_CODING_APPS_PATH,
+  GUIDE_TAILORING_PATH,
+] as const;
 export type GuidePath = (typeof GUIDE_PATHS)[number];
 
 /** Prod's address, the only site search engines may list (an infra test ties it to prod's domain). */

@@ -3338,21 +3338,27 @@ export const en = {
    */
   /**
    * #788: the public guide pages, one for each thing people search for. A guide is a list of
-   * questions, each answered in full (no "Read more"). In an answer, {help} and {privacy} become
-   * links to those pages.
+   * questions, each answered in full (no "Read more"). In an answer, {help}, {privacy},
+   * {atsChecker} and {claudeGuide} become links to those pages.
    */
   guides: {
     eyebrow: 'Guide',
-    /** The text of the links {help} and {privacy} become. */
+    /**
+     * The text of the links {help}, {privacy} and {atsChecker} become; {claudeGuide} is that
+     * guide's name.
+     */
     helpLink: 'Help',
     privacyLink: 'privacy policy',
-    /** The footer's column of guides; each link is the guide's `tabTitle`. */
+    atsCheckerLink: 'free ATS checker',
+    /** The footer's column of guides; each link is the guide's `footerName`. */
     footer: { title: 'Guides', label: 'Guides' },
     /** Each example request, quoted. */
     quoted: '“{item}”',
     claude: {
-      /** The page title in the browser tab, and the guide's name in the footer. */
+      /** The page title in the browser tab, and the text of a link to the guide. */
       tabTitle: 'Job search with Claude',
+      /** Its name in the footer's Guides column: short, since the column is narrow. */
+      footerName: 'Job search with Claude',
       title: 'Run your job search from Claude.',
       intro:
         'Connect JobDeputy to Claude, then ask it to find jobs that fit you, tailor your résumé for each one and keep track of your applications. This page shows how to connect, what to ask, and what stays with you.',
@@ -3377,7 +3383,7 @@ export const en = {
           points: [
             'Find open jobs that fit what you are looking for, or read a company’s careers page you give it.',
             'Score how well each job fits you, so the best ones come first.',
-            'Draft a résumé or a cover letter tailored to one job, for you to review.',
+            'Draft a résumé tailored to a company’s jobs, or a cover letter for one job, for you to review.',
             'Record the applications you send, and move them on as you hear back.',
           ],
         },
@@ -3437,6 +3443,193 @@ export const en = {
           answer: [
             'JobDeputy never sells your data, uses it for advertising, or uses it to train AI models. Claude sees only what you allowed.',
             'The {privacy} has the details.',
+          ],
+        },
+      ],
+    },
+    /** #788: Cursor, VS Code, OpenAI Codex and other MCP apps (the Connect page's "Other apps"). */
+    codingApps: {
+      tabTitle: 'Job search with Cursor, VS Code and Codex',
+      footerName: 'Cursor, VS Code and Codex',
+      title: 'Run your job search from Cursor, VS Code or Codex.',
+      intro:
+        'If you already work in a coding assistant, your job search can live there too. Connect JobDeputy to Cursor, VS Code, OpenAI Codex or another MCP app, then ask it to find jobs that fit you, tailor your résumé and keep track of your applications.',
+      metaDescription:
+        'Connect JobDeputy to Cursor, VS Code or OpenAI Codex as an MCP server, then find jobs that fit you, tailor your résumé and track applications from your editor.',
+      sectionsLabel: 'Job search with Cursor, VS Code and Codex',
+      examplesLabel: 'Things to ask',
+      /** The page adds the server address under `connect`. */
+      sections: [
+        {
+          id: 'what',
+          title: 'What can a coding assistant do for my job search?',
+          answer: [
+            'JobDeputy gives your assistant your job search to work with: your profile and résumé, the open jobs JobDeputy holds, your matches and your applications. What it does there is saved to your JobDeputy account, so it is still there in your next session and on jobdeputy.com.',
+            'With JobDeputy connected, your assistant can:',
+          ],
+          points: [
+            'Find open jobs that fit what you are looking for, or read a company’s careers page you give it.',
+            'Score how well each job fits you, so the best ones come first.',
+            'Draft a résumé tailored to a company’s jobs, or a cover letter for one job, for you to review.',
+            'Record the applications you send, and move them on as you hear back.',
+          ],
+        },
+        {
+          id: 'ask',
+          title: 'What should I ask it?',
+          answer: ['Ask in your own words. A few to start with:'],
+          examples: [
+            'Where do I stand with my job search?',
+            'Find me backend engineer jobs in Seattle.',
+            'Find jobs at this careers page: …',
+            'Tailor my résumé for the job at Acme.',
+            'I applied to Acme yesterday.',
+          ],
+        },
+        {
+          id: 'connect',
+          title: 'How do I connect JobDeputy to Cursor, VS Code or Codex?',
+          answer: [
+            'JobDeputy is a remote MCP server with sign-in. In your app, add a remote (HTTP) MCP server with the address below, then sign in to JobDeputy when the app opens your browser.',
+            'VS Code and OpenAI Codex need only the address. Give Codex the address exactly as it is shown here.',
+            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open Assistants to copy it.',
+          ],
+        },
+        {
+          id: 'allow',
+          title: 'What can my assistant see and change?',
+          answer: [
+            'Only what you allow. The first time it needs something, JobDeputy sends you a link, and you tick what it may do. You can change that, or disconnect it, at any time in JobDeputy.',
+            'These apps share one connection, with lower limits than Claude’s, so allowing one allows them all. What each permission lets them do is on the {help} page.',
+          ],
+        },
+        {
+          id: 'apply',
+          title: 'Does it apply to jobs for me?',
+          answer: [
+            'No. Your assistant gets an application ready: the job, your tailored résumé and your answers. You review the form and click Submit yourself, and then it records the application.',
+            'These apps sign in on your computer and share one connection, so JobDeputy never lets them apply on their own.',
+          ],
+        },
+        {
+          id: 'others',
+          title: 'What about Claude and ChatGPT?',
+          answer: [
+            'Claude and Claude Code connect in their own way, with a guide of their own: {claudeGuide}.',
+            'ChatGPT is coming soon.',
+          ],
+        },
+        {
+          id: 'account',
+          title: 'Do I need a JobDeputy account?',
+          answer: [
+            'Yes. Your app asks you to sign in to JobDeputy when you connect it.',
+            'JobDeputy is in a private beta, and sign-up is by invitation only for now.',
+          ],
+        },
+        {
+          id: 'data',
+          title: 'What happens to my data?',
+          answer: [
+            'JobDeputy never sells your data, uses it for advertising, or uses it to train AI models. An assistant you connect sees only what you allowed.',
+            'The {privacy} has the details.',
+          ],
+        },
+      ],
+    },
+    /** #788: how a résumé is tailored here. Each claim is one decision 0015 makes. */
+    tailoring: {
+      tabTitle: 'Tailor your résumé with AI',
+      footerName: 'Tailor a résumé with AI',
+      title: 'Tailor your résumé to a job, and keep it true.',
+      intro:
+        'A tailored résumé says what you have done in the words a job asks for. JobDeputy rewrites yours for each company you apply to, checks every claim against your own résumé, and shows how well it matches before you send it.',
+      metaDescription:
+        'How to tailor your résumé to a job with AI without inventing anything: what changes, what never changes, the ATS match score, and how each claim is checked.',
+      sectionsLabel: 'Tailoring a résumé with AI',
+      examplesLabel: 'Things to ask',
+      sections: [
+        {
+          id: 'why',
+          title: 'Why tailor a résumé at all?',
+          answer: [
+            'An applicant tracking system (ATS) is the software many employers use to collect applications. It reads your résumé into fields and lets recruiters search it by keyword.',
+            'A tailored résumé says what you have really done in the words the job posting uses, so that search finds you.',
+          ],
+        },
+        {
+          id: 'changes',
+          title: 'What does JobDeputy change in my résumé?',
+          answer: [
+            'Three things only: your summary, your skills list, and the bullets under each role.',
+            'Your employers, job titles, dates, schools and degrees stay exactly as they are in your résumé.',
+          ],
+        },
+        {
+          id: 'true',
+          title: 'How does it keep my résumé true?',
+          answer: [
+            'The AI writes a draft, and then plain code checks that draft against your own résumé. A draft is thrown away if it:',
+          ],
+          points: [
+            'has a number your résumé doesn’t have, such as a made-up result or years of experience;',
+            'has a link or an email address your résumé doesn’t have;',
+            'lists a skill, or uses a keyword from the job, that nothing you have done shows;',
+            'repeats a keyword over and over.',
+          ],
+        },
+        {
+          id: 'skills',
+          title: 'What if I have a skill my résumé doesn’t mention?',
+          answer: [
+            'JobDeputy lists the keywords a job asks for that your résumé is missing. Mark one “I have this” only if it is true, and it is used from then on.',
+          ],
+        },
+        {
+          id: 'score',
+          title: 'What is the ATS match score?',
+          answer: [
+            'A percentage for each job: how much of what the posting asks for your résumé shows. Code works it out, not the AI, so the same résumé and job always get the same score.',
+            'JobDeputy shows the score of your own résumé and of the tailored one side by side. Many jobs can’t honestly reach a high score, because a posting may ask for skills you don’t have. JobDeputy says so rather than padding your résumé, and you can still apply.',
+          ],
+        },
+        {
+          id: 'each',
+          title: 'Is it one résumé for every job?',
+          answer: [
+            'One for each company. JobDeputy keeps the roles that fit you best at a company, up to 3, and writes one version of your résumé for them. A cover letter is written for one job at a time.',
+          ],
+        },
+        {
+          id: 'how',
+          title: 'How do I tailor mine?',
+          answer: [
+            'In JobDeputy, open a job in Matches and choose Tailor résumé. You get a version to preview and to download as a PDF or a Word file.',
+            'Or ask your AI assistant. Its draft goes through the same checks, and is used only once you choose it. To connect one, see {claudeGuide}.',
+          ],
+          examples: ['Tailor my résumé for the job at Acme.', 'Write a cover letter for it.'],
+        },
+        {
+          id: 'ats',
+          title: 'Will an ATS read the file?',
+          answer: [
+            'The tailored résumé is laid out in one plain template made for applicant tracking systems.',
+            'To check a résumé you already have, use the {atsChecker}.',
+          ],
+        },
+        {
+          id: 'data',
+          title: 'Who reads my résumé?',
+          answer: [
+            'JobDeputy’s own AI model, or your own AI provider if you add your key. JobDeputy never sells your data, uses it for advertising, or uses it to train AI models.',
+            'The {privacy} has the details.',
+          ],
+        },
+        {
+          id: 'account',
+          title: 'Can I try it now?',
+          answer: [
+            'You need a JobDeputy account. JobDeputy is in a private beta, and sign-up is by invitation only for now.',
           ],
         },
       ],
