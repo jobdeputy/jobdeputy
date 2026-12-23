@@ -24,8 +24,10 @@ export const heroEdgeClass =
 
 // A soft radial gradient, not a blurred shape: a blur filter on shapes this large was too heavy for
 // Safari to draw while they drift (#778: the iPhone tests timed out on CI waiting for the page).
+// Phones keep them still: drifting them behind every section was more than Safari on a phone
+// could draw alongside the film and the demos (#778).
 const WASH =
-  'pointer-events-none absolute -z-10 will-change-transform motion-reduce:animate-none! motion-reduce:[animation:none]!';
+  'pointer-events-none absolute -z-10 max-sm:[animation:none]! sm:will-change-transform motion-reduce:animate-none! motion-reduce:[animation:none]!';
 
 /** Flow's washes: where, which colour, which drift, its length and how far into it each starts. */
 const FLOW_WASHES: readonly [string, string, string, number, number][] = [
