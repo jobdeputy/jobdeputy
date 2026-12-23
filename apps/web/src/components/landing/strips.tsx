@@ -43,7 +43,7 @@ export function IntegrationsStrip() {
       {/* The apps first, answering "any AI?"; the chat under them plays one of these asks. */}
       <LogoMarquee
         reverse
-        className="mb-4 max-w-[1100px] [--marquee-duration:56s] sm:[--marquee-duration:48s]"
+        className="-mb-3 max-w-[1100px] [--marquee-duration:56s] sm:[--marquee-duration:48s]"
         label={integrations.asksLabel}
         items={integrations.asks.map(({ app, ask }) => {
           // The same logo the chat window shows for this app, where the chat demo has one.

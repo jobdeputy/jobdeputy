@@ -96,4 +96,15 @@ describe('App (landing sections)', () => {
     for (const edge of edges)
       expect(edge).not.toMatch(/^(rgb\((0|13|27), (0|13|26), (0|13|24)\)|#0d0d0d|#000000)$/i);
   });
+
+  it('lets the strips’ chip shadows fade out instead of ending in a hard line', async () => {
+    await renderApp();
+    for (const strip of document.querySelectorAll('[class*="group/marquee"]')) {
+      // Clipped (overflow hidden), so it needs room below for an 8px-offset, 22px shadow.
+      expect(strip.className).toContain('pb-9');
+      // …pulled back by a negative margin, so the sections keep their spacing.
+      expect(strip.className).toMatch(/(^|\s)-mb-\d+(\s|$)/);
+      expect(strip.className).not.toMatch(/(^|\s)py-2(\s|$)/);
+    }
+  });
 });

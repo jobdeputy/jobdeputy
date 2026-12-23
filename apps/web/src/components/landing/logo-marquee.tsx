@@ -133,7 +133,9 @@ export function LogoMarquee({
     <div
       ref={strip}
       className={cn(
-        'group/marquee relative mx-auto w-full max-w-[1392px] overflow-hidden py-2 [mask-image:linear-gradient(to_right,transparent,black_10%,black_90%,transparent)]',
+        // Room for the chips' shadows to fade out (pulled back by margins, so the layout is as with
+        // py-2): clipped close, they ended in a hard line that read as a section's edge.
+        'group/marquee relative mx-auto -mt-3 -mb-7 w-full max-w-[1392px] overflow-hidden pt-5 pb-9 [mask-image:linear-gradient(to_right,transparent,black_10%,black_90%,transparent)]',
         className,
       )}
     >
