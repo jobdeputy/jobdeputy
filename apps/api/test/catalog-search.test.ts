@@ -664,6 +664,56 @@ describe('the catalog search (#608)', () => {
     expect(await found('software engineering manager')).toEqual(['8']);
   });
 
+  it('finds a role posted under another name (#864)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Help Desk Technician' }),
+          line('2', { title: 'IT Support Specialist' }),
+          line('3', { title: 'Senior IT Support Engineer' }),
+          line('4', { title: 'Network Technician' }),
+          line('5', { title: 'Product Designer' }),
+          line('6', { title: 'UX Designer' }),
+          line('7', { title: 'AI Engineer' }),
+          line('8', { title: 'Offensive Security Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string, excludeKeywords: string[] = []) =>
+      ids(
+        await search({
+          country: 'US',
+          query,
+          wanted: {
+            roles: [],
+            skills: [],
+            search: {
+              locations: [],
+              workplace: [],
+              employmentTypes: [],
+              seniority: [],
+              excludeKeywords,
+            },
+          },
+        }),
+      );
+    // The title with the words asked for comes first.
+    for (const query of [
+      'help desk technician',
+      'Helpdesk Technicians',
+      'help desk technician jobs',
+    ])
+      expect(await found(query), query).toEqual(['1', '2', '3']);
+    expect(await found('senior help desk technician')).toEqual(['3']);
+    expect(await found('help desk technician', ['engineer'])).toEqual(['1', '2']);
+    expect(await found('UX designer')).toEqual(['6', '5']);
+    expect(await found('AI/ML engineer')).toEqual(['7']);
+    expect(await found('pentester')).toEqual(['8']);
+    // More than the role is asked for, or no such role.
+    expect(await found('help desk technician Boeing')).toEqual([]);
+    expect(await found('network technician')).toEqual(['4']);
+  });
+
   it('finds an employer however its name is typed (#835)', async () => {
     const { search } = searcher(
       published({

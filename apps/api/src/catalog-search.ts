@@ -13,6 +13,7 @@ import {
   type FilterJob,
   type FilterProfile,
   type FilterSearch,
+  hasOtherNames,
   isInPlace,
   isOpenRemotely,
   jobFilter,
@@ -450,6 +451,28 @@ const NO_SETTINGS: FilterSearch = {
   excludeKeywords: [],
 };
 
+/**
+ * #864: the jobs of the role typed that go by its other names: "Help Desk Technician" finds "IT Support
+ * Specialist", as the same role saved does. Undefined when the words are no such role. A level typed
+ * beside it stays asked for in the title.
+ */
+function byOtherName(
+  typed: string,
+  excludeKeywords: string[],
+): ((have: Kept) => boolean) | undefined {
+  const words = withoutLinks(typed).split(' ');
+  const title = words.filter((word) => !isNoField(word)).join(' ');
+  if (!hasOtherNames(title)) return undefined;
+  const beside = plainWords(words.filter(isNoField).join(' '));
+  const isRole = jobFilter({
+    roles: [{ roleId: 'typed', title, altTitles: [], seniority: [], exclude: [], priority: 50 }],
+    skills: [],
+    search: { ...NO_SETTINGS, excludeKeywords },
+  });
+  return ({ job, facts, title: own, plain }) =>
+    holdsPlain(plain?.title ?? own, beside) && isRole({ ...job, ...facts }).state === 'candidate';
+}
+
 const LINK = /^https?:\/\//i;
 
 function kept(line: SnapshotLine): Kept | undefined {
@@ -686,7 +709,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // #840: "data science" is a data scientist's too: that search is read as well.
     const doer = whoDoes(typed);
     const doing = doer === undefined ? undefined : reader(doer);
-    const hasWords = (have: Kept) => asTyped.hasWords(have) || doing?.hasWords(have) === true;
+    const isAlsoCalled = byOtherName(typed, search.wanted?.search?.excludeKeywords ?? []);
+    const hasWords = (have: Kept) =>
+      asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
     const places = asked.some((place) => place.length === 0) ? [] : asked;
