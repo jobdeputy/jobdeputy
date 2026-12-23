@@ -689,3 +689,10 @@ describe('two places (#940)', () => {
     expect(readWish(typed, ['US']).understood?.place ?? '').not.toMatch(/ or /);
   });
 });
+
+it('reads an H-1B transfer as sponsorship (#942)', () => {
+  expect(readWish('software engineer h1b transfer', ['US'])).toMatchObject({
+    call: { query: 'software engineer', sponsor: 'sponsors' },
+  });
+  expect(readWish('software engineer no h1b transfer', ['US']).understood).toBeUndefined();
+});

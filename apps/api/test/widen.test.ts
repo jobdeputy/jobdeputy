@@ -181,3 +181,32 @@ describe('widened (#925)', () => {
     expect(widened(typed)).toBeUndefined();
   });
 });
+
+describe('a field of study, and what a job is not (#942)', () => {
+  it.each([
+    ['computer science jobs', 'software developer'],
+    ['jobs for computer science majors', 'software developer'],
+    ['remote coding jobs', 'remote software developer'],
+    ['software engineer not remote', 'software engineer onsite'],
+    ['software engineer visa transfer', 'software engineer visa sponsorship'],
+    ['software engineer h1b transfer', 'software engineer visa sponsorship'],
+    ['software engineer green card sponsorship', 'software engineer visa sponsorship'],
+    ['high paying software engineer', 'software engineer'],
+    ['six figure tech jobs', 'tech jobs over 100k'],
+    ['remote software engineer worldwide', 'remote software engineer'],
+    ['software engineer walk in interview', 'software engineer'],
+  ])('reads "%s" as "%s"', (typed, line) => {
+    expect(widened(typed)).toBe(line);
+  });
+
+  it.each([
+    'medical coding jobs',
+    'computer science teacher',
+    'software engineer night shift',
+    'software engineer no travel',
+    'walk-in clinic nurse',
+    'green card paralegal',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed)).toBeUndefined();
+  });
+});
