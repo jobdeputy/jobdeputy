@@ -10,6 +10,8 @@ describe('readWish (#890)', () => {
     ['Jr. developer', 'developer', { level: 'junior' }],
     ['software engineer with visa sponsorship', 'software engineer', { sponsor: 'sponsors' }],
     ['h1b software engineer', 'software engineer', { sponsor: 'sponsors' }],
+    ['software engineer visa sponsorship required', 'software engineer', { sponsor: 'sponsors' }],
+    ['H1B sponsorship available data analyst', 'data analyst', { sponsor: 'sponsors' }],
     ['software engineer H1B visa', 'software engineer', { sponsor: 'sponsors' }],
     ['software engineer need H-1B visa sponsorship', 'software engineer', { sponsor: 'sponsors' }],
     [
@@ -44,6 +46,10 @@ describe('readWish (#890)', () => {
     ['software engineer in Bengaluru, Karnataka, India', 'IN', ['Bengaluru'], 'Bengaluru'],
     // Virginia's too: no one state is picked.
     ['software engineer in Bangalore, Karnataka', 'IN', ['Bangalore', 'Bengaluru'], 'Bengaluru'],
+    ['software engineer in Charlotte, North Carolina', 'US', ['Charlotte, NC'], 'Charlotte'],
+    ['software engineer Buffalo, New York', 'US', ['Buffalo, NY'], 'Buffalo'],
+    ['software engineer in Chennai, Tamil Nadu, India', 'IN', ['Chennai'], 'Chennai'],
+    ['software engineer - San Francisco', 'US', ['San Francisco'], 'San Francisco'],
     ['software engineer in Arlington USA', 'US', ['Arlington'], 'Arlington'],
     ['software engineer in LA', 'US', ['Los Angeles'], 'Los Angeles'],
     ['software engineer near DC', 'US', ['near DC'], 'DC'],
@@ -97,6 +103,8 @@ describe('readWish (#890)', () => {
     'software engineer no visa sponsorship',
     'software engineer no H1B visa sponsorship',
     'software engineer without H1B',
+    'software engineer visa sponsorship not required',
+    'software engineer visa sponsorship is not available',
     'software engineer not requiring visa sponsorship',
     'software engineer not offering visa sponsorship',
     'software engineer no need for visa sponsorship',

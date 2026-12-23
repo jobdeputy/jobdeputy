@@ -27,10 +27,11 @@ const REMOTE =
 const JUNIOR = /(?<!\b(?:not|no|non)[ -])\b(?:entry[ -]level|early[ -]career|junior|jr)\b\.?/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
-  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
+  /(?<!\b(?:no|not|non|without|don['’]?t|doesn['’]?t)[ -](?:(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing))(?: for)? )?(?:h-?1b )?)(?:\b(?:with|offer(?:s|ing)?|need(?:s|ing)?|requir(?:es?|ing)) )?\b(?:h-?1b(?: visa)?(?: sponsor(?:ship|s)?)?|visa sponsor(?:ship|s)?)\b(?: (?:required|needed|available|provided|offered)\b)?(?! (?:is )?(?:not|(?:un)?available|required|needed|provided|offered)\b)(?! (?:(?:visa|sponsor\w*) ){0,2}(?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)/i;
 /** The most words of a place: "in Salt Lake City, UT, United States". */
 const PLACE_WORDS = 6;
 const COUNTRY_WORDS = 3;
+const STATE_WORDS = 3;
 /** What people type for a city. "LA" is Louisiana's code too, but not in what a person types. */
 const SHORT: Readonly<Record<string, string>> = { sf: 'San Francisco', la: 'Los Angeles' };
 /** States' codes that are also words of the work: "in OR" (operating room), "in HR", "in ML". */
@@ -120,18 +121,22 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
     const asked = first.whole || isAlsoState ? [said] : [...new Set([said, first.name])];
     return { ...first, sure: false, asked };
   }
-  const state = words.pop() ?? '';
-  const city = spaced(words.join(' '));
-  const cities = (PLACES.get(placeKey(city)) ?? []).filter(
-    ({ country, region, whole }) =>
-      !whole && region !== undefined && regionNamed(country, state) === region,
-  );
-  const [one] = ofOneCountry(cities, home);
-  if (!one) return undefined;
-  const asked = [...new Set([city, one.name])].map((name) =>
-    one.country === 'US' ? `${name}, ${one.region}` : name,
-  );
-  return { ...one, sure: true, asked };
+  // Its state after it, in full or as a code: "Charlotte, North Carolina".
+  for (let n = Math.min(STATE_WORDS, words.length - 1); n > 0; n--) {
+    const state = words.slice(-n).join(' ');
+    const city = spaced(words.slice(0, -n).join(' '));
+    const cities = (PLACES.get(placeKey(city)) ?? []).filter(
+      ({ country, region, whole }) =>
+        !whole && region !== undefined && regionNamed(country, state) === region,
+    );
+    const [one] = ofOneCountry(cities, home);
+    if (!one) continue;
+    const asked = [...new Set([city, one.name])].map((name) =>
+      one.country === 'US' ? `${name}, ${one.region}` : name,
+    );
+    return { ...one, sure: true, asked };
+  }
+  return undefined;
 }
 
 /**
@@ -173,7 +178,7 @@ function endingPlace(
   const words = text.split(' ');
   // The longest first: "New York" before "York". A word at least stays.
   for (let n = Math.min(PLACE_WORDS, words.length - 1); n > 0; n--) {
-    const said = words.slice(-n).join(' ');
+    const said = spaced(words.slice(-n).join(' '));
     const before = words.slice(0, -n);
     // "Near Seattle" and "Greater Seattle" are the cities around it too.
     let around = /^greater$/i.test(before.at(-1) ?? '');
