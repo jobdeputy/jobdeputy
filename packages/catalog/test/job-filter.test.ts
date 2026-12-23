@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createClassifier, FIELD_PACKS, isCountryPlace } from '../src/classify/index.js';
 import {
   askedPlace,
+  askedPlaces,
   countryInText,
   type FilterJob,
   type FilterProfile,
   type FilterRole,
   type FilterSearch,
   filterJob,
+  isInPlace,
   levelFit,
   OTHER_NAMES,
   payMeets,
@@ -950,6 +952,81 @@ describe('code filter: a saved city (#770)', () => {
         'candidate title_match',
       );
     }
+  });
+});
+
+describe('askedPlaces (#811)', () => {
+  const finds = (text: string, city: string, region: string) =>
+    askedPlaces(text, 'US').some((place) =>
+      isInPlace({ text: `${city}, ${region}`, city, region, country: 'US' }, place),
+    );
+  it.each([
+    ['SF', 'San Francisco', 'CA'],
+    ['SF, CA', 'San Francisco', 'CA'],
+    ['Bay Area', 'San Francisco', 'CA'],
+    ['the Bay Area', 'Mountain View', 'CA'],
+    ['San Francisco Bay Area, CA', 'Oakland', 'CA'],
+    ['Silicon Valley', 'Sunnyvale', 'CA'],
+    ['Greater Seattle', 'Bellevue', 'WA'],
+    ['Seattle metro area', 'Seattle', 'WA'],
+    ['near Seattle, WA', 'Redmond', 'WA'],
+    ['in Seattle', 'Seattle', 'WA'],
+    ['DFW', 'Plano', 'TX'],
+    ['Dallas-Fort Worth area', 'Fort Worth', 'TX'],
+    ['RTP', 'Durham', 'NC'],
+    ['Greater New York', 'New York', 'NY'],
+    ['Atlanta metro', 'Atlanta', 'GA'],
+    ['in Texas', 'Austin', 'TX'],
+    ['Seattle, WA area', 'Bellevue', 'WA'],
+    ['Boston, MA metro area', 'Cambridge', 'MA'],
+    ['SF, CA area', 'San Francisco', 'CA'],
+    ['LA area', 'Los Angeles', 'CA'],
+    ['Greater LA', 'Los Angeles', 'CA'],
+    ['NY metro', 'New York', 'NY'],
+    ['near LA', 'Los Angeles', 'CA'],
+    ['near SF', 'Oakland', 'CA'],
+    ['in TX', 'Austin', 'TX'],
+    ['in LA', 'New Orleans', 'LA'],
+    ['LA, CA', 'Los Angeles', 'CA'],
+    ['LA area, CA', 'Los Angeles', 'CA'],
+    ['Greater LA, CA', 'Los Angeles', 'CA'],
+    ['LA, CA area', 'Los Angeles', 'CA'],
+    ['NY metro, NY', 'New York', 'NY'],
+    ['near ME', 'Portland', 'ME'],
+    ['in LA, CA', 'Los Angeles', 'CA'],
+    ['in NY, NY', 'New York', 'NY'],
+    ['Seattle, Washington area', 'Bellevue', 'WA'],
+    ['Boston, Massachusetts metro area', 'Cambridge', 'MA'],
+    ['Austin, Texas area', 'Austin', 'TX'],
+  ])('"%s" finds a job in %s, %s', (text, city, region) => {
+    expect(finds(text, city, region)).toBe(true);
+  });
+
+  it.each([
+    ['Seattle', 'Bellevue', 'WA'],
+    ['in Seattle', 'Bellevue', 'WA'],
+    ['San Francisco', 'Oakland', 'CA'],
+    ['Bay Area', 'Newark', 'NJ'],
+    ['Bay Area', 'Dublin', 'OH'],
+    ['DFW', 'Arlington', 'VA'],
+    ['Silicon Valley', 'San Francisco', 'CA'],
+    ['Seattle area, OR', 'Seattle', 'WA'],
+    ['LA', 'Los Angeles', 'CA'],
+    ['near LA', 'New Orleans', 'LA'],
+    ['NY metro', 'Buffalo', 'NY'],
+    ['NY metro, NY', 'Buffalo', 'NY'],
+    ['near me', 'Portland', 'ME'],
+    ['around me', 'Portland', 'ME'],
+    ['Near Me', 'Portland', 'ME'],
+  ])('"%s" finds no job in %s, %s', (text, city, region) => {
+    expect(finds(text, city, region)).toBe(false);
+  });
+
+  it('reads any other place as `askedPlace` does, and US areas only in the US', () => {
+    for (const text of ['Seattle, WA', 'Texas', 'NYC', 'Austin TX', 'USA'])
+      expect(askedPlaces(text, 'US')).toEqual([askedPlace(text, 'US')]);
+    expect(askedPlaces('SF', 'GB')).toEqual([askedPlace('SF', 'GB')]);
+    expect(askedPlaces('Greater London', 'GB')).toContainEqual({ country: 'GB', city: 'London' });
   });
 });
 

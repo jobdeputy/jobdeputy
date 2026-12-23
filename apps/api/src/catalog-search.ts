@@ -9,7 +9,7 @@ import {
   textRefusesSponsorship,
 } from '@jobdeputy/catalog';
 import {
-  askedPlace,
+  askedPlaces,
   type FilterJob,
   type FilterProfile,
   type FilterSearch,
@@ -484,7 +484,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       places.length === 0
         ? []
         : listed(search.place).flatMap((place) =>
-            wantedCountries.map((country) => askedPlace(place, country)),
+            wantedCountries.flatMap((country) => askedPlaces(place, country)),
           );
     const inPlace = (have: Kept) =>
       places.length === 0 ||
