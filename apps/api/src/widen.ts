@@ -94,8 +94,18 @@ const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VI
 const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #942: a field of study, or what is done all day, for the job itself. */
-const CODING_JOBS =
-  /(?<!\b(?:no|not|non|without)[ -])\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|(graduates?|grads?))|computer science|coding|programming))\b/gi;
+const STUDY = '(?:computer science|comp sci|cs)';
+const CODING = '(?:computer )?(?:coding|programming)';
+const JOBS = '(?:jobs?|roles?|positions?|careers?)';
+const GRADS = '(?:(?:recent|new|fresh) )?(?:graduates?|grads?)';
+const CODING_JOBS = new RegExp(
+  `(?<!\\b(?:no|not|non|without)[ -](?:computer )?)\\b(?:${[
+    `${STUDY} (?<young>${GRADS}) ${JOBS}`,
+    `(?:${STUDY}(?: (?:majors?|students?|degree))?|${CODING}) (?:${JOBS}|(?<intern>intern(?:ship)?s?))`,
+    `(?:${JOBS}|(?<interns>internships?)) (?:for|in|with) (?:an? )?(?:(?<fresh>recent|new|fresh) )?(?:${STUDY}(?: (?:majors?|degree|(?<grads>graduates?|grads?)(?: students?)?|students?))?|${CODING})`,
+  ].join('|')})\\b`,
+  'gi',
+);
 /** Never just left out: the jobs found would be the ones not wanted. */
 const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b/gi;
 /** A visa another employer takes over, and the step after it. */
@@ -160,9 +170,11 @@ export function widened(query: string, home: readonly string[] = []): string | u
   const isSixFigures = take(SIX_FIGURES);
   // Before "grads" goes, which is the level: "jobs for CS grads".
   if (!OTHER_TRADE.test(line)) {
-    line = line.replace(CODING_JOBS, (_, grads?: string) =>
-      grads ? 'software developer graduate' : 'software developer',
-    );
+    line = line.replace(CODING_JOBS, (...said) => {
+      const { young, intern, interns, fresh, grads } = said.at(-1) as Record<string, string>;
+      if (intern || interns) return 'software developer internship';
+      return young || fresh || grads ? 'software developer graduate' : 'software developer';
+    });
   }
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
