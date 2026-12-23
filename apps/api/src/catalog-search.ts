@@ -324,6 +324,31 @@ function plainAsked(query: string): PlainAsked {
     alone,
   };
 }
+/** #840: a kind of work, after its field, and who does it. "Risk management" is no such work. */
+const WORK: readonly (readonly [RegExp, string])[] = [
+  [
+    /^(?:software|data|network|security|cloud|platform|infrastructure|systems?|quality|site reliability|reliability|machine learning|ml|ai|devops|test|automation|embedded|firmware|hardware|robotics|frontend|backend) engineering$/,
+    'engineer',
+  ],
+  [
+    /^(?:software|web|mobile|ios|android|game|application|app|frontend|backend|full stack|fullstack) development$/,
+    'developer',
+  ],
+  [/^(?:product|program|project) management$/, 'manager'],
+  [/^data science$/, 'scientist'],
+  [/^(?:data|business|systems?|security) (?:analysis|analytics)$/, 'analyst'],
+  [/^(?:product|ux|ui|web|graphic|user experience|user interface) design$/, 'designer'],
+  [/^(?:systems?|network|database|linux) administration$/, 'administrator'],
+];
+/** "senior data science jobs": the level stays asked for. Undefined when no such work is asked for. */
+function whoDoes(query: string): string | undefined {
+  const words = withoutLinks(query).toLowerCase().split(' ');
+  const from = words.findIndex((word) => !NO_FIELD.has(word));
+  if (from < 0 || / of /i.test(query)) return undefined;
+  const work = words.slice(from).join(' ');
+  const as = WORK.find(([names]) => names.test(work))?.[1];
+  return as && [...words.slice(0, -1), as].join(' ');
+}
 const unlinked = (words: readonly string[]): string[] => words.filter((word) => !LINKS.has(word));
 /** One word, give or take its ending: "engineer" and "engineering", but not "data" and "datacenter". */
 const sameWord = (have: string, asked: string): boolean => {
@@ -600,6 +625,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (!asked.alone && holdsPlain(have.plain?.[where] ?? [], asked.words));
     const isPlain = (have: Kept, where: 'title' | 'text') =>
       plain.words.length > 0 && readsPlain(have, where, plain);
+    // #840: "data science" is a data scientist's too.
+    const doer = whoDoes(typed);
+    const doing = doer === undefined ? undefined : plainAsked(doer);
     // #835: each employer's name is compared once a search; the other words are the title's.
     const typedWords = searchWords(withoutLinks(typed));
     const besideNames = new Map<string, PlainAsked | undefined>();
@@ -667,6 +695,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       holds(have.text, words) ||
       isPlain(have, 'text') ||
       isAtEmployer(have) ||
+      (doing !== undefined && readsPlain(have, 'title', doing)) ||
       inOther(have, true, ({ at }) => {
         const title = SPELLINGS[at]?.(have.job.title) ?? have.job.title;
         return judgeOther[at]?.({ title, locations: [] }).state !== 'not_relevant';
