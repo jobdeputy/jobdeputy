@@ -1,4 +1,4 @@
-import { TEMPORARY_WORK } from './catalog-search.js';
+import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
@@ -124,12 +124,14 @@ const SCHEME_JOINED = new RegExp(
   `(?:,? (?:or|and|&) | ?/ ?|, ?| )?${SCHEME}(?:(?:,? (?:or|and|&) | ?/ ?)(?! ))?`,
   'gi',
 );
-/** A contract, then: "not permanent", "non-permanent". */
-const NOT_PERMANENT =
-  /,? ?\b(?:not|no|non)[ -](?:an? )?(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|contracts?)\b)?(?! residen)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const CONTRACT_WORK =
   '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
+/** A contract, then: "not permanent", "non-permanent". */
+const NOT_PERMANENT = new RegExp(
+  `,? ?\\b(?:not|no|non)[ -](?:an? )?(?:permanent|perm)\\b(?: (?:jobs?|roles?|positions?|contracts?(?! ${CONTRACT_WORK}))\\b)?(?! residen)`,
+  'gi',
+);
 const PERMANENT = new RegExp(
   [
     '(?:,? ?\\b(?:(?:looking|searching) for|must be|on|as|for|in)(?: an?)? | ?/ ?|,? (?:or|and|-|–) |,? ?)\\b(?:permanent|perm)\\b',
@@ -238,9 +240,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
   const isNew = [isScheme, take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
-  const isContract =
-    takeAsked(HIRED_AS, ON_CONTRACT) ||
-    (isNotPermanent && !/\b(?:contract|fixed[- ]term)\b/i.test(line));
+  const isContract = takeAsked(HIRED_AS, ON_CONTRACT) || (isNotPermanent && !CONTRACT.test(line));
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
       PROGRAMMER,

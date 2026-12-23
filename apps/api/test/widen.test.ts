@@ -289,6 +289,8 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer Portland OR graduate scheme', 'software engineer Portland OR entry level'],
     ['software engineer contract, not permanent', 'software engineer contract'],
     ['non-permanent software engineer', 'software engineer contract'],
+    ['non-permanent contract manager', 'contract manager contract'],
+    ['contract manager, not permanent', 'contract manager contract'],
     ['software engineer for green card holders', 'software engineer'],
     ['full time permanent jobs in London', 'full time jobs in London'],
     ['remote permanent jobs in London', 'remote jobs in London'],
