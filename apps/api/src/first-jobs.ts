@@ -39,6 +39,7 @@ import {
 import { respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { readWish, type Understood } from './typed-wish.js';
+import { widened } from './widen.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -275,17 +276,24 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           };
         };
         const found = await answer(asked.data.query);
-        // #902: only a search that finds nothing is read as misspelled.
-        const right = found.total === 0 ? respelled(asked.data.query) : undefined;
-        if (right === undefined) return json(200, found);
-        const again = await answer(right);
-        if (again.total === 0) return json(200, found);
-        const { call } = readWish(right, home);
-        const query = call.query ?? call.titles?.join(' or ');
-        return json(200, {
-          ...again,
-          understood: { ...again.understood, query },
-        });
+        if (found.total > 0) return json(200, found);
+        // #902: only a search that finds nothing is read as misspelled; then (#925) without the
+        // words no job lists.
+        const right = respelled(asked.data.query);
+        // The words as typed too: "Exxon Mobil" is no misspelling.
+        const lines = [right, right && widened(right), widened(asked.data.query)];
+        for (const line of new Set(lines)) {
+          if (line === undefined) continue;
+          const again = await answer(line);
+          if (again.total === 0) continue;
+          const { call } = readWish(line, home);
+          const query = call.query ?? call.titles?.join(' or ');
+          return json(200, {
+            ...again,
+            understood: { ...again.understood, ...(query ? { query } : {}) },
+          });
+        }
+        return json(200, found);
       }
       default:
         return problem(404, 'Not found', { requestId });

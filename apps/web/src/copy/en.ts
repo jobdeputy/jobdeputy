@@ -109,7 +109,7 @@ export const en = {
       },
       coverLetter: {
         name: 'Cover letter',
-        line: 'A first draft from your résumé and the job post: your own lines, nothing made up.',
+        line: 'A first draft from the job post, and your résumé if you add it: your own lines, nothing made up.',
         steps: [
           'Reading the job post',
           'Finding the skills they ask for on your résumé',
@@ -1394,15 +1394,20 @@ export const en = {
       none: 'No open jobs for “{words}” right now. Try other words, or paste a company’s careers page.',
       /** Some of the jobs held couldn't be read. */
       partial: 'Some jobs couldn’t be read just now, so there may be more.',
+      /** #919: the words typed found nothing, and these, with the spelling put right, did. */
+      corrected: 'Showing jobs for “{corrected}”. You typed “{words}”.',
       /** #890: what was read out of the words typed; {list}: "Remote · Junior · Seattle". */
       understood: 'Read as: {list}',
       /** Jobs whose text or employer's record says so, by the API's name for the filter. */
       sponsorNames: { sponsors: 'Sponsors visas' } as Record<string, string>,
-      /** What the person saved that the search used; {list}: "Remote, United States, senior". */
+      /** #919: the saved target roles searched for, when the words typed name no kind of work. */
+      roles: 'Searched for your target roles: {list}.',
+      moreRoles: '{list} and {count} more',
+      /** What else the person saved that the search used; {list}: "Remote, United States, senior". */
       filters: {
         line: 'Using your saved filters: {list}.',
         change: 'Change them',
-        pay: 'pay from {amount} {currency} a {period}',
+        pay: 'pay from {amount} {currency} {period}',
         without: 'without “{word}”',
         morePlaces: { one: '{count} more place', other: '{count} more places' },
         moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
@@ -3848,8 +3853,8 @@ export const en = {
         title: 'Places and pay',
         places: 'Places',
         pay: 'Lowest pay',
-        payValue: '{amount} {currency} a {period}',
-        payLabel: 'Lowest pay ({currency} a {period})',
+        payValue: '{amount} {currency} {period}',
+        payLabel: 'Lowest pay ({currency} {period})',
         payHint: 'Jobs that say they pay less are kept out. Leave it empty for any pay.',
         payInvalid: 'Enter the pay as a number, such as 120000.',
         defaultCurrency: 'USD',
@@ -3879,7 +3884,10 @@ export const en = {
         internship: 'Internship',
         temporary: 'Temporary',
       } as Record<string, string>,
-      periods: { year: 'year', month: 'month', hour: 'hour' } as Record<string, string>,
+      /** What a pay is for, as `perPeriod` (copy/index.ts) says it. */
+      periods: { year: 'a year', month: 'a month', hour: 'an hour' } as Record<string, string>,
+      /** One newer than this page. */
+      otherPeriod: 'a {period}',
     },
     preferences: {
       title: 'Job preferences',
@@ -5364,13 +5372,13 @@ export const en = {
   },
   coverLetterPage: {
     /** The tab's title (App adds " · JobDeputy"). */
-    tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',
+    tabTitle: 'Free cover letter maker: a letter from the job post, no AI',
     metaDescription:
-      'Free cover letter maker. Your résumé and the job post become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
+      'Free cover letter maker. The job post, and your résumé if you add it, become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
     eyebrow: 'Free cover letter',
     titleLines: ['A cover letter in a minute.', 'True to your résumé.'],
     subline:
-      'Your deputy writes it from your résumé and the job post: the role, the skills they ask for, the lines that prove them. You finish it.',
+      'Your deputy writes it from the job post: the role and the skills they ask for. Add your résumé and it quotes your own lines that prove them. You finish it.',
     trust: ['Free', 'Stays on your device'],
     deputy: {
       idle: ['Hand me your résumé and the job.', 'Ready'],
@@ -5412,6 +5420,7 @@ export const en = {
         openingPost:
           'I am writing to apply for the {role} position at {company}, and I would welcome the chance to contribute.',
         current: 'In my current role as {title}, I work on much of what this position involves.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, my résumé shows that I {evidence}.',
         skillsListed: 'I also bring experience with {skills}.',
         gap: '{skill}',
@@ -5427,6 +5436,7 @@ export const en = {
           'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
         current:
           'Right now I work as {title}, and I enjoy exactly the kind of work this role describes.',
+        currentPlain: 'Right now I work as {title}.',
         skill: 'You’re looking for {skill}: I {evidence}.',
         skillsListed: 'I’m also at home with {skills}.',
         gap: '{skill}',
@@ -5439,6 +5449,7 @@ export const en = {
         opening: 'I’m applying for the {role} role at {company}.',
         openingPost: 'I’m applying for the {role} role at {company}.',
         current: 'I currently work as {title}.',
+        currentPlain: 'I currently work as {title}.',
         skill: 'For {skill}, I {evidence}.',
         skillsListed: 'I also work with {skills}.',
         gap: '{skill}',

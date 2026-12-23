@@ -39,6 +39,10 @@ const posts = (request: { mock: { calls: unknown[][] } }) =>
 const asks = (request: { mock: { calls: unknown[][] } }) =>
   request.mock.calls.map(([, path]) => String(path)).filter((p) => p.startsWith('/me/open-jobs'));
 
+/** #919: the "Read as" line with these words, whose parts are elements of their own. */
+const readAs = (words: string) =>
+  screen.getByText((_, each) => each?.tagName === 'P' && each.textContent === words);
+
 /** #875: what 23 open jobs of the fake's are headed. */
 const TITLE = '23 open jobs for “site reliability engineer”';
 const JOB = {
@@ -255,7 +259,7 @@ describe('Find jobs’ one box (#851)', () => {
       name: '23 open jobs for “remote data analyst”',
     });
     expect(asks(request)).toEqual(['/me/open-jobs?query=remote+data+analyst']);
-    const read = screen.getByText('Read as: Remote');
+    const read = readAs('Read as: Remote');
     const saved = screen.getByText(/^Using your saved filters: senior\./);
     expect(read.closest('[role="status"]')).toBeTruthy();
     for (const [a, b] of [
@@ -277,13 +281,128 @@ describe('Find jobs’ one box (#851)', () => {
     expect(screen.queryByText(/^Read as/)).toBeNull();
     type('data analyst in Seattle');
     press('Show open jobs');
-    expect(await screen.findByText('Read as: Seattle')).toBeTruthy();
-    expect(screen.getByText(/^Using your saved filters: senior\./)).toBeTruthy();
+    expect(await screen.findByText(/^Using your saved filters: senior\./)).toBeTruthy();
+    expect(readAs('Read as: Seattle')).toBeTruthy();
     type('junior data analyst in Seattle');
     press('Show open jobs');
-    expect(await screen.findByText('Read as: Junior · Seattle')).toBeTruthy();
+    await screen.findByRole('heading', {
+      name: '23 open jobs for “junior data analyst in Seattle”',
+    });
+    // Each part keeps the dot after it (a space that never breaks), so no line starts with one.
+    const line = readAs('Read as: Junior\u00a0· Seattle');
+    expect([...line.children].map((part) => part.textContent)).toEqual([
+      'Junior\u00a0·',
+      'Seattle',
+    ]);
     expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Change them' })).toBeNull();
+  });
+
+  it('says the spelling was put right, the box keeping the words typed (#919)', async () => {
+    const api = await open();
+    const request = vi.spyOn(api, 'request');
+    type('sofware enginer');
+    press('Show open jobs');
+    const count = await screen.findByRole('heading', {
+      name: '23 open jobs for “software engineer”',
+    });
+    const line = screen.getByText(
+      'Showing jobs for “software engineer”. You typed “sofware enginer”.',
+    );
+    expect(line.closest('[role="status"]')).toBeTruthy();
+    expect(count.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/^Read as/)).toBeNull();
+    expect(box().value).toBe('sofware enginer');
+    expect(asks(request)).toEqual(['/me/open-jobs?query=sofware+enginer']);
+    // The next search, spelled right, says nothing of it.
+    type('software engineer');
+    press('Show open jobs');
+    await waitFor(() => expect(screen.queryByText(/^Showing jobs for/)).toBeNull());
+    expect(await screen.findByRole('heading', { name: '23 open jobs for “software engineer”' }));
+  });
+
+  it('the spelling put right, with other parts read out of the words (#919)', async () => {
+    await open();
+    type('remote sofware enginer in Seattle');
+    press('Show open jobs');
+    await screen.findByRole('heading', { name: '23 open jobs for “software engineer”' });
+    expect(
+      screen.getByText(
+        'Showing jobs for “software engineer”. You typed “remote sofware enginer in Seattle”.',
+      ),
+    ).toBeTruthy();
+    expect(readAs('Read as: Remote\u00a0· Seattle')).toBeTruthy();
+  });
+
+  it('shows the words searched and typed as text, never as HTML (#919)', async () => {
+    await answering(() => ({ jobs: [JOB], total: 1, understood: { query: '<b>x</b> {words}' } }));
+    expect(
+      await screen.findByRole('heading', { name: '1 open job for “<b>x</b> {words}”' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Showing jobs for “<b>x</b> {words}”. You typed “nurse”.'),
+    ).toBeTruthy();
+  });
+
+  it('words that name no work: names the target roles searched, on their own line (#919)', async () => {
+    const api = await open();
+    const roles = () => screen.findByText(/^Searched for your target roles: /);
+    type('remote jobs');
+    press('Show open jobs');
+    // Nothing else saved was used: this line has the way to change them.
+    expect((await roles()).textContent).toBe(
+      'Searched for your target roles: Backend engineer. Change them',
+    );
+    expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Change them' }).getAttribute('href')).toBe(
+      '/profile#preferences',
+    );
+    expect(screen.getByRole('heading', { name: '23 open jobs for “remote jobs”' })).toBeTruthy();
+    for (const title of ['Data engineer', 'Platform engineer', 'Site reliability engineer']) {
+      await api.request('POST', '/me/roles', { title });
+    }
+    await saveLevel(api);
+    press('Show open jobs');
+    const saved = await screen.findByText(/^Using your saved filters: senior\./);
+    const line = await roles();
+    expect(line.textContent).toBe(
+      'Searched for your target roles: Backend engineer, Data engineer, Platform engineer and 1 more.',
+    );
+    // One way to change them, after the last of the lines, which keep their order.
+    const change = screen.getByRole('link', { name: 'Change them' });
+    expect(saved.contains(change)).toBe(true);
+    const read = readAs('Read as: Remote');
+    expect(read.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(saved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Words that name the work take the roles' place.
+    type('remote data analyst');
+    press('Show open jobs');
+    await screen.findByRole('heading', { name: '23 open jobs for “remote data analyst”' });
+    expect(screen.queryByText(/^Searched for your target roles/)).toBeNull();
+  });
+
+  it('names pay once: the pay typed takes the place of the saved one (#921)', async () => {
+    const api = await open();
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      locations: [],
+      workplace: [],
+      employmentTypes: [],
+      seniority: ['senior'],
+      excludeKeywords: [],
+      minSalary: { amount: 120000, currency: 'USD', period: 'year' },
+    });
+    type('data analyst');
+    press('Show open jobs');
+    await screen.findByText(/^Using your saved filters: senior, pay from 120,000 USD a year\./);
+    type('data analyst $150k in Seattle');
+    press('Show open jobs');
+    await screen.findByText(/^Using your saved filters: senior\./);
+    expect(readAs('Read as: pay from 150,000 USD a year\u00a0· Seattle')).toBeTruthy();
+    type('data analyst $45 an hour');
+    press('Show open jobs');
+    await screen.findByRole('heading', { name: '23 open jobs for “data analyst $45 an hour”' });
+    expect(readAs('Read as: pay from 45 USD an hour')).toBeTruthy();
   });
 
   it('no line about filters when none was used', async () => {

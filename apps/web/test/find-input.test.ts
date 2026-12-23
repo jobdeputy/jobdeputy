@@ -154,14 +154,23 @@ describe('what is in the box, told apart by plain rules (#851)', () => {
       'remote entry level software engineer in San Francisco with visa sponsorship',
       role,
     ],
+    // #919: twelve words.
+    [
+      'all of them, and pay',
+      'hybrid mid level contract data analyst in Seattle with visa sponsorship $150k',
+      role,
+    ],
+    ['fourteen short words', 'a b c d e f g h i j k l m n', role],
     // Not clear.
+    ['fifteen words', 'a b c d e f g h i j k l m n o', unsure],
+    ['few words, over 80 characters', `${'engineering '.repeat(6)}engineers`, unsure],
     ['two links', 'acme.com/jobs https://globex.example.com', links],
     ['two links on two lines', 'https://a.example.com\nhttps://b.example.com', links],
     ['two links and a few words', 'https://a.example.com or https://b.example.com', links],
     ['a site among words', 'acme.com careers', unsure],
     [
       'a sentence too long for a role',
-      'I would like a job that is near home and pays well',
+      'I would really like a job that is near my home and that pays well',
       unsure,
     ],
     ['two short lines', 'Engineer\nAcme', unsure],
