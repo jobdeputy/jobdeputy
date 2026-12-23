@@ -1080,6 +1080,32 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a hyphen in a word to leave out (#807)', () => {
+  it.each([
+    ['part-time', 'Behavior Technician, Part Time', true],
+    ['part-time', 'Part-Time Behavior Technician', true],
+    ['part time', 'Part-Time Behavior Technician', true],
+    ['on-site', 'DevOps Engineer (100% Onsite)', true],
+    ['on-site', 'DevOps Engineer (On Site)', true],
+    ['co-op', 'Software Engineer Co-op', true],
+    ['senior part-time nurse', 'Senior Part-Time Nurse', true],
+    ['senior part-time nurse', 'Senior Part Time Nurse', true],
+    ['non-profit part-time', 'Non-Profit Part-Time Coordinator', true],
+    ['part-time', 'Engineer, Real Time Parts', false],
+    ['on-site', 'Site Reliability Engineer', false],
+  ])('leaving out %j hides %j: %s', (word, title, hidden) => {
+    const p = profile({ roles: [], search: search({ excludeKeywords: [word] }) });
+    expect(filterJob(job(title), p).state).toBe(hidden ? 'not_relevant' : 'candidate');
+  });
+
+  it('reads a role’s own words to leave out the same way, and names the word as saved', () => {
+    const p = profile({ roles: [role({ exclude: ['Part-Time'] })] });
+    expect(verdict(job('Backend Engineer, Part Time'), p)).toBe(
+      'not_relevant excluded_word:part-time',
+    );
+  });
+});
+
 describe('a role’s other names (#794)', () => {
   const asked = (title: string, over: Partial<FilterRole> = {}) =>
     profile({ roles: [role({ title, ...over })] });
