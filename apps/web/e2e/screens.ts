@@ -453,13 +453,21 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsFollowUp,
   },
-  // #555: and its row, marked Follow up.
+  // #555: and its card, under Needs you, with Follow up today.
   {
     name: 'applications-due',
     path: '/',
     open: 'Get started free',
     still: true,
     steps: toApplicationsDue,
+  },
+  // #850: one in each group: a follow-up due, one ahead, and one rejected.
+  {
+    name: 'applications-groups',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsGroups,
   },
   // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
   {
@@ -1759,15 +1767,18 @@ async function toApplicationsEmpty(page: Page) {
 async function toApplications(page: Page) {
   await toMatchesApplied(page);
   await openTab(page, 'Applications');
-  const stage = page.getByRole('combobox', { name: 'Stage for Senior Backend Engineer at Acme' });
-  await stage.selectOption('interviewing');
+  await page
+    .getByRole('button', { name: 'Interviewing: stage for Senior Backend Engineer at Acme' })
+    .click();
   await page
     .getByRole('status')
     .filter({ hasText: 'Senior Backend Engineer at Acme: Interviewing.' })
     .waitFor({ state: 'attached' });
+  // To the end: the bar with Undo in its own place, under the last card.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 }
 
-/** #125: the résumé tailored, the job applied to, then Applications: its row's Sent with. */
+/** #125: the résumé tailored, the job applied to, then Applications: what its card says was sent. */
 async function toApplicationsSent(page: Page) {
   await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
   const employer = page.waitForEvent('popup');
@@ -1829,7 +1840,49 @@ async function toApplicationsDue(page: Page) {
   await toApplicationsFollowUp(page);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  await page.getByRole('table').getByText('Follow up', { exact: true }).waitFor();
+  await page
+    .getByRole('button', { name: 'Follow up today: Senior Backend Engineer at Acme' })
+    .waitFor();
+}
+
+/** #850: three jobs applied to: one's follow-up due, one's a week ahead, one then rejected. */
+export async function toApplicationsGroups(page: Page) {
+  await toMatchesApplied(page);
+  for (const title of [
+    'Staff Software Engineer, Payments',
+    'Platform Engineer, Developer Experience',
+  ]) {
+    await page.getByRole('button', { name: title }).click();
+    const employer = page.waitForEvent('popup');
+    await page.getByRole('link', { name: /^Apply on the employer’s site/ }).click();
+    await (await employer).close();
+    await page.getByRole('button', { name: 'I applied' }).click();
+    await page.getByText(`${title} at Acme`).filter({ visible: true }).waitFor();
+  }
+  await openTab(page, 'Applications');
+  await page
+    .getByRole('button', { name: /^Follow up on .*: Senior Backend Engineer at Acme$/ })
+    .click();
+  const pane = page.getByRole('region', { name: 'Follow-up and contact' });
+  await pane.getByRole('button', { name: /^Edit the follow-up/ }).click();
+  await pane.getByLabel('Remind me on').fill('2026-11-25');
+  await pane.getByRole('button', { name: 'Save' }).click();
+  await pane.getByRole('button', { name: 'I followed up' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page
+    .getByRole('button', {
+      name: 'Rejected: stage for Staff Software Engineer, Payments at Acme',
+    })
+    .click();
+  await page.getByRole('heading', { name: 'Closed 1' }).waitFor();
+  await page
+    .getByRole('button', { name: 'Undo: Staff Software Engineer, Payments at Acme' })
+    .waitFor();
+  // Closed (the `applications` screen shows it), and from the top: a full-page shot would draw
+  // the bar and the pinned menu where the window was, over the cards.
+  await page.getByRole('button', { name: 'Close this message' }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 /** A link that could not be read, its reason beside it. */

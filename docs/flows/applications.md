@@ -116,22 +116,32 @@ sequenceDiagram
   API->>I: Query userId, newest appliedAt first, 50, keys only (eventually consistent)
   API->>J: BatchGetItem the page's jobs (consistent, summary fields); drop any back at new
   API-->>Web: jobs, nextCursor
-  Note over Web: the table in the server's order (More applications reads the next page)
+  Note over Web: a card each (#850), grouped by the browser: Needs you (a follow-up is due), Waiting, Closed,<br/>the server's order in each (More applications reads the next page; until the last one a count shows as "3+")
   Web->>API: PUT /me/jobs/{jobId}/stage {stage: interviewing, from: applied}
   alt changed meanwhile (another tab or device)
     API-->>Web: 404 / 409 stage-changed
     Note over Web: said in an alert; GET /me/applications again (the job as it is now, or gone)
   else saved
     API-->>Web: 200, the job
-    Note over Web: the row shows the stage saved, kept in its place (the order is by appliedAt);<br/>a row read later shows its own stage only if its stageAt is as new or newer
+    Note over Web: the card shows the stage saved, in its group now, and a line offers Undo<br/>(PUT …/stage back to the stage before, from the one saved);<br/>a card read later shows its own stage only if its stageAt is as new or newer
   end
 ```
 
 In Applications a stage moves between `applied`, `interviewing`, `offer`, `rejected` and `withdrawn` in any direction (a stage set by mistake can be put back). Back to `new` is only Matches' Undo.
 
-A row opens its job over the table (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied in place of applying. No new request or data: the pane reads what Matches' does.
+Each card (#850) shows the stage as steps (Applied, Interviewing, Offer, then Rejected or Withdrawn), each one press away, and **one next thing**, worked out in the browser from the stage and the follow-up day (`application-next.ts`; fixed sentences, no AI call):
 
-An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the row says *Follow up* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read: no email or other message is sent.
+| The application | Its group | Its next thing |
+|---|---|---|
+| Applied, the follow-up day has come | Needs you | *Follow up today* (opens the job at its follow-up) |
+| Applied, the day is ahead | Waiting | *Follow up on Dec 2* (opens the job at its follow-up) |
+| Applied with no reminder, or interviewing | Waiting | *Heard back? Update the stage* |
+| Offer | Waiting | *Reply to the offer when you’re ready* |
+| Rejected or withdrawn | Closed | none |
+
+A card's title opens its job over the list (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied in place of applying. No new request or data: the pane reads what Matches' does.
+
+An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the card says *Follow up today* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read: no email or other message is sent.
 
 ## Where the data is
 
@@ -139,7 +149,7 @@ An open application also has its follow-up and contact (#555). While the job is 
 |---|---|
 | A change to what it was sent with (#125) | `PUT /me/jobs/{jobId}/sent` (web only): another ready résumé of the company or letter for the job, or none; the job and both versions' marks in one transaction, audited `job.sent_changed` |
 | When to follow up, and the contact (#555) | `PUT /me/jobs/{jobId}/follow-up` (web only): `jobs` `followUp`, replaced whole over the one the person saw (409 `follow-up-changed` otherwise), audited `job.follow_up_changed` without the contact. `followUpDate` (`packages/shared`) gives the day: 7 days after the day they applied, in their time zone, unless the person set another, and none past the `applied` stage |
-| The files it was sent with, downloaded from Applications' Résumé sent column (#125) | `GET /me/tailorings/{appliedResumeId}`, `GET /me/cover-letters/{appliedCoverLetterId}`: 5-minute S3 links read on the click (404 when no longer kept) |
+| The files it was sent with, downloaded from its card in Applications (#125) | `GET /me/tailorings/{appliedResumeId}`, `GET /me/cover-letters/{appliedCoverLetterId}`: 5-minute S3 links read on the click (404 when no longer kept) |
 | The stage, when applied, the résumé and cover letter used | `jobs` item: `status`, `appliedAt`, `stageAt`, `appliedResumeId`, `appliedCoverLetterId`; the versions' `appliedJobIds` |
 | Applied jobs, newest first | `jobs` GSI `applied` (`userId`, `appliedAt`), keys only |
 | Who changed what | `audit` `job.stage_changed` (`from`, `stage`, `client`: `web` or `extension`, #54 PR D) |

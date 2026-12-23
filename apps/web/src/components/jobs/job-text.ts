@@ -51,15 +51,24 @@ export function dayWords(day: string): string {
   return DAY_UTC.format(Date.parse(`${day}T00:00:00Z`));
 }
 
-/** No year: a pick leaves Matches within 30 days. */
-const PICK_DAY = new Intl.DateTimeFormat(copy.locale, {
+const DAY_SHORT = new Intl.DateTimeFormat(copy.locale, {
   month: 'short',
   day: 'numeric',
   timeZone: 'UTC',
 });
 
-/** #551: the day a job was one of the daily top 3 ("Dec 20"); null if it never was. */
+/** #850: a calendar day (yyyy-mm-dd) in few words ("Dec 2"), with its year when not this one. */
+export function dayShort(day: string): string {
+  return day.startsWith(`${new Date().getFullYear()}-`)
+    ? DAY_SHORT.format(Date.parse(`${day}T00:00:00Z`))
+    : dayWords(day);
+}
+
+/**
+ * #551: the day a job was one of the daily top 3 ("Dec 20", no year: a pick leaves Matches within
+ * 30 days); null if it never was.
+ */
 export function pickedDay(job: Pick<JobSummary, 'pickedOn'>): string | null {
   const at = job.pickedOn ? Date.parse(`${job.pickedOn}T00:00:00Z`) : Number.NaN;
-  return Number.isNaN(at) ? null : PICK_DAY.format(at);
+  return Number.isNaN(at) ? null : DAY_SHORT.format(at);
 }

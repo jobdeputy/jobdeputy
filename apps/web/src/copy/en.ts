@@ -1929,19 +1929,24 @@ export const en = {
       more: 'More applications',
       loadingMore: 'Loading more…',
       moreFailed: 'More applications didn’t load. Press More applications to try again.',
-      columns: {
-        job: 'Job',
-        company: 'Company',
-        applied: 'Applied',
-        stage: 'Stage',
-        /** #125: the résumé and cover letter the job had when applied. */
-        sent: 'Résumé sent',
+      /** #850: on a card, before the day it was applied to. */
+      applied: 'Applied',
+      /** #850: the groups, each with its count ("3+" while older applications aren’t loaded). */
+      groups: { needsYou: 'Needs you', waiting: 'Waiting', closed: 'Closed' },
+      someCount: '{count}+',
+      /** #850: the one next thing on a card. */
+      next: {
+        due: 'Follow up today',
+        planned: 'Follow up on {date}',
+        /** No reminder to come: waiting for a reply, or in interviews. */
+        heard: 'Heard back? Update the stage',
+        offer: 'Reply to the offer when you’re ready',
+        /** Read out on its button: which application it is for. */
+        name: '{next}: {title} at {company}',
       },
       /** #555: in an open application: when to follow up, and whom the person deals with. */
       followUp: {
         title: 'Follow-up and contact',
-        /** On the row in the table, once its day has come. */
-        due: 'Follow up',
         dueLine: 'No reply yet? It’s time to follow up.',
         planned: 'Reminder on {date}, if there’s no reply.',
         off: 'No reminder set.',
@@ -1989,6 +1994,8 @@ export const en = {
       },
       /** #125: each opens that file's PDF (a fresh 5-minute link). */
       sent: {
+        /** Before the files it was sent with. */
+        label: 'Sent:',
         resume: 'Résumé',
         letter: 'Cover letter',
         /** Read out with the link: which application's file it is. */
@@ -1998,7 +2005,7 @@ export const en = {
         /** Read out on the button while its file is read. */
         downloadingFor: 'Downloading the {file} sent to {company} for {title}',
         /** Applied with no ready tailored résumé or cover letter for the job then. */
-        none: 'Not saved',
+        none: 'Résumé sent: not saved',
         failed: 'The {file} for {title} at {company} didn’t download. Try again.',
         /** Read out once the file is saved. */
         downloaded: 'The {file} for {title} at {company} downloaded.',
@@ -2045,10 +2052,20 @@ export const en = {
         },
       },
     },
-    /** A job's stage, set in its row. */
+    /** A job's stage, set in its card. */
     stage: {
-      /** The stage picker's name, read out. */
+      /** The steps' name, read out; then each step's own. */
       label: 'Stage for {title} at {company}',
+      set: '{stage}: stage for {title} at {company}',
+      /** Before Rejected and Withdrawn: still open, then closed. */
+      orEnded: 'Ended?',
+      ended: 'Ended:',
+      /** Takes the last change back. */
+      undo: 'Undo',
+      undoFor: 'Undo: {title} at {company}',
+      undoing: 'Undoing…',
+      /** Closes the line that says what changed (or what went wrong). */
+      dismiss: 'Close this message',
       names: {
         applied: 'Applied',
         interviewing: 'Interviewing',
