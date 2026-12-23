@@ -1766,12 +1766,14 @@ const ADMIN_AS: typeof WRITTEN_AS = [
   [/\badministrator$/i, 'Admin'],
 ];
 function withOtherForms(title: string): string[] {
-  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often.
-  const forms = titleWords(title).length > 1 ? [...WRITTEN_AS, ...ADMIN_AS] : WRITTEN_AS;
-  return [
-    title,
-    ...forms.flatMap(([form, as]) => (form.test(title) ? [title.replace(form, as)] : [])),
+  const withForms = (written: string, forms: typeof WRITTEN_AS) => [
+    written,
+    ...forms.flatMap(([form, as]) => (form.test(written) ? [written.replace(form, as)] : [])),
   ];
+  const all = withForms(title, WRITTEN_AS);
+  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often. Of each form:
+  // "SFDC Admin" is a "Salesforce Administrator".
+  return titleWords(title).length > 1 ? all.flatMap((form) => withForms(form, ADMIN_AS)) : all;
 }
 
 /** Roles to match against: the active roles; without any, what the profile says the user does. */

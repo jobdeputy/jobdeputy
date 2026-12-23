@@ -1434,6 +1434,8 @@ describe('a role’s other names (#794)', () => {
     ['Pre-Sales Engineer', 'Solutions Engineer', true],
     ['SFDC Developer', 'Salesforce Engineer', true],
     ['Service Now Developer', 'ServiceNow Developer', true],
+    ['SFDC Admin', 'Salesforce Administrator', true],
+    ['Service Now Administrator', 'ServiceNow Admin', true],
     ['Technical Business Analyst', 'Business Analyst', true],
     // #886
     ['SW Engineer', 'Senior Software Engineer', true],
