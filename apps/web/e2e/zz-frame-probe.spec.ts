@@ -17,14 +17,26 @@ const VARIANTS: [string, string][] = [
   ['no-washes', '[style*="wash-drift"]{display:none!important}'],
   ['no-gradients', '*,*::before,*::after{background-image:none!important}'],
   ['no-shadows', '*,*::before,*::after{box-shadow:none!important}'],
+  [
+    'everything-off',
+    '*,*::before,*::after{animation:none!important;transition:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:none!important;box-shadow:none!important}',
+  ],
 ];
+const PAGES = ['/privacy', '/ats-checker', '/help'];
 
 test('frame probe', async ({ page }, info) => {
-  test.skip(info.project.name !== 'iphone' || process.platform !== 'linux', 'CI iPhone only');
+  test.skip(
+    info.project.name !== 'iphone' || process.platform !== 'linux' || !process.env.JD_FRAME_PROBE,
+    'CI iPhone only',
+  );
   test.setTimeout(120_000);
   const lines: string[] = [];
-  for (const [name, css] of VARIANTS) {
-    await page.goto('/');
+  const runs: [string, string, string][] = [
+    ...VARIANTS.map(([n, c]) => ['/', n, c] as [string, string, string]),
+    ...PAGES.map((p) => [p, 'baseline', ''] as [string, string, string]),
+  ];
+  for (const [path, name, css] of runs) {
+    await page.goto(path);
     if (css) await page.addStyleTag({ content: css });
     await page.waitForTimeout(800);
     const fps = await page.evaluate(
@@ -41,7 +53,7 @@ test('frame probe', async ({ page }, info) => {
           setTimeout(() => resolve(`${n} frames (stalled) in 4000ms`), 4000);
         }),
     );
-    lines.push(`FRAMEPROBE ${name}: ${fps}`);
+    lines.push(`FRAMEPROBE ${path} ${name}: ${fps}`);
   }
   console.log(lines.join('\n'));
 });

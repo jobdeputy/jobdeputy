@@ -1,0 +1,35 @@
+# TEMPORARY (#778): frames per second on Linux WebKit's iPhone, this branch against main. Removed once read.
+name: Frame probe
+on:
+  pull_request:
+    paths: ['.github/workflows/zz-frame-probe.yml', 'apps/web/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Frame probe (${{ matrix.code }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [branch, main]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Main's app code, with this branch's probe
+        if: matrix.code == 'main'
+        run: git checkout origin/main -- apps/web/src apps/web/index.html
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps webkit
+      - name: Probe
+        env:
+          CI: 'true'
+          JD_FRAME_PROBE: '1'
+        run: pnpm --filter @jobdeputy/web exec playwright test zz-frame-probe --project=iphone --workers=1 --retries=0
