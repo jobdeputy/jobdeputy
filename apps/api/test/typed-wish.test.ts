@@ -604,7 +604,6 @@ describe('readWish (#890)', () => {
     'City of Austin',
     'engineer Phoenix',
     'Boston Dynamics',
-    'Seattle',
     'jobs',
     'work',
   ])('leaves "%s" as typed', (typed) => {
@@ -752,5 +751,72 @@ describe('a place first (#950)', () => {
     'qa engineer',
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
+});
+
+describe('a place alone (#952)', () => {
+  it.each([
+    ['Seattle', 'US', 'US', 'Seattle'],
+    ['new york', 'US', 'US', 'New York'],
+    ['bangalore', 'IN', 'IN', 'Bengaluru'],
+    ['ny', 'US', 'US', 'NY'],
+    ['Austin TX', 'US', 'US', 'Austin'],
+    ['boston or seattle', 'US', 'US', 'Boston or Seattle'],
+    ['India', 'IN', 'IN', 'India'],
+  ])('reads "%s" as any job there', (typed, home, country, place) => {
+    const { call, understood } = readWish(typed, [home]);
+    expect(call.query).toBeUndefined();
+    expect(call.country).toBe(country);
+    expect(understood).toEqual({ place });
+  });
+
+  it('reads the other filters beside it', () => {
+    expect(readWish('remote new york', ['US']).understood).toEqual({
+      remote: true,
+      place: 'New York',
+    });
+  });
+
+  it.each(['mobile', 'it', 'qa', 'va', 'dmv', 'reading', 'phoenix'])(
+    'leaves "%s" as typed',
+    (typed) => {
+      expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+    },
+  );
+});
+
+describe("India's words (#953)", () => {
+  it.each([
+    ['software engineer delhi ncr', 'software engineer', 'Delhi NCR'],
+    ['ncr software engineer', 'software engineer', 'Delhi NCR'],
+    ['software engineer in NCR, India', 'software engineer', 'Delhi NCR'],
+    ['software engineer blr', 'software engineer', 'Bengaluru'],
+    ['hyd', undefined, 'Hyderabad'],
+    ['software engineer pan india', 'software engineer', 'India'],
+    ['pan india software engineer', 'software engineer', 'India'],
+    ['software engineer in pan India', 'software engineer', 'India'],
+    ['jobs in pan-India', undefined, 'India'],
+    ['software engineer, across India', 'software engineer', 'India'],
+  ])('reads "%s"', (typed, query, place) => {
+    const { call, understood } = readWish(typed, ['IN']);
+    expect(call.query).toBe(query);
+    expect(call.country).toBe('IN');
+    expect(understood).toEqual({ place });
+  });
+
+  it('takes "Delhi NCR" for the cities around Delhi too', () => {
+    expect(readWish('jobs in Delhi NCR', ['IN']).call.place).toEqual(
+      expect.arrayContaining(['Delhi', 'Gurugram', 'Noida']),
+    );
+  });
+
+  it("reads no region of the US's in India", () => {
+    expect(readWish('jobs in east coast India', ['IN']).call.country).not.toBe('US');
+    expect(readWish('jobs in Midwest USA', ['IN']).call.country).toBe('US');
+  });
+
+  it('leaves the short ones as typed elsewhere: NCR is an employer', () => {
+    for (const typed of ['NCR', 'software engineer ncr', 'blr', 'hyd'])
+      expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });
 });

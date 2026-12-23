@@ -51,8 +51,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #884: 30 reads "New Grad" as "Graduate", and first and second line support as help desk work.
  * #886: 31 reads "SW Engineer", "Tech Support" and more titles as they are usually written.
  * #897: 32 finds more narrow or rare titles' jobs under their usual name ("Mobile App Developer").
+ * #953: 33 finds a tester's jobs by the work ("Manual Testing"), and "AWS DevOps Engineer".
  */
-export const FILTER_VERSION = 32;
+export const FILTER_VERSION = 33;
 
 export type Seniority =
   | 'intern'
@@ -1714,6 +1715,17 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
   ['Manual Tester', ['QA Tester', 'QA Analyst']],
+  // #953: the work, for who does it.
+  ...['Testing', 'Software Testing', 'QA Testing', 'Manual Testing'].map(
+    (title) =>
+      [title, ['QA Engineer', 'QA Tester', 'QA Analyst', 'Software Test Engineer']] as const,
+  ),
+  ['Penetration Testing', ['Penetration Tester', 'Offensive Security Engineer']],
+  ['Automation Testing', ['Test Automation Engineer', 'QA Automation Engineer']],
+  ['Test Automation', ['Test Automation Engineer', 'QA Automation Engineer']],
+  ...['AWS DevOps Engineer', 'Azure DevOps Engineer'].map(
+    (title) => [title, ['DevOps Engineer']] as const,
+  ),
   ['Automation Tester', ['Test Automation Engineer', 'QA Automation Engineer']],
   ['QA Automation Engineer', ['Test Automation Engineer']],
   ['Information Security Analyst', ['Security Analyst']],

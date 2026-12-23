@@ -1369,6 +1369,13 @@ describe('a role’s other names (#794)', () => {
     ['QA Tester', 'Software Engineer, Test Platforms', false],
     ['Manual Tester', 'QA Tester', true],
     ['Manual Tester', 'Test Automation Engineer', false],
+    // #953
+    ['Software Testing', 'QA Engineer', true],
+    ['Manual Testing', 'QA Analyst', true],
+    ['Manual Testing', 'Test Automation Engineer', false],
+    ['Automation Testing', 'Test Automation Engineer', true],
+    ['AWS DevOps Engineer', 'DevOps Engineer', true],
+    ['DevOps Engineer', 'AWS Engineer', false],
     ['Automation Tester', 'Test Automation Engineer', true],
     ['QA Automation Engineer', 'Senior Test Automation Engineer', true],
     ['Information Security Analyst', 'Security Analyst', true],
