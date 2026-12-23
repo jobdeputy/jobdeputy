@@ -11,8 +11,10 @@ import {
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
+import { Folded } from '@/components/jobs/folded.tsx';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
-import { Alert, ownKeyLimitWords, type Said } from '@/components/jobs/tailor-section.tsx';
+import { ownKeyLimitWords, type Said } from '@/components/jobs/tailor-run.ts';
+import { Alert } from '@/components/jobs/tailor-section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -47,8 +49,8 @@ const shared = copy.matchesPage.tailor;
 const draftText = copy.matchesPage.draft;
 
 /**
- * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter", below the résumé. Until one
- * is written, one line (#121 slice 4): optional, or no free runs left, and Write cover letter,
+ * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter", below the résumé. Closed
+ * under its name (#854). Until one is written, one line: optional, or no free runs left, and Write,
  * which starts one run (1 free run, shared with tailoring); a run at work is followed every 5 s.
  * A ready letter has Preview (a dialog laid out as its files), Copy text (the body, for a form's
  * box), a Download menu (PDF, DOCX; their 5-minute links read on the click), and Rewrite. The
@@ -198,8 +200,9 @@ export function CoverLetterSection({
   if (list.isPending) {
     return (
       <section aria-labelledby={ids.title} aria-busy="true" className={SECTION_CLASS}>
-        <Heading id={ids.title} />
-        <Skeleton kind="lines" rows={2} />
+        <Folded title={<Heading id={ids.title} />}>
+          <Skeleton kind="lines" rows={2} />
+        </Folded>
       </section>
     );
   }
@@ -241,18 +244,70 @@ export function CoverLetterSection({
   );
   return (
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="grid gap-1">
-          <Heading id={ids.title} focusRef={heading} />
-          {/* A failed run says so below; this line would read as nothing tried. */}
-          {!ready && !working && (noRuns || !failed) && (
-            <p id={ids.none} className="m-0 text-sm text-muted-foreground">
-              {noRuns ? text.noRuns : text.none}
-            </p>
-          )}
-        </div>
-        {!ready && write}
-      </div>
+      {/* #854: closed under its name, with how it stands: a letter is optional. */}
+      <Folded
+        title={<Heading id={ids.title} focusRef={heading} />}
+        note={
+          working
+            ? text.notes.working
+            : offer.ready
+              ? fill(text.notes.drafted, {
+                  name: draftedByName(offer.ready.draftedBy, draftText.someoneStart),
+                })
+              : ready
+                ? text.notes.ready
+                : text.notes.none
+        }
+      >
+        {!ready && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            {/* A failed run says so below; this line would read as nothing tried. */}
+            {!working && (noRuns || !failed) && (
+              <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+                {noRuns ? text.noRuns : text.none}
+              </p>
+            )}
+            {write}
+          </div>
+        )}
+        {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
+        {offer.ready && (
+          <LetterDraft
+            key={offer.ready.documentId}
+            letter={offer.ready}
+            company={company}
+            onUsed={draftUsed}
+            onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
+            // After the render that drops the card: the section's heading.
+            onGone={() => requestAnimationFrame(() => heading.current?.focus())}
+            onSettled={() => {
+              void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
+              // #188: Matches' row says the job's letter is ready.
+              void queries.invalidateQueries({ queryKey: matchesKey });
+            }}
+          />
+        )}
+        {/* #287: a draft being written is said quietly: never the person's "Writing…" or failure. */}
+        {offer.drafting && (
+          <p className="m-0 text-sm text-muted-foreground">
+            {fill(draftText.draftingLetter, {
+              name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
+            })}
+          </p>
+        )}
+        {ready && !working && noRuns && (
+          <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+            {text.noRunsAgain}
+          </p>
+        )}
+        {/* Not refused: a letter from the résumé there now may be what is wanted. */}
+        {tailoring && !working && (
+          <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
+            {fill(text.tailoringNow, { company })}
+          </p>
+        )}
+      </Folded>
+      {/* Outside the closed part, so they are seen and read out either way. */}
       {/* Always there, so the run's progress and its end (ready or failed) are read out. */}
       <div id={ids.status} role="status" className={working || failed ? 'grid gap-1' : 'sr-only'}>
         {working && (
@@ -272,52 +327,16 @@ export function CoverLetterSection({
           </>
         )}
       </div>
-      {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={usedSaid ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
         {usedSaid ?? ''}
       </p>
-      {offer.ready && (
-        <LetterDraft
-          key={offer.ready.documentId}
-          letter={offer.ready}
-          company={company}
-          onUsed={draftUsed}
-          onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
-          // After the render that drops the card: the section's heading.
-          onGone={() => requestAnimationFrame(() => heading.current?.focus())}
-          onSettled={() => {
-            void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
-            // #188: Matches' row says the job's letter is ready.
-            void queries.invalidateQueries({ queryKey: matchesKey });
-          }}
-        />
-      )}
-      {/* #287: a draft being written is said quietly: never the person's "Writing…" or failure. */}
-      {offer.drafting && (
-        <p className="m-0 text-sm text-muted-foreground">
-          {fill(draftText.draftingLetter, {
-            name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
-          })}
-        </p>
-      )}
-      {ready && !working && noRuns && (
-        <p id={ids.none} className="m-0 text-sm text-muted-foreground">
-          {text.noRunsAgain}
-        </p>
-      )}
-      {/* Not refused: a letter from the résumé there now may be what is wanted. */}
-      {tailoring && !working && (
-        <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
-          {fill(text.tailoringNow, { company })}
-        </p>
-      )}
       <Alert said={refusal} />
     </section>
   );
 }
 
-const SECTION_CLASS = 'grid gap-4';
+const SECTION_CLASS = 'grid gap-3';
 
 function Heading({
   id,

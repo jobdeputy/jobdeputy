@@ -203,13 +203,11 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(job.getByText(/Design and run TypeScript services on AWS/)).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  // Apply on the employer’s site opens the employer's page in a new tab, and asks; I applied moves it out.
+  // Apply without tailoring opens the employer's page in a new tab, and asks; I applied moves it out.
   const employer = page.waitForEvent('popup');
-  await job.getByRole('link', { name: /^Apply on the employer’s site/ }).click();
+  await job.getByRole('link', { name: /^Apply without tailoring/ }).click();
   await (await employer).close();
-  await expect(
-    job.getByRole('group', { name: 'Did you apply on the employer site?' }),
-  ).toBeFocused();
+  await expect(job.getByRole('group', { name: 'Did you apply?' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await job.getByRole('button', { name: 'I applied' }).click();
   await expect(page.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeFocused();

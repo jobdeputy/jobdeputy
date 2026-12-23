@@ -1288,7 +1288,10 @@ export function createFakeApi({
           throw new ApiError('invalid', { status: 422, code: 'no_jobs' });
         }
         // As the API: the allowance is checked first.
-        if (platformRunsThisMonth(me) >= FAKE_TAILORINGS_PER_MONTH) {
+        if (
+          platformRunsThisMonth(me) >= FAKE_TAILORINGS_PER_MONTH ||
+          /none-left/i.test(companyKey)
+        ) {
           throw new ApiError('too-many', { status: 429, code: 'tailoring_allowance' });
         }
         if (
@@ -1316,6 +1319,8 @@ export function createFakeApi({
               FAKE_UNPROVEN.some((u) => u.toLowerCase() === s.toLowerCase()),
             ),
           ),
+          // #854: a "run-fails" board's run doesn't finish.
+          ...(/run-fails/i.test(companyKey) ? { fails: true } : {}),
           startedAt: now(),
         };
         myTailorings.unshift(tailoring);
@@ -1476,7 +1481,10 @@ export function createFakeApi({
           tailorings: myTailorings
             .filter((t) => t.companyKey === companyKey && (drafts || !unusedDraft(t)))
             .map(tailoringView),
-          allowance: allowanceNow(me),
+          // #854: a "none-left" board finds the month's free runs used.
+          allowance: /none-left/i.test(companyKey)
+            ? { ...allowanceNow(me), used: FAKE_TAILORINGS_PER_MONTH }
+            : allowanceNow(me),
         } as T;
       }
       // #287: the person uses an assistant's draft: the jobs' résumé, or the job's letter.
@@ -1904,7 +1912,16 @@ export function createFakeApi({
           startedAt: now(),
           // A job at Acme (a board the fake's catalog reads) is matched to its posting there.
           ...(/^acme$/i.test(parsed.data.companyName)
-            ? { match: { title: parsed.data.title, companyName: 'Acme' } }
+            ? {
+                match: {
+                  title: parsed.data.title,
+                  companyName: 'Acme',
+                  // #854: one whose title says "closed" was closed by the employer since.
+                  ...(/closed/i.test(parsed.data.title)
+                    ? { closedAt: new Date(now()).toISOString() }
+                    : {}),
+                },
+              }
             : {}),
         };
         brought.set(me, [job, ...myBrought]);
@@ -2193,7 +2210,7 @@ interface FakeTailoring {
   usedAt?: string;
   /** #249: when the person approved it for automatic applications. */
   approvedAt?: string;
-  /** #287: a draft that ended failed (a "draft-fails" board's). */
+  /** #287: a run that ended failed (a "draft-fails" board's draft, a "run-fails" board's). */
   fails?: boolean;
   startedAt: number;
 }

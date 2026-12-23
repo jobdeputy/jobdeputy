@@ -1591,10 +1591,6 @@ export const en = {
        * it. #847: said as one sentence, under the job's fit.
        */
       score: 'Your résumé covers {score}% of what this job asks for',
-      /** Before there is a number: the box's name while it is read, or when it didn't load. */
-      scoreUnread: 'Your résumé',
-      /** No ready tailored résumé yet; the line under it says how to get one. */
-      scoreNotTailored: 'Résumé not tailored yet',
       /** A tailored résumé with no number for this job, in the pane. */
       scoreUnscored: 'Résumé not scored for this job',
       /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
@@ -1606,15 +1602,6 @@ export const en = {
       scoreNoKeywords: 'This version has no match score for this job.',
       /** With scoreNoKeywords, when the job has a fit. */
       scoreFitStill: 'Its fit still shows how well it suits you.',
-      scoreNotYet: 'Tailor it below to see how much of this job it covers.',
-      scoreWorking: 'Tailoring…',
-      scoreNoRuns:
-        'No free tailored résumés and letters left this month, unless you use your own AI key.',
-      /** #287: an assistant's usable draft is offered below (free runs left or not). */
-      scoreDraft:
-        'Use the draft below, or tailor your résumé, to see how much of this job it covers.',
-      scoreRunFailed: 'The last run didn’t finish. Try again below.',
-      scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
       baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
@@ -1628,9 +1615,24 @@ export const en = {
         'Skills only: no AI has read this job yet, so job titles, degrees and soft skills aren’t counted.',
       /** The job was not among the company's top jobs when this version was made. */
       notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
-      /** #121: the skill gaps, collapsed under one line. */
-      gaps: 'Raise your score: {count} skills to check',
-      gapsOne: 'Raise your score: 1 skill to check',
+      /** #121, #854: the skills to ask about, beside Why?. */
+      gaps: '{count} skills to check',
+      gapsOne: '1 skill to check',
+      /** #854: behind Why?, over the questions. */
+      raise: 'Raise your score',
+      /** One skill at a time, in the deputy’s words. */
+      question: 'This job asks for {skill}. Do you have it?',
+      questionCount: '{at} of {of}',
+      questionsDone: 'That’s every skill this job asks about.',
+      seeAll: 'See all {count}',
+      oneAtATime: 'One at a time',
+      /** How the résumé stands, beside its closed section’s name. */
+      notes: {
+        none: 'Not made yet',
+        ready: 'Ready',
+        working: 'Tailoring…',
+        drafted: '{name} drafted one',
+      },
       gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
       /** Only keywords the résumé already backs: nothing to add, a re-tailor may fit them in. */
       gapsLineProven: 'Your résumé backs these. Re-tailoring may fit them in.',
@@ -1640,6 +1642,8 @@ export const en = {
       download: 'Download',
       /** Read after Download (not shown), naming it apart from the letter's. */
       downloadOf: 'the résumé',
+      /** The same, beside the pane’s next step. */
+      downloadHere: 'your résumé',
       pdf: 'PDF',
       docx: 'DOCX (Word)',
       moreName: 'More for this résumé',
@@ -1788,6 +1792,13 @@ export const en = {
       /** In its place when the month's free runs are used. */
       noRuns:
         'Optional. No free tailored résumés and letters left this month, unless you use your own AI key.',
+      /** #854: how the letter stands, beside its closed section’s name. */
+      notes: {
+        none: 'Optional',
+        ready: 'Ready',
+        working: 'Writing…',
+        drafted: '{name} drafted one',
+      },
       /** Under a written letter's Rewrite, when the month's free runs are used. */
       noRunsAgain:
         'No free tailored résumés and letters left this month for a rewrite, unless you use your own AI key.',
@@ -1898,6 +1909,55 @@ export const en = {
       /** The answer was lost: it may have been used. The section reads again and shows which. */
       unsure: 'We couldn’t tell whether the draft was used. If it was, it shows here in a moment.',
     },
+    /**
+     * #854: the top of the job pane: where the job stands, and its one next step
+     * (`job-next-step.ts` decides which).
+     */
+    next: {
+      /** Nothing made yet: how well it fits, in words. */
+      fits: {
+        strong: 'Fits you: a strong fit',
+        good: 'Fits you: a good fit',
+        stretch: 'A stretch for you',
+        unscored: 'New for you',
+      },
+      titles: {
+        loading: 'Checking where this job stands…',
+        unread: 'Your tailored résumés didn’t load.',
+        tailoring: 'Getting your résumé ready…',
+        review: 'Résumé ready to review',
+        ready: 'Ready to apply',
+        cooling: 'Ready, but you can’t apply here yet',
+        'no-link': 'Ready to apply',
+        draft: '{name} drafted your résumé',
+        'no-allowance': 'No free tailored résumés left this month',
+        failed: 'This tailoring didn’t finish.',
+        closed: 'This job has closed',
+        applied: 'Applied',
+      },
+      lines: {
+        new: 'Your deputy tailors your résumé to this job. You check it before you apply.',
+        review: 'Read it first: only you know it’s all true.',
+        /** Read already, and short of the 80% line. */
+        below:
+          'It covers {score}% of what this job asks for. You can still apply, or see Why? to raise it.',
+        ready: 'Download your résumé, attach it on the employer’s site, and click Submit there.',
+        noLink: 'You added this job without a link. Apply where you found it, then say so here.',
+        draft: 'JobDeputy checked it, but only you know it’s all true: read it before you use it.',
+        draftRead: 'If it’s all true, make it your résumé for {company}.',
+        noAllowance:
+          'More from {date}. Until then, use your own AI key or apply without tailoring.',
+        closed: 'The employer isn’t taking applications for it any more.',
+        unread: 'Check your connection, then try again.',
+      },
+      start: 'Get my application ready',
+      review: 'Review your résumé',
+      reviewDraft: 'Review the draft',
+      ownKey: 'Use your own AI key',
+      otherJobs: 'See your other jobs',
+      /** Quiet, beside the main button, until there is a tailored résumé. */
+      withoutTailoring: 'Apply without tailoring',
+    },
     /** In the job pane: applying (#52 PR C; the prototype's "Did you apply?" check). */
     apply: {
       manual: 'Apply on the employer’s site',
@@ -1942,8 +2002,8 @@ export const en = {
         late: 'The extension took too long to answer. If it opened the application, finish it there.',
       },
       /** Asked once Apply on the employer's site has opened the employer's page. */
-      ask: 'Did you apply on the employer site?',
-      askLine: 'Confirm only if you sent the application yourself.',
+      ask: 'Did you apply?',
+      askLine: 'Say so only if you sent the application on the employer’s site yourself.',
       yes: 'I applied',
       no: 'Not yet',
       saving: 'Saving…',
@@ -2274,6 +2334,8 @@ export const en = {
         'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',
       /** #121: the job's own story, after the steps: why it fits, then the posting. */
       aboutTitle: 'About the job',
+      /** #854: beside the headline, closed: what is behind the number. */
+      why: 'Why?',
       whyTitle: 'Why it fits',
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
       /** The AI scored it, and gave no reasons. */
