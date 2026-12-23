@@ -51,7 +51,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(55);
+    expect(gb).toHaveLength(56);
     expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
@@ -76,7 +76,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(59);
+    expect(india).toHaveLength(61);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -203,7 +203,7 @@ describe('the UK addresses opened in a browser (#558)', () => {
     );
     // Every one with a UK address keeps a US link of its own, unlike the UK's.
     const withGb = EMPLOYER_SITES.filter((e) => e.abroad?.GB).map((e) => e.company);
-    expect(withGb).toHaveLength(16);
+    expect(withGb).toHaveLength(17);
     for (const company of withGb) expect(usLinks[company], company).not.toBe(CHECKED_GB[company]);
     expect(usLinks.PwC).toBe(
       'https://jobs-us.pwc.com/us/en/search-results?keywords=software%20engineer',
@@ -290,7 +290,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       expect(given[company], company).toBe(url);
       expect(GB_EMPLOYERS[company], company).toBe(rank);
     }
-    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(55);
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(56);
   });
 
   it('puts them among the UK list by rank', () => {
@@ -492,7 +492,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     const us = Object.fromEntries(built(employersFor('US', ALL)));
     const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
-    expect(withIn).toHaveLength(25);
+    expect(withIn).toHaveLength(26);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
       if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
@@ -635,12 +635,12 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
         l.url,
       ]);
     for (const country of ['GB', 'IN'] as const) {
-      // #559's later India addresses aside.
+      // The later addresses aside (#559's India ones, Cisco's UK and India ones, Siemens').
       const now = built(employersFor(country, ALL, ABROAD_SITES)).filter(
         ([company]) => !INDIA_559.has(company as string),
       );
       const then = built(employersFor(country, before, beforeAbroad)).filter(
-        ([company]) => country === 'GB' || !INDIA_559.has(company as string),
+        ([company]) => !INDIA_559.has(company as string),
       );
       expect(now, country).toEqual(then);
     }
@@ -869,7 +869,7 @@ const INDIA_559_CHECKED: Readonly<Record<string, readonly [number, string]>> = {
   EPAM: [72, 'https://careers.epam.com/en/jobs/india?query=software%20engineer'],
   Synopsys: [99, 'https://synopsys.avature.net/careers/SearchJobs/software%20engineer%20India'],
 };
-const INDIA_559 = new Set(Object.keys(INDIA_559_CHECKED));
+const INDIA_559 = new Set([...Object.keys(INDIA_559_CHECKED), 'Cisco', 'Siemens']);
 
 describe('5 India addresses opened in a browser (#559)', () => {
   const india = employersFor('IN', ALL, ABROAD_SITES);
@@ -900,5 +900,44 @@ describe('5 India addresses opened in a browser (#559)', () => {
     expect(us.Synopsys).toBe(
       'https://synopsys.avature.net/careers/SearchJobs/software%20engineer?2001=21399&listFilterMode=1',
     );
+  });
+});
+
+/** #558, #559: Cisco's UK and India searches and Siemens' India one, opened on 2026-12-22. */
+describe('Cisco in the UK and India, Siemens in India: the country after the keywords', () => {
+  const links = (country: 'GB' | 'IN', keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(
+        employersFor(country, ALL, ABROAD_SITES),
+        keywords ? { keywords } : {},
+      ).map((l) => [l.company, l.url]),
+    );
+
+  it('gives each as it was opened, at its rank', () => {
+    expect(links('GB', 'software engineer').Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer%20United%20Kingdom',
+    );
+    expect(links('IN', 'software engineer').Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer%20India',
+    );
+    expect(links('IN', 'software engineer').Siemens).toBe(
+      'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/software%20engineer%20India',
+    );
+    expect([GB_EMPLOYERS.Cisco, IN_EMPLOYERS.Cisco, IN_EMPLOYERS.Siemens]).toEqual([51, 69, 70]);
+  });
+
+  it('opens the whole list with no keywords, and leaves Cisco’s US search as it was', () => {
+    expect(links('GB').Cisco).toBe('https://careers.cisco.com/global/en/search-results');
+    expect(links('IN').Siemens).toBe('https://jobs.siemens.com/en_US/externaljobs/SearchJobs');
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect(us.Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer',
+    );
+    expect(us.Siemens).toBeUndefined();
   });
 });

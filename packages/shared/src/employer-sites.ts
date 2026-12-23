@@ -25,6 +25,8 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
  * CitiusTech's careers page links to its job list (which listed a US job that day); the list's own
  * address carries a token, so the link is the careers page, one click from Open Roles.
+ * #558, #559: Cisco's UK and India addresses, its search with the country after the keywords (the
+ * address has no country filter that works), were opened the same way on 2026-12-22.
  * #559: L&T Technology Services', Nokia's, KPIT's, EPAM's and Synopsys' India addresses were opened
  * the same way on 2026-12-22 and seen to list India's jobs (Synopsys' search takes "India" after the keywords).
  * #557: L&T Technology Services, Apexon, ERP Analysts, Synopsys, Denken Solutions and Infomatics were
@@ -185,6 +187,16 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'Cisco',
     url: 'https://careers.cisco.com/global/en/search-results',
     search: { keywords: 'keywords' },
+    abroad: {
+      GB: {
+        url: 'https://careers.cisco.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20United%20Kingdom' },
+      },
+      IN: {
+        url: 'https://careers.cisco.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20India' },
+      },
+    },
     weight: 673,
   },
   { company: 'Tech Mahindra', url: 'https://careers.techmahindra.com/', search: {}, weight: 652 },
@@ -1071,6 +1083,17 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://jobs.ea.com/en_US/careers/SearchJobs',
         search: { inPath: '/{words}%20United%20Kingdom' },
+      },
+    },
+  },
+  // #559: opened in a browser on 2026-12-22; its search takes no country, but "India" after the
+  // keywords gives India's jobs (252 for "software engineer India", in Noida and elsewhere).
+  {
+    company: 'Siemens',
+    abroad: {
+      IN: {
+        url: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs',
+        search: { inPath: '/{words}%20India' },
       },
     },
   },
