@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
+import { linkError, refusal } from '@/components/jobs/find-errors.ts';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
-import { linkError, refusal } from '@/components/jobs/search-page.tsx';
 import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -20,52 +20,21 @@ import { useApplications } from '@/lib/api/jobs.ts';
 const text = copy.matchesPage.firstJobs;
 
 /**
- * #548: under "What you are looking for", on an empty Matches tab: a few open jobs JobDeputy
- * already holds that fit the job titles, each a link to the employer's posting. Keep this job
- * starts Search's own search for that one job (one of the day's searches), followed as `latest`,
- * and Matches takes this section's place once it has the job. Nothing shows while there is none:
- * no job titles, a country the catalog doesn't cover, or a read that failed. Nor to someone with
- * applications: Matches is empty for them because they applied, and the jobs may be the same.
- * `upToDate`: Matches has been read since `latest` ended, so a job still missing isn't on its way.
+ * Keep this job: starts a search of that one job (one of the day's searches), followed as `latest`.
+ * One at a time: none while the deputy is at work. Shared by Matches' first jobs and (#851) the
+ * jobs under Find jobs' box.
  */
-export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate: boolean }) {
+export function useKeepJob(latest: Crawl | null) {
   const api = useApi();
   const queries = useQueryClient();
-  // Read since this came on: a job applied to in Matches a moment ago is not in the list kept.
-  const applications = useApplications();
-  const none = applications.isFetchedAfterMount && applications.data?.length === 0;
-  const first = useFirstJobs(none);
-  // A query turned off still gives what it last read.
-  const jobs = none ? (first.data ?? []) : [];
+  /** The link of the job being sent. */
   const [sending, setSending] = useState<string | null>(null);
   /** The job asked for last, and its search. */
   const [asked, setAsked] = useState<{ job: FirstJob; crawlId: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const shown = jobs.length > 0;
-  // Pressed from the keyboard, Add keeps the focus; when Matches takes this section's place, the
-  // focus goes to the page's title, not to nowhere.
-  useLayoutEffect(() => {
-    const here = list.current;
-    if (!shown || !here) return;
-    return () => {
-      if (!here.contains(document.activeElement)) return;
-      requestAnimationFrame(() => document.getElementById('matches-title')?.focus());
-    };
-  }, [shown]);
-  if (!shown) return null;
-
   const working = latest !== null && isCrawling(latest);
-  const mine = asked !== null && asked.crawlId === latest?.crawlId ? asked.job : null;
-  // Its search ended and, Matches read again, this is still here: it brought no job.
-  const unread =
-    latest !== null &&
-    ((latest.status === 'failed' && latest.error?.code !== 'not_found') ||
-      isStalled(latest) ||
-      latest.extraction?.outcome === 'no_readable_jobs');
-  const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;
 
-  async function add(job: FirstJob) {
+  async function keep(job: FirstJob) {
     if (sending !== null || working) return;
     const { queryKey } = latestCrawlQuery(api);
     setSending(job.jobUrl);
@@ -97,6 +66,49 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
     }
   }
 
+  return { sending, asked, problem, working, keep };
+}
+
+/**
+ * #548: under "What you are looking for", on an empty Matches tab: a few open jobs JobDeputy
+ * already holds that fit the job titles, each a link to the employer's posting. Keep this job
+ * starts Search's own search for that one job (one of the day's searches), followed as `latest`,
+ * and Matches takes this section's place once it has the job. Nothing shows while there is none:
+ * no job titles, a country the catalog doesn't cover, or a read that failed. Nor to someone with
+ * applications: Matches is empty for them because they applied, and the jobs may be the same.
+ * `upToDate`: Matches has been read since `latest` ended, so a job still missing isn't on its way.
+ */
+export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate: boolean }) {
+  // Read since this came on: a job applied to in Matches a moment ago is not in the list kept.
+  const applications = useApplications();
+  const none = applications.isFetchedAfterMount && applications.data?.length === 0;
+  const first = useFirstJobs(none);
+  // A query turned off still gives what it last read.
+  const jobs = none ? (first.data ?? []) : [];
+  const { sending, asked, problem, working, keep } = useKeepJob(latest);
+  const list = useRef<HTMLUListElement>(null);
+  const shown = jobs.length > 0;
+  // Pressed from the keyboard, Add keeps the focus; when Matches takes this section's place, the
+  // focus goes to the page's title, not to nowhere.
+  useLayoutEffect(() => {
+    const here = list.current;
+    if (!shown || !here) return;
+    return () => {
+      if (!here.contains(document.activeElement)) return;
+      requestAnimationFrame(() => document.getElementById('matches-title')?.focus());
+    };
+  }, [shown]);
+  if (!shown) return null;
+
+  const mine = asked !== null && asked.crawlId === latest?.crawlId ? asked.job : null;
+  // Its search ended and, Matches read again, this is still here: it brought no job.
+  const unread =
+    latest !== null &&
+    ((latest.status === 'failed' && latest.error?.code !== 'not_found') ||
+      isStalled(latest) ||
+      latest.extraction?.outcome === 'no_readable_jobs');
+  const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;
+
   return (
     <Section
       id="first-jobs"
@@ -111,7 +123,7 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
             job={job}
             sending={sending === job.jobUrl}
             blocked={working || (sending !== null && sending !== job.jobUrl)}
-            onAdd={() => void add(job)}
+            onAdd={() => void keep(job)}
           />
         ))}
       </ul>
@@ -125,15 +137,18 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
   );
 }
 
-function JobItem({
+export function JobItem({
   job,
   sending,
   blocked,
+  kept = false,
   onAdd,
 }: {
   job: FirstJob;
   sending: boolean;
   blocked: boolean;
+  /** #851: kept already: the button says so (it stays, so a focus on it does too). */
+  kept?: boolean;
   onAdd: () => void;
 }) {
   const posted = postedDay(job);
@@ -165,11 +180,14 @@ function JobItem({
         variant="outline"
         pending={sending}
         pendingLabel={text.adding}
-        aria-disabled={blocked}
-        aria-label={fill(text.addLabel, { title: job.title, company: job.companyName })}
-        onClick={onAdd}
+        aria-disabled={blocked || kept}
+        aria-label={fill(kept ? text.keptLabel : text.addLabel, {
+          title: job.title,
+          company: job.companyName,
+        })}
+        onClick={kept ? undefined : onAdd}
       >
-        {text.add}
+        {kept ? text.kept : text.add}
       </Button>
     </li>
   );

@@ -1308,16 +1308,59 @@ export const en = {
     /** #121: between the parts of a phone row's line (not read out). */
     separator: '·',
   },
-  /** The Find jobs tab (#52, at /search): a link in, and the runs so far. */
+  /** The Find jobs tab (#52, #851, at /search): one box, and the runs so far. */
   searchPage: {
+    /**
+     * #851: the one box: a careers page, a job link, a job's text or a role. It is told apart by
+     * plain rules, and the page says what it will do before anything is sent.
+     */
+    box: {
+      label: 'Paste a careers page, a job link or a job’s text, or type a role',
+      /** Under the empty box. */
+      hint: 'Your deputy reads public pages only, not LinkedIn. For a job there, paste its text.',
+      /** What will happen, in one line, by what was recognised. */
+      will: {
+        page: 'Looks like a careers page or a job link: your deputy will read it and keep the 3 roles that fit you best at each company.',
+        list: 'Looks like a GitHub list: your deputy will read the 20 companies that fit you best and keep the 3 best roles at each.',
+        job: 'Looks like a job’s text: your deputy will keep this one job for you. It counts as one of today’s searches.',
+        /** A job's title alone, or with its link. */
+        jobNoText:
+          'One job: paste its text below, and your deputy will keep it for you. It counts as one of today’s searches.',
+        /** A LinkedIn link. */
+        unreadable:
+          'Your deputy can’t read this link: it reads public pages only, not LinkedIn. Paste the job’s text below, and it keeps the job with your link. It counts as one of today’s searches.',
+        role: 'Looks like a role: your deputy will show open jobs that fit what you are looking for.',
+      },
+      /** It can't tell: the person says which, or gives less. */
+      unclear: {
+        links: 'That’s more than one link. Paste one at a time.',
+        unsure:
+          'Your deputy can’t tell what this is. Say which below, or paste one link or a whole job posting.',
+      },
+      /** The switch: "This is: a careers page / a job's text / a role". */
+      kinds: {
+        label: 'This is:',
+        page: 'a careers page',
+        job: 'a job’s text',
+        role: 'a role',
+      },
+      errors: { empty: 'Paste a link or a job’s text, or type a role.' },
+    },
+    /** #851: a role typed in the box: where roles are set, then the open jobs that fit them. */
+    role: {
+      submit: 'Show open jobs',
+      line: 'To search by role, set {link}.',
+      link: 'what you are looking for',
+      jobsLine:
+        'For the job titles you saved, not the words you typed. Keep the ones you like, and your deputy checks how well they fit.',
+      reading: 'Your deputy is reading {title}. It lands in Jobs for you in a moment.',
+      none: 'No other open jobs fit the job titles you saved right now.',
+    },
     /**
      * #385: add a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
      * It counts as one of the day's searches.
      */
     bring: {
-      title: 'Add a job you found',
-      intro:
-        'Found a job your deputy can’t read, on LinkedIn or in an email? Paste it here. It counts as one of today’s searches.',
       titleLabel: 'Job title',
       companyLabel: 'Company',
       locationLabel: 'Location (optional)',
@@ -1378,14 +1421,12 @@ export const en = {
         moreFailed: 'More employers didn’t load. Press More employers to try again.',
       },
     },
-    eyebrow: 'Find jobs',
-    title: 'Find jobs at a company.',
-    intro:
-      'Paste a careers page or a GitHub list. Your deputy reads it and keeps the 3 roles that fit you best at each company, in Jobs for you.',
+    title: 'Find your next job.',
+    intro: 'Give your deputy what you have. It works out what to do with it.',
     runs: {
-      title: 'Your searches',
-      loading: 'Loading your searches',
-      loadFailed: 'Your searches didn’t load.',
+      title: 'Earlier searches',
+      loading: 'Loading earlier searches',
+      loadFailed: 'Earlier searches didn’t load.',
       retry: 'Try again',
       emptyTitle: 'No searches yet',
       emptyLine: 'Each link you give your deputy shows here, with how it went.',
@@ -1443,6 +1484,9 @@ export const en = {
       posted: 'Posted {date}',
       add: 'Keep this job',
       addLabel: 'Keep this job: {title} at {company}',
+      /** #851: kept, on Find jobs (Jobs for you has it now). */
+      kept: 'Kept',
+      keptLabel: 'Kept: {title} at {company}',
       adding: 'Keeping…',
       reading: 'Your deputy is reading {title}. It lands here in a moment.',
       /** Its search ended without it: closed meanwhile, or not a fit after all. */
@@ -2112,15 +2156,10 @@ export const en = {
   /** Find jobs, its progress and outcome, and the companies (#49), shared by the jobs tabs. */
   jobsPage: {
     find: {
-      title: 'From a company’s careers page',
-      label: 'Careers page link',
-      placeholder: 'boards.greenhouse.io/acme',
-      hint: 'Public pages only, not LinkedIn. From a list, your deputy reads the 20 companies that fit you best.',
       submit: 'Find jobs',
       /** Read out while the link is sent. */
       sending: 'Sending the link…',
       errors: {
-        empty: 'Paste a link to a careers page.',
         busy: 'Your deputy is already reading a link. Paste the next one when it’s done.',
         daily: 'You’ve used today’s links. More from midnight UTC.',
         /** #50: the day's GitHub lists (2) are used; single links may still work. */

@@ -153,7 +153,7 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
 
       for (const [path, heading] of [
         ['/matches', 'The best jobs at each company.'],
-        ['/search', 'Find jobs at a company.'],
+        ['/search', 'Find your next job.'],
         ['/applications', 'Every job you’ve applied to.'],
         ['/profile', 'What your deputy knows about you.'],
         ['/resumes', 'The résumés your deputy tailors from.'],

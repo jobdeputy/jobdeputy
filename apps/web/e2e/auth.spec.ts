@@ -6,7 +6,7 @@ import {
   openHome,
   tickTerms,
 } from './checks.ts';
-import { openPlace, openSettings } from './screens.ts';
+import { findBox, openPlace, openSettings } from './screens.ts';
 
 /**
  * The way in (#14, #111, #408) in real browsers. Sign in and Get started free go straight to
@@ -162,22 +162,23 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('link', { name: 'Go to Find jobs' }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Find jobs at a company.' }),
-  ).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your next job.' })).toBeFocused();
   await expect(page).toHaveURL(/\/search$/);
   await expect(page).toHaveTitle('Find jobs · JobDeputy');
+  // #851: Earlier searches is closed until it is opened.
+  await expect(page.getByText('No searches yet')).toBeHidden();
+  await page.getByRole('heading', { level: 2, name: 'Earlier searches' }).click();
   await expect(page.getByText('No searches yet')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   // A link in: the deputy at work (axe while it works), then how it went, and its run.
-  await page.getByLabel('Careers page link').fill('boards.greenhouse.io/acme');
+  await findBox(page).fill('boards.greenhouse.io/acme');
   await page.getByRole('button', { name: 'Find jobs' }).click();
   await expect(page.getByText('Finding jobs')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expect(page.getByText('Done with boards.greenhouse.io: 12 jobs read.')).toBeVisible({
     timeout: 15_000,
   });
-  const run = page.getByRole('table', { name: 'Your searches' }).getByRole('row').nth(1);
+  const run = page.getByRole('table', { name: 'Earlier searches' }).getByRole('row').nth(1);
   await expect(run.getByRole('cell', { name: 'Done', exact: true })).toBeVisible();
   await expect(run.getByRole('link', { name: /boards\.greenhouse\.io/ })).toBeVisible();
   await expectNoAccessibilityViolations(page);
