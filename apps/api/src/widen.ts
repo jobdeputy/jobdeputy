@@ -181,7 +181,7 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
 ];
 /** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
 const HIRES_ABROAD =
-  /(?<!\b(?:not|no|never|don['’]?t|doesn['’]?t|won['’]?t|can['’]?t|cannot) (?:(?:hire|accept|open) )?)\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
+  /\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -231,7 +231,11 @@ export function widened(query: string, home: readonly string[] = []): string | u
     return isAsked;
   };
   // Before "that are open" goes: "jobs that are open to international students".
-  line = line.replace(HIRES_ABROAD, 'visa sponsorship');
+  line = line.replace(HIRES_ABROAD, (said, at: number, whole: string) =>
+    /\b(?:not?|never|cannot|without|(?:do|does|wo|ca|is|are)n['’]?t)\b/i.test(whole.slice(0, at))
+      ? said
+      : 'visa sponsorship',
+  );
   for (const [words, left] of ASKING) line = line.replace(words, left);
   line = line.replace(WITHIN, 'near');
   take(POSTED);

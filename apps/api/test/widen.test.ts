@@ -413,6 +413,8 @@ describe('a search said as a sentence (#956)', () => {
     'international student advisor',
     'advisor for international students',
     'companies not hiring international students',
+    'companies not actively hiring foreign workers',
+    "companies that won't hire international students",
     'software jobs Israel',
     'jobs Islington',
     'what',
