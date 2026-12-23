@@ -718,6 +718,19 @@ describe('a place first (#950)', () => {
     expect(wish.understood).toEqual({ place });
   });
 
+  it('keeps "Dallas/Fort Worth" one place, with the cities around it', () => {
+    for (const typed of [
+      'software engineer Dallas/Fort Worth',
+      'dallas/fort worth software engineer',
+    ])
+      expect(readWish(typed, ['US']).call.place).toContain('near Dallas');
+  });
+
+  it("reads states' codes at the start in the US alone", () => {
+    expect(readWish('CA jobs', ['US']).understood).toEqual({ place: 'CA' });
+    expect(readWish('CA jobs', ['IN']).understood).toBeUndefined();
+  });
+
   it('reads "seattle jobs" as any job there, with the other filters', () => {
     const { call, understood } = readWish('remote seattle jobs', ['US']);
     expect(call.query).toBeUndefined();

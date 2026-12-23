@@ -387,12 +387,25 @@ function endingPlaces(
   home: readonly string[],
   most = MOST_PLACES,
 ): { rest: string; place: NamedAs } | undefined {
-  // "Seattle/New York": apart, or its last word would be read alone, as York.
-  const slash = /^(.*[^\s/]) ?\/ ?([^/]+)$/.exec(text);
-  const after = slash?.[2] && endingPlace(`x ${slash[2]}`, home);
-  const isPair = after && after.rest === 'x' && after.place.region !== undefined;
-  const one = isPair ? undefined : endingPlace(text, home);
+  const one = endingPlace(text, home);
+  // "Seattle/New York" is no York: the place read begins after the slash, and leaves some of it.
+  const [, left = '', right = ''] = /^(.*[^\s/]) ?\/ ?([^/]+)$/.exec(text) ?? [];
+  const isCut =
+    one !== undefined &&
+    one.rest.length > left.length + 1 &&
+    endingPlace(`x ${right}`, home)?.rest === 'x' &&
+    endingPlace(left, home)?.place.region !== undefined;
+  if (isCut && most > 1) return placePair(text, home, most);
   if (one || most < 2) return one;
+  return placePair(text, home, most);
+}
+
+/** Two places or more, at the end of the line. */
+function placePair(
+  text: string,
+  home: readonly string[],
+  most: number,
+): { rest: string; place: NamedAs } | undefined {
   // At the last joining word: the "OR" of "Portland, OR or Seattle" is Oregon.
   const splits = [/^(.*[^\s,])(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i];
   // "Boston, Denver, CO or Seattle": a comma alone joins only before the last. A state stays
@@ -462,7 +475,8 @@ function leadingPlace(
     const said = typed
       .split(/( (?:or|and|&) | ?\/ ?|, )/)
       .map((one) => {
-        if (!LEAD_CODE.test(one)) return one;
+        // Elsewhere they are other words: "CA jobs" in India are an accountant's.
+        if (!home.includes('US') || !LEAD_CODE.test(one)) return one;
         isCode = true;
         return one.toUpperCase();
       })
