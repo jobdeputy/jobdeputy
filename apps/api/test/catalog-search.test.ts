@@ -454,6 +454,8 @@ describe('the catalog search (#608)', () => {
           line('1', { title: 'Backend Dev', facets: { skills: ['Python'] } }),
           line('2', { title: 'Backend Engineer', facets: { skills: ['Python'] } }),
           line('3', { title: 'Dev Manager', facets: { skills: ['Python'] } }),
+          line('5', { title: 'Business Development Intern', facets: { skills: ['Python'] } }),
+          line('6', { title: 'DevRel Manager', facets: { skills: ['Python'] } }),
           line('4', { title: 'Backend Dev', facets: { skills: ['Java'] } }),
         ],
       }),
