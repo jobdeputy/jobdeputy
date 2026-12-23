@@ -1299,6 +1299,33 @@ describe('the catalog search (#608)', () => {
     expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
   });
 
+  it('puts the titles that state the year first, and keeps those that state none (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer, New Grad', postedAt: '2026-12-06' }),
+          line('2', { title: 'Software Engineer, New Grad 2027', postedAt: '2026-12-01' }),
+          line('3', { title: 'Software Engineer, New Grad 2026', postedAt: '2026-12-06' }),
+          line('4', { title: 'Software Engineer Intern', postedAt: '2026-12-06' }),
+          line('5', { title: 'Software Engineer Intern, Summer 2027', postedAt: '2026-12-01' }),
+          line('6', { title: 'Software Engineer Intern, Fall 2027', postedAt: '2026-12-01' }),
+          line('7', { title: 'Software Engineer Intern, Summer 2026', postedAt: '2026-12-06' }),
+          line('8', { title: 'Software Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['new grad 2027', '2027 new grad jobs', 'new grad software engineer 2027'])
+      expect(await found(query), query).toEqual(['2', '1']);
+    expect(await found('summer 2027 internship')).toEqual(['5', '4']);
+    expect(await found('software engineer intern autumn 2027')).toEqual(['6', '4']);
+    expect((await found('2027 internship')).at(-1)).toBe('4');
+    expect(await found('2027 internship')).toHaveLength(3);
+    // No year, or no student's search: as before.
+    expect((await found('new grad')).sort()).toEqual(['1', '2', '3']);
+    expect(await found('software engineer 2027')).not.toContain('8');
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({

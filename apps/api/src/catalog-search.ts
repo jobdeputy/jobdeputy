@@ -449,8 +449,44 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^mobile$/, ['mobile developer']],
   [/^site reliability$/, ['site reliability engineer']],
   [/^embedded$/, ['embedded engineer']],
+  [/^firmware$/, ['firmware engineer']],
   [/^cloud computing$/, ['cloud engineer']],
 ];
+/** #976: when a student starts. "Spring" is a framework too, so a season counts only by a year. */
+const SEASONS = ['summer', 'fall', 'autumn', 'spring', 'winter'];
+const YEAR = /^20[2-4]\d$/;
+const FOR_STUDENTS =
+  /\b(?:intern(?:s|ships?)?|co-?ops?|new[ -]?grads?|graduates?|grads?|early career|apprentice(?:s|ships?)?)\b/i;
+/**
+ * #976: "new grad 2027" or "summer internship 2027" without its year and season, and which titles
+ * may answer that: one that states no other year or season. Most state none. Undefined when the
+ * search is no student's or states no year.
+ */
+function undated(query: string):
+  | {
+      text: string;
+      isOpen: (title: readonly string[]) => boolean;
+      states: (title: readonly string[]) => boolean;
+    }
+  | undefined {
+  if (!FOR_STUDENTS.test(query)) return undefined;
+  const words = query.replace(/\bclass of (?=20\d\d\b)/i, '').split(/\s+/);
+  const isWhen = (word: string) => YEAR.test(word) || SEASONS.includes(word.toLowerCase());
+  const when = words.filter(isWhen).map((word) => word.toLowerCase().replace('autumn', 'fall'));
+  if (!when.some((word) => YEAR.test(word))) return undefined;
+  const season = when.find((word) => !YEAR.test(word));
+  const plain = (title: readonly string[]) => title.map((word) => word.replace('autumn', 'fall'));
+  return {
+    text: words.filter((word) => !isWhen(word)).join(' '),
+    isOpen: (title) =>
+      plain(title).every((word) =>
+        YEAR.test(word)
+          ? when.includes(word)
+          : season === undefined || !SEASONS.includes(word) || word === season,
+      ),
+    states: (title) => when.every((word) => plain(title).includes(word)),
+  };
+}
 /** The other searches read beside this one: who does the work, and the jobs of a field alone. */
 function alsoRead(query: string): string[] {
   const doer = whoDoes(query);
@@ -892,7 +928,20 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     };
     // #840: "data science" is a data scientist's too: that search is read as well.
     const others = alsoRead(typed);
-    const doing = others.map(reader);
+    const anytime = undated(typed);
+    const doing = [
+      ...others.map(reader),
+      ...(anytime
+        ? [anytime.text, ...alsoRead(anytime.text)].map((text) => {
+            const undatedReader = reader(text);
+            return {
+              hasWords: (have: Kept) => anytime.isOpen(have.title) && undatedReader.hasWords(have),
+              // The titles that state it first, however they write it.
+              rank: (have: Kept) => (anytime.states(have.title) ? 2 : 3),
+            };
+          })
+        : []),
+    ];
     const isAlsoCalled = [typed, ...others].flatMap(
       (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
     );
