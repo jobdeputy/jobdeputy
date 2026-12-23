@@ -265,6 +265,8 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer graduate programme', 'software engineer entry level'],
     ['software engineer permanent', 'software engineer'],
     ['permanent software engineer', 'software engineer'],
+    ['permanent contract software engineer', 'software engineer'],
+    ['software engineer permanent contract London', 'software engineer London'],
     ['permanent jobs in London', 'jobs in London'],
     ['software engineer 12 month contract', 'software engineer contract'],
     ['software engineer 6-12 month fixed term', 'software engineer fixed term'],

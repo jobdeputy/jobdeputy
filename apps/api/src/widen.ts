@@ -118,7 +118,7 @@ const GRADUATE_SCHEME =
   /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const PERMANENT =
-  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|basis|contract(?=$|,| (?:in|jobs?|roles?|positions?)\b))\b)?(?! ?\/| or\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
+  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|basis|contract(?! (?:managers?|management|administrat\w*|specialists?|analysts?|officers?|coordinators?|negotiat\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\b))\b)?(?! ?\/| or\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
 /** "12 month contract": no job lists the months. */
 const TERM =
   '(?:(?:(?:ftc|fixed[- ]term|temp(?:orary)?|freelance) )?contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
