@@ -24,6 +24,8 @@ const VARIANTS: [string, string][] = [
 ];
 const PAGES = ['/privacy', '/ats-checker', '/help'];
 
+test.use({ bypassCSP: true });
+
 test('frame probe', async ({ page }, info) => {
   test.skip(
     info.project.name !== 'iphone' || process.platform !== 'linux' || !process.env.JD_FRAME_PROBE,
