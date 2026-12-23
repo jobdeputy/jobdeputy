@@ -282,7 +282,11 @@ export function widened(query: string, home: readonly string[] = []): string | u
     .join(' or ');
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
-  if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
+  // A place alone is no search: "graduate scheme London", "freelance in Leeds".
+  if (line !== typed && readWish(line, home).call.query) {
+    const { country, query } = readWish(`jobs ${line}`, home).call;
+    if (/^(?:in|near|around) /i.test(line) || (country && !query)) line = `jobs ${line}`;
+  }
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // A bare amount says no pay in India: thousands or lakhs.
   const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
