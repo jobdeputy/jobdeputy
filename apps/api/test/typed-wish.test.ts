@@ -185,6 +185,23 @@ describe('readWish (#890)', () => {
     });
   });
 
+  it.each([
+    ['remote jobs', { remote: true }],
+    ['remote', { remote: true }],
+    ['jobs in Seattle', { place: 'Seattle' }],
+    ['hybrid jobs in New York', { workplace: 'hybrid', place: 'New York' }],
+    ['entry level jobs', { level: 'junior' }],
+    ['part time jobs', { employmentType: 'part_time' }],
+    ['visa sponsorship jobs', { sponsor: 'sponsors' }],
+    ['jobs that sponsor H1B', { sponsor: 'sponsors' }],
+    ['companies with visa sponsorship', { sponsor: 'sponsors' }],
+  ])('looks for no word of "%s", only what it asks for (#916)', (typed, understood) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.understood).toEqual(understood);
+    expect(wish.call).not.toHaveProperty('query');
+    expect(wish.call).not.toHaveProperty('titles');
+  });
+
   it('reads the filters of two jobs in one line too (#907)', () => {
     const { call, understood } = readWish('remote data analyst or data scientist in Seattle', [
       'US',
@@ -332,9 +349,9 @@ describe('readWish (#890)', () => {
     'City of Austin',
     'engineer Phoenix',
     'Boston Dynamics',
-    // Nothing else is typed: there is no work to look for without them.
-    'remote jobs',
     'Seattle',
+    'jobs',
+    'work',
   ])('leaves "%s" as typed', (typed) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });

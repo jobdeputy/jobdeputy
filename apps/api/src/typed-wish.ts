@@ -101,6 +101,12 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   return { titles, isSenior: senior[0] === true };
 }
 
+/** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
+const NO_WORK = new Set(
+  'job jobs role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+    ' ',
+  ),
+);
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -364,11 +370,12 @@ export function readWish(
   }
   // "Software engineer level 2" is a "Software Engineer 2".
   rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');
-  // "Remote jobs" names no work: its words are searched as typed.
-  const names = rest.replace(/\b(?:jobs?|roles?|positions?|work|openings?)\b/gi, '');
-  if (!/[\p{L}\p{N}]/u.test(names)) return { call: { query: typed } };
+  // #916: "remote jobs" names no work: what the person saved says which. "Jobs" alone says nothing.
+  const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const namesNone = words.every((word) => NO_WORK.has(word.toLowerCase()));
+  if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
   const either = eitherJob(rest);
-  const work = either ? { titles: either.titles } : { query: rest };
+  const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };
   // A title is matched without its level.
   if (either?.isSenior) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
