@@ -79,11 +79,10 @@ export function LogoMarquee({
     if (!focusKey || !node || !row) return;
     const item = row.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`);
     if (!item) return;
-    const width = row.offsetWidth;
-    let target = node.clientWidth / 2 - (item.offsetLeft + item.offsetWidth / 2);
-    while (target > 0) target -= width;
-    while (target <= -width) target += width;
-    motion.current.target = target;
+    motion.current.target = wrapOffset(
+      node.clientWidth / 2 - (item.offsetLeft + item.offsetWidth / 2),
+      row.offsetWidth,
+    );
   }, [focusKey]);
   // The drift and the glide, a frame at a time while on screen.
   useEffect(() => {
@@ -162,5 +161,16 @@ export function LogoMarquee({
 }
 
 /** How long the driven strip holds a focused item in the middle, and how long one lap takes. */
+/**
+ * The track's offset brought into (-width, 0], where the loop shows it. Arithmetic, not a loop:
+ * a row not laid out yet (width 0) once spun `while (target > 0) target -= 0` for ever, freezing
+ * the page on the CI iPhone (#778). With no width there is nothing to wrap, so 0.
+ */
+export function wrapOffset(target: number, width: number): number {
+  if (!(width > 0) || !Number.isFinite(target)) return 0;
+  const wrapped = target % width;
+  return (wrapped > 0 ? wrapped - width : wrapped <= -width ? wrapped + width : wrapped) || 0;
+}
+
 const HOLD_MS = 2400;
 const DRIFT_MS = 60_000;
