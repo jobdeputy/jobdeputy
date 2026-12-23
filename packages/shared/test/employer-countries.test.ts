@@ -51,7 +51,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(56);
+    expect(gb).toHaveLength(58);
     expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
@@ -290,7 +290,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       expect(given[company], company).toBe(url);
       expect(GB_EMPLOYERS[company], company).toBe(rank);
     }
-    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(56);
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(58);
   });
 
   it('puts them among the UK list by rank', () => {
@@ -877,6 +877,8 @@ const INDIA_559 = new Set([
   'Fujitsu',
   'Société Générale',
   'Amdocs',
+  'Thales UK',
+  'BBC',
 ]);
 
 describe('5 India addresses opened in a browser (#559)', () => {
@@ -987,5 +989,37 @@ describe('GlobalLogic, Fujitsu, Société Générale and Amdocs in India', () =>
       'https://www.jobs.global.fujitsu.com/search/?q=software%20engineer&locationsearch=GB',
     );
     expect(links('US', 'software engineer').Amdocs).toBeUndefined();
+  });
+});
+
+/** #558: Thales UK and BBC, opened in a browser on 2026-12-22. */
+describe('Thales UK and BBC in the UK', () => {
+  const links = (keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(employersFor('GB', ALL, ABROAD_SITES), keywords ? { keywords } : {}).map(
+        (l) => [l.company, l.url],
+      ),
+    );
+
+  it('gives each as it was opened, at its UK rank', () => {
+    const uk = links('software engineer');
+    expect(uk['Thales UK']).toBe(
+      'https://careers.thalesgroup.com/global/en/search-results?keywords=software%20engineer%20United%20Kingdom',
+    );
+    expect(uk.BBC).toBe(
+      'https://careers.bbc.co.uk/search/?q=software%20engineer&locationsearch=United%20Kingdom',
+    );
+    expect([GB_EMPLOYERS['Thales UK'], GB_EMPLOYERS.BBC]).toEqual([40, 36]);
+  });
+
+  it('opens the whole list with no keywords, and neither is linked in the US', () => {
+    expect(links()['Thales UK']).toBe('https://careers.thalesgroup.com/global/en/search-results');
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect([us['Thales UK'], us.BBC]).toEqual([undefined, undefined]);
   });
 });

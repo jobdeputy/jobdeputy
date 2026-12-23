@@ -1109,6 +1109,28 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       },
     },
   },
+  // #558, 2026-12-22: Thales' search finds the UK's jobs with "United Kingdom" after the
+  // keywords (87 for "software engineer United Kingdom", in Reading, Belfast, Glasgow and
+  // Crawley), as Cisco's does; BBC's search with the UK as its location (4 for "software
+  // engineer", in London, Glasgow, Cardiff and Salford).
+  {
+    company: 'Thales UK',
+    abroad: {
+      GB: {
+        url: 'https://careers.thalesgroup.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20United%20Kingdom' },
+      },
+    },
+  },
+  {
+    company: 'BBC',
+    abroad: {
+      GB: {
+        url: 'https://careers.bbc.co.uk/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
+      },
+    },
+  },
   // #559, 2026-12-22: Société Générale's search with its India location filter (54 for
   // "software"), and Amdocs' with India as the location (8 for "software", all in India).
   {

@@ -99,3 +99,15 @@ Five of batch 3's "weak" employers were opened again the same way. The US links 
 Softcat was left out: its technical careers page has no list, only a link to search.
 
 Cisco (51), "wrong country" in the first round, is linked too: its search finds the UK's jobs with "United Kingdom" after the keywords (20 for "software engineer United Kingdom"), so GB has 56 links.
+
+## 2026-12-22, batch 5
+
+Batch 3's "weak" and "blocked" employers were opened again the same way. Two now work, so GB has 58 links:
+
+| UK rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 36 | BBC | 4 for "software engineer", in London, Glasgow, Cardiff and Salford (one also lists its Washington bureau) | its search with `locationsearch=United Kingdom` |
+| 40 | Thales UK | 87 for "software engineer United Kingdom", in Reading, Belfast, Glasgow and Crawley | its global search with "United Kingdom" after the keywords, as Cisco's |
+
+Still not linked: Capgemini UK (results never load), CGI (its list ignores a country in the address; the filter is a form post), Tech Mahindra (a form post too), Ocado Group and Version 1 (no results in the address), FDM Group (no list).
+
