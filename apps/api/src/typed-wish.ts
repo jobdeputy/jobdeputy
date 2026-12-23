@@ -197,8 +197,8 @@ function endingPlace(
       before.pop();
       if (/^not$/i.test(before.at(-1) ?? '')) return undefined;
     }
-    // Without "in" it may be the end of a name: "Bank of America", "Air India", "Project Phoenix".
-    else if (/^of$/i.test(before.at(-1) ?? '')) return undefined;
+    // Without "in" it may be the end of a name: "Bank of America", "The Hartford", "Air India".
+    else if (/^(?:of|at|the)$/i.test(before.at(-1) ?? '')) return undefined;
     else if (!place.sure && !/^(?:uk|UK|usa|USA|US)$/.test(said)) {
       if (place.region === undefined || !isCountryPlace(said)) return undefined;
     }
