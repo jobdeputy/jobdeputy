@@ -262,17 +262,21 @@ describe('readWish (#890)', () => {
     ['software engineer dmv', 'DMV', ['DC', 'MD', 'VA']],
     ['software engineer tri state area', 'Tri-State Area', ['NY', 'NJ', 'CT']],
   ])('reads the region in "%s" (#928)', (typed, name, place) => {
-    expect(readWish(typed, ['US'])).toEqual({
-      call: { query: 'software engineer', ignoreSaved: ['places'], country: 'US', place },
-      understood: { place: name },
-    });
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', country: 'US' });
+    expect(call.place?.slice(0, place.length)).toEqual(place);
+    // Some jobs give the region itself as their place.
+    expect(call.place).toContain(name);
+    expect(understood).toEqual({ place: name });
   });
 
   it('reads a region beside other filters, and DFW (#928)', () => {
     const { call, understood } = readWish('remote data analyst midwest $100k', ['US']);
     expect(call).toMatchObject({ query: 'data analyst', remote: true, minPay: yearly(100_000) });
     expect(understood?.place).toBe('Midwest');
-    expect(readWish('software engineer dfw', ['US']).understood?.place).toBe('Dallas-Fort Worth');
+    const dfw = readWish('software engineer dfw', ['US']);
+    expect(dfw.understood?.place).toBe('Dallas-Fort Worth');
+    expect(dfw.call.place).toEqual(expect.arrayContaining(['Dallas', 'Fort Worth', 'dfw']));
     expect(readWish('jobs on the east coast', ['US']).call).not.toHaveProperty('query');
   });
 

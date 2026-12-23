@@ -283,7 +283,8 @@ function regionOf(said: string): NamedAs | undefined {
     sure: true,
     name,
     region: '',
-    asked: states.split(states.includes('|') ? '|' : ' '),
+    // Some jobs give the region itself as their place: "Midwest", "DFW".
+    asked: [...states.split(states.includes('|') ? '|' : ' '), name, said],
   };
 }
 
