@@ -267,7 +267,7 @@ const ONE_WAY: ReadonlyMap<string, string> = new Map([
 ]);
 /** "Java Dev" is a developer. Not "Business Dev", "Dev Ops" or a "Dev Manager". */
 const DEV =
-  /(?<=[\p{L}\p{N}+#)][ /-])(?<!\b(?:biz|business|corp|corporate|sales|product|people|r&d|research)[ -]?)\bdev(s?)\b(?![ -]?(?:ops|sec|rel|lead|manager|director|center|centre|tools?|kit|test|qa|environment|experience|infrastructure|platform|productivity)\b)/giu;
+  /(?<=[\p{L}\p{N}+#)][ /-])(?<!\b(?:biz|business|corp|corporate|sales|product|people|r&d|research|market|talent|training|learning|partner|leadership|career|curriculum|community|economic|and|&)[ -]?)\bdev(s?)\b(?![ -]?(?:ops|sec|rel|lead|manager|director|center|centre|tools?|kit|test|qa|environment|experience|infrastructure|platform|productivity|rep|representative|partner|officer|associate|specialist|coordinator|technician)\b)/giu;
 /** #961: short words whose search finds few jobs, as most titles write them: "SDE2", "AIML". */
 const spelledOut = (text: string): string =>
   text
