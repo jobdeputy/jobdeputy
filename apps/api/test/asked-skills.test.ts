@@ -78,6 +78,8 @@ describe('askedSkills (#909)', () => {
     'llm engineer',
     'go to market',
     'spark marketing',
+    'delivery driver spark',
+    'walmart spark',
     'network node',
     'ios developer',
     'salesforce admin',

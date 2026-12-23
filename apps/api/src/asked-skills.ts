@@ -56,8 +56,9 @@ const WHOLE_LINE: readonly (readonly [RegExp, string])[] = [
   [/^spark$/i, 'apache spark'],
 ];
 const LLM = /^(?:llms?|large language models?)$/i;
-/** "Data engineer spark", "Spark developer". Not "Apache Spark", which is one as it is. */
-const SPARK = /(?<!\bapache )\bspark(?= (?:developer|engineer|programmer)s?\b|\s*$)/i;
+/** "Data engineer spark", "Spark developer". Not "delivery driver spark", nor "Apache Spark", one as it is. */
+const SPARK =
+  /(?<!\bapache )\bspark(?= (?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer|architect|data (?:analyst|scientist)|big data)s? )spark(?=\s*$)/i;
 const NODE = /\bnode\b(?![ .]?js)/i;
 
 /**
