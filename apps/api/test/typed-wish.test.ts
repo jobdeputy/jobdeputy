@@ -213,6 +213,12 @@ describe('readWish (#890)', () => {
     ['software engineer $150k minimum', 'US', yearly(150_000)],
     ['software engineer 150k annual salary', 'US', yearly(150_000)],
     ['software engineer 80k euros', 'US', yearly(80_000, 'EUR')],
+    ['software engineer 100k dollars', 'CA', yearly(100_000, 'CAD')],
+    ['software engineer base salary $150k', 'US', yearly(150_000)],
+    ['software engineer salary range $100k-$150k', 'US', yearly(100_000)],
+    ['software engineer $200k total comp', 'US', yearly(200_000)],
+    ['software engineer >$150k', 'US', yearly(150_000)],
+    ['software engineer 150k USD or more', 'US', yearly(150_000)],
     ['software engineer 90k pounds', 'US', yearly(90_000, 'GBP')],
     ['software engineer $150k USD', 'US', yearly(150_000)],
     ['software engineer 100k USD', 'GB', yearly(100_000)],
@@ -233,6 +239,7 @@ describe('readWish (#890)', () => {
   });
 
   it('reads pay after another number (#921)', () => {
+    expect(readWish('software engineer 2 - $150k', ['US']).call.minPay).toEqual(yearly(150_000));
     const { call } = readWish('python and 5 years experience $150k', ['US']);
     expect(call).toEqual({ query: 'python and 5 years experience', minPay: yearly(150_000) });
   });
@@ -258,6 +265,9 @@ describe('readWish (#890)', () => {
     ['software engineer no more than 150k', 'US'],
     ['software engineer not over $150k', 'US'],
     ['software engineer $150k max', 'US'],
+    ['software engineer $150k and under', 'US'],
+    ['software engineer $150k or less', 'US'],
+    ['software engineer < $150k', 'US'],
     ['401k analyst', 'US'],
     ['software engineer $800 a day', 'US'],
     ['software engineer $3k per week', 'US'],
