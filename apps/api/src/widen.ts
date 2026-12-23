@@ -13,17 +13,18 @@ const NO_EXPERIENCE =
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?)\\b)';
 const CONTRACTS =
-  '(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ]hire|temp(?:orary)?)\\b';
+  '(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
 /** Every one said: "C2C or 1099", "fresher graduate". */
 const all = (words: string) =>
   new RegExp(`,? ?\\b${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`, 'gi');
 const STARTER = all(STARTERS);
-const ON_CONTRACT = all(CONTRACTS);
-const W2 = /,? ?\bw-?2\b(?: only\b)?/gi;
+const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
+/** "W2" says nothing of the job itself. */
+const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b(?: only\\b)?)`);
 const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
-  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine|machinist|robot)\b/i;
+  /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -48,8 +49,8 @@ export function widened(query: string): string | undefined {
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   const isNew = [take(NO_EXPERIENCE), take(STARTER)].includes(true);
-  const isContract = take(ON_CONTRACT);
-  take(W2);
+  const isContract = ON_CONTRACT.test(line);
+  take(HIRED_AS);
   if (!OTHER_TRADE.test(line)) line = line.replace(PROGRAMMER, 'developer$1');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
@@ -72,7 +73,8 @@ export function widened(query: string): string | undefined {
   line = jobs
     .filter((job, at) => jobs.findIndex((one) => one.toLowerCase() === job.toLowerCase()) === at)
     .join(' or ');
-  // "Startups in Seattle" names a place and no work.
+  // "Fresher" alone, and "startups in Seattle", name no work.
+  if (line === '' && (isNew || isContract)) line = 'jobs';
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
