@@ -137,14 +137,24 @@ export interface FoundJob {
   credit?: string;
 }
 
-/** #900: as its field says, or its title: "Data Engineer (Contract)". */
+/**
+ * #900: a contract job, not the work of contracts: not "Smart Contract Engineer", "Contract Manager"
+ * or "contract-to-hire". Read in a title and in what a person types.
+ */
+export const CONTRACT =
+  /(?<!\b(?:not|no|non|smart|government|data)[ -])\bcontract\b(?![ -](?:to|managers?|management|specialists?|administrators?|administration|analysts?|negotiators?|coordinators?|officers?|associates?|assistants?|attorneys?|counsel|lawyers?|lifecycle|compliance|orchestration)\b)/i;
+export const PART_TIME = /(?<!\b(?:not|no|non)[ -])\bpart[ -]?time\b/i;
+
+/** #900: as its field says; where that says nothing, its title: "Data Engineer (Contract)". */
 function isOfType(
   { title, employmentType }: FoundJob,
   asked: CatalogSearch['employmentType'],
 ): boolean {
-  if (asked === undefined || employmentType === asked) return true;
-  if (asked === 'full_time') return employmentType === undefined;
-  return (asked === 'contract' ? /\bcontract(?:or)?\b/i : /\bpart[ -]time\b/i).test(title);
+  if (asked === undefined) return true;
+  if (employmentType !== undefined) return employmentType === asked;
+  if (asked === 'contract') return CONTRACT.test(title);
+  if (asked === 'part_time') return PART_TIME.test(title);
+  return !CONTRACT.test(title) && !PART_TIME.test(title);
 }
 
 export interface CatalogSearchAnswer {

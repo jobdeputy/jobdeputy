@@ -5,6 +5,7 @@ import {
   placeKey,
   regionNamed,
 } from '@jobdeputy/catalog/classify';
+import { CONTRACT, PART_TIME } from './catalog-search.js';
 import type { SearchCall } from './saved-search.js';
 
 /**
@@ -32,14 +33,10 @@ const JUNIOR =
 const MID = /(?<!\b(?:not|no|non)[ -])\bmid(?:dle)?[ -]?level\b/i;
 /** Not the work itself: "Hybrid Cloud Engineer", "Onsite Support Technician". */
 const HYBRID =
-  /(?<!\b(?:not|no|non)[ -])\bhybrid\b(?! (?:cloud|mobile|apps?|applications?|it|infrastructure|identity|systems?|vehicles?|electric)\b)/i;
+  /(?<!\b(?:not|no|non)[ -])\bhybrid\b(?![ -](?:cloud|mobile|apps?|applications?|it|infrastructure|identity|systems?|vehicles?|electric)\b)/i;
 const ONSITE =
-  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in[ -]office|in[ -]person)\b(?! (?:support|managers?|coordinators?|services?)\b)/i;
+  /(?<!\b(?:not|no|non)[ -])\b(?:100% )?(?:on[ -]?site|in[ -]office|in[ -]person)\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
 const FULL_TIME = /(?<!\b(?:not|no|non)[ -])\bfull[ -]?time\b/i;
-const PART_TIME = /(?<!\b(?:not|no|non)[ -])\bpart[ -]?time\b/i;
-/** Not "Smart Contract Engineer", "Contract Manager" or "contract-to-hire". */
-const CONTRACT =
-  /(?<!\b(?:not|no|non|smart|government|data)[ -])\bcontract\b(?![ -](?:to|managers?|management|specialists?|administrators?|administration|analysts?|negotiators?|lifecycle|compliance)\b)/i;
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -278,9 +275,10 @@ export function readWish(
   else if (take(ONSITE)) understood.workplace = 'onsite';
   if (take(JUNIOR)) understood.level = 'junior';
   else if (take(MID)) understood.level = 'mid';
+  // "Full time contract" is a contract: of several, the rarest says the most.
   if (take(FULL_TIME)) understood.employmentType = 'full_time';
-  else if (take(PART_TIME)) understood.employmentType = 'part_time';
-  else if (take(CONTRACT)) understood.employmentType = 'contract';
+  if (take(PART_TIME)) understood.employmentType = 'part_time';
+  if (take(CONTRACT)) understood.employmentType = 'contract';
   const at = endingPlace(rest, home);
   if (at) {
     rest = at.rest;

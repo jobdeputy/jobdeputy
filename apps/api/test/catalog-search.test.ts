@@ -168,8 +168,10 @@ describe('the catalog search (#608)', () => {
           line('1', { workplace: 'hybrid', employmentType: 'full_time' }),
           line('2', { workplace: 'onsite', employmentType: 'contract' }),
           line('3', { title: 'Backend Engineer (Contract)' }),
-          line('4', { title: 'Part-Time Backend Engineer', employmentType: 'part_time' }),
+          line('4', { title: 'Part-Time Backend Engineer' }),
           line('5'),
+          line('6', { title: 'Backend Engineer, Smart Contract Platform' }),
+          line('7', { title: 'Backend Engineer, Contract Tools', employmentType: 'full_time' }),
         ],
       }),
     );
@@ -180,8 +182,8 @@ describe('the catalog search (#608)', () => {
     expect(await found({ employmentType: 'contract' })).toEqual(['2', '3']);
     expect(await found({ employmentType: 'part_time' })).toEqual(['4']);
     // Most jobs don't say: full time leaves out only those that say something else.
-    expect(await found({ employmentType: 'full_time' })).toEqual(['1', '3', '5']);
-    expect(await found({})).toEqual(['1', '2', '3', '4', '5']);
+    expect(await found({ employmentType: 'full_time' })).toEqual(['1', '5', '6', '7']);
+    expect(await found({})).toEqual(['1', '2', '3', '4', '5', '6', '7']);
   });
 
   it('puts a match in the title first, then the newest, and pages without gaps', async () => {
