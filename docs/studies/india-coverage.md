@@ -231,4 +231,3 @@ Then two lists of India's jobs that take no keywords (each showed the same jobs 
 | 97 | Sopra Steria | 85 jobs, in Noida and elsewhere in India | its India careers site's job list |
 
 Nagarro's job search was opened too, but whether its country filter works could not be read from the page, so it is not linked.
-
