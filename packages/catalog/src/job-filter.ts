@@ -50,8 +50,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #881: 29 reads "Data Entry" as that work, not as a level, and three more roles by other names.
  * #884: 30 reads "New Grad" as "Graduate", and first and second line support as help desk work.
  * #886: 31 reads "SW Engineer", "Tech Support" and more titles as they are usually written.
+ * #897: 32 finds more narrow or rare titles' jobs under their usual name ("Mobile App Developer").
  */
-export const FILTER_VERSION = 31;
+export const FILTER_VERSION = 32;
 
 export type Seniority =
   | 'intern'
@@ -1662,6 +1663,47 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ...['SQA Engineer', 'Software QA Engineer', 'Software Quality Assurance Engineer'].map(
     (title) => [title, ['QA Engineer', 'Software Test Engineer']] as const,
   ),
+  // #897: a narrower or rarer title, never back: a "Data Engineer" finds what it did.
+  ...['Mobile App Developer', 'Mobile Application Developer'].map(
+    (title) => [title, ['Mobile Developer', 'iOS Engineer', 'Android Engineer']] as const,
+  ),
+  ['React Native Developer', ['Mobile Developer']],
+  ['Flutter Developer', ['Mobile Developer']],
+  ['Swift Developer', ['iOS Engineer']],
+  ['iPhone Developer', ['iOS Engineer']],
+  ['Kotlin Developer', ['Android Engineer']],
+  ...[
+    'AWS Engineer',
+    'AWS Cloud Engineer',
+    'Azure Engineer',
+    'Azure Cloud Engineer',
+    'GCP Engineer',
+  ].map((title) => [title, ['Cloud Engineer']] as const),
+  ...[
+    'AWS Architect',
+    'AWS Solutions Architect',
+    'Azure Architect',
+    'Cloud Solutions Architect',
+  ].map((title) => [title, ['Cloud Architect']] as const),
+  ...['ETL Engineer', 'Big Data Engineer', 'Data Warehouse Engineer'].map(
+    (title) => [title, ['Data Engineer']] as const,
+  ),
+  ['Database Architect', ['Data Architect']],
+  ['Data Modeler', ['Data Architect']],
+  ['Decision Scientist', ['Data Scientist']],
+  ['Machine Learning Researcher', ['Machine Learning Scientist']],
+  ['Ethical Hacker', ['Penetration Tester', 'Offensive Security Engineer']],
+  ['Red Team Operator', ['Penetration Tester', 'Offensive Security Engineer']],
+  ['Interaction Designer', ['UX Designer', 'Product Designer']],
+  ['Design Researcher', ['UX Researcher']],
+  ['IT Technician', IT_SUPPORT],
+  ['Computer Technician', IT_SUPPORT],
+  ['Agile Coach', ['Scrum Master']],
+  ['Technical Business Analyst', ['Business Analyst']],
+  ['Sales Engineer', ['Solutions Engineer']],
+  ['Presales Engineer', ['Solutions Engineer', 'Sales Engineer']],
+  ['Smart Contract Engineer', ['Blockchain Engineer']],
+  ['MERN Stack Developer', ['Full Stack Developer']],
   ['QA Tester', ['QA Engineer']],
   ['QA Analyst', ['QA Engineer']],
   ['Software Tester', ['QA Engineer']],
@@ -1715,18 +1757,23 @@ const WRITTEN_AS: readonly (readonly [RegExp, string])[] = [
   [/\bdot[ -]?net\b/i, '.NET'],
   [/\bpen[ -]?tester\b/i, 'Penetration Tester'],
   [/\bdevrel\b/i, 'Developer Relations'],
+  [/\bsfdc\b/i, 'Salesforce'],
+  [/\bservice now\b/i, 'ServiceNow'],
+  [/\bpre-sales\b/i, 'Presales'],
 ];
 const ADMIN_AS: typeof WRITTEN_AS = [
   [/\badmin$/i, 'Administrator'],
   [/\badministrator$/i, 'Admin'],
 ];
 function withOtherForms(title: string): string[] {
-  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often.
-  const forms = titleWords(title).length > 1 ? [...WRITTEN_AS, ...ADMIN_AS] : WRITTEN_AS;
-  return [
-    title,
-    ...forms.flatMap(([form, as]) => (form.test(title) ? [title.replace(form, as)] : [])),
+  const withForms = (written: string, forms: typeof WRITTEN_AS) => [
+    written,
+    ...forms.flatMap(([form, as]) => (form.test(written) ? [written.replace(form, as)] : [])),
   ];
+  const all = withForms(title, WRITTEN_AS);
+  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often. Of each form:
+  // "SFDC Admin" is a "Salesforce Administrator".
+  return titleWords(title).length > 1 ? all.flatMap((form) => withForms(form, ADMIN_AS)) : all;
 }
 
 /** Roles to match against: the active roles; without any, what the profile says the user does. */

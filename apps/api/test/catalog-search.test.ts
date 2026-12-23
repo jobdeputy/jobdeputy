@@ -731,6 +731,7 @@ describe('the catalog search (#608)', () => {
     expect(await found('pentester')).toEqual(['8']);
     expect(await found('MTS')).toEqual(['9']);
     expect(await found('graduate software engineer')).toEqual(['10']);
+    expect(await found('IT technician')).toEqual(await found('IT support technician'));
     expect(await found('SW engineer')).toEqual(['10']);
     expect(await found('1st line support')).toEqual(await found('help desk technician'));
     // More than the role is asked for, or no such role.
