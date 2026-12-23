@@ -115,6 +115,32 @@ describe('the public pages (#304)', () => {
     expect(window.location.pathname).toBe('/help');
   });
 
+  it.each(['/ats-checker', '/cover-letter', '/resume-templates'])(
+    '%s follows the landing’s colour flow and ends with its closing section, signed out (#602)',
+    async (path) => {
+      window.history.replaceState(null, '', path);
+      await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      expect(
+        await screen.findByRole('heading', { level: 2, name: copy.landing.closing.title }),
+      ).toBeTruthy();
+      // The landing's drifting washes sit behind the page, after the hero's colour fields.
+      const fields = document.querySelectorAll('[data-testid="colour-field"]');
+      expect(fields.length).toBe(3);
+      const layer = fields[0]?.parentElement;
+      expect(layer?.querySelectorAll('[style*="radial-gradient"]').length).toBeGreaterThan(0);
+    },
+  );
+
+  it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: copy.landing.closing.title })).toBeNull();
+  });
+
   it('opens the app from a public page without reloading', async () => {
     window.history.replaceState(null, '', '/privacy');
     await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {

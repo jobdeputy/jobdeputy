@@ -573,6 +573,7 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
         header={header}
         colourFields={TOOL_PAGES.has(page)}
         wide={TOOL_PAGES.has(page)}
+        closing={TOOL_PAGES.has(page) && who === 'out' ? <ClosingCta auth={auth} /> : undefined}
       >
         {body}
       </PublicLayout>

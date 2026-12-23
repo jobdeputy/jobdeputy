@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect } from 'react';
+import { LookBackdrop } from '@/components/landing/page-looks.tsx';
 import { HOME_HEAD, type PageHead, showHead } from '@/components/public/page-head.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
+import { cn } from '@/lib/utils.ts';
 
 /**
  * #304: the frame of a public page (privacy, help): the brand and a way into the app over the
@@ -12,6 +14,7 @@ export function PublicLayout({
   header,
   colourFields = false,
   wide = false,
+  closing,
   children,
 }: {
   head: PageHead;
@@ -21,6 +24,8 @@ export function PublicLayout({
   colourFields?: boolean;
   /** The landing's width (max-w-6xl) instead of a text page's: the ATS checker's tool. */
   wide?: boolean;
+  /** The landing's closing section, full width between the page and the footer (the tools). */
+  closing?: ReactNode;
   children: ReactNode;
 }) {
   // A link to one section (`/privacy#privacy-delete`): shown once the page is up, after its title
@@ -35,20 +40,35 @@ export function PublicLayout({
     return () => showHead(HOME_HEAD);
   }, [head]);
   return (
-    <div className="relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-background">
+    <div
+      className={cn(
+        'relative isolate grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] overflow-x-clip bg-background',
+        // The tools follow the landing's colour flow (#602, #773): its cream shading down the page,
+        // the same drifting washes behind every section, and its closing section.
+        colourFields && FLOW_SHADE,
+      )}
+    >
       {colourFields && <ColourFields />}
+      {colourFields && <LookBackdrop />}
       {header}
-      <main
-        className={`mx-auto grid w-full ${wide ? 'max-w-6xl gap-16' : 'max-w-[880px] gap-8'} content-start px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14`}
-      >
-        {children}
-      </main>
+      <div className="grid grid-cols-[minmax(0,1fr)] content-start">
+        <main
+          className={`mx-auto grid w-full ${wide ? 'max-w-6xl gap-16' : 'max-w-[880px] gap-8'} content-start px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14`}
+        >
+          {children}
+        </main>
+        {closing}
+      </div>
       <SiteFooter sections="home" />
     </div>
   );
 }
 
 const FIELD = 'pointer-events-none absolute -z-10';
+
+/** The landing's cream down the page (page-looks.tsx's sections): paper, a deeper band, paper. */
+const FLOW_SHADE =
+  'bg-[linear-gradient(to_bottom,var(--color-paper),var(--color-paper)_44%,var(--color-paper-deep)_62%,var(--color-paper)_84%,var(--color-paper-deep))]';
 
 /**
  * The landing hero's three colour fields (orange, blue, green; the same shapes and tokens), at the
