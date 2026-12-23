@@ -273,6 +273,9 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer 12 month internship', 'software engineer internship'],
     ['contract or permanent software engineer', 'software engineer'],
     ['perm/ftc developer', 'developer'],
+    ['permanent or fixed term contract software engineer', 'software engineer'],
+    ['fixed term contract or permanent software engineer', 'software engineer'],
+    ['software engineer 12 month fixed term contract', 'software engineer fixed term contract'],
     ['perm or contract or freelance developer', 'developer'],
   ])('reads "%s" as "%s"', (typed, line) => {
     expect(widened(typed, ['GB'])).toBe(line);

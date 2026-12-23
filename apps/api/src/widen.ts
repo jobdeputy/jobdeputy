@@ -120,7 +120,8 @@ const GRADUATE_SCHEME =
 const PERMANENT =
   /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|basis|contract(?=$|,| (?:in|jobs?|roles?|positions?)\b))\b)?(?! ?\/| or\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
 /** "12 month contract": no job lists the months. */
-const TERM = '(?:contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
+const TERM =
+  '(?:(?:(?:ftc|fixed[- ]term|temp(?:orary)?|freelance) )?contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
 const MONTHS = '\\d{1,2}(?: ?(?:-|–|to) ?\\d{1,2})?[- ]?(?:months?|mths?|weeks?)';
 const FOR_MONTHS = new RegExp(
   `\\b${MONTHS}[- ](?=${TERM}\\b)|(?<=\\b${TERM}),? (?:(?:for|of) )?${MONTHS}\\b`,
