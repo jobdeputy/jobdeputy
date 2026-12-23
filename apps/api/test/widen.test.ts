@@ -385,3 +385,30 @@ it("leaves an employer's name, with the person's country known (#954)", () => {
   ])
     expect(widened(typed, ['US'])).toBeUndefined();
 });
+
+describe('a search said as a sentence (#956)', () => {
+  it.each([
+    ['software engineer within 10 miles of seattle', 'software engineer near seattle'],
+    ['within 25 miles of seattle', 'near seattle'],
+    ['data analyst within commuting distance of Austin', 'data analyst near Austin'],
+    ['what jobs are available in seattle', 'jobs in seattle'],
+    ['are there any data analyst jobs in boston', 'data analyst jobs in boston'],
+    ['help me find a job as a data analyst', 'data analyst'],
+    ['can you show me data engineer jobs in texas', 'data engineer jobs in texas'],
+    ['data analyst roles that are remote', 'data analyst roles remote'],
+    ['jobs that hire international students', 'jobs visa sponsorship'],
+    [
+      'software engineer jobs for international students',
+      'software engineer jobs visa sponsorship',
+    ],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(widened(typed, ['US'])).toBe(left);
+  });
+
+  it.each(['list manager', 'show producer', 'international student advisor', 'what', 'find'])(
+    'leaves "%s" as typed',
+    (typed) => {
+      expect(widened(typed, ['US'])).toBeUndefined();
+    },
+  );
+});

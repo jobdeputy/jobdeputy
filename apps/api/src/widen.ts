@@ -159,6 +159,29 @@ const PERMANENT_OR = new RegExp(
   `,? ?\\b(?<!\\bto[- ])(?:(?:permanent|perm)${OR}${TERM}|${TERM}${OR}(?:permanent|perm))(?:${OR}(?:permanent|perm|${TERM})){0,2}\\b(?![- ]to\\b)(?! (?:managers?|administrators?|way|recruit\\w*)\\b)`,
   'gi',
 );
+/** #956: a distance. A job gives its city, so it is the cities around. */
+const WITHIN =
+  /\b(?:(?:with)?in(?: an?)? )?(?:\d{1,3}[ -]?(?:miles?|mi|kms?|kilomet(?:er|re)s?)(?: radius)?|(?:commut(?:e|ing)|driving) distance|(?:\d{1,3} minutes?|an hour)(?: drive)?) (?:of|from|to|around)\b/gi;
+/** #956: a search said as a sentence, by the words of asking alone. */
+const ASKING: readonly (readonly [RegExp, string])[] = [
+  [
+    /^(?:(?:hi|hello|hey|please|(?:can|could) you),? ){0,2}(?:(?:help me|where can i|where do i|how can i|how do i)(?: to)? )?(?:(?:find|search for|look for)(?: me)?|(?:get|show|give|list) me|get(?= an? ))(?: (?:an?|some|any|all)(?: the)?)? /i,
+    '',
+  ],
+  [
+    /^(?:what|which|are there|is there)(?: (?:kinds?|types?) of)?(?: (?:any|an?|the))? (?=(?:\S+ ){0,6}(?:jobs?|roles?|positions?|openings?)\b)/i,
+    '',
+  ],
+  [
+    /\b(jobs?|roles?|positions?|openings?)(?: that| which)?(?: is| are)(?: (?:currently|now|there|available|open)\b){0,2}/gi,
+    '$1',
+  ],
+  [/\b(jobs?|roles?|positions?|openings?)(?: (?:currently|now))? available\b/gi, '$1'],
+  [/^(?:an? )?(?:jobs?|roles?|positions?|work|career) as (?:an? )?/i, ''],
+];
+/** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
+const HIRES_ABROAD =
+  /\b(?:(?:that|which|who|willing to|open to|can|will) ){0,3}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -207,6 +230,8 @@ export function widened(query: string, home: readonly string[] = []): string | u
     );
     return isAsked;
   };
+  for (const [words, left] of ASKING) line = line.replace(words, left);
+  line = line.replace(WITHIN, 'near').replace(HIRES_ABROAD, 'visa sponsorship');
   take(POSTED);
   take(STUDENT_VISA);
   line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
