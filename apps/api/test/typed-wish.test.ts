@@ -185,6 +185,34 @@ describe('readWish (#890)', () => {
     });
   });
 
+  it.each([
+    ['companies that sponsor visas', undefined],
+    ['jobs sponsoring visas', undefined],
+    ['employers who sponsor', undefined],
+    ['companies that will sponsor H1B visas', undefined],
+    ['software engineer sponsorship', 'software engineer'],
+    ['software engineer with sponsorship', 'software engineer'],
+    ['software engineer sponsorship required', 'software engineer'],
+    ['software engineer jobs that sponsor', 'software engineer jobs'],
+    ['software engineer that sponsors visas in Seattle', 'software engineer'],
+    ['software engineer sponsorship in Seattle', 'software engineer'],
+  ])('reads "%s" as employers known to sponsor (#927)', (typed, query) => {
+    const { call } = readWish(typed, ['US']);
+    expect(call.sponsor).toBe('sponsors');
+    expect(call.query).toBe(query);
+  });
+
+  it.each([
+    'software engineer no sponsorship',
+    'companies that do not sponsor visas',
+    'sponsorship manager',
+    'director of sponsorship sales',
+    'sponsor relations analyst',
+    'software engineer visa',
+  ])('reads no sponsor in "%s" (#927)', (typed) => {
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  });
+
   const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
   it.each([
     ['software engineer $150k', 'US', yearly(150_000)],
