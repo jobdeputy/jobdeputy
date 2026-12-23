@@ -7,6 +7,14 @@ const UNLISTED = [
 ];
 const NO_EXPERIENCE =
   /,? ?\b(?:with )?(?:no|without|zero)(?: (?:prior|previous|work))? experience\b(?: (?:required|needed)\b)?/i;
+/** #929: other names for a job's level, its kind of contract and the work. */
+const STARTER =
+  /,? ?\b(?:freshers?|graduates?|trainees?)\b(?! (?:programs?|programmes?|schools?|teaching|research\w*|students?|assistants?|admissions?)\b)/i;
+const ON_CONTRACT =
+  /,? ?\b(?:freelancer?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ]hire|temp(?:orary)?)\b/i;
+const W2 = /,? ?\bw-?2\b(?: only\b)?/i;
+const PROGRAMMER =
+  /\b(?:computer |software )?(?:programmer analyst|programmer|(?<!\b(?:medical|clinical|billing|inpatient|outpatient|certified) )coder)(s?)\b/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -21,8 +29,10 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  */
 export function widened(query: string): string | undefined {
   let line = query;
-  const isNew = NO_EXPERIENCE.test(line);
-  if (isNew) line = line.replace(NO_EXPERIENCE, ' ');
+  const isNew = NO_EXPERIENCE.test(line) || STARTER.test(line);
+  const isContract = ON_CONTRACT.test(line);
+  for (const words of [NO_EXPERIENCE, STARTER, ON_CONTRACT, W2]) line = line.replace(words, ' ');
+  line = line.replace(PROGRAMMER, 'developer$1');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
@@ -48,5 +58,5 @@ export function widened(query: string): string | undefined {
   if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
-  return isNew ? `${line} entry level` : line;
+  return [line, isNew && 'entry level', isContract && 'contract'].filter(Boolean).join(' ');
 }
