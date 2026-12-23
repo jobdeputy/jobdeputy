@@ -1,14 +1,8 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AppNav,
-  CONSENT_PAGE_PATH,
-  HOME_PAGE,
-  isAppPage,
-  pageAt,
-} from '@/components/app-shell.tsx';
-import { tabAt } from '@/components/jobs/tabs.ts';
+import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx';
+import { HOME_TAB } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
 import { FlowThread } from '@/components/landing/flow-thread.tsx';
@@ -51,7 +45,6 @@ import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { useIsAdmin } from '@/lib/api/admin.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import {
   AuthError,
@@ -238,8 +231,6 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   const profile = useProfile();
   // The pages' own code, read alongside the profile (usually here already).
   const code = useSignedInCode();
-  // #324: the Admin page's place in the nav (the API refuses anyone else itself).
-  const admin = useIsAdmin(email);
   const queryClient = useQueryClient();
   // #408: the set-up is entered when the person has no profile yet, and then stays until it is
   // done, even once its first screen has saved one.
@@ -289,21 +280,13 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     if (code.isError) void code.refetch();
     if (profile.isError) void profile.refetch();
   };
-  // The page shown is the one marked: Matches also at an address that is no page.
-  const page = pageAt(path);
-  // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
-  const tab = tabAt(path);
-  usePageAddress(
-    pages,
-    path,
-    consent ? copy.consentPage.eyebrow : page === HOME_PAGE ? tab.label : page.label,
-  );
+  // The page shown: Jobs for you also at an address that is no page.
+  usePageAddress(pages, path, consent ? copy.consentPage.eyebrow : pageAt(path).label);
   return (
     <SignedInLayout
       email={email}
       onSignedOut={signedOut}
-      // The consent page marks no page in the nav (it has no place there).
-      nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
+      menuPath={pages ? path : undefined}
       report={!settingUp && !opening}
       footer={!opening}
     >
@@ -349,7 +332,7 @@ function usePageAddress(pages: boolean, path: string, label: string) {
   useEffect(() => {
     if (!pages || arrived.current) return;
     arrived.current = true;
-    if (!isAppPage(path)) navigate(HOME_PAGE.path, { replace: true });
+    if (!isAppPage(path)) navigate(HOME_TAB.path, { replace: true });
   }, [pages, path]);
   useEffect(() => {
     if (!pages) return;
@@ -370,7 +353,7 @@ function usePageAddress(pages: boolean, path: string, label: string) {
 }
 
 /**
- * The profile could not be read: say so, and offer to try again (Sign out is in the header, so an
+ * The profile could not be read: say so, and offer to try again (Sign out is in the header then, so an
  * account that can no longer be read never traps its person). The section takes focus each time
  * it shows, named by its title and reason, so a failed retry is announced again.
  */

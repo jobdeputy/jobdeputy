@@ -736,7 +736,7 @@ export const en = {
             q: 'What is this for?',
             a: 'How actively you are looking tells us how many jobs to bring you and how often.',
           },
-          { q: 'Can I skip it?', a: 'Yes. You can change it later in your profile.' },
+          { q: 'Can I skip it?', a: 'Yes. You can change it later under You.' },
         ],
         roles: [
           {
@@ -773,20 +773,23 @@ export const en = {
             q: 'What happens to my résumé?',
             a: 'We read it to match jobs and tailor a version for each company. It is never shared without you applying.',
           },
-          { q: 'Which files work?', a: 'PDF or Word. You can add one later from Résumés.' },
+          {
+            q: 'Which files work?',
+            a: 'PDF or Word. You can add one later under You, then Résumés.',
+          },
         ],
         /** #473: the profile check. */
         profile: [
           {
             q: 'Where did these details come from?',
-            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time in Profile.',
+            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time under You.',
           },
         ],
         /** #473: when they can start. */
         start: [
           {
             q: 'Why do you ask when I can start?',
-            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it in Profile.',
+            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it under You.',
           },
         ],
         terms: [
@@ -826,7 +829,7 @@ export const en = {
     },
     name: {
       title: 'First, what should I call you?',
-      line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
+      line: 'Your name goes on the applications I prepare. You can change it later under You.',
       firstName: 'First name',
       lastName: 'Last name',
       countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
@@ -856,18 +859,18 @@ export const en = {
       searching: 'I’ll start searching for',
       anyLevel: 'Any level',
       callYou: 'What should I call you?',
-      note: 'You can review and edit everything from your résumé any time in your Profile.',
+      note: 'You can review and edit everything from your résumé any time under You.',
       submit: 'Start my search',
     },
     /** #473: the last screen: what the résumé gave, as it goes into the profile. */
     profileCheck: {
       title: 'Review your profile',
       line: 'Drafted from your résumé.',
-      note: 'These details are used to find matching roles and to complete your applications. Please review them carefully; you can update them at any time from your Profile.',
+      note: 'These details are used to find matching roles and to complete your applications. Please review them carefully; you can update them at any time under You.',
       reading: 'Still reviewing your résumé…',
       edit: 'Edit',
       done: 'Done',
-      missing: 'Not provided. You can add it now or later from your Profile.',
+      missing: 'Not provided. You can add it now, or later under You.',
       you: 'Personal details',
       name: 'Name',
       email: 'Email',
@@ -900,7 +903,7 @@ export const en = {
       skillPlaceholder: 'Choose from the list or type your own',
       removeSkill: 'Remove {skill}',
       addSchool: 'Add education',
-      editLater: 'You can always edit these details in your Profile.',
+      editLater: 'You can always edit these details under You.',
       now: 'present',
       submit: 'Confirm and start searching',
     },
@@ -1121,7 +1124,7 @@ export const en = {
     you: {
       eyebrow: 'You',
       title: 'First, what should I call you?',
-      intro: 'Your name goes on the applications I prepare. You can change it later in Profile.',
+      intro: 'Your name goes on the applications I prepare. You can change it later under You.',
       speech: 'Nice to meet you.',
       firstName: 'First name',
       lastName: 'Last name',
@@ -1360,7 +1363,7 @@ export const en = {
       'Check your connection, then try again. If it still won’t open, sign out and back in.',
     retry: 'Try again',
   },
-  /** The signed-in app's page list (the sidebar; across the top on phones). */
+  /** The signed-in app's menu (#853: beside the page; on phones, a bar at the bottom). */
   nav: {
     label: 'Primary',
     /** Phones: the button that opens the menu, and the drawer's title. */
@@ -1369,74 +1372,46 @@ export const en = {
     /** The sidebar's foot: who is signed in. */
     signedInAs: 'Signed in as',
     jobs: 'Jobs',
-    today: 'Dashboard',
-    search: 'Search',
-    matches: 'Matches',
     applications: 'Applications',
-    /** #new: the browser extension's own page. */
-    extension: 'Browser extension',
-    /** The sidebar's groups (the first, the work, has no heading). */
-    groups: { you: 'You', settings: 'Settings' },
-    /** Phones: the bottom bar's last tab, holding the rest. */
-    more: 'More',
-    /** The Matches item's count of jobs not looked at yet. */
-    unseen: '{count} new matches',
-    unseenOne: '1 new match',
-    /** The header's help menu. */
-    help: { open: 'Help', help: 'Help', report: 'Report a problem', contact: 'Contact support' },
-    /** The header's account menu. */
-    /** The header's search box: it searches Matches. */
-    find: { label: 'Search your matches', placeholder: 'Search your matches…' },
-    /** The header's AI chip: what runs the AI, linking to AI model. */
-    aiChip: 'AI model',
-    bell: { open: 'Notifications', empty: 'No notifications yet.' },
-    /** Beside the name in the header. */
-    plan: { free: 'Free plan', premium: 'Premium' },
-    account: {
-      open: 'Your account',
-      profile: 'Profile',
-      settings: 'Settings',
-      signOut: 'Sign out',
-    },
-    /** The sidebar's foot: what the deputy is doing now. */
-    status: {
-      label: 'Your deputy',
-      reading: 'On duty: reading {site}',
-      readingList: 'On duty: reading a list of companies',
-      queued: 'On duty: starting a search',
-      idle: 'All caught up',
-      ai: 'AI: {model}',
-      /** The sidebar's panda card. */
-      /** The sidebar's panda line, by what he has done. */
-      nothing: 'Give me a careers page in Search.',
-      foundRoles: { one: 'Found 1 role that fits.', other: 'Found {count} roles that fit.' },
-      readingCompanies: 'Reading {count} companies…',
-      activity: 'Activity',
-      /** The tooltip's name for each AI source. */
-      sources: {
-        platform: 'JobDeputy’s free model',
-        openai: 'Your OpenAI key',
-        anthropic: 'Your Anthropic key',
-        none: 'No AI',
-      } as Record<string, string>,
-    },
-    profile: 'Profile',
-    resumes: 'Résumés',
-    /** #197: Settings → AI model. */
-    ai: 'AI model',
-    /** #122: Settings → Connect an assistant. */
-    connect: 'AI assistants',
-    /** #324: admins only. */
-    admin: 'Admin',
+    you: 'You',
+    /** Apart from the places: at the side menu's foot, and in a phone's header. */
+    settings: 'Settings',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',
   },
-  /** The Jobs page's tabs (#52): each is a page of its own. */
+  /** Jobs' tabs (#52): each is a page of its own. */
   jobsTabs: {
-    label: 'Jobs',
-    search: 'Find jobs',
     matches: 'Jobs for you',
-    applications: 'Applications',
+    search: 'Find jobs',
+  },
+  /** You's tabs (#853): each is a page of its own. */
+  youTabs: {
+    profile: 'Profile',
+    resumes: 'Résumés',
+  },
+  /**
+   * #853: Settings. Each row's title is also its page's name, in the browser's tab and wherever
+   * the site says where to go ("Settings, then AI assistants").
+   */
+  settingsPage: {
+    title: 'Settings',
+    intro: 'Your AI assistants, your own AI key, and your account.',
+    assistants: {
+      title: 'AI assistants',
+      line: 'Use JobDeputy from Claude and other AI apps.',
+    },
+    aiKey: {
+      title: 'Your own AI key',
+      line: 'Optional. JobDeputy’s own AI works without one.',
+    },
+    /** #324: admins only. */
+    admin: { title: 'Admin', line: 'Private beta invites.' },
+    account: {
+      title: 'Account',
+      signedInAs: 'Signed in as {email}',
+      /** Opens Delete account, at the end of the Profile page. */
+      delete: 'Delete your account',
+    },
   },
   /** The jobs area's one table (#52), on every tab. */
   jobsTable: {
@@ -1596,7 +1571,7 @@ export const en = {
     /**
      * #548: on an empty Jobs for you (right after the set-up): what the deputy looks for, from the
      * set-up's answers. The job titles are edited here; the level and country on the set-up's
-     * screens and in Profile.
+     * screens and on the Profile page.
      */
     lookingFor: {
       title: 'What you are looking for',
@@ -1911,12 +1886,12 @@ export const en = {
       /** POST refusals (apps/api/src/tailoring.ts codes). */
       busy: 'A résumé for this company is being made (perhaps an assistant’s draft).',
       modelNeeded:
-        'Tailoring needs an AI model. Choose the free one, or a key you saved, on the AI model page.',
+        'Tailoring needs an AI model. Choose the free one, or a key you saved, in Settings, then Your own AI key.',
       /** #197: the link with `modelNeeded` and `keyNotUsable` (the cover letter's too). */
-      toAiModel: 'Go to AI model',
+      toAiModel: 'Go to Your own AI key',
       /** 422 ai-key-not-usable: the key the run would use is missing or doesn't work. */
       keyNotUsable:
-        'Your AI key is missing or doesn’t work. Check it on the AI model page, or choose the free model.',
+        'Your AI key is missing or doesn’t work. Check it in Settings, then Your own AI key, or choose the free model there.',
       noResume: 'Upload a résumé (PDF or DOCX with text) and make it your default first.',
       toResumes: 'Go to Résumés',
       noJobs: 'This company has no jobs shown for you now.',
@@ -1988,7 +1963,7 @@ export const en = {
       /** POST refusals (apps/api/src/cover-letters.ts codes). */
       busy: 'A cover letter for this job is already being written.',
       modelNeeded:
-        'Cover letters need an AI model. Choose the free one, or a key you saved, on the AI model page.',
+        'Cover letters need an AI model. Choose the free one, or a key you saved, in Settings, then Your own AI key.',
       noJobs: 'This job has closed or is no longer shown, so no letter can be written for it.',
       noCompany: 'We couldn’t find this company’s name, so a letter can’t be written for it.',
       /** The answer to Write was lost: it may have started (and used a free run). */
@@ -2160,19 +2135,24 @@ export const en = {
       more: 'More applications',
       loadingMore: 'Loading more…',
       moreFailed: 'More applications didn’t load. Press More applications to try again.',
-      columns: {
-        job: 'Job',
-        company: 'Company',
-        applied: 'Applied',
-        stage: 'Stage',
-        /** #125: the résumé and cover letter the job had when applied. */
-        sent: 'Résumé sent',
+      /** #850: on a card, before the day it was applied to. */
+      applied: 'Applied',
+      /** #850: the groups, each with its count ("3+" while older applications aren’t loaded). */
+      groups: { needsYou: 'Needs you', waiting: 'Waiting', closed: 'Closed' },
+      someCount: '{count}+',
+      /** #850: the one next thing on a card. */
+      next: {
+        due: 'Follow up today',
+        planned: 'Follow up on {date}',
+        /** No reminder to come: waiting for a reply, or in interviews. */
+        heard: 'Heard back? Update the stage',
+        offer: 'Reply to the offer when you’re ready',
+        /** Read out on its button: which application it is for. */
+        name: '{next}: {title} at {company}',
       },
       /** #555: in an open application: when to follow up, and whom the person deals with. */
       followUp: {
         title: 'Follow-up and contact',
-        /** On the row in the table, once its day has come. */
-        due: 'Follow up',
         dueLine: 'No reply yet? It’s time to follow up.',
         planned: 'Reminder on {date}, if there’s no reply.',
         off: 'No reminder set.',
@@ -2220,6 +2200,8 @@ export const en = {
       },
       /** #125: each opens that file's PDF (a fresh 5-minute link). */
       sent: {
+        /** Before the files it was sent with. */
+        label: 'Sent:',
         resume: 'Résumé',
         letter: 'Cover letter',
         /** Read out with the link: which application's file it is. */
@@ -2229,7 +2211,7 @@ export const en = {
         /** Read out on the button while its file is read. */
         downloadingFor: 'Downloading the {file} sent to {company} for {title}',
         /** Applied with no ready tailored résumé or cover letter for the job then. */
-        none: 'Not saved',
+        none: 'Résumé sent: not saved',
         failed: 'The {file} for {title} at {company} didn’t download. Try again.',
         /** Read out once the file is saved. */
         downloaded: 'The {file} for {title} at {company} downloaded.',
@@ -2276,10 +2258,20 @@ export const en = {
         },
       },
     },
-    /** A job's stage, set in its row. */
+    /** A job's stage, set in its card. */
     stage: {
-      /** The stage picker's name, read out. */
+      /** The steps' name, read out; then each step's own. */
       label: 'Stage for {title} at {company}',
+      set: '{stage}: stage for {title} at {company}',
+      /** Before Rejected and Withdrawn: still open, then closed. */
+      orEnded: 'Ended?',
+      ended: 'Ended:',
+      /** Takes the last change back. */
+      undo: 'Undo',
+      undoFor: 'Undo: {title} at {company}',
+      undoing: 'Undoing…',
+      /** Closes the line that says what changed (or what went wrong). */
+      dismiss: 'Close this message',
       names: {
         applied: 'Applied',
         interviewing: 'Interviewing',
@@ -2925,9 +2917,9 @@ export const en = {
   },
   connectPage: {
     eyebrow: 'Settings',
-    title: 'Use JobDeputy from your assistant.',
+    title: 'Your AI assistants.',
     intro:
-      'Connect Claude, then ask it to find jobs, tailor your résumé and track your applications. It asks you before each change, and never takes your AI key.',
+      'Do your job search from the AI app you already talk to. It asks you before each change, and never takes your AI key.',
     loading: 'Loading how to connect',
     unavailable: 'Connecting an assistant isn’t available here yet.',
     loadFailed: 'How to connect didn’t load.',
@@ -2945,6 +2937,16 @@ export const en = {
     claude: {
       title: 'Claude.',
       line: 'On the web, desktop and mobile apps.',
+      /** #849: the same card on the AI assistants page, where it leads. */
+      leadTitle: 'Use JobDeputy from Claude.',
+      leadLine: 'Ask Claude to find jobs, tailor your résumé and track your applications.',
+      /** Under the steps there: nothing is allowed yet (decision 0027). */
+      allowLine:
+        'Claude can do nothing until you allow it: the first time it needs something, it sends you a link.',
+      /** The closed part that holds the address to paste. */
+      manual: 'Add it yourself',
+      manualLine:
+        'In Claude, open Settings, then Connectors, choose Add custom connector, and paste this server address.',
       /** Where Claude must be given a client ID (#582: a stack whose pool admits no document). */
       steps: [
         'In Claude, open Settings, then Connectors, and choose Add custom connector.',
@@ -2963,6 +2965,11 @@ export const en = {
       ],
       byHand:
         'Or add it yourself: in Claude, open Settings, then Connectors, choose Add custom connector, and paste this server address.',
+    },
+    /** #849: every other way to connect, closed until it is opened. */
+    another: {
+      title: 'Another app.',
+      line: 'Claude Code, VS Code, OpenAI Codex, Cursor, Gemini CLI and other apps.',
     },
     claudeCode: {
       title: 'Claude Code.',
@@ -3000,7 +3007,6 @@ export const en = {
     agents: {
       title: 'Connected assistants.',
       line: 'What each assistant may do for you. Change it, or disconnect it, at any time.',
-      none: 'No assistant is connected yet. Connect one below: the first time it needs something, it sends you a link to allow it.',
       loading: 'Loading your assistants',
       loadFailed: 'Your assistants didn’t load.',
       /** "Last used Dec 3, 2026" */
@@ -3009,6 +3015,35 @@ export const en = {
       expiresOn: 'Disconnects if unused by {date}',
       expired: 'Disconnected after 90 days unused. Connect it again from the assistant.',
       mayLabel: 'What {name} may do',
+      /** #849: the three plain choices, each with what it holds (from `can`), then one by one. */
+      levels: {
+        look: { title: 'Look only', line: 'See {list}.' },
+        prepare: {
+          title: 'Look and prepare drafts',
+          line: 'All of “Look only”, plus: {list}.',
+        },
+        record: {
+          title: 'Also record applications',
+          line: 'All of “Look and prepare drafts”, plus: {list}.',
+        },
+      },
+      /** Each permission inside a choice's line, in the words of `agentScopes`. */
+      can: {
+        'profile:read': 'your profile and search settings',
+        'jobs:read': 'your jobs and searches',
+        'search:run': 'run new job searches',
+        'ratings:write': 'rate jobs for you',
+        'documents:read': 'your résumés and tailored versions',
+        'drafts:write': 'save answer, résumé and cover letter drafts',
+        'skills:write': 'add skills to your profile',
+        'preferences:write': 'save your target roles and search settings',
+        'applications:read': 'your applications',
+        'applications:write': 'record and update your applications',
+      },
+      oneByOne: 'Choose one by one',
+      oneByOneLine: 'Tick each of the {total} permissions yourself.',
+      /** What is ticked is none of the three choices. */
+      custom: 'Custom: {count} of {total} permissions.',
       save: 'Save changes',
       saving: 'Saving',
       saved: 'Saved.',
@@ -3027,6 +3062,17 @@ export const en = {
        */
       autoApply: {
         title: 'Auto-apply',
+        /** #849: its one line on the card, and the button that opens the rest. */
+        summary: {
+          ineligible: 'Not available for {name}.',
+          locked: 'Locked: {count} of {needed} clean applications.',
+          available: 'Off. You can turn it on.',
+          on: 'On since {date}.',
+          paused: 'Paused. {reason}',
+        },
+        open: 'Auto-apply settings',
+        sheetTitle: 'Auto-apply for {name}.',
+        close: 'Close',
         /** A local or shared assistant: never. */
         ineligible:
           '{name} can’t apply for you on its own: it signs in on this computer, or is shared by many apps. It can still help you apply.',
@@ -3107,18 +3153,13 @@ export const en = {
       },
     },
     examples: {
-      title: 'What you can ask.',
-      line: 'In your own words; a few to start with.',
-      label: 'Things to ask',
+      title: 'Then ask, in your own words:',
       /** Each one, quoted. */
       quoted: '“{item}”',
       items: [
-        'Where do I stand with my job search?',
         'Find me jobs at this careers page: …',
         'Tailor my résumé for Acme.',
-        'How did my last search go?',
-        'I got an interview at Acme.',
-        'I want to use my own OpenAI key.',
+        'Where do I stand with my job search?',
       ],
     },
   },
@@ -3138,7 +3179,7 @@ export const en = {
     signsInThrough: 'Signs in through {where}.',
     /** #246: a shared grant (other MCP apps): one yes for all of them. */
     shared:
-      'This one connection is shared: allowing it allows every other MCP app (Cursor, VS Code and others), not just the one you came from. Disconnect it in Settings at any time.',
+      'This one connection is shared: allowing it allows every other MCP app (Cursor, VS Code and others), not just the one you came from. Disconnect it at any time in Settings, then AI assistants.',
     loading: 'Loading what it asks for',
     loadFailed: 'This didn’t load.',
     retry: 'Try again',
@@ -3178,16 +3219,22 @@ export const en = {
     'applications:write': 'Record and update your applications',
   },
   /**
-   * #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). #122:
-   * the MCP server's get_ai_key_link quotes its labels in its steps ("Keys you own", "Add key",
-   * "Ready", "Your AI model"; apps/api/src/mcp.ts): change them there too.
+   * #197, #848: Your own AI key (the round 7 prototype's ai-preview: Settings, AI & credits).
+   * #122: the MCP server's get_ai_key_link quotes its labels in its steps ("Use your own key",
+   * "Keys you own", "Add key", "Ready", "Your AI model"; apps/api/src/mcp.ts): change them there
+   * too.
    */
   aiPage: {
     eyebrow: 'Settings',
-    title: 'What runs your AI.',
+    title: 'Your own AI key',
     intro:
-      'Choose what reads, scores and tailors for you: the free JobDeputy model, or your own key.',
-    loading: 'Loading your AI model',
+      'You don’t need one: JobDeputy’s own AI does the work for you, free within your plan, with nothing to set up.',
+    /** The closed part that holds the choice and the keys. */
+    own: {
+      title: 'Use your own key',
+      line: 'Add an OpenAI or Anthropic key, and choose which AI works for you.',
+    },
+    loading: 'Loading your AI settings',
     loadFailed: 'Your AI settings didn’t load.',
     retry: 'Try again',
     choice: {
@@ -3553,7 +3600,8 @@ export const en = {
       line: 'What your deputy read in your résumé. Drafts and forms use it, so fix anything it got wrong.',
       readFrom:
         'From {name}, your default résumé. Edit changes its sections, which every draft starts from.',
-      noResume: 'No résumé yet. Add one on Résumés, and what your deputy reads in it shows here.',
+      noResume:
+        'No résumé yet. Add one under You, then Résumés, and what your deputy reads in it shows here.',
       reading: 'Your deputy is still reading your résumé.',
       loading: 'Loading what your deputy read in your résumé',
       loadFailed: 'What your deputy read in your résumé couldn’t load.',
@@ -4049,7 +4097,7 @@ export const en = {
           answer: [
             'JobDeputy is a remote MCP server with sign-in. In your app, add a remote (HTTP) MCP server with the address below, then sign in to JobDeputy when the app opens your browser.',
             'VS Code and OpenAI Codex need only the address. Give Codex the address exactly as it is shown here.',
-            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open AI assistants to copy it.',
+            'Cursor, Gemini CLI and other MCP apps also need an OAuth Client ID. Sign in to JobDeputy and open Settings, then AI assistants, then “Another app”, to copy it.',
           ],
         },
         {
@@ -4208,7 +4256,7 @@ export const en = {
         'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps are below.',
       /** Where the site has no assistant server (or it didn't load): where the values are. */
       signInForValues:
-        'Sign in to JobDeputy and open AI assistants: it shows how to add JobDeputy to Claude.',
+        'Sign in to JobDeputy and open Settings, then AI assistants: it shows how to add JobDeputy to Claude, and to other apps under “Another app”.',
     },
     chatgpt: {
       title: 'Can I use it from ChatGPT?',
@@ -4272,7 +4320,7 @@ export const en = {
       always: [
         'An assistant never sees your AI keys or AI settings, your activity history, or your voluntary self-identification answers, and it can’t change its own permissions or delete your account.',
         'It never applies for you on its own unless you turn on auto-apply for it, which you can only do in JobDeputy after it has helped you send 10 applications in a row exactly as prepared.',
-        'Change what it may do, or disconnect it, at any time in JobDeputy, under AI assistants. An assistant unused for 90 days is disconnected.',
+        'Change what it may do, or disconnect it, at any time in JobDeputy: open Settings, then AI assistants. An assistant unused for 90 days is disconnected.',
       ],
     },
     contact: {
@@ -4991,7 +5039,7 @@ export const en = {
           'What you allow is chosen when you connect it, and listed in Help. What the assistant reads goes to its provider, under the provider’s terms and privacy policy.',
           'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only the requests it sends to JobDeputy, which may include text from your conversation that the assistant chose to send.',
           'If you turn on auto-apply for one assistant, it may submit applications for you without asking each time, within the limits you set in the app. JobDeputy itself never submits: it records what the assistant reports it sent. Auto-apply pauses if anything looks wrong, and you can turn it off at any time.',
-          'You can change what an assistant may do, or disconnect it, at any time under AI assistants. One unused for 90 days is disconnected.',
+          'You can change what an assistant may do, or disconnect it, at any time: open Settings, then AI assistants. One unused for 90 days is disconnected.',
         ],
       },
       {
@@ -5124,7 +5172,7 @@ export const en = {
       },
     ],
   },
-  /** Signing out (the header's button, on every signed-in page). */
+  /** Signing out (in Settings; in the header where there is no menu). */
   signedIn: {
     signOut: 'Sign out',
     signingOut: 'Signing out…',

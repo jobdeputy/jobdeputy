@@ -1,0 +1,207 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PAGES, PLACES } from '../src/components/app-shell.tsx';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { AuthError } from '../src/lib/auth/index.ts';
+import { navigate } from '../src/lib/router.ts';
+import { renderApp } from './render-app.tsx';
+
+beforeEach(() => {
+  // No site config here (as on a stack without one): never a real request from a unit test.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('', { status: 404 })),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+/** The app of someone set up, opened at `address` (a bookmark, an email, an assistant's link). */
+async function openAt(address: string, { admin = false } = {}) {
+  const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com', admin });
+  const api = createFakeApi({ delay: 0, checkMs: 0 });
+  await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+  window.history.replaceState(null, '', address);
+  await renderApp(auth, {}, api);
+  const nav = await screen.findByRole('navigation', { name: 'Primary' });
+  return { auth, api, nav: within(nav) };
+}
+
+const marked = (list: { getAllByRole: (role: 'link') => HTMLElement[] }) =>
+  list
+    .getAllByRole('link')
+    .filter((link) => link.getAttribute('aria-current') === 'page')
+    .map((link) => link.textContent);
+
+const MATCHES = 'The best jobs at each company.';
+const APPLICATIONS = 'Every job you’ve applied to.';
+const PROFILE = 'What your deputy knows about you.';
+
+/** Every address of the signed-in app: its page's title, its place, its tab, the browser's tab. */
+const ADDRESSES: [
+  address: string,
+  heading: string,
+  place: string | null,
+  tab: string | null,
+  title: string,
+][] = [
+  ['/matches', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
+  ['/matches/some-job', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
+  ['/search', 'Find jobs at a company.', 'Jobs', 'Find jobs', 'Find jobs'],
+  ['/applications', APPLICATIONS, 'Applications', null, 'Applications'],
+  ['/applications/some-job', APPLICATIONS, 'Applications', null, 'Applications'],
+  ['/profile', PROFILE, 'You', 'Profile', 'Profile'],
+  ['/profile#search', PROFILE, 'You', 'Profile', 'Profile'],
+  ['/resumes', 'The résumés your deputy tailors from.', 'You', 'Résumés', 'Résumés'],
+  ['/settings', 'Settings', 'Settings', null, 'Settings'],
+  ['/settings/connect', 'Your AI assistants.', 'Settings', null, 'AI assistants'],
+  ['/settings/ai', 'Your own AI key', 'Settings', null, 'Your own AI key'],
+  ['/admin', 'Private beta invites', 'Settings', null, 'Admin'],
+  // The consent page has no place in the menu.
+  ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
+  // An old address (#49), and one that is no page: where the app opens.
+  ['/jobs', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
+];
+
+describe('every signed-in address (#853)', () => {
+  it.each(ADDRESSES)(
+    '%s opens its page, in its place',
+    async (address, heading, place, tab, title) => {
+      const { nav } = await openAt(address, { admin: true });
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy();
+      expect(marked(nav)).toEqual(place ? [place] : []);
+      const tabs = place && screen.queryByRole('navigation', { name: place });
+      expect(tabs ? marked(within(tabs)) : []).toEqual(tab ? [tab] : []);
+      expect(document.title).toBe(`${title} · JobDeputy`);
+      const [path] = address.split('#');
+      expect(window.location.pathname).toBe(address === '/jobs' ? '/matches' : path);
+    },
+  );
+
+  // #849: a new sign-in for auto-apply comes back to this address.
+  it('an assistant’s auto-apply opens its sheet, in Settings', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['jobs:read'] });
+    window.history.replaceState(null, '', '/settings/connect?auto-apply=claude');
+    await renderApp(auth, {}, api);
+    expect(await screen.findByRole('dialog', { name: 'Auto-apply for Claude.' })).toBeTruthy();
+    // The page behind an open sheet is hidden from the accessibility tree.
+    const nav = screen.getByRole('navigation', { name: 'Primary', hidden: true });
+    const current = nav.querySelectorAll('[aria-current="page"]');
+    expect([...current].map((link) => link.textContent)).toEqual(['Settings']);
+  });
+
+  it('are all listed above', () => {
+    const listed = ADDRESSES.map(([address]) => address);
+    expect(PAGES.map((page) => page.path).filter((path) => !listed.includes(path))).toEqual([]);
+  });
+});
+
+describe('the menu (#853)', () => {
+  it('is three places, then Settings, the same for everyone', async () => {
+    const { nav } = await openAt('/matches', { admin: true });
+    const links = nav.getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Jobs', '/matches'],
+      ['Applications', '/applications'],
+      ['You', '/profile'],
+      ['Settings', '/settings'],
+    ]);
+    // Each place opens on its first page.
+    for (const place of PLACES) expect(place.pages[0]?.path).toBe(place.path);
+  });
+
+  it('has Settings in the header too, for a phone, and no Sign out', async () => {
+    await openAt('/settings/ai');
+    const header = within(screen.getByRole('banner'));
+    const settings = header.getByRole('link', { name: 'Settings' });
+    expect(settings.getAttribute('aria-current')).toBe('page');
+    expect(header.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(header.getByRole('button', { name: 'Report a problem' })).toBeTruthy();
+    fireEvent.click(settings);
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(window.location.pathname).toBe('/settings');
+  });
+
+  it('opens a page from its top, and leaves a new tab’s click alone', async () => {
+    const { nav } = await openAt('/matches');
+    const page = document.documentElement;
+    page.scrollTop = 900;
+    fireEvent.click(nav.getByRole('link', { name: 'You' }));
+    expect(page.scrollTop).toBe(0);
+    await screen.findByRole('heading', { level: 1, name: PROFILE });
+    // Not handled here (its default is not prevented): the browser opens it.
+    page.scrollTop = 900;
+    expect(fireEvent.click(nav.getByRole('link', { name: 'Jobs' }), { metaKey: true })).toBe(true);
+    expect(page.scrollTop).toBe(900);
+  });
+
+  it('moves between You’s tabs, and back', async () => {
+    const { nav } = await openAt('/profile');
+    const tabs = within(screen.getByRole('navigation', { name: 'You' }));
+    expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Profile',
+      'Résumés',
+    ]);
+    fireEvent.click(tabs.getByRole('link', { name: 'Résumés' }));
+    const title = await screen.findByRole('heading', { level: 1, name: /résumés your deputy/ });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(marked(nav)).toEqual(['You']);
+    act(() => window.history.back());
+    expect(await screen.findByRole('heading', { level: 1, name: PROFILE })).toBeTruthy();
+  });
+});
+
+describe('Settings (#853)', () => {
+  it('opens the assistants and the AI key pages; Admin for admins only', async () => {
+    await openAt('/settings');
+    const main = within(screen.getByRole('main'));
+    const row = (name: RegExp) => main.getByRole('link', { name });
+    expect(row(/^AI assistants/).getAttribute('href')).toBe('/settings/connect');
+    expect(main.queryByRole('link', { name: /^Admin/ })).toBeNull();
+    fireEvent.click(row(/^Your own AI key/));
+    const title = await screen.findByRole('heading', { level: 1, name: 'Your own AI key' });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    cleanup();
+    await openAt('/settings', { admin: true });
+    expect(await screen.findByRole('link', { name: /^Admin/ })).toBeTruthy();
+  });
+
+  it('says who is signed in, and signs out', async () => {
+    await openAt('/settings');
+    const account = within(screen.getByRole('region', { name: 'Account' }));
+    expect(account.getByText('Signed in as alex@example.com')).toBeTruthy();
+    fireEvent.click(account.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('heading', { level: 1, name: /full-time job/ });
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('stays, and says why, when signing out fails', async () => {
+    const { auth } = await openAt('/settings');
+    vi.spyOn(auth, 'signOut').mockRejectedValue(new AuthError('offline'));
+    const account = within(screen.getByRole('region', { name: 'Account' }));
+    fireEvent.click(account.getByRole('button', { name: 'Sign out' }));
+    expect(await account.findByText(/Can’t reach JobDeputy/)).toBeTruthy();
+    expect(window.location.pathname).toBe('/settings');
+  });
+
+  it('leads to Delete account, on the Profile page, which takes the focus', async () => {
+    await openAt('/settings');
+    fireEvent.click(screen.getByRole('link', { name: 'Delete your account' }));
+    const section = await screen.findByRole('region', { name: 'Delete account' });
+    await waitFor(() => expect(document.activeElement).toBe(section));
+    expect(window.location.pathname + window.location.hash).toBe('/profile#delete-account');
+    // Any other way in, the page's own title has it.
+    act(() => navigate('/settings'));
+    act(() => navigate('/profile'));
+    const title = await screen.findByRole('heading', { level: 1, name: PROFILE });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+  });
+});

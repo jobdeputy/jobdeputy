@@ -284,8 +284,14 @@ describe('tailoring in the job pane (#51 PR C)', () => {
   it.each([
     ['no_resume', 422, 'invalid', /Upload a résumé/, 'Go to Résumés'],
     ['tailoring_busy', 409, 'conflict', /is being made/, undefined],
-    ['model_needed', 422, 'invalid', /needs an AI model/, 'Go to AI model'],
-    ['ai-key-not-usable', 422, 'invalid', /AI key is missing or doesn’t work/, 'Go to AI model'],
+    ['model_needed', 422, 'invalid', /needs an AI model/, 'Go to Your own AI key'],
+    [
+      'ai-key-not-usable',
+      422,
+      'invalid',
+      /AI key is missing or doesn’t work/,
+      'Go to Your own AI key',
+    ],
     ['no_jobs', 422, 'invalid', /no jobs shown/, undefined],
     [
       'own_key_limit',
@@ -317,7 +323,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     if (link) {
       // Where it goes, not only what it says.
       expect(within(alert).getByRole('link', { name: link }).getAttribute('href')).toBe(
-        link === 'Go to AI model' ? '/settings/ai' : '/resumes',
+        link === 'Go to Your own AI key' ? '/settings/ai' : '/resumes',
       );
     } else expect(within(alert).queryByRole('link')).toBeNull();
   });

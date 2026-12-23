@@ -198,7 +198,8 @@ describe('From your résumé (#674)', () => {
     await withProfile(api);
     show(api);
     await screen.findByRole('heading', { level: 3, name: 'Recent roles' });
-    const none = 'No résumé yet. Add one on Résumés, and what your deputy reads in it shows here.';
+    const none =
+      'No résumé yet. Add one under You, then Résumés, and what your deputy reads in it shows here.';
     expect(await within(groupOf('Recent roles')).findByText(none)).toBeTruthy();
   });
 

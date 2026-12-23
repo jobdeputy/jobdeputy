@@ -11,27 +11,31 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-/** A set-up account, an admin or not, on the app's first page. */
+/** A set-up account, an admin or not, in Settings. */
 async function open(admin: boolean, api: ApiClient = createFakeApi({ delay: 0, checkMs: 0 })) {
   const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com', admin });
+  window.history.replaceState(null, '', '/');
   await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
   await renderApp(auth, {}, api);
   await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
-  return within(screen.getByRole('navigation', { name: 'Primary' }));
+  const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
+  fireEvent.click(menu.getByRole('link', { name: 'Settings' }));
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  return within(screen.getByRole('main'));
 }
 
 describe('the Admin page (#324)', () => {
-  it('is in the nav for an admin only', async () => {
-    let nav = await open(false);
-    expect(nav.queryByRole('link', { name: 'Admin' })).toBeNull();
+  it('is in Settings for an admin only', async () => {
+    let settings = await open(false);
+    expect(settings.queryByRole('link', { name: /^Admin/ })).toBeNull();
     cleanup();
-    nav = await open(true);
-    expect(await nav.findByRole('link', { name: 'Admin' })).toBeTruthy();
+    settings = await open(true);
+    expect(await settings.findByRole('link', { name: /^Admin/ })).toBeTruthy();
   });
 
   it('invites someone, says the email went, and lists them', async () => {
-    const nav = await open(true);
-    fireEvent.click(await nav.findByRole('link', { name: 'Admin' }));
+    const settings = await open(true);
+    fireEvent.click(await settings.findByRole('link', { name: /^Admin/ }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Private beta invites' }),
     ).toBeTruthy();
@@ -52,8 +56,8 @@ describe('the Admin page (#324)', () => {
   });
 
   it('says when the email couldn’t go, and checks the address first', async () => {
-    const nav = await open(true);
-    fireEvent.click(await nav.findByRole('link', { name: 'Admin' }));
+    const settings = await open(true);
+    fireEvent.click(await settings.findByRole('link', { name: /^Admin/ }));
     await screen.findByRole('heading', { level: 1, name: 'Private beta invites' });
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'nope' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send invite' }));
@@ -67,8 +71,8 @@ describe('the Admin page (#324)', () => {
   });
 
   it('removes an invite', async () => {
-    const nav = await open(true);
-    fireEvent.click(await nav.findByRole('link', { name: 'Admin' }));
+    const settings = await open(true);
+    fireEvent.click(await settings.findByRole('link', { name: /^Admin/ }));
     fireEvent.click(
       await screen.findByRole('button', { name: 'Remove the invite for you@example.org' }),
     );

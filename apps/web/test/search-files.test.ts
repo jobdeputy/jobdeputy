@@ -2,7 +2,7 @@ import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { APP_ONLY_PATHS } from '@jobdeputy/shared/web-paths';
 import { describe, expect, it } from 'vitest';
 import { robotsTxt, searchFiles, sitemapXml } from '../search-files.ts';
-import { ADMIN_PAGE, CONSENT_PAGE_PATH, PAGES } from '../src/components/app-shell.tsx';
+import { CONSENT_PAGE_PATH, PAGES } from '../src/components/app-shell.tsx';
 import { PUBLIC_PATHS } from '../src/components/public/public-paths.ts';
 
 const disallowed = (path: string) => APP_ONLY_PATHS.some((prefix) => path.startsWith(prefix));
@@ -10,8 +10,7 @@ const disallowed = (path: string) => APP_ONLY_PATHS.some((prefix) => path.starts
 describe('robots.txt (#604)', () => {
   it('keeps crawlers out of every page of the signed-in app', () => {
     const appPaths = [
-      ...PAGES.flatMap((page) => [...page.paths]),
-      ...ADMIN_PAGE.paths,
+      ...PAGES.map((page) => page.path),
       CONSENT_PAGE_PATH,
       WEB_SIGN_IN_CALLBACK_PATH,
     ];

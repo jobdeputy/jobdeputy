@@ -694,6 +694,7 @@ describe('the catalog search (#608)', () => {
           line('6', { title: 'UX Designer' }),
           line('7', { title: 'AI Engineer' }),
           line('8', { title: 'Offensive Security Engineer' }),
+          line('9', { title: 'Member of Technical Staff' }),
         ],
       }),
     );
@@ -727,6 +728,7 @@ describe('the catalog search (#608)', () => {
     expect(await found('UX designer')).toEqual(['6', '5']);
     expect(await found('AI/ML engineer')).toEqual(['7']);
     expect(await found('pentester')).toEqual(['8']);
+    expect(await found('MTS')).toEqual(['9']);
     // More than the role is asked for, or no such role.
     expect(await found('help desk technician Boeing')).toEqual([]);
     expect(await found('network technician')).toEqual(['4']);

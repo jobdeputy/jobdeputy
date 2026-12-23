@@ -1,21 +1,31 @@
 import { AGENT_PLATFORMS, isAgentPlatform } from '@jobdeputy/shared/grants';
-import { useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { type UseQueryResult, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
 import { LinkIcon } from '@/components/icons.tsx';
 import { Section } from '@/components/section.tsx';
-import { AutoApplySetting } from '@/components/settings/auto-apply-setting.tsx';
+import {
+  AutoApplyRow,
+  AutoApplySheet,
+  autoApplyInAddress,
+  type WithAutoApply,
+} from '@/components/settings/auto-apply-sheet.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import {
+  AGENT_LEVELS,
   AGENT_SCOPES,
+  type AgentLevel,
   type AgentScope,
   changeScopes,
   disconnect,
   GRANTS_QUERY_KEY,
+  type Grants,
   type GrantView,
-  useGrants,
+  levelOf,
+  scopesAddedBy,
+  scopesOfLevel,
 } from '@/lib/api/grants.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 
@@ -27,16 +37,50 @@ function day(value: string): string {
   }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`));
 }
 
+/** The page's own title, which keeps the person's place once no assistant is left. */
+const PAGE_TITLE_ID = 'connect-title';
+
+/** Live or expired (to connect again). Revoked ones are history (the audit log). */
+function shownOf(grants: Grants | undefined): GrantView[] {
+  return (grants?.grants ?? []).filter((g) => g.status !== 'revoked');
+}
+
 /**
- * #238 (decision 0027): the assistants the person has allowed, on the Assistants page: what each
- * may do (ticked, changeable), when it was last used and when it disconnects unused, and
- * Disconnect. A disconnected assistant's writes stop at once, its reads within a minute.
+ * #238 (decision 0027): the assistants the person has allowed, first on the AI assistants page: what
+ * each may do (#849: three plain choices, or one by one), when it was last used and when it
+ * disconnects unused, and Disconnect. A disconnected assistant's writes stop at once, its reads
+ * within a minute. Nothing at all until one is connected, unless reading them failed.
  */
-export function ConnectedAgents({ say }: { say: (words: string) => void }) {
+export function ConnectedAgents({
+  grants,
+  say,
+}: {
+  /** The person's grants (`useGrants`), which the page waits for too. */
+  grants: UseQueryResult<Grants>;
+  say: (words: string) => void;
+}) {
   const text = copy.connectPage.agents;
   // Focusable (tabIndex -1), for after a disconnect.
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const grants = useGrants();
+  // Whose auto-apply is open. Kept here, not on the card: a saved change is a new card.
+  const [autoApplyOf, setAutoApplyOf] = useState<string | null>(autoApplyInAddress);
+  const shown = shownOf(grants.data);
+  const open = shown.find(
+    (g): g is WithAutoApply =>
+      g.platform === autoApplyOf && g.status === 'active' && g.autoApply !== undefined,
+  );
+  // Disconnected elsewhere while its auto-apply was open: the sheet goes, and the page says why.
+  const wasOpen = useRef(false);
+  const missing = autoApplyOf !== null && grants.data !== undefined && !open;
+  useEffect(() => {
+    if (missing) {
+      setAutoApplyOf(null);
+      if (wasOpen.current) say(text.changed);
+    }
+    wasOpen.current = open !== undefined;
+  }, [missing, open, say, text.changed]);
+
+  if (!grants.isFetched || (grants.data && shown.length === 0)) return null;
   return (
     <Section
       id="connect-agents"
@@ -60,32 +104,55 @@ export function ConnectedAgents({ say }: { say: (words: string) => void }) {
           />
         }
       >
-        {(data) => {
-          // Revoked ones are history (the audit log); expired ones are said, to connect again.
-          const shown = data.grants.filter((g) => g.status !== 'revoked');
-          return shown.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">{text.none}</p>
-          ) : (
-            <ul className="m-0 grid list-none gap-4 p-0">
-              {shown.map((grant) => (
-                // A saved change (or one made elsewhere) starts its card from what is stored.
-                <li key={`${grant.grantId}:${grant.version}`}>
-                  <Agent grant={grant} say={say} />
-                </li>
-              ))}
-            </ul>
-          );
-        }}
+        {(data) => (
+          <ul className="m-0 grid list-none gap-4 p-0">
+            {shownOf(data).map((grant, _, all) => (
+              // A saved change (or one made elsewhere) starts its card from what is stored.
+              <li key={`${grant.grantId}:${grant.version}`}>
+                <Agent
+                  grant={grant}
+                  say={say}
+                  only={all.length === 1}
+                  onAutoApply={() => setAutoApplyOf(grant.platform)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
       </QueryRegion>
+      {open && <AutoApplySheet grant={open} onClose={() => setAutoApplyOf(null)} />}
     </Section>
   );
 }
 
-function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void }) {
+/** What a choice holds, in words: every permission it adds, and the choice it builds on. */
+function levelLine(level: AgentLevel): string {
+  const text = copy.connectPage.agents;
+  const added = scopesAddedBy(level).map((scope) => text.can[scope]);
+  return fill(text.levels[level].line, {
+    list: new Intl.ListFormat(copy.locale, { type: 'conjunction' }).format(added),
+  });
+}
+
+function Agent({
+  grant,
+  say,
+  only,
+  onAutoApply,
+}: {
+  grant: GrantView;
+  say: (words: string) => void;
+  /** The one assistant listed: once disconnected, the whole list goes. */
+  only: boolean;
+  onAutoApply: () => void;
+}) {
   const text = copy.connectPage.agents;
   const api = useApi();
   const queryClient = useQueryClient();
   const [ticked, setTicked] = useState<Set<AgentScope>>(() => new Set(grant.scopes));
+  // #849: the tick boxes are open when asked for, or when what is saved is none of the choices.
+  const [oneByOne, setOneByOne] = useState(() => levelOf(grant.scopes) === undefined);
+  const level = levelOf(ticked);
   const [busy, setBusy] = useState<'saving' | 'disconnecting' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
@@ -134,8 +201,8 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
       await disconnect(api, grant.platform);
       await refresh();
       say(fill(text.disconnected, { name: grant.name }));
-      // Its card is gone: the list's heading keeps the person's place.
-      document.getElementById('connect-agents-title')?.focus();
+      // Its card is gone: the list's heading keeps the person's place (the page's, if none is left).
+      document.getElementById(only ? PAGE_TITLE_ID : 'connect-agents-title')?.focus();
     } catch (failure) {
       await failed(failure);
     } finally {
@@ -178,34 +245,69 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
           }}
         >
           <fieldset
-            className="m-0 grid gap-2.5 border-0 p-0"
+            className="m-0 grid min-w-0 gap-3 border-0 p-0"
             aria-describedby={error ? errorId : undefined}
           >
             <legend className="mb-2 p-0 text-[0.9375rem] font-[650]">
               {fill(text.mayLabel, { name: grant.name })}
             </legend>
-            {AGENT_SCOPES.map((scope) => (
-              <label
-                key={scope}
-                className="flex cursor-pointer items-start gap-2.5 text-[0.9375rem]"
-              >
-                <input
-                  type="checkbox"
-                  checked={ticked.has(scope)}
-                  disabled={busy !== null}
-                  onChange={(event) => {
-                    const next = new Set(ticked);
-                    if (event.target.checked) next.add(scope);
-                    else next.delete(scope);
-                    setTicked(next);
-                    setError(null);
-                  }}
-                  className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
-                />
-                {copy.agentScopes[scope]}
-              </label>
+            {AGENT_LEVELS.map((each) => (
+              <Choice
+                key={each}
+                name={`may-${grant.platform}`}
+                title={text.levels[each].title}
+                line={levelLine(each)}
+                checked={!oneByOne && level === each}
+                disabled={busy !== null}
+                onChoose={() => {
+                  setTicked(new Set(scopesOfLevel(each)));
+                  setOneByOne(false);
+                  setError(null);
+                }}
+              />
             ))}
+            {/* What is ticked stays, to start from. */}
+            <Choice
+              name={`may-${grant.platform}`}
+              title={text.oneByOne}
+              line={fill(level ? text.oneByOneLine : text.custom, {
+                count: String(ticked.size),
+                total: String(AGENT_SCOPES.length),
+              })}
+              checked={oneByOne}
+              disabled={busy !== null}
+              onChoose={() => {
+                setOneByOne(true);
+                setError(null);
+              }}
+            />
           </fieldset>
+          {oneByOne && (
+            <fieldset className="m-0 ms-7 grid min-w-0 gap-2.5 border-0 p-0">
+              <legend className="sr-only">{text.oneByOne}</legend>
+              {AGENT_SCOPES.map((scope) => (
+                <label
+                  key={scope}
+                  className="flex cursor-pointer items-start gap-2.5 text-[0.9375rem]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ticked.has(scope)}
+                    disabled={busy !== null}
+                    onChange={(event) => {
+                      const next = new Set(ticked);
+                      if (event.target.checked) next.add(scope);
+                      else next.delete(scope);
+                      setTicked(next);
+                      setError(null);
+                    }}
+                    className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
+                  />
+                  {copy.agentScopes[scope]}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {error && (
             <p id={errorId} role="alert" className="m-0 text-sm font-[650] text-danger-ink">
               {error}
@@ -235,7 +337,7 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
       )}
       {/* #248: auto-apply, for a live grant. */}
       {active && grant.autoApply && (
-        <AutoApplySetting grant={{ ...grant, autoApply: grant.autoApply }} say={say} />
+        <AutoApplyRow grant={{ ...grant, autoApply: grant.autoApply }} onOpen={onAutoApply} />
       )}
       {!active && (
         // Expired, but still stored as allowed: it can be disconnected all the same.
@@ -259,5 +361,46 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
         </div>
       )}
     </article>
+  );
+}
+
+/** One of the plain choices (a radio button): its title names it, its line says what it holds. */
+function Choice({
+  name,
+  title,
+  line,
+  checked,
+  disabled,
+  onChoose,
+}: {
+  name: string;
+  title: string;
+  line: string;
+  checked: boolean;
+  disabled: boolean;
+  onChoose: () => void;
+}) {
+  const id = useId();
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5">
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChoose}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-line`}
+        className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
+      />
+      <span className="grid min-w-0 gap-0.5">
+        <span id={`${id}-title`} className="text-[0.9375rem] font-[650]">
+          {title}
+        </span>
+        <span id={`${id}-line`} className="text-[0.8125rem] text-muted-foreground">
+          {line}
+        </span>
+      </span>
+    </label>
   );
 }

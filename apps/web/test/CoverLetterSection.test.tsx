@@ -500,8 +500,14 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
   it.each([
     ['no_resume', 422, 'invalid', /Upload a résumé/, 'Go to Résumés'],
     ['cover_letter_busy', 409, 'conflict', /already being written/, undefined],
-    ['model_needed', 422, 'invalid', /Cover letters need an AI model/, 'Go to AI model'],
-    ['ai-key-not-usable', 422, 'invalid', /AI key is missing or doesn’t work/, 'Go to AI model'],
+    ['model_needed', 422, 'invalid', /Cover letters need an AI model/, 'Go to Your own AI key'],
+    [
+      'ai-key-not-usable',
+      422,
+      'invalid',
+      /AI key is missing or doesn’t work/,
+      'Go to Your own AI key',
+    ],
     ['no_jobs', 422, 'invalid', /This job has closed or is no longer shown/, undefined],
     ['no_company', 422, 'invalid', /couldn’t find this company’s name/, undefined],
     [
@@ -534,7 +540,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     if (link) {
       // Where it goes, not only what it says.
       expect(within(alert).getByRole('link', { name: link }).getAttribute('href')).toBe(
-        link === 'Go to AI model' ? '/settings/ai' : '/resumes',
+        link === 'Go to Your own AI key' ? '/settings/ai' : '/resumes',
       );
     } else expect(within(alert).queryByRole('link')).toBeNull();
   });

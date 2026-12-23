@@ -112,6 +112,46 @@ export function sortedScopes(scopes: Iterable<string>): AgentScope[] {
   return AGENT_SCOPES.filter((scope) => set.has(scope));
 }
 
+/** #849: the three plain choices of what an assistant may do, each holding all of the one before. */
+export const AGENT_LEVELS = ['look', 'prepare', 'record'] as const;
+export type AgentLevel = (typeof AGENT_LEVELS)[number];
+
+/**
+ * The first level each permission belongs to. A way to pick permissions, never a permission: what
+ * is saved is always the list. `look` only reads; `prepare` adds what gets things ready (searches,
+ * ratings, drafts, skills, settings); `record` adds what says an application was sent. A new
+ * permission doesn't compile until it is placed here.
+ */
+const FIRST_LEVEL: Record<AgentScope, AgentLevel> = {
+  'profile:read': 'look',
+  'jobs:read': 'look',
+  'search:run': 'prepare',
+  'ratings:write': 'prepare',
+  'documents:read': 'look',
+  'drafts:write': 'prepare',
+  'skills:write': 'prepare',
+  'preferences:write': 'prepare',
+  'applications:read': 'look',
+  'applications:write': 'record',
+};
+
+/** The permissions a level adds to the one before it (what its line on the page lists). */
+export function scopesAddedBy(level: AgentLevel): AgentScope[] {
+  return AGENT_SCOPES.filter((scope) => FIRST_LEVEL[scope] === level);
+}
+
+/** Every permission a level holds. */
+export function scopesOfLevel(level: AgentLevel): AgentScope[] {
+  const upTo = AGENT_LEVELS.indexOf(level);
+  return AGENT_SCOPES.filter((scope) => AGENT_LEVELS.indexOf(FIRST_LEVEL[scope]) <= upTo);
+}
+
+/** The level holding exactly these permissions; none when they were picked one by one. */
+export function levelOf(scopes: Iterable<AgentScope>): AgentLevel | undefined {
+  const held = sortedScopes(scopes).join();
+  return AGENT_LEVELS.find((level) => scopesOfLevel(level).join() === held);
+}
+
 /** What a consent link asks for, read from its address; null when it names no known assistant. */
 export interface ConsentAsk {
   platform: AgentPlatform;

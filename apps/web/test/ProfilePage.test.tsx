@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppNav } from '../src/components/app-shell.tsx';
 import { normUrl } from '../src/components/profile/fields.ts';
 import { ProfilePage } from '../src/components/profile/profile-page.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
@@ -185,28 +184,6 @@ describe('Skills on the Profile page (#614)', () => {
   });
 });
 
-describe('AppNav', () => {
-  it('marks the current page, and goes to a page without reloading', () => {
-    window.history.replaceState(null, '', '/elsewhere');
-    render(<AppNav path="/profile" />);
-    const nav = screen.getByRole('navigation', { name: 'Primary' });
-    const link = within(nav).getByRole('link', { name: 'Profile' });
-    expect(link.getAttribute('aria-current')).toBe('page');
-    fireEvent.click(link);
-    expect(window.location.pathname).toBe('/profile');
-  });
-
-  it('leaves a click with a modifier (a new tab) to the browser', () => {
-    window.history.replaceState(null, '', '/elsewhere');
-    render(<AppNav path="/elsewhere" />);
-    const link = screen.getByRole('link', { name: 'Profile' });
-    expect(link.getAttribute('aria-current')).toBeNull();
-    const event = fireEvent.click(link, { metaKey: true });
-    // Not handled here (its default is not prevented): the browser opens it.
-    expect(event).toBe(true);
-  });
-});
-
 describe('the landing page’s address', () => {
   it('is / when a signed-in page’s address is opened while signed out', async () => {
     window.history.replaceState(null, '', '/profile');
@@ -241,7 +218,8 @@ describe('the signed-in app’s pages', () => {
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
     // Signing out goes back to the landing page's address, and its title.
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    act(() => navigate('/settings'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', {
       level: 1,
       name: 'Job hunting is a full-time job. Let your deputy do it.',
@@ -270,7 +248,8 @@ describe('the signed-in app’s pages', () => {
       expect(window.location.pathname).toBe('/matches');
       expect(found()).toBeUndefined();
       // Back on the landing, it is the home page again.
-      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      act(() => navigate('/settings'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
       await screen.findByRole('heading', { level: 1, name: /full-time job/ });
       expect(found()).toBe('https://jobdeputy.com/');
     } finally {
@@ -813,9 +792,8 @@ describe('the jobs tabs (#52)', () => {
     expect(window.location.pathname).toBe('/matches');
     const tabs = within(screen.getByRole('navigation', { name: 'Jobs' }));
     expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Find jobs',
       'Jobs for you',
-      'Applications',
+      'Find jobs',
     ]);
     expect(tabs.getByRole('link', { name: 'Jobs for you' }).getAttribute('aria-current')).toBe(
       'page',
@@ -838,24 +816,7 @@ describe('the jobs tabs (#52)', () => {
     });
     expect(jobs.getAttribute('aria-current')).toBe('page');
     expect(jobs.getAttribute('href')).toBe('/matches');
-    // #52 PR D: Applications, at its own address.
-    fireEvent.click(tabs.getByRole('link', { name: 'Applications' }));
-    const applications = await screen.findByRole('heading', {
-      level: 1,
-      name: 'Every job you’ve applied to.',
-    });
-    await waitFor(() => expect(document.activeElement).toBe(applications));
-    expect(window.location.pathname).toBe('/applications');
-    expect(document.title).toBe('Applications · JobDeputy');
-    expect(tabs.getByRole('link', { name: 'Applications' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
-    expect(jobs.getAttribute('aria-current')).toBe('page');
-    // Back returns to Search, then Matches.
-    act(() => window.history.back());
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Find jobs at a company.' }),
-    ).toBeTruthy();
+    // Back returns to Matches.
     act(() => window.history.back());
     expect(
       await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' }),

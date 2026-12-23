@@ -43,7 +43,7 @@ async function addKey(provider: 'OpenAI' | 'Anthropic', apiKey: string) {
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save key' })).toBeNull());
 }
 
-describe('the AI model page (#197)', () => {
+describe('Your own AI key (#197, #848)', () => {
   it('starts on the free model, with no key saved: a key can’t be chosen before it is added', async () => {
     await renderPage();
     expect(option(/JobDeputy’s free model/)).toHaveProperty('checked', true);
@@ -122,19 +122,61 @@ describe('the AI model page (#197)', () => {
     expect(await screen.findByText(/save or check keys 5 times a day/)).toBeTruthy();
   });
 
-  it('is in the sidebar, at its own address, named in the tab', async () => {
+  const own = () => screen.getByText('Use your own key').closest('details') as HTMLDetailsElement;
+
+  it('says first that nobody needs a key, and keeps the rest closed until it is opened (#848)', async () => {
+    await renderPage();
+    expect(screen.getByText(/You don’t need one: JobDeputy’s own AI does the work/)).toBeTruthy();
+    expect(own().open).toBe(false);
+    fireEvent.click(screen.getByText('Use your own key'));
+    await waitFor(() => expect(own().open).toBe(true));
+  });
+
+  it.each([
+    [
+      'a saved key',
+      (api: FakeApi) =>
+        api.request('PUT', '/me/ai-keys/openai', {
+          apiKey: OPENAI_KEY,
+          modelId: 'gpt-5-mini',
+          consent: true,
+        }),
+    ],
+    [
+      'another choice',
+      (api: FakeApi) =>
+        api.request('PUT', '/me/ai-settings', { defaultSource: 'none', version: 0 }),
+    ],
+  ])('is open for someone with %s, and stays open once it is gone (#848)', async (what, set) => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await set(api);
+    await renderPage(api);
+    expect(own().open).toBe(true);
+    if (what === 'a saved key') {
+      fireEvent.click(within(card('OpenAI')).getByRole('button', { name: 'Remove for OpenAI' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove key' }));
+      await waitFor(() => expect(within(card('OpenAI')).getByText('Not connected')).toBeTruthy());
+    } else {
+      fireEvent.click(option(/JobDeputy’s free model/));
+      await screen.findByText(/now uses JobDeputy’s free model/);
+    }
+    expect(own().open).toBe(true);
+  });
+
+  it('is in Settings, at its own address, named in the tab', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    fireEvent.click(nav.getByRole('link', { name: 'AI model' }));
-    const title = await screen.findByRole('heading', { level: 1, name: 'What runs your AI.' });
+    fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Your own AI key/ }));
+    const title = await screen.findByRole('heading', { level: 1, name: 'Your own AI key' });
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/settings/ai');
-    expect(document.title).toBe('AI model · JobDeputy');
-    expect(nav.getByRole('link', { name: 'AI model' }).getAttribute('aria-current')).toBe('page');
+    expect(document.title).toBe('Your own AI key · JobDeputy');
+    expect(nav.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('says, in its own words, a key that won’t be taken, before sending it', async () => {

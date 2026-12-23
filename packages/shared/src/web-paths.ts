@@ -11,7 +11,7 @@ export const APP_ONLY_PATHS = [
   '/applications',
   '/resumes',
   '/profile',
-  '/settings/',
+  '/settings',
   '/admin',
   '/connect',
   '/auth/',

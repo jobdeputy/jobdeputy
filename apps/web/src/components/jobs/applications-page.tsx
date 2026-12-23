@@ -1,19 +1,16 @@
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApplicationCard } from '@/components/jobs/application-card.tsx';
+import { APPLICATION_GROUPS, groupOf } from '@/components/jobs/application-next.ts';
 import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
-import { FollowUpSection, followUpDue } from '@/components/jobs/follow-up-section.tsx';
+import { FollowUpSection } from '@/components/jobs/follow-up-section.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
 import { dayHere } from '@/components/jobs/job-text.ts';
-import {
-  JOBS_TABLE_SKELETON,
-  type JobsColumn,
-  JobsTable,
-  TableEmpty,
-} from '@/components/jobs/jobs-table.tsx';
+import { TableEmpty } from '@/components/jobs/jobs-table.tsx';
 import { SentWith } from '@/components/jobs/sent-with.tsx';
-import { StageSelect } from '@/components/jobs/stage-select.tsx';
+import { isAppliedStage, StageSteps } from '@/components/jobs/stage-steps.tsx';
 import { APPLICATIONS_TAB, HOME_TAB, jobAt, jobPath } from '@/components/jobs/tabs.ts';
 import { ResumeMatch, RunsLeft, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
@@ -22,11 +19,13 @@ import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { ApiError } from '@/lib/api/index.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
 import {
+  type AppliedStage,
   applicationsKey,
   companyName,
   type JobSummary,
+  setStage,
   stageGone,
   useApplications,
   useJob,
@@ -56,20 +55,24 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
 }
 
 /**
- * Every job applied to (#52, locked on the issue), newest applied first, 50 at a time with More
- * applications, in the jobs area's table. Each row's stage is set in place (StageSelect); the
- * order is the server's (a page at a time, so the browser never sorts it).
+ * Every job applied to (#52, locked on the issue), 50 at a time with More applications, a card each
+ * (#850, ApplicationCard) in three groups: Needs you, Waiting, Closed (`groupOf`), newest applied
+ * first in each (the server's order). Each card's stage is set in place (StageSteps).
+ *
+ * The headings and cards are one keyed list, not a list per group: a card whose stage moves it to
+ * another group is moved, never made anew, so its save goes on and the focus stays on its step.
  *
  * One rule for a row's stage: the newest known wins, by `stageAt` (the server's time of the
  * change). The stages saved here are kept, and a row read from the server shows its own only when
  * it is as new or newer (`newest`), so a read that was on its way during a save never undoes it.
  * Stages saved here also go into the list's cache (by the same rule), so they show on coming
- * back to the tab. A saved stage is said out loud (a status line, once per choice); a failed one in an alert above
- * the table. A job changed elsewhere meanwhile is read again, as it is now. Focus is never dropped: after
+ * back to the tab. A saved stage is said out loud (a status line, once per choice), and shown with
+ * Undo in a bar that stays at the screen's end; a failed one in an alert there. A job changed elsewhere meanwhile is read again, as it is now. Focus is never dropped: after
  * More applications it moves to the first new job's link, or to the heading when none came and
  * the button went; a list read again that leaves out what had it hands it to the heading.
  */
 export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }) {
+  const api = useApi();
   const queries = useQueryClient();
   const apps = useApplications(pageSize);
   // The stages saved here, by job: each row shows the newer of its own and this (`newest`).
@@ -84,7 +87,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     [apps.data, savedHere, followUpsHere],
   );
   const { isFetchingNextPage, hasNextPage } = apps;
-  // #121: a row opens its job over the table, at its own address (`/applications/<jobId>`): the
+  // #121: a card opens its job over the list, at its own address (`/applications/<jobId>`): the
   // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
   // rows (an older one, past the pages read) is read on its own, once Applications has been read
   // fresh (a list kept from before may just not have it yet); one not applied to just shows
@@ -134,9 +137,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   useEffect(() => {
     if (left) close();
   }, [left, openId]);
-  /** A row: opens its job, at its own address, over Applications. */
-  function show(job: JobSummary) {
+  // #850: what the card opened its job at (its follow-up, from its next thing).
+  const [openedAt, setOpenedAt] = useState<'follow-up' | undefined>(undefined);
+  /** A card: opens its job, at its own address, over Applications. */
+  function show(job: JobSummary, at?: 'follow-up') {
     closed.current = null;
+    setOpenedAt(at);
     navigate(jobPath(APPLICATIONS_TAB.path, job.jobId), { stacked: true });
   }
   /** Back to Applications' own address: the sheet closes (Back, when a row opened it). */
@@ -150,19 +156,22 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   function closeSaved() {
     if (!saving.current) close();
   }
-  /** The sheet gone: the row that opened it takes the focus (the heading if it left), unless the
+  /** The sheet gone: what opened it in its card takes the focus (the heading if it left), unless the
    * focus went somewhere meanwhile. */
   function focusAfterClose(event: Event) {
     event.preventDefault();
     if (!focusFreed(sheetPanel())) return;
     const jobId = lastOpen?.jobId;
-    const row =
+    const inCard = (attribute: string) =>
       jobId === undefined
         ? null
-        : section.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
-    (row ?? heading.current)?.focus();
+        : section.current?.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(jobId)}"]`);
+    const opener =
+      (openedAt === 'follow-up' ? inCard('data-follow-up-of') : null) ?? inCard('data-job-id');
+    (opener ?? heading.current)?.focus();
   }
   const section = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // Said once a choice is saved (emptied first, then filled a moment later, so the same words
   // are read out again), and the last failure (a new one is a new alert).
@@ -198,7 +207,10 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     firstNew.current = null;
     if (wanted === null || !rows) return;
     if (rows[wanted]) {
-      section.current?.querySelectorAll<HTMLElement>('tbody [data-job-id]')[wanted]?.focus();
+      // The first of the new ones as shown: they may be in any group.
+      const fresh = new Set(rows.slice(wanted).map((job) => job.jobId));
+      const titles = section.current?.querySelectorAll<HTMLElement>('[data-job-id]') ?? [];
+      [...titles].find((title) => fresh.has(title.dataset.jobId ?? ''))?.focus();
     } else if (!hasNextPage) {
       heading.current?.focus();
     }
@@ -231,10 +243,62 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         : was,
     );
   }
-  function done(job: JobSummary) {
+  // #850: the last stage saved here, with Undo; and the job whose Undo is on its way.
+  const [change, setChange] = useState<StageChange | null>(null);
+  const [undoing, setUndoing] = useState<string | null>(null);
+  /** The job whose card takes the focus once the bar's line, which had it, has gone. */
+  const focusStage = useRef<string | null>(null);
+  useEffect(() => {
+    const stageOf = (jobId: string) =>
+      section.current?.querySelector(`[data-stage-of="${CSS.escape(jobId)}"]`);
+    if (change) {
+      // Its steps stay clear of the bar that just came (their scroll margin). A card moved out of
+      // sight is left there, so the page never jumps under a finger, unless the keyboard is on it.
+      const steps = stageOf(change.job.jobId);
+      const at = document.activeElement;
+      const box = steps?.getBoundingClientRect();
+      const inSight = box !== undefined && box.bottom > 0 && box.top < window.innerHeight;
+      if (inSight || (at?.matches(':focus-visible') && steps?.contains(at))) {
+        steps?.scrollIntoView?.({ block: 'nearest' });
+      }
+      return;
+    }
+    const jobId = focusStage.current;
+    focusStage.current = null;
+    if (jobId === null || !focusFreed()) return;
+    (stageOf(jobId)?.querySelector<HTMLElement>('[aria-current]') ?? heading.current)?.focus();
+  }, [change]);
+  function stageWords(job: JobSummary) {
+    const stage = isAppliedStage(job.status) ? page.stage.names[job.status] : '';
+    return fill(page.stage.saved, { ...named(job), stage });
+  }
+  function done(job: JobSummary, from: AppliedStage) {
     setFailure(null);
-    const stage = job.status && job.status !== 'new' ? page.stage.names[job.status] : '';
-    say(fill(page.stage.saved, { ...named(job), stage }));
+    setChange(job.status === from ? null : { job, from });
+    say(stageWords(job));
+  }
+  /** The bar's line goes; its card takes the focus if the line had it. */
+  function endChange(job: JobSummary) {
+    if (bar.current?.contains(document.activeElement)) focusStage.current = job.jobId;
+    setChange((was) => (was?.job.jobId === job.jobId ? null : was));
+  }
+  /** #850: the stage it was at before, by the same rule as any choice (`from`). */
+  async function undo({ job, from }: StageChange) {
+    if (undoing !== null || !isAppliedStage(job.status)) return;
+    setUndoing(job.jobId);
+    try {
+      const back = await setStage(api, job.jobId, from, job.status);
+      saved(back);
+      setFailure(null);
+      endChange(job);
+      say(stageWords(back));
+    } catch (error) {
+      failed(job, error);
+      // Changed elsewhere: nothing left to undo. Any other failure keeps it, to try again.
+      if (stageGone(error)) endChange(job);
+    } finally {
+      setUndoing(null);
+    }
   }
   function failed(job: JobSummary, error: unknown) {
     const changed = stageGone(error);
@@ -306,17 +370,56 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       .invalidateQueries(again, { cancelRefetch: false })
       .then(() => queries.refetchQueries(again, { cancelRefetch: false }));
   }
-  const columns = columnsFor(
-    show,
-    openId,
-    saved,
-    done,
-    failed,
-    downloadFailed,
-    downloaded,
-    sentSaved,
-    sentStale,
-  );
+  function card(job: JobSummary) {
+    return (
+      <ApplicationCard
+        key={job.jobId}
+        job={job}
+        open={job.jobId === openId}
+        onOpen={(at) => show(job, at)}
+        stage={
+          <StageSteps
+            job={job}
+            locked={undoing === job.jobId}
+            onStart={() => setChange(null)}
+            onSaved={saved}
+            onDone={done}
+            onFailed={failed}
+          />
+        }
+        sent={
+          <SentWith
+            job={job}
+            onFailed={downloadFailed}
+            onDone={downloaded}
+            onChanged={sentSaved}
+            onStale={sentStale}
+          />
+        }
+      />
+    );
+  }
+  /** #850: each group that has any: its heading, then its cards (one flat, keyed list). */
+  function grouped(jobs: JobSummary[]) {
+    return APPLICATION_GROUPS.flatMap((group) => {
+      const members = jobs.filter((job) => groupOf(job) === group);
+      if (members.length === 0) return [];
+      const count = String(members.length);
+      return [
+        <h3
+          key={`group:${group}`}
+          className="m-0 flex items-baseline gap-2 text-base font-[700] not-first:mt-4"
+        >
+          {text.groups[group]}{' '}
+          <span className="text-sm font-[650] text-muted-foreground tabular-nums">
+            {/* Older ones not loaded yet may be in it too. */}
+            {apps.hasNextPage ? fill(text.someCount, { count }) : count}
+          </span>
+        </h3>,
+        ...members.map(card),
+      ];
+    });
+  }
   return (
     <section
       ref={section}
@@ -325,7 +428,11 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       onFocus={(event) => {
         // Not focus in the job's pane (a portal, its events still reach here): the pane places
         // it as it goes. A Change sheet's is kept (its row may go while it's open).
-        lastFocused.current = event.target.closest('[data-job-sheet]') ? null : event.target;
+        // Nor the bar's: `endChange` places it.
+        lastFocused.current =
+          event.target.closest('[data-job-sheet]') || bar.current?.contains(event.target)
+            ? null
+            : event.target;
       }}
     >
       <h2
@@ -336,19 +443,6 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       >
         {text.title}
       </h2>
-      {/* Always there, so a failure is read out when it comes; a new one is a new alert. */}
-      <p
-        key={failure?.count ?? 0}
-        id="applications-failure"
-        role="alert"
-        className={
-          failure
-            ? 'm-0 rounded-[18px] border border-line bg-paper px-4 py-3 text-sm font-[650] text-danger-ink [overflow-wrap:anywhere]'
-            : 'sr-only'
-        }
-      >
-        {failure?.words ?? ''}
-      </p>
       {/* #121: a link to a job whose own read failed (not "gone"): said, the address kept. */}
       {linkFailed && (
         <LoadFailed
@@ -363,9 +457,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         {said}
       </p>
       <QueryRegion
-        // More applications says its own wait on its button, not "Updating…" over the table.
+        // More applications says its own wait on its button, not "Updating…" over the cards.
         query={{ ...apps, isFetching: refreshing }}
-        skeleton={JOBS_TABLE_SKELETON}
+        skeleton={{ kind: 'cards', rows: 3 }}
         label={text.loading}
         error={
           <LoadFailed
@@ -380,13 +474,10 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       >
         {() => (
           <div className="grid gap-5">
-            <JobsTable
-              label={text.title}
-              columns={columns}
-              rows={rows ?? []}
-              rowKey={(job) => job.jobId}
-              openKey={open?.jobId}
-              empty={
+            {rows && rows.length > 0 ? (
+              <div className="grid gap-3">{grouped(rows)}</div>
+            ) : (
+              <div className="rounded-[22px] border border-line bg-paper px-[13px] py-[21px] text-center text-sm text-muted-foreground">
                 <TableEmpty
                   title={text.emptyTitle}
                   line={text.emptyLine}
@@ -399,8 +490,8 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
                     </Button>
                   }
                 />
-              }
-            />
+              </div>
+            )}
             {apps.hasNextPage && (
               <div className="grid justify-items-start">
                 <Button
@@ -429,8 +520,57 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
           </div>
         )}
       </QueryRegion>
-      {/* #121: the job in a sheet over the table, as in Matches. Applied already: its header
-          says when, in place of applying; the stage is set in the table. */}
+      {/* #850: what just changed, with Undo, and what went wrong: at the screen's end while the
+          list goes on past it, so it is seen from whichever card was pressed. On a phone that is
+          above the menu's bar (#853). */}
+      <div
+        ref={bar}
+        className="sticky bottom-[calc(0.75rem+var(--menu-bar-height,0px))] z-10 grid gap-2"
+      >
+        <div className={failure ? cn(BAR_CLASS, 'border-line bg-paper') : 'contents'}>
+          {/* Always there, so a failure is read out when it comes; a new one is a new alert. */}
+          <p
+            key={failure?.count ?? 0}
+            id="applications-failure"
+            role="alert"
+            className={
+              failure
+                ? 'm-0 min-w-0 flex-1 text-sm font-[650] text-danger-ink [overflow-wrap:anywhere]'
+                : 'sr-only'
+            }
+          >
+            {failure?.words ?? ''}
+          </p>
+          {failure && (
+            <Dismiss
+              onPress={() => {
+                setFailure(null);
+                heading.current?.focus({ preventScroll: true });
+              }}
+            />
+          )}
+        </div>
+        {change && (
+          <div className={cn(BAR_CLASS, 'border-green-line bg-green-soft')}>
+            {/* Seen here; read out by the status line above. */}
+            <p className="m-0 min-w-0 flex-1 text-sm font-[650] text-ink [overflow-wrap:anywhere]">
+              {stageWords(change.job)}
+            </p>
+            <Button
+              variant="outline"
+              aria-label={fill(page.stage.undoFor, named(change.job))}
+              pending={undoing !== null}
+              pendingLabel={page.stage.undoing}
+              onClick={() => void undo(change)}
+            >
+              {page.stage.undo}
+            </Button>
+            <Dismiss onPress={() => endChange(change.job)} />
+          </div>
+        )}
+      </div>
+      {/* #121: the job in a sheet over the cards, as in Matches. Applied already: its header
+          says when, in place of applying; the stage is set in its card. */}
       <JobSheet open={open !== null} onClose={closeSaved} onCloseAutoFocus={focusAfterClose}>
         {shown && (
           <JobPreview
@@ -445,6 +585,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
               <>
                 <FollowUpSection
                   job={shown}
+                  arrive={openedAt === 'follow-up'}
                   isOpen={() => openNow.current === shown.jobId}
                   onSaving={(now) => {
                     saving.current = now;
@@ -463,81 +604,22 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   );
 }
 
-/**
- * Applications' columns: the job (#121: opens it over the table), its company, its stage, when
- * applied, and the résumé and cover letter it was sent with (#125).
- */
-function columnsFor(
-  onOpen: (job: JobSummary) => void,
-  openId: string | null,
-  onSaved: (job: JobSummary) => void,
-  onDone: (job: JobSummary) => void,
-  onFailed: (job: JobSummary, error: unknown) => void,
-  onDownloadFailed: (file: string, words: string) => void,
-  onDownloaded: (file: string, words: string) => void,
-  onSentChanged: (job: JobSummary, words: string) => void,
-  onSentStale: (words?: string) => void,
-): JobsColumn<JobSummary>[] {
-  return [
-    {
-      key: 'job',
-      label: text.columns.job,
-      title: true,
-      // Not stretched over the row, as in Matches: the row's stage and files have their own.
-      cell: (job) => (
-        <button
-          type="button"
-          data-job-id={job.jobId}
-          aria-haspopup="dialog"
-          aria-expanded={job.jobId === openId}
-          onClick={() => onOpen(job)}
-          className="inline-grid min-h-11 cursor-pointer content-center rounded-[4px] border-0 bg-transparent p-0 text-start font-[680] [overflow-wrap:anywhere] text-ink outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
-        >
-          {job.title}
-        </button>
-      ),
-    },
-    { key: 'company', label: text.columns.company, cell: (job) => companyName(job) },
-    {
-      key: 'stage',
-      label: text.columns.stage,
-      cell: (job) => (
-        <StageSelect job={job} onSaved={onSaved} onDone={onDone} onFailed={onFailed} />
-      ),
-    },
-    {
-      key: 'applied',
-      label: text.columns.applied,
-      numeric: true,
-      cell: (job) => {
-        const day = dayHere(job.appliedAt);
-        if (!day) return '';
-        return (
-          <span className="inline-grid justify-items-start gap-1">
-            <time dateTime={job.appliedAt}>{day}</time>
-            {followUpDue(job) && (
-              <span className="rounded-full bg-green-wash px-2 py-0.5 text-xs font-[700] whitespace-nowrap text-ink">
-                {text.followUp.due}
-              </span>
-            )}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'sent',
-      label: text.columns.sent,
-      cell: (job) => (
-        <SentWith
-          job={job}
-          onFailed={onDownloadFailed}
-          onDone={onDownloaded}
-          onChanged={onSentChanged}
-          onStale={onSentStale}
-        />
-      ),
-    },
-  ];
+/** #850: a stage saved here, and the one before it, for Undo. */
+interface StageChange {
+  job: JobSummary;
+  from: AppliedStage;
+}
+
+const BAR_CLASS =
+  'flex items-center gap-x-3 gap-y-2 rounded-[18px] border px-4 py-2.5 shadow-panel';
+
+/** Closes a line of the bar. */
+function Dismiss({ onPress }: { onPress: () => void }) {
+  return (
+    <Button variant="outline" size="icon" aria-label={page.stage.dismiss} onClick={onPress}>
+      <span aria-hidden="true">×</span>
+    </Button>
+  );
 }
 
 /** #121: an open job's header in Applications: when it was applied (nothing if not known). */
