@@ -50,7 +50,8 @@ export function Intro() {
     }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) setStarted(true);
+        // Plays only while on screen: off it, the loop waits where it is.
+        setStarted(Boolean(entry?.isIntersecting));
       },
       { threshold: 0.4 },
     );
@@ -76,10 +77,10 @@ export function Intro() {
 
   // Waiting for a tap; he tidies up himself after a while.
   useEffect(() => {
-    if (phase !== 'waiting') return;
+    if (phase !== 'waiting' || !started) return;
     const timer = setTimeout(() => setPhase('tidy'), WAIT_MS);
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [phase, started]);
 
   // Tidy: the rows pop in one after another.
   useEffect(() => {
@@ -95,7 +96,7 @@ export function Intro() {
 
   // Then it plays again, from the mess.
   useEffect(() => {
-    if (phase !== 'tidy' || still) return;
+    if (phase !== 'tidy' || still || !started) return;
     const timer = setTimeout(
       () => {
         setTabs(FIRST_TABS);
@@ -106,7 +107,7 @@ export function Intro() {
       ROW_FROM + total * ROW_MS + HOLD_MS,
     );
     return () => clearTimeout(timer);
-  }, [phase, still, total]);
+  }, [phase, still, total, started]);
 
   const tidy = phase === 'tidy';
   const thought = tidy ? 2 : phase === 'waiting' ? 1 : 0;

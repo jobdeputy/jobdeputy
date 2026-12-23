@@ -22,8 +22,10 @@ export const sectionsClass = cn(
 export const heroEdgeClass =
   '[&>section]:overflow-x-clip! [&>section]:overflow-y-visible! [&>section]:bg-none!';
 
+// A soft radial gradient, not a blurred shape: a blur filter on shapes this large was too heavy for
+// Safari to draw while they drift (#778: the iPhone tests timed out on CI waiting for the page).
 const WASH =
-  'pointer-events-none absolute -z-10 rounded-full blur-3xl will-change-transform motion-reduce:animate-none! motion-reduce:[animation:none]!';
+  'pointer-events-none absolute -z-10 will-change-transform motion-reduce:animate-none! motion-reduce:[animation:none]!';
 
 /** Flow's washes: where, which colour, which drift, its length and how far into it each starts. */
 const FLOW_WASHES: readonly [string, string, string, number, number][] = [
@@ -68,12 +70,11 @@ export function LookBackdrop() {
             className={cn(
               WASH,
               place,
-              colour,
-              // Phones: half the washes and no blending, so a slow phone isn't repainting the page.
-              'sm:mix-blend-multiply',
+              // Phones: half the washes, so a slow phone isn't repainting the page.
               index % 2 === 1 && 'hidden sm:block',
             )}
             style={{
+              background: `radial-gradient(closest-side, var(--color-${colour.slice(3)}), transparent)`,
               animation: `${drift} ${seconds}s ease-in-out ${-delay}s infinite, wash-breathe ${seconds * 0.6}s ease-in-out ${-delay}s infinite`,
             }}
           />
