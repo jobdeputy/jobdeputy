@@ -110,4 +110,3 @@ Batch 3's "weak" and "blocked" employers were opened again the same way. Two now
 | 40 | Thales UK | 87 for "software engineer United Kingdom", in Reading, Belfast, Glasgow and Crawley | its global search with "United Kingdom" after the keywords, as Cisco's |
 
 Still not linked: Capgemini UK (results never load), CGI (its list ignores a country in the address; the filter is a form post), Tech Mahindra (a form post too), Ocado Group and Version 1 (no results in the address), FDM Group (no list).
-
