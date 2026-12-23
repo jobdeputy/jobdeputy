@@ -195,3 +195,15 @@ Infosys refused our bot (#560) and Optum's terms forbid scraping: both are links
 | 98 | ValueLabs | ~6,000 global (estimate) | estimate, no source found | own | new link |
 | 99 | Synopsys | ~6,000 (estimate) | estimate, no source found | avature | new link |
 | 100 | Target | ~5,700 in India | YourStory, Aug 2026 | workday | **linked** |
+
+## 2026-12-22: 5 more India addresses
+
+L&T Technology Services (rank 33), Nokia (51), KPIT (60), EPAM (72) and Synopsys (99), all linked in the US already, were opened at an India address the same way, one load each, with "software engineer", and seen to list India's jobs, so India has 59 links:
+
+| Rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 33 | L&T Technology Services | 9, in Bangalore | its jobs site with `optionsFacetsDD_country=IN` |
+| 51 | Nokia | 82, in India | `location=India` |
+| 60 | KPIT | jobs in Pune and Bangalore | `country=India`, its word `software` |
+| 72 | EPAM | jobs in Hyderabad, Bengaluru and Pune | its `/jobs/india` path |
+| 99 | Synopsys | 67 | its search, with "India" after the keywords (no country filter in the address) |
