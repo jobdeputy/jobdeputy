@@ -150,6 +150,36 @@ describe('the public pages’ own HTML (#603)', () => {
     }
   });
 
+  it('carries the Cursor, VS Code and Codex guide’s words and questions (#788)', () => {
+    const html = file('job-search-with-cursor-vscode-codex.html');
+    expect(html).toContain(`<title>${copy.guides.codingApps.tabTitle} · JobDeputy</title>`);
+    const page = parse(html);
+    expect(page.querySelector('h1')?.textContent.trim()).toBe(copy.guides.codingApps.title);
+    // Prod's own server address, readable without a script.
+    expect(html).toContain('https://api.jobdeputy.com/mcp');
+    const data = JSON.parse(
+      page.querySelector('script[type="application/ld+json"]')?.textContent ?? '',
+    );
+    expect(data.mainEntity).toHaveLength(copy.guides.codingApps.sections.length);
+    for (const one of pages) {
+      expect(one.body).toContain('href="/job-search-with-cursor-vscode-codex"');
+    }
+  });
+
+  it('carries the résumé tailoring guide’s words and questions (#788)', () => {
+    const html = file('tailor-resume-with-ai.html');
+    expect(html).toContain(`<title>${copy.guides.tailoring.tabTitle} · JobDeputy</title>`);
+    const page = parse(html);
+    expect(page.querySelector('h1')?.textContent.trim()).toBe(copy.guides.tailoring.title);
+    const data = JSON.parse(
+      page.querySelector('script[type="application/ld+json"]')?.textContent ?? '',
+    );
+    expect(data.mainEntity).toHaveLength(copy.guides.tailoring.sections.length);
+    for (const one of pages) {
+      expect(one.body).toContain('href="/tailor-resume-with-ai"');
+    }
+  });
+
   it('keeps apart words that stand on lines of their own', () => {
     for (const page of pages) {
       expect(text(page.body)).toContain('JobDeputy Your job search partner');

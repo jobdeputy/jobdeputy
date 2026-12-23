@@ -28,9 +28,9 @@ What a crawler gets is decided in the code: the public pages' own files (`apps/w
 
 ## Guide pages
 
-The site's guides answer what people search for (#788), one page each, listed in the footer's *Guides* column and in the sitemap. The first is `/job-search-with-claude`.
+The site's guides answer what people search for (#788), one page each, listed in the footer's *Guides* column and in the sitemap. So far: `/job-search-with-claude`, `/job-search-with-cursor-vscode-codex` and `/tailor-resume-with-ai`.
 
-**A new guide** needs: its words in `copy.guides` (`apps/web/src/copy/en.ts`), its address in `GUIDE_PATHS` (`apps/web/src/components/public/public-paths.ts`), an entry in `GUIDES` (`guides.ts`), its title and description in `pageHead` (`page-head.ts`), its page in `App.tsx`'s `PublicPage`, and a row in `apps/web/e2e/screens.ts` and `apps/web/e2e/prerender.spec.ts`. The build then writes its file, the sitemap lists it and the footer links it. Keep its claims the same as the privacy policy's and the help page's.
+**A new guide** needs: its words in `copy.guides` (`apps/web/src/copy/en.ts`), its address in `GUIDE_PATHS` (`apps/web/src/components/public/public-paths.ts`), an entry in `GUIDES` (`guides.ts`), its page in `App.tsx`'s `PublicPage`, and a row in `apps/web/e2e/screens.ts` and `apps/web/e2e/prerender.spec.ts`. The build then writes its file, the sitemap lists it and the footer links it. Keep its claims the same as the privacy policy's and the help page's.
 
 ## The repository on GitHub
 

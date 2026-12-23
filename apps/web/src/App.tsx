@@ -22,7 +22,11 @@ import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
-import { ClaudeGuidePage } from '@/components/public/guide-page.tsx';
+import {
+  ClaudeGuidePage,
+  CodingAppsGuidePage,
+  GuidePage,
+} from '@/components/public/guide-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
@@ -32,6 +36,8 @@ import {
   BOT_PATH,
   CREDITS_PATH,
   GUIDE_CLAUDE_PATH,
+  GUIDE_CODING_APPS_PATH,
+  GUIDE_TAILORING_PATH,
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
@@ -531,6 +537,10 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <CreditsPage key="credits" />
     ) : page === GUIDE_CLAUDE_PATH ? (
       <ClaudeGuidePage key="guide-claude" />
+    ) : page === GUIDE_CODING_APPS_PATH ? (
+      <CodingAppsGuidePage key="guide-coding-apps" />
+    ) : page === GUIDE_TAILORING_PATH ? (
+      <GuidePage key="guide-tailoring" guide={copy.guides.tailoring} />
     ) : (
       <HelpPage key="help" />
     );

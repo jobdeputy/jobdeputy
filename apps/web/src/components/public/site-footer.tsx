@@ -92,8 +92,8 @@ export function SiteFooter({
           {sections ? (
             <FooterColumn title={copy.guides.footer.title} label={copy.guides.footer.label}>
               {GUIDE_PATHS.map((path) => (
-                <FooterLink key={path} href={path} compact>
-                  {GUIDES[path].tabTitle}
+                <FooterLink key={path} href={path} compact wrap>
+                  {GUIDES[path].footerName}
                 </FooterLink>
               ))}
             </FooterColumn>
@@ -270,6 +270,7 @@ function FooterLink({
   newTab = false,
   hint,
   compact = false,
+  wrap = false,
   children,
 }: {
   href: string;
@@ -281,6 +282,11 @@ function FooterLink({
   hint?: string;
   /** A tighter row (32px tall), for the stacked Product list. */
   compact?: boolean;
+  /**
+   * A name of several words (a guide's) may break over lines, so the footer still fits a 320px
+   * phone with the text at 200%.
+   */
+  wrap?: boolean;
   children: ReactNode;
 }) {
   const said = newTab ? copy.footer.newTabHint : hint;
@@ -289,7 +295,7 @@ function FooterLink({
       href={href}
       {...(newTab ? { target: '_blank', rel: 'noopener' } : {})}
       onClick={app ? (event) => followLink(event, href) : undefined}
-      className={`inline-flex ${compact ? 'min-h-8' : 'min-h-11'} items-center text-[0.8125rem] font-[620] whitespace-nowrap text-white underline decoration-green-line underline-offset-3 transition-colors duration-180 hover:decoration-green focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid`}
+      className={`inline-flex ${compact ? 'min-h-8' : 'min-h-11'} items-center text-[0.8125rem] font-[620] ${wrap ? 'py-1' : 'whitespace-nowrap'} text-white underline decoration-green-line underline-offset-3 transition-colors duration-180 hover:decoration-green focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid`}
     >
       {children}
       {said ? <span className="sr-only"> {said}</span> : null}

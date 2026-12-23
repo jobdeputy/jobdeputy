@@ -2,14 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Landing, PublicPage } from './App.tsx';
-import { guideFaqData } from './components/public/guides.ts';
+import { guideFaqData, isGuide } from './components/public/guides.ts';
 import { atsFaqData, type PageHead, pageHead, siteData } from './components/public/page-head.ts';
-import {
-  ATS_PATH,
-  GUIDE_PATHS,
-  type GuidePath,
-  PUBLIC_PATHS,
-} from './components/public/public-paths.ts';
+import { ATS_PATH, PUBLIC_PATHS } from './components/public/public-paths.ts';
 import { copy } from './copy/index.ts';
 import { PROD_CONNECT } from './lib/config.ts';
 
@@ -43,10 +38,6 @@ export function prerenderedPages(): PrerenderedPage[] {
     ...(path === ATS_PATH ? { jsonLd: atsFaqData() } : {}),
     ...(isGuide(path) ? { jsonLd: guideFaqData(path) } : {}),
   }));
-}
-
-function isGuide(path: string): path is GuidePath {
-  return (GUIDE_PATHS as readonly string[]).includes(path);
 }
 
 /**

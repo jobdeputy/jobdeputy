@@ -14,10 +14,25 @@ const PAGES = [
     title: /^Job search with Claude · JobDeputy$/,
     h1: /Run your job search from Claude/,
   },
+  {
+    path: '/job-search-with-cursor-vscode-codex',
+    title: /^Job search with Cursor, VS Code and Codex · JobDeputy$/,
+    h1: /Run your job search from Cursor, VS Code or Codex/,
+  },
+  {
+    path: '/tailor-resume-with-ai',
+    title: /^Tailor your résumé with AI · JobDeputy$/,
+    h1: /Tailor your résumé to a job, and keep it true/,
+  },
 ];
 
 /** The pages that carry their questions as schema.org data. */
-const WITH_DATA = new Set(['/ats-checker', '/job-search-with-claude']);
+const WITH_DATA = new Set([
+  '/ats-checker',
+  '/job-search-with-claude',
+  '/job-search-with-cursor-vscode-codex',
+  '/tailor-resume-with-ai',
+]);
 
 for (const { path, title, h1 } of PAGES) {
   test(`${path} is readable without scripts, then the app replaces it`, async ({

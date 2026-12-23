@@ -1,25 +1,18 @@
 import type { ReactNode } from 'react';
 import { PageIntro } from '@/components/page-intro.tsx';
-import type { Guide } from '@/components/public/guides.ts';
-import { HELP_PATH, PRIVACY_PATH } from '@/components/public/public-paths.ts';
+import { GUIDE_LINKS, type Guide, guideParts } from '@/components/public/guides.ts';
 import { QuestionList, TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { useConnect } from '@/components/public/use-connect.ts';
-import { Claude, ClaudeCode } from '@/components/settings/connect-page.tsx';
+import { Claude, ClaudeCode, Value } from '@/components/settings/connect-page.tsx';
 import { useSaying } from '@/components/setup/parts.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { followLink } from '@/lib/router.ts';
 
-/** The pages an answer may link, by the slot that names each (`{help}`). */
-const LINKS = {
-  '{help}': [HELP_PATH, copy.guides.helpLink],
-  '{privacy}': [PRIVACY_PATH, copy.guides.privacyLink],
-} as const;
-
-/** A paragraph with its `{help}` and `{privacy}` slots as links, opened here. */
+/** A paragraph with its link slots (`{help}`, `{claudeGuide}` and the others) as links, opened here. */
 function withLinks(text: string): ReactNode[] {
-  return text.split(/(\{help\}|\{privacy\})/).map((part, index) => {
-    const link = LINKS[part as keyof typeof LINKS];
+  return guideParts(text).map((part, index) => {
+    const link = GUIDE_LINKS[part];
     if (!link) return part;
     const [path, name] = link;
     return (
@@ -124,6 +117,41 @@ export function ClaudeGuidePage({
           'claude-code': connect ? (
             <ClaudeCode connect={connect} say={say} pending={pending} />
           ) : null,
+        }}
+      />
+      <p role="status" className="sr-only">
+        {spoken}
+      </p>
+    </>
+  );
+}
+
+/**
+ * #788: the guide to using JobDeputy from Cursor, VS Code, OpenAI Codex and other MCP apps
+ * (`/job-search-with-cursor-vscode-codex`). It shows the server address, which every one of them
+ * takes; the shared OAuth Client ID stays on the signed-in Connect page, where the answer sends
+ * the apps that need it.
+ */
+export function CodingAppsGuidePage({
+  read = readMcpConnect,
+}: {
+  /** Where the connect values come from (the tests give their own). */
+  read?: () => Promise<McpConnect | null>;
+} = {}) {
+  const { connect, pending } = useConnect(read);
+  const { spoken, say } = useSaying();
+  return (
+    <>
+      <GuidePage
+        guide={copy.guides.codingApps}
+        extras={{
+          connect: connect ? (
+            <Value label={copy.connectPage.address} value={connect.url} say={say} multiline />
+          ) : (
+            <p className="m-0 text-muted-foreground">
+              {pending ? copy.connectPage.loading : copy.helpPage.claude.signInForValues}
+            </p>
+          ),
         }}
       />
       <p role="status" className="sr-only">
