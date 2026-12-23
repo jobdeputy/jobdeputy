@@ -59,12 +59,18 @@ export function PublicLayout({
         </main>
         {closing}
       </div>
-      <SiteFooter sections="home" />
+      {/* The landing's footer (App.tsx): rounded on top, tucked a little under the page above it. */}
+      <div className={FOOTER_FRAME}>
+        <SiteFooter sections="home" />
+      </div>
     </div>
   );
 }
 
 const FIELD = 'pointer-events-none absolute -z-10';
+
+/** The landing's footer frame (App.tsx), so every public page ends the same way. */
+export const FOOTER_FRAME = '-mt-6 [&>footer]:relative [&>footer]:rounded-t-[48px] sm:-mt-8';
 
 /** The landing's cream down the page (page-looks.tsx's sections): paper, a deeper band, paper. */
 const FLOW_SHADE =

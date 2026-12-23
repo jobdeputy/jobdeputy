@@ -131,6 +131,17 @@ describe('the public pages (#304)', () => {
     },
   );
 
+  it('ends every public page with the landing’s rounded footer', async () => {
+    for (const path of ['/cover-letter', '/privacy']) {
+      window.history.replaceState(null, '', path);
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      const footer = document.querySelector('footer');
+      expect(footer?.parentElement?.className, path).toContain('[&>footer]:rounded-t-[48px]');
+      unmount();
+    }
+  });
+
   it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
     window.history.replaceState(null, '', '/cover-letter');

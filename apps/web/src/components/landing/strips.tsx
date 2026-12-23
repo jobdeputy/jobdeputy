@@ -2,6 +2,19 @@ import { fill } from '@jobdeputy/shared/text';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { ASSISTANT_THEMES, COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logos.ts';
+
+/**
+ * A chip's top edge: its app's colour, but a near-black brand (ChatGPT's) in a soft grey, so no
+ * black bar slides along the strip and smears where the strip fades at its edges.
+ */
+export function edgeColour(colour: string | undefined): string | undefined {
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour ?? '')?.[1];
+  if (!hex) return colour;
+  const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  const light = 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+  return light < 60 ? 'var(--color-line-strong)' : colour;
+}
+
 import { ChatDemo } from './chat-demo.tsx';
 import { LogoMark, LogoMarquee } from './logo-marquee.tsx';
 import { SectionHeading } from './section-heading.tsx';
@@ -40,10 +53,10 @@ export function IntegrationsStrip() {
           return {
             key: ask,
             // What someone asks, and the app they ask it in: the deputy works where they are. Each
-            // chip carries its app's colour on its top edge.
+            // chip carries its app's colour on its top edge (a black brand's in a soft grey).
             content: (
               <span
-                style={{ borderTopColor: logo?.color }}
+                style={{ borderTopColor: edgeColour(logo?.color) }}
                 className="grid gap-0.5 rounded-2xl border border-t-[3px] border-line-soft bg-white px-3.5 pt-1.5 pb-2 shadow-[0_8px_22px_rgba(55,48,36,0.10)]"
               >
                 <span className="flex items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink">

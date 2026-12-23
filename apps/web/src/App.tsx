@@ -5,7 +5,6 @@ import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx
 import { HOME_TAB } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
-import { FlowThread } from '@/components/landing/flow-thread.tsx';
 import { FreeTools } from '@/components/landing/free-tools.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
@@ -28,7 +27,7 @@ import {
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
-import { PublicLayout } from '@/components/public/public-layout.tsx';
+import { FOOTER_FRAME, PublicLayout } from '@/components/public/public-layout.tsx';
 import {
   ATS_PATH,
   BOT_PATH,
@@ -442,7 +441,6 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           <Hero auth={auth} />
           <div className={cn('grid grid-cols-[minmax(0,1fr)]', sectionsClass)}>
             <LookBackdrop />
-            <FlowThread />
             {/* The story: using it from any AI (the main point), the problem and the deputy, how it
                 works, the free tools to try now, where it looks, the app, questions, sign-up. */}
             <IntegrationsStrip />
@@ -459,7 +457,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Privacy, Terms and Help open here, without a reload
           (#408: a new tab flashed the browser's own blank page first). */}
-      <div className="-mt-6 [&>footer]:relative [&>footer]:rounded-t-[48px] sm:-mt-8">
+      <div className={FOOTER_FRAME}>
         <SiteFooter sections />
       </div>
       {bar}
