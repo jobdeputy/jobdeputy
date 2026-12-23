@@ -47,6 +47,9 @@ describe('Intro (the deputy’s spell)', () => {
     for (const step of intro.steps) expect(text).toContain(step.replace('{tabs}', '47'));
     expect(text).toContain(intro.ready);
     expect(text).toContain(intro.approve);
+    // The card says what was done, not who did it.
+    expect(text).toContain('Tonight’s job search');
+    expect(intro.agentTitle).not.toMatch(/deputy/i);
     // No mess left floating, and no sparkles or swirl.
     expect(stage().querySelectorAll('.intro-item')).toHaveLength(0);
     expect(stage().querySelectorAll('.intro-spark, .intro-vortex')).toHaveLength(0);

@@ -412,7 +412,7 @@ export const en = {
       ],
       statuses: ['Sent', 'Viewed', 'Interview Thu'],
       /** #602: his card, ticking through the work after the spell ({tabs}: the tab count). */
-      agentTitle: 'Your deputy',
+      agentTitle: 'Tonight’s job search',
       steps: [
         'Read {tabs} tabs',
         'Kept the 3 that fit',
