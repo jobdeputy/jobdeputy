@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { widened, withoutSkills } from '../src/widen.js';
+import { inSupportLines, widened, withoutSkills } from '../src/widen.js';
 
 describe('widened (#925)', () => {
   it.each([
@@ -438,6 +438,13 @@ describe('a job without its skills, the last try (#958)', () => {
     ['data engineer, spark', 'data engineer'],
     ['data engineer with spark and aws in Seattle', 'data engineer in Seattle'],
     ['aws remote data engineer', 'remote data engineer'],
+    ['aws remote data engineer $60/hr', 'remote data engineer $60/hr'],
+    [
+      'aws remote data engineer in New York or New Jersey',
+      'remote data engineer in New York or New Jersey',
+    ],
+    ['apache spark data engineer', 'data engineer'],
+    ['data engineer (aws) in Seattle', 'data engineer in Seattle'],
     ['front end developer react', 'front end developer'],
     ['network engineer cisco', 'network engineer'],
     ['remote senior data engineer spark', 'remote senior data engineer'],
@@ -464,10 +471,10 @@ describe('a job without its skills, the last try (#958)', () => {
     ['Tier 2 support engineer', 'second line support engineer'],
     ['level 1 it support', 'first line support'],
   ])('reads "%s" as "%s"', (typed, left) => {
-    expect(widened(typed)).toBe(left);
+    expect(inSupportLines(typed)).toBe(left);
   });
 
   it('leaves a grade: "software engineer l2"', () => {
-    expect(widened('software engineer l2')).toBeUndefined();
+    expect(inSupportLines('software engineer l2')).toBeUndefined();
   });
 });

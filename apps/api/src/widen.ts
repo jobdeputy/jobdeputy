@@ -242,9 +242,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
       : 'visa sponsorship',
   );
   for (const [words, left] of ASKING) line = line.replace(words, left);
-  line = line
-    .replace(WITHIN, 'near')
-    .replace(LINE_OF_SUPPORT, (_, one?: string) => (one ? 'first line' : 'second line'));
+  line = line.replace(WITHIN, 'near');
   take(POSTED);
   take(STUDENT_VISA);
   line = line.replace(/\bwork(?:ing)? from anywhere\b/gi, 'remote');
@@ -347,15 +345,29 @@ export function widened(query: string, home: readonly string[] = []): string | u
   );
 }
 
+/** #958: "L2 support" as "second line support": a try of its own, as titles say "L2" too. */
+export function inSupportLines(line: string): string | undefined {
+  const left = line.replace(LINE_OF_SUPPORT, (_, one?: string) =>
+    one ? 'first line' : 'second line',
+  );
+  return left === line ? undefined : left;
+}
+
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
 const MORE_SKILLS =
-  /(?<!\b(?:at|for) )\b(?:spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
+  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
 /**
  * #958: the last try: a job without the skills typed beside it, where no open job names them all:
  * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
  * developer" is not any developer.
  */
-export function withoutSkills(line: string, home: readonly string[] = []): string | undefined {
+export function withoutSkills(typed: string, home: readonly string[] = []): string | undefined {
+  // The search reads no brackets either: "data engineer (AWS)".
+  const line = typed
+    .replace(/[()[\]]/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .trim();
   const without = (words: string) => {
     // "Data engineer with Spark", "data engineer, Spark": with the word that joins them.
     const left = words
@@ -374,5 +386,20 @@ export function withoutSkills(line: string, home: readonly string[] = []): strin
   const job = work && without(work);
   if (!job || !isFullJob(job)) return undefined;
   // Of the work alone: a place may have its own "or", "New York or New Jersey".
-  return line.includes(work) ? line.replace(work, () => job) : without(line);
+  if (line.includes(work)) return line.replace(work, () => job);
+  // "AWS remote data engineer": each word that went, where it stands.
+  const kept = job.split(' ');
+  const gone = work.split(' ').filter((word) => {
+    const at = kept.indexOf(word);
+    if (at >= 0) kept.splice(at, 1);
+    return at < 0;
+  });
+  return line
+    .split(' ')
+    .filter((word) => {
+      const at = gone.indexOf(word);
+      if (at >= 0) gone.splice(at, 1);
+      return at < 0;
+    })
+    .join(' ');
 }

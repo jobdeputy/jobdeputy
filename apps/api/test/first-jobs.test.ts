@@ -340,6 +340,18 @@ describe('GET /me/open-jobs (#875)', () => {
     ]);
   });
 
+  it('looks for "L2 support" as typed before "second line support" (#958)', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValue({ jobs: [], total: 0, countries: ['US'] });
+    await route(typed({ query: 'l2 support engineer no degree' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'l2 support engineer no degree',
+      'l2 support engineer',
+      'second line support engineer no degree',
+      'second line support engineer',
+    ]);
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {
