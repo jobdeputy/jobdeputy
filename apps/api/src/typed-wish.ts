@@ -57,7 +57,7 @@ const PART_TIME = hours('part');
 const LISTED =
   /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
 /** #902: these name no work. Where to look is saved, so "near me" says nothing new. */
-const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
+const NEAR_ME = /,? ?\b(?:near|around|close to) (?:me|us)\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
@@ -580,8 +580,12 @@ const ENDS_IN_CODES =
 function codesLast(line: string, home: readonly string[]): string {
   const [, before = '', near, last = ''] = ENDS_IN_CODES.exec(line) ?? [];
   // The country is read for a person anywhere; the states' codes are other words elsewhere.
-  const isCode = (one: string) =>
-    LEAD_CODE.test(one) || LAST_CODE.test(one) || (near !== undefined && CODE_IN.test(one));
+  const parts = last.split(/ or | and | ?\/ ?|, /i);
+  const isClear = (one: string) => LEAD_CODE.test(one) || LAST_CODE.test(one);
+  // "GA or TN": beside a clear one each is a state. "CA or QA" is not two of them.
+  const isAny = near !== undefined || parts.some(isClear);
+  const isCode = (one: string) => isClear(one) || (isAny && CODE_IN.test(one));
+  if (!parts.every(isCode)) return line;
   const codes = /^us$/i.test(last) ? 'US' : inCodes(last, home, isCode);
   if (!codes) return line;
   const isJob =

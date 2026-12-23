@@ -855,6 +855,7 @@ describe("a state's code in small letters, last (#959)", () => {
     ['software engineer md', 'software engineer', 'MD'],
     ['software engineer in co', 'software engineer', 'CO'],
     ['data analyst in tn or ky', 'data analyst', 'TN or KY'],
+    ['software engineer ga or tn', 'software engineer', 'GA or TN'],
     ['software engineer in ny or nj', 'software engineer', 'NY or NJ'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);
@@ -879,6 +880,11 @@ describe("a state's code in small letters, last (#959)", () => {
     'manager in hr',
   ])('leaves "%s" as typed', (typed) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+
+  it('reads no country in "near us", and no state in "ca or qa"', () => {
+    for (const typed of ['software engineer jobs near us', 'software engineer ca or qa'])
+      expect(readWish(typed, ['US']).understood).toBeUndefined();
   });
 
   it('leaves them to other words for a person elsewhere', () => {
