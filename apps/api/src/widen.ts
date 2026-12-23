@@ -117,7 +117,16 @@ const SIX_FIGURES =
   /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
 /** #945: a UK graduate's first job, not the "graduate programme manager" who runs one. */
 const GRADUATE_SCHEME =
-  /(?<!\b(?:managers?|coordinators?|leads?|directors?|heads?|deans?|chairs?|specialists?|administrators?|officers?|recruiters?|assistants?|associates?|advis[eo]rs?|analysts?),?(?: (?:-|–|of|for|the)){0,2} )\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+  /(?<!\b(?:managers?|coordinators?|directors?|heads?|deans?|chairs?|administrators?|officers?|recruiters?|advis[eo]rs?),?(?: (?:-|–|of|for|the)){0,2} )(?<!\b(?:leads?|specialists?|assistants?|associates?|analysts?)(?:,| (?:-|–|of|for)) )\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+/** Stands for a scheme until its "or" is gone too. */
+const SCHEME = '\u0000';
+const SCHEME_JOINED = new RegExp(
+  `(?:,? (?:or|and|&) | ?/ ?|, ?| )?${SCHEME}(?:(?:,? (?:or|and|&) | ?/ ?)(?! ))?`,
+  'gi',
+);
+/** A contract, then: "not permanent", "non-permanent". */
+const NOT_PERMANENT =
+  /,? ?\b(?:not|no|non)[ -](?:an? )?(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|contracts?)\b)?(?! residen)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const CONTRACT_WORK =
   '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
@@ -208,7 +217,17 @@ export function widened(query: string, home: readonly string[] = []): string | u
       return young || fresh || grads ? 'software developer graduate' : 'software developer';
     });
   }
-  const isScheme = take(GRADUATE_SCHEME);
+  const isScheme = GRADUATE_SCHEME.test(line);
+  GRADUATE_SCHEME.lastIndex = 0;
+  if (isScheme) {
+    line = line
+      .replace(GRADUATE_SCHEME, SCHEME)
+      // "Internship or graduate scheme": with its "or", which may be Oregon after a place.
+      .replace(SCHEME_JOINED, (said) =>
+        /^,? OR /.test(said) && /[a-z]/.test(line) ? `${said.replace(SCHEME, '').trimEnd()} ` : ' ',
+      );
+  }
+  const isNotPermanent = take(NOT_PERMANENT);
   line = line.replace(FOR_MONTHS, '');
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
@@ -219,7 +238,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
   const isNew = [isScheme, take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
-  const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
+  const isContract =
+    takeAsked(HIRED_AS, ON_CONTRACT) ||
+    (isNotPermanent && !/\b(?:contract|fixed[- ]term)\b/i.test(line));
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
       PROGRAMMER,
