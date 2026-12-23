@@ -5,14 +5,14 @@
   aria-labelledby="mark-title mark-description"
 >
   <title id="mark-title">JobDeputy</title>
-  <!-- #563: the light mark, for dark grounds (the landing header over the hero's night): the JD in paper, the same panda. -->
+  <!-- #563: the light mark, for dark grounds (the landing header over the hero's night): the JD in cream (#602), the same panda. -->
   <desc id="mark-description">A smiling panda deputy perched on the JD monogram, holding a selected job card, with its bamboo beside it.</desc>
 
   <defs>
     <linearGradient id="mark-ink" x1="92" y1="73" x2="451" y2="286" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" />
-      <stop offset="0.52" stop-color="#faf8f3" />
-      <stop offset="1" stop-color="#faf8f3" />
+      <stop offset="0" stop-color="#f6eedd" />
+      <stop offset="0.52" stop-color="#efe4cc" />
+      <stop offset="1" stop-color="#e9dcc0" />
     </linearGradient>
     <linearGradient id="mark-bamboo" x1="0" y1="0" x2="0" y2="61" gradientUnits="userSpaceOnUse">
       <stop stop-color="#ccebdc" />
