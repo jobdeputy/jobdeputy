@@ -1016,7 +1016,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       return words[0] === 'the' ? words.slice(1) : words;
     };
     // Joined, as "Core Weave" is CoreWeave; up to the end of a word of the name.
-    const atName = nameWords(queryWithoutFillers(employer)).join('');
+    const atName = withoutFillers(nameWords(employer)).join('');
     const elsewhere = ({ job }: Kept): number => {
       if (atName === '') return 0;
       const name = nameWords(job.companyName);

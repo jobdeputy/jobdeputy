@@ -1261,6 +1261,7 @@ describe('the catalog search (#608)', () => {
     for (const [query, first] of [
       ['engineer at Core Weave', '2'],
       ['engineer at coreweave', '2'],
+      ['engineer at CoreWeave, Inc.', '2'],
       ['engineer at Home Depot', '4'],
       ['engineer at the Home Depot', '4'],
       ['engineer at Insight Architects', '6'],
