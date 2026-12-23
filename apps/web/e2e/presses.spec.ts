@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { SCREENS, showScreen } from './screens.ts';
+import { findBox, SCREENS, showScreen } from './screens.ts';
 
 test('a screen that fails says what its last presses landed on (#597)', async ({ page }) => {
   // The whole set-up first, as a screenshot's walk: its limit (screenshots.spec.ts).
@@ -12,12 +12,12 @@ test('a screen that fails says what its last presses landed on (#597)', async ({
     steps: async (walked) => {
       await steps(walked);
       // Read and sent once more, then a wait for what never comes.
-      await walked.getByLabel('Careers page link').fill('boards.greenhouse.io/globex');
+      await findBox(walked).fill('boards.greenhouse.io/globex');
       // An hour on the page's own clock: the presses keep the browser's time.
       await walked.clock.fastForward('01:00:00');
       await walked.getByRole('button', { name: 'Find jobs' }).click();
       // The link was sent (its field is empty again).
-      await expect(walked.getByLabel('Careers page link')).toHaveValue('');
+      await expect(findBox(walked)).toHaveValue('');
       // The page gone, as when the test's own time is up: the presses are still known.
       await Promise.all([walked.getByText('Never said').waitFor(), walked.close()]);
     },

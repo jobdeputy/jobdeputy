@@ -26,8 +26,8 @@ export interface Crawl {
   url: string;
   /**
    * #50: `list` for a list of roles (a GitHub repository): its best companies are crawled.
-   * #385: `paste` for a job the person brought (in the run history as a brought job; Search's
-   * Add a job you found follows it by its ID).
+   * #385: `paste` for a job the person brought (in the run history as a brought job; Find
+   * jobs' box follows it by its ID).
    */
   kind?: 'list' | 'paste';
   /** #385: the brought job's ID (`kind: paste`). */
@@ -93,6 +93,17 @@ export function isStalled(crawl: Followed, now = Date.now()): boolean {
     !(now < deadline) &&
     (isReading(crawl) || crawl.relevance?.status === 'running')
   );
+}
+
+/** How long a search's outcome shows under Find jobs' box; then it is in Earlier searches only. */
+export const NEWS_MS = 60 * 60 * 1000;
+
+/** #851: at work, or ended (or stalled) within the last hour; an unreadable date counts as recent. */
+export function isNews(crawl: Crawl, now = Date.now()): boolean {
+  const last = [crawl.createdAt, crawl.updatedAt, crawl.finishedAt]
+    .flatMap((at) => (at === undefined ? [] : [Date.parse(at)]))
+    .concat(workDeadline(crawl) ?? []);
+  return isCrawling(crawl, now) || !(Math.max(...last) + NEWS_MS < now);
 }
 
 /**
@@ -238,7 +249,7 @@ export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
 /**
  * #385: one crawl, followed by its ID every `every` ms until its job is saved and scored, or it
  * failed (a
- * brought job's run, in Add a job you found). Null: nothing to follow.
+ * brought job's run, in Find jobs' box). Null: nothing to follow.
  */
 export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
   const api = useApi();

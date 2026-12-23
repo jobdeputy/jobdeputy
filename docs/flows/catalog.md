@@ -370,7 +370,7 @@ The snapshots' first reader is the MCP server's `search_jobs` (`apps/api/src/cat
 
 #### The first jobs (#548)
 
-Right after the set-up a person has no matches. The empty Matches tab then lists up to five open jobs that fit, from the same search:
+Right after the set-up a person has no matches. The empty Matches tab (Jobs for you) then lists up to five open jobs that fit, from the same search:
 
 ```mermaid
 sequenceDiagram
@@ -387,6 +387,7 @@ sequenceDiagram
 
 - **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
 - **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
+- **Also on Find jobs (#851):** a role typed in its box shows the same list, less the jobs in Matches or on the first page of applications (so a person who has applied sees it there). It is for the job titles saved: the words typed are not sent, since no route the web app may call searches by them.
 - **It saves nothing.** Keep this job starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.
 - **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above and the catalog's switches. No write.
 
@@ -411,11 +412,11 @@ The rows below are with the `answers` switch on. While it is off (#374, until #3
 - When a brought job matches nothing, we count the site it came from, never the person, and only when the site is on a list we keep in code: the hosts our adapters read, the never-read list, and the hiring platforms we know but have no adapter for yet (iCIMS, Teamtailor and the like). Any other host is counted as "other", so a person's own or private domain is never written to a shared table. The count shows which platform to add next.
 - We build nothing that collects jobs from other sites in bulk or in the background: one job at a time, started by the person.
 
-**How a pasted job is saved (#385).** A paste is "a search of one job": it goes through the same async path as a link, so the API never writes the person's job itself, and it is scored as a search's jobs are.
+**How a pasted job is saved (#385).** On the web it is pasted in Find jobs' one box, which tells a posting's text or a LinkedIn link from a careers page by plain rules in the browser (#851, `find-input.ts`: no AI, no request; the person can say it is something else), fills in the title and link it can read, and asks for the rest. A paste is "a search of one job": it goes through the same async path as a link, so the API never writes the person's job itself, and it is scored as a search's jobs are.
 
 ```mermaid
 sequenceDiagram
-  participant W as Web (Search: Add a job you found)
+  participant W as Web (Find jobs: a job's text in the box)
   participant A as crawls API (POST /me/jobs)
   participant D as DynamoDB (crawls, sources, usage, audit)
   participant P as Stream → Pipe → SQS
@@ -472,7 +473,7 @@ sequenceDiagram
   | (none) | `hireTypeId`, `businessCategory`, `functionCategory`, any opaque ID | never | always |
   | Remote | (none) | Amazon has no remote filter we know | always |
 
-- **Where they show:** Search's "More places to look" (`apps/web/src/components/jobs/bridge-links.tsx`), built in the browser from what the app already reads, one link per site serving the person's country and field, opening in a new tab with `rel="noopener noreferrer"`; then, under them, the groups "Employers you’ve saved or applied to" and "Employers on your GitHub list" (below); nothing shows when there is neither, and an empty group is left out. The MCP tools `find_jobs` and `list_matches` add `bridges: [{site, company?, url}]` to their answer, only where the grant may read the profile (`profile:read`, noted in the audit log as a profile read); a read that fails leaves the field out, never the answer. The assistants are told to save a job the person picks there with `bring_job`, and never to fetch the sites' search pages or APIs.
+- **Where they show:** Find jobs' "More places to look", a section closed until the person opens it (#851) (`apps/web/src/components/jobs/bridge-links.tsx`), built in the browser from what the app already reads, one link per site serving the person's country and field, opening in a new tab with `rel="noopener noreferrer"`; then, under them, the groups "Employers you’ve saved or applied to" and "Employers on your GitHub list" (below); nothing shows when there is neither, and an empty group is left out. The MCP tools `find_jobs` and `list_matches` add `bridges: [{site, company?, url}]` to their answer, only where the grant may read the profile (`profile:read`, noted in the audit log as a profile read); a read that fails leaves the field out, never the answer. The assistants are told to save a job the person picks there with `bring_job`, and never to fetch the sites' search pages or APIs.
 - **Large employers' own searches (#636):** Google, Apple, Microsoft, Meta, Tesla, Cognizant and Infosys (`EMPLOYER_SEARCHES`), for people in the US. The maintainer opened each by hand on 2026-12-21. Google, Apple, Microsoft and Tesla take the keywords and the United States; Meta and Cognizant (its US site) the keywords only; Infosys's address takes nothing, so it opens the plain list. IBM's link did not work and is left out.
 - **Each bridge has a gate** (`gate`): `never_read` (Amazon: its terms forbid reading it, so it always shows), `link_only` (#636: no adapter reads it; it always shows, and a guard test keeps its host out of server and worker code), or `{adapter}` (Workday: the catalog adapter that reads it once its permission request is granted; the link shows only while that adapter is off in the stage). The web app and the MCP server read which adapters are on from `GET /me/matches`' `adaptersOn` (the catalog on and the adapter's own switch on; switches that can't be read count as none on, so the link shows).
 - **Never fetched:** every `never_read` bridge host and fallback host is on the never-read list (`amazon.jobs`, `atoz.amazon`, `why: 'terms'`), so a person's pasted link, `find_jobs`, a redirect and every adapter (the sitemap one included) refuse it before any request; only the web app and `apps/api/src/mcp.ts` import the module (not the shared package's main entry); no server or worker code but the never-read list names a `never_read` bridge host, and only a fixed list of files (the Workday adapter's own, the board parser, the seed and probe) names a Workday host (`packages/catalog/test/bridges-guard.test.ts`, which also checks that a gated bridge's adapter exists and owns its hosts). `bring_job`'s description tells assistants to bring a job from a bridges site directly.
@@ -571,7 +572,7 @@ sequenceDiagram
 
 ## What is built
 
-- [#385](https://github.com/jobdeputy/jobdeputy/issues/385): a job brought as its text, on the web (Search's Add a job you found): `POST /me/jobs`, the crawl worker's paste branch (`apps/worker/src/jobs/brought.ts`, the matching rules in `packages/catalog/src/brought.ts`), `MISSING#<site>` counts, the match shown in the job's pane and removable. Its decisions are on the issue.
+- [#385](https://github.com/jobdeputy/jobdeputy/issues/385): a job brought as its text, on the web (Find jobs' box): `POST /me/jobs`, the crawl worker's paste branch (`apps/worker/src/jobs/brought.ts`, the matching rules in `packages/catalog/src/brought.ts`), `MISSING#<site>` counts, the match shown in the job's pane and removable. Its decisions are on the issue.
 
 - [#367](https://github.com/jobdeputy/jobdeputy/issues/367): this page and decision 0034.
 - [#368](https://github.com/jobdeputy/jobdeputy/issues/368): the `@jobdeputy/catalog` package (`packages/catalog`) with the interface above, the five feed adapters, the registry, and one contract test suite they all pass on recorded answers. The per-person crawl reads boards and postings through the adapters; what it reads and saves is unchanged. Nothing writes to the catalog yet.

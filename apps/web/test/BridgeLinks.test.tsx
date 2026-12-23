@@ -71,6 +71,8 @@ describe('More places to look (#498)', () => {
     expect(hint?.textContent).toBe('Opens atoz.amazon in a new tab');
     expect(screen.getByRole('heading', { level: 2, name: 'More places to look' })).toBeTruthy();
     expect(screen.getByText(copy.searchPage.bridges.line)).toBeTruthy();
+    // #851: closed until the person opens it.
+    expect(screen.getByText('More places to look').closest('details')?.open).toBe(false);
     // #636: then the large employers' own searches, in one list.
     const block = screen.getByRole('region', { name: 'More places to look' });
     expect([...block.querySelectorAll('a')].map((a) => a.textContent)).toEqual([

@@ -89,7 +89,8 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
   });
 
   test('Search: More places to look with its large US employers', async ({ page }) => {
-    const large = page.getByRole('region', { name: 'Large US employers' });
+    // Closed (#851), so by its address, not its role.
+    const large = page.locator('section[aria-labelledby="bridges-large-title"]');
     await showWithReadsHeld(
       page,
       async (walked) => {
@@ -101,18 +102,18 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
       },
       async () => {
         await expect(
-          page.getByRole('heading', { level: 2, name: 'From a company’s careers page' }),
+          page.getByRole('heading', { level: 1, name: 'Find your next job.' }),
         ).toBeVisible();
         // One read's time (the fake's 200 ms), and a little: the history and Matches are read,
         // and the large employers' read, which waits for Matches, is on its way. The walk's
         // other waits are over here.
         await page.clock.runFor(250);
-        await expect(page.getByText('No searches yet')).toBeVisible();
+        await expect(page.getByText('No searches yet')).toBeAttached();
         await expect(page.locator('#bridges-title')).toBeVisible();
         expect(await large.count()).toBe(0);
       },
     );
-    expect(await large.getByRole('link').count()).toBeGreaterThan(0);
+    expect(await large.locator('li a').count()).toBeGreaterThan(0);
   });
 
   test('the set-up’s roles: what the résumé says of them', async ({ page }) => {

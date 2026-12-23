@@ -1,11 +1,12 @@
 import { BROUGHT_LIMITS, bringJobInput, broughtLink } from '@jobdeputy/shared/brought-job';
 import { isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
+import { refusal } from '@/components/jobs/find-errors.ts';
+import { withScheme } from '@/components/jobs/find-input.ts';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
-import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type BroughtJob, bringJob, runsKey, useCrawl } from '@/lib/api/crawls.ts';
@@ -14,72 +15,47 @@ import { matchesKey } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
 
 const text = copy.searchPage.bring;
-const findText = copy.jobsPage.find;
 
-type FieldName = 'title' | 'companyName' | 'location' | 'link' | 'description';
-const EMPTY: Record<FieldName, string> = {
-  title: '',
-  companyName: '',
-  location: '',
-  link: '',
-  description: '',
-};
+/** In the form's order: the first wrong one takes the focus. */
+const FIELDS = ['title', 'companyName', 'location', 'link', 'description'] as const;
+export type JobField = (typeof FIELDS)[number];
+export type JobDraft = Record<JobField, string>;
+export type JobErrors = Partial<Record<JobField, string>>;
 
 /**
- * #385: Add a job you found: a job the deputy can't read (LinkedIn, a recruiter's email), its text pasted.
+ * #385, #851: a job the deputy can't read (LinkedIn, a recruiter's email), kept from its text.
  * Checked here as the API checks it (`bringJobInput`), then sent; the deputy saves it in the
  * background (a crawl of kind `paste`, one of the day's searches), followed here until it is
- * saved, with a link to it in Matches.
+ * saved. `K`: what the caller wants back if saving it fails (the box as it was).
  */
-export function BringJob({ checkEvery }: { checkEvery?: number }) {
+export function useBringJob<K>(checkEvery?: number) {
   const api = useApi();
-  const [draft, setDraft] = useState(EMPTY);
-  const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const queries = useQueryClient();
   const [pending, setPending] = useState(false);
-  // The job sent, with the form as it was: put back if saving it fails.
   const [sent, setSent] = useState<{
     crawlId: string;
     jobId: string;
     title: string;
-    draft: Record<FieldName, string>;
+    kept: K;
   } | null>(null);
-  const first = useRef<HTMLInputElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const crawl = useCrawl(sent?.crawlId ?? null, checkEvery);
   const status = crawl.data?.status;
-  const queries = useQueryClient();
   // Drawn again when the run's time is up, so a stalled one is given up on though nothing moved.
   useRenderAtDeadline(crawl.data ?? null);
-  // A run that stopped moving (queued or reading past its time) is given up on, as Search does.
+  // A run that stopped moving (queued or reading past its time) is given up on, as a search is.
   const stalled =
     crawl.data !== undefined && isReading(crawl.data) && !isCrawling(crawl.data, Date.now());
-  const saving =
-    sent !== null &&
-    status !== 'succeeded' &&
-    status !== 'failed' &&
-    !stalled &&
-    !isFinal(crawl.error);
+  const failed = sent !== null && (status === 'failed' || stalled || isFinal(crawl.error));
+  const saved = sent !== null && status === 'succeeded';
+  const saving = sent !== null && !failed && !saved;
 
-  function change(name: FieldName, value: string) {
-    setDraft((was) => ({ ...was, [name]: value }));
-    setErrors((was) => ({ ...was, [name]: undefined }));
-    setNotice(null);
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    // One job at a time: the one being saved is followed to its end (and put back if it fails).
-    if (pending || saving) return;
-    setNotice(null);
-    const problems = check(draft);
-    setErrors(problems);
-    const wrong = Object.keys(problems)[0] as FieldName | undefined;
-    if (wrong) {
-      const field = form.current?.elements.namedItem(wrong);
-      if (field instanceof HTMLElement) field.focus();
-      return;
-    }
+  /** Sends the job; what is wrong with it, if anything (nothing: it is on its way). */
+  async function send(
+    draft: JobDraft,
+    kept: K,
+  ): Promise<{ errors: JobErrors } | { notice: string } | undefined> {
+    const errors = check(draft);
+    if (Object.keys(errors).length > 0) return { errors };
     const job: BroughtJob = {
       title: draft.title.trim(),
       companyName: draft.companyName.trim(),
@@ -94,17 +70,17 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
       void queries.invalidateQueries({ queryKey: runsKey });
       const jobId = started.paste?.jobId;
       if (!jobId) throw new Error('No job ID');
-      setSent({ crawlId: started.crawlId, jobId, title: job.title, draft });
-      setDraft(EMPTY);
-      first.current?.focus();
+      setSent({ crawlId: started.crawlId, jobId, title: job.title, kept });
+      return undefined;
     } catch (failure) {
       if (failure instanceof ApiError && failure.kind === 'invalid' && failure.fieldErrors.length) {
-        const fields: Partial<Record<FieldName, string>> = {};
+        const refused: JobErrors = {};
         for (const { path } of failure.fieldErrors) {
-          if (path in EMPTY) fields[path as FieldName] = text.errors[errorKey(path as FieldName)];
+          if (isField(path)) refused[path] = text.errors[errorKey(path)];
         }
-        setErrors(fields);
-      } else setNotice(refusal(failure));
+        if (Object.keys(refused).length > 0) return { errors: refused };
+      }
+      return { notice: refusal(failure) };
     } finally {
       setPending(false);
     }
@@ -124,151 +100,139 @@ export function BringJob({ checkEvery }: { checkEvery?: number }) {
     void queries.invalidateQueries({ queryKey: runsKey });
     void queries.invalidateQueries({ queryKey: matchesKey });
   }, [scored, queries]);
-  // Not saved: what was pasted comes back, unless something new was typed meanwhile.
-  const failed = sent !== null && (status === 'failed' || stalled || isFinal(crawl.error));
-  useEffect(() => {
-    if (!failed || !sent) return;
-    setDraft((now) => (Object.values(now).every((v) => v === '') ? sent.draft : now));
-  }, [failed, sent]);
+
+  return { pending, saving, saved, failed, sent, send };
+}
+
+/** How the job sent went: being saved, saved (with the way to it), or not. A status region. */
+export function BroughtOutcome({
+  saving,
+  saved,
+  failed,
+  sent,
+}: {
+  saving: boolean;
+  saved: boolean;
+  failed: boolean;
+  sent: { jobId: string; title: string } | null;
+}) {
   return (
-    <div className="grid gap-6">
-      <form
-        ref={form}
-        noValidate
-        onSubmit={submit}
-        aria-labelledby="bring-job-title"
-        className="grid gap-5"
-      >
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field
-            ref={first}
-            name="title"
-            autoComplete="off"
-            label={text.titleLabel}
-            maxLength={BROUGHT_LIMITS.titleChars}
-            error={errors.title ?? null}
-            value={draft.title}
-            readOnly={pending}
-            onChange={(event) => change('title', event.target.value)}
-          />
-          <Field
-            name="companyName"
-            autoComplete="organization"
-            label={text.companyLabel}
-            maxLength={BROUGHT_LIMITS.companyChars}
-            error={errors.companyName ?? null}
-            value={draft.companyName}
-            readOnly={pending}
-            onChange={(event) => change('companyName', event.target.value)}
-          />
-          <Field
-            name="location"
-            autoComplete="off"
-            label={text.locationLabel}
-            maxLength={BROUGHT_LIMITS.placeChars}
-            error={errors.location ?? null}
-            value={draft.location}
-            readOnly={pending}
-            onChange={(event) => change('location', event.target.value)}
-          />
-          <Field
-            name="link"
-            type="url"
-            inputMode="url"
-            autoCapitalize="none"
-            spellCheck={false}
-            label={text.linkLabel}
-            hint={text.linkHint}
-            error={errors.link ?? null}
-            value={draft.link}
-            readOnly={pending}
-            onChange={(event) => change('link', event.target.value)}
-          />
-        </div>
+    // Always there, so how it went is read out when it comes.
+    <div role="status" className="grid justify-items-start gap-3 empty:hidden">
+      {sent && saving && <p className="m-0 text-sm text-muted-foreground">{text.saving}</p>}
+      {sent && failed && <p className="m-0 text-sm font-[650] text-danger-ink">{text.failed}</p>}
+      {sent && saved && (
+        <>
+          <p className="m-0 text-sm font-[650] text-ink">
+            {fill(text.saved, { title: sent.title })}
+          </p>
+          <Button asChild variant="outline">
+            <a
+              href={jobPath(HOME_TAB.path, sent.jobId)}
+              onClick={(event) => followLink(event, jobPath(HOME_TAB.path, sent.jobId))}
+            >
+              {text.open}
+            </a>
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * #851: what is still to say of a job pasted in the box, filled in with what was read off it. Its
+ * text is asked for only when the box holds none (`askText`: a LinkedIn link alone).
+ */
+export function JobFields({
+  draft,
+  errors,
+  askText,
+  readOnly,
+  onChange,
+}: {
+  draft: JobDraft;
+  errors: JobErrors;
+  askText: boolean;
+  readOnly: boolean;
+  onChange: (name: JobField, value: string) => void;
+}) {
+  const tie = (name: JobField) => ({
+    name,
+    error: errors[name] ?? null,
+    value: draft[name],
+    readOnly,
+    onChange: (event: { target: { value: string } }) => onChange(name, event.target.value),
+  });
+  return (
+    <div className="grid gap-5">
+      {askText && (
         <TextAreaField
-          name="description"
-          rows={8}
+          {...tie('description')}
+          rows={5}
           label={text.descriptionLabel}
           hint={text.descriptionHint}
           maxLength={BROUGHT_LIMITS.descriptionChars}
-          error={errors.description ?? null}
-          value={draft.description}
-          readOnly={pending}
-          onChange={(event) => change('description', event.target.value)}
         />
-        <div>
-          <Button
-            type="submit"
-            pending={pending || saving}
-            pendingLabel={saving ? text.saving : text.sending}
-          >
-            {text.submit}
-          </Button>
-        </div>
-        <p role="alert" className={notice ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}>
-          {notice}
-        </p>
-      </form>
-      {/* Always there, so how it went is read out when it comes. */}
-      <div role="status" className="grid justify-items-start gap-3">
-        {saving && <p className="m-0 text-sm text-muted-foreground">{text.saving}</p>}
-        {failed && <p className="m-0 text-sm font-[650] text-danger-ink">{text.failed}</p>}
-        {sent && status === 'succeeded' && (
-          <>
-            <p className="m-0 text-sm font-[650] text-ink">
-              {fill(text.saved, { title: sent.title })}
-            </p>
-            <Button asChild variant="outline">
-              <a
-                href={jobPath(HOME_TAB.path, sent.jobId)}
-                onClick={(event) => followLink(event, jobPath(HOME_TAB.path, sent.jobId))}
-              >
-                {text.open}
-              </a>
-            </Button>
-          </>
-        )}
+      )}
+      <div className="grid items-start gap-5 sm:grid-cols-2">
+        <Field
+          {...tie('title')}
+          autoComplete="off"
+          label={text.titleLabel}
+          maxLength={BROUGHT_LIMITS.titleChars}
+        />
+        <Field
+          {...tie('companyName')}
+          autoComplete="organization"
+          label={text.companyLabel}
+          maxLength={BROUGHT_LIMITS.companyChars}
+        />
+        <Field
+          {...tie('location')}
+          autoComplete="off"
+          label={text.locationLabel}
+          maxLength={BROUGHT_LIMITS.placeChars}
+        />
+        <Field
+          {...tie('link')}
+          type="url"
+          inputMode="url"
+          autoCapitalize="none"
+          spellCheck={false}
+          label={text.linkLabel}
+          hint={text.linkHint}
+        />
       </div>
     </div>
   );
 }
 
-function errorKey(name: FieldName): keyof typeof text.errors {
+function isField(name: unknown): name is JobField {
+  return (FIELDS as readonly unknown[]).includes(name);
+}
+
+/** The first field with an error, in the form's order. */
+export function firstWrong(errors: JobErrors): JobField | undefined {
+  return FIELDS.find((name) => errors[name] !== undefined);
+}
+
+function errorKey(name: JobField): keyof typeof text.errors {
   return name === 'companyName' ? 'company' : name;
 }
 
 /** What is wrong with the job as typed, by the API's own rules; empty when nothing is. */
-function check(draft: Record<FieldName, string>): Partial<Record<FieldName, string>> {
-  const problems: Partial<Record<FieldName, string>> = {};
+function check(draft: JobDraft): JobErrors {
+  const problems: JobErrors = {};
   const parsed = bringJobInput.safeParse({ ...draft, link: undefined });
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const name = issue.path[0];
-      if (typeof name === 'string' && name in EMPTY && !problems[name as FieldName]) {
-        problems[name as FieldName] = text.errors[errorKey(name as FieldName)];
-      }
+      if (isField(name)) problems[name] ??= text.errors[errorKey(name)];
     }
   }
   if (draft.link.trim() && !broughtLink(withScheme(draft.link.trim()))) {
     problems.link = text.errors.link;
   }
   return problems;
-}
-
-function withScheme(typed: string): string {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
-}
-
-/** Why the API turned the job away, in the page's words (the same reasons as a link's). */
-function refusal(failure: unknown): string {
-  if (failure instanceof ApiError) {
-    if (failure.code === 'too-many-active-crawls') return findText.errors.busy;
-    if (failure.code === 'job-being-saved') return text.errors.beingSaved;
-    if (failure.code === 'daily-limit-reached') return findText.errors.daily;
-    if (failure.code === 'cost-paused') return findText.errors.paused;
-    if (failure.kind === 'offline' || failure.kind === 'server' || failure.kind === 'unsure') {
-      return findText.errors.tryLater;
-    }
-  }
-  return refusalText(failure);
 }

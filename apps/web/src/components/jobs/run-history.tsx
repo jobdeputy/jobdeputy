@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ClosedSection } from '@/components/closed-section.tsx';
 import {
   JOBS_TABLE_SKELETON,
   type JobsColumn,
@@ -6,7 +7,6 @@ import {
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
 import { HOME_TAB, jobPath } from '@/components/jobs/tabs.ts';
-import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils.ts';
 const text = copy.searchPage.runs;
 
 /**
- * Search's run history (#52): every link given, newest first, 20 at a time with More searches,
+ * Find jobs' Earlier searches (#52; #851: closed until opened): every link given, newest first, 20 at a time with More searches,
  * in the jobs area's table. The newest run's row is the crawl the tab follows (`latest`), so it
  * keeps up at the tab's pace, and shows at the top as soon as it is given (here or in another tab),
  * when the history is read again once; while an older run is still at work, every 15 s (useRuns).
@@ -44,7 +44,7 @@ export function RunHistory({
     asked.current = latest.crawlId;
     void refetch();
   }, [latest, rows, isFetching, refetch]);
-  const section = useRef<HTMLElement>(null);
+  const table = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // After More searches: where the focus goes once that read ends, however it ended; never later.
   const firstNew = useRef<number | null>(null);
@@ -57,7 +57,7 @@ export function RunHistory({
     if (first) {
       // Its place as shown (the run followed may be shown first, before the history has it).
       const at = withLatest(rows, latest).findIndex((run) => run.crawlId === first.crawlId);
-      section.current?.querySelectorAll<HTMLElement>('tbody a')[at]?.focus();
+      table.current?.querySelectorAll<HTMLElement>('tbody a')[at]?.focus();
     } else if (!hasNextPage) {
       // Nothing more came, and its button went with the focus.
       heading.current?.focus();
@@ -66,71 +66,65 @@ export function RunHistory({
   const refreshing = runs.isFetching && !runs.isFetchingNextPage;
   const moreFailed = runs.isFetchNextPageError && !runs.isFetchingNextPage;
   return (
-    <section ref={section} aria-labelledby="runs-title" className="grid gap-5">
-      <h2
-        id="runs-title"
-        ref={heading}
-        tabIndex={-1}
-        className={cn(SECTION_TITLE_CLASS, 'outline-none')}
-      >
-        {text.title}
-      </h2>
-      <QueryRegion
-        // More searches says its own wait on its button, not "Updating…" over the whole table.
-        query={{ ...runs, isFetching: refreshing }}
-        skeleton={JOBS_TABLE_SKELETON}
-        label={text.loading}
-        error={
-          <LoadFailed
-            // A new failure is a new alert, so the same words are read out again.
-            key={runs.errorUpdateCount}
-            retrying={runs.isFetching}
-            error={runs.error}
-            message={text.loadFailed}
-            retry={text.retry}
-            onRetry={() => runs.refetch()}
-          />
-        }
-      >
-        {(shown) => (
-          <div className="grid gap-5">
-            <JobsTable
-              label={text.title}
-              columns={COLUMNS}
-              rows={withLatest(shown, latest)}
-              rowKey={(run) => run.crawlId}
-              empty={<TableEmpty title={text.emptyTitle} line={text.emptyLine} />}
-            />
-            {runs.hasNextPage && (
-              <div className="grid justify-items-start">
-                <Button
-                  variant="outline"
-                  pending={runs.isFetchingNextPage}
-                  pendingLabel={text.loadingMore}
-                  // Not while the pages are read again: the next one would follow the old ones.
-                  // aria-disabled, not disabled: a focused button keeps the focus.
-                  aria-disabled={refreshing}
-                  onClick={() => {
-                    firstNew.current = shown.length;
-                    void runs.fetchNextPage({ cancelRefetch: false });
-                  }}
-                >
-                  {text.more}
-                </Button>
-              </div>
-            )}
-            {/* Always there, so a failed More searches is read out when it comes. */}
-            <p
+    <ClosedSection id="runs" title={text.title} headingRef={heading}>
+      <div ref={table} className="mt-3 grid gap-5">
+        <QueryRegion
+          // More searches says its own wait on its button, not "Updating…" over the whole table.
+          query={{ ...runs, isFetching: refreshing }}
+          skeleton={JOBS_TABLE_SKELETON}
+          label={text.loading}
+          error={
+            <LoadFailed
+              // A new failure is a new alert, so the same words are read out again.
               key={runs.errorUpdateCount}
-              role="alert"
-              className={moreFailed ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}
-            >
-              {moreFailed ? text.moreFailed : ''}
-            </p>
-          </div>
-        )}
-      </QueryRegion>
-    </section>
+              retrying={runs.isFetching}
+              error={runs.error}
+              message={text.loadFailed}
+              retry={text.retry}
+              onRetry={() => runs.refetch()}
+            />
+          }
+        >
+          {(shown) => (
+            <div className="grid gap-5">
+              <JobsTable
+                label={text.title}
+                columns={COLUMNS}
+                rows={withLatest(shown, latest)}
+                rowKey={(run) => run.crawlId}
+                empty={<TableEmpty title={text.emptyTitle} line={text.emptyLine} />}
+              />
+              {runs.hasNextPage && (
+                <div className="grid justify-items-start">
+                  <Button
+                    variant="outline"
+                    pending={runs.isFetchingNextPage}
+                    pendingLabel={text.loadingMore}
+                    // Not while the pages are read again: the next one would follow the old ones.
+                    // aria-disabled, not disabled: a focused button keeps the focus.
+                    aria-disabled={refreshing}
+                    onClick={() => {
+                      firstNew.current = shown.length;
+                      void runs.fetchNextPage({ cancelRefetch: false });
+                    }}
+                  >
+                    {text.more}
+                  </Button>
+                </div>
+              )}
+              {/* Always there, so a failed More searches is read out when it comes. */}
+              <p
+                key={runs.errorUpdateCount}
+                role="alert"
+                className={moreFailed ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}
+              >
+                {moreFailed ? text.moreFailed : ''}
+              </p>
+            </div>
+          )}
+        </QueryRegion>
+      </div>
+    </ClosedSection>
   );
 }
 
