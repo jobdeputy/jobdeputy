@@ -34,7 +34,7 @@ const COUNTRY_WORDS = 3;
 /** What people type for a city. "LA" is Louisiana's code too, but not in what a person types. */
 const SHORT: Readonly<Record<string, string>> = { sf: 'San Francisco', la: 'Los Angeles' };
 /** States' codes that are also words of the work: "in OR" (operating room), "in HR", "in ML". */
-const WORK_CODES = new Set(['OR', 'AR', 'HR', 'ML', 'AP']);
+const WORK_CODES = new Set(['OR', 'AR', 'HR', 'ML', 'AP', 'TS']);
 const IN = /^(?:in|near|around)$/i;
 
 const SIGNS = new Set(' ,;|–-');
@@ -149,7 +149,9 @@ function shortPlace(said: string, home: readonly string[]): NamedAs | undefined 
     return region === undefined ? [] : [{ country, name: said, region, whole: true }];
   });
   const [state] = ofOneCountry(states, home);
-  return state && { ...state, sure: true, asked: [said] };
+  // Another country's codes are little known, and often short for the work: only the US's are read.
+  if (!state || (state.country !== 'US' && !home.includes(state.country))) return undefined;
+  return { ...state, sure: true, asked: [said] };
 }
 
 /**

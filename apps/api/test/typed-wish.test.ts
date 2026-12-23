@@ -103,6 +103,8 @@ describe('readWish (#890)', () => {
     'data analyst in HR',
     'nurse in OR',
     'engineer in ML',
+    'developer in TS',
+    'engineer in KA',
     "software engineer don't need visa sponsorship",
     'H1B sponsorship specialist',
     'H1B visa sponsorship analyst',
