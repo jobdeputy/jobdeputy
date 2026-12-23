@@ -71,7 +71,7 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 
 ## Today, the home screen (#855)
 
-The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read (`components/today/`): no AI call, no new route or data, and nothing here applies for the person or starts a tailoring run.
+The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read, and the list of what waits for a review (`components/today/`): no AI call, nothing stored, and nothing here applies for the person or starts a tailoring run.
 
 | List | What is in it, in order | Its button |
 |---|---|---|
@@ -81,9 +81,15 @@ The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a g
 
 - **The sentences** (`briefing.ts`) are fixed patterns filled with the lists' counts, the most urgent first: follow-ups due, résumés to review, jobs ready to apply to, new jobs, applications waiting. With none: *Nothing needs you today.* and the way to Find jobs. A list cut at 5 says how many there are.
 - **What changed** since the last visit is said by the order and a *New* mark (kept or posted in the last 7 days): when the person last came is not stored.
-- **Where a job stands** is the pane's own rule (above), from the job itself (its `match` says a résumé is ready) and the résumés the app has read since it opened. An assistant's draft, and a run started elsewhere, are known only once the company's job was opened: no route lists every company's résumés.
-- **Loading and failures:** each list shows as its own read ends; one that fails says so in its place, with *Try again*, and the sentences then say there may be more.
-- **Requests:** the newest crawl, Matches, a page of applications per 50, the job titles, the search settings, the profile, and `first-jobs` when fewer than five kept jobs are new: at most 7 for up to 50 applications.
+- **Where a job stands** is the pane's own rule (above), from the job itself (its `match` says a résumé is ready), what waits for a review (below), and the résumés the app has read since it opened. A run at work that was started elsewhere is known only once the company's job was opened.
+- **What waits for a review** (#889) is `GET /me/tailorings?waiting=review` ([its rules](tailoring.md)), read each time Today opens and when a run it follows ends. So an assistant's draft shows on the first load. `withWaiting` (`today-items.ts`) puts it together with what the app read:
+  - What the app read of a résumé since it opened counts, whichever answer came last: one looked at, approved, edited or used in this visit doesn't come back from an older list. The list adds only those not read, or seen still being made.
+  - A company's own résumé that a whole list leaves out was reviewed before (edited, approved or applied with): its jobs are ones to apply to. A cut list says nothing of what it leaves out.
+  - A résumé that was reviewed isn't asked about again for a job it is below 80% for: that job is one to apply to (the pane says it is below 80%, and offers both).
+  - An item shows at the best job it was made for. A company with no job in Matches is left out, as is a draft that can't be used or is older than the company's current résumé. A job that has a résumé of the person's own stands by that one, as in the pane (which shows the draft too).
+  - When the list was cut (more than 20), the section says how many there are.
+- **Loading and failures:** each list shows as its own read ends; one that fails says so in its place, with *Try again*, and the sentences then say there may be more. The jobs wait for the list of what waits for a review, so none moves from one list to another; when it fails they show by what they say themselves.
+- **Requests:** the newest crawl, Matches, a page of applications per 50, the job titles, the search settings, the profile, what waits for a review, and `first-jobs` when fewer than five kept jobs are new: at most 8 for up to 50 applications.
 
 ## Applying by hand, and moving a stage
 

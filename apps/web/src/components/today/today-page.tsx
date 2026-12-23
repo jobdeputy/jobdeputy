@@ -24,12 +24,15 @@ import {
   dueApplications,
   isFresh,
   jobsToAct,
+  type KnownRuns,
   MOST_SHOWN,
   newJobs,
   notKept,
+  reviewTotal,
   type StandingJob,
   standing,
   waitingApplications,
+  withWaiting,
 } from '@/components/today/today-items.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -59,6 +62,8 @@ import {
   type Tailorings,
   tailoringDraftsKey,
   tailoringsKey,
+  useWaitingTailorings,
+  type WaitingTailorings,
 } from '@/lib/api/tailorings.ts';
 import { followLink, navigate } from '@/lib/router.ts';
 
@@ -86,12 +91,18 @@ export function TodayPage({
   const matches = useMatches(useListVersion(latest));
   useRedrawAt(nextCoolingEnd(matches.data?.jobs));
   const apps = useAllApplications(pageSize);
-  const jobs = useStanding(matches.data?.jobs);
+  // #889: what waits for a review, across companies. Where a job stands is not said before it is
+  // read (or failed: then by what the jobs say), so no job moves from one list to another.
+  const toReview = useWaitingTailorings();
+  const reviewFailed = toReview.isError && !toReview.data;
+  const reviewRead = reviewFailed || toReview.data !== undefined;
+  const jobs = useStanding(reviewRead ? matches.data?.jobs : undefined, toReview.data);
 
   const applications = apps.data ?? [];
   const due = dueApplications(applications);
   const waiting = waitingApplications(applications);
   const { review, apply } = jobsToAct(jobs.standing);
+  const inAll = reviewTotal(toReview.data, review);
   const fresh = newJobs(jobs.standing);
   const atWork = companiesAtWork(jobs.standing);
 
@@ -100,12 +111,13 @@ export function TodayPage({
   const appsRead = appsFailed || (apps.data !== undefined && !apps.loadingRest);
   // Open jobs fill the room the kept ones leave, once it is known which ones the person has.
   const room = Math.max(0, MOST_SHOWN - fresh.length);
-  const open = useOpenJobs(matches.data !== undefined && appsRead && room > 0, [
+  const open = useOpenJobs(matches.data !== undefined && reviewRead && appsRead && room > 0, [
     ...(matches.data?.jobs ?? []),
     ...applications,
   ]);
   const openShown = open.jobs.slice(0, room);
-  const read = appsRead && (matchesFailed || (matches.data !== undefined && open.settled));
+  const read =
+    appsRead && reviewRead && (matchesFailed || (matches.data !== undefined && open.settled));
 
   const keeping = useKeepJob(crawl);
   const kept = keeping.asked?.crawlId === crawl?.crawlId ? keeping.asked?.job : undefined;
@@ -129,7 +141,7 @@ export function TodayPage({
     waiting: waiting.length,
     offers: waiting.some((job) => job.status === 'offer'),
   });
-  const failed = appsFailed || matchesFailed || apps.restFailed || open.failed;
+  const failed = appsFailed || matchesFailed || reviewFailed || apps.restFailed || open.failed;
 
   return (
     <div ref={root} className="grid w-full max-w-[880px] content-start gap-8">
@@ -138,35 +150,47 @@ export function TodayPage({
       ))}
       <Briefing name={firstName(profile)} sentences={read ? say : null} partly={failed} />
 
-      {due.length + review.length + apply.length > 0 && (
+      {(due.length + review.length + apply.length > 0 || reviewFailed) && (
         <Section
           id="today-review"
           icon={<DocumentIcon className="size-[22px]" />}
           title={text.review.title}
         >
-          <Items>
-            {due.slice(0, MOST_SHOWN).map((job) => (
-              <TodayItem
-                key={job.jobId}
-                title={job.title}
-                company={companyName(job)}
-                facts={[applied(job)]}
-                action={copy.applicationsPage.list.next.due}
-                main={isFirst()}
-                onAct={() => openApplication(job, FOLLOW_UP_HASH)}
-              />
-            ))}
-            {[...review, ...apply].map((item) => (
-              <TodayItem
-                key={item.job.jobId}
-                title={item.job.title}
-                company={companyName(item.job)}
-                {...toAct(item)}
-                main={isFirst()}
-                onAct={() => openJob(item.job)}
-              />
-            ))}
-          </Items>
+          {due.length + review.length + apply.length > 0 && (
+            <Items>
+              {due.slice(0, MOST_SHOWN).map((job) => (
+                <TodayItem
+                  key={job.jobId}
+                  title={job.title}
+                  company={companyName(job)}
+                  facts={[applied(job)]}
+                  action={copy.applicationsPage.list.next.due}
+                  main={isFirst()}
+                  onAct={() => openApplication(job, FOLLOW_UP_HASH)}
+                />
+              ))}
+              {[...review, ...apply].map((item) => (
+                <TodayItem
+                  key={item.job.jobId}
+                  title={item.job.title}
+                  company={companyName(item.job)}
+                  {...toAct(item)}
+                  main={isFirst()}
+                  onAct={() => openJob(item.job)}
+                />
+              ))}
+            </Items>
+          )}
+          {reviewFailed && (
+            <Failed query={toReview} message={text.review.failed} onRetry={toReview.refetch} />
+          )}
+          {inAll !== undefined && (
+            <More
+              shown={fill(text.shownReview, counts(review.length, inAll))}
+              path={MATCHES_TAB.path}
+              label={text.found.seeAll}
+            />
+          )}
           {due.length > MOST_SHOWN && (
             <More
               shown={fill(text.shownDue, counts(MOST_SHOWN, due.length))}
@@ -339,7 +363,7 @@ export function TodayPage({
           isLoading: !read && !apps.loadingRest,
           isPending: !read,
           isFetching: !read,
-          isPaused: latest.isPaused || apps.isPaused || matches.isPaused,
+          isPaused: latest.isPaused || apps.isPaused || matches.isPaused || toReview.isPaused,
           isError: false,
         }}
         skeleton={{ kind: 'rows', rows: 4 }}
@@ -531,10 +555,11 @@ function openApplication(job: JobSummary, at: typeof FOLLOW_UP_HASH | '') {
 }
 
 /**
- * Where each job stands (`standing`), with what the app has already read of its company's résumés;
- * nothing is read for it, but a run seen at work is followed to its end, as on Jobs for you.
+ * Where each job stands (`standing`), with what the app has already read of its company's résumés
+ * and what waits for a review (`withWaiting`); nothing is read for a job, but a run seen at work is
+ * followed to its end, as on Jobs for you.
  */
-function useStanding(jobs: JobSummary[] | undefined) {
+function useStanding(jobs: JobSummary[] | undefined, waiting: WaitingTailorings | undefined) {
   const queries = useQueryClient();
   const [watching, setWatching] = useState(() => companiesTailoring(queries));
   const unwatch = useCallback(
@@ -545,17 +570,18 @@ function useStanding(jobs: JobSummary[] | undefined) {
   // As the pane knows it (`useLookedAt`): its résumé was read since the app opened.
   const looked = (documentId: string) =>
     queries.getQueryData(['tailorings', 'resume', documentId]) !== undefined;
+  // Once a company: all its jobs share it.
+  const known = new Map<string, KnownRuns>();
+  for (const { companyKey } of jobs ?? []) {
+    if (known.has(companyKey)) continue;
+    const read = {
+      versions: versions(tailoringsKey(companyKey)),
+      withDrafts: versions(tailoringDraftsKey(companyKey)),
+    };
+    known.set(companyKey, withWaiting(read, waiting, companyKey, jobs ?? []));
+  }
   return {
-    standing: (jobs ?? []).map((job) =>
-      standing(
-        job,
-        {
-          versions: versions(tailoringsKey(job.companyKey)),
-          withDrafts: versions(tailoringDraftsKey(job.companyKey)),
-        },
-        looked,
-      ),
-    ),
+    standing: (jobs ?? []).map((job) => standing(job, known.get(job.companyKey) ?? {}, looked)),
     watching,
     unwatch,
   };

@@ -1663,6 +1663,7 @@ export const en = {
       reviewDraft: 'Review the draft',
       apply: 'Apply',
       seeDue: 'See all applications',
+      failed: 'What is ready for you to review didn’t load.',
     },
     found: {
       title: 'New jobs that fit',
@@ -1685,6 +1686,7 @@ export const en = {
     shown: 'Showing {shown} of {count}.',
     shownDue: 'Showing {shown} of {count} to follow up on.',
     shownJobs: 'Showing {shown} of {count} jobs.',
+    shownReview: 'Showing {shown} of {count} résumés to review.',
   },
   /** The Jobs for you tab (#52, at /matches): the best jobs at each company. */
   matchesPage: {

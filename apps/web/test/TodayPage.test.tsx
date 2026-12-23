@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
+import { tailoringsKey } from '../src/lib/api/tailorings.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
@@ -105,7 +106,7 @@ describe('Today', () => {
     await screen.findByRole('heading', { level: 1, name: 'Find your next job.' });
   });
 
-  it('asks each source once: 7 reads, all ones Jobs for you and Applications make', async () => {
+  it('asks each source once: 8 reads, one of them what waits for a review (#889)', async () => {
     const { api, apply } = await account(['acme']);
     await apply(BACKEND);
     const spy = vi.spyOn(api, 'request');
@@ -123,6 +124,7 @@ describe('Today', () => {
       '/me/preferences/search',
       '/me/profile',
       '/me/roles',
+      '/me/tailorings?waiting=review',
     ]);
     expect(reads.length).toBe(today.length + 2);
   });
@@ -164,6 +166,86 @@ describe('Today', () => {
     expect(window.location.pathname).toBe(`/matches/${id(BACKEND, 'globex')}`);
     act(() => window.history.back());
     await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+  });
+
+  it('a draft saved while the app was closed shows on the first load, and is counted', async () => {
+    const { api, id } = await account(['drafted', 'acme'], { days: 1 });
+    const spy = vi.spyOn(api, 'request');
+    await open(api);
+    await settled();
+    expect(buttons('For you to review')).toEqual([`Review the draft: ${BACKEND} at Drafted`]);
+    expect(screen.getByText('Drafted · Claude drafted your résumé')).toBeTruthy();
+    expect(said()[0]).toBe('A résumé is ready for you to review.');
+    // No company was opened for it, and no run was started.
+    expect(spy.mock.calls.some(([, path]) => path.includes('companyKey='))).toBe(false);
+    expect(spy.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+    fireEvent.click(
+      screen.getByRole('button', { name: `Review the draft: ${BACKEND} at Drafted` }),
+    );
+    expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
+    expect(window.location.pathname).toBe(`/matches/${id(BACKEND, 'drafted')}`);
+  });
+
+  it('two drafts are counted as two; a failed one isn’t', async () => {
+    const { api } = await account(['drafted', 'skills-drafted', 'draft-fails'], { days: 1 });
+    await open(api);
+    await settled();
+    expect(said()[0]).toBe('2 résumés are ready for you to review.');
+    expect(buttons('For you to review')).toHaveLength(2);
+  });
+
+  it('a list cut at its most says how many there are', async () => {
+    const { api } = await account(['drafted'], { days: 1 });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      return (path.includes('waiting=') ? { ...(answer as object), total: 21 } : answer) as never;
+    });
+    await open(api);
+    await settled();
+    expect(screen.getByText('Showing 1 of 21 résumés to review.')).toBeTruthy();
+    expect(said()[0]).toBe('A résumé is ready for you to review.');
+  });
+
+  it('a résumé approved before is one to apply with, not to review', async () => {
+    const { api, clock, id } = await account(['acme'], { days: 1 });
+    const companyKey = (await jobsOf(api)).find((job) => job.jobId === id(BACKEND))?.companyKey;
+    const { tailoring } = await api.request<{ tailoring: { documentId: string } }>(
+      'POST',
+      '/me/tailorings',
+      { companyKey },
+    );
+    clock.now = Date.now();
+    await api.request('PUT', `/me/tailorings/${tailoring.documentId}/approval`, { approved: true });
+    await open(api);
+    await settled();
+    expect(said()).not.toContain('A résumé is ready for you to review.');
+    expect(buttons('For you to review')?.[0]).toBe(`Apply: ${BACKEND} at Acme`);
+  });
+
+  it('a run it follows ends: what waits for a review is read again', async () => {
+    const { api, clock, id } = await account(['acme'], { days: 1 });
+    const companyKey = (await jobsOf(api)).find((job) => job.jobId === id(BACKEND))?.companyKey;
+    await api.request('POST', '/me/tailorings', { companyKey });
+    clock.now = Date.now();
+    window.history.replaceState(null, '', '/applications');
+    const { queries } = await renderApp(
+      createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' }),
+      {},
+      api,
+    );
+    // Last seen at work, in the pane; it has ended since.
+    queries.setQueryData(tailoringsKey(companyKey ?? ''), {
+      tailorings: [
+        { documentId: 'r', companyKey, jobIds: [], status: 'processing', createdAt: '' },
+      ],
+    });
+    const spy = vi.spyOn(api, 'request');
+    const menu = screen.getByRole('navigation', { name: 'Primary' });
+    fireEvent.click(within(menu).getByRole('link', { name: 'Today' }));
+    await screen.findByRole('button', { name: `Review your résumé: ${BACKEND} at Acme` });
+    const reads = () => spy.mock.calls.filter(([, path]) => path.includes('waiting=')).length;
+    await waitFor(() => expect(reads()).toBe(2));
   });
 
   it('a due follow-up opens at the application’s follow-up', async () => {
@@ -211,6 +293,11 @@ describe('Today', () => {
     ['/me/applications', 'Your applications didn’t load.', 'New jobs that fit'],
     ['/me/matches', 'Your jobs didn’t load.', 'Waiting'],
     ['/me/first-jobs', 'Open jobs that fit didn’t load.', 'Waiting'],
+    [
+      '/me/tailorings?waiting=review',
+      'What is ready for you to review didn’t load.',
+      'New jobs that fit',
+    ],
   ])('%s failing leaves the rest, and Try again reads it', async (path, words, other) => {
     const { api, apply } = await account(['acme']);
     await apply(BACKEND);

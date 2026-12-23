@@ -8,6 +8,7 @@ import {
 import {
   applicationsDown,
   openToday,
+  readBefore,
   type Screen,
   showScreen,
   toToday,
@@ -129,6 +130,22 @@ test('one of each: every item’s button opens its place, and Back comes back', 
   await expect(page).toHaveURL(/\/applications\/[^/]+#follow-up$/);
   await page.goBack();
   await expect(title(page)).toBeVisible();
+});
+
+test('a draft saved while the app was closed shows on the first load (#889)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await show(page, toToday, readBefore);
+  const review = section(page, 'For you to review');
+  await expect(review.getByRole('listitem')).toHaveCount(1);
+  await expect(review.getByText('Drafted · Claude drafted your résumé')).toBeVisible();
+  await expect(page.getByText('A résumé is ready for you to review.')).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
+  await review.getByRole('button', { name: `Review the draft: ${BACKEND} at Drafted` }).click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
+  const pane = page.getByRole('dialog', { name: BACKEND });
+  await expect(pane.getByRole('heading', { name: 'Claude drafted your résumé' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Review the draft' })).toBeVisible();
 });
 
 test('Today fits every phone, and nothing hides behind the bar', async ({ page }) => {
