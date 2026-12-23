@@ -397,6 +397,8 @@ describe('a search said as a sentence (#956)', () => {
     ['can you show me data engineer jobs in texas', 'data engineer jobs in texas'],
     ['data analyst roles that are remote', 'data analyst roles remote'],
     ['jobs that hire international students', 'jobs visa sponsorship'],
+    ['software jobs that are open to international students', 'software jobs visa sponsorship'],
+    ['jobs for international students', 'jobs visa sponsorship'],
     [
       'software engineer jobs for international students',
       'software engineer jobs visa sponsorship',
@@ -405,10 +407,17 @@ describe('a search said as a sentence (#956)', () => {
     expect(widened(typed, ['US'])).toBe(left);
   });
 
-  it.each(['list manager', 'show producer', 'international student advisor', 'what', 'find'])(
-    'leaves "%s" as typed',
-    (typed) => {
-      expect(widened(typed, ['US'])).toBeUndefined();
-    },
-  );
+  it.each([
+    'list manager',
+    'show producer',
+    'international student advisor',
+    'advisor for international students',
+    'companies not hiring international students',
+    'software jobs Israel',
+    'jobs Islington',
+    'what',
+    'find',
+  ])('leaves "%s" as typed', (typed) => {
+    expect(widened(typed, ['US'])).toBeUndefined();
+  });
 });
