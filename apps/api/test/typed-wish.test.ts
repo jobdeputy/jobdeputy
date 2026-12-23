@@ -25,6 +25,9 @@ describe('readWish (#890)', () => {
     // #900
     ['hybrid data analyst', 'data analyst', { workplace: 'hybrid' }],
     ['data analyst (on-site)', 'data analyst', { workplace: 'onsite' }],
+    ['hybrid remote data analyst', 'data analyst', { workplace: 'hybrid' }],
+    ['data analyst (Remote, Hybrid)', 'data analyst', { workplace: 'hybrid' }],
+    ['fixed-term data analyst', 'data analyst', { employmentType: 'contract' }],
     ['in office data analyst', 'data analyst', { workplace: 'onsite' }],
     ['data analyst in person', 'data analyst', { workplace: 'onsite' }],
     [
@@ -185,6 +188,7 @@ describe('readWish (#890)', () => {
     'on-site-support technician',
     'contract coordinator',
     'contract paralegal',
+    'general contractor',
     'contract administration lead',
     'part time mba program manager',
     'jobs in office administration',

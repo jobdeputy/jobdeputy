@@ -281,9 +281,10 @@ export function readWish(
     return true;
   };
   if (take(SPONSORS)) understood.sponsor = 'sponsors';
-  if (take(REMOTE)) understood.remote = true;
-  else if (take(HYBRID)) understood.workplace = 'hybrid';
+  if (take(HYBRID)) understood.workplace = 'hybrid';
   else if (take(ONSITE)) understood.workplace = 'onsite';
+  // "Hybrid remote" is hybrid.
+  if (take(REMOTE) && !understood.workplace) understood.remote = true;
   if (take(JUNIOR)) understood.level = 'junior';
   else if (take(MID)) understood.level = 'mid';
   // "Full time contract" is a contract: of several, the rarest says the most.

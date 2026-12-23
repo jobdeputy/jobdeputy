@@ -144,7 +144,7 @@ export interface FoundJob {
  * or "contract-to-hire". Read in a title and in what a person types.
  */
 export const CONTRACT = new RegExp(
-  `(?<!\\b(?:not|no|non|smart|government|data)[ -])\\bcontract\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|administration\\b|negotiations?\\b|procurement\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
+  `(?<!\\b(?:not|no|non|smart|government|data|general)[ -])\\b(?:contract(?:or)?|fixed[ -]term)\\b(?![ -](?:to\\b|lifecycle\\b|orchestration\\b|assistants?\\b|administration\\b|negotiations?\\b|procurement\\b|(?:${[...CONTRACT_ROLES].join('|')})s?\\b))`,
   'i',
 );
 
