@@ -43,7 +43,8 @@ const WAYS = Object.entries<readonly SkillWord[]>({
     ),
   }));
 
-/** #918: a job that asks for any security clearance has this one too. */
+/** #918: a job that asks for any security clearance has this one too. One named is that one
+ * alone: a "secret clearance" does not find the jobs that name a higher one, which may need it. */
 export const ANY_CLEARANCE = 'Any clearance';
 /** Not "customs clearance specialist". */
 const SOME_CLEARANCE =
@@ -57,9 +58,6 @@ const NODE = /\bnode\b(?![ .]?js)/i;
 export function askedSkills(query: string): { skills: string[]; rest: string } | undefined {
   // One of two is not both: "PHP or Python developer".
   if (/\bor\b/i.test(query)) return undefined;
-  // Most jobs that need no clearance don't say so.
-  const [beforeClearance = '', ...named] = query.split(/\bclearance/i);
-  if (named.length > 0 && /\b(?:no|not|non|without)\b/i.test(beforeClearance)) return undefined;
   // After "at" comes an employer, whatever else its name is: "engineer at Databricks".
   const [work = '', ...employer] = query.split(/ at /i);
   const skills = new Set<string>();
@@ -91,6 +89,9 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
     rest = rest.replace(SOME_CLEARANCE, ' ');
   }
   if (skills.size === 0) return undefined;
+  // "Clearance not required", "no TS/SCI": most jobs that need none don't say so.
+  const asksClearance = [...skills].some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES);
+  if (asksClearance && /\b(?:no|not|non|without)\b/i.test(work)) return undefined;
   // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.
   const words = rest.split(/[\s,/&+]+/).filter((word) => !/^(?:required|needed)?$/i.test(word));
   const isOneOf = (set: ReadonlySet<string>, word = '') => set.has(word.toLowerCase());
