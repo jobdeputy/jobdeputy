@@ -32,16 +32,59 @@ describe('managed login branding (#54, #111)', () => {
         // dangerWash is the one tint: danger ink on white at about 8%.
         if (colour !== 'fdf0ebff') expect(solid, colour).toContain(rgb);
       } else {
-        expect(rgb, colour).toBe('1b1a18');
+        // Lines: ink at an opacity by day, white at an opacity at night (#910).
+        expect(['1b1a18', 'ffffff'], colour).toContain(rgb);
         const opacity = (Number.parseInt(alpha, 16) / 255).toFixed(2);
-        expect(tokens, colour).toContain(`rgba(27, 26, 24, ${opacity})`);
+        const channel = rgb === 'ffffff' ? '255, 255, 255' : '27, 26, 24';
+        expect(tokens, colour).toContain(`rgba(${channel}, ${opacity})`);
       }
     }
   });
 
-  it('is light only, like the web app', () => {
-    expect(LOGIN_BRANDING_SETTINGS.categories.global.colorSchemeMode).toBe('LIGHT');
-    expect(JSON.stringify(LOGIN_BRANDING_SETTINGS)).not.toContain('darkMode');
+  it('follows the browser, day or night (#910)', () => {
+    expect(LOGIN_BRANDING_SETTINGS.categories.global.colorSchemeMode).toBe('DYNAMIC');
+  });
+
+  it('gives every part that has day colours its night colours too (#910)', () => {
+    const missing: string[] = [];
+    const walk = (value: unknown, path: string) => {
+      if (!value || typeof value !== 'object') return;
+      const node = value as Record<string, unknown>;
+      if ('lightMode' in node && !('darkMode' in node)) missing.push(path);
+      for (const [key, child] of Object.entries(node)) walk(child, `${path}.${key}`);
+    };
+    walk(LOGIN_BRANDING_SETTINGS, 'settings');
+    expect(missing).toEqual([]);
+  });
+
+  it('keeps night text readable on the night form and page (#910)', () => {
+    const lum = (hex: string) => {
+      const [r, g, b] = [0, 2, 4].map((i) => {
+        const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
+      return (x + 0.05) / (y + 0.05);
+    };
+    const { components, componentClasses } = LOGIN_BRANDING_SETTINGS;
+    const form = components.form.darkMode.backgroundColor;
+    const page = components.pageBackground.darkMode.color;
+    const text = [
+      componentClasses.inputLabel.darkMode.textColor,
+      componentClasses.inputDescription.darkMode.textColor,
+      componentClasses.link.darkMode.defaults.textColor,
+      components.pageText.darkMode.bodyColor,
+      components.pageText.darkMode.descriptionColor,
+    ];
+    for (const colour of text) {
+      expect(contrast(colour, form), colour).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colour, page), colour).toBeGreaterThanOrEqual(4.5);
+    }
+    const button = components.primaryButton.darkMode.defaults;
+    expect(contrast(button.textColor, button.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('drops only what managed login refuses from the mark', () => {
@@ -75,5 +118,17 @@ describe('loginBackgroundSvg (#440)', () => {
     }
     expect(svg).not.toMatch(/filter|<script|href="http/);
     expect(LOGIN_BRANDING_SETTINGS.components.pageBackground.image.enabled).toBe(true);
+  });
+
+  it('draws the night background in the night tokens (#910)', () => {
+    const night = loginBackgroundSvg('night').toLowerCase();
+    const block = tokens.slice(tokens.indexOf('[data-mode="night"]'));
+    for (const name of ['paper', 'orange-soft', 'green-soft', 'blue-soft']) {
+      const hex = new RegExp(`--color-${name}:\\s*#([0-9a-fA-F]{6})`)
+        .exec(block)?.[1]
+        ?.toLowerCase();
+      expect(hex, name).toBeDefined();
+      expect(night).toContain(`#${hex}`);
+    }
   });
 });
