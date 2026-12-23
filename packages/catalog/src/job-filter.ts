@@ -42,8 +42,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #825: 21 reads "Registered Nurses" as "Registered Nurse" too.
  * #829: 22 reads "Database Admin" and "Dot Net Developer" as employers write them (`WRITTEN_AS`).
  * #831: 23 reads more saved areas as their cities or states.
+ * #833: 24 reads a saved part of a city ("Central London") as the city.
  */
-export const FILTER_VERSION = 23;
+export const FILTER_VERSION = 24;
 
 export type Seniority =
   | 'intern'
@@ -1206,6 +1207,8 @@ const US_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['ny', cities('NY', 'New York')],
 ]);
 const NEAR = /^(?:in|near|around|greater|the) /i;
+/** #833: a part of a city is the city. Only London's: "Central Texas" is no Texas. */
+const PART = /^(?:downtown |(?:central|inner|outer|north|south|east|west|city of) (?=london\b))/i;
 /** At the end, or before the state: "Seattle area, WA". */
 const AREA = / (?:(?:metro|metropolitan) area|metroplex|metro|area)(?=,|$)/i;
 
@@ -1214,6 +1217,7 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
   const asIs = askedPlace(text, country);
   let typed = oneSpaced(text);
   let around = false;
+  let part = false;
   for (;;) {
     const read = askedPlace(typed, country);
     const key = placeKey(read.city ?? typed);
@@ -1221,7 +1225,7 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
     // "LA" alone is Louisiana; "LA area" and "LA, CA" are the city.
     const code = around
       ? US_AROUND_CODE.get(key)
-      : state !== undefined
+      : part || state !== undefined
         ? US_CODE.get(key)
         : undefined;
     const area = code ?? (around ? US_AROUND.get(key) : undefined) ?? US_AREAS.get(key) ?? [];
@@ -1234,12 +1238,14 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
       );
     if (isMeant) return [asIs, ...area];
     // One word at a time: "the Bay Area" is the Bay Area.
-    const shorter = NEAR.test(typed) ? typed.replace(NEAR, '') : typed.replace(AREA, '');
+    const before = [NEAR, PART].find((words) => words.test(typed)) ?? AREA;
+    const shorter = typed.replace(before, '');
     // "Near me" is not Maine; "near ME" is.
     if (/^me$/i.test(shorter) && shorter !== 'ME') return [asIs];
     if (shorter === typed) return typed === oneSpaced(text) ? [asIs] : [asIs, read];
     // "In Seattle" is the city; "near Seattle" and "Seattle area" are around it.
-    around ||= !/^(?:in|the) /i.test(typed);
+    part ||= before === PART;
+    around ||= before !== PART && !/^(?:in|the) /i.test(typed);
     typed = shorter;
   }
 }
