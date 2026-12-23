@@ -16,7 +16,20 @@ const CONTRACTS =
   '(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
 /** Every one said: "C2C or 1099", "fresher graduate". */
 const all = (words: string) =>
-  new RegExp(`,? ?\\b${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`, 'gi');
+  new RegExp(
+    `,? ?\\b(?:(?<!\\b(?:looking|searching|hunting) )(?:for|on|as)(?: an?)? )?${words}(?: ?(?:or |/|, ?|and )?${words}){0,3}`,
+    'gi',
+  );
+const OR = '(?: ?/ ?|, ?| (?:or|and) )';
+/** The filters' own word beside a new one says it twice: "freelance or contract". */
+const once = (known: string, words: string): [RegExp, string][] => [
+  [new RegExp(`\\b(?:${known})${OR}(?=${words})`, 'gi'), ''],
+  [new RegExp(`\\b(${words})${OR}(?:${known})\\b(?![- ]to\\b)`, 'gi'), '$1'],
+];
+const SAID_TWICE = [
+  ...once('junior|jr\\.?|entry[- ]level', STARTERS),
+  ...once('contract(?:or|ing)?', CONTRACTS),
+];
 const STARTER = all(STARTERS);
 const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
 /** "W2" says nothing of the job itself. */
@@ -27,6 +40,9 @@ const RULED_OUT = new RegExp(
   `,? ?\\b(?:no|not|without) (?:${CONTRACTS}|w-?2\\b|${STARTERS})(?: ?(?:or |/|, ?|and )(?:no )?(?:${CONTRACTS}|w-?2\\b|${STARTERS})){0,3}`,
   'gi',
 );
+/** Words before "programmer" that name no field: "senior programmer" is a software developer. */
+const NO_FIELD =
+  /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
   /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
@@ -59,11 +75,18 @@ export function widened(query: string): string | undefined {
   };
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
+  for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   take(RULED_OUT);
   const isNew = [take(NO_EXPERIENCE), take(STARTER)].includes(true);
   const isContract = ON_CONTRACT.test(line);
   take(HIRED_AS);
-  if (!OTHER_TRADE.test(line)) line = line.replace(PROGRAMMER, 'developer$1');
+  if (!OTHER_TRADE.test(line)) {
+    line = line.replace(
+      PROGRAMMER,
+      (_, many: string, at: number, whole: string) =>
+        `${NO_FIELD.test(whole.slice(0, at)) ? 'software ' : ''}developer${many}`,
+    );
+  }
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
