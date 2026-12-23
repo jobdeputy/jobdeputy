@@ -102,7 +102,7 @@ export function ChevronDownIcon({ className = 'size-4' }: { className?: string }
   );
 }
 
-/** Two links of a chain: a link to read (the Find jobs section). */
+/** Two links of a chain: a link to read (a careers link). */
 export function LinkIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -112,7 +112,7 @@ export function LinkIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** #498: a magnifier: Search's More places to look (other sites' own search). */
+/** #498: a magnifier: a search. */
 export function SearchIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>

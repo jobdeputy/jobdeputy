@@ -33,7 +33,7 @@ const give = (api: FakeApi, url: string) =>
 
 /** Each run's row as its cells' text. */
 function rows(): string[][] {
-  const table = screen.getByRole('table', { name: 'Your searches' });
+  const table = screen.getByRole('table', { name: 'Earlier searches' });
   return within(table)
     .getAllByRole('row')
     .slice(1)
@@ -60,7 +60,7 @@ describe('Search’s run history (#52)', () => {
     await give(api, 'unreachable.example.com/careers');
     await give(api, 'still-crawling.example.com/careers');
     renderHistory(api, null);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     const [working, failed, done] = rows();
     expect(working?.slice(2)).toEqual(['Reading', '—Not known', '—Not known']);
     expect(failed?.slice(2)).toEqual(['Failed', '—Not known', '—Not known']);
@@ -76,7 +76,7 @@ describe('Search’s run history (#52)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     for (let i = 0; i < 23; i += 1) await give(api, `careers${i}.example.com`);
     renderHistory(api, null);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     expect(rows()).toHaveLength(20);
     expect(rows()[0]?.[0]).toMatch(/^careers22\.example\.com/);
     fireEvent.click(screen.getByRole('button', { name: 'More searches' }));
@@ -93,7 +93,7 @@ describe('Search’s run history (#52)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     for (let i = 0; i < 21; i += 1) await give(api, `careers${i}.example.com`);
     renderHistory(api, null);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     vi.spyOn(api, 'request').mockRejectedValueOnce(new ApiError('server', { status: 500 }));
     fireEvent.click(screen.getByRole('button', { name: 'More searches' }));
     expect(
@@ -108,7 +108,7 @@ describe('Search’s run history (#52)', () => {
     const first = await give(api, 'boards.greenhouse.io/acme');
     // The tab knows the newest run only after the history's first read: still one read.
     const { follow, settled } = renderHistory(api, undefined);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     follow(first);
     await settled();
     expect(reads(request)).toBe(1);
@@ -134,7 +134,7 @@ describe('Search’s run history (#52)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 60_000, now: () => t });
     await give(api, 'boards.greenhouse.io/acme');
     renderHistory(api, null, 10);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     expect(rows()[0]?.[2]).toBe('Waiting');
     // It moves on with no new link given.
     t += 5 * 60_000;
@@ -145,7 +145,7 @@ describe('Search’s run history (#52)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     for (let i = 0; i < 21; i += 1) await give(api, `careers${i}.example.com`);
     const { settled } = renderHistory(api, null);
-    await screen.findByRole('table', { name: 'Your searches' });
+    await screen.findByRole('table', { name: 'Earlier searches' });
     // A page may come back with no runs and still say there may be more (the API stops after
     // so many reads); then none came.
     vi.spyOn(api, 'request')
@@ -161,7 +161,7 @@ describe('Search’s run history (#52)', () => {
     fireEvent.click(first);
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole('heading', { level: 2, name: 'Your searches' }),
+        screen.getByRole('heading', { level: 2, name: 'Earlier searches' }),
       ),
     );
     expect(rows()).toHaveLength(20);
@@ -171,7 +171,7 @@ describe('Search’s run history (#52)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     vi.spyOn(api, 'request').mockRejectedValueOnce(new ApiError('server', { status: 500 }));
     renderHistory(api, null);
-    expect(await screen.findByText('Your searches didn’t load.', { exact: false })).toBeTruthy();
+    expect(await screen.findByText('Earlier searches didn’t load.', { exact: false })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No searches yet')).toBeTruthy();
   });

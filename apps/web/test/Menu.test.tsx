@@ -52,7 +52,7 @@ const ADDRESSES: [
 ][] = [
   ['/matches', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/matches/some-job', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
-  ['/search', 'Find jobs at a company.', 'Jobs', 'Find jobs', 'Find jobs'],
+  ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
   ['/applications', APPLICATIONS, 'Applications', null, 'Applications'],
   ['/applications/some-job', APPLICATIONS, 'Applications', null, 'Applications'],
   ['/profile', PROFILE, 'You', 'Profile', 'Profile'],

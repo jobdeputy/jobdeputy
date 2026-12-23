@@ -196,6 +196,21 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toLargeEmployers,
   },
+  // #851: what the one box says of each thing put in it, before anything is sent: a careers page, a
+  // job's text (what is missing asked for), a LinkedIn link, words it can't tell; then a role's
+  // open jobs, and Earlier searches opened.
+  { name: 'search-page-link', path: '/', open: 'Get started free', still: true, steps: toPageLink },
+  { name: 'search-job-text', path: '/', open: 'Get started free', still: true, steps: toJobText },
+  { name: 'search-linkedin', path: '/', open: 'Get started free', still: true, steps: toLinkedIn },
+  { name: 'search-unclear', path: '/', open: 'Get started free', still: true, steps: toUnclear },
+  { name: 'search-role', path: '/', open: 'Get started free', still: true, steps: toRole },
+  {
+    name: 'search-earlier',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toEarlierSearches,
+  },
   // #498 part 2: a Workday link in Find jobs, not read until #503: the reason, and the
   // employer's own search instead.
   {
@@ -854,7 +869,7 @@ async function regionsRead(page: Page, screen: Screen) {
 /**
  * The page as read, which moves no more by itself. #597: also before a walk clicks on a page just
  * opened. A section's content takes its skeleton's place some time after its read has arrived, and
- * Search's header grows once on a first visit: a button that moves between a click's press and its
+ * a section above it can still grow: a button that moves between a click's press and its
  * release gets no click (`Find jobs`, then nothing).
  */
 async function settled(page: Page) {
@@ -1372,7 +1387,26 @@ async function openTab(page: Page, name: 'Find jobs' | 'Jobs for you' | 'Applica
   await settled(page);
 }
 
-/** The Search tab (#52) before any link: Find jobs, and an empty history. */
+/** #851: Find jobs' one box. */
+export const findBox = (page: Page) => page.getByLabel('Paste a careers page, a job link');
+
+/** #851: opens one of the closed sections under the box, if it isn't open. */
+async function openSection(page: Page, id: 'bridges' | 'runs') {
+  const section = page.locator(`#${id} details`);
+  if ((await section.getAttribute('open')) === null) await section.locator('summary').click();
+  await page.locator(`#${id} details[open]`).waitFor();
+}
+
+/** Earlier searches has a run that says `state` (read there while the section is closed too). */
+async function runIs(page: Page, state: 'Done' | 'Reading') {
+  await page
+    .locator('#runs tbody tr')
+    .filter({ hasText: state })
+    .first()
+    .waitFor({ state: 'attached' });
+}
+
+/** The Search tab (#52, #851) before any link: the box, its two sections closed. */
 async function toSearch(page: Page) {
   await toJobs(page);
   await openTab(page, 'Find jobs');
@@ -1386,19 +1420,20 @@ async function toSearch(page: Page) {
  * had them in one run and not in the next (`search-premium`: 8070 or 10215 px tall on the iPhone).
  */
 export async function searchShown(page: Page) {
-  await page.getByText('No searches yet').waitFor();
+  // #851: both sections are closed, so what is in them is there, not in view.
+  await page.getByText('No searches yet').waitFor({ state: 'attached' });
   // #498: More places to look shows once the person's profile, search and roles are read.
   await page.locator('#bridges-title').waitFor();
   await page
-    .getByRole('region', { name: 'Large US employers' })
-    .getByRole('link')
+    .locator('section[aria-labelledby="bridges-large-title"] li a')
     .first()
-    .waitFor();
+    .waitFor({ state: 'attached' });
 }
 
 /** #498: Search with its More places to look block in the window. */
 async function toSearchBridges(page: Page) {
   await toSearch(page);
+  await openSection(page, 'bridges');
   const block = page.locator('section[aria-labelledby="bridges-title"]');
   await block.getByRole('link', { name: 'Search on Amazon' }).waitFor();
   await scrolledTo(block);
@@ -1406,10 +1441,9 @@ async function toSearchBridges(page: Page) {
 
 /** #498 part 2: a job brought from an employer's Workday site (synthetic employers only). */
 async function bringWorkdayJob(page: Page, title: string, company: string, link: string) {
+  await findBox(page).fill(`${link}\nBuild the services our customers use every day.`);
   await page.getByLabel('Job title').fill(title);
   await page.getByLabel('Company', { exact: true }).fill(company);
-  await page.getByLabel('Link to the job (optional)').fill(link);
-  await page.getByLabel('The job’s text').fill('Build the services our customers use every day.');
   await page.getByRole('button', { name: 'Add the job' }).click();
   await serverWork(page, page.getByText(`Saved “${title}”. It’s in Jobs for you.`));
 }
@@ -1435,6 +1469,7 @@ async function toEmployerBridges(page: Page) {
     'Contoso Health',
     'https://wd3.myworkdaysite.com/recruiting/contoso/ContosoJobs/job/Seattle/Data-Engineer_R-77',
   );
+  await openSection(page, 'bridges');
   const group = page.getByRole('region', { name: 'Employers you’ve saved or applied to' });
   await group.getByRole('link', { name: 'Search jobs at Contoso Health' }).waitFor();
   await group.getByRole('link', { name: 'Search jobs at Northwind Traders' }).waitFor();
@@ -1444,6 +1479,7 @@ async function toEmployerBridges(page: Page) {
 /** #580: More places to look with a list run's skipped Workday companies. */
 async function toListEmployers(page: Page) {
   await findJobs(page, 'https://github.com/example/held-companies');
+  await openSection(page, 'bridges');
   const group = page.getByRole('region', { name: 'Employers on your GitHub list' });
   await serverWork(page, group.getByRole('link', { name: 'Search jobs at Tailspin Toys' }));
   await group.getByRole('link', { name: 'Search jobs at Wingtip Health' }).waitFor();
@@ -1453,6 +1489,7 @@ async function toListEmployers(page: Page) {
 /** #634: Search's large US employers: the first few, and More employers. */
 async function toLargeEmployers(page: Page) {
   await toSearch(page);
+  await openSection(page, 'bridges');
   const group = page.getByRole('region', { name: 'Large US employers' });
   await group.getByRole('link', { name: 'Search jobs at Fabrikam' }).waitFor();
   await scrolledTo(group.getByRole('button', { name: 'More employers' }));
@@ -1462,18 +1499,14 @@ async function toLargeEmployers(page: Page) {
 async function toWorkdayHeld(page: Page) {
   await findJobs(page, 'https://northwind.wd5.myworkdayjobs.com/NorthwindCareers');
   await page.getByRole('link', { name: 'Search jobs at Northwind' }).waitFor();
-  // #650: the field takes the focus back, and its long link shows from its start or its end. The
-  // typing cursor goes to the start too: Safari scrolls a field in focus back to its cursor.
-  await page.getByLabel('Careers page link').evaluate((field: HTMLInputElement) => {
-    field.setSelectionRange(0, 0);
-    field.scrollLeft = 0;
-  });
+  // #650: the box takes the focus back, its typing cursor always in the same place.
+  await findBox(page).evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(0, 0));
 }
 
 /** `link` given in Search. */
 async function findJobs(page: Page, link: string) {
   await toSearch(page);
-  await page.getByLabel('Careers page link').fill(link);
+  await findBox(page).fill(link);
   await page.getByRole('button', { name: 'Find jobs' }).click();
 }
 
@@ -1481,14 +1514,14 @@ async function findJobs(page: Page, link: string) {
 async function toJobsWorking(page: Page) {
   await findJobs(page, 'still-crawling.example.com/careers');
   await page.getByText('Reading still-crawling.example.com…').waitFor();
-  await page.getByRole('cell', { name: 'Reading', exact: true }).waitFor();
+  await runIs(page, 'Reading');
 }
 
 /** Search after a link was read: how it went, and its run in the history. */
 async function toJobsDone(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/acme');
   await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
+  await runIs(page, 'Done');
 }
 
 /** Matches after a link was read: its jobs in the table, best fit first. */
@@ -1505,7 +1538,7 @@ async function toMatches(page: Page) {
 /** #576: Matches after a careers page that leads to a Workday board: its tenant as the company. */
 async function toMatchesWorkdayTenant(page: Page) {
   await findJobs(page, 'careers.cadence.com');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with careers\.cadence\.com/));
   await openTab(page, 'Jobs for you');
   const table = page.getByRole('table', { name: 'Jobs for you' });
   await table.getByText('Strong fit').filter({ visible: true }).waitFor();
@@ -1515,7 +1548,7 @@ async function toMatchesWorkdayTenant(page: Page) {
 /** #551: Matches with a job that was one of the day's top 3. */
 async function toMatchesDailyPick(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/daily-picks');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByText('Daily pick, Dec 20').filter({ visible: true }).first().waitFor();
 }
@@ -1535,9 +1568,9 @@ async function toMatchesSponsor(page: Page) {
   await saved(page, 'Work authorization saved.');
   await openPlace(page, 'Jobs');
   await openTab(page, 'Find jobs');
-  await page.getByLabel('Careers page link').fill('boards.greenhouse.io/sponsors');
+  await findBox(page).fill('boards.greenhouse.io/sponsors');
   await page.getByRole('button', { name: 'Find jobs' }).click();
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByText('H-1B: 24 approvals, FY2025').filter({ visible: true }).first().waitFor();
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
@@ -1548,18 +1581,69 @@ async function toMatchesSponsor(page: Page) {
 async function toSearchAgain(page: Page) {
   await toMatches(page);
   await openTab(page, 'Find jobs');
+  await runIs(page, 'Done');
+}
+
+/** #851: a careers page in the box, not sent: what the deputy will do with it. */
+async function toPageLink(page: Page) {
+  await toSearch(page);
+  await findBox(page).fill('boards.greenhouse.io/acme');
+  await page.getByText(/^Looks like a careers page/).waitFor();
+}
+
+/** #851: a posting's text in the box, not sent: its title read off it, the rest asked for. */
+export async function toJobText(page: Page) {
+  await toSearch(page);
+  await findBox(page).fill(
+    [
+      'Backend Engineer',
+      '',
+      'About the role',
+      'Build the robots that sort parcels. Five years of TypeScript, some Rust.',
+      'You will own the service that decides where each parcel goes.',
+    ].join('\n'),
+  );
+  await page.getByText(/^Looks like a job’s text/).waitFor();
+}
+
+/** #851: a LinkedIn link in the box: kept, never opened; its text is asked for. */
+async function toLinkedIn(page: Page) {
+  await toSearch(page);
+  await findBox(page).fill('https://www.linkedin.com/jobs/view/4100000001/');
+  await page.getByText(/^Your deputy can’t read this link/).waitFor();
+}
+
+/** #851: words the box can't tell: the person says which. */
+async function toUnclear(page: Page) {
+  await toSearch(page);
+  await findBox(page).fill('acme.com careers');
+  await page.getByText(/^Your deputy can’t tell what this is/).waitFor();
+}
+
+/** #851: a role typed: where roles are set, and the open jobs that fit them. */
+async function toRole(page: Page) {
+  await toSearch(page);
+  await findBox(page).fill('site reliability engineer');
+  await page.getByRole('button', { name: 'Show open jobs' }).click();
+  await page
+    .getByRole('region', { name: 'Open jobs that fit' })
+    .getByRole('button', { name: /^Keep this job: / })
+    .first()
+    .waitFor();
+}
+
+/** #851: Earlier searches opened after a run. */
+async function toEarlierSearches(page: Page) {
+  await toJobsDone(page);
+  await openSection(page, 'runs');
   await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
 }
 
 /** #385: a job brought in Search (its text pasted), saved by the deputy. */
 async function toBrought(page: Page) {
-  await toSearch(page);
-  await page.getByLabel('Job title').fill('Backend Engineer');
+  await toJobText(page);
   await page.getByLabel('Company', { exact: true }).fill('Acme');
   await page.getByLabel('Location (optional)').fill('Pune, India');
-  await page
-    .getByLabel('The job’s text')
-    .fill('Build the robots that sort parcels. Five years of TypeScript, some Rust.');
   await page.getByRole('button', { name: 'Add the job' }).click();
   await serverWork(page, page.getByText('Saved “Backend Engineer”. It’s in Jobs for you.'));
 }
@@ -1585,7 +1669,7 @@ async function toJobsListDone(page: Page) {
     page.getByText('Done with SimplifyJobs/New-Grad-Positions: 46 jobs read at 4 companies.'),
     30_000,
   );
-  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
+  await runIs(page, 'Done');
 }
 
 /** A job open in its pane: beside the table on a wide screen, a view of its own on a phone. */
@@ -1767,7 +1851,7 @@ async function toMatchesApplied(page: Page) {
 /** #287: a job whose company Claude drafted for (the fake's "drafted" board): both drafts shown. */
 async function toAssistantDrafts(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/drafted');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByRole('article', { name: 'Claude drafted a résumé for this company' }).waitFor();
@@ -1791,7 +1875,7 @@ async function toAssistantDraftUsed(page: Page) {
 /** #611: the fake's "skills-drafted" board: Claude's draft has a skills score; it is used. */
 async function toAssistantDraftSkillsUsed(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/skills-drafted');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   const card = page.getByRole('article', { name: 'Claude drafted a résumé for this company' });
@@ -1809,7 +1893,7 @@ async function toAssistantDraftSkillsUsed(page: Page) {
  */
 async function toMatchesCooling(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/cooling-co');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^You reached the limit of 3 applications to Cooling co/).waitFor();
@@ -1819,7 +1903,7 @@ async function toMatchesCooling(page: Page) {
 /** #539: a company held by another job's automatic packet (the fake's "packet"), not the limit. */
 async function toMatchesCoolingHeld(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/packet-co');
-  await serverWork(page, page.getByRole('cell', { name: 'Done', exact: true }));
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^Your deputy is applying to Packet co now\./).waitFor();

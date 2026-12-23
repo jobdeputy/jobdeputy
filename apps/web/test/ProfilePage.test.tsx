@@ -801,7 +801,7 @@ describe('the jobs tabs (#52)', () => {
     fireEvent.click(tabs.getByRole('link', { name: 'Find jobs' }));
     const title = await screen.findByRole('heading', {
       level: 1,
-      name: 'Find jobs at a company.',
+      name: 'Find your next job.',
     });
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/search');

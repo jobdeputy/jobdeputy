@@ -9,8 +9,8 @@ import {
 } from '@jobdeputy/shared/bridges';
 import { LINK_COUNTRIES, type LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
-import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
-import { Section } from '@/components/section.tsx';
+import { ClosedSection } from '@/components/closed-section.tsx';
+import { ExternalIcon } from '@/components/icons.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useSearchPreferences } from '@/lib/api/answers.ts';
@@ -91,8 +91,8 @@ const shownHost = (host: string) => host.replace(/^www\./, '');
  * search with the person's filters, opening in a new tab; then (part 2) the employers' own
  * career sites JobDeputy may not read yet, from the person's own jobs, then (#580) from their
  * latest GitHub list; then (#634) large
- * employers' own, a few at a time, for a person who searches in the US, (#558) the UK or (#559) India. Nothing shows when there
- * is none; an empty group is left out.
+ * employers' own, a few at a time, for a person who searches in the US, (#558) the UK or (#559) India. #851: closed
+ * until the person opens it. Nothing shows when there is none; an empty group is left out.
  */
 export function BridgeLinks({
   listVersion,
@@ -110,12 +110,7 @@ export function BridgeLinks({
   const showLarge = largeLinks.length > 0 || more;
   if (sites.length === 0 && employers.length === 0 && !showLarge) return null;
   return (
-    <Section
-      id="bridges"
-      icon={<SearchIcon className="size-[22px]" />}
-      title={text.title}
-      line={text.line}
-    >
+    <ClosedSection id="bridges" title={text.title} line={text.line}>
       {sites.length > 0 && (
         <BridgeList>
           {sites.map((bridge) => (
@@ -147,7 +142,7 @@ export function BridgeLinks({
           onMore={() => void large.fetchNextPage({ cancelRefetch: false })}
         />
       )}
-    </Section>
+    </ClosedSection>
   );
 }
 
@@ -260,7 +255,7 @@ function BridgeList({ className, children }: { className?: string; children: Rea
   );
 }
 
-/** One link and its hint: also the link a held Workday paste gets in Find jobs. */
+/** One link and its hint: also the link a held Workday paste gets under Find jobs' box. */
 export function BridgeItem({ bridge, label }: { bridge: BridgeLink; label: string }) {
   const hint = useId();
   return (

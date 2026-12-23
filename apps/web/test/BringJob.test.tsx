@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BringJob } from '../src/components/jobs/bring-job.tsx';
+import { FindBox } from '../src/components/jobs/find-box.tsx';
 import { JobPreview } from '../src/components/jobs/job-preview.tsx';
 import { Sheet, SheetContent } from '../src/components/ui/sheet.tsx';
 import { copy } from '../src/copy/index.ts';
@@ -29,49 +29,129 @@ function renderForm(api = held()) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <section aria-labelledby="bring-job-title">
-          <h2 id="bring-job-title">{text.title}</h2>
-          <BringJob checkEvery={20} />
-        </section>
+        <FindBox latest={null} listVersion="none" progress={null} checkEvery={20} />
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
   return { api, queries };
 }
 
-const box = (name: string) => screen.getByRole('textbox', { name });
-function fill(values: Partial<Record<'title' | 'company' | 'text' | 'link', string>>) {
-  if (values.title !== undefined)
-    fireEvent.change(box(text.titleLabel), { target: { value: values.title } });
-  if (values.company !== undefined)
-    fireEvent.change(box(text.companyLabel), { target: { value: values.company } });
-  if (values.text !== undefined)
-    fireEvent.change(box(text.descriptionLabel), { target: { value: values.text } });
-  if (values.link !== undefined)
-    fireEvent.change(box(text.linkLabel), { target: { value: values.link } });
+const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+const find = () => box(copy.searchPage.box.label);
+function put(name: string, value: string) {
+  fireEvent.change(box(name), { target: { value } });
+}
+/** The job pasted in the one box, then what the form still asks for. */
+function paste(value: string, rest: { title?: string; company?: string; link?: string } = {}) {
+  put(copy.searchPage.box.label, value);
+  if (rest.title !== undefined) put(text.titleLabel, rest.title);
+  if (rest.company !== undefined) put(text.companyLabel, rest.company);
+  if (rest.link !== undefined) put(text.linkLabel, rest.link);
 }
 const add = () => fireEvent.click(screen.getByRole('button', { name: text.submit }));
+const posted = (request: { mock: { calls: unknown[][] } }) =>
+  request.mock.calls.filter(([method]) => method === 'POST');
+const LINK = 'https://www.linkedin.com/jobs/view/1';
+const POSTING = `${LINK}\nBackend Engineer\n${TEXT}`;
 
-describe('Add a job you found (#385)', () => {
-  it('says what is missing beside each field, and sends nothing', async () => {
+describe('a job’s text in the one box (#385, #851)', () => {
+  it('fills in what it reads, asks for the rest, and sends nothing until it is there', async () => {
     const { api } = renderForm();
-    fill({ link: 'not a link' });
+    const request = vi.spyOn(api, 'request');
+    paste(POSTING);
+    expect(screen.getByText(copy.searchPage.box.will.job)).toBeTruthy();
+    expect(box(text.titleLabel).value).toBe('Backend Engineer');
+    expect(box(text.linkLabel).value).toBe(LINK);
+    expect(box(text.companyLabel).value).toBe('');
+    // The box holds the text: it is not asked for again.
+    expect(screen.queryByRole('textbox', { name: text.descriptionLabel })).toBeNull();
+    add();
+    expect(await screen.findByText(text.errors.company)).toBeTruthy();
+    expect(screen.queryByText(text.errors.title)).toBeNull();
+    expect(document.activeElement).toBe(box(text.companyLabel));
+    expect(posted(request)).toEqual([]);
+
+    put(text.companyLabel, 'Acme');
+    add();
+    await waitFor(() =>
+      expect(posted(request)).toEqual([
+        [
+          'POST',
+          '/me/jobs',
+          {
+            title: 'Backend Engineer',
+            companyName: 'Acme',
+            link: LINK,
+            description: `Backend Engineer\n${TEXT}`,
+          },
+        ],
+      ]),
+    );
+  });
+
+  it('a LinkedIn link: never sent to be read; its text and the rest are asked for', async () => {
+    const { api } = renderForm();
+    const request = vi.spyOn(api, 'request');
+    paste(LINK);
+    expect(screen.getByText(copy.searchPage.box.will.unreadable)).toBeTruthy();
+    expect(box(text.linkLabel).value).toBe(LINK);
     add();
     expect(await screen.findByText(text.errors.title)).toBeTruthy();
     expect(screen.getByText(text.errors.company)).toBeTruthy();
     expect(screen.getByText(text.errors.description)).toBeTruthy();
-    expect(screen.getByText(text.errors.link)).toBeTruthy();
     expect(box(text.titleLabel).getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(box(text.titleLabel));
-    expect(await api.request('GET', '/me/matches')).toMatchObject({ jobs: [] });
+    put(text.linkLabel, 'not a link');
+    add();
+    expect(await screen.findByText(text.errors.link)).toBeTruthy();
+    expect(posted(request)).toEqual([]);
+
+    put(text.linkLabel, LINK);
+    put(text.titleLabel, 'Backend Engineer');
+    put(text.companyLabel, 'Acme');
+    put(text.descriptionLabel, TEXT);
+    add();
+    await waitFor(() => expect(posted(request)).toHaveLength(1));
+    expect(posted(request)[0]?.[1]).toBe('/me/jobs');
+    expect(posted(request)[0]?.[2]).toMatchObject({ link: LINK, description: TEXT });
+  });
+
+  it('keeps the link and what was typed when the text is pasted over the link', () => {
+    renderForm();
+    paste(LINK, { company: 'Acme' });
+    paste(`Backend Engineer\n${TEXT}\nPune\nFull time`);
+    expect(box(text.linkLabel).value).toBe(LINK);
+    expect(box(text.companyLabel).value).toBe('Acme');
+    expect(box(text.titleLabel).value).toBe('Backend Engineer');
+  });
+
+  it('says nothing of one job about the next one pasted over it', () => {
+    renderForm();
+    paste(POSTING, { title: 'My title', company: 'Acme' });
+    // An edit of it keeps them.
+    paste(`${POSTING}\nApply by Friday`);
+    expect(box(text.companyLabel).value).toBe('Acme');
+    paste(`Data Analyst\n${'Count what matters, and say it plainly. '.repeat(8)}`);
+    expect(box(text.titleLabel).value).toBe('Data Analyst');
+    expect(box(text.companyLabel).value).toBe('');
+  });
+
+  it('shows markup in a paste as text, never as part of the page', () => {
+    renderForm();
+    const html = `<img src=x onerror="window.hit=1"><script>window.hit=1</script>\n${TEXT.repeat(4)}`;
+    paste(html);
+    expect(find().value).toBe(html);
+    expect(document.querySelector('img, script')).toBeNull();
+    expect('hit' in window).toBe(false);
   });
 
   it('adds the job, follows its saving, then links to it in Matches', async () => {
     const { api } = renderForm();
-    fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT, link: 'linkedin.com/jobs/1' });
+    paste(POSTING, { company: 'Acme' });
     add();
     expect(await screen.findByText(text.saving)).toBeTruthy();
-    expect(box(text.titleLabel)).toHaveProperty('value', '');
+    expect(find().value).toBe('');
+    expect(document.activeElement).toBe(find());
     api.next();
     expect(await screen.findByText('Saved “Backend Engineer”. It’s in Jobs for you.')).toBeTruthy();
     const open = screen.getByRole('link', { name: text.open });
@@ -83,7 +163,7 @@ describe('Add a job you found (#385)', () => {
     const read = vi.spyOn(queries, 'invalidateQueries');
     const matchesReads = () =>
       read.mock.calls.filter(([filter]) => filter?.queryKey?.[0] === matchesKey[0]).length;
-    fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT });
+    paste(POSTING, { company: 'Acme' });
     add();
     expect(await screen.findByText(text.saving)).toBeTruthy();
     api.next();
@@ -93,24 +173,27 @@ describe('Add a job you found (#385)', () => {
     await waitFor(() => expect(matchesReads()).toBe(2));
   });
 
-  it('gives up on a run that stopped moving, and puts the text back', async () => {
+  it('gives up on a run that stopped moving, and puts the box back as it was', async () => {
     // A run made 20 minutes ago that never left the queue.
     const stuck = Date.now() - 20 * 60_000;
     const api = createFakeApi({ delay: 0, crawlMs: 3_600_000, now: () => stuck });
     renderForm(Object.assign(api, { next() {} }));
-    fill({ title: 'Backend Engineer', company: 'Acme', text: TEXT });
+    paste(POSTING, { title: 'Platform Engineer', company: 'Acme' });
     add();
     expect(await screen.findByText(text.failed)).toBeTruthy();
     // Put back just after the message shows.
-    await waitFor(() => expect(box(text.titleLabel)).toHaveProperty('value', 'Backend Engineer'));
+    await waitFor(() => expect(find().value).toBe(POSTING));
+    expect(box(text.titleLabel).value).toBe('Platform Engineer');
+    expect(box(text.companyLabel).value).toBe('Acme');
     expect(screen.getByRole('button', { name: text.submit })).toBeTruthy();
   });
 
-  it('says why the API turned it away', async () => {
+  it('says why the API turned it away, and keeps what was pasted', async () => {
     renderForm();
-    fill({ title: 'Engineer', company: 'Daily limit', text: TEXT });
+    paste(POSTING, { company: 'Daily limit' });
     add();
     expect(await screen.findByText(copy.jobsPage.find.errors.daily)).toBeTruthy();
+    expect(find().value).toBe(POSTING);
   });
 });
 

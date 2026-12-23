@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchesPage } from '../src/components/jobs/matches-page.tsx';
-import { SearchPage, withScheme } from '../src/components/jobs/search-page.tsx';
+import { SearchPage } from '../src/components/jobs/search-page.tsx';
 import { copy } from '../src/copy/index.ts';
 import { ApiError } from '../src/lib/api/client.ts';
 import {
@@ -62,7 +62,8 @@ async function renderPage(api: FakeApi = heldApi()) {
   return { api, queries, invalidate };
 }
 
-const input = () => screen.getByRole('textbox', { name: 'Careers page link' }) as HTMLInputElement;
+const input = () =>
+  screen.getByRole('textbox', { name: copy.searchPage.box.label }) as HTMLTextAreaElement;
 const findJobs = () => fireEvent.click(screen.getByRole('button', { name: 'Find jobs' }));
 function type(value: string) {
   fireEvent.change(input(), { target: { value } });
@@ -91,15 +92,17 @@ describe('Job matches: Find jobs (#49)', () => {
     const { api } = await renderPage();
     const request = vi.spyOn(api, 'request');
     findJobs();
-    expect(fieldError()).toBe('Paste a link to a careers page.');
+    expect(fieldError()).toBe('Paste a link or a job’s text, or type a role.');
     expect(document.activeElement).toBe(input());
     expect(input().getAttribute('aria-invalid')).toBe('true');
 
-    type('not a link');
+    type('ftp://acme.com');
     expect(fieldError()).toBeNull();
     findJobs();
     expect(fieldError()).toBe('This is not a web address your deputy can read.');
+    // A LinkedIn link said to be a careers page: still not one the deputy opens (#851).
     type('linkedin.com/jobs/view/1');
+    fireEvent.click(screen.getByRole('button', { name: 'a careers page' }));
     findJobs();
     expect(fieldError()).toBe('This page needs a sign-in. Your deputy only reads public pages.');
     type('http://localhost/jobs');
@@ -732,11 +735,7 @@ describe('crawl helpers', () => {
     expect(nextCrawlCheck({ data: now, error: new ApiError('offline') }, 5)).toBe(5);
   });
 
-  it('adds https:// only when a link has no scheme, and names a site without www.', () => {
-    expect(withScheme('acme.com/jobs')).toBe('https://acme.com/jobs');
-    expect(withScheme('http://acme.com')).toBe('http://acme.com');
-    expect(withScheme('HTTPS://acme.com')).toBe('HTTPS://acme.com');
-    expect(withScheme('ftp://acme.com')).toBe('ftp://acme.com');
+  it('names a site without www.', () => {
     expect(crawlName({ url: 'https://www.acme.com/jobs' })).toBe('acme.com');
     expect(crawlName({ url: 'not a url' })).toBe('not a url');
   });
@@ -753,8 +752,8 @@ describe('how a link went, in words', () => {
           url: 'https://acme.example.com/jobs',
           status: 'succeeded',
           aiSource: 'none',
-          createdAt: '2026-11-21T00:00:00.000Z',
-          finishedAt: '2026-11-21T00:00:00.000Z',
+          createdAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
           ...over,
         },
       ],
@@ -782,6 +781,17 @@ describe('how a link went, in words', () => {
   ])('%j', async (over, said) => {
     await renderPage(finished(over));
     expect(await screen.findByText(said)).toBeTruthy();
+  });
+
+  it('#851: leaves one that ended more than an hour ago to Earlier searches', async () => {
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const stats = { jobsFound: 1, jobsRelevant: 1 };
+    await renderPage(finished({ stats, createdAt: at(70), finishedAt: at(50) }));
+    expect(await screen.findByText('Done with acme.example.com: 1 job read.')).toBeTruthy();
+    cleanup();
+    await renderPage(finished({ stats, createdAt: at(70), finishedAt: at(65) }));
+    await screen.findByRole('table', { name: 'Earlier searches' });
+    expect(screen.queryByText(/^Done with/)).toBeNull();
   });
 
   it('names the links it reads when it couldn’t read the page', async () => {
@@ -817,48 +827,24 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
   const eyebrowOf = (title: string) =>
     screen.getByRole('heading', { level: 1, name: title }).previousElementSibling?.textContent;
 
-  it('Matches has no eyebrow; Search welcomes a first search, and stays so for the visit', async () => {
-    const api = heldApi();
-    await renderPage(api);
-    // The tab already names Matches.
+  it('neither has an eyebrow, first visit or not: the tab names the page (#851)', async () => {
+    await renderPage(heldApi());
+    await screen.findByText('No searches yet');
     expect(eyebrowOf('The best jobs at each company.')).toBeUndefined();
-    // Search, with no run yet: the large welcome, once a fresh read says so.
-    await waitFor(() => expect(eyebrowOf('Find jobs at a company.')).toBe('Find jobs'));
-    // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
-    expect(screen.queryByText(/careers page or job board/)).toBeNull();
-    // A first search: no jump under the pointer; it stays until the next visit.
-    type('https://boards.greenhouse.io/acme');
-    findJobs();
-    await waitFor(() => expect(input().value).toBe(''));
-    expect(eyebrowOf('Find jobs at a company.')).toBe('Find jobs');
+    expect(eyebrowOf('Find your next job.')).toBeUndefined();
   });
 
-  it('Search is compact on a visit with runs, from the first draw (and never waits)', async () => {
+  it('Find jobs is there at once, before any answer', () => {
     const api = heldApi();
-    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
-    let answer: (() => void) | undefined;
-    const held = new Promise<void>((done) => {
-      answer = done;
-    });
-    const read = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (method === 'GET' && path.startsWith('/me/crawls')) await held;
-      return read(method, path, body);
-    });
+    vi.spyOn(api, 'request').mockImplementation(() => new Promise(() => {}));
     render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
+      <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={api}>
           <SearchPage checkEvery={20} />
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    // Before any answer: the header and Find jobs are there at once, compact.
-    expect(eyebrowOf('Find jobs at a company.')).toBeUndefined();
     expect(input()).toBeTruthy();
-    answer?.();
-    await screen.findByRole('table', { name: 'Your searches' });
-    expect(eyebrowOf('Find jobs at a company.')).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Find jobs' })).toBeTruthy();
   });
 });
