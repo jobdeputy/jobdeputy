@@ -39,10 +39,17 @@ const ON_CONTRACT = new RegExp(`\\b${CONTRACTS}`, 'i');
 const HIRED_AS = all(`(?:${CONTRACTS}|w-?2\\b)`);
 const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|coder)(s?)\b/gi;
 /** "No C2C or 1099", "no freshers": left out, and not asked for. */
+const REFUSED = `(?:${CONTRACTS}|w-?2\\b|${STARTERS})`;
 const RULED_OUT = new RegExp(
-  `,? ?\\b(?:no|not|without) (?:${CONTRACTS}|w-?2\\b|${STARTERS})(?: ?(?:or |/|, ?|and )(?:no )?(?:${CONTRACTS}|w-?2\\b|${STARTERS})(?! only\\b)){0,3}`,
+  `,? ?\\b(?:no|not|non|without)[ -](?:(?:on|for|as) )?(?:an? )?${REFUSED}(?:(?: ?/ ?| or |,? and |, ?)(?:no )?${REFUSED}(?! only\\b)|(?: ?/ ?| or )(?:contract(?:or|ing)?|junior|entry[- ]level)\\b(?! only\\b)){0,3}`,
   'gi',
 );
+/** What may stand on the other side of "or": "part time or freelance", "fresher or experienced". */
+const OTHER_SIDE =
+  '(?:(?:part|full)[- ]time|permanent|remote|hybrid|on-?site|experienced|senior|mid[- ]level)';
+const SIDE_BEFORE = new RegExp(`\\b${OTHER_SIDE}$`, 'i');
+const SIDE_AFTER = new RegExp(`^ ?${OTHER_SIDE}\\b`, 'i');
+const ONLY = /\b(contract|(?:part|full)[- ]time|remote|junior|entry[- ]level) only\b/gi;
 /** Words before "programmer" that name no field: "senior programmer" is a software developer. */
 const NO_FIELD =
   /^(?:\s|,|senior|sr\.?|junior|jr\.?|lead|principal|staff|remote|hybrid|entry[- ]level|contract|looking for|an?\b|jobs? (?:for|as))*$/i;
@@ -79,20 +86,29 @@ export function widened(query: string): string | undefined {
   /** The same, and whether they are asked for: "part time or freelance" leaves the choice open. */
   const takeAsked = (words: RegExp, asked: RegExp): boolean => {
     let isAsked = false;
-    line = line.replace(words, (said: string, before = '', after = '') => {
-      // "Portland OR c2c" is in Oregon.
-      const isOregon = before.trim() === 'OR';
-      const isChoice = (!isOregon && /or|\//i.test(before)) || /or|\//i.test(after);
-      if (asked.test(said) && !isChoice) isAsked = true;
-      if (isOregon) return before;
-      return before && after ? after : ' ';
-    });
+    line = line.replace(
+      words,
+      (said: string, before = '', after = '', at: number, whole: string) => {
+        // "Portland OR c2c" is in Oregon.
+        const isOregon = before.trim() === 'OR' && /[a-z]/.test(whole);
+        const joined = isOregon ? '' : before;
+        const isKnown =
+          (!joined || SIDE_BEFORE.test(whole.slice(0, at))) &&
+          (!after || SIDE_AFTER.test(whole.slice(at + said.length)));
+        // "Data analyst or graduate engineer" is two jobs: as typed.
+        if (!isKnown) return said;
+        if (asked.test(said) && !/or|\//i.test(joined + after)) isAsked = true;
+        if (isOregon) return before;
+        return joined && after ? after : ' ';
+      },
+    );
     return isAsked;
   };
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
-  for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   take(RULED_OUT);
+  for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
+  line = line.replace(ONLY, '$1');
   const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
   const isContract = takeAsked(HIRED_AS, ON_CONTRACT);
   if (!OTHER_TRADE.test(line)) {
