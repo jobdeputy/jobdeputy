@@ -3158,6 +3158,21 @@ describe('a reclassify visit (#380)', () => {
     return [...first.jobs.values()];
   };
 
+  it('removes the mark of a launch that is over, as a list visit does (#974)', async () => {
+    const launched = { ...ON, launched: { fields: ['it'], countries: ['GB'] } } as CatalogSwitches;
+    const ended = async (switches: CatalogSwitches) => {
+      const w = world({
+        switches,
+        jobs: await stored(['1']),
+        board: { visit: reclassify, launchedFor: 'it:GB' },
+      });
+      await w.run();
+      return w.calls.ended[0];
+    };
+    expect(await ended(ON)).toMatchObject({ launchedFor: null });
+    expect(await ended(launched)).not.toHaveProperty('launchedFor');
+  });
+
   it('writes only the jobs whose result changed, with no request and no change to the board’s schedule', async () => {
     const classified = await stored(['1', '2', '3']);
     // Job 1 was read by an older classifier; 2 and 3 read as they are stored.
