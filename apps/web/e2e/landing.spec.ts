@@ -257,6 +257,24 @@ test.describe('landing page', () => {
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
+  test('nothing in a moving strip blurs what is behind it (#778)', async ({ page }) => {
+    // A backdrop blur on each of the companies strip's 18 sliding cards was re-blurred every
+    // frame: on CI's iPhone the landing never drew a frame, and every tap there timed out.
+    const strips = page.locator('[class*="group/marquee"]');
+    await expect(strips.first()).toBeAttached();
+    const blurred = await strips.evaluateAll((els) =>
+      els
+        .flatMap((strip) => [...strip.querySelectorAll('*')])
+        .filter((el) => {
+          const style = getComputedStyle(el);
+          const value = style.backdropFilter || style.getPropertyValue('-webkit-backdrop-filter');
+          return Boolean(value) && value !== 'none';
+        })
+        .map((el) => el.className.toString().slice(0, 60)),
+    );
+    expect(blurred).toEqual([]);
+  });
+
   test('motion load: only what is on screen moves (washes, strips, tool runs)', async ({
     page,
   }) => {

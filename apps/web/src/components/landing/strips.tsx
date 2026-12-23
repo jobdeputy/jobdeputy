@@ -85,7 +85,7 @@ export function CompaniesStrip() {
             key: company,
             // A role the deputy kept: the company, the role, how well it fits and when.
             content: (
-              <span className="grid min-w-[13rem] gap-1.5 rounded-2xl border border-line-soft bg-white/85 px-4 py-2.5 shadow-sm backdrop-blur-sm">
+              <span className="grid min-w-[13rem] gap-1.5 rounded-2xl border border-line-soft bg-white px-4 py-2.5 shadow-sm">
                 <span className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2 text-ink">
                     {logo && <LogoMark logo={logo} className="size-4" />}

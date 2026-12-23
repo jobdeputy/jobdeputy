@@ -30,7 +30,10 @@ test('frame probe', async ({ browser }, info) => {
   test.setTimeout(300_000);
   const lines: string[] = [];
   for (const [name, css] of VARIANTS) {
-    const context = await browser.newContext({ ...info.project.use, bypassCSP: true });
+    const context = await browser.newContext({
+      ...(info.project.use as Parameters<typeof browser.newContext>[0]),
+      bypassCSP: true,
+    });
     const page = await context.newPage();
     if (css) {
       await page.addInitScript((rule) => {
