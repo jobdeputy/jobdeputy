@@ -924,6 +924,11 @@ it.each([
 it('reads no developer in "business dev" (#961)', () => {
   for (const typed of ['business dev or product manager', 'product dev or data analyst'])
     expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  // Said once for both, in full: a "product dev" may be in development.
+  expect(readWish('product or frontend dev', ['US']).call.titles).toEqual([
+    'product developer',
+    'frontend dev',
+  ]);
   // A grade is kept.
   expect(readWish('SDE1 or data engineer', ['US']).call.titles).toEqual(['SDE1', 'data engineer']);
   expect(readWish('java dev or data analyst', ['US']).call.titles).toEqual([

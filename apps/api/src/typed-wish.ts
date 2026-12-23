@@ -90,7 +90,7 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   if (parts.length < 2 || parts.length > 5) return undefined;
   const [, , , lastWho, lastShort] = parts.at(-1) ?? [];
   // "Backend or SRE": who does both is an engineer.
-  const shared = lastWho ?? (lastShort ? 'engineer' : undefined);
+  const shared = lastWho?.replace(/^dev$/i, 'developer') ?? (lastShort ? 'engineer' : undefined);
   if (shared === undefined) return undefined;
   const titles = parts.flatMap((part) => {
     if (!part) return [];
