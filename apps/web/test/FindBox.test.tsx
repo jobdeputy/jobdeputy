@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchPage } from '../src/components/jobs/search-page.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
-import { ApiContext } from '../src/lib/api/index.ts';
+import { ApiContext, ApiError } from '../src/lib/api/index.ts';
 
 afterEach(cleanup);
 
@@ -36,6 +36,55 @@ const pressed = () =>
     .map((button) => button.textContent);
 const posts = (request: { mock: { calls: unknown[][] } }) =>
   request.mock.calls.filter(([method]) => method === 'POST');
+const asks = (request: { mock: { calls: unknown[][] } }) =>
+  request.mock.calls.map(([, path]) => String(path)).filter((p) => p.startsWith('/me/open-jobs'));
+
+/** #875: what 23 open jobs of the fake's are headed. */
+const TITLE = '23 open jobs for “site reliability engineer”';
+const JOB = {
+  title: 'Nurse',
+  companyName: 'Tailspin Toys',
+  jobUrl: 'https://jobs.lever.co/x/1',
+  locations: ['Seattle, WA'],
+};
+const APPLIED = { title: 'Midwife', jobUrl: 'https://jobs.lever.co/x/3' };
+
+/** A senior level saved, and these places. */
+const saveLevel = (api: FakeApi, locations: object[] = []) =>
+  api.request('PUT', '/me/preferences/search', {
+    version: 0,
+    locations,
+    workplace: [],
+    employmentTypes: [],
+    seniority: ['senior'],
+    excludeKeywords: [],
+  });
+
+/** "nurse" searched, the API giving `answer` (and the person having these jobs). */
+async function answering(
+  answer: () => object,
+  { matches = [], applications = [] }: { matches?: object[]; applications?: object[] } = {},
+) {
+  const api = await open();
+  const read = api.request.bind(api);
+  const mine = (jobs: { jobUrl?: string; locations?: string[] }[]) =>
+    jobs.map((job) => ({
+      ...job,
+      jobId: job.jobUrl,
+      companyKey: 'x',
+      locations: job.locations?.map((place) => ({ text: place })),
+    }));
+  vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+    if (path.startsWith('/me/open-jobs')) return answer() as never;
+    if (path === '/me/matches' && matches.length > 0) return { jobs: mine(matches) } as never;
+    if (path.startsWith('/me/applications') && applications.length > 0) {
+      return { jobs: mine(applications) } as never;
+    }
+    return read(method, path, body);
+  });
+  type('nurse');
+  press('Show open jobs');
+}
 
 describe('Find jobs’ one box (#851)', () => {
   it('says what it will do with each thing, in a live region, before anything is sent', async () => {
@@ -99,23 +148,23 @@ describe('Find jobs’ one box (#851)', () => {
     await waitFor(() => expect(posts(request)).toHaveLength(1));
   });
 
-  it('a role: where roles are set, and the open jobs that fit them, each to keep', async () => {
+  it('a role: searches the open jobs by the words typed, each to keep', async () => {
     const api = await open();
     const request = vi.spyOn(api, 'request');
-    type('site reliability engineer');
+    type('  site   reliability engineer ');
     press('Show open jobs');
-    const way = screen.getByRole('link', { name: 'what you are looking for' });
-    expect(way.getAttribute('href')).toBe('/profile#preferences');
-    expect(way.closest('p')?.textContent).toBe('To search by role, set what you are looking for.');
-    const jobs = within(await screen.findByRole('region', { name: 'Open jobs that fit' }));
-    // Not passed off as an answer to the words typed.
-    expect(jobs.getByText(text.role.jobsLine)).toBeTruthy();
-    expect(jobs.getAllByRole('listitem')).toHaveLength(3);
-    // The words stay in the browser.
-    expect(JSON.stringify(request.mock.calls)).not.toContain('reliability');
+    const jobs = within(await screen.findByRole('region', { name: TITLE }));
+    // Read out when it comes: how many, in the box's live region.
+    expect(screen.getByRole('heading', { name: TITLE }).closest('[role="status"]')).toBeTruthy();
+    expect(jobs.getAllByRole('listitem')).toHaveLength(20);
+    // The words go to that one call and nowhere else.
+    expect(request.mock.calls.filter((call) => JSON.stringify(call).includes('reliab'))).toEqual([
+      ['GET', '/me/open-jobs?query=site+reliability+engineer'],
+    ]);
+    expect(request.mock.calls.some(([, path]) => path === '/me/first-jobs')).toBe(false);
 
     const keep = jobs.getByRole('button', {
-      name: 'Keep this job: Backend engineer at Tailspin Toys',
+      name: 'Keep this job: Site reliability engineer at Tailspin Toys',
     });
     keep.focus();
     fireEvent.click(keep);
@@ -128,43 +177,206 @@ describe('Find jobs’ one box (#851)', () => {
         ],
       ]),
     );
-    // Its search shows under the box, as any search's.
+    // Its search shows under the box, as any search's; without the job in it, its row says so.
     expect(await screen.findByText(/^Done with jobs\.lever\.co/)).toBeTruthy();
+    const row = keep.closest('li') as HTMLElement;
+    expect(await within(row).findByText(/^Site reliability engineer wasn’t kept/)).toBeTruthy();
   });
 
-  it('says so when no open job fits, and asks for none without a job title', async () => {
+  it('More follows the next page, the focus on its first job, then goes', async () => {
     const api = await open();
-    const read = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) =>
-      path === '/me/first-jobs' ? { jobs: [] } : read(method, path, body),
+    const request = vi.spyOn(api, 'request');
+    type('site reliability engineer');
+    press('Show open jobs');
+    const jobs = within(await screen.findByRole('region', { name: TITLE }));
+    expect(jobs.getByText('20 of 23 shown').getAttribute('role')).toBe('status');
+    press('More open jobs');
+    expect(await jobs.findByText('23 of 23 shown')).toBeTruthy();
+    const rows = jobs.getAllByRole('listitem');
+    expect(rows).toHaveLength(23);
+    expect(rows[20]?.contains(document.activeElement)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'More open jobs' })).toBeNull();
+    expect(asks(request)).toEqual([
+      '/me/open-jobs?query=site+reliability+engineer',
+      '/me/open-jobs?query=site+reliability+engineer&offset=20',
+    ]);
+  });
+
+  it('a More that fails keeps the jobs shown, and can be pressed again', async () => {
+    const page = { jobs: [JOB], total: 2, nextOffset: 20 };
+    let answer: () => object = () => page;
+    await answering(() => answer());
+    await screen.findByRole('region', { name: '2 open jobs for “nurse”' });
+    answer = () => {
+      throw new ApiError('server', { status: 503, code: 'catalog-unavailable' });
+    };
+    press('More open jobs');
+    expect((await screen.findByText(text.role.moreFailed)).getAttribute('role')).toBe('alert');
+    expect(screen.getAllByRole('button', { name: /^Keep this job/ })).toHaveLength(1);
+    answer = () => {
+      throw new ApiError('too-many', { status: 429, retryAfterSeconds: 40 });
+    };
+    press('More open jobs');
+    expect(
+      await screen.findByText('Too many searches for now. Try again in 40 seconds.'),
+    ).toBeTruthy();
+    // The same job in both pages (the jobs held changed meanwhile) shows once.
+    answer = () => ({ jobs: [JOB, { ...JOB, jobUrl: `${JOB.jobUrl}9` }], total: 2 });
+    press('More open jobs');
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^Keep this job/ })).toHaveLength(2),
     );
-    type('nurse');
-    press('Show open jobs');
-    expect(await screen.findByText(text.role.none)).toBeTruthy();
-    cleanup();
-    const bare = await open({ role: false });
-    const request = vi.spyOn(bare, 'request');
-    type('nurse');
-    press('Show open jobs');
-    expect(screen.getByRole('link', { name: 'what you are looking for' })).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(request.mock.calls.some(([, path]) => path === '/me/first-jobs')).toBe(false);
   });
 
-  it('never offers a job already kept', async () => {
+  it('names the saved filters used, and where they are changed', async () => {
+    await answering(() => ({
+      jobs: [JOB],
+      total: 1,
+      partial: true,
+      savedFilters: { countries: ['US'], workplace: ['remote'], levels: ['senior'] },
+    }));
+    expect(await screen.findByRole('heading', { name: '1 open job for “nurse”' })).toBeTruthy();
+    const line = screen.getByText(/^Using your saved filters: Remote, United States, senior\./);
+    const way = within(line).getByRole('link', { name: 'Change them' });
+    expect(way.getAttribute('href')).toBe('/profile#preferences');
+    expect(screen.getByText(text.role.partial)).toBeTruthy();
+    // One page: nothing more to say.
+    expect(screen.queryByText(/ shown$/)).toBeNull();
+  });
+
+  it('says what was read out of the words, before the saved filters still used (#890)', async () => {
     const api = await open();
-    const read = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      const answer = await read<Record<string, unknown>>(method, path, body);
-      if (path !== '/me/matches') return answer as never;
-      const mine = { title: 'Backend Engineer', companyName: 'Tailspin Toys', companyKey: 'x' };
-      return { ...answer, jobs: [{ ...mine, jobId: 'a', locations: [] }] } as never;
+    await saveLevel(api);
+    const request = vi.spyOn(api, 'request');
+    type('remote data analyst');
+    press('Show open jobs');
+    // The count keeps the words as typed, and they are sent as typed.
+    const count = await screen.findByRole('heading', {
+      name: '23 open jobs for “remote data analyst”',
     });
+    expect(asks(request)).toEqual(['/me/open-jobs?query=remote+data+analyst']);
+    const read = screen.getByText('Read as: Remote');
+    const saved = screen.getByText(/^Using your saved filters: senior\./);
+    expect(read.closest('[role="status"]')).toBeTruthy();
+    for (const [a, b] of [
+      [count, read],
+      [read, saved],
+    ] as const) {
+      expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('a place typed replaces the saved ones: with nothing saved used, no line for it (#890)', async () => {
+    const api = await open();
+    await saveLevel(api, [{ city: 'Austin', region: 'TX', country: 'US' }]);
+    type('data analyst');
+    press('Show open jobs');
+    expect(
+      await screen.findByText(/^Using your saved filters: Austin \(TX\), senior\./),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Read as/)).toBeNull();
+    type('data analyst in Seattle');
+    press('Show open jobs');
+    expect(await screen.findByText('Read as: Seattle')).toBeTruthy();
+    expect(screen.getByText(/^Using your saved filters: senior\./)).toBeTruthy();
+    type('junior data analyst in Seattle');
+    press('Show open jobs');
+    expect(await screen.findByText('Read as: Junior · Seattle')).toBeTruthy();
+    expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Change them' })).toBeNull();
+  });
+
+  it('no line about filters when none was used', async () => {
+    await answering(() => ({ jobs: [JOB], total: 1 }));
+    await screen.findByRole('heading', { name: '1 open job for “nurse”' });
+    expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
+  });
+
+  it('nothing found: says so, with two ways on', async () => {
+    await open();
     type('nurse');
     press('Show open jobs');
-    const jobs = within(await screen.findByRole('region', { name: 'Open jobs that fit' }));
-    expect(jobs.getAllByRole('listitem')).toHaveLength(2);
-    expect(jobs.queryByText('Tailspin Toys', { exact: false })).toBeNull();
+    const line = await screen.findByText(
+      'No open jobs for “nurse” right now. Try other words, or paste a company’s careers page.',
+    );
+    expect(line.closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Keep this job/ })).toBeNull();
+  });
+
+  it.each([
+    ['a minute limit', 'Too many searches for now. Try again in 40 seconds.'],
+    ['a daily limit', 'You’ve reached today’s limit for searching by role. It resets tomorrow.'],
+    ['unavailable', 'That didn’t go through. Try again in a moment.'],
+  ])('refused (%s): says why, and the same words can be sent again', async (words, line) => {
+    const api = await open();
+    const request = vi.spyOn(api, 'request');
+    type(words);
+    press('Show open jobs');
+    expect((await screen.findByText(line)).getAttribute('role')).toBe('alert');
+    // Never sent again by itself: each search counts.
+    expect(asks(request)).toHaveLength(1);
+    press('Show open jobs');
+    await waitFor(() => expect(asks(request)).toHaveLength(2));
+    expect(await screen.findByText(line)).toBeTruthy();
+    // What was said goes once something else is typed.
+    type('unavailable, daily limit');
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it('offline: says it didn’t go through, rather than waiting without a word', async () => {
+    await open();
+    await screen.findByText(text.runs.emptyTitle);
+    onlineManager.setOnline(false);
+    try {
+      type('unavailable');
+      press('Show open jobs');
+      expect(await screen.findByText(copy.jobsPage.find.errors.tryLater)).toBeTruthy();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('words the API would refuse: a long text said to be a role isn’t sent, a 400 is said', async () => {
+    const api = await open();
+    const request = vi.spyOn(api, 'request');
+    type('a job posting '.repeat(20));
+    press('a role');
+    press('Show open jobs');
+    expect(screen.getByText(text.role.errors.words)).toBeTruthy();
+    expect(box().getAttribute('aria-invalid')).toBe('true');
+    expect(asks(request)).toEqual([]);
+    cleanup();
+    await answering(() => {
+      throw new ApiError('invalid', { status: 400 });
+    });
+    expect(await screen.findByText(text.role.errors.words)).toBeTruthy();
+  });
+
+  it('shows a posting’s words as text, never as HTML', async () => {
+    const title = '<img src=x onerror=alert(1)> Nurse';
+    await answering(() => ({ jobs: [{ ...JOB, title }], total: 1 }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('marks the jobs the person has, not one of the same title in another city', async () => {
+    const other = (jobUrl: string, locations: string[]) => ({ ...JOB, jobUrl, locations });
+    await answering(
+      () => ({
+        jobs: [JOB, other('https://jobs.lever.co/x/2', ['Austin, TX']), { ...JOB, ...APPLIED }],
+        total: 3,
+      }),
+      {
+        matches: [{ ...JOB, jobUrl: 'https://jobs.lever.co/x/another-way', status: 'new' }],
+        applications: [{ ...JOB, ...APPLIED, status: 'applied' }],
+      },
+    );
+    const kept = await screen.findByRole('button', { name: 'Kept: Nurse at Tailspin Toys' });
+    expect(kept.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Applied: Midwife at Tailspin Toys' })).toBeTruthy();
+    expect(
+      screen.getAllByRole('button', { name: 'Keep this job: Nurse at Tailspin Toys' }),
+    ).toHaveLength(1);
   });
 
   it('says a job is kept once Jobs for you has it, the focus still on its button', async () => {
@@ -178,10 +390,10 @@ describe('Find jobs’ one box (#851)', () => {
       const mine = { title: 'Backend engineer', companyName: 'Tailspin Toys', companyKey: 'x' };
       return { ...answer, jobs: [{ ...mine, jobId: 'a', locations: [] }] } as never;
     });
-    type('nurse');
+    type('backend engineer');
     press('Show open jobs');
     const keep = await screen.findByRole('button', {
-      name: /^Keep this job: .* at Tailspin Toys$/,
+      name: 'Keep this job: Backend engineer at Tailspin Toys',
     });
     keep.focus();
     fireEvent.click(keep);
@@ -190,6 +402,26 @@ describe('Find jobs’ one box (#851)', () => {
     });
     expect(kept).toBe(keep);
     expect(document.activeElement).toBe(kept);
+    const row = within(keep.closest('li') as HTMLElement);
+    expect(row.getByRole('alert').textContent).toBe('');
+  });
+
+  it('says in the job’s own row why it wasn’t kept', async () => {
+    const api = await open();
+    const read = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method !== 'POST') return read(method, path, body);
+      throw new ApiError('too-many', { status: 429, code: 'daily-limit-reached' });
+    });
+    type('backend engineer');
+    press('Show open jobs');
+    const keep = await screen.findByRole('button', {
+      name: 'Keep this job: Backend engineer at Tailspin Toys',
+    });
+    fireEvent.click(keep);
+    const row = within(keep.closest('li') as HTMLElement);
+    const why = await row.findByText(copy.jobsPage.find.errors.daily);
+    expect(why.getAttribute('role')).toBe('alert');
   });
 
   it('Earlier searches starts closed, under the box', async () => {

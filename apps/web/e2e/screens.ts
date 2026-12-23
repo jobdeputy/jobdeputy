@@ -290,19 +290,36 @@ export const SCREENS: Screen[] = [
     steps: toLargeEmployers,
   },
   // #851: what the one box says of each thing put in it, before anything is sent: a careers page, a
-  // job's text (what is missing asked for), a LinkedIn link, words it can't tell; then a role's
-  // open jobs, and Earlier searches opened.
+  // job's text (what is missing asked for), a LinkedIn link, words it can't tell; then Earlier
+  // searches opened.
   { name: 'search-page-link', path: '/', open: 'Get started free', still: true, steps: toPageLink },
   { name: 'search-job-text', path: '/', open: 'Get started free', still: true, steps: toJobText },
   { name: 'search-linkedin', path: '/', open: 'Get started free', still: true, steps: toLinkedIn },
   { name: 'search-unclear', path: '/', open: 'Get started free', still: true, steps: toUnclear },
-  { name: 'search-role', path: '/', open: 'Get started free', still: true, steps: toRole },
   {
     name: 'search-earlier',
     path: '/',
     open: 'Get started free',
     still: true,
     steps: toEarlierSearches,
+  },
+  // #875: a role searched by the words typed: the open jobs found, none found, and a limit reached.
+  { name: 'search-role-jobs', path: '/', open: 'Get started free', still: true, steps: toRoleJobs },
+  { name: 'search-role-none', path: '/', open: 'Get started free', still: true, steps: toRoleNone },
+  // #890: a whole wish in one line: what was read out of it.
+  {
+    name: 'search-role-understood',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toRoleUnderstood,
+  },
+  {
+    name: 'search-role-limit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toRoleLimit,
   },
   // #498 part 2: a Workday link in Find jobs, not read until #503: the reason, and the
   // employer's own search instead.
@@ -1933,16 +1950,39 @@ async function toUnclear(page: Page) {
   await page.getByText(/^Your deputy can’t tell what this is/).waitFor();
 }
 
-/** #851: a role typed: where roles are set, and the open jobs that fit them. */
-async function toRole(page: Page) {
+/** #875: a role typed in the box, its search sent. */
+async function searchRole(page: Page, words: string) {
   await toSearch(page);
-  await findBox(page).fill('site reliability engineer');
+  await findBox(page).fill(words);
   await page.getByRole('button', { name: 'Show open jobs' }).click();
+}
+
+/** #875: the open jobs found for the words typed, the first page of them. */
+async function toRoleJobs(page: Page) {
+  await searchRole(page, 'site reliability engineer');
+  await page.getByText('20 of 23 shown').waitFor();
+}
+
+/** #875: no open job for the words typed. */
+async function toRoleNone(page: Page) {
+  await searchRole(page, 'nurse');
+  await page.getByText(/^No open jobs for “nurse” right now/).waitFor();
+}
+
+/** #890: a whole wish typed in one line, each kind of thing read out of it. */
+async function toRoleUnderstood(page: Page) {
+  await searchRole(page, 'hybrid mid level contract data analyst in Seattle with visa sponsorship');
   await page
-    .getByRole('region', { name: 'Open jobs that fit' })
-    .getByRole('button', { name: /^Keep this job: / })
-    .first()
+    .getByText('Read as: Hybrid · Mid-level · Contract · Seattle · Sponsors visas')
     .waitFor();
+  await page.getByText('20 of 23 shown').waitFor();
+}
+
+/** #875: the day's searches by words are used up. */
+async function toRoleLimit(page: Page) {
+  // The fake API answers these words with the day's limit.
+  await searchRole(page, 'daily limit engineer');
+  await page.getByText(/^You’ve reached today’s limit for searching by role/).waitFor();
 }
 
 /** #851: Earlier searches opened after a run. */

@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { savedFiltersText, understoodText } from '../src/components/jobs/saved-filters.ts';
+import type { SavedFilters, Understood } from '../src/lib/api/open-jobs.ts';
+
+describe('the saved filters a search used, in words (#875)', () => {
+  it.each<[string, SavedFilters | undefined, string | undefined]>([
+    ['none given', undefined, undefined],
+    ['nothing in it', {}, undefined],
+    [
+      'the usual three',
+      { countries: ['US'], workplace: ['remote'], levels: ['senior'] },
+      'Remote, United States, senior',
+    ],
+    ['a country saved as a place, once', { countries: ['US'], places: ['US'] }, 'United States'],
+    [
+      'cities, without the country they narrow',
+      { countries: ['US', 'GB'], places: ['Austin, TX, US', 'London, GB'] },
+      'Austin (TX), London',
+    ],
+    [
+      'a city, and the whole of another country',
+      { countries: ['GB', 'IN'], places: ['London, GB', 'IN'] },
+      'London, India',
+    ],
+    [
+      'many places: the first three, the rest counted',
+      { places: ['Pune, IN', 'Delhi, IN', 'Kochi, IN', 'Goa, IN', 'Surat, IN'] },
+      'Pune, Delhi, Kochi, 2 more places',
+    ],
+    ['one more place', { places: ['A, IN', 'B, IN', 'C, IN', 'D, IN'] }, 'A, B, C, 1 more place'],
+    [
+      'where and how',
+      { workplace: ['hybrid', 'onsite'], employmentTypes: ['full_time', 'contract'] },
+      'Hybrid, On-site, full-time, contract',
+    ],
+    ['levels', { levels: ['mid', 'lead'] }, 'mid-level, lead'],
+    [
+      'the lowest pay',
+      { minPay: { amount: 120000, currency: 'USD', period: 'year' } },
+      'pay from 120,000 USD a year',
+    ],
+    ['sponsors only', { sponsorsOnly: true }, 'sponsors visas'],
+    [
+      'words left out',
+      { excludeWords: ['crypto', 'sales', 'casino', 'night', 'intern'] },
+      'without “crypto”, without “sales”, without “casino”, 2 more words left out',
+    ],
+    [
+      'a value newer than this page, as it is',
+      { countries: ['??'], workplace: ['orbit'], levels: ['wizard'] },
+      'orbit, ??, wizard',
+    ],
+  ])('%s', (_, saved, words) => {
+    expect(savedFiltersText(saved)).toBe(words);
+  });
+});
+
+describe('what was read out of the words typed, in words (#890)', () => {
+  it.each<[string, Understood | undefined, string | undefined]>([
+    ['none given', undefined, undefined],
+    ['nothing in it', {}, undefined],
+    ['remote', { remote: true }, 'Remote'],
+    ['hybrid', { workplace: 'hybrid' }, 'Hybrid'],
+    ['on site', { workplace: 'onsite' }, 'On-site'],
+    ['a level', { level: 'junior' }, 'Junior'],
+    ['the middle level', { level: 'mid' }, 'Mid-level'],
+    ['full time', { employmentType: 'full_time' }, 'Full-time'],
+    ['part time', { employmentType: 'part_time' }, 'Part-time'],
+    ['a contract', { employmentType: 'contract' }, 'Contract'],
+    ['a place, as given', { place: 'Bay Area' }, 'Bay Area'],
+    ['sponsorship', { sponsor: 'sponsors' }, 'Sponsors visas'],
+    [
+      'all, always in one order',
+      { sponsor: 'sponsors', place: 'Seattle', level: 'junior', remote: true },
+      'Remote · Junior · Seattle · Sponsors visas',
+    ],
+    [
+      'the same with the newer parts (#900)',
+      {
+        sponsor: 'sponsors',
+        place: 'Seattle',
+        employmentType: 'contract',
+        level: 'mid',
+        workplace: 'hybrid',
+      },
+      'Hybrid · Mid-level · Contract · Seattle · Sponsors visas',
+    ],
+    [
+      'values newer than this page, left out',
+      { workplace: 'orbit', level: 'wizard', employmentType: 'gig', sponsor: 'not_wont' },
+      undefined,
+    ],
+  ])('%s', (_, read, words) => {
+    expect(understoodText(read)).toBe(words);
+  });
+
+  it('a field newer than this page changes nothing', () => {
+    const newer = { query: 'data analyst', posted: 'week' };
+    expect(understoodText({ ...newer, level: 'mid', place: 'Seattle' })).toBe(
+      'Mid-level · Seattle',
+    );
+    expect(understoodText(newer as Understood)).toBeUndefined();
+  });
+});

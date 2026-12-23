@@ -78,11 +78,25 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
   await press(page, 'Add the job');
   await serverWork(page, page.getByText('Saved “Data Engineer”. It’s in Jobs for you.'));
 
-  // A role: the open jobs that fit, one kept.
-  await findBox(page).fill('nurse');
+  // A role: the open jobs for the words typed, a page at a time, one kept.
+  await findBox(page).fill('data engineer');
+  await expect(
+    page.getByText('Looks like a role: your deputy will search the open jobs it already holds.'),
+  ).toBeVisible();
   await findBox(page).press('Enter');
-  await expect(page.getByText('To search by role, set what you are looking for.')).toBeVisible();
-  const jobs = page.getByRole('region', { name: 'Open jobs that fit' });
+  const jobs = page.getByRole('region', { name: '23 open jobs for “data engineer”' });
+  await expect(jobs.getByRole('listitem')).toHaveCount(20);
+  await expect(page.getByText(/^Using your saved filters: /)).toBeVisible();
+  await jobs.getByRole('button', { name: 'More open jobs' }).click();
+  await expect(jobs.getByText('23 of 23 shown')).toBeVisible();
+  await expect(jobs.getByRole('listitem')).toHaveCount(23);
+  // The focus goes on to the first new job, in view and above a phone's menu bar.
+  const next = jobs.getByRole('listitem').nth(20).getByRole('link');
+  await expect(next).toBeFocused();
+  await expect(async () => {
+    const box = await next.boundingBox();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((await viewEnd(page)) + 1);
+  }).toPass({ timeout: 10_000 });
   await jobs.getByRole('button', { name: /^Keep this job: .* at Tailspin Toys$/ }).click();
   await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
 
@@ -91,9 +105,28 @@ test('a careers page is read, a job’s text is kept, a role shows open jobs', a
   await expect(page.locator('#runs tbody tr')).toHaveCount(2);
 });
 
-test('what you are looking for opens Profile at the job titles', async ({ page }) => {
-  await show(page, 'search-role');
-  await page.getByRole('link', { name: 'what you are looking for' }).click();
+test('a whole wish in one line: what was read out of it, and the saved filters left', async ({
+  page,
+}) => {
+  await show(page, 'search-role-understood');
+  // The words stay as typed; every saved filter's kind was typed, so none is named.
+  await expect(
+    page.getByRole('heading', {
+      name: /for “hybrid mid level contract data analyst in Seattle with visa/,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText(/^Using your saved filters/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Change them' })).toHaveCount(0);
+
+  await findBox(page).fill('remote data analyst');
+  await press(page, 'Show open jobs');
+  await expect(page.getByText('Read as: Remote', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Using your saved filters: United States/)).toBeVisible();
+});
+
+test('Change them opens Profile at the Job preferences', async ({ page }) => {
+  await show(page, 'search-role-jobs');
+  await page.getByRole('link', { name: 'Change them' }).click();
   await expect(page).toHaveURL(/\/profile#preferences$/);
   const titles = page.getByRole('button', { name: 'Edit Target roles' });
   await expect(titles).toBeInViewport({ ratio: 1 });
@@ -124,6 +157,22 @@ test('the end of the page, and of a job’s text, is above a phone’s menu bar'
   await page.locator('#runs summary').click({ trial: true });
 });
 
+test('the last of a role’s jobs, and More, end above a phone’s menu bar', async ({ page }) => {
+  await show(page, 'search-role-jobs');
+  const jobs = page.getByRole('region', { name: /^23 open jobs for/ });
+  const more = jobs.getByRole('button', { name: 'More open jobs' });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await more.focus();
+  await expect(async () => {
+    const end = await viewEnd(page);
+    for (const each of [jobs.getByRole('listitem').last(), more]) {
+      const box = await each.boundingBox();
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(end + 1);
+    }
+  }).toPass({ timeout: 10_000 });
+  await more.click({ trial: true });
+});
+
 test('a wrong guess costs one tap', async ({ page }) => {
   await show(page, 'search-unclear');
   await expect(page.getByRole('button', { name: 'a careers page' })).toHaveAttribute(
@@ -138,7 +187,15 @@ test('a wrong guess costs one tap', async ({ page }) => {
   await serverWork(page, page.getByText(/^Done with acme\.com/));
 });
 
-for (const name of ['search', 'search-page-link', 'search-linkedin', 'search-role']) {
+for (const name of [
+  'search',
+  'search-page-link',
+  'search-linkedin',
+  'search-role-jobs',
+  'search-role-none',
+  'search-role-understood',
+  'search-role-limit',
+]) {
   test(`${name}: accessible, and never wider than the screen, at 200% too`, async ({ page }) => {
     await show(page, name);
     await expectNoAccessibilityViolations(page);

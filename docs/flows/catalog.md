@@ -387,7 +387,6 @@ sequenceDiagram
 
 - **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
 - **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
-- **Also on Find jobs (#851):** a role typed in its box shows the same list, less the jobs in Matches or on the first page of applications (so a person who has applied sees it there). It is for the job titles saved: the words typed are not sent, since no route the web app may call searches by them.
 - **Also on Today (#855):** in the room its New jobs that fit has left (five in all), less the jobs in Matches or in Applications.
 - **It saves nothing.** Keep this job starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.
 - **Its rights** (`apps/api/src/first-jobs.ts`, a function of its own): the reads above, the catalog's switches and the limits. Its only write is the count of a typed search (below).
@@ -401,6 +400,7 @@ sequenceDiagram
 - **The answer:** `jobs` (the items of `GET /me/first-jobs`), `total`, `nextOffset` when there are more, `savedFilters` (the saved ones used), `countries`, and `partial` when some files could not be read. Nothing found, or no country known: an empty list.
 - **Limits:** one connected assistant's calls a minute and a day, by tier and cost mode, counted under `web-search` in `usage`, apart from any assistant's. It doesn't count as one of the day's searches: no employer's site is asked and no model is called. Past a limit: 429 with `Retry-After` (`too-many-searches`, `daily-search-limit-reached`).
 - **Where the words go:** to this search and nowhere else. They are neither stored nor logged.
+- **On the page:** Find jobs' box (#851) sends them when *Show open jobs* is pressed, as this one call to JobDeputy's own API (`apps/web/src/lib/api/open-jobs.ts`). It shows how many there are, what was read out of the words (`understood`: "Read as: Remote · Junior · Seattle"), the saved filters used with a link to Profile's Job preferences, and the jobs, each with *Keep this job*; one in Matches or on the first page of applications says so instead. *More* asks for `nextOffset`. Every call counts, so none is sent again by itself. A posting's words are shown as text, never as HTML.
 
 ## Jobs people bring themselves
 

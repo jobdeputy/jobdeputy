@@ -1,6 +1,6 @@
-import { refusalText } from '@/components/setup/parts.tsx';
-import { copy } from '@/copy/index.ts';
-import { ApiError } from '@/lib/api/index.ts';
+import { refusalText, waitText } from '@/components/setup/parts.tsx';
+import { copy, fill } from '@/copy/index.ts';
+import { ApiError, DEFAULT_RETRY_AFTER_SECONDS } from '@/lib/api/index.ts';
 
 const text = copy.jobsPage;
 
@@ -26,4 +26,19 @@ export function refusal(failure: unknown): string {
     }
   }
   return refusalText(failure);
+}
+
+/** #875: why a search of the open jobs by the words typed was turned away, in the page's words. */
+export function searchRefusal(failure: unknown): string {
+  const errors = copy.searchPage.role.errors;
+  if (failure instanceof ApiError) {
+    if (failure.code === 'daily-search-limit-reached') return errors.daily;
+    if (failure.kind === 'too-many') {
+      return fill(errors.tooMany, {
+        wait: waitText(failure.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS),
+      });
+    }
+    if (failure.kind === 'invalid') return errors.words;
+  }
+  return refusal(failure);
 }
