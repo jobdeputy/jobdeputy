@@ -33,7 +33,7 @@ const NO_EXPERIENCE =
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university|boot ?camp) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
-const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
+const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ](?:hire|perm(?:anent)?)|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
  * thing asked for: "part time or freelance".
@@ -117,8 +117,19 @@ const SIX_FIGURES =
 const GRADUATE_SCHEME =
   /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
-const PERMANENT =
-  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|basis|contract(?! (?:managers?|management|administrat\w*|specialists?|analysts?|officers?|coordinators?|negotiat\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\b))\b)?(?! ?\/| or\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
+const CONTRACT_WORK =
+  '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
+const PERMANENT = new RegExp(
+  [
+    '(?:,? ?\\b(?:(?:looking|searching) for|must be|on|as|for|in)(?: an?)? | ?/ ?|,? (?:or|and|-|–) |,? ?)\\b(?:permanent|perm)\\b',
+    // "Or full time" goes on below: a full-time job.
+    `(?: (?:jobs?|roles?|positions?|basis|employ(?:ees?|ment)|staff|contract(?! ${CONTRACT_WORK}))\\b)?`,
+    `(?:,? (?:not?|non)[ -](?:contract(?:s|ors?|ing)?|temp(?:orary)?)\\b(?! ${CONTRACT_WORK}))?(?: only\\b)?`,
+    '(?:(?: ?/ ?| or )(?=full[- ]time))?',
+    '(?! ?/| or\\b| (?:way|make-?up|secretary|magnets?|placements?|recruit\\w*)\\b)',
+  ].join(''),
+  'gi',
+);
 /** "12 month contract": no job lists the months. */
 const TERM =
   '(?:(?:(?:ftc|fixed[- ]term|temp(?:orary)?|freelance) )?contract|ftc|fixed[- ]term|temp(?:orary)?|freelance|internship|placement)';
@@ -214,7 +225,10 @@ export function widened(query: string, home: readonly string[] = []): string | u
     );
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
-  line = line.replace(PERMANENT, (said) => (/ (?:job|role|position)/i.test(said) ? ' jobs' : ' '));
+  // "Permanent jobs in London" keeps its jobs: a place alone is no search.
+  line = line.replace(PERMANENT, (said, at: number) =>
+    at === 0 && / (?:job|role|position)/i.test(said) ? ' jobs' : ' ',
+  );
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
