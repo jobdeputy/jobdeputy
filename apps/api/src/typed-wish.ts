@@ -559,7 +559,7 @@ export function readWish(
       said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
     )
     // #953: all of it. Said first too: "pan India software engineer".
-    .replace(/^(.*?),? ?\b(?:pan|across)[- ]india\b(.*)$/i, '$1$2 in India')
+    .replace(/^(.*?),? ?\b(?:(?:in|from|at|for) )?(?:pan|across)[- ]india\b(.*)$/i, '$1$2 in India')
     .replace(/\b(?:blr|hyd)\b/gi, (said) =>
       home.includes('IN') ? (/^blr$/i.test(said) ? 'Bangalore' : 'Hyderabad') : said,
     )

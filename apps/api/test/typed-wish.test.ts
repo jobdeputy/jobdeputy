@@ -794,6 +794,9 @@ describe("India's words (#953)", () => {
     ['hyd', undefined, 'Hyderabad'],
     ['software engineer pan india', 'software engineer', 'India'],
     ['pan india software engineer', 'software engineer', 'India'],
+    ['software engineer in pan India', 'software engineer', 'India'],
+    ['jobs in pan-India', undefined, 'India'],
+    ['software engineer, across India', 'software engineer', 'India'],
   ])('reads "%s"', (typed, query, place) => {
     const { call, understood } = readWish(typed, ['IN']);
     expect(call.query).toBe(query);
