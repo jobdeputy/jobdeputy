@@ -258,3 +258,34 @@ describe('a field of study, and what a job is not (#942)', () => {
     expect(widened(typed)).toBeUndefined();
   });
 });
+
+describe('graduate schemes and kinds of contract (#945)', () => {
+  it.each([
+    ['graduate scheme software engineer', 'software engineer entry level'],
+    ['software engineer graduate programme', 'software engineer entry level'],
+    ['software engineer permanent', 'software engineer'],
+    ['permanent software engineer', 'software engineer'],
+    ['permanent jobs in London', 'jobs in London'],
+    ['software engineer 12 month contract', 'software engineer contract'],
+    ['software engineer 6-12 month fixed term', 'software engineer fixed term'],
+    ['software engineer 12 month ftc', 'software engineer fixed term'],
+  ])('reads "%s" as "%s"', (typed, line) => {
+    expect(widened(typed, ['GB'])).toBe(line);
+  });
+
+  it.each(['graduate programme manager', 'permanent way engineer', '12 month roadmap manager'])(
+    'leaves "%s" as typed',
+    (typed) => {
+      expect(widened(typed, ['GB'])).toBeUndefined();
+    },
+  );
+
+  it('reads FTC as a contract in the UK alone', () => {
+    expect(widened('ftc attorney', ['US'])).toBeUndefined();
+  });
+
+  it('keeps "permanent or contract" and "contract to perm" as they were', () => {
+    expect(widened('software engineer temp to perm', ['GB'])).toBe('software engineer contract');
+    expect(widened('software engineer permanent or freelance', ['GB'])).toBe('software engineer');
+  });
+});

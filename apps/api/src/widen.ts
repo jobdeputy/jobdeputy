@@ -113,6 +113,15 @@ const VISA_TRANSFER =
   /\b(?:(?:h-?1b|visa)(?: visa)? transfers?|green ?card sponsor(?:ship|s|ed)?)\b/gi;
 const SIX_FIGURES =
   /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
+/** #945: a UK graduate's first job, not the "graduate programme manager" who runs one. */
+const GRADUATE_SCHEME =
+  /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?)\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+/** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
+const PERMANENT =
+  /,? ?\b(?:permanent|perm)\b(?: (?:jobs?|roles?|positions?|contract|basis)\b)?(?! (?:way|make-?up|secretary|magnets?|placements?|recruit\w*)\b)/gi;
+/** "12 month contract": no job lists the months. */
+const FOR_MONTHS =
+  /\b\d{1,2}(?: ?(?:-|–|to) ?\d{1,2})?[- ]?(?:months?|mths?|weeks?)[- ](?=(?:contract|ftc|fixed[- ]term|temp(?:orary)?|freelance)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -176,6 +185,8 @@ export function widened(query: string, home: readonly string[] = []): string | u
       return young || fresh || grads ? 'software developer graduate' : 'software developer';
     });
   }
+  line = line.replace(GRADUATE_SCHEME, 'graduate').replace(FOR_MONTHS, '');
+  if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
@@ -192,6 +203,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
     );
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
+  line = line.replace(PERMANENT, (said) => (/ (?:job|role|position)/i.test(said) ? ' jobs' : ' '));
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
