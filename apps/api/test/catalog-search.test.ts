@@ -169,6 +169,9 @@ describe('the catalog search (#608)', () => {
           line('2', { workplace: 'onsite', employmentType: 'contract' }),
           // Temporary work is on a contract (#929).
           line('21', { employmentType: 'temporary' }),
+          line('27', { title: 'Freelance Backend Engineer' }),
+          line('28', { title: 'Backend Engineer (Temporary, Remote)' }),
+          line('29', { title: 'Temporary/Seasonal Backend Engineer' }),
           line('24', { title: 'High Temp Backend Engineer', employmentType: 'full_time' }),
           line('25', { title: 'Backend Engineer PRN', employmentType: 'internship' }),
           line('26', { title: 'Backend Engineer (Temp)', employmentType: 'full_time' }),
@@ -213,6 +216,9 @@ describe('the catalog search (#608)', () => {
       '21',
       '22',
       '26',
+      '27',
+      '28',
+      '29',
       '3',
       '8',
     ]);
@@ -224,12 +230,13 @@ describe('the catalog search (#608)', () => {
       '15',
       '16',
       '22',
+      '27',
       '5',
       '6',
       '7',
       '9',
     ]);
-    expect(await found({ limit: 50 })).toHaveLength(23);
+    expect(await found({ limit: 50 })).toHaveLength(26);
   });
 
   it('finds a skill the job’s text asks for, after the titles, only when asked to (#909)', async () => {

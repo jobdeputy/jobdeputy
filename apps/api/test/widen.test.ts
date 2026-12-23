@@ -116,6 +116,8 @@ describe('widened (#925)', () => {
     'software engineer',
     'spring intern',
     'medical coder',
+    'temporary works engineer',
+    'high temp materials engineer',
     'data analyst or graduate engineer',
     'designer / freelance illustrator',
     'JAVA DEVELOPER OR FRESHER',

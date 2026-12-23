@@ -151,9 +151,16 @@ export const CONTRACT = new RegExp(
   'i',
 );
 
-/** First, or last after a mark: not "Temporary Works Engineer", nor "High Temp Materials". */
-const TEMPORARY =
-  /^temp(?:orary)? (?!(?:works?|structures?|power|housing|staffing)\b)|[(,–-] ?temp(?:orary)?\)?$/i;
+/** What is temporary there is the work: "Temporary Works Engineer". */
+export const TEMPORARY_WORK = '(?:works?|structures?|power|housing|staffing)\\b';
+/**
+ * #929: temporary or freelance, said first or beside a mark: "Temporary Accountant",
+ * "Accountant (Temp, Remote)"; not "High Temp Materials".
+ */
+const TEMPORARY = new RegExp(
+  `^(?:temp(?:orary)?|freelancer?)\\b(?! ${TEMPORARY_WORK})|[[(,/–-] ?(?:temp(?:orary)?|freelancer?|c2c|1099)(?: ?[\\])/,–-]|$)`,
+  'i',
+);
 
 /** As its field or its title says. */
 function isOfType(

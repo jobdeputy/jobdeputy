@@ -1,3 +1,4 @@
+import { TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
@@ -12,8 +13,7 @@ const NO_EXPERIENCE =
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
-const CONTRACTS =
-  '(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|temp(?:orary)?)\\b';
+const CONTRACTS = `(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
  * thing asked for: "part time or freelance".
