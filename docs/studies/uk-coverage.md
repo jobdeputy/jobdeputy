@@ -97,3 +97,5 @@ Five of batch 3's "weak" employers were opened again the same way. The US links 
 | 78 | Electronic Arts | 7 for "software engineer United Kingdom", all in the UK | as Tesco's |
 
 Softcat was left out: its technical careers page has no list, only a link to search.
+
+Cisco (51), "wrong country" in the first round, is linked too: its search finds the UK's jobs with "United Kingdom" after the keywords (20 for "software engineer United Kingdom"), so GB has 56 links.

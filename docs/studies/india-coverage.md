@@ -207,3 +207,5 @@ L&T Technology Services (rank 33), Nokia (51), KPIT (60), EPAM (72) and Synopsys
 | 60 | KPIT | jobs in Pune and Bangalore | `country=India`, its word `software` |
 | 72 | EPAM | jobs in Hyderabad, Bengaluru and Pune | its `/jobs/india` path |
 | 99 | Synopsys | 67 | its search, with "India" after the keywords (no country filter in the address) |
+
+Then Cisco (69) and Siemens (70): neither address has a country filter that works, but their own search finds India's jobs with "India" after the keywords (Cisco: 170 for "software engineer India", all in India by its country filter; Siemens: 252, in Noida and elsewhere). Both are linked that way, so India has 61 links. Cisco's UK search works the same way (20 for "software engineer United Kingdom"), so it is linked for the UK too (UK rank 51).
