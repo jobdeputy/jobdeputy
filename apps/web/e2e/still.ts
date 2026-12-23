@@ -14,9 +14,10 @@ const MOVING =
 /**
  * #896: a button of the job's pane (or another dialog) whose work was just asked for. What it
  * starts is sent, not read, so `data-reading` doesn't know of it, and its answer moves the pane.
+ * Not the pane's main button while a résumé is made (#905): that takes minutes, and moves nothing.
  */
 const ASKED =
-  '[role="dialog"] [data-slot="button"][aria-disabled="true"]:not([data-unavailable], [data-success])';
+  '[role="dialog"] [data-slot="button"][aria-disabled="true"]:not([data-unavailable], [data-success], [data-at-work])';
 /**
  * All of it at once, and for this many frames in a row: one read can start where another ends, and
  * a read's mark goes before its answer is drawn.

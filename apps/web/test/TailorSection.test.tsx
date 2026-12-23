@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchesList } from '../src/components/jobs/matches-list.tsx';
-import { RunWatcher } from '../src/components/jobs/tailor-section.tsx';
+import { ResumeMatch, RunWatcher } from '../src/components/jobs/tailor-section.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { type ApiClient, ApiContext, type ApiMethod } from '../src/lib/api/index.ts';
@@ -1087,6 +1087,39 @@ describe('the skill gaps, collapsed (#121 slice 3, review round 1)', () => {
 });
 
 describe('the résumé box under the fit (#121 slice 3, review round 1)', () => {
+  it('keeps the match’s place while the résumé is read, for a job scored before (#905)', () => {
+    const job = {
+      jobId: 'j1',
+      title: BACKEND,
+      companyKey: 'acme',
+      locations: [],
+      firstSeenAt: '2026-11-25T15:00:00.000Z',
+    };
+    const box = (match?: { score: number; base: number; resumeDocumentId: string }) =>
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiContext.Provider
+            value={{ ...createFakeApi({ delay: 0 }), request: () => new Promise<never>(() => {}) }}
+          >
+            <ResumeMatch job={{ ...job, ...(match && { match }) }} />
+          </ApiContext.Provider>
+        </QueryClientProvider>,
+      ).container;
+    const held = box({ score: 86, base: 61, resumeDocumentId: 'd1' });
+    expect(held.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+    const words = [...held.querySelectorAll('[data-words]')].map((el) =>
+      el.getAttribute('data-words'),
+    );
+    expect(words).toEqual([
+      'Your résumé covers 86% of what this job asks for',
+      'Ready to apply: 80% or more.',
+      'Base résumé 61%',
+    ]);
+    expect(held.textContent).toBe('');
+    // Never tailored: nothing is coming, so no place is kept.
+    expect(box().childElementCount).toBe(0);
+  });
+
   it('says no free runs are left, not to tailor, when none are', async () => {
     await setUp({
       wrap: answering('GET', '/me/tailorings?', () => ({
@@ -1095,7 +1128,7 @@ describe('the résumé box under the fit (#121 slice 3, review round 1)', () => 
       })),
     });
     const section = await openSection(BACKEND);
-    expect(await section.findByText('No free tailored résumés left this month')).toBeTruthy();
+    expect(await section.findByText('No free résumés left this month')).toBeTruthy();
     expect(section.getByRole('link', { name: 'Use your own AI key' })).toBeTruthy();
     expect(section.queryByRole('button', { name: 'Get my application ready' })).toBeNull();
   });

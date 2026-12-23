@@ -149,3 +149,45 @@ test('answers to a job’s skill questions are in the Profile’s Skills, each i
   await expect(list('Not for you').getByText('Terraform', { exact: true })).toBeVisible();
   await expect(list('Skills you have').getByText(/^(Kafka|Terraform)$/)).toHaveCount(0);
 });
+
+/**
+ * #905: keeps where the first section under the next step starts, in the pane's own scroll, each
+ * time the page changes: so every stage the pane passes through is measured, however short.
+ */
+async function watchFirstSection(page: Page) {
+  await page.addInitScript(() => {
+    const tops: Record<string, number[]> = {};
+    Object.assign(window, { __tops: tops });
+    new MutationObserver(() => {
+      const sheet = document.querySelector('[data-job-sheet]');
+      const stage = sheet?.querySelector<HTMLElement>('[data-stage]')?.dataset.stage;
+      const first = sheet?.querySelector('[aria-labelledby="job-fit-title"]');
+      if (!sheet || !stage || !first) return;
+      const top =
+        first.getBoundingClientRect().top - sheet.getBoundingClientRect().top + sheet.scrollTop;
+      tops[stage] = [...(tops[stage] ?? []), top];
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+}
+
+for (const [name, stages] of [
+  ['matches-ready', ['loading', 'new', 'tailoring', 'review', 'ready']],
+  ['matches-draft-read', ['loading', 'draft', 'draft-read']],
+  ['matches-tailoring-failed', ['loading', 'new', 'tailoring', 'failed']],
+  ['matches-none-left', ['loading', 'no-allowance']],
+] as const) {
+  test(`the sections under the next step keep their place: ${stages.join(', ')} (#905)`, async ({
+    page,
+  }) => {
+    await watchFirstSection(page);
+    await open(page, name);
+    const tops = await page.evaluate(
+      () => (window as unknown as { __tops: Record<string, number[]> }).__tops,
+    );
+    // Others may pass too: a draft is read apart, so `new` can show before `draft`.
+    expect(Object.keys(tops)).toEqual(expect.arrayContaining([...stages]));
+    const all = Object.values(tops).flat();
+    // Within two pixels: a browser may round a line's height differently.
+    expect(Math.max(...all) - Math.min(...all), JSON.stringify(tops)).toBeLessThanOrEqual(2);
+  });
+}

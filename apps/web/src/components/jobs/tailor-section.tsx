@@ -684,6 +684,31 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
   const list = useTailorings(job.companyKey);
   const id = useId();
   const ready = list.data?.tailorings.find((v) => v.status === 'ready');
+  // #905: the list of jobs says a résumé was scored for this one: its place is kept while the
+  // résumé is read, as tall as its words will be, so nothing under it moves when they come.
+  if (list.isPending && job.match && job.match.score !== null) {
+    const { score, base } = job.match;
+    const held = 'invisible before:content-[attr(data-words)]';
+    return (
+      <div aria-hidden="true" className="relative grid gap-0.5 border-t border-line-soft pt-2">
+        <span
+          data-words={fill(text.score, { score: String(score) })}
+          className={cn(held, 'text-sm font-[650]')}
+        />
+        <span className="flex flex-wrap gap-x-2 text-sm">
+          <span
+            data-words={score >= READY_SCORE ? text.ready : text.below}
+            className={cn(held, score >= READY_SCORE && 'font-[650]')}
+          />
+          <span
+            data-words={base === null ? text.baseNone : fill(text.base, { score: String(base) })}
+            className={held}
+          />
+        </span>
+        <Skeleton kind="lines" rows={2} className="absolute inset-x-0 top-3" />
+      </div>
+    );
+  }
   if (!ready) return null;
   const score = ready.scores?.find((s) => s.jobId === job.jobId);
   // Being made again now: not to ask for the re-tailor that is at work.
