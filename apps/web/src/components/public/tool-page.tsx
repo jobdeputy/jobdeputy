@@ -555,7 +555,7 @@ export function TemplateGallery<T extends string>({
         </h2>
         <p className="m-0 max-w-[60ch] text-sm text-muted-foreground">{text.galleryLine}</p>
       </div>
-      <ul className="mx-auto m-0 grid w-full max-w-4xl list-none grid-cols-2 gap-x-4 gap-y-8 p-0 sm:gap-x-8">
+      <ul className="m-0 grid w-full list-none grid-cols-2 gap-x-4 gap-y-10 p-0 sm:gap-x-8 lg:gap-x-10">
         {ids.map((template) => {
           const name = names[template].name;
           const file = (format: 'docx' | 'pdf', label: string) => (
