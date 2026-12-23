@@ -49,6 +49,15 @@ export const ANY_CLEARANCE = 'Any clearance';
 /** Not "customs clearance specialist". */
 const SOME_CLEARANCE =
   /\bsecurity clearances?\b|(?<!\bcustoms )\bclearance (?=jobs?\b|required\b|needed\b)|(?<=\bwith (?:a |an )?)clearances?$|^cleared\b/i;
+/** #973: words that are plain English or a kind of job too, a skill as the whole line: "go jobs". */
+const WHOLE_LINE: readonly (readonly [RegExp, string])[] = [
+  [/^go$/i, 'golang'],
+  [/^node$/i, 'nodejs'],
+  [/^spark$/i, 'apache spark'],
+];
+const LLM = /^(?:llms?|large language models?)$/i;
+/** "Data engineer spark", "Spark developer". Not "Apache Spark", which is one as it is. */
+const SPARK = /(?<!\bapache )\bspark(?= (?:developer|engineer|programmer)s?\b|\s*$)/i;
 const NODE = /\bnode\b(?![ .]?js)/i;
 
 /**
@@ -61,8 +70,16 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   // After "at" comes an employer, whatever else its name is: "engineer at Databricks".
   const [work = '', ...employer] = query.split(/ at /i);
   const skills = new Set<string>();
+  const line = work
+    .trim()
+    .split(/\s+/)
+    .filter((word) => !JOBS.has(word.toLowerCase()))
+    .join(' ');
+  if (LLM.test(line))
+    return { skills: ['Large language models'], rest: ['', ...employer].join(' at ').trim() };
   // "Go" is a skill only before who writes it: descriptions, and people, use the word too.
-  let rest = work
+  let rest = (WHOLE_LINE.find(([word]) => word.test(line))?.[1] ?? work)
+    .replace(SPARK, 'apache spark')
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
     .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js')
@@ -75,6 +92,9 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
     (NODE.test(rest) && WAYS.some(({ pattern }) => pattern.test(rest)))
   )
     rest = rest.replace(NODE, 'nodejs');
+  // "Spark python": beside another skill it is one.
+  if (WAYS.some(({ name, pattern }) => name !== 'Spark' && pattern.test(rest)))
+    rest = rest.replace(/(?<!\bapache )\bspark\b(?! sql\b)/i, 'apache spark');
   for (const { name, pattern } of WAYS) {
     if (!pattern.test(rest)) continue;
     skills.add(name);
