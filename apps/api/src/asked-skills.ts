@@ -15,7 +15,11 @@ const KINDS_OF_JOB = new Set([
 ]);
 const KNOWING = new Set(['experience', 'skills', 'knowledge']);
 const JOINING = new Set(['and', 'with', 'in', 'using']);
-const JOBS = new Set('job jobs role roles position positions opening openings work'.split(' '));
+const JOBS = new Set(
+  'job jobs role roles position positions opening openings vacancy vacancies career careers work'.split(
+    ' ',
+  ),
+);
 /** How each other skill is written, the longest first: "react native" is no "react". */
 const WAYS = Object.entries(IT_SKILLS)
   .filter(([name]) => !KINDS_OF_JOB.has(name))
@@ -47,6 +51,7 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   // "Go" is a skill only before who writes it: descriptions, and people, use the word too.
   let rest = work
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
+    .replace(/\basp\.net core\b/gi, 'asp.net')
     .replace(/\b(node|react|vue|next|angular) js\b/gi, '$1js');
   for (const { name, pattern } of WAYS) {
     if (!pattern.test(rest)) continue;
@@ -56,9 +61,11 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   if (skills.size === 0) return undefined;
   // "Developer with Python experience" is a developer; "jobs in Python" asks for nothing else.
   const words = rest.split(/[\s,/&+]+/).filter((word) => word !== '');
-  if (KNOWING.has(words.at(-1)?.toLowerCase() ?? '')) words.pop();
-  while (JOINING.has(words[0]?.toLowerCase() ?? '')) words.shift();
-  while (JOINING.has(words.at(-1)?.toLowerCase() ?? '')) words.pop();
-  const role = words.every((word) => JOBS.has(word.toLowerCase())) ? '' : words.join(' ');
+  const isOneOf = (set: ReadonlySet<string>, word = '') => set.has(word.toLowerCase());
+  while (isOneOf(JOINING, words.at(-1)) || isOneOf(KNOWING, words.at(-1))) words.pop();
+  // "Experience with Python", but an "experience designer" is one.
+  if (isOneOf(KNOWING, words[0]) && isOneOf(JOINING, words[1])) words.shift();
+  while (isOneOf(JOINING, words[0])) words.shift();
+  const role = words.every((word) => isOneOf(JOBS, word)) ? '' : words.join(' ');
   return { skills: [...skills], rest: [role, ...employer].join(' at ').trim() };
 }
