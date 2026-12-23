@@ -338,7 +338,8 @@ function endingPlace(
     if (area) {
       if (/^the$/i.test(before.at(-1) ?? '')) before.pop();
       if (isIn || /^on$/i.test(before.at(-1) ?? '')) before.pop();
-      if (/^not$/i.test(before.at(-1) ?? '')) return undefined;
+      // Not "Bank of New England", nor "clerk at the DMV".
+      if (/^(?:not|of|at)$/i.test(before.at(-1) ?? '')) return undefined;
       const rest = spaced(before.join(' '));
       return rest === '' || isUnread(rest, isIn, home) ? undefined : { rest, place: area };
     }

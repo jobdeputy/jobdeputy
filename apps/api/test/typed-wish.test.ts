@@ -276,12 +276,15 @@ describe('readWish (#890)', () => {
     expect(readWish('jobs on the east coast', ['US']).call).not.toHaveProperty('query');
   });
 
-  it.each(['software engineer not on the east coast', 'dmv', 'west coast swing instructor'])(
-    'reads no region in "%s" (#928)',
-    (typed) => {
-      expect(readWish(typed, ['US']).call).toEqual({ query: typed });
-    },
-  );
+  it.each([
+    'software engineer not on the east coast',
+    'clerk at the DMV',
+    'teller Bank of New England',
+    'dmv',
+    'west coast swing instructor',
+  ])('reads no region in "%s" (#928)', (typed) => {
+    expect(readWish(typed, ['US']).call).toEqual({ query: typed });
+  });
 
   const yearly = (amount: number, currency = 'USD') => ({ amount, currency, period: 'year' });
   it.each([
