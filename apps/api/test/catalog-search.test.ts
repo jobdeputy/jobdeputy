@@ -1299,6 +1299,44 @@ describe('the catalog search (#608)', () => {
     expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
   });
 
+  it('reads a field typed alone as the jobs in it too (#972)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Security Engineer', postedAt: '2026-12-05' }),
+          line('2', { title: 'Senior Security Analyst', postedAt: '2026-12-04' }),
+          line('3', { title: 'Cybersecurity Lead', postedAt: '2026-12-01' }),
+          line('4', { title: 'Security Guard' }),
+          line('5', { title: 'Network Engineer', companyName: 'Databricks' }),
+          line('6', { title: 'Networking Specialist' }),
+          line('7', { title: 'Product Designer' }),
+          line('8', { title: 'Android Engineer' }),
+          line('9', { title: 'Mobile Marketing Manager' }),
+          line('10', { title: 'DevOps Lead' }),
+          line('11', { title: 'Site Reliability Engineer' }),
+          line('12', { title: 'Software Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['cybersecurity', 'cyber security jobs', 'information security', 'infosec'])
+      expect((await found(query)).sort(), query).toEqual(
+        query.startsWith('cyber') ? ['1', '2', '3'] : ['1', '2'],
+      );
+    // The title with the word itself first.
+    expect((await found('cybersecurity'))[0]).toBe('3');
+    expect(await found('senior cybersecurity')).toEqual(['2']);
+    expect((await found('networking')).sort()).toEqual(['5', '6']);
+    expect(await found('ui/ux')).toEqual(['7']);
+    expect((await found('mobile')).sort()).toEqual(['8', '9']);
+    expect(await found('networking jobs at Databricks')).toEqual(['5']);
+    for (const query of ['devops', 'dev ops jobs'])
+      expect((await found(query)).sort(), query).toEqual(['10', '11']);
+    // Another word beside it asks for that.
+    expect(await found('networking specialist')).toEqual(['6']);
+    expect(await found('mobile marketing')).toEqual(['9']);
+  });
+
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {
     const { search } = searcher(
       published({

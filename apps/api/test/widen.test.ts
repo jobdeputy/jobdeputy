@@ -494,6 +494,8 @@ describe('words that name no work, alone (#963)', () => {
     ['f1 visa', 'visa sponsorship jobs'],
     ['jobs for OPT students', 'visa sponsorship jobs'],
     ['opt jobs in Texas', 'visa sponsorship jobs in Texas'],
+    ['sponsorship jobs', 'visa sponsorship jobs'],
+    ['sponsored jobs in Texas', 'visa sponsorship jobs in Texas'],
     ['programming jobs', 'software developer'],
     ['coder jobs in Seattle', 'software developer in Seattle'],
     ['computer science', 'software developer'],
@@ -528,6 +530,8 @@ describe('words that name no work, alone (#963)', () => {
     'visa jobs',
     'software engineer opt',
     'computer science teacher',
+    'sponsorship manager',
+    'corporate sponsorship',
   ])('leaves "%s" to the search', (typed) => {
     expect(aloneWords(typed)).toBeUndefined();
   });

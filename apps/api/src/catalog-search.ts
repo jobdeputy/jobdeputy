@@ -436,6 +436,34 @@ function whoDoes(query: string): string | undefined {
   }
   return undefined;
 }
+/** #972: a field typed alone, by the jobs in it, where few titles have the field's own word. */
+const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/^devops$/, ['devops engineer']],
+  [
+    /^(?:cyber|cyber ?security|information security|infosec)$/,
+    ['security engineer', 'security analyst'],
+  ],
+  [/^networking$/, ['network engineer']],
+  [/^(?:qa|quality assurance|software testing)$/, ['qa engineer']],
+  [/^(?:ui|ux|ui ?ux|ux ?ui)$/, ['ux designer']],
+  [/^mobile$/, ['mobile developer']],
+  [/^site reliability$/, ['site reliability engineer']],
+  [/^embedded$/, ['embedded engineer']],
+  [/^cloud computing$/, ['cloud engineer']],
+];
+/** The other searches read beside this one: who does the work, and the jobs of a field alone. */
+function alsoRead(query: string): string[] {
+  const doer = whoDoes(query);
+  if (doer !== undefined) return [doer];
+  const [role = '', ...employer] = query.split(/ at /i);
+  const words = withoutLinks(role.replace(/\bdev[ -]ops\b/gi, 'devops'))
+    .toLowerCase()
+    .split(/[\s-]+/);
+  const field = words.filter((word) => !isNoField(word)).join(' ');
+  const beside = words.filter(isNoField);
+  const jobs = FIELDS.find(([names]) => names.test(field))?.[1] ?? [];
+  return jobs.map((job) => [[...beside, job].join(' '), ...employer].join(' at '));
+}
 const unlinked = (words: readonly string[]): string[] => words.filter((word) => !LINKS.has(word));
 /** One word, give or take its ending: "engineer" and "engineering", but not "data" and "datacenter". */
 const sameWord = (have: string, asked: string): boolean => {
@@ -863,9 +891,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       },
     };
     // #840: "data science" is a data scientist's too: that search is read as well.
-    const doer = whoDoes(typed);
-    const doing = doer === undefined ? undefined : reader(doer);
-    const isAlsoCalled = byOtherName(typed, search.wanted?.search?.excludeKeywords ?? []);
+    const others = alsoRead(typed);
+    const doing = others.map(reader);
+    const isAlsoCalled = [typed, ...others].flatMap(
+      (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
+    );
     // #909: "python developer" is a developer whose text asks for Python too, after the titles.
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
@@ -877,7 +907,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       ...(asksDoer
         ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
         : [beside]),
-      whoDoes(beside) ?? [],
+      alsoRead(beside),
       // As typed too, but a "dev" alone: that starts "development".
       besideAsTyped?.includes(' ') ? besideAsTyped : [],
     ]
@@ -905,7 +935,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       );
     };
     const isNamed = (have: Kept) =>
-      asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
+      asTyped.hasWords(have) ||
+      doing.some((other) => other.hasWords(have)) ||
+      isAlsoCalled.some((isCalled) => isCalled(have));
     const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
@@ -1013,10 +1045,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       // Found by what its text asks for alone: after every job found by its words.
       bySkill && !isNamed(have)
         ? 8
-        : Math.min(
-            2 * asTyped.rank(have),
-            doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
-          );
+        : Math.min(2 * asTyped.rank(have), ...doing.map((other) => 2 * other.rank(have) + 1));
     // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
     const [, employer = ''] = /^.* at (.+)$/i.exec(search.query ?? '') ?? [];
     const nameWords = (name: string): string[] => {
