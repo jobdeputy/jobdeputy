@@ -481,6 +481,7 @@ describe('the catalog search (#608)', () => {
           line('7', { title: 'DevOps Engineer' }),
           line('8', { title: 'Business Development Manager' }),
           line('9', { title: 'Developer Tools Manager' }),
+          line('10', { title: 'Web Development Intern' }),
         ],
       }),
     );
@@ -497,6 +498,8 @@ describe('the catalog search (#608)', () => {
     expect(await ids('dev ops')).toEqual(['7']);
     expect(await ids('business dev')).toEqual(['8']);
     expect(await ids('dev tools')).toEqual(['9']);
+    // As typed, it starts "development".
+    expect(await ids('web dev intern')).toEqual(['10']);
   });
 
   it('puts titles that name the saved role before newer ones that only have its words', async () => {

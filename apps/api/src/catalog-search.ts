@@ -769,8 +769,19 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
       return { hasWords, rank };
     };
-    const typed = spelledOut(search.query ?? '').replace(SEVERAL, '$1');
-    const asTyped = reader(typed);
+    const said = (search.query ?? '').replace(SEVERAL, '$1');
+    const typed = spelledOut(said).replace(SEVERAL, '$1');
+    const inFull = reader(typed);
+    // As typed too: a "software dev intern" may be a "Software Development Intern".
+    const short = said === typed ? undefined : reader(said);
+    const asTyped: typeof inFull = {
+      hasWords: (have) => inFull.hasWords(have) || short?.hasWords(have) === true,
+      rank: (have) => {
+        const rank = inFull.rank(have);
+        const other = rank === 0 ? undefined : short?.rank(have);
+        return other !== undefined && other < rank ? other : rank;
+      },
+    };
     // #840: "data science" is a data scientist's too: that search is read as well.
     const doer = whoDoes(typed);
     const doing = doer === undefined ? undefined : reader(doer);
