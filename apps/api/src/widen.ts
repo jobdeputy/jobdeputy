@@ -13,7 +13,7 @@ const NO_EXPERIENCE =
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
-const CONTRACTS = `(?:freelance(?:rs?)?|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
+const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
  * thing asked for: "part time or freelance".
@@ -63,6 +63,12 @@ const NO_FIELD =
 /** Whose programmers and coders write no software: "medical coder", "CNC programmer". */
 const OTHER_TRADE =
   /\b(?:medical|clinical|billing|records|hcc|icd(?:-?10)?|cpc|inpatient|outpatient|hospital|health|cnc|plc|machine(?! learning)|machinist|robot)\b/i;
+/** #936: the UK's own words for a sponsored visa: "skilled worker visa", "tier 2 sponsorship". */
+const UK_VISA =
+  /\b(?:skilled worker|tier ?2)(?: \(?general\)?)?(?: (?:visas?|sponsor(?:ship|ed)?|route)){1,3}\b/gi;
+/** #936: a student's year in work, not a "placement officer" or an "ad placement". */
+const PLACEMENT =
+  /(?<!\b(?:ads?|product|job|student|recruitment|media|private) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -126,6 +132,7 @@ export function widened(query: string): string | undefined {
         `${NO_FIELD.test(whole.slice(0, at)) ? 'software ' : ''}developer${many}`,
     );
   }
+  line = line.replace(UK_VISA, 'visa sponsorship').replace(PLACEMENT, 'internship');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
