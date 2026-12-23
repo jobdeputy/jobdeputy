@@ -110,12 +110,10 @@ export async function serverWork(page: Page, shown: Locator, timeout = 15_000) {
 
 /** #473: the set-up's first screen, the résumé. */
 export const FIRST_STEP = /begin with your résumé/;
+/** #852: its second and last, with the résumé read; and with nothing read. */
+export const READ_STEP = 'Here is what I read';
+export const ASK_STEP = 'What kind of job are you looking for?';
 
-/**
- * #473: the set-up's first screen passed: the terms ticked (from the keyboard, as in every
- * browser: a forced click on the hidden box doesn't reach it in Firefox), a PDF uploaded and
- * ready (the fake's check takes 3 s), then Continue to the search status.
- */
 /**
  * The terms ticked in every engine. The keyboard reaches the hidden box in Chromium and
  * Firefox, but WebKit (Safari, iPhone) can drop the Space, so a press that didn't tick it is
@@ -134,11 +132,19 @@ export async function tickTerms(page: Page) {
   }).toPass({ timeout: 10_000 });
 }
 
-export async function passResumeStep(page: Page) {
+/**
+ * The set-up's first screen passed: the terms ticked, a PDF uploaded and ready (the fake's check
+ * takes 3 s), then Continue to the second screen, `next`. The file's name says what the test
+ * build's server makes of it (src/lib/api/fake.ts).
+ */
+export async function passResumeStep(
+  page: Page,
+  { file = 'Alex_Morgan_Resume.pdf', next = READ_STEP } = {},
+) {
   await page.getByRole('heading', { level: 1, name: FIRST_STEP }).waitFor({ timeout: 15_000 });
   await tickTerms(page);
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'Alex_Morgan_Resume.pdf',
+    name: file,
     mimeType: 'application/pdf',
     buffer: Buffer.alloc(184_320, 'a'),
   });
@@ -146,39 +152,43 @@ export async function passResumeStep(page: Page) {
     page,
     page.getByRole('list', { name: 'Your résumé' }).getByText('Ready', { exact: true }),
   );
-  await moveToStep(page, 'Continue', 'How actively are you looking?');
+  await moveToStep(page, 'Continue', next);
 }
 
-/** #473: from the search status to the last screen, the profile check: a title picked, the rest skipped. */
+/** #852: a job title's chip on the set-up's second screen, chosen or not, as a person taps it. */
+export async function setTitle(page: Page, title: string, chosen: boolean) {
+  const box = page.getByRole('checkbox', { name: title, exact: true });
+  await box.waitFor({ state: 'attached' });
+  if ((await box.isChecked()) !== chosen) {
+    await page.locator('label').filter({ has: box }).click();
+  }
+  await expect(box).toBeChecked({ checked: chosen });
+}
+
+/**
+ * #852: the set-up's second screen, ready to go on: of the three titles the résumé gives, Senior
+ * software engineer alone, the one the walks after it search for.
+ */
 export async function skipToReview(page: Page) {
-  await moveToStep(page, 'Skip', /kind of roles/);
-  // The roles screen needs a title (it has no Skip).
-  await page.getByText('Senior software engineer', { exact: true }).click();
-  await moveToStep(page, 'Continue', /Can you work/);
-  await moveToStep(page, 'Skip', 'When can you start?');
-  // Not focused at once: the screen is chosen once the résumé's details are asked for.
-  await expect(async () => {
-    const review = page.getByRole('heading', { level: 1, name: 'Review your profile' });
-    if (!(await review.isVisible())) {
-      await page.getByRole('button', { name: 'Skip', exact: true }).click({ timeout: 2_000 });
-    }
-    await expect(review).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
+  await page.getByRole('heading', { level: 1, name: READ_STEP }).waitFor();
+  await setTitle(page, 'Senior software engineer', true);
+  await setTitle(page, 'Staff software engineer', false);
+  await setTitle(page, 'Software engineer', false);
 }
 
 /** #855: Today's title, the greeting for the page's time of day: the screen the app opens on. */
 export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
 
-/** #473: the profile check confirmed (its name from the résumé): the app opens on Today (#855). */
+/** #852: Show me jobs, on the set-up's second screen: all is saved; the app opens on Today (#855). */
 export async function confirmProfile(page: Page) {
-  await page.getByRole('button', { name: 'Confirm and start searching' }).click();
+  await page.getByRole('button', { name: 'Show me jobs' }).click();
   await serverWork(page, page.getByRole('heading', { level: 1, name: TODAY_TITLE }));
 }
 
 /**
  * Clicks `button` until the set-up step titled `next` has the focus. A click can land while the
- * step's card redraws as its data arrives and be lost (#429: Firefox's name step, the iPad's
- * résumé step), so it clicks again, never past the next step.
+ * step's card redraws as its data arrives and be lost (#429: the iPad's résumé step), so it clicks
+ * again, never past the next step.
  */
 export async function moveToStep(page: Page, button: string, next: string | RegExp) {
   const heading = page.getByRole('heading', { level: 1, name: next });

@@ -5,7 +5,7 @@ import {
   expectNoHorizontalScroll,
   TODAY_TITLE,
 } from './checks.ts';
-import { openSettings, showScreen, toJobs } from './screens.ts';
+import { openProfileSection, openSettings, showScreen, toJobs } from './screens.ts';
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
 
@@ -28,7 +28,7 @@ async function boxOf(part: Locator) {
 }
 
 test('the page list’s mark of the current page stays green under the pointer', async ({ page }) => {
-  // The walk is the set-up's six screens.
+  // The walk is the set-up's two screens.
   test.setTimeout(120_000);
   await showScreen(page, {
     name: 'nav-hover',
@@ -187,6 +187,8 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       }).toPass({ timeout: 10_000 });
       await last.click({ trial: true });
       // Focused from the page's top, a control stops above the bar too, not under it.
+      // #856: in its section, closed until it is opened.
+      await openProfileSection(page, 'delete-account');
       await page.evaluate(() => window.scrollTo(0, 0));
       const remove = page.getByRole('button', { name: 'Delete account' });
       await remove.focus();

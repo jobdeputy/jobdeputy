@@ -1,12 +1,14 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import type { Locator, Page } from '@playwright/test';
 import {
+  ASK_STEP,
   confirmProfile,
   FIRST_STEP,
   hasOwnClock,
   moveToStep,
   passResumeStep,
   serverWork,
+  setTitle,
   skipToReview,
   TODAY_TITLE,
 } from './checks.ts';
@@ -81,13 +83,6 @@ export const SCREENS: Screen[] = [
   { name: 'guide-tailoring', path: '/tailor-resume-with-ai', ready: '#guide-title' },
   // #561: the free ATS checker, before a file is chosen.
   { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
-  // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
-  // account in the US), then the set-up: the search status, the right to work there, when they
-  // can start, and the profile check. Sign in goes straight to sign-in.
-  { name: 'get-started', path: '/', open: 'Get started free', still: true, steps: toStatus },
-  { name: 'get-started-start', path: '/', open: 'Get started free', still: true, steps: toStart },
-  { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
-  { name: 'get-started-final', path: '/', open: 'Get started free', still: true, steps: toFinal },
   {
     name: 'sign-in-failed',
     path: '/auth/callback?error=access_denied',
@@ -105,8 +100,36 @@ export const SCREENS: Screen[] = [
   },
   // The set-up's first screen, the résumé (#473), where a new account lands.
   { name: 'set-up', path: '/', open: 'Get started free', still: true },
-  // The job titles with a typed title and a picked one chosen.
-  { name: 'set-up-roles', path: '/', open: 'Get started free', still: true, steps: toStepRoles },
+  // #852: the second screen: the résumé being read; what was read, to confirm; and changed in place
+  // (a title typed, the level and the country open, the right to work answered).
+  {
+    name: 'set-up-reading',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toReading,
+  },
+  {
+    name: 'set-up-read',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toStatus,
+  },
+  {
+    name: 'set-up-read-rest',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toReadRest,
+  },
+  {
+    name: 'set-up-roles',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toStepRoles,
+  },
   // #436: the titles offered for a short form being typed.
   {
     name: 'set-up-roles-suggested',
@@ -114,6 +137,28 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toSuggestedRoles,
+  },
+  // #852: with nothing read it asks: a résumé that couldn't be read, one not waited for; and what is missing, said beside it.
+  {
+    name: 'set-up-unread',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toUnread,
+  },
+  {
+    name: 'set-up-not-waited',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toNotWaited,
+  },
+  {
+    name: 'set-up-missing',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMissing,
   },
   // The résumé: the drop zone; a file being checked (the deputy at work); a ready résumé.
   { name: 'set-up-resume', path: '/', open: 'Get started free', still: true, steps: toStepResume },
@@ -645,8 +690,38 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileAssistant,
   },
-  // #692: the section links at the top, Your search's followed (shot at the window's size, where
-  // the link took the page).
+  // #856: a question answered, and the next asked in its place.
+  {
+    name: 'profile-help',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileHelp,
+  },
+  // #856: every question skipped.
+  {
+    name: 'profile-help-status',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileHelpStatus,
+  },
+  {
+    name: 'profile-help-done',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileHelpDone,
+  },
+  // #856: a section open, its unanswered rows brought out.
+  {
+    name: 'profile-section',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileSection,
+  },
+  // #856: at a section's own address (shot at the window's size, where the address took the page).
   {
     name: 'profile-jump',
     path: '/',
@@ -663,6 +738,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toSignedIn(page);
+      await openProfileSection(page, 'delete-account');
       await page.getByRole('button', { name: 'Delete account' }).click();
       await page.getByLabel('Type “delete my account” to confirm').fill('delete my account');
       await page.getByRole('button', { name: 'Keep my account' }).waitFor();
@@ -1113,49 +1189,57 @@ async function toHandoff(page: Page) {
   await handoff.locator('img').evaluate((img: HTMLImageElement) => img.decode());
 }
 
-/** #473: the set-up's résumé given, then its second screen, the search status. */
+/** #852: the set-up's résumé given and read, then its second screen. */
 async function toStatus(page: Page) {
   await passResumeStep(page);
-  // #650: what the résumé says (its level and titles) is read behind this screen. A walk that
-  // reached the roles before it had arrived showed other titles, in another order.
   await readsDone(page);
 }
 
-/** Skips the set-up screen open now, then waits for the next one, `next`. */
-async function skipTo(page: Page, next: string | RegExp) {
-  // #429, #439: clicks again if the card redraws under the click.
-  await moveToStep(page, 'Skip', next);
+/** #852: the second screen while the résumé is being read (the test build holds this one there). */
+async function toReading(page: Page) {
+  await passResumeStep(page, { file: 'still-reading.pdf', next: 'Reading your résumé…' });
 }
 
 async function toSuggestedRoles(page: Page) {
   await toStatus(page);
-  await skipTo(page, /kind of roles/);
-  await page.getByRole('combobox', { name: 'Job title' }).fill('SDE');
+  await page.getByRole('combobox', { name: 'Add a job title' }).fill('SDE');
   await page.getByRole('option', { name: 'Software engineer in test' }).waitFor();
 }
 
+/** #852: what was read, changed: a title added and one dropped, the level, the right to work. */
 async function toStepRoles(page: Page) {
   await toStatus(page);
-  await skipTo(page, /kind of roles/);
-  await page.getByRole('combobox', { name: 'Job title' }).fill('Staff engineer');
+  await page.getByRole('combobox', { name: 'Add a job title' }).fill('Staff engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByText('Senior software engineer', { exact: true }).click();
-  await page
-    .locator('input[name="role"][value="Senior software engineer"]:checked')
-    .waitFor({ state: 'attached' });
-}
-
-async function toRight(page: Page) {
-  await toStepRoles(page);
-  await moveToStep(page, 'Continue', 'Can you work in the US?');
+  await setTitle(page, 'Software engineer', false);
+  await page.getByRole('button', { name: 'Lead. Change level' }).click();
+  await page.getByText('Principal', { exact: true }).click();
+  await page.getByRole('button', { name: 'United States. Change country' }).click();
   await page.getByRole('button', { name: 'Green card holder' }).click();
 }
 
-/** #473: when they can start, with an answer chosen. */
-async function toStart(page: Page) {
-  await toRight(page);
-  await moveToStep(page, 'Continue', 'When can you start?');
-  await page.getByRole('button', { name: 'Immediately' }).click();
+/** #852: what else was read, opened: what Show me jobs saves with the chips. */
+async function toReadRest(page: Page) {
+  await toStatus(page);
+  await page.getByText('Everything else I read', { exact: true }).click();
+}
+
+async function toUnread(page: Page) {
+  await passResumeStep(page, { file: 'photo.pdf', next: ASK_STEP });
+  await readsDone(page);
+}
+
+async function toNotWaited(page: Page) {
+  await toReading(page);
+  await moveToStep(page, 'Don’t wait, I’ll type it in', ASK_STEP);
+}
+
+/** #852: a title chosen, but no name: said beside the first field, which takes the focus. */
+async function toMissing(page: Page) {
+  await toUnread(page);
+  await setTitle(page, 'Software engineer', true);
+  await page.getByRole('button', { name: 'Show me jobs' }).click();
+  await page.getByText('Enter your first name.').waitFor();
 }
 
 /** #473: the résumé screen, the set-up's first, its drop zone showing. */
@@ -1163,7 +1247,7 @@ async function toStepResume(page: Page) {
   await page.getByRole('button', { name: 'Choose a file' }).waitFor();
 }
 
-/** #473: the last screen, the profile check, every question skipped. */
+/** #852: the set-up's second screen, ready to go on. */
 async function toFinal(page: Page) {
   await toStatus(page);
   await skipToReview(page);
@@ -1281,6 +1365,7 @@ async function toResumes(page: Page) {
 
 async function toProfileRoles(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'preferences');
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
   const title = page.getByRole('combobox', { name: 'Job title' });
   await title.fill('Data engineer');
@@ -1290,10 +1375,15 @@ async function toProfileRoles(page: Page) {
 
 async function toProfileAnswers(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'answers', { all: true });
+  // The help block above asks the same questions.
+  const answers = page.locator('#answers');
   await page.getByRole('button', { name: 'Edit Work authorization' }).click();
-  await page.getByLabel('Can you legally work in the United States?').selectOption('yes');
-  await page.getByLabel('Will you need visa sponsorship, now or in the future?').selectOption('no');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await answers.getByLabel('Can you legally work in the United States?').selectOption('yes');
+  await answers
+    .getByLabel('Will you need visa sponsorship, now or in the future?')
+    .selectOption('no');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page, 'Work authorization saved.');
   await page.getByRole('button', { name: 'Edit Voluntary self-identification' }).click();
   await page.getByLabel('Race').waitFor();
@@ -1309,24 +1399,75 @@ async function toProfileSkills(page: Page) {
   await page.getByRole('button', { name: /^Close$|Back to Jobs for you/ }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await openPlace(page, 'You');
+  await openProfileSection(page, 'skills');
   await page.getByRole('button', { name: 'Remove Kafka' }).waitFor();
   await scrolledTo(page.getByRole('heading', { level: 2, name: 'Skills' }));
 }
 
-/** #692: the Profile's section links, Your search's followed (its section at the window's top). */
+/** #856: the Profile at the address of one of its sections: open, at the window's top. */
 async function toProfileJump(page: Page) {
   await toSignedIn(page);
-  await page
-    .getByRole('navigation', { name: 'Sections of your profile' })
-    .getByRole('link', { name: 'Your search' })
-    .click();
-  await page.waitForURL(/#search$/);
-  await page.getByRole('heading', { level: 2, name: 'Your search' }).waitFor();
+  await page.evaluate(() => {
+    window.location.hash = 'search';
+  });
+  await page.locator('#search details[open]').waitFor();
+  await settled(page);
+}
+
+/** #856: a question answered in place, and the next one asked. */
+async function toProfileHelp(page: Page) {
+  await toSignedIn(page);
+  const help = page.getByRole('region', { name: 'A few things that would help your deputy' });
+  await help.getByLabel('Can you legally work in the United States?').selectOption('yes');
+  await help.getByLabel('Will you need visa sponsorship, now or in the future?').selectOption('no');
+  await help.getByRole('button', { name: 'Save answer' }).click();
+  await help.getByText(/^2 of \d$/).waitFor();
+  await settled(page);
+}
+
+/** #856: every question passed: that's all for now. */
+async function toProfileHelpDone(page: Page) {
+  await toSignedIn(page);
+  const help = page.getByRole('region', { name: 'A few things that would help your deputy' });
+  const done = help.getByRole('heading', { name: 'That’s all for now.' });
+  // At most as many as there are (help-questions.tsx).
+  for (let asked = 0; asked < 10 && !(await done.isVisible()); asked++) {
+    await help.getByRole('button', { name: 'Skip' }).click();
+  }
+  await done.waitFor();
+}
+
+/** #852: how actively they look, which the set-up asked before: the last question. */
+async function toProfileHelpStatus(page: Page) {
+  await toSignedIn(page);
+  const help = page.getByRole('region', { name: 'A few things that would help your deputy' });
+  const status = help.getByRole('heading', { name: 'How actively are you looking?' });
+  for (let asked = 0; asked < 10 && !(await status.isVisible()); asked++) {
+    await help.getByRole('button', { name: 'Skip' }).click();
+  }
+  await help.getByText('Actively looking', { exact: true }).click();
+  await settled(page);
+}
+
+/** #856: a section open, with the rows that have nothing saved brought out. */
+async function toProfileSection(page: Page) {
+  await toSignedIn(page);
+  await openProfileSection(page, 'answers', { all: true });
+  await page.locator('#answers').evaluate((section) => section.scrollIntoView());
+}
+
+/** Opens a closed section of the Profile page by its heading; `all`: its unanswered rows too. */
+export async function openProfileSection(page: Page, id: string, { all = false } = {}) {
+  const section = page.locator(`#${id}`);
+  await section.locator('summary').click();
+  await section.locator('details[open]').waitFor();
+  if (all) await section.getByRole('button', { name: /you can add$/ }).click();
 }
 
 /** #674: the Profile's From your résumé section, its roles shown. */
 async function toProfileResume(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'resume-read');
   const section = page.locator('section[aria-labelledby="resume-read-title"]');
   await section.getByText('Read from your résumé: check it').first().waitFor();
   await scrolledTo(section);
@@ -1335,6 +1476,7 @@ async function toProfileResume(page: Page) {
 /** #674: Your search's Places and pay form, a pay floor and a word to leave out typed. */
 async function toProfileSearch(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'search', { all: true });
   await page.getByRole('button', { name: 'Edit Places and pay' }).click();
   await page.getByLabel('Lowest pay (USD a year)').fill('150000');
   await page.getByLabel('Leave out jobs that mention').fill('crypto');
@@ -1347,6 +1489,7 @@ async function toProfileAssistant(page: Page) {
   await page.getByRole('button', { name: /^Close$|Back to Jobs for you/ }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await openPlace(page, 'You');
+  await openProfileSection(page, 'skills');
   await page.getByRole('button', { name: 'Remove Kubernetes' }).waitFor();
   await page.getByText('Saved by Claude on Dec 20').first().waitFor();
   await scrolledTo(page.getByRole('heading', { level: 3, name: 'Skills you’ll learn' }));
@@ -1354,6 +1497,7 @@ async function toProfileAssistant(page: Page) {
 
 async function toProfileQuestions(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'answers');
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
   await page.getByRole('button', { name: 'Add a question' }).click();
   await page
@@ -1362,7 +1506,7 @@ async function toProfileQuestions(page: Page) {
   await page
     .getByLabel('Your answer, Question 1')
     .fill('I want to build tools that help people find work they love.');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page, 'Your questions saved.');
   await page.getByRole('button', { name: 'Edit Your questions' }).click();
   await page.getByRole('button', { name: 'Add a question' }).click();
@@ -1372,11 +1516,12 @@ async function toProfileQuestions(page: Page) {
 
 async function toProfileEdit(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'about');
   await page.getByRole('button', { name: 'Edit Contact and location' }).click();
   // #674: the set-up saved the résumé's phone, so the number is cleared to show its error.
   await page.getByLabel('Phone number').fill('');
   await page.getByLabel('Country code').fill('+44');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Enter the number, or clear the country code.').waitFor();
 }
 
@@ -1439,6 +1584,7 @@ export async function toTodayNew(page: Page) {
 /** #855: Today with nothing for the person: no jobs found, and no open ones for their job title. */
 export async function toTodayNothing(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'preferences');
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
   const roles = page.getByRole('form', { name: 'Target roles' });
   await roles.getByRole('checkbox', { checked: true }).press(' ');
@@ -1723,12 +1869,15 @@ async function toMatchesDailyPick(page: Page) {
  */
 async function toMatchesSponsor(page: Page) {
   await toSignedIn(page);
+  await openProfileSection(page, 'answers', { all: true });
+  // The help block above asks the same questions.
+  const answers = page.locator('#answers');
   await page.getByRole('button', { name: 'Edit Work authorization' }).click();
-  await page.getByLabel('Can you legally work in the United States?').selectOption('no');
-  await page
+  await answers.getByLabel('Can you legally work in the United States?').selectOption('no');
+  await answers
     .getByLabel('Will you need visa sponsorship, now or in the future?')
     .selectOption('yes');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page, 'Work authorization saved.');
   await openPlace(page, 'Jobs');
   await openTab(page, 'Find jobs');
@@ -2320,7 +2469,7 @@ async function toJobsAiUsedUp(page: Page) {
  * Signed in, on the Profile page, all of it read. #597, #650: its sections grow as they are read,
  * and a click meanwhile landed beside its button, or left the page scrolled to another place.
  */
-async function toSignedIn(page: Page) {
+export async function toSignedIn(page: Page) {
   await toJobs(page);
   await openProfile(page);
   await settled(page);

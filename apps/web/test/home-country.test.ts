@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { homeCountry, phoneCountry } from '../src/components/setup/get-started';
 import type { Profile } from '../src/lib/api/profile';
+import { homeCountry, phoneCountry } from '../src/lib/home-country.ts';
 
 /** Synthetic details only (never a real person's). */
 const profile = (country?: string) =>

@@ -1,12 +1,10 @@
-import type { LEVELS } from '@/components/setup/get-started.tsx';
+import type { Level } from '@/components/setup/answers.ts';
 import type { ResumeSuggestions } from './api/resume-suggestions.ts';
 
 /**
- * #547: the job titles and the level the set-up's roles screen starts from, read from what the
+ * #547: the job titles and the level the set-up's second screen starts from, read from what the
  * résumé already gave (`GET /me/profile/suggestions`): no request and no AI call of its own.
  */
-
-type Level = (typeof LEVELS)[number];
 
 /** As many as the screen's own examples, so it keeps its size. */
 const MAX_TITLES = 3;

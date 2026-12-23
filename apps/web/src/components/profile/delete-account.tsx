@@ -2,7 +2,6 @@ import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import { useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { AlertIcon } from '@/components/icons.tsx';
-import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { copy } from '@/copy/index.ts';
@@ -10,6 +9,7 @@ import { ApiError, useApi } from '@/lib/api/index.ts';
 import { useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
 import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
+import { ProfileSection } from './profile-section.tsx';
 
 /**
  * #535: deleting the account, at the end of the Profile page (the round 7 prototype's drawer).
@@ -70,8 +70,8 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
   const signInAgain = async () => {
     if (pending) return;
     setPending(true);
-    // Back on this page once signed in again, to confirm once more.
-    rememberReturnTo(`${window.location.pathname}${window.location.search}`);
+    // Back at this section (closed otherwise) once signed in again, to confirm once more.
+    rememberReturnTo(`${window.location.pathname}${window.location.search}#delete-account`);
     try {
       await auth.signInAgain();
     } catch {
@@ -81,14 +81,14 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
   };
 
   return (
-    <Section
+    <ProfileSection
       id="delete-account"
       icon={<AlertIcon className="size-[22px] text-danger-ink" />}
       title={text.title}
       line={text.line}
     >
       {needsSignIn ? (
-        <div className="grid justify-items-start gap-2.5">
+        <div className="mt-[13px] grid justify-items-start gap-2.5">
           <p className="m-0 text-sm font-[650]">{text.reauth}</p>
           <Button
             variant="outline"
@@ -100,7 +100,7 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
           </Button>
         </div>
       ) : (
-        <div>
+        <div className="mt-[13px]">
           <Button
             variant="outline"
             className="text-danger-ink"
@@ -151,6 +151,6 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
           </>
         )}
       </ConfirmSheet>
-    </Section>
+    </ProfileSection>
   );
 }

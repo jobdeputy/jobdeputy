@@ -1,7 +1,6 @@
 import { SENIORITY, searchInput } from '@jobdeputy/shared/profile';
 import { ChoicesField, Field, TextAreaField } from '@/components/auth/fields.tsx';
 import { SearchIcon } from '@/components/icons.tsx';
-import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -9,9 +8,10 @@ import { type SavedAnswers, SEARCH_KEY, useSearchPreferences } from '@/lib/api/a
 import type { Profile } from '@/lib/api/profile.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { DailyEmailGroup } from './daily-email-group.tsx';
-import { type Done, type FactRow, Facts, Group, GroupForm } from './group.tsx';
+import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FormSpec, Resource } from './profile-form.tsx';
-import { SearchStatusGroup } from './search-status-group.tsx';
+import { ProfileSection, stateOf } from './profile-section.tsx';
+import { SearchStatusGroup, statusFacts } from './search-status-group.tsx';
 import { SourceNote } from './source-note.tsx';
 
 const text = copy.profilePage.search;
@@ -68,11 +68,14 @@ export function SearchSection({
     </QueryRegion>
   );
   return (
-    <Section
+    <ProfileSection
       id="search"
       icon={<SearchIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
+      {...(search.data
+        ? stateOf(statusFacts(profile), kindFacts(search.data), whereFacts(search.data))
+        : {})}
     >
       <SearchStatusGroup profile={profile} say={say} />
       <DailyEmailGroup profile={profile} say={say} />
@@ -81,6 +84,7 @@ export function SearchSection({
         title={text.kind.title}
         say={say}
         editable={search.data !== undefined}
+        empty={search.data !== undefined && isEmpty(kindFacts(search.data))}
         note={<SourceNote assistant={assistant} />}
         view={region((saved) => <Facts facts={kindFacts(saved)} />)}
         editor={(done) => search.data && <KindForm saved={search.data} {...done} />}
@@ -90,11 +94,12 @@ export function SearchSection({
         title={text.where.title}
         say={say}
         editable={search.data !== undefined}
+        empty={search.data !== undefined && isEmpty(whereFacts(search.data))}
         note={<SourceNote assistant={assistant} />}
         view={region((saved) => <Facts facts={whereFacts(saved)} />)}
         editor={(done) => search.data && <WhereForm saved={search.data} {...done} />}
       />
-    </Section>
+    </ProfileSection>
   );
 }
 
@@ -140,7 +145,7 @@ const choice = (path: string) => ({
   invalid: copy.profilePage.answers.errors.choiceInvalid,
 });
 
-const kindSpec: FormSpec<'levels' | 'workplace' | 'types'> = {
+export const kindSpec: FormSpec<'levels' | 'workplace' | 'types'> = {
   fields: {
     levels: choice('seniority'),
     workplace: choice('workplace'),
@@ -157,9 +162,11 @@ const kindSpec: FormSpec<'levels' | 'workplace' | 'types'> = {
   changedElsewhere: text.changedElsewhere,
 };
 
+const options = (values: readonly string[], of: Record<string, string>) =>
+  values.map((value) => ({ value, label: of[value] ?? value }));
+export const LEVEL_OPTIONS = options(SENIORITY, text.levelNames);
+
 function KindForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
-  const options = (values: readonly string[], of: Record<string, string>) =>
-    values.map((value) => ({ value, label: of[value] ?? value }));
   return (
     <GroupForm spec={kindSpec} profile={saved} {...done}>
       {(bind) => (
@@ -167,7 +174,7 @@ function KindForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
           <ChoicesField
             label={text.kind.levels}
             hint={text.kind.levelsHint}
-            options={options(SENIORITY, text.levelNames)}
+            options={LEVEL_OPTIONS}
             className="col-span-full"
             {...bind('levels')}
           />

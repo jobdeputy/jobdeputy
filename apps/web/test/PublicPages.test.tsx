@@ -230,7 +230,7 @@ describe('the footer (#304)', () => {
     );
     // Help explains the question on screen, in a panel; the panel links the Help page.
     fireEvent.click(footer.getByRole('button', { name: 'Help' }));
-    const panel = within(await screen.findByRole('dialog', { name: 'Help with this question' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Help with this screen' }));
     expect(
       panel.getByRole('link', { name: 'More help (opens in a new tab)' }).getAttribute('target'),
     ).toBe('_blank');
